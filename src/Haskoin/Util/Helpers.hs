@@ -119,7 +119,10 @@ bsToInteger = B.foldr f 0 . B.reverse
   where
     f w n = toInteger w .|. shiftL n 8
 
--- | Encode an 'Integer' to a 'ByteString' as big endian.
+-- | Encode an 'Integer' to a 'ByteString' as big endian, in the fewest bytes
+-- that hold it: zero is one zero byte. Raises an error for a negative
+-- number, which has no such form. A caller with a number that may be
+-- negative checks the sign first.
 integerToBS :: Integer -> ByteString
 integerToBS 0 = B.pack [0]
 integerToBS i
@@ -308,6 +311,8 @@ liftMaybe err = liftEither . maybeToEither err
 
 -- | Applies a function to only one element of a list defined by its index.  If
 -- the index is out of the bounds of the list, the original list is returned.
+-- The list is read only as far as the index, and never counted, so a list
+-- with no end is answered too.
 updateIndex ::
   -- | index of the element to change
   Int ->
@@ -318,10 +323,10 @@ updateIndex ::
   -- | result with one element changed
   [a]
 updateIndex i xs f
-  | i < 0 || i >= length xs = xs
-  | otherwise = l ++ (f h : r)
-  where
-    (l, h : r) = splitAt i xs
+  | i < 0 = xs
+  | otherwise = case splitAt i xs of
+      (before, x : after) -> before ++ f x : after
+      _ -> xs
 
 -- | Use the list @[b]@ as a template and try to match the elements of @[a]@
 -- against it. For each element of @[b]@ return the (first) matching element of
@@ -380,10 +385,13 @@ dropSumLabels c f tag =
 --
 -- The conversion also fails for a digit that does not fit the width it is
 -- converted from, as the reference code of BIP 173 does, and for widths that
--- are not positive or whose sum is above the 64 bits of a 'Word'.
+-- are not positive or whose sum is above the 64 bits of a 'Word', however
+-- large they are.
 convertBits :: Bool -> Int -> Int -> [Word] -> Maybe [Word]
 convertBits pad frombits tobits i
-  | frombits < 1 || tobits < 1 || frombits + tobits > 64 = Nothing
+  -- The sum of the widths is not taken: for a width near the largest 'Int'
+  -- it wraps around to a negative number, which is below any bound.
+  | frombits < 1 || tobits < 1 || frombits > 64 - tobits = Nothing
   | any (>= 1 `shiftL` frombits) i = Nothing
   | pad = Just . reverse $ if xbits == 0 then xout else leftover : xout
   | xbits >= frombits = Nothing
@@ -441,6 +449,17 @@ getInt64be = do
     else return (fromIntegral n)
 {-# INLINEABLE getInt64be #-}
 
+-- | Write an 'Integer' of any size, in the encoding of the @Integer@
+-- instance of cereal, which versions before 0.20 used for the chain work of
+-- a stored header:
+--
+-- * a number that fits 32 bits is the byte 0x00, then its four bytes in
+--   two's complement, most significant first
+-- * any other number is the byte 0x01, a sign byte (0x01, or 0xff for a
+--   negative number), the count of its bytes as 64 bits, and the bytes of
+--   its absolute value, least significant first and as few as hold it
+--
+-- 'getInteger' reads it back, and refuses any other way to write a number.
 putInteger :: (MonadPut m) => Integer -> m ()
 putInteger n
   | n >= lo && n <= hi = do
@@ -502,11 +521,15 @@ littleEndianToInteger bs
     low = littleEndianToInteger lowBytes
     high = littleEndianToInteger highBytes
 
+-- | Write a value that may be absent: the byte 0x00 for 'Nothing', and the
+-- byte 0x01 then the value for 'Just'.
 putMaybe :: (MonadPut m) => (a -> m ()) -> Maybe a -> m ()
 putMaybe f Nothing = putWord8 0x00
 putMaybe f (Just x) = putWord8 0x01 >> f x
 {-# INLINEABLE putMaybe #-}
 
+-- | Read what 'putMaybe' wrote. A tag byte other than 0x00 and 0x01 is
+-- refused, whatever follows it, so that a value has one encoding.
 getMaybe :: (MonadGet m) => m a -> m (Maybe a)
 getMaybe f =
   getWord8 >>= \case
