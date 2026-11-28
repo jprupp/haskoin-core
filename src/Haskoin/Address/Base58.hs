@@ -25,7 +25,6 @@ where
 
 import Control.Monad (guard)
 import Data.Array (Array, assocs, listArray, (!), (//))
-import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Unsafe qualified as BU
@@ -35,7 +34,7 @@ import Data.Text (Text)
 import Data.Text.Encoding qualified as E
 import Data.Word (Word64, Word8)
 import Haskoin.Crypto.Hash (checkSum32)
-import Haskoin.Util.Helpers (integerToBS)
+import Haskoin.Util.Helpers (bsToInteger, integerToBS)
 
 -- | 'Base58' classic Bitcoin address format.
 type Base58 = Text
@@ -97,17 +96,9 @@ decodeBase58I = B.foldl' step (Just 0)
 -- for large data.
 encodeBase58 :: ByteString -> Base58
 encodeBase58 bs =
-  E.decodeLatin1 (B.replicate (B.length z) (b58 0) <> B.pack (map b58 (dropWhile (== 0) (groups (number b) []))))
+  E.decodeLatin1 (B.replicate (B.length z) (b58 0) <> B.pack (map b58 (dropWhile (== 0) (groups (bsToInteger b) []))))
   where
     (z, b) = B.span (== 0) bs
-    -- the bytes as a number, most significant first: the two halves are
-    -- read on their own and joined, so that the big numbers are few
-    number :: ByteString -> Integer
-    number bytes
-      | B.length bytes <= 8 = toInteger (B.foldl' (\acc w -> acc `shiftL` 8 .|. fromIntegral w) (0 :: Word64) bytes)
-      | otherwise =
-          let (h, l) = B.splitAt (B.length bytes `div` 2) bytes
-           in number h `shiftL` (8 * B.length l) .|. number l
     -- the digits, most significant first, ten for each division; the
     -- first group starts with zeroes that are not digits of the number
     groups :: Integer -> [Int] -> [Int]

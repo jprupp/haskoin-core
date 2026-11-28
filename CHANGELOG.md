@@ -289,6 +289,20 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
 
 ### Fixed
 
+- **`bsToInteger`, `integerToBS` and `putInteger` take close to linear
+  time.** Each took one byte at a time and moved the whole number at every
+  step, so its time grew with the square of the length: on the release
+  build `bsToInteger` took 0.5 s for 128 kB, and `integerToBS` and
+  `putInteger` 5 s for 512 kB. They now cut the number in halves, as
+  `getInteger` and the Base58 encoder already did with code of their own:
+  3 ms and 5 ms for those sizes, and under 0.2 s for 8 MB. The short
+  numbers of the library are quicker too. A number of 32 bytes is read in a
+  fifth of the time and written in two thirds of it, and the chain work of
+  a header is written and read back in a quarter. No answer changes:
+  `integerToBS` still raises an error for a negative number, and
+  `putInteger` writes the bytes it wrote. The library has one reader of
+  bytes into a number now, `bsToInteger`, in place of three. Three tests
+  have a time limit that the old code missed five times over.
 - **`convertBits` refuses two widths whose sum wraps around.** It added its
   two widths and compared the sum with 64. For a width near the largest
   `Int` the sum is a negative number, which passed the check:
