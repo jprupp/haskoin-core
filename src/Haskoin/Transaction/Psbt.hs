@@ -2332,27 +2332,79 @@ data InputCoin = InputCoin
 -- An amount with 'fromPreviousTx' is checked. Another is only checked by a
 -- signature that commits to it: a SegWit version 0 signature commits to
 -- the amount of its own coin, and a Taproot signature to the amount of
--- every coin of the transaction. Show a user amounts and a fee from
--- checked coins only, or from a PSBT in which the user signs a Taproot
--- input.
+-- every coin of the transaction, unless its sighash type has ANYONECANPAY:
+-- it then commits to the amount of its own coin only (BIP 341). A false
+-- amount makes such a signature one that no node accepts. Show a user
+-- amounts and a fee from checked coins only ('psbtFee'), or from a PSBT in
+-- which the user signs a Taproot input without ANYONECANPAY.
 inputCoins :: Psbt -> Either String [Maybe InputCoin]
 inputCoins psbt = map (fmap (\(output, witnessOnly) -> InputCoin output (not witnessOnly))) <$> spentOutputs psbt
 
 -- | The fee of the transaction of a PSBT: what its coins hold above what
--- its outputs pay. Every input must carry its previous transaction, so
--- that no amount is a claim ('inputCoins' tells which are). A PSBT whose
--- outputs pay more than its coins hold has no fee.
-psbtFee :: Psbt -> Either String Word64
-psbtFee psbt = do
+-- its outputs pay. It is the fee to show a user who is asked to sign, so
+-- it is given only when it is the fee of a transaction that can exist, from
+-- amounts that nobody can make up.
+--
+-- __Every amount is checked.__ Every input must carry its previous
+-- transaction, so that no amount is a claim ('inputCoins' tells which are).
+--
+-- __No coin is counted twice.__ Two inputs that spend the same coin give no
+-- fee. A node refuses such a transaction, and the coin holds its amount
+-- once. Bitcoin Core counts it for each input (@decodepsbt@,
+-- @analyzepsbt@), and shows a fee that no transaction pays.
+--
+-- __The coins hold no more than there is.__ The coins together must hold
+-- no more than the 'maxSatoshi' of the network, as Bitcoin Core shows no
+-- fee beyond its @MoneyRange@. A node refuses a transaction that spends
+-- more, and the sum of such amounts does not fit the 64 bits of the
+-- result. So the fee is never above 'maxSatoshi'.
+--
+-- A PSBT whose outputs pay more than its coins hold has no fee.
+--
+-- __A Taproot coin without its previous transaction.__ When all the
+-- inputs of a PSBT spend Taproot coins, the wallet of Bitcoin Core gives
+-- every coin as a witness output alone, and its @decodepsbt@ shows a fee
+-- from those amounts. Here such a PSBT has no fee: the amounts are claims
+-- until the user signs a Taproot input, and with a sighash type that has
+-- ANYONECANPAY they stay claims ('inputCoins' says why). Whether the user
+-- signs, and with which type, is not in the PSBT. A caller that knows it
+-- adds up the amounts of 'inputCoins'. A caller that does not attaches the
+-- previous transactions ('insertNonWitnessUtxo') and asks again.
+psbtFee :: Network -> Psbt -> Either String Word64
+psbtFee net psbt = do
+  forM_ (sameCoin (map (.outpoint) tx.inputs)) $ \(i, j) ->
+    Left ("Inputs " <> show i <> " and " <> show j <> " spend the same coin")
   coins <- inputCoins psbt
-  amounts <- forM (zip [0 :: Int ..] coins) $ \(i, coinM) -> case coinM of
-    Nothing -> Left ("Input " <> show i <> " has no coin")
-    Just found
-      | found.fromPreviousTx -> Right (toInteger found.coin.value)
-      | otherwise -> Left ("Input " <> show i <> ": the coin is given as a witness output only, so its amount is not checked")
-  let fee = sum amounts - sum (toInteger . (.value) <$> psbt.unsignedTx.outputs)
-  when (fee < 0) $ Left "The outputs pay more than the coins hold"
-  return (fromInteger fee)
+  amounts <- zipWithM checkedAmount [0 ..] coins
+  let held = sum (map toInteger amounts)
+      paid = sum (map (toInteger . (.value)) tx.outputs)
+  when (held > toInteger net.maxSatoshi) $
+    Left ("The coins hold more than " <> show net.maxSatoshi <> " satoshi, the most that the network has")
+  when (paid > held) $ Left "The outputs pay more than the coins hold"
+  -- At most 'maxSatoshi', which fits
+  return (fromInteger (held - paid))
+  where
+    tx = psbt.unsignedTx
+
+-- | The amount of the coin of an input, when the previous transaction of
+-- the input gives it
+checkedAmount :: Int -> Maybe InputCoin -> Either String Word64
+checkedAmount i coinM = case coinM of
+  Nothing -> Left ("Input " <> show i <> " has no coin")
+  Just found
+    | found.fromPreviousTx -> Right found.coin.value
+    | otherwise ->
+        Left ("Input " <> show i <> ": the coin is given as a witness output only, so its amount is not checked")
+
+-- | The indexes of the first two of the outpoints that are the same coin.
+-- The time grows with the number of outpoints, and not with its square.
+sameCoin :: [OutPoint] -> Maybe (Int, Int)
+sameCoin = go Map.empty . zip [0 ..]
+  where
+    go _ [] = Nothing
+    go seen ((i, outpoint) : rest) = case Map.lookup outpoint seen of
+      Just earlier -> Just (earlier, i)
+      Nothing -> go (Map.insert outpoint i seen) rest
 
 -- | The output every input spends, from the fields of each input, and
 -- whether it is known from the witness output alone

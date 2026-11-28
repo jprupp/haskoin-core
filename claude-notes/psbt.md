@@ -10,9 +10,9 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
   (`checkSigHash`, `acceptsSigHash`, `signaturesUse`). To leave an input,
   `signEcdsa`, `signTaproot`, `finalEcdsa` and `finalTaproot` give `Nothing`.
 - Before "aligning" a behaviour with Bitcoin Core: the Haddock of `signPsbt`,
-  `finalizePsbt`, `decodePsbt`, `combinePsbt` and `psbtTransaction` name each
-  place where the module does not do as Bitcoin Core, with the reason (a BIP
-  sentence, a problem of Bitcoin Core, or a limit of the library).
+  `finalizePsbt`, `decodePsbt`, `combinePsbt`, `psbtTransaction` and `psbtFee`
+  name each place where the module does not do as Bitcoin Core, with the
+  reason (a BIP sentence, a problem of Bitcoin Core, or a limit of the library).
 - What Bitcoin Core does with a PSBT: `SignPSBTInput` and `FinalizePSBT`
   (`psbt.cpp`), `ProduceSignature`, `SignStep`, `CreateSig` and `SignTaproot`
   (`script/sign.cpp`), `FillPSBT` (`wallet/scriptpubkeyman.cpp`), and the
@@ -62,9 +62,10 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
 ## Tests
 
 - Fixtures of the spec: `spendingPsbt` (one coin), `spendingTwo` (two coins of
-  one previous transaction), `spendingTree` (a Taproot coin with many
-  leaves), `onInputs`, and in `taprootChecksSpec` the coin `withTree` with
-  `treeFields` and `leafOfVersion`. Own input in the tests: key 1, P2PKH.
+  one previous transaction), `spendingCoins` (coins and outputs of any
+  amounts), `spendingTree` (a Taproot coin with many leaves), `onInputs`, and
+  in `taprootChecksSpec` the coin `withTree` with `treeFields` and
+  `leafOfVersion`. Own input in the tests: key 1, P2PKH.
 - `inputByInputSpec` has one test for each rule of the signer and the
   finalizer that was compared with Bitcoin Core: `treeUnder` (a leaf of key
   1 under an internal key), `twoDepths` (two signed leaves), `leftAlone`.

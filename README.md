@@ -812,6 +812,18 @@ Some other useful functions:
   `Signer` to sign it.
 - `psbtFee` and `inputCoins` give the fee and the coins as the signer checks
   them. Show those to the user, not amounts read from the fields yourself.
+- `psbtFee net psbt` gives a fee only when it is the fee of a transaction that
+  can exist, from amounts that nobody can make up. It gives none when an input
+  lacks its previous transaction, when two inputs spend the same coin, when the
+  coins hold more than the `maxSatoshi` of the network, and when the outputs pay
+  more than the coins hold.
+- When all the inputs spend Taproot coins, the wallet of Bitcoin Core gives
+  every coin as a witness output alone, so `psbtFee` has no fee for such a PSBT. A
+  Taproot signature commits to the amount of every coin, unless its sighash type
+  has `ANYONECANPAY`. So when your user signs one of those inputs without
+  `ANYONECANPAY`, you can add up the amounts of `inputCoins` yourself: a false
+  amount then makes the signature invalid. Otherwise attach the previous
+  transactions with `insertNonWitnessUtxo` and call `psbtFee` again.
 - `psbtTransaction` refuses a PSBT whose inputs are not all final.
   `psbtPartialTransaction` gives the transaction of a PSBT that is still being
   signed.
