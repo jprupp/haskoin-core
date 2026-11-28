@@ -7,12 +7,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
-This version breaks backwards compatibility in six places: the six
+This version breaks backwards compatibility in seven places: the six
 functions that give a nested SegWit address take the network, six functions
 of the difficulty rules return `Either`, the map of the memory header store
 is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
-`RejectCode` is a byte with names, and `BadPayload` carries the payload. See
-"Changed" below.
+`RejectCode` is a byte with names, `BadPayload` carries the payload, and
+`psbtFee` takes the network. See "Changed" below.
 
 ### Added
 
@@ -300,6 +300,43 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
   `MOther "sendcmpct"` is now an unknown message, as any `MOther`. The
   Bitcoin Cash Node machine does not read the bytes: its node reads every
   `sendcmpct` that has its nine bytes.
+
+- **`psbtFee` takes the network, and gives a fee only for a transaction
+  that can exist.** It is the fee that a wallet shows a user who is asked to
+  sign. It gave one in two cases where no transaction pays it.
+
+  ```haskell
+  psbtFee :: Network -> Psbt -> Either String Word64
+  ```
+
+  Before, it took the PSBT alone. To migrate, pass the network.
+
+  - *Coins that hold more than there is.* The amounts of the coins were
+    added without a limit and the result cut to 64 bits. Two coins of 2^63
+    satoshi with outputs that pay nothing gave a fee of 0, and one coin of
+    21,000,001 BTC gave a fee of that amount. A node refuses a transaction
+    that spends more than 21,000,000 BTC, and `decodepsbt` of Bitcoin Core
+    shows no fee for such a PSBT. `psbtFee` now gives `Left` when the coins
+    together hold more than the `maxSatoshi` of the network, which is why
+    it takes the network. So its result is never above `maxSatoshi`.
+  - *A coin spent by two inputs.* The coin was counted for each input: one
+    coin of 1000 satoshi, spent twice, with an output of 900, gave a fee of
+    1100. A node refuses such a transaction. `psbtFee` now gives `Left`
+    and names the two inputs. Here it is stricter than Bitcoin Core, whose
+    `decodepsbt` and `analyzepsbt` count the coin twice.
+
+  Nothing else changes: a PSBT in which every input carries its previous
+  transaction, no coin is spent twice and the amounts are real has the fee
+  it had. `decodePsbt`, `signPsbt` and `inputCoins` read the PSBTs that
+  `psbtFee` now refuses as they did, as Bitcoin Core does.
+
+  `psbtFee` still gives no fee for a Taproot coin that the PSBT gives as a
+  witness output only, which is what the wallet of Bitcoin Core writes when
+  every input spends a Taproot coin. Its documentation and the README now
+  say so, and say what a caller does with such a PSBT. The documentation of
+  `inputCoins` said that a Taproot signature commits to the amount of every
+  coin. It now names the exception: with a sighash type that has
+  `ANYONECANPAY`, the signature commits to the amount of its own coin only.
 
 ### Fixed
 

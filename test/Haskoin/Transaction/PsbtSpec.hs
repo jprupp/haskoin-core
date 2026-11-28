@@ -2069,10 +2069,20 @@ decoderChecksSpec =
 -- paying the two scripts, as a PSBT with that previous transaction on both
 -- inputs. Each output holds 2 BTC.
 spendingTwo :: ByteString -> ByteString -> Psbt
-spendingTwo scriptA scriptB = Psbt Version0 tx Map.empty [input, input] [Map.empty]
+spendingTwo scriptA scriptB =
+  spendingCoins
+    [TxOut 200000000 scriptA, TxOut 200000000 scriptB]
+    [TxOut 399990000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")]
+
+-- | The outputs of one previous transaction as coins, each spent by an
+-- input of a transaction with the outputs given, as a PSBT with the
+-- previous transaction on every input
+spendingCoins :: [TxOut] -> [TxOut] -> Psbt
+spendingCoins coins outputs = Psbt Version0 tx Map.empty (input <$ coins) (Map.empty <$ outputs)
   where
-    parent = Tx 1 [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff] [TxOut 200000000 scriptA, TxOut 200000000 scriptB] [] 0
-    tx = Tx 2 [TxIn (OutPoint (txHash parent) 0) "" 0xfffffffe, TxIn (OutPoint (txHash parent) 1) "" 0xfffffffe] [TxOut 399990000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")] [] 0
+    funding = TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff
+    parent = Tx 1 [funding] coins [] 0
+    tx = Tx 2 [TxIn (OutPoint (txHash parent) i) "" 0xfffffffe | (i, _) <- zip [0 ..] coins] outputs [] 0
     input = insertNonWitnessUtxo parent Map.empty
 
 signerScopeSpec :: Spec
@@ -3075,6 +3085,12 @@ coinsSpec =
         output = head parent.outputs
         witnessOnly = withInputs [insertWitnessUtxo output Map.empty] psbt
         signatureCounts = mapM (fmap length . partialSignatures) . (.inputs)
+        overTheLimit = "The coins hold more than 2100000000000000 satoshi, the most that the network has"
+        tx = psbt.unsignedTx
+        -- The PSBT with one more output, of the amount
+        payingAlso amount =
+          let paying = Tx tx.version tx.inputs (tx.outputs <> [TxOut amount ""]) [] tx.locktime
+           in Psbt Version0 paying Map.empty psbt.inputs (psbt.outputs <> [Map.empty])
 
     it "tells the coin of each input, and whether it comes from the previous transaction of the input" $ do
       inputCoins psbt `shouldBe` Right [Just (InputCoin output True)]
@@ -3084,15 +3100,63 @@ coinsSpec =
     -- The coin holds 200,000,000 satoshi and the outputs pay 99,999,699 and
     -- 100,000,000: 200,000,000 − 199,999,699 = 301
     it "gives the fee when every coin comes from its previous transaction" $
-      psbtFee psbt `shouldBe` Right 301
+      psbtFee btc psbt `shouldBe` Right 301
 
     it "gives no fee when the amount of a coin is only a claim, when a coin is missing, or when the outputs pay more than the coins hold" $ do
-      psbtFee witnessOnly `shouldBe` Left "Input 0: the coin is given as a witness output only, so its amount is not checked"
-      psbtFee (withInputs [Map.empty] psbt) `shouldBe` Left "Input 0 has no coin"
+      psbtFee btc witnessOnly
+        `shouldBe` Left "Input 0: the coin is given as a witness output only, so its amount is not checked"
+      psbtFee btc (withInputs [Map.empty] psbt) `shouldBe` Left "Input 0 has no coin"
       -- The same transaction with one more output of 302 satoshi
-      let tx = psbt.unsignedTx
-          paysMore = Psbt Version0 (Tx tx.version tx.inputs (tx.outputs <> [TxOut 302 ""]) [] tx.locktime) Map.empty psbt.inputs [Map.empty, Map.empty, Map.empty]
-      psbtFee paysMore `shouldBe` Left "The outputs pay more than the coins hold"
+      psbtFee btc (payingAlso 302) `shouldBe` Left "The outputs pay more than the coins hold"
+
+    -- The same transaction with one more output of 301 satoshi, which is
+    -- all that the two other outputs leave: 199,999,699 + 301 = 200,000,000
+    it "gives a fee of 0 when the outputs pay all that the coins hold" $
+      psbtFee btc (payingAlso 301) `shouldBe` Right 0
+
+    -- Two outputs of one previous transaction are two coins. Each holds
+    -- 200,000,000 satoshi, and the output pays 399,990,000:
+    -- 2 × 200,000,000 − 399,990,000 = 10,000
+    it "gives the fee of two coins that are outputs of one previous transaction" $
+      psbtFee btc (spendingTwo "" "") `shouldBe` Right 10000
+
+    -- The wallet of Bitcoin Core writes such a PSBT when every input spends
+    -- a Taproot coin. The amount is a claim until the user signs.
+    it "gives no fee for a Taproot coin that is given as a witness output only" $ do
+      let (taprootOnly, _) = spendingPsbt (PayWitness 1 (exportXOnlyPubKey public.point))
+      psbtFee btc taprootOnly
+        `shouldBe` Left "Input 0: the coin is given as a witness output only, so its amount is not checked"
+
+    -- The coin holds 200,000,000 satoshi once. Counted for each input, it
+    -- would give a fee of 2 × 200,000,000 − 199,999,699 = 200,000,301.
+    it "gives no fee when two inputs spend the same coin" $ do
+      let spendingTwice = Tx tx.version (tx.inputs <> tx.inputs) tx.outputs [] tx.locktime
+          twice = Psbt Version0 spendingTwice Map.empty (psbt.inputs <> psbt.inputs) psbt.outputs
+      psbtFee btc twice `shouldBe` Left "Inputs 0 and 1 spend the same coin"
+
+    -- 21,000,000 BTC × 100,000,000 = 2,100,000,000,000,000 satoshi is the
+    -- most that Bitcoin has, and Bitcoin Core shows a fee up to that amount
+    it "gives the fee of a coin that holds 21,000,000 BTC, all there is" $
+      psbtFee btc (spendingCoins [TxOut 2100000000000000 ""] [TxOut 0 ""]) `shouldBe` Right 2100000000000000
+
+    it "gives no fee when a coin holds one satoshi more than 21,000,000 BTC" $
+      psbtFee btc (spendingCoins [TxOut 2100000000000001 ""] [TxOut 0 ""]) `shouldBe` Left overTheLimit
+
+    -- 2 × 20,000,000 BTC = 40,000,000 BTC
+    it "gives no fee when two coins of 20,000,000 BTC hold more than 21,000,000 BTC together" $
+      psbtFee btc (spendingCoins [TxOut 2000000000000000 "", TxOut 2000000000000000 ""] [TxOut 0 ""])
+        `shouldBe` Left overTheLimit
+
+    -- 2 × 9,223,372,036,854,775,808 = 2^64, which is 0 in 64 bits
+    it "gives no fee when the amounts of two coins add up to 2^64" $
+      psbtFee btc (spendingCoins [TxOut 9223372036854775808 "", TxOut 9223372036854775808 ""] [TxOut 0 ""])
+        `shouldBe` Left overTheLimit
+
+    -- The coin holds 200,000,000 satoshi
+    it "takes the most that coins can hold from the network" $ do
+      psbtFee (btc {maxSatoshi = 200000000}) psbt `shouldBe` Right 301
+      psbtFee (btc {maxSatoshi = 199999999}) psbt
+        `shouldBe` Left "The coins hold more than 199999999 satoshi, the most that the network has"
 
     -- BIP 174: "The Signer may choose to fail to sign a segwit input if a
     -- non-witness UTXO is not provided."
