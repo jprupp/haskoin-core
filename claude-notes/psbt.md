@@ -22,6 +22,10 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
   of 65 bytes with a last byte that is no sighash type. The signer and the
   finalizer read the bytes of the map, not the accessors (`singleKeyLeaves`,
   `signaturesUse`, `smallestSignedLeaf`).
+- A change of the sighash check of the finalizer: `finalEcdsa` verifies each
+  signature against the digest of the type of the input, and never reads
+  the last byte of the signature. `signaturesUse` alone keeps a signature
+  with another last byte out of a final script.
 - A new field for the decoder: its type constant, its `Field` with a
   `KeyShape` in `inputFields` or `outputFields`, and for an input its type in
   `clearedTypes` of `finalizePsbt`, which a final input loses.

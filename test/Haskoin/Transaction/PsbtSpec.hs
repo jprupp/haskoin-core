@@ -2638,6 +2638,26 @@ inputByInputSpec =
       signed <- expectRight (signPsbt btc signer (fst (spendingPsbt ownWpkh)))
       leftAlone (onInputs (insertSigHashType sigHashDefault) signed)
 
+    -- The input asks for no type, so every partial signature must be of
+    -- SIGHASH_ALL, also one that the script does not use. The entry of
+    -- key 2 holds the signature of key 1 with the last byte 02, the type
+    -- SIGHASH_NONE. Bitcoin Core leaves the input too.
+    it
+      "the finalizer leaves alone a signed P2WPKH coin that also has a \
+      \SIGHASH_NONE signature under a key the coin does not name"
+      $ do
+        signed <- expectRight (signPsbt btc signer (fst (spendingPsbt ownWpkh)))
+        own <- signatureOf public signed
+        leftAlone (onInputs (insertPartialSignature publicTwo (B.init own <> "\x02")) signed)
+
+    -- The signature is still the one of the SIGHASH_ALL digest. A node
+    -- reads the type in the last byte, takes the digest of SIGHASH_NONE,
+    -- and refuses the signature: a witness made of it would spend nothing.
+    it "the finalizer leaves alone a P2WPKH coin whose signature has its last byte changed to SIGHASH_NONE" $ do
+      signed <- expectRight (signPsbt btc signer (fst (spendingPsbt ownWpkh)))
+      own <- signatureOf public signed
+      leftAlone (onInputs (insertPartialSignature public (B.init own <> "\x02")) signed)
+
     -- The same rule on a Taproot coin. Its key path signature has 64 bytes,
     -- so it is of the type 0. The partial signature is one of key 1 for
     -- another coin, of the type SIGHASH_ALL. Bitcoin Core does not look at
