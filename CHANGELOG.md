@@ -80,6 +80,20 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
   writes. `putInteger`, `putMaybe` and `getMaybe` had no documentation and
   have it.
 
+- **Tests of the sighash type that `finalizePsbt` asks of every partial
+  signature.** The finalizer leaves an input as it is when one of its
+  partial signatures is not of the type the input names, or of
+  `SIGHASH_ALL` when it names none, as BIP 174 and Bitcoin Core have it.
+  That check could be taken out for partial signatures with every test
+  passing: where a test had a partial signature of a wrong type, the
+  signature did not verify either, or the input asked for the type 0,
+  which has a rule of its own. The check alone stops two cases, and each has a
+  test now. A signature of another type under a key that the coin does not
+  name, which the finalizer never verifies. And the signature of the coin
+  with its last byte changed: the finalizer verifies a signature against
+  the digest of the type of the input, so that one still verifies, and a
+  node, which reads the type in the last byte, refuses it. No code changed.
+
 ### Changed
 
 - **The nested SegWit address functions take the network, and give no address
