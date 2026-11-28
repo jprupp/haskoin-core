@@ -39,6 +39,7 @@ import Haskoin.Crypto
 import Haskoin.Network.Constants (btc)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
+import Numeric (showHex)
 import System.Timeout (timeout)
 import Test.Hspec
 import Test.Hspec.QuickCheck
@@ -89,6 +90,38 @@ spec =
         bsToInteger "\x00\x00\x01" `shouldBe` 1
         bsToInteger "" `shouldBe` 0
       prop "bsToInteger . integerToBS gives back a number that is not negative" bytesOfNonNegative
+      it "bsToInteger reads a number that is longer than a machine word" $ do
+        -- 0x010203040506070809
+        bsToInteger "\x01\x02\x03\x04\x05\x06\x07\x08\x09" `shouldBe` 18591708106338011145
+        -- the bytes 1 to 20, the length of a key hash
+        bsToInteger (B.pack [1 .. 20]) `shouldBe` 5753854965885600108575829560559299546819203860
+        -- 2^128: a one and sixteen zero bytes
+        bsToInteger ("\x01" <> B.replicate 16 0) `shouldBe` 340282366920938463463374607431768211456
+        -- zero bytes at the start do not count, however many
+        bsToInteger (B.replicate 9 0 <> "\x01\x00") `shouldBe` 256
+        bsToInteger (B.replicate 40 0) `shouldBe` 0
+      it "integerToBS writes a number that is longer than a machine word" $ do
+        -- 2^64 - 1 and 2^64
+        integerToBS 18446744073709551615 `shouldBe` B.replicate 8 0xff
+        integerToBS 18446744073709551616 `shouldBe` "\x01" <> B.replicate 8 0
+        -- 2^128 + 1: the zero bytes between the two ones are written
+        integerToBS 340282366920938463463374607431768211457 `shouldBe` "\x01" <> B.replicate 15 0 <> "\x01"
+        integerToBS 5753854965885600108575829560559299546819203860 `shouldBe` B.pack [1 .. 20]
+      prop "bsToInteger reads bytes of any length as the number they spell" $
+        forAll arbitraryBS $ \bs -> bsToInteger bs === numberOf bs
+      prop "integerToBS writes the hex digits of a number, two for each byte" $
+        forAll arbitraryBS $ \bs ->
+          let digits = showHex (numberOf bs) ""
+           in encodeHex (integerToBS (numberOf bs)) === T.pack (['0' | odd (length digits)] <> digits)
+      -- The helpers used to take one byte at a time, and moved the whole
+      -- number at every step: on these sizes bsToInteger took 22 seconds,
+      -- and integerToBS and putInteger 10 seconds each.
+      it "bsToInteger reads 200,000 bytes in well under two seconds" $
+        timeout 2000000 (evaluate (bsToInteger (B.replicate 200000 0xff) == 256 ^ (200000 :: Int) - 1))
+          `shouldReturn` Just True
+      it "integerToBS writes a number of 700,000 bytes in well under two seconds" $
+        timeout 2000000 (evaluate (integerToBS (256 ^ (700000 :: Int) - 1) == B.replicate 700000 0xff))
+          `shouldReturn` Just True
 
     describe "Hex" $ do
       it "encodes lower case and decodes either case" $ do
@@ -286,6 +319,18 @@ spec =
         runPutS (putInteger (-2147483649)) `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80"
       it "putInteger writes the smallest 32-bit number, -2^31, in the short form" $
         runPutS (putInteger (-2147483648)) `shouldBe` "\x00\x80\x00\x00\x00"
+      it "putInteger writes a number that is longer than a machine word" $ do
+        -- 2^64: nine bytes, least significant first
+        runPutS (putInteger 18446744073709551616)
+          `shouldBe` "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x09" <> B.replicate 8 0 <> "\x01"
+        -- -(2^128 + 1): seventeen bytes
+        runPutS (putInteger (-340282366920938463463374607431768211457))
+          `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x11\x01" <> B.replicate 15 0 <> "\x01"
+      it "putInteger writes a number of 700,000 bytes in well under two seconds" $ do
+        -- 256^700000 - 1: the length 0x0aae60, and every byte is 0xff
+        let expected = "\x01\x01\x00\x00\x00\x00\x00\x0a\xae\x60" <> B.replicate 700000 0xff
+        timeout 2000000 (evaluate (runPutS (putInteger (256 ^ (700000 :: Int) - 1)) == expected))
+          `shouldReturn` Just True
       it "getInteger reads both forms back" $ do
         runGetS getInteger "\x00\xff\xff\xff\xff" `shouldBe` Right (-1)
         runGetS getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80" `shouldBe` Right 2147483648
@@ -416,6 +461,10 @@ bytesOfNonNegative i = bsToInteger (integerToBS $ abs i) == abs i
 refusesWidths :: Int -> Int -> [Word] -> IO (Maybe Bool)
 refusesWidths frombits tobits digits =
   timeout 100000 (evaluate (convertBits True frombits tobits digits == Nothing))
+
+-- | The number that bytes spell, most significant first, by arithmetic.
+numberOf :: ByteString -> Integer
+numberOf = B.foldl' (\n byte -> n * 256 + toInteger byte) 0
 
 fromToHex :: ByteString -> Bool
 fromToHex bs = decodeHex (encodeHex bs) == Just bs

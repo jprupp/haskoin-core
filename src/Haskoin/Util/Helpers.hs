@@ -109,28 +109,66 @@ import Data.Text.Lazy.Encoding qualified as LT
 import Data.Word
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
+import GHC.Num (integerLog2)
 import Test.Hspec
 
 -- ByteString helpers
 
--- | Decode a big endian 'Integer' from a 'ByteString'.
+-- | Decode a big endian 'Integer' from a 'ByteString' of any length. No
+-- bytes, and zero bytes only, are the number zero.
+--
+-- Up to eight bytes are read into a machine word. A longer string is cut in
+-- two halves, which are read on their own and joined, so that the big
+-- numbers are few. Adding one byte at a time would move the whole number at
+-- every step, which takes time that grows with the square of the length:
+-- this takes close to linear time.
 bsToInteger :: ByteString -> Integer
-bsToInteger = B.foldr f 0 . B.reverse
+bsToInteger bytes
+  | B.length bytes <= 8 = toInteger (B.foldl' append (0 :: Word64) bytes)
+  | otherwise = bsToInteger high `shiftL` (8 * B.length low) .|. bsToInteger low
   where
-    f w n = toInteger w .|. shiftL n 8
+    (high, low) = B.splitAt (B.length bytes `div` 2) bytes
+    append word byte = word `shiftL` 8 .|. fromIntegral byte
 
 -- | Encode an 'Integer' to a 'ByteString' as big endian, in the fewest bytes
 -- that hold it: zero is one zero byte. Raises an error for a negative
 -- number, which has no such form. A caller with a number that may be
 -- negative checks the sign first.
+--
+-- The time is close to linear in the length of the number: it is cut in
+-- halves that are written on their own, as 'bsToInteger' reads them.
 integerToBS :: Integer -> ByteString
-integerToBS 0 = B.pack [0]
-integerToBS i
-  | i > 0 = B.reverse $ B.unfoldr f i
-  | otherwise = error "integerToBS not defined for negative values"
+integerToBS n
+  | n < 0 = error "integerToBS not defined for negative values"
+  | otherwise = BI.unsafeCreate count (\ptr -> pokeBigEndian ptr count n)
   where
-    f 0 = Nothing
-    f x = Just (fromInteger x :: Word8, x `shiftR` 8)
+    count = byteCount n
+
+-- | The number of bytes that hold a number that is not negative. Zero takes
+-- one byte.
+byteCount :: Integer -> Int
+byteCount 0 = 1
+byteCount n = fromIntegral (integerLog2 n) `div` 8 + 1
+
+-- | Write the low @count@ bytes of a number at a pointer, most significant
+-- first. The number must fit that many bytes.
+--
+-- Up to eight bytes are written from a machine word. A longer number is cut
+-- in two halves, which are written on their own, so that the big numbers
+-- are few. Taking one byte at a time would move the whole number at every
+-- step, which takes time that grows with the square of the length.
+pokeBigEndian :: Ptr Word8 -> Int -> Integer -> IO ()
+pokeBigEndian ptr count n
+  | count <= 8 = forM_ [0 .. count - 1] $ \i -> pokeByteOff ptr i (byteAt (count - 1 - i))
+  | otherwise = do
+      pokeBigEndian ptr (count - low) (n `shiftR` (8 * low))
+      pokeBigEndian (ptr `plusPtr` (count - low)) low (n .&. (bit (8 * low) - 1))
+  where
+    -- the half of the bytes that are least significant
+    low = count `div` 2
+    word = fromInteger n :: Word64
+    byteAt :: Int -> Word8
+    byteAt i = fromIntegral (word `shiftR` (8 * i))
 
 -- Hexadecimal
 --
@@ -468,9 +506,7 @@ putInteger n
   | otherwise = do
       putWord8 0x01
       putWord8 (fromIntegral (signum n))
-      let len = (nrBits (abs n) + 7) `div` 8
-      putWord64be (fromIntegral len)
-      mapM_ putWord8 (unroll (abs n))
+      putLengthBytes (B.reverse (integerToBS (abs n)))
   where
     lo = fromIntegral (minBound :: Int32)
     hi = fromIntegral (maxBound :: Int32)
@@ -486,7 +522,8 @@ putInteger n
 --
 -- This is the encoding that 'putInteger' has always written, so stored data
 -- reads as before. The bytes are read in one piece and turned into a number
--- in close to linear time, so a long number cannot stall the reader.
+-- by 'bsToInteger', in close to linear time, so a long number cannot stall
+-- the reader.
 getInteger :: (MonadGet m) => m Integer
 getInteger =
   getWord8 >>= \case
@@ -498,7 +535,7 @@ getInteger =
           0xff -> return (-1)
           _ -> fail "getInteger: the sign byte is not 0x01 or 0xff"
       bytes <- getLengthBytes
-      let n = sign * littleEndianToInteger bytes
+      let n = sign * bsToInteger (B.reverse bytes)
       when (B.null bytes || B.last bytes == 0x00 || fitsInt32 n) $
         fail "getInteger: the number is not in its shortest form"
       return n
@@ -507,19 +544,6 @@ getInteger =
     fitsInt32 n =
       n >= fromIntegral (minBound :: Int32) && n <= fromIntegral (maxBound :: Int32)
 {-# INLINEABLE getInteger #-}
-
--- | The number that a string of bytes spells, least significant byte first.
--- The string is split in halves and the two numbers are joined. Adding one
--- byte at a time would move the whole number at every step, which takes time
--- that grows with the square of the length.
-littleEndianToInteger :: ByteString -> Integer
-littleEndianToInteger bs
-  | B.length bs <= 8 = B.foldr (\byte n -> n `shiftL` 8 .|. toInteger byte) 0 bs
-  | otherwise = low .|. (high `shiftL` (8 * B.length lowBytes))
-  where
-    (lowBytes, highBytes) = B.splitAt (B.length bs `div` 2) bs
-    low = littleEndianToInteger lowBytes
-    high = littleEndianToInteger highBytes
 
 -- | Write a value that may be absent: the byte 0x00 for 'Nothing', and the
 -- byte 0x01 then the value for 'Just'.
@@ -557,27 +581,6 @@ getCount = do
     fail ("Count too large: " <> show n)
   return (fromIntegral n)
 {-# INLINEABLE getCount #-}
-
---
--- Fold and unfold an Integer to and from a list of its bytes
---
-unroll :: (Integral a, Bits a) => a -> [Word8]
-unroll = unfoldr step
-  where
-    step 0 = Nothing
-    step i = Just (fromIntegral i, i `shiftR` 8)
-
-nrBits :: (Ord a, Integral a) => a -> Int
-nrBits k =
-  let expMax = until (\e -> 2 ^ e > k) (* 2) 1
-      findNr :: Int -> Int -> Int
-      findNr lo hi
-        | mid == lo = hi
-        | 2 ^ mid <= k = findNr mid hi
-        | 2 ^ mid > k = findNr lo mid
-        where
-          mid = (lo + hi) `div` 2
-   in findNr (expMax `div` 2) expMax
 
 -- | Read a map as a count and that many pairs of key and element. The keys
 -- must come in ascending order, each one once, which is how 'putIntMap'
