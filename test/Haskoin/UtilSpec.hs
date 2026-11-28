@@ -148,6 +148,10 @@ spec =
         getBits 8 "\xff\x00" `shouldBe` "\xff"
         getBits 12 "\xff\xff" `shouldBe` "\xff\xf0"
         getBits 0 "\xff" `shouldBe` ""
+      it "gives every bit of the bytes when asked for all of them" $ do
+        getBits 8 "\xff" `shouldBe` "\xff"
+        getBits 16 "\xab\xcd" `shouldBe` "\xab\xcd"
+        getBits 0 "" `shouldBe` ""
       it "raises an error when the bytes do not hold that many bits" $ do
         evaluate (getBits 12 "\xff") `shouldThrow` anyErrorCall
         evaluate (getBits 4 "") `shouldThrow` anyErrorCall
@@ -168,6 +172,12 @@ spec =
         updateIndex 0 [1, 2, 3 :: Int] (* 10) `shouldBe` [10, 2, 3]
         updateIndex 3 [1, 2, 3 :: Int] (* 10) `shouldBe` [1, 2, 3]
         updateIndex (-1) [1, 2, 3 :: Int] (* 10) `shouldBe` [1, 2, 3]
+      it "reads the list only as far as the index, so it ends on a list with no end" $ do
+        -- The answer is forced inside the time limit: to count the whole
+        -- list first never ends
+        let firstThree i = take 3 (updateIndex i [1 :: Int ..] (* 10))
+        timeout 100000 (evaluate (firstThree 1 == [1, 20, 3])) `shouldReturn` Just True
+        timeout 100000 (evaluate (firstThree (-1) == [1, 2, 3])) `shouldReturn` Just True
       prop "compare updateIndex with Data.Sequence" testUpdateIndex
 
     describe "matchTemplate" $ do
@@ -215,16 +225,31 @@ spec =
         -- 256 needs nine bits. The BIP 173 reference returns None here.
         convertBits True 8 5 [256] `shouldBe` Nothing
       it "refuses a width that is zero, negative or too wide for a Word, instead of looping" $ do
-        -- The comparison is made inside the time limit, so that a result
-        -- that never ends cannot be forced outside it.
-        let refused frombits tobits digits =
-              timeout 100000 (evaluate (convertBits True frombits tobits digits == Nothing))
-        refused 8 0 [1] `shouldReturn` Just True
-        refused 8 (-1) [1] `shouldReturn` Just True
-        refused 0 8 [1] `shouldReturn` Just True
-        refused (-8) 5 [1] `shouldReturn` Just True
+        refusesWidths 8 0 [1] `shouldReturn` Just True
+        refusesWidths 8 (-1) [1] `shouldReturn` Just True
+        refusesWidths 0 8 [1] `shouldReturn` Just True
+        refusesWidths (-8) 5 [1] `shouldReturn` Just True
         -- 60 + 8 bits do not fit the 64 bits of the accumulator
-        refused 60 8 [1] `shouldReturn` Just True
+        refusesWidths 60 8 [1] `shouldReturn` Just True
+      it "refuses two widths whose sum wraps around the largest Int" $ do
+        -- 8 + (2^63 - 8) is 2^63 and 5 + (2^63 - 4) is 2^63 + 1: as an Int
+        -- both sums are negative, and so below 64
+        refusesWidths 8 9223372036854775800 [1, 2, 3] `shouldReturn` Just True
+        refusesWidths 5 9223372036854775804 [1] `shouldReturn` Just True
+        -- (2^63 - 1) + 1, with nothing to convert
+        refusesWidths 9223372036854775807 1 [] `shouldReturn` Just True
+      it "converts between widths whose sum is exactly 64 bits" $ do
+        convertBits True 32 32 [1] `shouldBe` Just [1]
+        convertBits False 32 32 [4294967295, 1] `shouldBe` Just [4294967295, 1]
+        -- one bit at the top of a digit of 63 bits: 2^62
+        convertBits True 1 63 [1] `shouldBe` Just [4611686018427387904]
+        -- 5 in 63 bits is 60 zero bits, then 101
+        convertBits True 63 1 [5] `shouldBe` Just (replicate 60 0 ++ [1, 0, 1])
+      it "refuses widths whose sum is 65 bits" $ do
+        convertBits True 32 33 [1] `shouldBe` Nothing
+        convertBits True 33 32 [1] `shouldBe` Nothing
+        convertBits True 64 1 [1] `shouldBe` Nothing
+        convertBits True 1 64 [1] `shouldBe` Nothing
       prop "converting to 5 bits with padding and back gives the bytes" $
         forAll arbitraryBS $ \bs ->
           let groups = fromJust (convertBits True 8 5 (map fromIntegral (B.unpack bs)))
@@ -243,6 +268,9 @@ spec =
         runGetS (getMaybe getWord8) "\x01\x07" `shouldBe` Right (Just 7)
         runGetS (getMaybe getWord8) "\x00" `shouldBe` Right (Nothing :: Maybe Word8)
         runGetS (getMaybe getWord8) "\x02" `shouldSatisfy` isLeft
+      it "getMaybe refuses a tag byte other than 0 and 1, even with a value after it" $
+        runGetS (getMaybe getWord8) "\x02\x07"
+          `shouldSatisfy` either ("Not a Maybe" `isInfixOf`) (const False)
       it "putLengthBytes and getLengthBytes write a 64-bit length then the bytes" $ do
         runPutS (putLengthBytes "abc") `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x03\&abc"
         runGetS getLengthBytes "\x00\x00\x00\x00\x00\x00\x00\x03\&abc" `shouldBe` Right "abc"
@@ -256,6 +284,8 @@ spec =
         runPutS (putInteger 2147483648) `shouldBe` "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
         -- -(2^31 + 1): sign 0xff
         runPutS (putInteger (-2147483649)) `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80"
+      it "putInteger writes the smallest 32-bit number, -2^31, in the short form" $
+        runPutS (putInteger (-2147483648)) `shouldBe` "\x00\x80\x00\x00\x00"
       it "getInteger reads both forms back" $ do
         runGetS getInteger "\x00\xff\xff\xff\xff" `shouldBe` Right (-1)
         runGetS getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80" `shouldBe` Right 2147483648
@@ -300,6 +330,8 @@ spec =
       -- Integer instance of cereal. Headers stored then must still read.
       prop "getInteger reads what the Integer instance of cereal writes" $ \(i :: Integer) (k :: Int) ->
         let n = i * 2 ^ (abs k `mod` 256) in runGetS getInteger (S.encode n) === Right n
+      prop "putInteger writes what the Integer instance of cereal writes" $ \(i :: Integer) (k :: Int) ->
+        let n = i * 2 ^ (abs k `mod` 256) in runPutS (putInteger n) === S.encode n
       it "putInt32be and putInt64be write two's complement, big-endian" $ do
         runPutS (putInt32be (-1)) `shouldBe` "\xff\xff\xff\xff"
         runPutS (putInt32be minBound) `shouldBe` "\x80\x00\x00\x00"
@@ -377,6 +409,13 @@ type ExceptTString a = ExceptT String IO a
 -- | integerToBS takes no negative number, so the absolute value is tested.
 bytesOfNonNegative :: Integer -> Bool
 bytesOfNonNegative i = bsToInteger (integerToBS $ abs i) == abs i
+
+-- | Whether 'convertBits' refuses these widths. The comparison is made
+-- inside a time limit, so that a result that never ends cannot be forced
+-- outside it.
+refusesWidths :: Int -> Int -> [Word] -> IO (Maybe Bool)
+refusesWidths frombits tobits digits =
+  timeout 100000 (evaluate (convertBits True frombits tobits digits == Nothing))
 
 fromToHex :: ByteString -> Bool
 fromToHex bs = decodeHex (encodeHex bs) == Just bs

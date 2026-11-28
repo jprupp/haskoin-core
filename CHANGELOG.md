@@ -69,6 +69,17 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
   address functions get no form with an error value, since
   `xPubAddr <$> tryPubSubKey key i` gives the address of `deriveAddr key i`.
 
+- **Tests at the bounds of the helpers of `Haskoin.Util`.** Three bounds
+  could move with every test passing. `getMaybe` could read any tag byte but
+  0x00 as `Just`: the one test of a wrong tag had no byte after it, so the
+  reader failed for want of input. `putInteger` could write -2^31 in the wide
+  form, which `getInteger` refuses. `convertBits` had no test on either side
+  of its limit of 64 bits for the two widths together, and `getBits` none
+  that asks for every bit of its input. Each has a test now, and a property
+  holds `putInteger` to the bytes that the `Integer` instance of cereal
+  writes. `putInteger`, `putMaybe` and `getMaybe` had no documentation and
+  have it.
+
 ### Changed
 
 - **The nested SegWit address functions take the network, and give no address
@@ -278,6 +289,20 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
 
 ### Fixed
 
+- **`convertBits` refuses two widths whose sum wraps around.** It added its
+  two widths and compared the sum with 64. For a width near the largest
+  `Int` the sum is a negative number, which passed the check:
+  `convertBits True 8 9223372036854775800 [1, 2, 3]` gave `Just [0]`, and
+  `convertBits True 5 9223372036854775804 [1]` threw `arithmetic overflow`
+  out of pure code. Both give `Nothing` now, as the Haddock said. The
+  library calls the function with the widths 5 and 8 only, so no address
+  changes.
+- **`updateIndex` answers for a list with no end.** It counted the whole list
+  before anything else, so `take 3 (updateIndex 1 [1 ..] f)` never ended and
+  kept the list in memory. It now reads the list as far as the index and no
+  further. A list with an end gets the answer it got.
+- **The Haddock of `integerToBS` says that it raises an error for a negative
+  number.** The behaviour is as before.
 - **The multisig derivation functions give an error value where they
   threw.** `deriveMSAddr`, `deriveMSAddrs`, `derivePathMSAddr` and
   `derivePathMSAddrs` return `Either String`, and gave `Left` for a number
