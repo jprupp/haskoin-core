@@ -43,8 +43,14 @@
 -- Bitcoin Core does, checked against Bitcoin Core 32.1 on regtest. Where
 -- neither decides, it takes the safer choice for the user. The few places
 -- where it does not do as Bitcoin Core are named where they are: in
--- 'decodePsbt', 'signPsbt', 'finalizePsbt', 'combinePsbt' and
--- 'psbtTransaction'.
+-- 'decodePsbt', 'signPsbt', 'finalizePsbt', 'combinePsbt',
+-- 'psbtTransaction' and 'psbtFee'.
+--
+-- __Bitcoin Cash.__ The format is the one of BIP 174 on every network.
+-- 'signPsbt' and 'finalizePsbt' know the signatures of Bitcoin Cash, and
+-- 'decodePsbt' takes no network. Bitcoin Cash Node has a format of its
+-- own for the coin of an input, so this module and that node read the
+-- PSBT of each other only while it holds no coin: see 'decodePsbt'.
 --
 -- The maps are kept as they are read, byte for byte, so that every field
 -- passes through, known or not. A map is written with its keys in the
@@ -707,6 +713,28 @@ word64le = S.runPut . S.putWord64le
 -- time "cannot be computed", and Bitcoin Core reads it and gives no
 -- transaction. A t'Psbt' here always has its unsigned transaction, so
 -- such a PSBT is refused. Nobody can sign it.
+--
+-- __A PSBT of Bitcoin Cash Node.__ That node has no previous transaction
+-- in a PSBT. It writes the coin of an input under the key 0x00, as an
+-- output, where BIP 174 has the previous transaction. A PSBT to which the
+-- node gave a coin is refused here, and the refusal names that form. The
+-- node refuses a PSBT in which an input has its previous transaction, and
+-- reads a witness output (key 0x01) as a field that it does not know.
+-- Each reads a PSBT of the other that holds no coin.
+--
+-- The module does not read the form of the node, for three reasons. The
+-- node names BIP 174 as the specification of its PSBT (its @doc\/bips.md@),
+-- and the BIP decides here before a node does. The same bytes would mean
+-- one thing on Bitcoin and another on Bitcoin Cash, so the decoder would
+-- need the network. And an amount in that form is a claim of whoever
+-- wrote the PSBT: a signature that 'signPsbt' makes on Bitcoin Cash
+-- commits to the amount of its own coin and to no other, as a SegWit
+-- version 0 signature does, so the fee that 'psbtFee' gives from previous
+-- transactions could not be given.
+--
+-- To work with the wallet of the node, take its unsigned transaction, make
+-- the PSBT with 'psbtOf' and 'insertNonWitnessUtxo', and hand the node the
+-- transaction that 'psbtTransaction' gives.
 decodePsbt :: ByteString -> Either String Psbt
 decodePsbt = parseAll psbtParser "the last map"
 
@@ -1179,7 +1207,15 @@ inputFields =
     preimageOf size hash = Field (HashData size) [Version0, Version2] $ \keyData value ->
       unless (hash value == keyData) $ Left "is not the preimage of the hash in its key"
     sizedValue size refusal value = unless (B.length value == size) $ Left refusal
-    txValue value = () <$ (decodeTx value :: Either String Tx)
+    -- Bitcoin Cash Node writes the coin of an input here, as an output, and
+    -- has no previous transaction in a PSBT. The refusal names that form.
+    -- The transaction is read first: the bytes of a short transaction are
+    -- also those of an output when the ninth is the count of those after it.
+    txValue value = case (decodeTx value, decodeTxOut value) of
+      (Right _, _) -> Right ()
+      (Left _, Right _) ->
+        Left "is an output, the form of Bitcoin Cash Node, and not the previous transaction of BIP 174"
+      (Left refusal, Left _) -> Left refusal
     -- Bitcoin Core checks a partial signature with the flags DERSIG and
     -- STRICTENC when it reads a PSBT: the encoding of BIP 66, and a sighash
     -- byte that is ALL, NONE or SINGLE, with ANYONECANPAY or not. The fork

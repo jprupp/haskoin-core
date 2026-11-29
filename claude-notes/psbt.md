@@ -43,6 +43,10 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
   without the internal key field, and a P2SH-P2WPKH coin without its redeem
   script. It takes a previous transaction from its own transactions. A
   comparison must give the library those fields in the PSBT.
+- A PSBT of Bitcoin Cash Node: the key 0x00 of an input is the coin as an
+  output, with no previous transaction, so each side refuses the PSBT of
+  the other once it holds a coin (`txValue` names the form). Kept by
+  decision: the reasons are in the Haddock of `decodePsbt`.
 - Bitcoin Core writes a witness output into an input that it signed with a
   witness signature, and writes its keys in another order. Compare the
   signatures and the final scripts, not the bytes.

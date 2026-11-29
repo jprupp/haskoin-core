@@ -804,6 +804,9 @@ Some other useful functions:
   them. A PSBT written here and the same PSBT written by Bitcoin Core can differ
   in the order of their keys, which BIP 174 leaves open: each side reads the
   other.
+- `decodePsbt` refuses a PSBT of version 2 in which some inputs require a lock
+  time as a height and others as a time. No transaction has both, so nobody can
+  sign it. Bitcoin Core reads such a PSBT and gives no transaction for it.
 - `insertWitnessUtxo` attaches a coin without the transaction that paid it. That
   is enough for a Taproot coin. For a SegWit version 0 coin, the amount is then a
   claim that the signature does not cover for the other inputs, and a signer can
@@ -978,6 +981,19 @@ one limit for every chain.
 
 `signTx` sets the fork id flag of the signature hash when the network needs it.
 Pass `sigHashAll` as usual.
+
+A [PSBT](#psbt) is the one of BIP 174 on Bitcoin Cash too. `signPsbt` signs it
+with the fork id flag, and Bitcoin Cash Node accepts the transaction that
+`finalizePsbt` and `psbtTransaction` then give. The PSBT itself does not pass
+between the library and that node once it holds a coin. The node names BIP 174
+for its PSBT, and writes the coin of an input another way: `walletprocesspsbt`
+puts it under the key 0x00 as an output, where BIP 174 has the previous
+transaction. `decodePsbt` refuses that PSBT and names the form, and `decodepsbt`
+of the node refuses a PSBT whose input has its previous transaction. The library
+keeps to BIP 174, and the previous transaction is what makes an amount more than
+a claim: see `decodePsbt`. To work with the wallet of the node, take its unsigned
+transaction, make the PSBT with `psbtOf` and `insertNonWitnessUtxo`, and send
+the node the transaction of `psbtTransaction`.
 
 Bitcoin Cash applies to every block three rules of encoding that Bitcoin
 applies only to the transactions it relays: the S of an ECDSA signature is low,

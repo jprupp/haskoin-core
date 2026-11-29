@@ -281,7 +281,7 @@ refusals174 =
     "Output 0: the key 0x02 with the data 03a9a4c37f5996d3aa25dbac6b570af0650394492942460b354753ed9eeca587 is not a public key",
     "Input 0: the key 0x03 with the data 00 carries data",
     "Output 0: the key 0x00 with the data 00 carries data",
-    "Output 1: the key 0x01 with the data 0025512103b7ce23a01c5b4bf00a642537cdfabb315b668332867478ef51309d",
+    "Output 1: the key 0x01 with the data 00 carries data",
     "The unsigned transaction does not decode",
     "The unsigned transaction does not decode"
   ]
@@ -1853,6 +1853,23 @@ aPoint = "029583bf39ae0a609747ad199addd634fa6108559d6c5cd39b4c2183f1ab96e07f"
 anotherTx :: Text
 anotherTx = "0100000001" <> T.replicate 32 "00" <> "ffffffff" <> "00" <> "ffffffff" <> "01" <> "8813000000000000" <> "0151" <> "00000000"
 
+-- | A PSBT that Bitcoin Cash Node 29.2.0 made on regtest with createpsbt,
+-- and gave its coin with walletprocesspsbt, without signing. The map of
+-- its input has one entry: the key 0x00, and as its value the coin as an
+-- output of 50 BCH to a P2PKH script, where BIP 174 has a transaction.
+-- 0x55 is the 85 bytes of the unsigned transaction, and 0x22 the 34 bytes
+-- of the output.
+cashNodePsbt :: ByteString
+cashNodePsbt =
+  hexBytes $
+    "70736274ff"
+      <> "010055"
+      <> "0200000001db1fdeb793c108e22cc443df73aae3aa5d7fb1efda323864b1bc05c99fddc2b30000000000ffffffff"
+      <> "01606b042a010000001976a9147254d04325a3dfbea4cf3b9c1fc827eb5ec3befa88ac00000000"
+      <> "00"
+      <> ("0100" <> "22" <> "00f2052a01000000" <> "1976a9144bf9f286d9ea7b8c9575046b99a70eed4459484c88ac" <> "00")
+      <> "00"
+
 -- | A leaf of a script tree as PSBT_OUT_TAP_TREE lists it: its depth, its
 -- leaf version, and after its length of 34 bytes the script
 -- @<32 bytes of 0x22> OP_CHECKSIG@. It is 37 bytes long.
@@ -2022,6 +2039,34 @@ decoderChecksSpec =
     it "refuses a previous transaction that is not the one the input spends, in both versions" $ do
       decodePsbt (tinyPsbt "" ("01003d" <> anotherTx) "") `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
       decodePsbt (tinyPsbt2 ("01003d" <> anotherTx)) `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
+
+    -- Three bytes, where the key 0x00 of an input takes a transaction
+    it "refuses a previous transaction that is no transaction" $
+      decodePsbt (tinyPsbt "" "010003aabbcc" "")
+        `shouldBe` Left "Input 0: the value of the key 0x00 is not a transaction: it does not decode"
+
+    -- The 61 bytes of this previous transaction also read as an output: an
+    -- amount of eight bytes, then 0x34, the length of the 52 bytes that are
+    -- left. That byte is the fourth of the transaction id that its input
+    -- spends, so one short transaction in 256 reads so. The input of the
+    -- PSBT spends output 0 of it.
+    it "reads a previous transaction whose bytes are also those of an output" $ do
+      let previous =
+            ("0100000001" <> "00000034" <> T.replicate 28 "00" <> "ffffffff" <> "00" <> "ffffffff")
+              <> ("01" <> "8813000000000000" <> "0151" <> "00000000")
+          spending =
+            ("0200000001" <> "5e6b619005c24d872baa2295cf2a10dacabe8bc7dd196e10f51adb62fe1f2056" <> "00000000")
+              <> ("00" <> "ffffffff" <> "01" <> "e803000000000000" <> "160014" <> T.replicate 20 "11" <> "00000000")
+          psbt = hexBytes ("70736274ff" <> "010052" <> spending <> "00" <> "01003d" <> previous <> "00" <> "00")
+      (encodePsbt <$> decodePsbt psbt) `shouldBe` Right psbt
+
+    -- Bitcoin Cash Node writes the coin of an input under the key 0x00, as
+    -- an output, and has no previous transaction in a PSBT
+    it "refuses a PSBT to which Bitcoin Cash Node gave a coin, and says that the coin is in the form of that node" $
+      decodePsbt cashNodePsbt
+        `shouldBe` Left
+          "Input 0: the value of the key 0x00 is an output, the form of Bitcoin Cash Node, \
+          \and not the previous transaction of BIP 174"
 
     -- An empty tree, then a leaf of the leaf version 0xc1, a leaf at depth
     -- 129 (0x81), one leaf alone at depth 1, and three leaves at depth 1.
