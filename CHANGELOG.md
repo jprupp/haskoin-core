@@ -340,6 +340,32 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
 
 ### Fixed
 
+- **`decodePsbt` names the PSBT of Bitcoin Cash Node when it refuses one,
+  and the documentation says that the two formats differ.** Bitcoin Cash
+  Node writes the coin of an input under the key 0x00 as an output, where
+  BIP 174 has the previous transaction. `decodePsbt` refused such a PSBT
+  with `the value of the key 0x00 is not a transaction: it does not decode`,
+  which does not tell the cause. It now says
+  `is an output, the form of Bitcoin Cash Node, and not the previous
+  transaction of BIP 174`. Nothing else changes: the library reads and
+  writes BIP 174 on every network, and signs for Bitcoin Cash as before.
+  The README, the module header and the Haddock of `decodePsbt` did not
+  say that the PSBT of the library and the one of the node do not pass
+  between them once they hold a coin. They now say it, with the reasons
+  and with what a caller does. Three tests: a PSBT that Bitcoin Cash Node
+  29.2.0 made; a value under the key 0x00 that is no transaction and no
+  output, which no test had; and a previous transaction whose bytes also
+  read as an output, as those of one short transaction in 256 do, which
+  is read as before.
+- **One invalid vector of `data/psbt_bip174.json` is the one of BIP 174
+  again.** The BIP changed its case "PSBT with invalid output witnessScript
+  typed key" in November 2026: the key has 2 bytes where it had 33. The
+  file had the earlier form. `decodePsbt` refuses both, for the same reason.
+- **The README says that `decodePsbt` refuses a PSBT of version 2 whose
+  inputs require lock times that no transaction can have,** which the
+  Haddock of `decodePsbt` already said. The module header of
+  `Haskoin.Transaction.Psbt` names `psbtFee` among the functions whose
+  Haddock tells where the module does not do as Bitcoin Core.
 - **`bsToInteger`, `integerToBS` and `putInteger` take close to linear
   time.** Each took one byte at a time and moved the whole number at every
   step, so its time grew with the square of the length: on the release
