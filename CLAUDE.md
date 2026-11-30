@@ -232,9 +232,9 @@ Read a file before any work on what its line names.
 - A run under a memory limit: a clean `haskell-dev build` needs 1.2 GB for
   GHC, and each of the eight test processes about 100 MB.
 - A test of a cost: `timeout` around `evaluate`, as `taprootCostSpec` of
-  `PsbtSpec.hs`. Size it so that the old code, timed first, is 4 times over.
-  Time both with the built `spec` and nothing else running: a mutant run
-  beside it made a test of 1 s miss a limit of 3 s.
+  `PsbtSpec.hs`. Size it so that the old code is 4 times over the limit and
+  the right code takes a tenth of it at most, both built with `stack test`
+  too: Stackage builds with optimisation, on a builder twice as slow.
 - A test of the order of a type that defines `compare` only: with this GHC
   `a < b` calls `compare b a`. State the order with `compare` in both
   directions, as `sortsBefore` of `ExtendedSpec.hs`.
