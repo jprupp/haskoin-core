@@ -217,7 +217,13 @@ testMarshal gen = do
     proxy :: Gen (s, a) -> Proxy a
     proxy = const Proxy
 
--- | Generate Data.Aeson identity tests
+-- | Generate Data.Aeson identity tests: a value comes back from what
+-- @toJSON@ makes and from what @toEncoding@ writes, and the two hold
+-- the same JSON value, as the documentation of aeson asks of an instance.
+-- The two identities do not show the third rule: a parser passes over a
+-- member that it does not know, so an encoder that writes one more than the
+-- other comes back as the value too. A program then gives two JSON forms of
+-- one value, by the function that it happens to call.
 testJson ::
   (Eq a, Show a, T.Typeable a, A.ToJSON a, A.FromJSON a) => Gen a -> Spec
 testJson gen = do
@@ -225,6 +231,9 @@ testJson gen = do
     forAll gen (`shouldSatisfy` jsonID)
   prop ("Data.Aeson toEncoding/fromJSON identity for " <> name) $
     forAll gen (`shouldSatisfy` encodingID)
+  prop ("Data.Aeson toEncoding agrees with toJSON for " <> name) $
+    forAll gen $
+      \x -> written (A.toEncoding x) `shouldBe` Just (A.toJSON x)
   where
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen a -> Proxy a
@@ -234,7 +243,12 @@ testJson gen = do
       (A.decode . A.encodingToLazyByteString . A.toEncoding) (toMap x)
         == Just (toMap x)
 
--- | Generate MarshalJSON identity tests
+-- | The JSON value that an encoding writes
+written :: A.Encoding -> Maybe A.Value
+written = A.decode . A.encodingToLazyByteString
+
+-- | Generate MarshalJSON identity tests, with the three rules of 'testJson'
+-- for 'marshalValue' and 'marshalEncoding'
 testMarshalJson ::
   (Eq a, Show a, Show s, T.Typeable a, MarshalJSON s a) =>
   Gen (s, a) ->
@@ -246,6 +260,9 @@ testMarshalJson gen = do
   prop ("MarshalJSON marshalEncoding/unmarshalValue identity for " <> name) $
     forAll gen $
       \(s, a) -> enc s a `shouldBe` Just a
+  prop ("MarshalJSON marshalEncoding agrees with marshalValue for " <> name) $
+    forAll gen $
+      \(s, a) -> written (marshalEncoding s a) `shouldBe` Just (marshalValue s a)
   where
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen (s, a) -> Proxy a
