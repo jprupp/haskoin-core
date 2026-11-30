@@ -27,6 +27,7 @@ module Haskoin.Util.Arbitrary.Util
     IdentityTests (..),
     testIdentity,
     testSerial,
+    testInstancesAgree,
     testRead,
     testJson,
   )
@@ -36,6 +37,7 @@ import Control.Monad (forM_, unless)
 import qualified Data.Aeson as A
 import qualified Data.Aeson.Encoding as A
 import qualified Data.Aeson.Types as A
+import qualified Data.Binary as Binary
 import Data.ByteString (ByteString, pack)
 import Data.ByteString.Lazy (fromStrict, toStrict)
 import qualified Data.ByteString.Short as BSS
@@ -45,6 +47,7 @@ import Data.Bytes.Serial
 import Data.Default
 import qualified Data.Map.Strict as Map
 import Data.Proxy
+import qualified Data.Serialize as Cereal
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import qualified Data.Typeable as T
@@ -115,9 +118,16 @@ data MarshalJsonBox
     (Show a, Show s, Eq a, T.Typeable a, MarshalJSON s a) =>
     MarshalJsonBox (Gen (s, a))
 
+-- | A generator of a type with a binary form, for 'testSerial' and
+-- 'testInstancesAgree'. The box asks for the three classes under which a
+-- type of this library has that form: 'Serial', and the instances of cereal
+-- and of binary, which programs call as often. So the compiler makes every
+-- boxed type take the test that the three agree, and a spec cannot leave it
+-- out. For a type that has 'Serial' alone, call 'testSerial' on its
+-- generator.
 data SerialBox
   = forall a.
-    (Show a, Eq a, T.Typeable a, Serial a) =>
+    (Show a, Eq a, T.Typeable a, Serial a, Cereal.Serialize a, Binary.Binary a) =>
     SerialBox (Gen a)
 
 data MarshalBox
@@ -143,6 +153,9 @@ instance Default IdentityTests where
         marshalTests = []
       }
 
+-- | Make the identity tests of the types of a spec: one group of examples
+-- for each list of boxes, in the order of the fields. A t'SerialBox' gets
+-- the example of 'testSerial' and the two of 'testInstancesAgree'.
 testIdentity :: IdentityTests -> Spec
 testIdentity t = do
   describe "Read/Show Encoding" $
@@ -156,7 +169,7 @@ testIdentity t = do
       \(MarshalJsonBox g) -> testMarshalJson g
   describe "Binary Encoding" $
     forM_ t.serialTests $
-      \(SerialBox g) -> testSerial g
+      \(SerialBox g) -> testSerial g >> testInstancesAgree g
   describe "Marshal Encoding" $
     forM_ t.marshalTests $
       \(MarshalBox g) -> testMarshal g
@@ -191,6 +204,36 @@ testSerial gen =
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen a -> Proxy a
     proxy = const Proxy
+
+-- | Generate the tests that the cereal and the binary instance of a type
+-- are its 'Serial' instance under another name: each writes the bytes of
+-- 'serialize', and reads those bytes back as the value, with nothing left.
+-- 'testSerial' runs 'serialize' and 'deserialize' alone, and a program that
+-- stores a value with @Data.Serialize.encode@ or reads a message with
+-- @Data.Binary.decode@ runs neither: it runs an instance that no identity
+-- test reached. The rule is on the bytes and not on a round trip, since an
+-- instance that writes and reads another form of its own is an identity
+-- too.
+testInstancesAgree ::
+  (Eq a, Show a, T.Typeable a, Serial a, Cereal.Serialize a, Binary.Binary a) =>
+  Gen a ->
+  Spec
+testInstancesAgree gen = do
+  prop ("Data.Serialize agrees with Serial for " <> name) $
+    forAll gen $ \x -> do
+      let bytes = runPutS (serialize x)
+      Cereal.encode x `shouldBe` bytes
+      Cereal.runGetState Cereal.get bytes 0 `shouldBe` Right (x, mempty)
+  prop ("Data.Binary agrees with Serial for " <> name) $
+    forAll gen $ \x -> do
+      let bytes = runPutL (serialize x)
+      Binary.encode x `shouldBe` bytes
+      valueAndRest (Binary.decodeOrFail bytes) `shouldBe` Right (x, mempty)
+  where
+    name = show $ T.typeRep $ proxy gen
+    proxy :: Gen a -> Proxy a
+    proxy = const Proxy
+    valueAndRest = fmap (\(rest, _, value) -> (value, rest))
 
 -- | Read a value and require that the input ends there. It is the reader of
 -- 'decodeSerial' for any monad, so that 'testSerial' can run it with the

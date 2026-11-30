@@ -7,12 +7,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
-This version breaks backwards compatibility in seven places: the six
+This version breaks backwards compatibility in eight places: the six
 functions that give a nested SegWit address take the network, six functions
 of the difficulty rules return `Either`, the map of the memory header store
 is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
-`RejectCode` is a byte with names, `BadPayload` carries the payload, and
-`psbtFee` takes the network. See "Changed" below.
+`RejectCode` is a byte with names, `BadPayload` carries the payload,
+`psbtFee` takes the network, and the test helper `SerialBox` asks for the
+cereal and binary instances of its type. See "Changed" below.
 
 ### Added
 
@@ -101,6 +102,12 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
   bytes with the readers of `Serial`, of cereal and of binary, a node from
   its text, and the best node of a store from the text of the store. No
   code changed.
+- **`testInstancesAgree` tests that the cereal and the binary instance of
+  a type are its `Serial` instance.** It is in
+  `Haskoin.Util.Arbitrary.Util`, beside `testSerial`, and `testIdentity`
+  runs it for every `SerialBox`. See "Changed" below.
+- **`GetBlocks` has a `Binary` instance.** It was the one type of the
+  library with a `Serialize` instance and no `Binary` instance.
 
 ### Changed
 
@@ -359,6 +366,43 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
   calls `toJSON`. Every type of the library keeps the rule today. A spec of
   another package that gives its own types to these helpers runs the new
   example too, and it fails for a type whose encoders differ.
+
+- **`SerialBox` asks for the `Serialize` and `Binary` instances of its
+  type, and `testIdentity` compares them with `Serial`.** A type of the
+  library has its binary form under three classes: `Serial`, `Serialize`
+  of cereal and `Binary` of binary. `testSerial` runs `serialize` and
+  `deserialize` alone, so the suite never ran most instances of the two
+  other classes: a `Binary` instance of a derivation path that read every
+  input as the empty path passed every test. Programs call exactly those
+  instances. haskoin-node reads the header of each peer message with
+  `Data.Serialize.decode` and stores its block nodes through cereal.
+
+  ```haskell
+  data SerialBox
+    = forall a.
+      (Show a, Eq a, Typeable a, Serial a, Serialize a, Binary a) =>
+      SerialBox (Gen a)
+  ```
+
+  Before, the box asked for `Serial` alone. For each box `testIdentity`
+  now makes two examples more, with the new `testInstancesAgree`: cereal,
+  then binary, writes the bytes of `serialize` and reads those bytes back
+  as the value, with nothing left. The rule is on the bytes: an instance
+  with another form of its own is an identity too.
+
+  The box asks for the three classes, and not a second box beside it, so
+  that the compiler gives the rule to every boxed type: a spec cannot pick
+  a weaker box. To migrate a `SerialBox` of a type that has `Serial`
+  alone, give the type the two instances (`put = serialize`,
+  `get = deserialize`), or call `testSerial` on its generator, which keeps
+  its type. The suite does the second for `PrivateKey`, which gets no new
+  instance.
+
+  Six types with a `Serial` instance had no box, and get one, so that the
+  rule reaches every `Serialize` and `Binary` instance of the library:
+  `BlockTxn`, `CompactBlock`, `Fingerprint`, `HostAddress`, `Sig` and
+  `XOnlyPubKey`. `TxHash` gets one too. `Fingerprint`, `Sig` and
+  `XOnlyPubKey` also get a `JsonBox`. No instance of the library differed.
 
 ### Fixed
 

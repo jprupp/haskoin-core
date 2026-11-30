@@ -325,6 +325,10 @@ instance Serialize GetBlocks where
   put = serialize
   get = deserialize
 
+instance Binary GetBlocks where
+  put = serialize
+  get = deserialize
+
 -- | Similar to the 'GetBlocks' message type but for retrieving block headers
 -- only. The response to a 'GetHeaders' request is a 'Headers' message
 -- containing a list of block headers. A maximum of 2000 block headers can be
