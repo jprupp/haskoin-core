@@ -406,6 +406,18 @@ cereal and binary instances of its type. See "Changed" below.
 
 ### Fixed
 
+- **The tests with a time limit on a large transaction no longer fail on a
+  slow or busy computer.** Sixteen tests check that `signTx`, `verifyStdTx`,
+  `judgeInputs`, `signPsbt`, `finalizePsbt` and `mergeTxs` hash a transaction
+  once and not once for each input, by a limit on their time. With 5000
+  inputs and a limit of three seconds, the slowest of them took over a
+  second built with optimisation, and one went over the limit on the
+  builder of Stackage, which is twice as slow. The transaction now has 1000
+  inputs and 200,000 outputs, and the limit is eight seconds: the code takes
+  0.4 seconds at most, and code that hashes for each input takes 35 or
+  more. The old sizes left little room on that side too: built with
+  optimisation, code that hashes for each input took 3.3 to 3.8 seconds
+  for 5000 inputs, just over the limit. Only the tests changed.
 - **`decodePsbt` names the PSBT of Bitcoin Cash Node when it refuses one,
   and the documentation says that the two formats differ.** Bitcoin Cash
   Node writes the coin of an input under the key 0x00 as an output, where

@@ -61,7 +61,7 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
 - A new digest in the signer or the finalizer: `taprootSigHashWith` on the
   hashes of `taprootHashes`, and `makeSignatureWith` or `makeSigHashWith` on
   `txSigHashes tx`, never a function that takes the transaction and hashes
-  it whole. The tests of 5000 inputs: see `claude-notes/signing.md`.
+  it whole. The timed tests of it: see `claude-notes/signing.md`.
 
 ## Tests
 
