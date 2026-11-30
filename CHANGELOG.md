@@ -93,6 +93,14 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
   with its last byte changed: the finalizer verifies a signature against
   the digest of the type of the input, so that one still verifies, and a
   node, which reads the type in the last byte, refuses it. No code changed.
+- **Tests of every field of a block node that is written and read.** Two
+  nodes with the same header are equal, so the identity tests of
+  `BlockNode` and of `HeaderMemory` compared 80 bytes of a node: a reader
+  that gave back another height, another chain work or another skip hash
+  passed them. Three tests now compare the four fields: a node from its
+  bytes with the readers of `Serial`, of cereal and of binary, a node from
+  its text, and the best node of a store from the text of the store. No
+  code changed.
 
 ### Changed
 
