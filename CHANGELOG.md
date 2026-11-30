@@ -338,6 +338,20 @@ is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
   coin. It now names the exception: with a sighash type that has
   `ANYONECANPAY`, the signature commits to the amount of its own coin only.
 
+- **The JSON identity tests compare the two encoders of a type.**
+  `testJson`, and with it every `JsonBox` and `MarshalJsonBox` given to
+  `testIdentity`, makes one example more for each type: what `toEncoding`
+  writes must be the JSON value of `toJSON`, as the documentation of aeson
+  asks, and what `marshalEncoding` writes must be the value of
+  `marshalValue`. The two identities that the helpers had do not show it. A
+  parser passes over a member that it does not know, so a `toEncoding` with
+  a member more than `toJSON` came back as the value, and every test
+  passed. A program then gives two JSON forms of one value: one where it
+  answers through `toEncoding`, as haskoin-store does, and another where it
+  calls `toJSON`. Every type of the library keeps the rule today. A spec of
+  another package that gives its own types to these helpers runs the new
+  example too, and it fails for a type whose encoders differ.
+
 ### Fixed
 
 - **`decodePsbt` names the PSBT of Bitcoin Cash Node when it refuses one,
