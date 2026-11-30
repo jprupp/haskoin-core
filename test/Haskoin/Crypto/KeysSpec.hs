@@ -52,8 +52,7 @@ identityTests =
         [ MarshalJsonBox $ (,) <$> arbitraryNetwork <*> arbitraryPrivateKey
         ],
       serialTests =
-        [ SerialBox arbitraryPrivateKey,
-          SerialBox arbitraryPublicKey
+        [ SerialBox arbitraryPublicKey
         ]
     }
 
@@ -61,6 +60,10 @@ spec :: Spec
 spec = do
   describe "Key pair property checks" $ do
     testIdentity $ identityTests
+    -- A private key has no cereal and no binary instance to compare with
+    -- its Serial instance, which a SerialBox asks for.
+    describe "Binary Encoding of a type with Serial alone" $
+      testSerial arbitraryPrivateKey
     prop "a compressed key is written in 33 bytes starting with 02 or 03, an uncompressed key in 65 bytes starting with 04" $
       forAll arbitraryKeyPair $ \(_, pub) ->
         let bytes = encodeSerial pub

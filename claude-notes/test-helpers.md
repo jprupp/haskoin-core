@@ -18,7 +18,14 @@ which every spec calls with its boxes, and the spec that defends them
   generator made with `sized` therefore gives the same values on each run:
   `largeOnly` of the spec uses this to show a fault at the sizes above 49.
 - `deriving newtype (Serial)` does not compile ("Couldn't match representation
-  of type: m Word8"): write the two methods.
+  of type: m Word8"): write the two methods. The cereal and binary
+  instances do derive: `deriving (...) via AsSerial T` of the spec.
+- A rule between two forms of a type (the two JSON encoders, an instance
+  against `Serial`) needs a type whose forms are each right and differ:
+  `ExtraMember`, `CerealWrites` and the like. `WrongEncoding` writes
+  another value, which an identity sees already.
+- A `SerialBox` needs the three classes. A type with `Serial` alone gets a
+  direct call of `testSerial`, as `PrivateKey` in `KeysSpec.hs`.
 
 ## What a changed helper can show
 
@@ -30,6 +37,15 @@ which every spec calls with its boxes, and the spec that defends them
 - So no test fails when `testSerial` loses its two lazy lines, nor when
   `testMarshal` loses one of its two lines: `unmarshalLazy` is `unmarshal`
   on the strict bytes. Do not look for such a test again.
+- Do not compare the text of `show` in a helper. Six types come back from
+  a write and a read equal by `==` with another text, by design: `Tx`,
+  `Block`, `BlockTxn`, `CompactBlock`, `MerkleBlock` (the working note on
+  `txContent`) and `XOnlyPubKey` (the parity byte).
+- A type whose `==` leaves fields out gets a test of its fields in its own
+  spec, as `nodeFields` of `BlockSpec.hs` for `BlockNode`.
+- No parser of a text value passes over a difference: a mutant of a
+  `marshalEncoding` that writes text fails the identity, not the comparison
+  of the encoders. Only an object with a member more shows that rule.
 - To see that a test of the spec can fail, change one line of a helper and
   run `haskell-dev test Arbitrary`: it runs this spec alone, in about 20
   seconds with the build.

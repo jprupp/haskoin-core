@@ -10,6 +10,7 @@ import Data.Aeson.Types qualified as A (parseEither)
 import Data.Bits (testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Map.Strict (Map)
@@ -49,12 +50,11 @@ spec = do
     prop "importSig . exportSig identity" $
       forAll arbitrarySignature $
         (\s -> importSig (exportSig s) == Just s) . lst3
-    prop "signature JSON identity" $
-      forAll arbitrarySignature $
-        (\s -> (A.decode . A.encode) s == Just s) . lst3
-    prop "getSig . putSig identity" $
-      forAll arbitrarySignature $
-        (\s -> decodeSerial (encodeSerial s) == Right s) . lst3
+    testIdentity
+      def
+        { jsonTests = [JsonBox (lst3 <$> arbitrarySignature)],
+          serialTests = [SerialBox (lst3 <$> arbitrarySignature)]
+        }
   describe "Signature vectors" $ do
     it "passes RFC6979 test vectors" $
       checkDistSig $ \file1 file2 -> do

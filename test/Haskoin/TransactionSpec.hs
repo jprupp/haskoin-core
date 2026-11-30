@@ -65,7 +65,8 @@ identityTests =
           JsonBox arbitraryOutPoint
         ],
       serialTests =
-        [ SerialBox $ arbitraryTx =<< arbitraryNetwork,
+        [ SerialBox arbitraryTxHash,
+          SerialBox $ arbitraryTx =<< arbitraryNetwork,
           SerialBox $ arbitraryWitnessTx =<< arbitraryNetwork,
           SerialBox $ arbitraryLegacyTx =<< arbitraryNetwork,
           SerialBox $ arbitraryTxIn =<< arbitraryNetwork,

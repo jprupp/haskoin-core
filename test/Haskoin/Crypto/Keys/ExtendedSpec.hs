@@ -59,7 +59,8 @@ identityTests =
         [ JsonBox arbitraryDerivPath,
           JsonBox arbitraryHardPath,
           JsonBox arbitrarySoftPath,
-          JsonBox arbitraryParsedPath
+          JsonBox arbitraryParsedPath,
+          JsonBox arbitraryFingerprint
         ],
       marshalJsonTests =
         [ MarshalJsonBox $ (,) <$> arbitraryNetwork <*> arbitraryXPrvKey,
@@ -69,7 +70,8 @@ identityTests =
       serialTests =
         [ SerialBox arbitraryDerivPath,
           SerialBox arbitraryHardPath,
-          SerialBox arbitrarySoftPath
+          SerialBox arbitrarySoftPath,
+          SerialBox arbitraryFingerprint
         ],
       marshalTests =
         [ MarshalBox $ (,) <$> arbitraryNetwork <*> arbitraryXPrvKey,

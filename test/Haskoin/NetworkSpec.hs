@@ -284,6 +284,7 @@ identityTests =
           SerialBox arbitraryVarString,
           SerialBox arbitraryNetworkAddress,
           SerialBox arbitraryNetworkAddressV2,
+          SerialBox ((.address) <$> arbitraryNetworkAddress),
           SerialBox arbitraryAddrV2,
           SerialBox arbitraryInvType,
           SerialBox arbitraryInvVector,
@@ -307,6 +308,8 @@ identityTests =
           SerialBox arbitraryFilterAdd,
           SerialBox arbitrarySendCompact,
           SerialBox arbitraryGetBlockTxn,
+          SerialBox (arbitraryCompactBlock =<< arbitraryNetwork),
+          SerialBox (arbitraryBlockTxn =<< arbitraryNetwork),
           SerialBox arbitraryGetCFilters,
           SerialBox arbitraryCFilter,
           SerialBox arbitraryGetCFHeaders,
@@ -324,14 +327,6 @@ spec = do
       forAll arbitraryNetwork $ \net ->
         forAll (arbitraryMessage net) $
           customCerealID (getMessage net) (putMessage net)
-    prop "Binary encoding/decoding identity for CompactBlock" $
-      forAll arbitraryNetwork $ \net ->
-        forAll (arbitraryCompactBlock net) $ \c ->
-          parse (runPutS (serialize c)) == Right c
-    prop "Binary encoding/decoding identity for BlockTxn" $
-      forAll arbitraryNetwork $ \net ->
-        forAll (arbitraryBlockTxn net) $ \b ->
-          parse (runPutS (serialize b)) == Right b
     prop "msgType is the command a message is sent with" $
       forAll arbitraryNetwork $ \net ->
         forAll (arbitraryMessage net) $ \m ->
