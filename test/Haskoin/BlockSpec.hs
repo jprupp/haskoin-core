@@ -14,7 +14,9 @@ import Control.Exception (evaluate)
 import Control.Monad
 import Control.Monad.State.Strict
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
+import qualified Data.Binary as Binary
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Lazy as L
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (deserialize, serialize)
@@ -24,6 +26,7 @@ import qualified Data.HashMap.Strict as HashMap
 import Data.Hashable (hash)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.Maybe (fromJust)
+import qualified Data.Serialize as Cereal
 import Data.String (fromString)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -238,6 +241,11 @@ connectAll net hs = connectBlocks net myTime hs >>= either error (const (return 
 
 genesisHash :: BlockHash
 genesisHash = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+
+-- | Every field of a node. Two nodes with the same header are equal, so a
+-- test of what a reader gives back compares these, and not the nodes.
+nodeFields :: BlockNode -> (BlockHeader, BlockHeight, BlockWork, BlockHash)
+nodeFields node = (node.header, node.height, node.work, node.skip)
 
 -- Three distinct transaction hashes for Merkle tree tests.
 txA, txB, txC :: TxHash
@@ -498,6 +506,18 @@ headerStoreSpec = describe "header store" $ do
         b = (genesisNode btc :: BlockNode) {work = 2}
     a == b `shouldBe` True
     hash a == hash b `shouldBe` True
+  prop "reads the height, the work and the skip hash of a node back from its bytes, with each of its readers" $
+    forAll arbitraryBlockNode $ \node -> do
+      let bytes = runPutS (serialize node)
+      nodeFields <$> runGetS deserialize bytes `shouldBe` Right (nodeFields node)
+      nodeFields <$> Cereal.decode bytes `shouldBe` Right (nodeFields node)
+      nodeFields (Binary.decode (L.fromStrict bytes)) `shouldBe` nodeFields node
+  prop "reads the height, the work and the skip hash of a node back from its text" $
+    forAll arbitraryBlockNode $ \node ->
+      nodeFields (read (show node)) `shouldBe` nodeFields node
+  prop "reads the height, the work and the skip hash of the best node back from the text of a store" $
+    forAll arbitraryHeaderMemory $ \store ->
+      nodeFields (read (show store) :: HeaderMemory).best `shouldBe` nodeFields store.best
   it "finds an added node by hash" $
     withChain btcRegTest (storeChain (evenlySpaced btcRegTest 600 3 0x207fffff) >>= \ns -> getBlockHeader (headerHash (last ns).header))
       `shouldSatisfy` maybe False ((== 3) . (.height))
