@@ -19,15 +19,15 @@
 -- mempool and relay, although a block may hold it. A wallet that publishes
 -- a transaction must meet these rules, or no node passes it on.
 --
--- The rules are ports of @policy/policy.cpp@, @policy/policy.h@,
--- @script/solver.cpp@ and of the checks of @MemPoolAccept::PreChecks@
+-- The rules are ports of @policy\/policy.cpp@, @policy\/policy.h@,
+-- @script\/solver.cpp@ and of the checks of @MemPoolAccept::PreChecks@
 -- (@validation.cpp@) that look at the transaction, the coins it spends and
 -- the chain only. 'preChecks' runs them in the order of the node, so that
 -- the first refusal is the one that @testmempoolaccept@ reports.
 --
 -- = Settings
 --
--- Where the node has a setting, 'Policy' has a field, and 'defaultPolicy'
+-- Where the node has a setting, t'Policy' has a field, and 'defaultPolicy'
 -- holds the defaults of the node. Where the node has a constant, so does
 -- this module, under the name of the node in its comment.
 --
@@ -52,8 +52,8 @@
 -- What waits for the script interpreter: the scripts of the inputs, run
 -- with the standard flags and then the mandatory ones
 -- (@PolicyScriptChecks@, @ConsensusScriptChecks@). 'preChecks' returns them
--- as 'PendingScripts'. The input scripts of P2SH inputs are turned into a
--- stack here by a small evaluator of pushes ('scriptSigStack'), which
+-- as @PendingScripts@. The input scripts of P2SH inputs are turned into a
+-- stack here by a small evaluator of pushes (@scriptSigStack@), which
 -- stands in for @EvalScript@ and is to be replaced by the interpreter.
 module Haskoin.Validation.BitcoinCore.Policy
   ( -- * Settings
@@ -248,7 +248,7 @@ trucVersion = 3
 trucMaxVSize :: Int64
 trucMaxVSize = 10000
 
--- | The forms of output scripts that @Solver@ of @script/solver.cpp@ tells
+-- | The forms of output scripts that @Solver@ of @script\/solver.cpp@ tells
 -- apart (@TxoutType@).
 data TxoutType
   = NonStandard
@@ -264,7 +264,7 @@ data TxoutType
   | WitnessUnknown
   deriving (Eq, Show, Enum, Bounded)
 
--- | @Solver@ of @script/solver.cpp@: the form of an output script, and what
+-- | @Solver@ of @script\/solver.cpp@: the form of an output script, and what
 -- the node reads out of it (the hash, the keys, the program; for a multisig
 -- the number of signatures as one byte, the keys, and the number of keys as
 -- one byte).
@@ -313,7 +313,7 @@ validPubKeySize k = case B.uncons k of
     | h == 4 || h == 6 || h == 7 -> B.length k == 65
   _ -> False
 
--- | @MatchMultisig@ of @script/solver.cpp@: a number of signatures, keys,
+-- | @MatchMultisig@ of @script\/solver.cpp@: a number of signatures, keys,
 -- their number, @OP_CHECKMULTISIG@. Gives the number of signatures and the
 -- keys.
 matchMultisig :: ByteString -> Maybe (Int, [ByteString])
@@ -337,7 +337,7 @@ matchMultisig s = do
         | validPubKeySize op.push -> collect (op.push : acc) r'
         | otherwise -> (reverse acc, Just op, r')
 
--- | @GetScriptNumber@ of @script/solver.cpp@: a number from @OP_1@ to
+-- | @GetScriptNumber@ of @script\/solver.cpp@: a number from @OP_1@ to
 -- @OP_16@, or pushed in its shortest form in at most four bytes, within a
 -- range.
 scriptNumber :: RawOp -> Int -> Int -> Maybe Int
@@ -352,7 +352,7 @@ scriptNumber op low high = do
           decodeMinimalNumber op.push
       | otherwise = Nothing
 
--- | @CheckMinimalPush@ of @script/script.cpp@, for an opcode that pushes.
+-- | @CheckMinimalPush@ of @script\/script.cpp@, for an opcode that pushes.
 minimalPush :: RawOp -> Bool
 minimalPush op = case B.unpack op.push of
   [] -> op.opcode == 0
@@ -376,7 +376,7 @@ decodeMinimalNumber bytes = case B.unsnoc bytes of
     let magnitude = B.foldr (\b acc -> acc * 256 + toInteger b) 0 (B.snoc front (top .&. 0x7f))
     Just (fromInteger (if top .&. 0x80 /= 0 then negate magnitude else magnitude))
 
--- | @IsStandard@ of @policy/policy.cpp@: the form of an output script, if
+-- | @IsStandard@ of @policy\/policy.cpp@: the form of an output script, if
 -- it is a standard one. A bare multisig is standard up to three keys.
 isStandard :: ByteString -> Maybe TxoutType
 isStandard s = case solver s of
@@ -391,7 +391,7 @@ isStandard s = case solver s of
     firstByte (x : _) = maybe 0 fst (B.uncons x)
     firstByte [] = 0
 
--- | @GetDustThreshold@ of @policy/policy.cpp@: the value under which an
+-- | @GetDustThreshold@ of @policy\/policy.cpp@: the value under which an
 -- output costs more to spend than it is worth, at a fee rate: the fee for
 -- the output and an input that spends it. An output that cannot be spent
 -- has none.
@@ -412,17 +412,17 @@ dustThreshold rate o
       | n <= 0xffffffff = 5
       | otherwise = 9
 
--- | @IsDust@ of @policy/policy.cpp@, with the value read as a signed
+-- | @IsDust@ of @policy\/policy.cpp@, with the value read as a signed
 -- 64-bit number as the node reads it.
 isDust :: FeeRate -> TxOut -> Bool
 isDust rate o = (fromIntegral o.value :: Int64) < dustThreshold rate o
 
--- | @GetDust@ of @policy/policy.cpp@: the indices of the outputs that are
+-- | @GetDust@ of @policy\/policy.cpp@: the indices of the outputs that are
 -- dust.
 getDust :: FeeRate -> Tx -> [Int]
 getDust rate tx = [i | (i, o) <- zip [0 ..] tx.outputs, isDust rate o]
 
--- | @IsStandardTx@ of @policy/policy.cpp@: the version, the weight, the
+-- | @IsStandardTx@ of @policy\/policy.cpp@: the version, the weight, the
 -- input scripts and the outputs, in the order of the node.
 isStandardTx :: Policy -> Tx -> Either TxError ()
 isStandardTx policy tx = do
@@ -445,13 +445,13 @@ isStandardTx policy tx = do
       Just Multisig | not policy.permitBareMultisig -> Left (BareMultisig i)
       Just _ -> Right left
 
--- | @ValidateInputsStandardness@ of @policy/policy.cpp@, given the outputs
+-- | @ValidateInputsStandardness@ of @policy\/policy.cpp@, given the outputs
 -- that the inputs spend, in order: the signature operations outside the
 -- witness within the limit of BIP 54, every spent output of a known form,
 -- and a redeem script of at most 'maxP2shSigOps' for P2SH.
 --
 -- The input scripts must have passed 'isStandardTx', which makes them push
--- data only, as 'preChecks' does: see 'scriptSigStack'.
+-- data only, as 'preChecks' does: see @scriptSigStack@.
 validateInputsStandardness :: Tx -> [TxOut] -> Either TxError ()
 validateInputsStandardness tx spent
   | isCoinBase tx = Right ()
@@ -478,7 +478,7 @@ validateInputsStandardness tx spent
             when (count > maxP2shSigOps) $ bad (RedeemScriptSigOps n count)
       _ -> Right ()
 
--- | @IsWitnessStandard@ of @policy/policy.cpp@, given the outputs that the
+-- | @IsWitnessStandard@ of @policy\/policy.cpp@, given the outputs that the
 -- inputs spend, in order: no witness for an output that is no witness
 -- program (nor for a pay-to-anchor output), the limits of P2WSH on the
 -- script and the stack, and for a Taproot spend no annex and the limit of
@@ -524,7 +524,7 @@ isWitnessStandard tx spent =
 lastOf :: [a] -> Maybe a
 lastOf = foldl (\_ x -> Just x) Nothing
 
--- | The stack that @EvalScript@ of @script/interpreter.cpp@ leaves after it
+-- | The stack that @EvalScript@ of @script\/interpreter.cpp@ leaves after it
 -- runs an input script with no flags, for an input script that only pushes
 -- data: the node checks the size of the script, of each push and of the
 -- stack, and refuses @OP_RESERVED@. 'Left' holds the message of the script
@@ -556,12 +556,12 @@ scriptSigStack script
       | depth + 1 > 1000 = Left "Stack size limit exceeded"
       | otherwise = go stack (depth + 1) rest
 
--- | @GetSigOpsAdjustedWeight@ of @policy/policy.cpp@: the weight, or the
+-- | @GetSigOpsAdjustedWeight@ of @policy\/policy.cpp@: the weight, or the
 -- signature operation cost times the bytes for each, whichever is more.
 sigOpsAdjustedWeight :: Int64 -> Int64 -> Int -> Int64
 sigOpsAdjustedWeight weight sigOpCost bytes = max weight (sigOpCost * fromIntegral bytes)
 
--- | @GetVirtualTransactionSize@ of @policy/policy.cpp@: the weight adjusted
+-- | @GetVirtualTransactionSize@ of @policy\/policy.cpp@: the weight adjusted
 -- for signature operations, divided by four and rounded up. This is the
 -- size that the node asks fees on.
 virtualTransactionSize :: Int64 -> Int64 -> Int -> Int64

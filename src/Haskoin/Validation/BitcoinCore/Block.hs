@@ -33,7 +33,7 @@
 -- (@TestBlockValidity@), so that the first refusal is the one that the node
 -- gives. Its result holds what the caller needs next: the coins spent and
 -- made, to update its set of coins and to undo the block, the fees, and the
--- scripts still to run ('PendingScripts'), which the script interpreter
+-- scripts still to run (@PendingScripts@), which the script interpreter
 -- checks. The node runs those scripts in parallel and reports a failure
 -- after the check of the coinbase value, which is the order these
 -- functions leave the caller with.
@@ -46,7 +46,7 @@
 --
 -- = Below the anchor
 --
--- A block below the anchor of the network (see @doc/validation/README.md@)
+-- A block below the anchor of the network (see @doc\/validation\/README.md@)
 -- is not validated: 'applyBlock' checks its Merkle root, so that its
 -- transactions are those its header commits to, and does the bookkeeping
 -- of its coins.
@@ -173,7 +173,7 @@ data BlockError
   deriving (Eq, Show)
 
 -- | The class of a failure (@BlockValidationResult@ of
--- @consensus/validation.h@): whether the block breaks the rules, or its
+-- @consensus\/validation.h@): whether the block breaks the rules, or its
 -- content does not match what the header commits to, which may be the
 -- fault of whoever sent it and not of the block.
 data BlockValidationResult
@@ -224,7 +224,7 @@ blockResult e = case e of
   UnexpectedWitness -> BlockMutated
   _ -> BlockConsensus
 
--- | @ComputeMerkleRoot@ of @consensus/merkle.cpp@: the root of a Merkle
+-- | @ComputeMerkleRoot@ of @consensus\/merkle.cpp@: the root of a Merkle
 -- tree, and whether some level pairs two equal hashes (which is how a
 -- list with a repeated tail can have the root of a shorter one,
 -- CVE-2012-2459). The last hash of a level of odd length is paired with
@@ -250,12 +250,12 @@ computeMerkleRoot leaves = go leaves False
 zeroHash :: Hash256
 zeroHash = nullOutPoint.hash.get
 
--- | @BlockMerkleRoot@ of @consensus/merkle.cpp@, over the ids of the
+-- | @BlockMerkleRoot@ of @consensus\/merkle.cpp@, over the ids of the
 -- transactions.
 blockMerkleRoot :: Block -> (Hash256, Bool)
 blockMerkleRoot block = computeMerkleRoot (map (\t -> (txHash t).get) block.txs)
 
--- | @BlockWitnessMerkleRoot@ of @consensus/merkle.cpp@, over the witness
+-- | @BlockWitnessMerkleRoot@ of @consensus\/merkle.cpp@, over the witness
 -- ids of the transactions, with zero for the coinbase.
 blockWitnessMerkleRoot :: Block -> Hash256
 blockWitnessMerkleRoot block = case block.txs of
@@ -270,7 +270,7 @@ checkMerkleRoot block = do
   unless (root == block.header.merkle) $ Left BadTxnMrklRoot
   when mutated $ Left BadTxnsDuplicate
 
--- | @GetWitnessCommitmentIndex@ of @consensus/validation.h@: the last output
+-- | @GetWitnessCommitmentIndex@ of @consensus\/validation.h@: the last output
 -- of the coinbase whose script is at least 38 bytes and starts with
 -- @OP_RETURN@, a push of 36 bytes and @aa21a9ed@.
 witnessCommitmentIndex :: Block -> Maybe Int
@@ -340,7 +340,7 @@ blockStrippedSize block = 80 + compactSize (length block.txs) + sum (map txStrip
 blockTotalSize :: Block -> Int
 blockTotalSize block = 80 + compactSize (length block.txs) + sum (map txTotalSize block.txs)
 
--- | @GetBlockWeight@ of @consensus/validation.h@: three times the size
+-- | @GetBlockWeight@ of @consensus\/validation.h@: three times the size
 -- without witness, plus the size with it.
 blockWeight :: Block -> Int
 blockWeight block = 3 * blockStrippedSize block + blockTotalSize block
@@ -630,8 +630,8 @@ validateBlock net ctx view block = do
 -- The two coinbases of the main chain that repeat earlier ones (blocks
 -- 91842 and 91880 repeat those of 91812 and 91722, BIP 30) need no special
 -- case: an output that is made again replaces the coin of the same
--- outpoint, as @AddCoins@ does in the node. 'created' holds the new coin,
--- and the old one is not in 'spent', so a caller that writes 'created'
+-- outpoint, as @AddCoins@ does in the node. @created@ holds the new coin,
+-- and the old one is not in @spent@, so a caller that writes @created@
 -- over its set of coins and removes it to undo the block ends where the
 -- node ends: the earlier coin is lost for good, which is why those two
 -- coinbases can never be spent (@IsBIP30Unspendable@). Nothing is asked of

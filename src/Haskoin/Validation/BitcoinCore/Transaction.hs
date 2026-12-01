@@ -17,8 +17,8 @@
 --
 -- The block rules ("consensus") of one Bitcoin transaction that run no
 -- script, as Bitcoin Core 32.1 has them: what a transaction must be on its
--- own ('checkTransaction', @consensus/tx_check.cpp@), what it must be
--- against the coins it spends ('checkTxInputs', @consensus/tx_verify.cpp@),
+-- own ('checkTransaction', @consensus\/tx_check.cpp@), what it must be
+-- against the coins it spends ('checkTxInputs', @consensus\/tx_verify.cpp@),
 -- when it may be mined ('isFinalTx' and the sequence locks of BIP 68 and
 -- 113), and what its signature operations cost ('transactionSigOpCost').
 --
@@ -27,10 +27,10 @@
 -- A node checks a transaction in two passes: first everything that needs
 -- no script, which is cheap, and then the script of every input. This
 -- module is the first pass. The second is
--- "Haskoin.Validation.BitcoinCore.Interpreter", and the functions that
+-- @Haskoin.Validation.BitcoinCore.Interpreter@, and the functions that
 -- check a whole transaction or block ("Haskoin.Validation.BitcoinCore.Policy"
 -- and "Haskoin.Validation.BitcoinCore.Block") hand back what the second
--- pass needs ('PendingScripts') instead of running it. That keeps each
+-- pass needs (@PendingScripts@) instead of running it. That keeps each
 -- function a port of one function of the node, and lets each pass be
 -- read and tested against the node on its own.
 --
@@ -39,7 +39,7 @@
 -- The node takes flags that switch rules on by height (@SCRIPT_VERIFY_P2SH@,
 -- @SCRIPT_VERIFY_WITNESS@, @LOCKTIME_VERIFY_SEQUENCE@). Every one of them
 -- is on for any block that this library validates in full (see
--- @doc/validation/README.md@), so the functions here take no flags: they
+-- @doc\/validation\/README.md@), so the functions here take no flags: they
 -- are the node with those flags set.
 --
 -- = Errors
@@ -271,7 +271,7 @@ data NonStandardInput
   deriving (Eq, Show)
 
 -- | The class of a failure, as the node tells it to its peer logic
--- (@TxValidationResult@ of @consensus/validation.h@): whether the
+-- (@TxValidationResult@ of @consensus\/validation.h@): whether the
 -- transaction breaks the rules of the chain, only the policy of the node,
 -- or may be good later.
 data TxValidationResult
@@ -453,7 +453,7 @@ isCoinBase tx = case tx.inputs of
   [i] -> i.outpoint == nullOutPoint
   _ -> False
 
--- | @CheckTransaction@ of @consensus/tx_check.cpp@: what a transaction must
+-- | @CheckTransaction@ of @consensus\/tx_check.cpp@: what a transaction must
 -- be whatever its context, in the order of the node, so that the first
 -- error is the one the node gives. It does not look at the witness, which
 -- a third party can change without changing the id of the transaction:
@@ -505,7 +505,7 @@ data CheckedInputs = CheckedInputs
 -- | The scripts of a transaction that are still to run: the transaction
 -- and the output that each of its inputs spends, in order. The script check
 -- of input @i@ is @verifyScript flags context i@ of
--- "Haskoin.Validation.BitcoinCore.Interpreter", for each input, with one
+-- @Haskoin.Validation.BitcoinCore.Interpreter@, for each input, with one
 -- context built from these for the whole transaction, as the node builds
 -- @PrecomputedTransactionData@ once for it.
 data PendingScripts = PendingScripts
@@ -514,7 +514,7 @@ data PendingScripts = PendingScripts
   }
   deriving (Eq, Show)
 
--- | @Consensus::CheckTxInputs@ of @consensus/tx_verify.cpp@: every input
+-- | @Consensus::CheckTxInputs@ of @consensus\/tx_verify.cpp@: every input
 -- spends an output that is there; an output of a coinbase is
 -- 'coinbaseMaturity' blocks deep; the inputs are in range, and worth at
 -- least the outputs. Returns the coins spent and the fee.
@@ -542,7 +542,7 @@ checkTxInputs view spendHeight tx = do
       unless (moneyRange v && moneyRange total') $ Left InputValuesOutOfRange
       return total'
 
--- | @IsFinalTx@ of @consensus/tx_verify.cpp@: whether a transaction may be
+-- | @IsFinalTx@ of @consensus\/tx_verify.cpp@: whether a transaction may be
 -- in a block of this height whose lock times are compared with this time.
 -- Since BIP 113 that time is the median time past of the parent block.
 -- The lock time is waived when every input has 'sequenceFinal'.
@@ -567,7 +567,7 @@ data SequenceLock = SequenceLock
   }
   deriving (Eq, Show)
 
--- | @CalculateSequenceLocks@ of @consensus/tx_verify.cpp@ (BIP 68), given
+-- | @CalculateSequenceLocks@ of @consensus\/tx_verify.cpp@ (BIP 68), given
 -- the height of the coin that each input spends, in order, and where the
 -- chain stands. A lock in time counts from the median time past of the
 -- block before the one that holds the coin ('medianTimeAt' of the
@@ -600,21 +600,21 @@ calculateSequenceLocks ctx tx prevHeights
           let wait = fromIntegral (input.sequence .&. sequenceLocktimeMask) :: Int64
            in Just (SequenceLock (max acc.height (fromIntegral coinHeight + wait - 1)) acc.time)
 
--- | @EvaluateSequenceLocks@ of @consensus/tx_verify.cpp@: whether the
+-- | @EvaluateSequenceLocks@ of @consensus\/tx_verify.cpp@: whether the
 -- locks have passed for the block of the context, whose parent has its
 -- median time past.
 evaluateSequenceLocks :: ChainContext -> SequenceLock -> Bool
 evaluateSequenceLocks ctx lock =
   not (lock.height >= fromIntegral ctx.height || lock.time >= fromIntegral ctx.medianTimePast)
 
--- | @SequenceLocks@ of @consensus/tx_verify.cpp@: 'calculateSequenceLocks'
+-- | @SequenceLocks@ of @consensus\/tx_verify.cpp@: 'calculateSequenceLocks'
 -- then 'evaluateSequenceLocks'. A lock that the context cannot evaluate has
 -- not passed.
 sequenceLocks :: ChainContext -> Tx -> [BlockHeight] -> Bool
 sequenceLocks ctx tx prevHeights =
   maybe False (evaluateSequenceLocks ctx) (calculateSequenceLocks ctx tx prevHeights)
 
--- | @GetLegacySigOpCount@ of @consensus/tx_verify.cpp@: the signature
+-- | @GetLegacySigOpCount@ of @consensus\/tx_verify.cpp@: the signature
 -- operations of the input and output scripts, counted the old way, which
 -- counts 'maxPubKeysPerMultisig' for any @OP_CHECKMULTISIG@.
 legacySigOpCount :: Tx -> Int
@@ -622,7 +622,7 @@ legacySigOpCount tx =
   sum (map (\i -> scriptSigOpCount False i.script) tx.inputs)
     + sum (map (\o -> scriptSigOpCount False o.script) tx.outputs)
 
--- | @GetP2SHSigOpCount@ of @consensus/tx_verify.cpp@: the signature
+-- | @GetP2SHSigOpCount@ of @consensus\/tx_verify.cpp@: the signature
 -- operations of the redeem scripts of the inputs that spend P2SH outputs,
 -- given the outputs that the inputs spend, in order. Zero for a coinbase.
 p2shSigOpCount :: Tx -> [TxOut] -> Int
@@ -635,7 +635,7 @@ p2shSigOpCount tx spent
       | isPayToScriptHash prev.script = p2shScriptSigOpCount prev.script input.script
       | otherwise = 0
 
--- | @CountWitnessSigOps@ of @script/interpreter.cpp@: the signature
+-- | @CountWitnessSigOps@ of @script\/interpreter.cpp@: the signature
 -- operations of the witness of an input, given its input script, the output
 -- script that it spends and its witness stack. Only version 0 programs have
 -- any: one for a key hash, and those of the witness script for a script
@@ -659,7 +659,7 @@ countWitnessSigOps scriptSig scriptPubKey witness =
     lastOf :: [a] -> Maybe a
     lastOf = foldl (\_ x -> Just x) Nothing
 
--- | @GetTransactionSigOpCost@ of @consensus/tx_verify.cpp@: the signature
+-- | @GetTransactionSigOpCost@ of @consensus\/tx_verify.cpp@: the signature
 -- operation cost of a transaction, given the outputs that its inputs spend,
 -- in order: four for each legacy and P2SH operation, one for each witness
 -- operation. A coinbase counts its legacy operations only, and its spent
@@ -679,7 +679,7 @@ transactionSigOpCost tx spent
     witnessOps :: TxIn -> TxOut -> WitnessStack -> Int
     witnessOps input prev = countWitnessSigOps input.script prev.script
 
--- | @CScript::GetSigOpCount(bool)@ of @script/script.cpp@: the signature
+-- | @CScript::GetSigOpCount(bool)@ of @script\/script.cpp@: the signature
 -- operations of a script, read up to the first operation that cannot be
 -- read. Accurate counting ('True') counts the keys of an
 -- @OP_CHECKMULTISIG@ after @OP_1@ to @OP_16@; otherwise every one counts
@@ -699,7 +699,7 @@ scriptSigOpCount accurate = go 0 0xff
       | accurate && lastOp >= 0x51 && lastOp <= 0x60 = fromIntegral (lastOp - 0x50)
       | otherwise = maxPubKeysPerMultisig
 
--- | @CScript::GetSigOpCount(const CScript&)@ of @script/script.cpp@: the
+-- | @CScript::GetSigOpCount(const CScript&)@ of @script\/script.cpp@: the
 -- signature operations of an output script and the input script that
 -- spends it. For a P2SH output, those of the redeem script, which is the
 -- last push of the input script, counted accurately; zero if the input
@@ -719,18 +719,18 @@ txStrippedSize tx = sizeDirect (serialize (tx {witness = []} :: Tx))
 txTotalSize :: Tx -> Int
 txTotalSize tx = sizeDirect (serialize tx)
 
--- | @GetTransactionWeight@ of @consensus/validation.h@: three times the size
+-- | @GetTransactionWeight@ of @consensus\/validation.h@: three times the size
 -- without witness, plus the size with it. The library's 'txWeight'.
 transactionWeight :: Tx -> Int
 transactionWeight = txWeight
 
 -- | The witness stack of each input, in order: empty for an input that the
 -- witness list leaves out, and none for a stack beyond the inputs, as
--- 'Tx' explains.
+-- t'Tx' explains.
 inputWitnesses :: Tx -> [WitnessStack]
 inputWitnesses tx = zipWith const (tx.witness ++ repeat []) tx.inputs
 
--- | One operation of a script as @GetScriptOp@ of @script/script.cpp@ reads
+-- | One operation of a script as @GetScriptOp@ of @script\/script.cpp@ reads
 -- it: its opcode, and the data it pushes, empty for an opcode that pushes
 -- none.
 data RawOp = RawOp
@@ -739,7 +739,7 @@ data RawOp = RawOp
   }
   deriving (Eq, Show)
 
--- | @GetScriptOp@ of @script/script.cpp@: the first operation of a script
+-- | @GetScriptOp@ of @script\/script.cpp@: the first operation of a script
 -- and the rest of it, or 'Nothing' at the end of the script or when the
 -- operation cannot be read (a push longer than what is left). Each step
 -- takes at least one byte, so a loop over it ends.
@@ -770,7 +770,7 @@ getRawOp s = do
               value = B.foldr' (\b acc -> acc * 256 .|. toInteger b) 0 bytes
            in Just (value, body)
 
--- | @CScript::IsPushOnly@ of @script/script.cpp@: every operation of the
+-- | @CScript::IsPushOnly@ of @script\/script.cpp@: every operation of the
 -- script can be read and pushes data or a number. @OP_RESERVED@ counts as a
 -- push here, as in the node.
 isPushOnly :: ByteString -> Bool
