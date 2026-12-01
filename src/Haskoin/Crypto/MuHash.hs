@@ -50,8 +50,9 @@
 -- them. An update allocates the 384 bytes of the new number and nothing
 -- else; 'insertMany' and 'removeMany' allocate them once for each batch
 -- of 256 items, and keep the number in the limbs of the kernel in
--- between. A batch is short so that a call of the kernel never holds up
--- the garbage collector for long (see 'kernelBatch').
+-- between. A batch is short, about half a millisecond, because the calls
+-- are @unsafe@ in the sense of the FFI: while one runs, no garbage
+-- collection can start on any core.
 --
 -- Before, the numbers were 'Integer's (GMP), and the keystream that of
 -- crypton. A product of GMP alone is twice as fast as that of the kernel
