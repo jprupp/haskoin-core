@@ -162,6 +162,8 @@ compareTx chain i tx = do
       RejectInvalid -> "16"
       RejectNonstandard -> "64"
       RejectInsufficientFee -> "66"
+      RejectDuplicate -> "18"
+      RejectHighFee -> "256"
       RejectNone -> "0"
 
 -- | A block 103 with the transaction: the verdict of the library and that

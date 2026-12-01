@@ -309,6 +309,25 @@ data TxError
     -- input at this index fails even with the mandatory flags; the error is
     -- that of the second run. The node bans the peer for it.
     TxScriptMandatory !Int !ScriptError
+  | -- | @txn-already-in-mempool@ (mempool): the mempool has the
+    -- transaction.
+    TxAlreadyInMempool
+  | -- | @txn-mempool-conflict@ (mempool): a transaction of the mempool
+    -- spends an input. Bitcoin Cash Node has no replacement: the first
+    -- spend stays, and the mempool may make a double-spend proof.
+    TxMempoolConflict
+  | -- | @txn-already-known@ (mempool): an input is missing and an output
+    -- of the transaction is a coin of the chain.
+    TxAlreadyKnown
+  | -- | @absurdly-high-fee@ (an argument of the RPC): the fee and the most
+    -- the call allows.
+    TxAbsurdlyHighFee !Word64 !Word64
+  | -- | @mempool min fee not met@ (mempool): the modified fee and what a
+    -- full mempool asks for its virtual size.
+    TxMempoolMinFeeNotMet !Int64 !Int64
+  | -- | @mempool full@ (mempool): the transaction went in, and the size
+    -- limit evicted it at once.
+    TxMempoolFull
   deriving (Eq, Show)
 
 -- | The reject reason of the node, as its log, its peers and its RPC show
@@ -366,6 +385,12 @@ rejectReason = \case
     "non-mandatory-script-verify-flag (" <> T.pack (scriptErrorString e) <> ")"
   TxScriptMandatory _ e ->
     "mandatory-script-verify-flag-failed (" <> T.pack (scriptErrorString e) <> ")"
+  TxAlreadyInMempool -> "txn-already-in-mempool"
+  TxMempoolConflict -> "txn-mempool-conflict"
+  TxAlreadyKnown -> "txn-already-known"
+  TxAbsurdlyHighFee _ _ -> "absurdly-high-fee"
+  TxMempoolMinFeeNotMet _ _ -> "mempool min fee not met"
+  TxMempoolFull -> "mempool full"
 
 -- | Is the refusal one the node gives? Every constructor of 'TxError' but
 -- 'TxUnknownMedianTime', which says that the caller did not give a fact.
@@ -383,6 +408,12 @@ data RejectCode
     RejectNonstandard
   | -- | @REJECT_INSUFFICIENTFEE@
     RejectInsufficientFee
+  | -- | @REJECT_DUPLICATE@: the mempool has the transaction, or one that
+    -- spends the same coin, or the chain has its outputs.
+    RejectDuplicate
+  | -- | @REJECT_HIGHFEE@ (0x100): a fee over the limit of the RPC. Never
+    -- sent to a peer: it does not fit in the byte of a @reject@ message.
+    RejectHighFee
   | -- | No reject at all: the transaction waits for its parents
     -- ('TxMissingInputs'), or the caller did not give a fact the rules need
     -- ('TxUnknownMedianTime').
@@ -412,6 +443,12 @@ rejectCode = \case
   TxMissingInputs _ -> RejectNone
   TxUnknownMedianTime _ -> RejectNone
   TxMinRelayFeeNotMet _ _ -> RejectInsufficientFee
+  TxAlreadyInMempool -> RejectDuplicate
+  TxMempoolConflict -> RejectDuplicate
+  TxAlreadyKnown -> RejectDuplicate
+  TxAbsurdlyHighFee _ _ -> RejectHighFee
+  TxMempoolMinFeeNotMet _ _ -> RejectInsufficientFee
+  TxMempoolFull -> RejectInsufficientFee
   _ -> RejectInvalid
 
 -- | How much the node holds the refusal against the peer that sent the
