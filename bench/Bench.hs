@@ -76,7 +76,6 @@ import Data.Text.Lazy qualified as LT
 import Data.Map.Strict qualified as Map
 import Data.Word (Word32, Word64)
 import Haskoin
-import Haskoin.Util.Helpers (readTestFile)
 import Haskoin.Validation.BitcoinCore.Block (validateBlock)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
 import Numeric (showIntAtBase)
