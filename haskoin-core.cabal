@@ -438,6 +438,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.FuzzSpec
       Haskoin.Validation.BitcoinCashNode.InterpreterSpec
       Haskoin.Validation.BitcoinCashNode.MainnetSpec
+      Haskoin.Validation.BitcoinCashNode.MempoolFuzz
       Haskoin.Validation.BitcoinCashNode.MempoolNodeSpec
       Haskoin.Validation.BitcoinCashNode.MempoolSpec
       Haskoin.Validation.BitcoinCashNode.NodeSpec
