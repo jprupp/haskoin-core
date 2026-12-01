@@ -128,7 +128,7 @@ module Haskoin.Validation.BitcoinCashNode.Block
 where
 
 import Control.Monad (forM_, unless, when)
-import Data.Bits (shiftR, (.&.))
+import Data.Bits (shiftR)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Map.Strict (Map)
@@ -136,7 +136,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Word (Word64, Word8)
+import Data.Word (Word64)
 import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight)
 import Haskoin.Block.Merkle (hash2)
 import Haskoin.Crypto.Hash (Hash256)
@@ -147,6 +147,7 @@ import Haskoin.Validation.BitcoinCashNode.Interpreter
     ScriptMetrics (..),
     blockFlags,
   )
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Number (encodeNumber)
 import Haskoin.Validation.BitcoinCashNode.Transaction
   ( ScriptInput,
     TxError (..),
@@ -316,24 +317,14 @@ checkBlock b = do
 
 -- | The start of the coinbase script that BIP 34 asks for: the height,
 -- pushed as @CScript() << height@ pushes it (@OP_1@ to @OP_16@ for small
--- heights).
+-- heights), with the number written by the interpreter's 'encodeNumber'.
 coinbaseHeightPrefix :: BlockHeight -> ByteString
 coinbaseHeightPrefix h
   | h == 0 = B.singleton 0x00
   | h <= 16 = B.singleton (0x50 + fromIntegral h)
   | otherwise = B.cons (fromIntegral (B.length num)) num
   where
-    num = scriptNum (toInteger h)
-    -- the little-endian magnitude, with a byte for the sign bit if needed
-    scriptNum :: Integer -> ByteString
-    scriptNum n =
-      let byte k
-            | k == 0 = Nothing
-            | otherwise = Just (fromIntegral (k .&. 0xff) :: Word8, k `shiftR` 8)
-          bytes = B.unfoldr byte n
-       in case B.unsnoc bytes of
-            Just (_, l) | l .&. 0x80 /= 0 -> B.snoc bytes 0x00
-            _ -> bytes
+    num = encodeNumber (toInteger h)
 
 -- | @ContextualCheckBlock@ of @validation.cpp@: the canonical order of the
 -- transactions after the coinbase, each transaction against the height and
