@@ -60,7 +60,7 @@ module Haskoin.Transaction.Builder
 where
 
 import Control.Monad (foldM, join, mfilter, unless, when)
-import Control.Monad.Identity (runIdentity)
+import Data.Functor.Identity (runIdentity)
 import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (popCount, testBit)
 import Data.ByteString qualified as B
