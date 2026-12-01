@@ -36,22 +36,17 @@ where
 
 import Control.DeepSeq
 import Control.Monad
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
 import Data.Aeson.Encoding
 import qualified Data.ByteString as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Either
-import Data.Hashable
 import Data.List
 import qualified Data.Map.Strict as Map
 import Data.Maybe
 import qualified Data.Vector as V
 import Data.Word
 import GHC.Generics
-import Haskoin.Address
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Signature
@@ -100,8 +95,8 @@ instance ToJSON SigInput where
         "outpoint" .= o,
         "sighash" .= h
       ]
-        ++ [ "redeem" .= toJSON r
-           | r <- maybeToList r
+        ++ [ "redeem" .= toJSON red
+           | red <- maybeToList r
            ]
 
   toEncoding (SigInput s v o h r) =
@@ -166,7 +161,7 @@ signTx net otx sigis allKeys
       let spends = map fst signed
       return
         otx
-          { inputs = zipWith (\TxIn {..} (signedScript, _) -> TxIn {script = signedScript, ..}) ti spends,
+          { inputs = zipWith (\(TxIn o _ s) (signedScript, _) -> TxIn o signedScript s) ti spends,
             witness = if any snd signed then map snd spends else otx.witness
           }
   where
@@ -330,7 +325,7 @@ signInput ::
 signInput net tx i sigi@(SigInput so _ _ _ _, _) key = do
   (signedScript, stack) <- signSpend net (txSigHashes tx) i sigi key (inputSpend tx i)
   stacks <- if isSegwit so then withStack "Invalid number of witness stacks" tx i stack else Right tx.witness
-  return tx {inputs = updateIndex i tx.inputs (\TxIn {..} -> TxIn {script = signedScript, ..}), witness = stacks}
+  return tx {inputs = updateIndex i tx.inputs (\(TxIn o _ s) -> TxIn o signedScript s), witness = stacks}
 
 -- | 'signInput' on the input script and the witness stack of the input,
 -- with what the digests of the inputs share. It gives the two as the

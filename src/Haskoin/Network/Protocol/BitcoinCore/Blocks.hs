@@ -739,6 +739,11 @@ processBlock viaCompact verdict _ = do
           misbehaving $ netProcessing 2056 "invalid block (cached invalid)"
       | otherwise -> return ()
     BlockMissingParent -> misbehaving $ netProcessing 2067 "invalid block (missing parent)"
+    -- Bitcoin Core has no reject code: the verdict is an invalid block, and
+    -- its score tells whether the peer is to blame.
+    BlockRejected _ dos _
+      | dos > 0 && not viaCompact -> misbehaving $ netProcessing 2047 "invalid block (rejected)"
+      | otherwise -> return ()
 
 -- | @cmpctblock@ (line 4785). Ignored in blocks-only mode and from a peer
 -- that never offered compact blocks. A block the node did not ask for is

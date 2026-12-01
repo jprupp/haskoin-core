@@ -67,7 +67,6 @@ import Data.Hashable (Hashable)
 import Data.Serialize (Serialize (..))
 import Data.String (IsString, fromString)
 import Data.String.Conversions (cs)
-import Data.Void (Void)
 import Data.Word (Word32, Word8)
 import Foreign.Marshal.Alloc (allocaBytesAligned)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
@@ -75,7 +74,6 @@ import GHC.Generics (Generic)
 import GHC.Records (HasField (..))
 import Haskoin.Util.Direct (getShortBytes, putShortBytes)
 import Haskoin.Util.Helpers
-import Haskoin.Util.Marshal
 import System.IO.Unsafe (unsafeDupablePerformIO)
 import Text.Read as R
 

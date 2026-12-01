@@ -21,11 +21,9 @@ import Data.Word (Word32, Word64)
 import Haskoin.Address
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Keys.Extended (XPubKey (..), listToPath)
-import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction
-import Haskoin.Transaction.Segwit (isSegwit)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Keys
@@ -401,10 +399,10 @@ legacySingle net si =
 
 -- | Arbitrary outputs whose values add up to at most the amount given
 arbitraryOutputsWithin :: Network -> Word64 -> Int -> Gen [TxOut]
-arbitraryOutputsWithin net total count =
+arbitraryOutputsWithin net budget count =
   vectorOf count $
     TxOut
-      <$> choose (0, total `div` fromIntegral count)
+      <$> choose (0, budget `div` fromIntegral count)
       <*> (encodeSerial <$> arbitraryScriptOutput net)
 
 -- | Arbitrary transaction with empty inputs.
@@ -553,7 +551,7 @@ arbitraryPsbt net = do
             maybeField (insertFinalScriptSig <$> arbitraryBS),
             maybeField (insertFinalScriptWitness <$> resize 3 (listOf arbitraryBS)),
             derivations insertInputDerivation,
-            partialSignatures,
+            partialSigs,
             maybeField (insertInputTapInternalKey <$> point),
             maybeField (insertInputTapMerkleRoot <$> digest),
             maybeField (insertTapKeySig <$> arbitraryTapSig),
@@ -580,7 +578,7 @@ arbitraryPsbt net = do
       return $ foldr (\(key, derivation) inserted -> insert key derivation . inserted) id records
     -- Signatures of a sighash type the network defines, under keys that
     -- need not be theirs: a PSBT is read without verifying them
-    partialSignatures = do
+    partialSigs = do
       signatures <- resize 2 (listOf ((,) <$> (snd <$> arbitraryKeyPair) <*> ((\(_, _, signature) -> encodeTxSig net signature) <$> arbitraryTxSignature net)))
       return $ foldr (\(key, signature) inserted -> insertPartialSignature key signature . inserted) id signatures
     point = (.point) . snd <$> arbitraryKeyPair

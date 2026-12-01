@@ -178,9 +178,9 @@ recipe net = \case
   LongPush ->
     Recipe <$> arbitraryLegacySigInput net <*> pure False <*> pure (onInputScript longerPush)
   LongProgramPush ->
-    Recipe <$> witness <*> pure True <*> pure (onInputScript longerPush)
+    Recipe <$> witnessInput <*> pure True <*> pure (onInputScript longerPush)
   HighS ->
-    Recipe <$> oneof (arbitraryLegacySigInput net : [witness | net.segWit]) <*> arbitrary <*> pure (return . withHighS)
+    Recipe <$> oneof (arbitraryLegacySigInput net : [witnessInput | net.segWit]) <*> arbitrary <*> pure (return . withHighS)
   HybridKey -> do
     secret <- arbitraryPrivateKey
     let shown = hybridKey (derivePubKey secret.key)
@@ -203,7 +203,7 @@ recipe net = \case
       <*> pure (onCoinScript longerPush)
   where
     bareMultisig = arbitraryMSSigInput net
-    witness
+    witnessInput
       | net.segWit = arbitraryWitnessSigInput net
       | otherwise = error "arbitraryRespelled: this network has no SegWit"
     keyHashCoin [] = error "arbitraryRespelled: this network has no SegWit"

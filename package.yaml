@@ -16,6 +16,12 @@ extra-source-files:
   - data/*.txt
   - README.md
   - CHANGELOG.md
+ghc-options:
+  - -Wall
+  - -Wcompat
+  - -Wincomplete-uni-patterns
+  - -Wincomplete-record-updates
+  - -Wredundant-constraints
 dependencies:
   - aeson >= 1.4.6.0
   - array >= 0.5.4.0

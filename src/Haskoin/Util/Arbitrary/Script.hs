@@ -12,13 +12,12 @@
 -- Portability : POSIX
 module Haskoin.Util.Arbitrary.Script where
 
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.ByteString qualified as B
 import Data.Maybe
 import Data.Word
 import Haskoin.Address
 import Haskoin.Crypto.Keys.Common
-import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction.Common

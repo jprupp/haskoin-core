@@ -75,11 +75,9 @@ where
 
 import Control.Monad
 import Control.Monad.Except (ExceptT (..), liftEither)
-import Crypto.Secp256k1
 import Data.Aeson (eitherDecodeFileStrict)
 import Data.Aeson.Encoding
 import Data.Aeson.Types
-import Data.Base16.Types
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -95,12 +93,10 @@ import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe qualified as BU
 import Data.Bytes.Get
 import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Char (toLower)
 import Data.Int
 import Data.IntMap (IntMap)
 import Data.IntMap qualified as IntMap
-import Data.List
 import Data.Serialize qualified as S
 import Data.Text (Text)
 import Data.Text.Encoding qualified as T
@@ -110,7 +106,6 @@ import Data.Word
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
 import GHC.Num (integerLog2)
-import Test.Hspec
 
 -- ByteString helpers
 
@@ -124,11 +119,11 @@ import Test.Hspec
 -- this takes close to linear time.
 bsToInteger :: ByteString -> Integer
 bsToInteger bytes
-  | B.length bytes <= 8 = toInteger (B.foldl' append (0 :: Word64) bytes)
+  | B.length bytes <= 8 = toInteger (B.foldl' push (0 :: Word64) bytes)
   | otherwise = bsToInteger high `shiftL` (8 * B.length low) .|. bsToInteger low
   where
     (high, low) = B.splitAt (B.length bytes `div` 2) bytes
-    append word byte = word `shiftL` 8 .|. fromIntegral byte
+    push acc byte = acc `shiftL` 8 .|. fromIntegral byte
 
 -- | Encode an 'Integer' to a 'ByteString' as big endian, in the fewest bytes
 -- that hold it: zero is one zero byte. Raises an error for a negative
@@ -166,9 +161,9 @@ pokeBigEndian ptr count n
   where
     -- the half of the bytes that are least significant
     low = count `div` 2
-    word = fromInteger n :: Word64
+    low64 = fromInteger n :: Word64
     byteAt :: Int -> Word8
-    byteAt i = fromIntegral (word `shiftR` (8 * i))
+    byteAt i = fromIntegral (low64 `shiftR` (8 * i))
 
 -- Hexadecimal
 --
@@ -411,7 +406,7 @@ dropSumLabels :: Int -> Int -> String -> Options
 dropSumLabels c f tag =
   (dropFieldLabel f)
     { constructorTagModifier = map toLower . drop c,
-      sumEncoding = defaultTaggedObject {tagFieldName = tag}
+      sumEncoding = TaggedObject {tagFieldName = tag, contentsFieldName = "contents"}
     }
 
 -- | Convert from one power-of-two base to another, as long as it fits in a
@@ -548,7 +543,7 @@ getInteger =
 -- | Write a value that may be absent: the byte 0x00 for 'Nothing', and the
 -- byte 0x01 then the value for 'Just'.
 putMaybe :: (MonadPut m) => (a -> m ()) -> Maybe a -> m ()
-putMaybe f Nothing = putWord8 0x00
+putMaybe _ Nothing = putWord8 0x00
 putMaybe f (Just x) = putWord8 0x01 >> f x
 {-# INLINEABLE putMaybe #-}
 
@@ -588,11 +583,11 @@ getCount = do
 -- second element silently replaced the first.
 getIntMap :: (MonadGet m) => m Int -> m a -> m (IntMap a)
 getIntMap i m = do
-  pairs <- getList (getTwo i m)
-  let keys = map fst pairs
+  entries <- getList (getTwo i m)
+  let keys = map fst entries
   unless (and (zipWith (<) keys (drop 1 keys))) $
     fail "getIntMap: the keys are not in ascending order"
-  return (IntMap.fromDistinctAscList pairs)
+  return (IntMap.fromDistinctAscList entries)
 {-# INLINEABLE getIntMap #-}
 
 putIntMap :: (MonadPut m) => (Int -> m ()) -> (a -> m ()) -> IntMap a -> m ()

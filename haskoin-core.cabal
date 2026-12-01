@@ -144,6 +144,7 @@ library
       Haskoin.Crypto.Keys.Extended.Internal
   hs-source-dirs:
       src
+  ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
   build-depends:
       QuickCheck >=2.13.2
     , aeson >=1.4.6.0
@@ -213,6 +214,7 @@ test-suite spec
       Paths_haskoin_core
   hs-source-dirs:
       test
+  ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
   build-depends:
       HUnit >=1.6.0.0
     , QuickCheck >=2.13.2
@@ -261,7 +263,7 @@ benchmark bench
   main-is: Bench.hs
   hs-source-dirs:
       bench
-  ghc-options: "-with-rtsopts=-A32m -T"
+  ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints "-with-rtsopts=-A32m -T"
   build-depends:
       QuickCheck >=2.13.2
     , aeson >=1.4.6.0

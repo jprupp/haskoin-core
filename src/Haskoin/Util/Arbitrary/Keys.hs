@@ -7,10 +7,8 @@
 -- Portability : POSIX
 module Haskoin.Util.Arbitrary.Keys where
 
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (clearBit)
-import Data.Coerce (coerce)
-import Data.List (foldl')
 import Data.Word (Word32)
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common

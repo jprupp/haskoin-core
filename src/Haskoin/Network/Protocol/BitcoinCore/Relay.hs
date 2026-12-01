@@ -268,6 +268,8 @@ handleTx tx = do
       process "transaction rejected" $ netProcessing 4773 "ProcessInvalidTx"
     TxConsensusInvalid _ ->
       process "transaction rejected" $ netProcessing 4773 "ProcessInvalidTx"
+    TxRejected {} ->
+      process "transaction rejected" $ netProcessing 4773 "ProcessInvalidTx"
 
 -- | @notfound@ (line 5343): the transaction entries mark the node's
 -- requests to this peer as failed, so that another peer is asked. Never a

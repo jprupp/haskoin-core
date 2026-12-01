@@ -416,6 +416,11 @@ processHeaders hs@(first : rest) punishDuplicateInvalid = do
           case e.checkHeaders hs of
             HeadersRejected dos r -> invalid e dos r
             HeadersInvalid r -> invalid e 100 r
+            -- Verdicts that Bitcoin Cash Node has no counterpart of: they
+            -- are handled as the nearest rejection that it has.
+            HeadersBadPoW -> invalid e 100 "high-hash"
+            HeadersCachedInvalid -> invalid e 0 "duplicate"
+            HeadersTimeFuture -> invalid e 0 "time-too-new"
             HeadersUnconnected -> invalid e 10 "prev-blk-not-found"
             HeadersNonContinuous -> misbehaving 20 (netProcessing 1665 "disconnected-header")
             HeadersLowWork -> accepted e receivedNew count (blockInfoOf e lastH e.tip.height)
@@ -639,6 +644,10 @@ processNewBlock b punish force = do
     BlockMissingParent -> ignore (netProcessing 1105 "prev-blk-not-found: no reject")
     BlockInvalid blame r -> rejected h 0x10 (if blame then 100 else 0) r
     BlockRejected code dos r -> rejected h code dos r
+    -- Verdicts that Bitcoin Cash Node has no counterpart of: they are
+    -- handled as an invalid block that the peer is not blamed for.
+    BlockMutated -> rejected h 0x10 0 "bad-txnmrklroot"
+    BlockCachedInvalid -> rejected h 0x10 0 "duplicate"
   where
     rejected h code dos r =
       when (code > 0) $ do

@@ -47,11 +47,9 @@ where
 import Control.DeepSeq
 import Control.Monad
 import Data.Aeson
-import Data.Aeson.Encoding
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Builder (char7)
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
@@ -63,7 +61,6 @@ import qualified Data.Text as T
 import Data.Word (Word8)
 import GHC.Generics (Generic)
 import Haskoin.Network.Data (Network (..))
-import Haskoin.Util (hexBuilder)
 import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding)
 
 -- | Data type representing a transaction script. Scripts are defined as lists

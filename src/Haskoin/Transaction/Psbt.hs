@@ -217,7 +217,7 @@ import Data.Char (toUpper)
 import Data.List (find, minimumBy, nubBy, stripPrefix)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, mapMaybe, maybeToList)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (comparing)
 import Data.Serialize qualified as S
 import Data.Word (Word32, Word64, Word8)
@@ -237,7 +237,6 @@ import Haskoin.Transaction.Segwit (isSegwit)
 import Haskoin.Transaction.Taproot
 import Haskoin.Util
 import Numeric (showHex)
-import Text.Read (readMaybe)
 
 {- A PSBT -}
 

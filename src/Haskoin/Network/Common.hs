@@ -92,7 +92,7 @@ where
 import Control.DeepSeq
 import Control.Monad (forM_, liftM2, unless, when)
 import Data.Binary (Binary (..))
-import Data.Bits (shiftL, shiftR, (.&.), (.|.))
+import Data.Bits (shiftL, shiftR, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get

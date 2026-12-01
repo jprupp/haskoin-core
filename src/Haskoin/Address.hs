@@ -86,7 +86,6 @@ where
 import Control.Applicative (Alternative ((<|>)))
 import Control.DeepSeq (NFData)
 import Control.Monad (guard, mfilter, unless, when, (<=<))
-import Crypto.Secp256k1
 import Data.Aeson (ToJSON (toJSON), withText)
 import Data.Aeson.Encoding (text)
 import Data.Binary (Binary (..))

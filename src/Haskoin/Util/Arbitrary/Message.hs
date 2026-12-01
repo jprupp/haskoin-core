@@ -19,7 +19,6 @@ import Haskoin.Network.Message
 import Haskoin.Util.Arbitrary.Block
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Network
-import Haskoin.Util.Arbitrary.Transaction
 import Haskoin.Util.Arbitrary.Util
 import Test.QuickCheck
 

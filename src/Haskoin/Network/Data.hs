@@ -29,11 +29,9 @@ module Haskoin.Network.Data
 where
 
 import Control.DeepSeq
-import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.Bytes.Get (MonadGet)
 import Data.Bytes.Serial (deserialize)
-import Data.Serialize (Serialize (..))
 import Data.Text (Text)
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)

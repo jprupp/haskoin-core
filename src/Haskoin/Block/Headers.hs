@@ -85,14 +85,14 @@ where
 
 import Control.DeepSeq
 import Control.Monad (guard, mzero, unless, when)
-import Control.Monad.Except (ExceptT (..), liftEither, runExceptT, throwError)
+import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Control.Monad.State.Strict as State (StateT, get, gets, lift, modify)
 import Control.Monad.Trans.Maybe
 import Data.Binary (Binary (..))
 import Data.Bits (shiftL, shiftR, (.&.))
 import Data.ByteString qualified as B
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
-import Data.Bytes.Get
+import Data.Bytes.Get hiding (skip)
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Function (on)
@@ -104,7 +104,6 @@ import Data.List (sort)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Ord (comparing)
 import Data.Serialize (Serialize (..))
-import Data.Typeable (Typeable)
 import Data.Word (Word32, Word64)
 import GHC.Generics (Generic)
 import Haskoin.Block.Common
@@ -192,7 +191,7 @@ data HeaderMemory = HeaderMemory
   { blocks :: !BlockMap,
     best :: !BlockNode
   }
-  deriving (Eq, Typeable, Show, Read, Generic, Hashable, NFData)
+  deriving (Eq, Show, Read, Generic, Hashable, NFData)
 
 -- | Typeclass for block header chain storage monad.
 class (Monad m) => BlockHeaders m where
@@ -918,10 +917,10 @@ asertAnchor net tip =
     -- above the anchor has a median time past at least as late, so the
     -- activation time is reached.
     known = case net.asertAnchorBlock of
-      Just (h, hash)
+      Just (h, anchorHash)
         | h <= tip.height ->
             getAncestor h tip >>= \case
-              Just a | headerHash a.header == hash -> return (Just a)
+              Just a | headerHash a.header == anchorHash -> return (Just a)
               _ -> return Nothing
       _ -> return Nothing
     -- The median time past never decreases along a chain, so a binary search

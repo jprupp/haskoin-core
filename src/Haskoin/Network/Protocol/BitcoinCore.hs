@@ -321,6 +321,9 @@ notify n = case n of
   PingRequested -> modifyS $ \s -> s {pingQueued = True}
   NewPoWValidBlock h -> newPoWValidBlock h
   Evict -> disconnect Resources $ netCpp 1749 "selected for eviction"
+  -- Bitcoin Core has nothing like these two, which are Bitcoin Cash Node's.
+  Penalty _ _ -> return ()
+  NewDoubleSpendProof _ _ -> return ()
 
 -- | The permissions of the peer, expanded.
 permissionsOf :: State -> Permissions

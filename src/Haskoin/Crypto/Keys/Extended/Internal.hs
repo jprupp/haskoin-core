@@ -30,15 +30,14 @@ import Data.Serialize qualified as S
 import Data.String (IsString (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Typeable (Typeable)
 import Data.Word (Word32)
 import GHC.Generics (Generic)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
-import Text.Read (readEither, readPrec)
+import Text.Read (readPrec)
 
 -- | Fingerprint of parent
 newtype Fingerprint = Fingerprint {get :: Word32}
-  deriving (Eq, Ord, Hashable, Typeable, Generic, NFData)
+  deriving (Eq, Ord, Hashable, Generic, NFData)
 
 fingerprintToText :: Fingerprint -> Text
 fingerprintToText = encodeHex . S.encode

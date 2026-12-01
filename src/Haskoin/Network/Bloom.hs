@@ -75,7 +75,6 @@ import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Foldable qualified as F
 import Data.Hash.Murmur (murmur3)
-import Data.List (foldl')
 import Data.Maybe (fromMaybe, isJust)
 import Data.Sequence qualified as S
 import Data.Serialize (Serialize (..))

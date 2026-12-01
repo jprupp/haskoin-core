@@ -82,24 +82,22 @@ import Crypto.Hash
     hashUpdate,
     hashUpdates,
   )
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
   ( FromJSON (parseJSON),
     ToJSON (toEncoding, toJSON),
     Value (String),
     withText,
   )
-import Data.Aeson.Types (Parser, Value)
 import Data.Binary (Binary (..))
 import Data.Bits ((.&.), (.|.))
 import Data.Bool (bool)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Bytes.Get (MonadGet, getBytes, runGetS)
-import Data.Bytes.Put (MonadPut, putByteString, putWord32le, putWord64le, putWord8, runPutL, runPutS)
+import Data.Bytes.Get (getBytes, runGetS)
+import Data.Bytes.Put (putByteString, putWord32le, putWord64le, putWord8, runPutL, runPutS)
 import Data.Bytes.Serial (Serial (..), deserialize, serialize)
-import Data.Foldable (foldl')
 import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Serialize (Serialize (..))
 import Data.Vector (Vector)

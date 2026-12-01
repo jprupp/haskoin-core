@@ -42,7 +42,6 @@ import Data.Aeson.Encoding
 import Data.Binary (Binary (..))
 import Data.Bits
 import Data.ByteString qualified as B
-import Data.ByteString.Lazy qualified as L
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial

@@ -59,7 +59,7 @@ where
 
 import Control.DeepSeq
 import Control.Monad
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
 import Data.Bits
 import Data.Bool (bool)
@@ -352,11 +352,11 @@ buildInputs txins out i sh
   | isSigHashNone sh || isSigHashSingle sh = zipWith noSeq single [0 ..]
   | otherwise = single
   where
-    serialOut TxIn {..} = TxIn {script = runPutS $ serialize out, ..}
-    emptyIn TxIn {..} = TxIn {script = B.empty, ..}
+    serialOut (TxIn o _ s) = TxIn o (runPutS $ serialize out) s
+    emptyIn (TxIn o _ s) = TxIn o B.empty s
     emptyIns = map emptyIn txins
     single = updateIndex i emptyIns serialOut
-    noSeq TxIn {..} j = TxIn {sequence = if i == j then sequence else 0, ..}
+    noSeq (TxIn o c s) j = TxIn o c (if i == j then s else 0)
 
 -- | Build transaction outputs for computing sighashes. 'SIGHASH_NONE' signs
 -- no output. 'SIGHASH_SINGLE' signs the output at the input index, with the
@@ -648,16 +648,16 @@ data TxSignature
   deriving (Eq, Show, Read, Generic, NFData)
 
 instance Marshal Network TxSignature where
-  marshalPut net TxSignatureEmpty = return ()
-  marshalPut net (TxSignature sig (SigHash n)) = do
+  marshalPut _ TxSignatureEmpty = return ()
+  marshalPut _ (TxSignature sig (SigHash n)) = do
     serialize sig
     putWord8 (fromIntegral n)
 
   marshalGet net =
-    bool decode empty =<< isEmpty
+    bool readSig empty =<< isEmpty
     where
       empty = return TxSignatureEmpty
-      decode = do
+      readSig = do
         sig <- deserialize
         unless (isCanonicalHalfOrder sig) $
           fail "Non-canonical signature: S value is unnecessarily high"

@@ -29,24 +29,11 @@ module Haskoin.Network.Constants
   )
 where
 
-import Control.DeepSeq
-import Data.Binary (Binary (..))
-import Data.ByteString (ByteString)
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.List
-import Data.Maybe
-import Data.Serialize (Serialize (..))
 import Data.String
-import Data.Text (Text)
-import Data.Word (Word32, Word64, Word8)
-import GHC.Generics (Generic)
 import Haskoin.Block
-import Haskoin.Network.Common
 import Haskoin.Network.Data
 import Haskoin.Transaction
-import Text.Read
 
 -- | Version of Haskoin Core package.
 versionString :: (IsString a) => a

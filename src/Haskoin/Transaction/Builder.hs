@@ -61,7 +61,7 @@ where
 
 import Control.Monad (foldM, join, mfilter, unless, when)
 import Control.Monad.Identity (runIdentity)
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (popCount, testBit)
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
@@ -723,7 +723,7 @@ mergeTxInput net txs tx ((so, val), i) = do
 
 -- | The input with another input script
 withScript :: B.ByteString -> TxIn -> TxIn
-withScript newScript TxIn {..} = TxIn {script = newScript, ..}
+withScript newScript (TxIn o _ s) = TxIn o newScript s
 
 -- | The input script of a multisig input with the signatures of the input
 -- scripts given, which are those of the input in each transaction to

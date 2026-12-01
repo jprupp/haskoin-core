@@ -40,32 +40,24 @@ module Haskoin.Crypto.Keys.Common
 where
 
 import Control.DeepSeq
-import Control.Monad (guard, mzero, unless, (<=<))
+import Control.Monad (guard, unless, (<=<))
 import Crypto.Secp256k1
 import Data.Aeson
-  ( Encoding,
-    FromJSON,
+  ( FromJSON,
     ToJSON (..),
     Value (String),
-    object,
     parseJSON,
     withText,
   )
-import Data.Aeson.Encoding (text, unsafeToEncoding)
-import Data.Aeson.Types (Parser)
+import Data.Aeson.Encoding (text)
 import Data.Binary (Binary (..))
-import Data.Bool (bool)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Builder (char7)
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Hashable
-import Data.Maybe (fromMaybe)
 import Data.Serialize (Serialize (..))
-import Data.String (IsString, fromString)
-import Data.String.Conversions (cs)
 import Data.Text qualified as T
 import GHC.Generics (Generic)
 import Haskoin.Address.Base58

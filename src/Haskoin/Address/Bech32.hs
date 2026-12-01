@@ -55,8 +55,6 @@ import Data.Bits
   )
 import Data.ByteString qualified as B
 import Data.ByteString.Unsafe qualified as BU
-import Data.Foldable (foldl')
-import Data.Functor.Identity (Identity, runIdentity)
 import Data.Ix (Ix (..))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -235,11 +233,6 @@ bech32Decode bech32 = do
     lowerBech32 = T.toLower bech32
 
 type Pad f = Int -> Int -> Word -> [[Word]] -> f [[Word]]
-
-yesPadding :: Pad Identity
-yesPadding _ 0 _ result = return result
-yesPadding _ _ padValue result = return $ [padValue] : result
-{-# INLINE yesPadding #-}
 
 noPadding :: Pad Maybe
 noPadding frombits bits padValue result = do

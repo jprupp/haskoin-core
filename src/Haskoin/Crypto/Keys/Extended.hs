@@ -122,8 +122,7 @@ import Data.Aeson as Aeson
     toJSON,
     withText,
   )
-import Data.Aeson.Encoding (Encoding, string, text)
-import Data.Aeson.Types (Parser)
+import Data.Aeson.Encoding (string, text)
 import Data.Bifunctor (first)
 import Data.Binary (Binary (get, put))
 import Data.Bits (clearBit, setBit, testBit)
@@ -149,15 +148,12 @@ import Data.Bytes.Serial (Serial (..))
 import Data.Char (isDigit)
 import Data.Either (fromRight)
 import Data.Hashable (Hashable)
-import Data.List (foldl')
 import Data.List.Split (splitOn)
 import Data.Maybe (fromMaybe)
 import Data.Serialize (Serialize (..))
-import Data.Serialize qualified as S
 import Data.String (IsString, fromString)
 import Data.String.Conversions (cs)
 import Data.Text qualified as Text
-import Data.Typeable (Typeable)
 import Data.Word (Word32, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Address
@@ -216,7 +212,7 @@ import Text.Read.Lex (numberToInteger)
 -- first used. That can be far from the call that derived it, for example in
 -- a list that is kept for later.
 newtype DerivationException = DerivationException String
-  deriving (Eq, Read, Show, Typeable, Generic)
+  deriving (Eq, Read, Show, Generic)
   deriving newtype (NFData)
 
 instance Exception DerivationException
@@ -1224,14 +1220,13 @@ instance Read ParsedPath where
 -- Forms: /m\/0'\/2/, /M\/2\/3\/4/.
 parsePath :: String -> Maybe ParsedPath
 parsePath str = do
+  x : xs <- Just (splitOn "/" str)
   res <- concatBip32Segments <$> mapM parseBip32PathIndex xs
   case x of
     "m" -> Just $ ParsedPrv res
     "M" -> Just $ ParsedPub res
     "" -> Just $ ParsedEmpty res
     _ -> Nothing
-  where
-    (x : xs) = splitOn "/" str
 
 -- | Concatenate derivation path indices into a derivation path.
 concatBip32Segments :: [Bip32PathIndex] -> DerivPath

@@ -14,7 +14,6 @@ module Haskoin.Util.Arbitrary.Address where
 import qualified Data.ByteString as B
 import Data.Maybe (isJust)
 import Haskoin.Address
-import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Util

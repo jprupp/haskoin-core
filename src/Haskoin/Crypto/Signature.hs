@@ -4,6 +4,10 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
+-- The instances of 'Sig' are orphans on purpose: the type belongs to
+-- secp256k1-haskell, and the classes to other packages that it does not know.
+{-# OPTIONS_GHC -Wno-orphans #-}
+
 -- |
 -- Module      : Haskoin.Crypto.Signature
 -- Copyright   : No rights reserved
@@ -30,9 +34,8 @@ module Haskoin.Crypto.Signature
 where
 
 import Control.Monad (unless, when)
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
-import Data.Aeson.Encoding
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -44,7 +47,6 @@ import Data.Maybe (catMaybes, fromMaybe)
 import Data.Serialize (Serialize (..))
 import Haskoin.Crypto.Hash
 import Haskoin.Util.Helpers
-import Haskoin.Util.Marshal
 import Numeric (showHex)
 
 -- | Convert 256-bit hash into a 'Msg' for signing or verification.

@@ -31,7 +31,6 @@ module Haskoin.Transaction.Segwit
 where
 
 import Control.Monad (unless)
-import Crypto.Secp256k1
 import Data.ByteString (ByteString)
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
@@ -101,13 +100,13 @@ viewWitnessProgram ::
   WitnessStack ->
   Either String WitnessProgram
 viewWitnessProgram net so witness = case so of
-  PayWitnessPKHash _ | length witness == 2 -> do
-    sig <- decodeTxSig net (head witness)
-    pubkey <- decodePubKey $ witness !! 1
+  PayWitnessPKHash _ | [sigBytes, keyBytes] <- witness -> do
+    sig <- decodeTxSig net sigBytes
+    pubkey <- decodePubKey keyBytes
     return . P2WPKH $ WitnessProgramPKH sig pubkey
-  PayWitnessScriptHash _ | not (null witness) -> do
-    redeemScript <- runGetS deserialize $ last witness
-    return . P2WSH $ WitnessProgramSH (init witness) redeemScript
+  PayWitnessScriptHash _ | script : revStack <- reverse witness -> do
+    redeemScript <- runGetS deserialize script
+    return . P2WSH $ WitnessProgramSH (reverse revStack) redeemScript
   _
     | null witness -> return EmptyWitnessProgram
     | otherwise -> Left "viewWitnessProgram: Invalid witness program"

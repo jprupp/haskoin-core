@@ -59,10 +59,7 @@ where
 import Control.Applicative ((<|>))
 import Control.DeepSeq
 import Control.Monad (guard, unless)
-import Crypto.Secp256k1
 import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), withText)
-import Data.Aeson.Encoding (Encoding, text)
-import Data.Aeson.Types (Parser)
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -70,7 +67,6 @@ import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Function (on)
-import Data.Hashable
 import Data.List (sortBy)
 import Data.Serialize (Serialize (..))
 import Data.Word (Word8)
