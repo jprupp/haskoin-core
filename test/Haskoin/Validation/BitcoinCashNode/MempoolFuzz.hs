@@ -5,6 +5,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The mempool of Bitcoin Cash Node as a stateful differential target of
@@ -469,7 +470,12 @@ rpcMessage (RpcError _ v) = case v of
 stepMine :: IORef Model -> IO (Text, Text)
 stepMine ref = do
   m <- readIORef ref
-  hashes <- rpc m.node "generatetoaddress" [Number 1, String addrOf0]
+  mined <- try (rpc m.node "generatetoaddress" [Number 1, String addrOf0])
+  hashes <- case mined of
+    Right v -> return v
+    Left (e :: RpcError) -> do
+      logLines <- nodeLog m.node 30
+      fail ("the node mined no block: " <> show e <> "\n" <> logLines)
   hash <- case hashes of
     Array a | Just (String h) <- a V.!? 0 -> return h
     other -> fail ("generatetoaddress: " <> show other)
@@ -511,11 +517,13 @@ stepInvalidate ref = do
           (d1, _, cleared) = importMempool m.now 0 m.mpool d0
           (d2, _, cleared') = addForBlock m.now blk.txs cleared d1
           (_, _, back) = updateMempoolForReorg (envOf m') True d2 cleared'
-      -- the clock moves a second on both: with the same clock the next
-      -- block mined would be the very block invalidated, which the node
-      -- refuses for good
-      _ <- rpc m.node "setmocktime" [Number (fromIntegral (m.now + 1))]
-      writeIORef ref m' {mpool = back, now = m.now + 1}
+      -- the clock moves past the time of the block invalidated on both:
+      -- the next block mined would otherwise be the very block
+      -- invalidated (its time the later of the clock and the median time
+      -- past), which the node refuses for good
+      let later = max (m.now + 1) (fromIntegral blk.header.timestamp + 1)
+      _ <- rpc m.node "setmocktime" [Number (fromIntegral later)]
+      writeIORef ref m' {mpool = back, now = later}
       stateDiff ref ("invalidate", "invalidate")
 
 -- | What the node shows of its mempool, against the model, each as text:

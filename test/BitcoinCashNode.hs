@@ -36,6 +36,7 @@ module BitcoinCashNode
     copyToNode,
     execNode,
     nodeName,
+    nodeLog,
 
     -- * Calls
     RpcError (..),
@@ -295,6 +296,11 @@ copyToNode (Node _ p) from to = () <$ podman ["cp", from, containerName p "bchnd
 -- It fails if the command fails.
 execNode :: Node -> [String] -> IO String
 execNode (Node _ p) = exec p "bchnd"
+
+-- | The last lines that the node printed (its debug log, on its console):
+-- for the message of a failure that the node explains only there.
+nodeLog :: Node -> Int -> IO String
+nodeLog (Node _ p) n = podman ["logs", "--tail", show n, containerName p "bchnd"]
 
 -- | An error that the node gave for a call: the method, and the error.
 data RpcError = RpcError !Text !Value
