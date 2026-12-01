@@ -146,6 +146,9 @@ library
       Haskoin.Validation.BitcoinCashNode.Block
       Haskoin.Validation.BitcoinCashNode.Policy
       Haskoin.Validation.BitcoinCashNode.Transaction
+      Haskoin.Validation.BitcoinCore.Interpreter.Error
+      Haskoin.Validation.BitcoinCore.Interpreter.Flags
+      Haskoin.Validation.BitcoinCore.Interpreter.Number
       Haskoin.Validation.Common
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
