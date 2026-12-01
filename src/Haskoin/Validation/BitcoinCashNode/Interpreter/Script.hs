@@ -1,6 +1,10 @@
 {-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE PatternSynonyms #-}
+#ifdef LIQUID
+{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
+#endif
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCashNode.Interpreter.Script
@@ -64,30 +68,70 @@ data ScriptOp
     ScriptBad !Int
   deriving (Eq, Show)
 
+-- Where a step leaves the reader: the position after the opcode, or
+-- where a bad push stopped. Nothing for the end.
+{-@ measure stepNext :: ScriptOp -> Int
+      stepNext (ScriptOp o d n) = n
+      stepNext (ScriptEnd) = 0
+      stepNext (ScriptBad n) = n
+  @-}
+
+-- Whether a step is an opcode read whole.
+{-@ measure isStep :: ScriptOp -> Bool
+      isStep (ScriptOp o d n) = true
+      isStep (ScriptEnd) = false
+      isStep (ScriptBad n) = false
+  @-}
+
+-- The length of the data an opcode pushes.
+{-@ measure stepDataLen :: ScriptOp -> Int
+      stepDataLen (ScriptOp o d n) = bslen d
+      stepDataLen (ScriptEnd) = 0
+      stepDataLen (ScriptBad n) = 0
+  @-}
+
 -- | Read the opcode at a position (@GetScriptOp@).
+--
+-- Checked by Liquid Haskell: an opcode read, or a bad push, leaves the
+-- reader after the position it started from and not past the end of the
+-- script, and the data of an opcode fit between the two. So a reader
+-- that goes on from 'stepNext' never reads outside the script and
+-- always moves forward.
+{-@ getScriptOp :: s : ByteString -> pc : Int
+                -> {r : ScriptOp | (isStep r || stepNext r /= 0)
+                                   => (pc < stepNext r && stepNext r <= bslen s
+                                       && pc + stepDataLen r < stepNext r)} @-}
 getScriptOp :: ByteString -> Int -> ScriptOp
 getScriptOp script pc
-  | pc < 0 || pc >= B.length script = ScriptEnd
+  | pc < 0 = ScriptEnd
+  | pc >= B.length script = ScriptEnd
   | otherwise = case B.uncons (B.drop pc script) of
       Nothing -> ScriptEnd
       Just (op, rest)
         | op < OP_PUSHDATA1 -> payload op (fromIntegral op) (pc + 1) rest
-        | op == OP_PUSHDATA1 -> lengthed 1
-        | op == OP_PUSHDATA2 -> lengthed 2
-        | op == OP_PUSHDATA4 -> lengthed 4
+        | op == OP_PUSHDATA1 -> lengthed op 1 (pc + 1) rest
+        | op == OP_PUSHDATA2 -> lengthed op 2 (pc + 1) rest
+        | op == OP_PUSHDATA4 -> lengthed op 4 (pc + 1) rest
         | otherwise -> ScriptOp op B.empty (pc + 1)
-        where
-          lengthed n
-            | B.length rest < n = ScriptBad (pc + 1)
-            | otherwise =
-                payload op (littleEndian (B.take n rest)) (pc + 1 + n) (B.drop n rest)
   where
+    -- A push whose length is in the n bytes after the opcode
+    {-@ lengthed :: Word8 -> n : Nat -> pos : Int -> rest : ByteString
+                 -> {r : ScriptOp | 0 <= stepDataLen r && pos + stepDataLen r <= stepNext r
+                                    && stepNext r <= pos + bslen rest} @-}
+    lengthed :: Word8 -> Int -> Int -> ByteString -> ScriptOp
+    lengthed op n pos rest
+      | B.length rest < n = ScriptBad pos
+      | otherwise = payload op (littleEndian (B.take n rest)) (pos + n) (B.drop n rest)
+    {-@ payload :: Word8 -> Word32 -> pos : Int -> rest : ByteString
+                -> {r : ScriptOp | 0 <= stepDataLen r && pos + stepDataLen r == stepNext r
+                                   && stepNext r <= pos + bslen rest} @-}
     payload :: Word8 -> Word32 -> Int -> ByteString -> ScriptOp
     payload op size pos rest
-      | toInteger (B.length rest) < toInteger size = ScriptBad pos
-      | otherwise =
-          let n = fromIntegral size
-           in ScriptOp op (B.take n rest) (pos + n)
+      | B.length rest < n = ScriptBad pos
+      | otherwise = ScriptOp op (B.take n rest) (pos + n)
+      where
+        -- A 'Word32' fits in an 'Int' of 64 bits
+        n = fromIntegral size
     littleEndian :: ByteString -> Word32
     littleEndian = B.foldr (\b acc -> acc `shiftL` 8 .|. fromIntegral b) 0
 
@@ -96,6 +140,7 @@ getScriptOp script pc
 scriptOps :: ByteString -> [ScriptOp]
 scriptOps script = go 0
   where
+    {-@ go :: pc : Int -> [ScriptOp] / [bslen script - pc] @-}
     go pc = case getScriptOp script pc of
       step@(ScriptOp _ _ next) -> step : go next
       other -> [other]
@@ -126,7 +171,14 @@ pushDataScript bytes
   where
     size = B.length bytes
     le :: Int -> [Word8]
-    le n = [fromIntegral (size `div` (256 ^ i)) | i <- [0 .. n - 1]]
+    le n =
+      take
+        n
+        [ fromIntegral size,
+          fromIntegral (size `div` 0x100),
+          fromIntegral (size `div` 0x10000),
+          fromIntegral (size `div` 0x1000000)
+        ]
 
 -- | Does the script only push (@CScript::IsPushOnly@)? @OP_RESERVED@ and
 -- @OP_1NEGATE@ to @OP_16@ count as pushes; a script that does not parse
@@ -180,24 +232,33 @@ isUnspendable s = B.take 1 s == B.singleton OP_RETURN || B.length s > maxScriptS
 findAndDelete :: ByteString -> ByteString -> (Int, ByteString)
 findAndDelete script needle
   | B.null needle = (0, script)
-  | otherwise = go 0 0 0 []
+  | otherwise = deleteAll script needle
+
+-- | 'findAndDelete' of a script that is not empty. Each round moves
+-- forward, which Liquid Haskell checks, with what is left of the script as
+-- the measure that decreases.
+{-@ deleteAll :: script : ByteString -> {needle : ByteString | bslen needle > 0} -> (Int, ByteString) @-}
+deleteAll :: ByteString -> ByteString -> (Int, ByteString)
+deleteAll script needle = go 0 0 0 []
   where
-    size = B.length script
-    nlen = B.length needle
     -- pc: the position of the next opcode; kept: where the bytes to keep
     -- start; found: the count so far; acc: the kept pieces, reversed.
+    {-@ go :: {pc : Nat | pc <= bslen script} -> Int -> Int -> [ByteString] -> (Int, ByteString)
+            / [bslen script - pc] @-}
     go :: Int -> Int -> Int -> [ByteString] -> (Int, ByteString)
     go pc kept found acc =
       let acc' = slice kept pc : acc
-          (pc', found') = skipMatches pc found
-       in case getScriptOp script pc' of
-            ScriptOp _ _ next | next > pc' -> go next pc' found' acc'
-            _
-              | found' > 0 -> (found', B.concat (reverse (B.drop pc' script : acc')))
-              | otherwise -> (0, script)
+       in case skipMatches pc found of
+            (pc', found') -> case getScriptOp script pc' of
+              ScriptOp _ _ next -> go next pc' found' acc'
+              _
+                | found' > 0 -> (found', B.concat (reverse (B.drop pc' script : acc')))
+                | otherwise -> (0, script)
+    {-@ skipMatches :: {pc : Nat | pc <= bslen script} -> Int
+                    -> ({pc' : Nat | pc <= pc' && pc' <= bslen script}, Int) / [bslen script - pc] @-}
     skipMatches :: Int -> Int -> (Int, Int)
     skipMatches pc found
-      | size - pc >= nlen && B.take nlen (B.drop pc script) == needle =
-          skipMatches (pc + nlen) (found + 1)
+      | B.length script - pc >= B.length needle && B.take (B.length needle) (B.drop pc script) == needle =
+          skipMatches (pc + B.length needle) (found + 1)
       | otherwise = (pc, found)
     slice from to = B.take (to - from) (B.drop from script)
