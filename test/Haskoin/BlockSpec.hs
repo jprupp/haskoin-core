@@ -11,7 +11,10 @@ module Haskoin.BlockSpec
 where
 
 import Control.Monad
+import Control.Monad.Except (ExceptT, runExceptT, throwError)
+import Control.Monad.Reader (ReaderT, asks, runReaderT)
 import Control.Monad.State.Strict
+import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.Binary as Binary
 import qualified Data.ByteString as B
@@ -628,7 +631,28 @@ headerStoreSpec = describe "header store" $ do
     compare a a `shouldBe` EQ
   it "searches the chain for the first block at or above a height" $
     searchHeights `shouldBe` (Just 7, Just 7, Nothing, Just 20, Just 0, Nothing)
+  it "searches the chain through ExceptT, MaybeT and ReaderT, which stop on an error or read an environment" $
+    transformerSearches `shouldBe` (Left "stop at 10", Right (Just 7), Nothing, Just (Just 7), Just 7)
   where
+    transformerSearches = withChain btcRegTest $ do
+      _ <- storeChain (evenlySpaced btcRegTest 600 20 0x207fffff)
+      -- the search compares the middle block, height 10, first
+      let failing :: BlockNode -> ExceptT String (State HeaderMemory) Ordering
+          failing bn = if bn.height == 10 then throwError "stop at 10" else return (compare bn.height 7)
+          plain :: BlockNode -> ExceptT String (State HeaderMemory) Ordering
+          plain bn = return (compare bn.height 7)
+          empty' :: BlockNode -> MaybeT (State HeaderMemory) Ordering
+          empty' bn = if bn.height == 10 then MaybeT (return Nothing) else return (compare bn.height 7)
+          plain' :: BlockNode -> MaybeT (State HeaderMemory) Ordering
+          plain' bn = return (compare bn.height 7)
+          reading :: BlockNode -> ReaderT BlockHeight (State HeaderMemory) Ordering
+          reading bn = asks (compare bn.height)
+      a <- runExceptT (fmap (.height) <$> firstGreaterOrEqual btcRegTest failing)
+      b <- runExceptT (fmap (.height) <$> firstGreaterOrEqual btcRegTest plain)
+      c <- runMaybeT (fmap (.height) <$> firstGreaterOrEqual btcRegTest empty')
+      d <- runMaybeT (fmap (.height) <$> firstGreaterOrEqual btcRegTest plain')
+      e <- runReaderT (fmap (.height) <$> firstGreaterOrEqual btcRegTest reading) 7
+      return (a, b, c, d, e)
     locatorHeights n = withChain btcRegTest $ do
       chain btcRegTest btcRegTest.genesisHeader n
       bb <- getBestBlockHeader
