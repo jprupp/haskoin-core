@@ -52,20 +52,33 @@ data Chain = Chain
     funded :: !(Maybe Text, Value)
   }
 
+-- | The scenarios in groups of six, each group against a node of its own,
+-- so that @slow-specs@ of @haskell-dev.toml@ spreads them over the test
+-- processes.
 spec :: Spec
-spec = describe "against Bitcoin Cash Node on regtest" $
-  aroundNode setup $ do
-    it "takes the funding block, as the library does" $ \chain ->
-      chain.funded `shouldBe` (Nothing, Null)
-    forM_ (zip [0 ..] scenarios) $ \(i, s) -> describe s.name $ do
-      it "gives the verdicts of the node for the good spend" $ \chain -> do
-        let (good, _) = s.spends (chain.coins !! i)
-        compareTx chain i good
-        compareBlock chain i good
-      it "gives the verdicts of the node for the bad spend" $ \chain -> do
-        let (_, bad) = s.spends (chain.coins !! i)
-        compareTx chain i bad
-        compareBlock chain i bad
+spec = forM_ (groupsOf 6 (zip [0 ..] scenarios)) $ \group' ->
+  describe ("against Bitcoin Cash Node on regtest, scenarios " <> range group') $
+    aroundNode setup $ do
+      it "takes the funding block, as the library does" $ \chain ->
+        chain.funded `shouldBe` (Nothing, Null)
+      forM_ group' $ \(i, s) -> describe s.name $ do
+        it "gives the verdicts of the node for the good spend" $ \chain -> do
+          let (good, _) = s.spends (chain.coins !! i)
+          compareTx chain i good
+          compareBlock chain i good
+        it "gives the verdicts of the node for the bad spend" $ \chain -> do
+          let (_, bad) = s.spends (chain.coins !! i)
+          compareTx chain i bad
+          compareBlock chain i bad
+  where
+    groupsOf :: Int -> [a] -> [[a]]
+    groupsOf n xs = case splitAt n xs of
+      ([], _) -> []
+      (g, rest) -> g : groupsOf n rest
+    range :: [(Int, Scenario)] -> String
+    range g = case (g, reverse g) of
+      ((first', _) : _, (last', _) : _) -> show (first' + 1) <> " to " <> show (last' + 1)
+      _ -> "none"
 
 hexOf :: (Serial a) => a -> Text
 hexOf = encodeHex . runPutS . serialize

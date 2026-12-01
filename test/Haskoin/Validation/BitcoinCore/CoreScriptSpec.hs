@@ -364,234 +364,266 @@ submitBlock c (Block h txs) = do
     Right v -> Just (fromMaybe "unexpected answer" (v ^? _String))
     Left (RpcError _ e) -> Just ("error: " <> fromMaybe "" (e ^? _String))
 
+-- | Each group of cases runs against a node of its own, so that
+-- @slow-specs@ of @haskell-dev.toml@ spreads the groups over the test
+-- processes.
 spec :: Spec
-spec = describe "Bitcoin Core scripts, against Bitcoin Core" $
-  aroundNodeWith ["-par=4"] fund $ do
-    let -- a spend, its verdict in the mempool, and in a block
-        same :: String -> Spend -> Maybe Text -> Maybe Text -> SpecWith Funded
-        same name s inPool inBlock = it name $ \f -> do
-          let tx = spendTx f s
-              block = blockWith f.chain 0 [tx]
-          n <- nodeTx f.chain tx
-          l <- libraryTx f.chain tx
-          (n, l) `shouldBe` (inPool, inPool)
-          nb <- nodeBlock f.chain block
-          lb <- libraryBlock f.chain block
-          (nb, lb) `shouldBe` (inBlock, inBlock)
-          -- a refused block, also when submitted
-          case inBlock of
-            Just _ -> submitBlock f.chain block `shouldReturn` inBlock
-            Nothing -> return ()
-        valid name s = same name s Nothing Nothing
-        k1 = key 1
-        k2 = key 2
-        pk1 = pub k1
-        sig1 = pushData
-    describe "P2PK and P2PKH" $ do
-      valid "P2PK" $ spendOf oP2pk $ \ctx -> (sig1 (legacySig k1 (fundedScripts !! oP2pk) 1 ctx), [])
-      same
-        "P2PK with a bad signature"
-        (spendOf oP2pk $ \ctx -> (pushData (flipped (legacySig k1 (fundedScripts !! oP2pk) 1 ctx)), []))
-        (mem ErrSigNullFail)
-        (blk ErrEvalFalse)
-      let pkh = fundedScripts !! oP2pkh
-          pkhSpend f = spendOf oP2pkh $ \ctx -> let (a, b) = f ctx in (a, b)
-      valid "P2PKH" $ pkhSpend $ \ctx -> (pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, [])
-      same
-        "P2PKH signed with an undefined hash type"
-        (pkhSpend $ \ctx -> (pushData (legacySig k1 pkh 5 ctx) <> pushData pk1, []))
-        (mem ErrSigHashType)
-        Nothing
-      same
-        "P2PKH signed with SIGHASH_ALL and marked SIGHASH_SINGLE"
-        ( pkhSpend $ \ctx ->
-            let s = legacySig k1 pkh 1 ctx in (pushData (B.snoc (B.take (B.length s - 1) s) 3) <> pushData pk1, [])
-        )
-        (mem ErrSigNullFail)
-        (blk ErrEvalFalse)
-      same
-        "P2PKH with a push that is not minimal"
-        ( pkhSpend $ \ctx ->
-            let s = legacySig k1 pkh 1 ctx
-             in (B.pack [0x4c, fromIntegral (B.length s)] <> s <> pushData pk1, [])
-        )
-        (mem ErrMinimalData)
-        Nothing
-      same
-        "P2PKH with an item left on the stack"
-        (pkhSpend $ \ctx -> (B.singleton 0x51 <> pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, []))
-        (mem ErrCleanStack)
-        Nothing
-      same
-        "P2PKH with an input script that does more than push"
-        (pkhSpend $ \ctx -> (B.singleton 0x61 <> pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, []))
-        (Just "scriptsig-not-pushonly")
-        Nothing
-      same
-        "P2PKH with a witness"
-        (pkhSpend $ \ctx -> (pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, [B.singleton 1]))
-        (Just "bad-witness-nonstandard")
-        (blk ErrWitnessUnexpected)
-    describe "multisig" $ do
-      let bare = fundedScripts !! oBare
-      valid "bare 1 of 2" $ spendOf oBare $ \ctx -> (B.singleton 0 <> pushData (legacySig k1 bare 1 ctx), [])
-      same
-        "bare 1 of 2 with a dummy that is not null"
-        (spendOf oBare $ \ctx -> (B.singleton 0x51 <> pushData (legacySig k1 bare 1 ctx), []))
-        (mem ErrSigNullDummy)
-        (blk ErrSigNullDummy)
-      let sigs a b ctx =
-            B.concat [B.singleton 0, pushData (legacySig a msig2 1 ctx), pushData (legacySig b msig2 1 ctx)]
-      valid "P2SH 2 of 2" $ spendOf oP2sh $ \ctx -> (sigs k1 k2 ctx <> pushData msig2, [])
-      same
-        "P2SH 2 of 2 with the signatures in the wrong order"
-        (spendOf oP2sh $ \ctx -> (sigs k2 k1 ctx <> pushData msig2, []))
-        (mem ErrSigNullFail)
-        (blk ErrEvalFalse)
-    describe "SegWit version 0" $ do
-      let wpkhCode = p2pkh pk1
-          wpkh f = spendOf oP2wpkh f
-      valid "P2WPKH" $ wpkh $ \ctx -> (B.empty, [v0Sig k1 wpkhCode 1 ctx, pk1])
-      same
-        "P2WPKH with a high S"
-        (wpkh $ \ctx -> (B.empty, [highS (v0Sig k1 wpkhCode 1 ctx), pk1]))
-        (mem ErrSigHighS)
-        Nothing
-      same
-        "P2WPKH with an input script"
-        (wpkh $ \ctx -> (B.pack [2, 1, 1], [v0Sig k1 wpkhCode 1 ctx, pk1]))
-        (mem ErrWitnessMalleated)
-        (blk ErrWitnessMalleated)
-      same
-        "P2WPKH with its witness stripped"
-        (wpkh $ \_ -> (B.empty, []))
-        (mem ErrWitnessProgramMismatch)
-        (blk ErrWitnessProgramMismatch)
-      let ws = p2pk pk1
-          wsU = p2pk (pubU k1)
-      valid "P2WSH" $ spendOf oP2wsh $ \ctx -> (B.empty, [v0Sig k1 ws 1 ctx, ws])
-      same
-        "P2WSH of an uncompressed key"
-        (spendOf oP2wshU $ \ctx -> (B.empty, [v0Sig k1 wsU 1 ctx, wsU]))
-        (mem ErrWitnessPubKeyType)
-        Nothing
-      let cltv = lockScript 0xb1 100
-          csv = lockScript 0xb2 1
-          locked c s sq lt = Spend c sq lt $ \ctx -> (B.empty, [v0Sig k1 s 1 ctx, s])
-      valid "P2WSH with a lock time that has passed" (locked oCltv cltv 0xfffffffe 111)
-      same
-        "P2WSH with a lock time that has not passed"
-        (locked oCltv cltv 0xfffffffe 99)
-        (mem ErrUnsatisfiedLockTime)
-        (blk ErrUnsatisfiedLockTime)
-      valid "P2WSH with a relative lock time that has passed" (locked oCsv csv 1 0)
-      same
-        "P2WSH with a relative lock time that the sequence does not meet"
-        (locked oCsv csv 0 0)
-        (mem ErrUnsatisfiedLockTime)
-        (blk ErrUnsatisfiedLockTime)
-      let nestedWpkh = p2wpkh pk1
-      valid "P2WPKH in P2SH" $ spendOf oNestedWpkh $ \ctx -> (pushData nestedWpkh, [v0Sig k1 wpkhCode 1 ctx, pk1])
-      same
-        "P2WPKH in P2SH with more than the redeem script in the input script"
-        (spendOf oNestedWpkh $ \ctx -> (B.singleton 0 <> pushData nestedWpkh, [v0Sig k1 wpkhCode 1 ctx, pk1]))
-        (mem ErrWitnessMalleatedP2SH)
-        (blk ErrWitnessMalleatedP2SH)
-      same
-        "P2WPKH in P2SH pushed with OP_PUSHDATA1"
-        ( spendOf oNestedWpkh $ \ctx ->
-            (B.pack [0x4c, fromIntegral (B.length nestedWpkh)] <> nestedWpkh, [v0Sig k1 wpkhCode 1 ctx, pk1])
-        )
-        (mem ErrMinimalData)
-        (blk ErrWitnessMalleatedP2SH)
-      valid "P2WSH in P2SH" $ spendOf oNestedWsh $ \ctx -> (pushData (p2wsh ws), [v0Sig k1 ws 1 ctx, ws])
-    describe "Taproot" $ do
-      let tap f = spendOf oTapTree f
-          sk = tapTree.secret
-      valid "key path" $ tap $ \ctx -> (B.empty, [schnorr sk 0 Nothing Nothing ctx])
-      valid "key path with SIGHASH_ALL" $ tap $ \ctx -> (B.empty, [schnorr sk 1 Nothing Nothing ctx])
-      same
-        "key path with a bad signature"
-        (tap $ \ctx -> (B.empty, [flipped (schnorr sk 0 Nothing Nothing ctx)]))
-        (mem ErrSchnorrSig)
-        (blk ErrSchnorrSig)
-      same
-        "key path with a hash type byte of 0"
-        (tap $ \ctx -> (B.empty, [B.snoc (schnorr sk 0 Nothing Nothing ctx) 0]))
-        (mem ErrSchnorrSigHashType)
-        (blk ErrSchnorrSigHashType)
-      let annex = B.pack [0x50, 1, 2, 3]
-      same
-        "key path with an annex"
-        (tap $ \ctx -> (B.empty, [schnorr sk 0 (Just annex) Nothing ctx, annex]))
-        (Just "bad-witness-nonstandard")
-        Nothing
-      let (vA, scriptA, controlA) = leafAt 0 tapTree
-          (vB, scriptB, controlB) = leafAt 1 tapTree
-          leafA = Just (vA, scriptA)
-          leafB = Just (vB, scriptB)
-      valid "script path" $ tap $ \ctx -> (B.empty, [schnorr k2 0 Nothing leafA ctx, scriptA, controlA])
-      valid "script path with OP_CHECKSIGADD" $ tap $ \ctx ->
-        (B.empty, [schnorr k2 0 Nothing leafB ctx, schnorr k1 0 Nothing leafB ctx, scriptB, controlB])
-      same
-        "script path with OP_CHECKSIGADD and one signature empty"
-        (tap $ \ctx -> (B.empty, [B.empty, schnorr k1 0 Nothing leafB ctx, scriptB, controlB]))
-        (mem ErrEvalFalse)
-        (blk ErrEvalFalse)
-      same
-        "script path with an undefined hash type"
-        (tap $ \ctx -> (B.empty, [B.snoc (schnorr k2 0 Nothing leafA ctx) 4, scriptA, controlA]))
-        (mem ErrSchnorrSigHashType)
-        (blk ErrSchnorrSigHashType)
-      same
-        "script path with the internal key of another"
-        ( tap $ \ctx ->
-            let control = B.take 1 controlA <> xonly (key 3) <> B.drop 33 controlA
-             in (B.empty, [schnorr k2 0 Nothing leafA ctx, scriptA, control])
-        )
-        (mem ErrWitnessProgramMismatch)
-        (blk ErrWitnessProgramMismatch)
-      same
-        "script path with a control block of a wrong size"
-        (tap $ \ctx -> (B.empty, [schnorr k2 0 Nothing leafA ctx, scriptA, B.snoc controlA 0]))
-        (mem ErrTaprootWrongControlSize)
-        (blk ErrTaprootWrongControlSize)
-      let (_, successScript, successControl) = leafAt 0 tapSuccess
-          (_, unknownScript, unknownControl) = leafAt 0 tapUnknownLeaf
-      same
-        "a tapscript with OP_SUCCESS80"
-        (spendOf oTapSuccess $ \_ -> (B.empty, [successScript, successControl]))
-        (mem ErrDiscourageOpSuccess)
-        Nothing
-      same
-        "a leaf of an unknown version"
-        (spendOf oTapUnknown $ \_ -> (B.empty, [unknownScript, unknownControl]))
-        (mem ErrDiscourageUpgradableTaprootVersion)
-        Nothing
-      same
-        "a witness program of version 2"
-        (spendOf oWitnessV2 $ \_ -> (B.empty, []))
-        (Just "bad-txns-nonstandard-inputs")
-        Nothing
-    describe "blocks" $ do
-      it "takes a block with a good spend of every kind" $ \f -> do
-        let spends =
-              [ spendOf oP2pk $ \ctx -> (sig1 (legacySig k1 (fundedScripts !! oP2pk) 1 ctx), []),
-                spendOf oP2wpkh $ \ctx -> (B.empty, [v0Sig k1 (p2pkh pk1) 1 ctx, pk1]),
-                spendOf oTapTree $ \ctx -> (B.empty, [schnorr tapTree.secret 0 Nothing Nothing ctx]),
-                spendOf oTapSuccess $ \_ -> let (_, s, c) = leafAt 0 tapSuccess in (B.empty, [s, c]),
-                spendOf oWitnessV2 $ \_ -> (B.empty, [])
-              ]
-            block = blockWith f.chain 0 (map (spendTx f) spends)
-        nb <- nodeBlock f.chain block
-        lb <- libraryBlock f.chain block
-        (nb, lb) `shouldBe` (Nothing, Nothing)
-      it "gives the claim of the coinbase before a bad script, as a node with threads" $ \f -> do
-        let bad = spendOf oTapTree $ \ctx -> (B.empty, [flipped (schnorr tapTree.secret 0 Nothing Nothing ctx)])
-            block = blockWith f.chain 1 [spendTx f bad]
-        nb <- nodeBlock f.chain block
-        lb <- libraryBlock f.chain block
-        (nb, lb) `shouldBe` (Just "bad-cb-amount", Just "bad-cb-amount")
-  where
-    leafAt :: Int -> Taproot -> (Word8, ByteString, ByteString)
-    leafAt i t = t.leaves !! i
+spec = do
+  nodeGroup "P2PK and P2PKH" p2pkSpec
+  nodeGroup "multisig" multisigSpec
+  nodeGroup "SegWit version 0" segwitSpec
+  nodeGroup "Taproot" taprootSpec
+  nodeGroup "blocks" blocksSpec
+
+-- | A group of cases, against a node of its own that checks the scripts of a
+-- block on a queue of threads.
+nodeGroup :: String -> SpecWith Funded -> Spec
+nodeGroup name = describe ("Bitcoin Core scripts, against Bitcoin Core: " <> name) . aroundNodeWith ["-par=4"] fund
+
+-- | A spend, its verdict in the mempool, and in a block.
+same :: String -> Spend -> Maybe Text -> Maybe Text -> SpecWith Funded
+same name s inPool inBlock = it name $ \f -> do
+  let tx = spendTx f s
+      block = blockWith f.chain 0 [tx]
+  n <- nodeTx f.chain tx
+  l <- libraryTx f.chain tx
+  (n, l) `shouldBe` (inPool, inPool)
+  nb <- nodeBlock f.chain block
+  lb <- libraryBlock f.chain block
+  (nb, lb) `shouldBe` (inBlock, inBlock)
+  -- a refused block, also when submitted
+  case inBlock of
+    Just _ -> submitBlock f.chain block `shouldReturn` inBlock
+    Nothing -> return ()
+
+-- | A spend that both take.
+valid :: String -> Spend -> SpecWith Funded
+valid name s = same name s Nothing Nothing
+
+k1, k2 :: SecKey
+k1 = key 1
+k2 = key 2
+
+pk1 :: ByteString
+pk1 = pub k1
+
+sig1 :: ByteString -> ByteString
+sig1 = pushData
+
+leafAt :: Int -> Taproot -> (Word8, ByteString, ByteString)
+leafAt i t = t.leaves !! i
+
+p2pkSpec :: SpecWith Funded
+p2pkSpec = do
+  valid "P2PK" $ spendOf oP2pk $ \ctx -> (sig1 (legacySig k1 (fundedScripts !! oP2pk) 1 ctx), [])
+  same
+    "P2PK with a bad signature"
+    (spendOf oP2pk $ \ctx -> (pushData (flipped (legacySig k1 (fundedScripts !! oP2pk) 1 ctx)), []))
+    (mem ErrSigNullFail)
+    (blk ErrEvalFalse)
+  let pkh = fundedScripts !! oP2pkh
+      pkhSpend f = spendOf oP2pkh $ \ctx -> let (a, b) = f ctx in (a, b)
+  valid "P2PKH" $ pkhSpend $ \ctx -> (pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, [])
+  same
+    "P2PKH signed with an undefined hash type"
+    (pkhSpend $ \ctx -> (pushData (legacySig k1 pkh 5 ctx) <> pushData pk1, []))
+    (mem ErrSigHashType)
+    Nothing
+  same
+    "P2PKH signed with SIGHASH_ALL and marked SIGHASH_SINGLE"
+    ( pkhSpend $ \ctx ->
+        let s = legacySig k1 pkh 1 ctx in (pushData (B.snoc (B.take (B.length s - 1) s) 3) <> pushData pk1, [])
+    )
+    (mem ErrSigNullFail)
+    (blk ErrEvalFalse)
+  same
+    "P2PKH with a push that is not minimal"
+    ( pkhSpend $ \ctx ->
+        let s = legacySig k1 pkh 1 ctx
+         in (B.pack [0x4c, fromIntegral (B.length s)] <> s <> pushData pk1, [])
+    )
+    (mem ErrMinimalData)
+    Nothing
+  same
+    "P2PKH with an item left on the stack"
+    (pkhSpend $ \ctx -> (B.singleton 0x51 <> pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, []))
+    (mem ErrCleanStack)
+    Nothing
+  same
+    "P2PKH with an input script that does more than push"
+    (pkhSpend $ \ctx -> (B.singleton 0x61 <> pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, []))
+    (Just "scriptsig-not-pushonly")
+    Nothing
+  same
+    "P2PKH with a witness"
+    (pkhSpend $ \ctx -> (pushData (legacySig k1 pkh 1 ctx) <> pushData pk1, [B.singleton 1]))
+    (Just "bad-witness-nonstandard")
+    (blk ErrWitnessUnexpected)
+
+multisigSpec :: SpecWith Funded
+multisigSpec = do
+  let bare = fundedScripts !! oBare
+  valid "bare 1 of 2" $ spendOf oBare $ \ctx -> (B.singleton 0 <> pushData (legacySig k1 bare 1 ctx), [])
+  same
+    "bare 1 of 2 with a dummy that is not null"
+    (spendOf oBare $ \ctx -> (B.singleton 0x51 <> pushData (legacySig k1 bare 1 ctx), []))
+    (mem ErrSigNullDummy)
+    (blk ErrSigNullDummy)
+  let sigs a b ctx =
+        B.concat [B.singleton 0, pushData (legacySig a msig2 1 ctx), pushData (legacySig b msig2 1 ctx)]
+  valid "P2SH 2 of 2" $ spendOf oP2sh $ \ctx -> (sigs k1 k2 ctx <> pushData msig2, [])
+  same
+    "P2SH 2 of 2 with the signatures in the wrong order"
+    (spendOf oP2sh $ \ctx -> (sigs k2 k1 ctx <> pushData msig2, []))
+    (mem ErrSigNullFail)
+    (blk ErrEvalFalse)
+
+segwitSpec :: SpecWith Funded
+segwitSpec = do
+  let wpkhCode = p2pkh pk1
+      wpkh f = spendOf oP2wpkh f
+  valid "P2WPKH" $ wpkh $ \ctx -> (B.empty, [v0Sig k1 wpkhCode 1 ctx, pk1])
+  same
+    "P2WPKH with a high S"
+    (wpkh $ \ctx -> (B.empty, [highS (v0Sig k1 wpkhCode 1 ctx), pk1]))
+    (mem ErrSigHighS)
+    Nothing
+  same
+    "P2WPKH with an input script"
+    (wpkh $ \ctx -> (B.pack [2, 1, 1], [v0Sig k1 wpkhCode 1 ctx, pk1]))
+    (mem ErrWitnessMalleated)
+    (blk ErrWitnessMalleated)
+  same
+    "P2WPKH with its witness stripped"
+    (wpkh $ \_ -> (B.empty, []))
+    (mem ErrWitnessProgramMismatch)
+    (blk ErrWitnessProgramMismatch)
+  let ws = p2pk pk1
+      wsU = p2pk (pubU k1)
+  valid "P2WSH" $ spendOf oP2wsh $ \ctx -> (B.empty, [v0Sig k1 ws 1 ctx, ws])
+  same
+    "P2WSH of an uncompressed key"
+    (spendOf oP2wshU $ \ctx -> (B.empty, [v0Sig k1 wsU 1 ctx, wsU]))
+    (mem ErrWitnessPubKeyType)
+    Nothing
+  let cltv = lockScript 0xb1 100
+      csv = lockScript 0xb2 1
+      locked c s sq lt = Spend c sq lt $ \ctx -> (B.empty, [v0Sig k1 s 1 ctx, s])
+  valid "P2WSH with a lock time that has passed" (locked oCltv cltv 0xfffffffe 111)
+  same
+    "P2WSH with a lock time that has not passed"
+    (locked oCltv cltv 0xfffffffe 99)
+    (mem ErrUnsatisfiedLockTime)
+    (blk ErrUnsatisfiedLockTime)
+  valid "P2WSH with a relative lock time that has passed" (locked oCsv csv 1 0)
+  same
+    "P2WSH with a relative lock time that the sequence does not meet"
+    (locked oCsv csv 0 0)
+    (mem ErrUnsatisfiedLockTime)
+    (blk ErrUnsatisfiedLockTime)
+  let nestedWpkh = p2wpkh pk1
+  valid "P2WPKH in P2SH" $ spendOf oNestedWpkh $ \ctx -> (pushData nestedWpkh, [v0Sig k1 wpkhCode 1 ctx, pk1])
+  same
+    "P2WPKH in P2SH with more than the redeem script in the input script"
+    (spendOf oNestedWpkh $ \ctx -> (B.singleton 0 <> pushData nestedWpkh, [v0Sig k1 wpkhCode 1 ctx, pk1]))
+    (mem ErrWitnessMalleatedP2SH)
+    (blk ErrWitnessMalleatedP2SH)
+  same
+    "P2WPKH in P2SH pushed with OP_PUSHDATA1"
+    ( spendOf oNestedWpkh $ \ctx ->
+        (B.pack [0x4c, fromIntegral (B.length nestedWpkh)] <> nestedWpkh, [v0Sig k1 wpkhCode 1 ctx, pk1])
+    )
+    (mem ErrMinimalData)
+    (blk ErrWitnessMalleatedP2SH)
+  valid "P2WSH in P2SH" $ spendOf oNestedWsh $ \ctx -> (pushData (p2wsh ws), [v0Sig k1 ws 1 ctx, ws])
+
+taprootSpec :: SpecWith Funded
+taprootSpec = do
+  let tap f = spendOf oTapTree f
+      sk = tapTree.secret
+  valid "key path" $ tap $ \ctx -> (B.empty, [schnorr sk 0 Nothing Nothing ctx])
+  valid "key path with SIGHASH_ALL" $ tap $ \ctx -> (B.empty, [schnorr sk 1 Nothing Nothing ctx])
+  same
+    "key path with a bad signature"
+    (tap $ \ctx -> (B.empty, [flipped (schnorr sk 0 Nothing Nothing ctx)]))
+    (mem ErrSchnorrSig)
+    (blk ErrSchnorrSig)
+  same
+    "key path with a hash type byte of 0"
+    (tap $ \ctx -> (B.empty, [B.snoc (schnorr sk 0 Nothing Nothing ctx) 0]))
+    (mem ErrSchnorrSigHashType)
+    (blk ErrSchnorrSigHashType)
+  let annex = B.pack [0x50, 1, 2, 3]
+  same
+    "key path with an annex"
+    (tap $ \ctx -> (B.empty, [schnorr sk 0 (Just annex) Nothing ctx, annex]))
+    (Just "bad-witness-nonstandard")
+    Nothing
+  let (vA, scriptA, controlA) = leafAt 0 tapTree
+      (vB, scriptB, controlB) = leafAt 1 tapTree
+      leafA = Just (vA, scriptA)
+      leafB = Just (vB, scriptB)
+  valid "script path" $ tap $ \ctx -> (B.empty, [schnorr k2 0 Nothing leafA ctx, scriptA, controlA])
+  valid "script path with OP_CHECKSIGADD" $ tap $ \ctx ->
+    (B.empty, [schnorr k2 0 Nothing leafB ctx, schnorr k1 0 Nothing leafB ctx, scriptB, controlB])
+  same
+    "script path with OP_CHECKSIGADD and one signature empty"
+    (tap $ \ctx -> (B.empty, [B.empty, schnorr k1 0 Nothing leafB ctx, scriptB, controlB]))
+    (mem ErrEvalFalse)
+    (blk ErrEvalFalse)
+  same
+    "script path with an undefined hash type"
+    (tap $ \ctx -> (B.empty, [B.snoc (schnorr k2 0 Nothing leafA ctx) 4, scriptA, controlA]))
+    (mem ErrSchnorrSigHashType)
+    (blk ErrSchnorrSigHashType)
+  same
+    "script path with the internal key of another"
+    ( tap $ \ctx ->
+        let control = B.take 1 controlA <> xonly (key 3) <> B.drop 33 controlA
+         in (B.empty, [schnorr k2 0 Nothing leafA ctx, scriptA, control])
+    )
+    (mem ErrWitnessProgramMismatch)
+    (blk ErrWitnessProgramMismatch)
+  same
+    "script path with a control block of a wrong size"
+    (tap $ \ctx -> (B.empty, [schnorr k2 0 Nothing leafA ctx, scriptA, B.snoc controlA 0]))
+    (mem ErrTaprootWrongControlSize)
+    (blk ErrTaprootWrongControlSize)
+  let (_, successScript, successControl) = leafAt 0 tapSuccess
+      (_, unknownScript, unknownControl) = leafAt 0 tapUnknownLeaf
+  same
+    "a tapscript with OP_SUCCESS80"
+    (spendOf oTapSuccess $ \_ -> (B.empty, [successScript, successControl]))
+    (mem ErrDiscourageOpSuccess)
+    Nothing
+  same
+    "a leaf of an unknown version"
+    (spendOf oTapUnknown $ \_ -> (B.empty, [unknownScript, unknownControl]))
+    (mem ErrDiscourageUpgradableTaprootVersion)
+    Nothing
+  same
+    "a witness program of version 2"
+    (spendOf oWitnessV2 $ \_ -> (B.empty, []))
+    (Just "bad-txns-nonstandard-inputs")
+    Nothing
+
+blocksSpec :: SpecWith Funded
+blocksSpec = do
+  it "takes a block with a good spend of every kind" $ \f -> do
+    let spends =
+          [ spendOf oP2pk $ \ctx -> (sig1 (legacySig k1 (fundedScripts !! oP2pk) 1 ctx), []),
+            spendOf oP2wpkh $ \ctx -> (B.empty, [v0Sig k1 (p2pkh pk1) 1 ctx, pk1]),
+            spendOf oTapTree $ \ctx -> (B.empty, [schnorr tapTree.secret 0 Nothing Nothing ctx]),
+            spendOf oTapSuccess $ \_ -> let (_, s, c) = leafAt 0 tapSuccess in (B.empty, [s, c]),
+            spendOf oWitnessV2 $ \_ -> (B.empty, [])
+          ]
+        block = blockWith f.chain 0 (map (spendTx f) spends)
+    nb <- nodeBlock f.chain block
+    lb <- libraryBlock f.chain block
+    (nb, lb) `shouldBe` (Nothing, Nothing)
+  it "gives the claim of the coinbase before a bad script, as a node with threads" $ \f -> do
+    let bad = spendOf oTapTree $ \ctx -> (B.empty, [flipped (schnorr tapTree.secret 0 Nothing Nothing ctx)])
+        block = blockWith f.chain 1 [spendTx f bad]
+    nb <- nodeBlock f.chain block
+    lb <- libraryBlock f.chain block
+    (nb, lb) `shouldBe` (Just "bad-cb-amount", Just "bad-cb-amount")

@@ -1,5 +1,10 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+-- GHC cannot see that the refinement of 'safeHead' leaves out the empty list,
+-- and warns of the missing case. Liquid Haskell proves it unreachable, and
+-- checks every pattern of this module with the flag @liquid@: a case written
+-- for the empty list would hide what the example shows.
+{-# OPTIONS_GHC -Wno-incomplete-patterns #-}
 #ifdef LIQUID
 {-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
 #endif

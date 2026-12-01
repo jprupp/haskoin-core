@@ -19,13 +19,28 @@
 -- = The problem
 --
 -- A full node checks a transaction by running the script of every coin
--- that it spends. This library has no interpreter of scripts. But most of
--- what makes a transaction bad needs none: a coin that is not there, more
--- paid than is held, a lock time that has not passed, tokens made from
--- nothing, and the signature of a coin that is locked to one key, which
--- is most coins. A program that indexes the chain, relays transactions or
--- builds them can check all of that, and say of the rest that it does not
--- know.
+-- that it spends. This library can do that too ("Haskoin.Validation", with
+-- the interpreters of both reference nodes), but only for a caller that
+-- has every coin the transaction spends, with its height and whether a
+-- coinbase made it, and knows where the chain stands. Most of what makes a
+-- transaction bad needs much less: a coin that is not there, more paid than
+-- is held, a lock time that has not passed, tokens made from nothing, and
+-- the signature of a coin that is locked to one key, which is most coins.
+-- A wallet, or a program that builds or relays transactions, can check all
+-- of that from the outputs it knows of, and say of the rest that it does
+-- not know.
+--
+-- = When to use which
+--
+-- * 'judge' or 'judgeRelayed': the caller knows the outputs that the
+--   transaction spends, but not all that a node would know of them, or
+--   wants a quick answer that runs no interpreter: a wallet that checks
+--   what it is about to sign or publish, an indexer that sorts what peers
+--   send.
+-- * 'Haskoin.Validation.validateTransaction': the caller holds the coins
+--   of the chain (with their heights) and the header chain, and wants the
+--   answer of the node itself, scripts included, with its reject string.
+--   This is the only one that can say "valid" of a spend of a script.
 --
 -- = Two questions
 --
@@ -44,14 +59,16 @@
 -- with every signature verified; or good as far as can be told, with the
 -- first input that could not be judged. The third is not a polite refusal:
 -- a spend of a coin locked by a script is a normal transaction, and only a
--- full node can say whether it is good. What to do with it is for the
+-- full node, or "Haskoin.Validation" with the coins of the chain, can say
+-- whether it is good. What to do with it is for the
 -- caller to decide, and depends on who vouches for the transaction.
 --
 -- = What this is not
 --
 -- Not validation. A transaction that passes may still be one that no node
 -- takes: a script that fails, a fee too low, a conflict with another
--- transaction. And nothing here looks at a mempool.
+-- transaction. "Haskoin.Validation" answers the first two; nothing here, or
+-- there, looks at a mempool.
 --
 -- The names of this module are not exported by "Haskoin" or by
 -- "Haskoin.Transaction": @Coin@ is already the name of a class there
