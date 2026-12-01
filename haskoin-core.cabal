@@ -303,6 +303,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.InterpreterSpec
       Haskoin.Validation.BitcoinCore.MainnetSpec
       Haskoin.Validation.BitcoinCore.PolicySpec
+      Haskoin.Validation.BitcoinCore.SnapshotSpec
       Haskoin.Validation.BitcoinCore.TransactionSpec
       Haskoin.Validation.BitcoinCore.UtxoHashSpec
       Haskoin.Validation.PinnedSpec

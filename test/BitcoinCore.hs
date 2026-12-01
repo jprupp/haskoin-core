@@ -30,6 +30,10 @@ module BitcoinCore
     aroundNodeWith,
     coreVersion,
 
+    -- * Files of the node
+    copyFromNode,
+    nodeName,
+
     -- * Calls
     RpcError (..),
     rpc,
@@ -56,8 +60,8 @@ import Network.Socket.ByteString (recv, sendAll)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
 import Test.Podman
 
--- | A node that runs, and the address of its RPC interface.
-newtype Node = Node Address
+-- | A node that runs, the address of its RPC interface, and its pod.
+data Node = Node Address Pod
 
 -- | Release of Bitcoin Core in the image.
 coreVersion :: String
@@ -85,7 +89,7 @@ aroundNodeWith options setup tests = do
   case usable of
     Left why -> around (\_ -> pendingWith ("Bitcoin Core needs Podman: " <> why)) tests
     Right () ->
-      aroundAll (\test -> withPod (nodePod options) $ \p -> setup (Node (address p "rpc")) >>= test) tests
+      aroundAll (\test -> withPod (nodePod options) $ \p -> setup (Node (address p "rpc") p) >>= test) tests
 
 -- | The pod of a node: ready once the RPC answers, which Bitcoin Core does
 -- only after it has loaded its chain, some seconds after its port opens.
@@ -97,7 +101,7 @@ nodePod options =
     }
   where
     answers p = do
-      r <- try @SomeException (rpc (Node (address p "rpc")) "getblockchaininfo" [])
+      r <- try @SomeException (rpc (Node (address p "rpc") p) "getblockchaininfo" [])
       return (either (const False) (const True) r)
 
 -- | The container of a node. Its chain is in memory, it talks to no peer,
@@ -191,6 +195,23 @@ image =
         " rm /tmp/release.tar.gz"
       ]
 
+-- | The name of the pod of the node, unique while it runs: for folders of
+-- this machine that a test fills from the node.
+nodeName :: Node -> String
+nodeName (Node _ p) = podName p
+
+-- | Copy a file or a folder of the container of the node to a path of
+-- this machine. The data directory of the node is in memory (a tmpfs), so
+-- it is first copied to the root file system of the container, which
+-- @podman cp@ reads in every version.
+copyFromNode :: Node -> FilePath -> FilePath -> IO ()
+copyFromNode (Node _ p) from to = do
+  let staged = "/tmp/copy-out"
+  _ <- exec p "bitcoind" ["rm", "-rf", staged]
+  _ <- exec p "bitcoind" ["cp", "-r", from, staged]
+  _ <- podman ["cp", containerName p "bitcoind" <> ":" <> staged, to]
+  return ()
+
 -- | An error that the node gave for a call: the method, and the error.
 data RpcError = RpcError !Text !Value
   deriving (Show)
@@ -211,7 +232,7 @@ walletRpc node wallet = call node ("/wallet/" <> wallet)
 -- and it needs no client library. The node answers an error with a status
 -- that is not 200 and the error in the body, so only the body is read.
 call :: Node -> Text -> Text -> [Value] -> IO Value
-call (Node addr) path method params = do
+call (Node addr _) path method params = do
   answer <- bracket (connectTo addr) close $ \s -> do
     sendAll s request
     receiveAll s

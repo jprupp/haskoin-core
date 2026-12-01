@@ -25,6 +25,10 @@ module BitcoinCashNode
     aroundNodeWith,
     bchnVersion,
 
+    -- * Files of the node
+    copyFromNode,
+    nodeName,
+
     -- * Calls
     RpcError (..),
     rpc,
@@ -50,8 +54,8 @@ import Network.Socket.ByteString (recv, sendAll)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
 import Test.Podman
 
--- | A node that runs, and the address of its RPC interface.
-newtype Node = Node Address
+-- | A node that runs, the address of its RPC interface, and its pod.
+data Node = Node Address Pod
 
 -- | Release of Bitcoin Cash Node in the image.
 bchnVersion :: String
@@ -75,7 +79,7 @@ aroundNodeWith options setup tests = do
   usable <- runIO podmanUsable
   case usable of
     Left why -> around (\_ -> pendingWith ("Bitcoin Cash Node needs Podman: " <> why)) tests
-    Right () -> aroundAll (\test -> withPod (nodePod options) $ \p -> setup (Node (address p "rpc")) >>= test) tests
+    Right () -> aroundAll (\test -> withPod (nodePod options) $ \p -> setup (Node (address p "rpc") p) >>= test) tests
 
 -- | The pod of a node: ready once the RPC answers.
 nodePod :: [String] -> PodSpec
@@ -86,7 +90,7 @@ nodePod options =
     }
   where
     answers p = do
-      r <- try @SomeException (rpc (Node (address p "rpc")) "getblockchaininfo" [])
+      r <- try @SomeException (rpc (Node (address p "rpc") p) "getblockchaininfo" [])
       return (either (const False) (const True) r)
 
 -- | The container of a node: chain in memory, no peer, no wallet, and the
@@ -170,6 +174,23 @@ image =
         " rm /tmp/release.tar.gz"
       ]
 
+-- | The name of the pod of the node, unique while it runs: for folders of
+-- this machine that a test fills from the node.
+nodeName :: Node -> String
+nodeName (Node _ p) = podName p
+
+-- | Copy a file or a folder of the container of the node to a path of
+-- this machine. The data directory of the node is in memory (a tmpfs), so
+-- it is first copied to the root file system of the container, which
+-- @podman cp@ reads in every version.
+copyFromNode :: Node -> FilePath -> FilePath -> IO ()
+copyFromNode (Node _ p) from to = do
+  let staged = "/tmp/copy-out"
+  _ <- exec p "bchnd" ["rm", "-rf", staged]
+  _ <- exec p "bchnd" ["cp", "-r", from, staged]
+  _ <- podman ["cp", containerName p "bchnd" <> ":" <> staged, to]
+  return ()
+
 -- | An error that the node gave for a call: the method, and the error.
 data RpcError = RpcError !Text !Value
   deriving (Show)
@@ -180,7 +201,7 @@ instance Exception RpcError
 -- one request of HTTP 1.0 on a connection of its own, as "BitcoinCore"
 -- does it.
 rpc :: Node -> Text -> [Value] -> IO Value
-rpc (Node addr) method params = do
+rpc (Node addr _) method params = do
   answer <- bracket (connectTo addr) close $ \s -> do
     sendAll s request
     receiveAll s
