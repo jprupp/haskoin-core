@@ -346,8 +346,8 @@ txChecker ctx nIn =
           Nothing -> False
           Just (body, hashType) ->
             let digest = case sigVersion of
-                  SigWitnessV0 -> witnessV0SigHash ctx nIn code amount hashType
-                  _ -> legacySigHash ctx nIn code hashType
+                  SigWitnessV0 -> witnessV0SigHash ctx nIn code amount (fromIntegral hashType)
+                  _ -> legacySigHash ctx nIn code (fromIntegral hashType)
              in verifyEcdsa body key (hashBytes digest)
     -- CheckSchnorrSignature
     schnorr :: ByteString -> ByteString -> SigVersion -> ExecData -> Either ScriptError ()

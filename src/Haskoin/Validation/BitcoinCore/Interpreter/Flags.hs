@@ -49,6 +49,7 @@ module Haskoin.Validation.BitcoinCore.Interpreter.Flags
     addFlag,
     removeFlag,
     unionFlags,
+    complementFlags,
     flagsToList,
     flagsFromWord,
     flagsToWord,
@@ -170,6 +171,13 @@ removeFlag f (ScriptFlags w) = ScriptFlags (w .&. complement b)
 -- | The flags of either set.
 unionFlags :: ScriptFlags -> ScriptFlags -> ScriptFlags
 unionFlags (ScriptFlags a) (ScriptFlags b) = ScriptFlags (a .|. b)
+
+-- | The flags that a set does not have: @~flags@ of the node, without the
+-- bits that name no flag.
+complementFlags :: ScriptFlags -> ScriptFlags
+complementFlags (ScriptFlags w) = ScriptFlags (complement w .&. b)
+  where
+    ScriptFlags b = allFlags
 
 -- | The flags of a set, in the order of their bits.
 flagsToList :: ScriptFlags -> [ScriptFlag]

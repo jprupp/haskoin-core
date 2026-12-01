@@ -152,10 +152,11 @@ oneHash = "0100000000000000000000000000000000000000000000000000000000000000"
 
 -- | The legacy digest, of scripts that are not witness scripts:
 -- @SignatureHash@ with @SigVersion::BASE@ and
--- @CTransactionSignatureSerializer@. The hash type is the last byte of the
--- signature, as the node reads it into an @int@. The input index must be
+-- @CTransactionSignatureSerializer@. The hash type is the @int32_t@ of the
+-- node, as bits: in a script it is the last byte of the signature, but the
+-- function takes any value, as the test vectors of the node do. The input index must be
 -- that of an input; for any other, the digest is of no input.
-legacySigHash :: TxContext -> Int -> ByteString -> Word8 -> Hash256
+legacySigHash :: TxContext -> Int -> ByteString -> Word32 -> Hash256
 legacySigHash ctx nIn scriptCode hashType
   | single && nIn >= V.length ctx.outputs = oneHash
   | otherwise = doubleSHA256 . runPutS $ do
@@ -174,7 +175,7 @@ legacySigHash ctx nIn scriptCode hashType
       putVarInt nOutputs
       V.imapM_ putOutput (V.take nOutputs ctx.outputs)
       putWord32le ctx.tx.locktime
-      putWord32le (fromIntegral hashType)
+      putWord32le hashType
   where
     anyoneCanPay = hashType .&. 0x80 /= 0
     single = hashType .&. 0x1f == 3
@@ -224,7 +225,7 @@ serializeScriptCode scriptCode = do
 -- | The digest of BIP 143, of witness scripts of version 0:
 -- @SignatureHash@ with @SigVersion::WITNESS_V0@. The script code is
 -- hashed whole, and the amount is that of the output spent.
-witnessV0SigHash :: TxContext -> Int -> ByteString -> Word64 -> Word8 -> Hash256
+witnessV0SigHash :: TxContext -> Int -> ByteString -> Word64 -> Word32 -> Hash256
 witnessV0SigHash ctx nIn scriptCode amount hashType = doubleSHA256 . runPutS $ do
   putWord32le ctx.tx.version
   serialize hashPrevouts
@@ -237,7 +238,7 @@ witnessV0SigHash ctx nIn scriptCode amount hashType = doubleSHA256 . runPutS $ d
     putWord32le input.sequence
   serialize hashOutputs
   putWord32le ctx.tx.locktime
-  putWord32le (fromIntegral hashType)
+  putWord32le hashType
   where
     anyoneCanPay = hashType .&. 0x80 /= 0
     single = hashType .&. 0x1f == 3
