@@ -95,7 +95,9 @@ import Haskoin.Validation.Snapshot qualified as Snapshot
 import Haskoin.Validation.UtxoHash qualified as UtxoHash
 import Numeric (showIntAtBase)
 -- The cluster mempool
+import Haskoin.Validation.BitcoinCore.Mempool.Accept qualified as CoreAccept
 import Haskoin.Validation.BitcoinCore.Mempool.BitSet qualified as MempoolSet
+import Haskoin.Validation.BitcoinCore.Mempool.Engine qualified as CoreEngine
 import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac qualified as MempoolFee
 import Haskoin.Validation.BitcoinCore.Mempool.Linearize qualified as MempoolLin
 import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as CorePool
@@ -784,12 +786,12 @@ snapshotFile net = header <> L.toStrict (toLazyByteString (body <> end))
     coins =
       SnapList.sortOn
         (\(op, _) -> (op.hash, op.index))
-        [ (OutPoint (txid i) j, Utxo (TxOut (fromIntegral i * 1000) (p2pkh i)) 700000 False)
+        [ (OutPoint (coinTxid i) j, Utxo (TxOut (fromIntegral i * 1000) (p2pkh i)) 700000 False)
         | i <- [1 .. 66667],
           j <- if even i then [0, 1] else [0],
           i < 66667 || j == 0
         ]
-    txid i = TxHash (sha256 (runPutS (serialize (i :: Word32))))
+    coinTxid i = TxHash (sha256 (runPutS (serialize (i :: Word32))))
     p2pkh i = B.pack [0x76, 0xa9, 0x14] <> B.take 20 (runPutS (serialize (sha256 (runPutS (serialize i))))) <> end'
     end' = B.pack [0x88, 0xac]
     base = "0000000000000000000000000000000000000000000000000000000000000001"
@@ -874,7 +876,8 @@ coreMempoolBenchmarks =
     bench "linearize a cluster of 64, within the budget of the node" $
       nf (\g -> MempoolLin.linearize g CorePool.acceptableCost 7 compare [] True) corePoolCluster,
     env (return (MempoolBox (corePoolOf 2000))) $ \box -> bgroup "pool of 2,000" (corePoolOps box),
-    env (return (MempoolBox (corePoolOf 200000))) $ \box -> bgroup "pool of 200,000" (corePoolOps box)
+    env (return (MempoolBox (corePoolOf 200000))) $ \box -> bgroup "pool of 200,000" (corePoolOps box),
+    env (return (MempoolBox (corePoolOf 200000))) $ \box -> bgroup "acceptance into a pool of 200,000" (acceptOps box)
   ]
 
 -- | A pool, forced by ordering all of it.
@@ -973,3 +976,75 @@ corePoolCluster = foldl link added [1 .. 63]
       let a = i - 1 - rnd (i + 200) `mod` min i 8
           b = i - 1 - rnd (i + 300) `mod` min i 8
        in MempoolLin.addDependencies (MempoolSet.fromList [a, b]) i g
+
+-- | The relay rules on the pool ("Haskoin.Validation.BitcoinCore.Mempool.Accept"):
+-- what a node does for each transaction that reaches it, scripts included,
+-- into a pool of 200,000. The first line divided by 1,000 is the time of
+-- one transaction, and its inverse the transactions taken in a second.
+acceptOps :: MempoolBox -> [Benchmark]
+acceptOps ~(MempoolBox p) =
+  [ bench "accept 1,000 transactions, one by one" $ whnf (singles 1000 (map single [0 .. 999])) p,
+    bench "accept a replacement" $ whnf (singles 0 [acceptTx 0 [] 90000]) p,
+    bench "accept a package of a parent and the child that pays for it" $ whnf package p
+  ]
+  where
+    opts = CoreAccept.defaultMempoolOptions
+    single k = acceptTx (9000000 + k) [] 99000
+    accepted r = case r of
+      CoreAccept.Accepted {} -> 1 :: Int
+      _ -> 0
+    -- A benchmark of refusals would be fast and worthless: each line
+    -- fails unless that many were accepted and the pool grew by that many.
+    expect wanted grown count q0 q1
+      | count == wanted && CorePool.poolSize q1 == CorePool.poolSize q0 + grown = count
+      | otherwise = error ("acceptance benchmark: accepted " <> show count <> ", wanted " <> show wanted)
+    singles grown ts q0 =
+      let step (n, q) t =
+            let (r, q') = CoreAccept.acceptToMemoryPool opts acceptContext False False q t
+             in (n + accepted r, q')
+          (count, CoreEngine.EnginePool q1) = foldl step (0, CoreEngine.EnginePool q0) ts
+       in expect (length ts) grown count q0 q1
+    (parent, child) = acceptPackage
+    package q0 =
+      let (r, CoreEngine.EnginePool q1) =
+            CoreAccept.processNewPackage opts acceptContext False Nothing (CoreEngine.EnginePool q0) [parent, child]
+       in expect 2 2 (sum (map accepted (Map.elems r.results))) q0 q1
+
+-- | Pay to script hash of @OP_TRUE@, which the relay rules take as
+-- standard, and its input script.
+acceptScript :: ByteString
+acceptScript = B.concat [B.pack [0xa9, 0x14], runPutS (serialize (addressHash (B.singleton 0x51))), B.singleton 0x87]
+
+-- | As 'corePoolTx', with scripts that the relay rules take: it spends a
+-- coin of its own of 300,000 satoshi and the outpoints given.
+acceptTx :: Int -> [OutPoint] -> Word64 -> Tx
+acceptTx n spent pad =
+  Tx
+    2
+    [TxIn o (B.pack [1, 0x51]) 0xfffffffd | o <- OutPoint own 0 : spent]
+    [TxOut (100000 + pad) acceptScript, TxOut 100000 acceptScript]
+    []
+    0
+  where
+    own = TxHash (sha256 (runPutS (serialize (fromIntegral n :: Word64))))
+
+-- | A chain at height 200 where every output 0 that no transaction of the
+-- pool made is a coin of 300,000 satoshi. The time is just after the entry
+-- of the last transaction of 'corePoolOf', so that nothing expires. The
+-- outputs of the package are not coins: a transaction whose output is in
+-- the chain is one the node knows already.
+acceptContext :: CoreAccept.AcceptContext
+acceptContext =
+  CoreAccept.AcceptContext
+    (ChainContext 201 1700000000 (const (Just 1700000000)))
+    (\o -> if o.index == 0 && o.hash `notElem` made then Just (Utxo (TxOut 300000 acceptScript) 1 False) else Nothing)
+    (const Nothing)
+    300000
+  where
+    made = [txHash (fst acceptPackage), txHash (snd acceptPackage)]
+
+-- | A parent that pays no fee and the child that pays for both.
+acceptPackage :: (Tx, Tx)
+acceptPackage = (parent, acceptTx 9100001 [OutPoint (txHash parent) 1] 195000)
+  where
+    parent = acceptTx 9100000 [] 100000
