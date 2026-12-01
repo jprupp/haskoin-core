@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -205,14 +207,14 @@ upstream =
 -- | The state when a connection opens. An outbound connection sends our
 -- @version@ with the first input, which upstream sends at once
 -- (@InitializeNode@, @src\/net_processing.cpp:787-808@).
-start :: Options -> Setup -> State
+start :: Options -> Setup 'Bchn -> State
 start = initialState
 
 -- | One step of the machine: the new state and what the node did, in order.
-step :: Options -> Env -> State -> Input -> (State, [Effect])
+step :: Options -> Env 'Bchn -> State -> Input 'Bchn -> (State, [Effect 'Bchn])
 step o e s i = runM o e s (input i)
 
-input :: Input -> M ()
+input :: Input 'Bchn -> M ()
 input i = do
   closing <- gets (.closing)
   if closing
@@ -390,7 +392,7 @@ sendMessages = do
     chunksOf n xs = let (a, b) = splitAt n xs in a : chunksOf n b
 
 -- | News from the rest of the node.
-notify :: Notification -> M ()
+notify :: Notification 'Bchn -> M ()
 notify = \case
   NewTip hs -> updatedBlockTip hs
   TxAccepted tx -> txAccepted tx
@@ -423,7 +425,7 @@ banScoreOf :: State -> Int
 banScoreOf s = s.misbehavior
 
 -- | The permissions of the peer, after the node expanded them.
-permissionsOf :: State -> Permissions
+permissionsOf :: State -> Permissions 'Bchn
 permissionsOf s = s.perms
 
 -- | The services the node offers this peer.

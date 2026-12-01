@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -74,9 +76,9 @@ import Haskoin.Network.Protocol.Types
 -- change, the state of the peer, and the effects so far, newest first.
 data Run = Run
   { options :: !Options,
-    environment :: Env,
+    environment :: Env 'Core,
     state :: !State,
-    effects :: ![Effect]
+    effects :: ![Effect 'Core]
   }
 
 -- | The monad of the handlers: a state, and an early exit.
@@ -84,7 +86,7 @@ type M = ExceptT () (S.State Run)
 
 -- | Run a handler: the new state and the effects in the order they
 -- happened.
-runM :: Options -> Env -> State -> M () -> (State, [Effect])
+runM :: Options -> Env 'Core -> State -> M () -> (State, [Effect 'Core])
 runM o e s m =
   let r = S.execState (runExceptT (scoped m)) (Run o e s [])
    in (r.state, reverse r.effects)
@@ -102,7 +104,7 @@ opts :: M Options
 opts = S.gets (.options)
 
 -- | The environment of this step.
-env :: M Env
+env :: M (Env 'Core)
 env = S.gets (.environment)
 
 -- | The time of this step.
@@ -130,7 +132,7 @@ modifyTxRelay :: (TxRelay -> TxRelay) -> M ()
 modifyTxRelay f = modifyS $ \s -> s {txRelay = f <$> s.txRelay}
 
 -- | Record an effect.
-emit :: Action -> Cite -> M ()
+emit :: Action 'Core -> Cite -> M ()
 emit a c = S.modify' $ \r -> r {effects = Effect a c : r.effects}
 
 -- | Send a message, and note the time of the last send for the inactivity
@@ -183,7 +185,7 @@ random f = do
   return a
 
 -- | The connection is of this type.
-isConn :: ConnectionType -> M Bool
+isConn :: ConnectionType 'Core -> M Bool
 isConn t = (== t) . (.connectionType) <$> getS
 
 -- | The peer connected to the node.

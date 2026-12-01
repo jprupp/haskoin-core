@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -241,7 +243,7 @@ duplicateVersion = do
 
 -- | The part of @version@ after the checks that can refuse it
 -- (@src\/net_processing.cpp:2169-2305@).
-accept :: Options -> Env -> Bool -> Version -> Int64 -> ByteString -> M ()
+accept :: Options -> Env 'Bchn -> Bool -> Version -> Int64 -> ByteString -> M ()
 accept o e inbound v nTime subver = do
   s0 <- get
   let ct = s0.conn.connectionType
@@ -297,20 +299,20 @@ ourExtVersion = BS.pack [0x01, 0x00, 0x01, 0x64]
 -- (@GetDesirableServiceFlags@, @src\/protocol.cpp:184-190@):
 -- @NODE_NETWORK_LIMITED@ suffices out of initial block download, if the peer
 -- offers it.
-desirableServices :: Env -> Word64 -> Word64
+desirableServices :: Env 'Bchn -> Word64 -> Word64
 desirableServices e srv
   | srv .&. nodeNetworkLimited /= 0 && not e.initialBlockDownload = nodeNetworkLimited
   | otherwise = nodeNetwork
 
 -- | The peer offers all the services the node wants
 -- (@HasAllDesirableServiceFlags@, @src\/protocol.h@).
-hasAllDesirableServices :: Env -> Word64 -> Bool
+hasAllDesirableServices :: Env 'Bchn -> Word64 -> Bool
 hasAllDesirableServices e srv =
   let d = desirableServices e srv in srv .&. d == d
 
 -- | Connections that must offer the desirable services
 -- (@ExpectServicesFromConn@, @src\/net.h:1078-1091@).
-expectServices :: ConnectionType -> Bool
+expectServices :: ConnectionType 'Bchn -> Bool
 expectServices = \case
   OutboundFullRelay -> True
   BlockRelayOnly -> True

@@ -1331,14 +1331,15 @@ let -- A peer that connects to the node, with no permissions.
               }
        in defaultEnv info (genesisBlock net) (seconds 1700000001)
     -- The peer sends verack before version.
-    tryIt net =
-      snd (step (envOf net) (start (machine net) setup) (Receive MVerAck))
+    tryIt :: Machine n -> [Effect n]
+    tryIt m =
+      snd (step (envOf (networkOf m)) (start m setup) (Receive MVerAck))
 
-print (map (.action) (tryIt btc))
+case machine btc of SomeMachine m -> print (map (.action) (tryIt m))
 -- => [Ignore]
-print (map (.action) (tryIt bch))
+case machine bch of SomeMachine m -> print (map (.action) (tryIt m))
 -- => [Misbehave 10]
-print (map (.because) (tryIt bch))
+case machine bch of SomeMachine m -> print (map (.because) (tryIt m))
 -- => [Cite {file = "src/net_processing.cpp", line = 2311, reason = "missing-version"}]
 ```
 

@@ -1,7 +1,9 @@
-{-# LANGUAGE DeriveAnyClass #-}
-{-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE StandaloneDeriving #-}
 
 -- |
 -- Module      : Haskoin.Network.Protocol
@@ -29,9 +31,20 @@
 -- Pick a machine for a network with 'machine', open a 'Connection' with
 -- 'start', and feed it 'Input's with 'step':
 --
--- > let m = machine btc
--- >     c0 = start m setup
--- >     (c1, effects) = step env c0 (Receive (MVersion ver))
+-- > case machine btc of
+-- >   SomeMachine m ->
+-- >     let c0 = start m setup
+-- >         (c1, effects) = step env c0 (Receive (MVersion ver))
+-- >      in ...
+--
+-- A machine, its connections, its t'Env', its inputs and its effects all
+-- carry the t'Node' as a type parameter, so that each machine is given only
+-- the verdicts and notifications that its node has (see
+-- "Haskoin.Network.Protocol.Types"). A program that serves one network knows
+-- its node and writes the t'Machine' directly, such as
+-- @'BitcoinCore' ('Haskoin.Network.Protocol.BitcoinCore.defaultOptions' btc)@;
+-- one that picks the network when it runs gets a t'SomeMachine' from
+-- 'machine', and matches on the t'Machine' inside to learn the node.
 --
 -- The vocabulary is in "Haskoin.Network.Protocol.Types". The rules of each
 -- node, with the options it reads, are in
@@ -57,6 +70,7 @@
 module Haskoin.Network.Protocol
   ( -- * Machines
     Machine (..),
+    SomeMachine (..),
     machine,
     upstreamOf,
     networkOf,
@@ -71,55 +85,84 @@ module Haskoin.Network.Protocol
   )
 where
 
-import Control.DeepSeq (NFData)
-import GHC.Generics (Generic)
+import Control.DeepSeq (NFData (..))
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Network.Protocol.BitcoinCashNode qualified as BCHN
 import Haskoin.Network.Protocol.BitcoinCore qualified as Core
 import Haskoin.Network.Protocol.Types
 
--- | The rules of one node on one network, with its options.
-data Machine
-  = -- | Bitcoin Core, which serves the Bitcoin networks
-    BitcoinCore !Core.Options
-  | -- | Bitcoin Cash Node, which serves the Bitcoin Cash networks
-    BitcoinCashNode !BCHN.Options
-  deriving (Eq, Show, Generic, NFData)
+-- | The rules of one node on one network, with its options. The parameter is
+-- the node: matching on the constructor tells the type of the t'Env' and of
+-- the t'Input's that the machine takes.
+data Machine (n :: Node) where
+  -- | Bitcoin Core, which serves the Bitcoin networks
+  BitcoinCore :: !Core.Options -> Machine 'Core
+  -- | Bitcoin Cash Node, which serves the Bitcoin Cash networks
+  BitcoinCashNode :: !BCHN.Options -> Machine 'Bchn
+
+deriving instance Eq (Machine n)
+
+deriving instance Show (Machine n)
+
+instance NFData (Machine n) where
+  rnf (BitcoinCore o) = rnf o
+  rnf (BitcoinCashNode o) = rnf o
+
+-- | A machine whose node is known only when the program runs, as the one
+-- that 'machine' picks for a network. Match on it to get the t'Machine'.
+data SomeMachine where
+  SomeMachine :: !(Machine n) -> SomeMachine
+
+instance Show SomeMachine where
+  showsPrec d (SomeMachine m) =
+    showParen (d > 10) $ showString "SomeMachine " . showsPrec 11 m
+
+instance NFData SomeMachine where
+  rnf (SomeMachine m) = rnf m
 
 -- | The machine of the reference node of a network, with the options that
 -- node has when started with none. A network with a fork id is a Bitcoin Cash
 -- network.
-machine :: Network -> Machine
+machine :: Network -> SomeMachine
 machine net = case net.sigHashForkId of
-  Just _ -> BitcoinCashNode (BCHN.defaultOptions net)
-  Nothing -> BitcoinCore (Core.defaultOptions net)
+  Just _ -> SomeMachine (BitcoinCashNode (BCHN.defaultOptions net))
+  Nothing -> SomeMachine (BitcoinCore (Core.defaultOptions net))
 
 -- | The upstream release that a machine translates.
-upstreamOf :: Machine -> Upstream
+upstreamOf :: Machine n -> Upstream
 upstreamOf (BitcoinCore _) = Core.upstream
 upstreamOf (BitcoinCashNode _) = BCHN.upstream
 
 -- | The network of a machine.
-networkOf :: Machine -> Network
+networkOf :: Machine n -> Network
 networkOf (BitcoinCore o) = o.network
 networkOf (BitcoinCashNode o) = o.network
 
 -- | One connection as a node sees it: the rules and the state it keeps about
 -- the peer. The two travel together so that a state can never be stepped by
 -- the rules of the other node.
-data Connection
-  = CoreConnection !Core.Options !Core.State
-  | BchnConnection !BCHN.Options !BCHN.State
-  deriving (Eq, Show, Generic, NFData)
+data Connection (n :: Node) where
+  -- | a connection to Bitcoin Core
+  CoreConnection :: !Core.Options -> !Core.State -> Connection 'Core
+  -- | a connection to Bitcoin Cash Node
+  BchnConnection :: !BCHN.Options -> !BCHN.State -> Connection 'Bchn
+
+deriving instance Eq (Connection n)
+
+deriving instance Show (Connection n)
+
+instance NFData (Connection n) where
+  rnf (CoreConnection o s) = rnf o `seq` rnf s
+  rnf (BchnConnection o s) = rnf o `seq` rnf s
 
 -- | Open a connection.
-start :: Machine -> Setup -> Connection
+start :: Machine n -> Setup n -> Connection n
 start (BitcoinCore o) s = CoreConnection o (Core.start o s)
 start (BitcoinCashNode o) s = BchnConnection o (BCHN.start o s)
 
 -- | Feed one input to a connection: the new connection and what the node did,
 -- in the order it did it.
-step :: Env -> Connection -> Input -> (Connection, [Effect])
+step :: Env n -> Connection n -> Input n -> (Connection n, [Effect n])
 step env (CoreConnection o s) i =
   let (s', es) = Core.step o env s i
    in (CoreConnection o s', es)

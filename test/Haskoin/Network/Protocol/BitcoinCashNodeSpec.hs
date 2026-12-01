@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -43,14 +45,14 @@ genesisInfo net =
 
 -- | A node out of initial block download with only the genesis block, at
 -- some seconds after 't0'.
-envAt :: Network -> Micros -> Env
+envAt :: Network -> Micros -> Env 'Bchn
 envAt net dt =
   (defaultEnv (genesisInfo net) (genesisBlock net) (t0 + dt))
     { initialBlockDownload = False
     }
 
 -- | A connection of a type, with permissions.
-setupOf :: ConnectionType -> [Permission] -> Setup
+setupOf :: ConnectionType 'Bchn -> [Permission 'Bchn] -> Setup 'Bchn
 setupOf ct ps =
   Setup
     { connectionType = ct,
@@ -105,58 +107,58 @@ data Peer = Peer
   }
 
 -- | Open a connection.
-open :: Network -> (BCHN.Options -> BCHN.Options) -> ConnectionType -> [Permission] -> Peer
+open :: Network -> (BCHN.Options -> BCHN.Options) -> ConnectionType 'Bchn -> [Permission 'Bchn] -> Peer
 open n f ct ps =
   let o = f (BCHN.defaultOptions n)
    in Peer n o (BCHN.start o (setupOf ct ps))
 
 -- | Feed an input at some seconds after 't0', with a change to the
 -- environment.
-feedWith :: (Env -> Env) -> Micros -> Input -> Peer -> (Peer, [Effect])
+feedWith :: (Env 'Bchn -> Env 'Bchn) -> Micros -> Input 'Bchn -> Peer -> (Peer, [Effect 'Bchn])
 feedWith f dt i p =
   let (s', es) = BCHN.step p.opts (f (envAt p.net dt)) p.st i
    in (p {st = s'}, es)
 
 -- | Feed an input at some seconds after 't0'.
-feed :: Micros -> Input -> Peer -> (Peer, [Effect])
+feed :: Micros -> Input 'Bchn -> Peer -> (Peer, [Effect 'Bchn])
 feed = feedWith id
 
 -- | Feed inputs in order, keeping only the last effects.
-feeds :: Micros -> [Input] -> Peer -> (Peer, [Effect])
+feeds :: Micros -> [Input 'Bchn] -> Peer -> (Peer, [Effect 'Bchn])
 feeds dt is p = foldl' (\(q, _) i -> feed dt i q) (p, []) is
 
 -- | The actions of some effects.
-actions :: [Effect] -> [Action]
+actions :: [Effect 'Bchn] -> [Action 'Bchn]
 actions = map (.action)
 
 -- | The messages sent.
-sent :: [Effect] -> [Message]
+sent :: [Effect 'Bchn] -> [Message]
 sent es = [m | Send m <- actions es]
 
 -- | The commands of the messages sent.
-sentCommands :: [Effect] -> [MessageCommand]
+sentCommands :: [Effect 'Bchn] -> [MessageCommand]
 sentCommands = map msgType . sent
 
 -- | The nonce of the ping sent, or 0.
-pingNonce :: [Effect] -> Word64
+pingNonce :: [Effect 'Bchn] -> Word64
 pingNonce es = case [x | MPing (Ping x) <- sent es] of
   (x : _) -> x
   [] -> 0
 
 -- | Some effect is a disconnect.
-disconnects :: [Effect] -> Bool
+disconnects :: [Effect 'Bchn] -> Bool
 disconnects es = not (null [() | Disconnect _ <- actions es])
 
 -- | Some effect discourages the peer.
-discourages :: [Effect] -> Bool
+discourages :: [Effect 'Bchn] -> Bool
 discourages = elem Discourage . actions
 
 -- | The scores added.
-scores :: [Effect] -> [Int]
+scores :: [Effect 'Bchn] -> [Int]
 scores es = [n | Misbehave n <- actions es]
 
 -- | An inbound peer past the handshake.
-inboundReady :: Network -> [Permission] -> Peer
+inboundReady :: Network -> [Permission 'Bchn] -> Peer
 inboundReady n ps =
   fst (feeds 1 [Receive (MVersion peerVersion), Receive MVerAck] (open n id Inbound ps))
 
@@ -166,11 +168,11 @@ outboundReady n =
   fst (feeds 1 [Receive (MVersion peerVersion), Receive MVerAck] (open n id OutboundFullRelay []))
 
 -- | A @reject@ with this code was sent.
-rejects :: RejectCode -> [Effect] -> Bool
+rejects :: RejectCode -> [Effect 'Bchn] -> Bool
 rejects c es = not (null [() | MReject r <- sent es, r.code == c])
 
 -- | Every effect cites a line of the upstream source.
-allCited :: [Effect] -> Bool
+allCited :: [Effect 'Bchn] -> Bool
 allCited = all (\e -> e.because.line > 0 && not (null e.because.file))
 
 -- | A transaction with one input and one output.

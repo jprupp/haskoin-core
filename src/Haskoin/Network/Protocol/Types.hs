@@ -1,8 +1,13 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE KindSignatures #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -46,11 +51,27 @@
 -- answers would turn each message into a dialogue and make the tests long.
 -- A pure t'Env' of answers keeps each step one function call, and a test
 -- states the chain it assumes in one record.
+--
+-- The two nodes share most of their vocabulary but not all of it: only
+-- Bitcoin Core has private broadcast connections, a @download@ permission,
+-- the encrypted transport and the low-work headers sync, and only Bitcoin
+-- Cash Node has ban scores, reject codes and double-spend proofs. The types
+-- that differ take the t'Node' as a parameter, and a constructor that only
+-- one node has is typed for that node alone. A machine is typed for its node,
+-- so it is never handed a constructor that its node has no counterpart of,
+-- and never has to invent an answer to one; a caller that builds an t'Env'
+-- for one node cannot give it the verdicts of the other. Separate types for
+-- each node were rejected: the shared constructors, the t'Env' and its
+-- 'defaultEnv' would have been written twice, and a constructor of one node
+-- could still have been given the name of the other.
 module Haskoin.Network.Protocol.Types
   ( -- * Upstream code
     Upstream (..),
     Cite (..),
     cite,
+
+    -- * The nodes
+    Node (..),
 
     -- * Connections
     ConnectionType (..),
@@ -96,7 +117,7 @@ module Haskoin.Network.Protocol.Types
   )
 where
 
-import Control.DeepSeq (NFData)
+import Control.DeepSeq (NFData (..), rwhnf)
 import Data.Bits (shiftR, xor, (.&.))
 import Data.ByteString (ByteString)
 import Data.Int (Int64)
@@ -151,29 +172,46 @@ data Cite = Cite
 cite :: FilePath -> Int -> Text -> Cite
 cite = Cite
 
+-- | The reference node that a machine translates, used only as a type: it is
+-- the parameter of the types whose constructors differ between the nodes.
+data Node
+  = -- | Bitcoin Core, for the Bitcoin networks
+    Core
+  | -- | Bitcoin Cash Node, for the Bitcoin Cash networks
+    Bchn
+  deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
+
 -- | Who opened a connection and why, as the node sees it
 -- (@ConnectionType@ in both nodes). A program that connects to a node is an
 -- 'Inbound' peer of that node. The node opens the other types itself.
-data ConnectionType
-  = -- | the peer connected to the node
-    Inbound
-  | -- | the node connected to relay blocks, transactions and addresses
-    OutboundFullRelay
-  | -- | the node connected because of @-addnode@ or @-connect@, or an RPC
-    Manual
-  | -- | a short connection to test that an address is reachable
-    Feeler
-  | -- | an outbound connection that relays blocks only
-    BlockRelayOnly
-  | -- | a short connection to ask for addresses (@-seednode@)
-    AddrFetch
-  | -- | Bitcoin Core only: a short connection to send one of the node's own
-    -- transactions privately
-    PrivateBroadcast
-  deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
+data ConnectionType (n :: Node) where
+  -- | the peer connected to the node
+  Inbound :: ConnectionType n
+  -- | the node connected to relay blocks, transactions and addresses
+  OutboundFullRelay :: ConnectionType n
+  -- | the node connected because of @-addnode@ or @-connect@, or an RPC
+  Manual :: ConnectionType n
+  -- | a short connection to test that an address is reachable
+  Feeler :: ConnectionType n
+  -- | an outbound connection that relays blocks only
+  BlockRelayOnly :: ConnectionType n
+  -- | a short connection to ask for addresses (@-seednode@)
+  AddrFetch :: ConnectionType n
+  -- | Bitcoin Core only: a short connection to send one of the node's own
+  -- transactions privately
+  PrivateBroadcast :: ConnectionType 'Core
+
+deriving instance Eq (ConnectionType n)
+
+deriving instance Ord (ConnectionType n)
+
+deriving instance Show (ConnectionType n)
+
+instance NFData (ConnectionType n) where
+  rnf = rwhnf
 
 -- | Whether the node opened the connection.
-isOutbound :: ConnectionType -> Bool
+isOutbound :: ConnectionType n -> Bool
 isOutbound Inbound = False
 isOutbound _ = True
 
@@ -182,57 +220,73 @@ isOutbound _ = True
 -- The implications between them differ: on Bitcoin Core 'PermNoBan' brings
 -- 'PermDownload', and Bitcoin Cash Node has no 'PermDownload'. Each machine
 -- expands a set of permissions as its node does; see its documentation.
-data Permission
-  = -- | may load a Bloom filter even if the node does not offer them
-    PermBloomFilter
-  | -- | transactions are taken from it even in blocks-only mode
-    PermRelay
-  | -- | its transactions are relayed even when the node already has them
-    PermForceRelay
-  | -- | Bitcoin Core only: may download blocks during initial block download
-    -- and past the upload target
-    PermDownload
-  | -- | is never discouraged, banned or disconnected for misbehaviour
-    PermNoBan
-  | -- | may send a @mempool@ message
-    PermMempool
-  | -- | gets addresses without the address cache, and sends any number
-    PermAddr
-  | -- | the permissions come from a bare @-whitelist@ or @-whitebind@ with no
-    -- list of flags, so that options such as @-whitelistrelay@ apply
-    PermImplicit
-  deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
+data Permission (n :: Node) where
+  -- | may load a Bloom filter even if the node does not offer them
+  PermBloomFilter :: Permission n
+  -- | transactions are taken from it even in blocks-only mode
+  PermRelay :: Permission n
+  -- | its transactions are relayed even when the node already has them
+  PermForceRelay :: Permission n
+  -- | Bitcoin Core only: may download blocks during initial block download
+  -- and past the upload target
+  PermDownload :: Permission 'Core
+  -- | is never discouraged, banned or disconnected for misbehaviour
+  PermNoBan :: Permission n
+  -- | may send a @mempool@ message
+  PermMempool :: Permission n
+  -- | gets addresses without the address cache, and sends any number
+  PermAddr :: Permission n
+  -- | the permissions come from a bare @-whitelist@ or @-whitebind@ with no
+  -- list of flags, so that options such as @-whitelistrelay@ apply
+  PermImplicit :: Permission n
+
+deriving instance Eq (Permission n)
+
+deriving instance Ord (Permission n)
+
+deriving instance Show (Permission n)
+
+instance NFData (Permission n) where
+  rnf = rwhnf
 
 -- | A set of permissions.
-type Permissions = Set Permission
+type Permissions n = Set (Permission n)
 
 -- | Transport of a connection. Bitcoin Core speaks the encrypted transport of
 -- BIP 324 when both sides offer it. Bitcoin Cash Node speaks the first one
 -- only. The machine sees messages, not bytes: the transport changes only how
 -- a framing error is handled.
-data TransportVersion
-  = -- | the original framing: magic, command, length and checksum
-    TransportV1
-  | -- | the encrypted transport of BIP 324
-    TransportV2
-  deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
+data TransportVersion (n :: Node) where
+  -- | the original framing: magic, command, length and checksum
+  TransportV1 :: TransportVersion n
+  -- | Bitcoin Core only: the encrypted transport of BIP 324
+  TransportV2 :: TransportVersion 'Core
+
+deriving instance Eq (TransportVersion n)
+
+deriving instance Ord (TransportVersion n)
+
+deriving instance Show (TransportVersion n)
+
+instance NFData (TransportVersion n) where
+  rnf = rwhnf
 
 -- | What the node knows about a connection when it opens.
-data Setup = Setup
-  { connectionType :: !ConnectionType,
+data Setup (n :: Node) = Setup
+  { connectionType :: !(ConnectionType n),
     -- | permissions as configured, before the machine expands them
-    permissions :: !Permissions,
+    permissions :: !(Permissions n),
     -- | address network of the peer
     peerNetwork :: !AddressNetwork,
     -- | the peer's address is a local one, such as 127.0.0.1
     peerIsLocal :: !Bool,
-    transport :: !TransportVersion,
+    transport :: !(TransportVersion n),
     -- | time when the connection opened
     openedAt :: !Micros,
     -- | seed of the randomness of the node for this connection
     seed :: !Word64
   }
-  deriving (Eq, Show, Read, Generic, NFData)
+  deriving (Eq, Show, Generic, NFData)
 
 -- | Time in microseconds since the Unix epoch, or a length of time in
 -- microseconds. Both nodes keep time in microseconds where it matters to the
@@ -248,7 +302,7 @@ millis :: Int64 -> Micros
 millis = (* 1000)
 
 -- | Something that happens to a connection.
-data Input
+data Input (n :: Node)
   = -- | a message from the peer, whole and with a good checksum
     Receive !Message
   | -- | bytes from the peer that are not a message the node accepts
@@ -257,7 +311,7 @@ data Input
     -- peer (@SendMessages@), which both nodes run about every 100 ms
     Tick
   | -- | something happened in the rest of the node that this peer may hear of
-    Notify !Notification
+    Notify !(Notification n)
   deriving (Eq, Show, Generic)
 
 -- | Ways that bytes from a peer can fail to be a message.
@@ -279,75 +333,81 @@ data FrameError
   deriving (Eq, Show, Read, Generic, NFData)
 
 -- | News from the rest of the node.
-data Notification
-  = -- | the active chain has a new tip; the blocks are the new ones, oldest
-    -- first, so that the node can announce them
-    NewTip ![BlockHeader]
-  | -- | a transaction entered the mempool and may be announced
-    TxAccepted !Tx
-  | -- | an address that the node relays to some of its peers
-    RelayAddress !NetworkAddressV2
-  | -- | the node chose this peer for high-bandwidth compact blocks, or stopped
-    -- choosing it
-    HighBandwidth !Bool
-  | -- | the node wants this block from this peer
-    RequestBlock !BlockHash
-  | -- | the node wants this transaction from this peer
-    RequestTx !TxHash
-  | -- | an operator asked to disconnect the peer
-    OperatorDisconnect
-  | -- | the download of blocks waits on this peer: it holds the first block
-    -- of the download window and other peers have nothing left to fetch
-    -- (@m_stalling_since@ of Bitcoin Core, @nStallingSince@ of Bitcoin Cash
-    -- Node, set by another peer's download pass)
-    MarkStalling
-  | -- | an operator asked for a ping to this peer (RPC @ping@,
-    -- @m_ping_queued@ of Bitcoin Core, @fPingQueued@ of Bitcoin Cash Node)
-    PingRequested
-  | -- | a block passed its proof of work and merkle checks and extends the
-    -- tip, before full validation (@NewPoWValidBlock@), so that it can be
-    -- announced at once to high-bandwidth compact block peers
-    NewPoWValidBlock !BlockHeader
-  | -- | misbehaviour charged to this peer from outside its own messages, with
-    -- the score and the reason: an orphan transaction it sent turned out
-    -- invalid, an orphan double-spend proof it sent turned out invalid or
-    -- expired (@Misbehaving@ called from the rest of the node)
-    Penalty !Int !Text
-  | -- | a double-spend proof with this id was accepted for this transaction
-    -- and may be announced (@TransactionDoubleSpent@ of Bitcoin Cash Node)
-    NewDoubleSpendProof !Hash256 !Tx
-  | -- | the node chose this peer to make room: inbound eviction, an extra
-    -- outbound peer, or a tx-relaying inbound peer over the limit
-    Evict
-  deriving (Eq, Show, Generic)
+data Notification (n :: Node) where
+  -- | the active chain has a new tip; the blocks are the new ones, oldest
+  -- first, so that the node can announce them
+  NewTip :: ![BlockHeader] -> Notification n
+  -- | a transaction entered the mempool and may be announced
+  TxAccepted :: !Tx -> Notification n
+  -- | an address that the node relays to some of its peers
+  RelayAddress :: !NetworkAddressV2 -> Notification n
+  -- | the node chose this peer for high-bandwidth compact blocks, or stopped
+  -- choosing it
+  HighBandwidth :: !Bool -> Notification n
+  -- | the node wants this block from this peer
+  RequestBlock :: !BlockHash -> Notification n
+  -- | the node wants this transaction from this peer
+  RequestTx :: !TxHash -> Notification n
+  -- | an operator asked to disconnect the peer
+  OperatorDisconnect :: Notification n
+  -- | the download of blocks waits on this peer: it holds the first block
+  -- of the download window and other peers have nothing left to fetch
+  -- (@m_stalling_since@ of Bitcoin Core, @nStallingSince@ of Bitcoin Cash
+  -- Node, set by another peer's download pass)
+  MarkStalling :: Notification n
+  -- | an operator asked for a ping to this peer (RPC @ping@,
+  -- @m_ping_queued@ of Bitcoin Core, @fPingQueued@ of Bitcoin Cash Node)
+  PingRequested :: Notification n
+  -- | a block passed its proof of work and merkle checks and extends the
+  -- tip, before full validation (@NewPoWValidBlock@), so that it can be
+  -- announced at once to high-bandwidth compact block peers
+  NewPoWValidBlock :: !BlockHeader -> Notification n
+  -- | Bitcoin Cash Node only: misbehaviour charged to this peer from outside
+  -- its own messages, with the score and the reason: an orphan transaction it
+  -- sent turned out invalid, an orphan double-spend proof it sent turned out
+  -- invalid or expired (@Misbehaving@ called from the rest of the node)
+  Penalty :: !Int -> !Text -> Notification 'Bchn
+  -- | Bitcoin Cash Node only: a double-spend proof with this id was accepted
+  -- for this transaction and may be announced (@TransactionDoubleSpent@)
+  NewDoubleSpendProof :: !Hash256 -> !Tx -> Notification 'Bchn
+  -- | the node chose this peer to make room: inbound eviction, an extra
+  -- outbound peer, or a tx-relaying inbound peer over the limit
+  Evict :: Notification n
+
+deriving instance Eq (Notification n)
+
+deriving instance Show (Notification n)
 
 -- | Something that the node does, with the place in the source that does it.
-data Effect = Effect
-  { action :: !Action,
+data Effect (n :: Node) = Effect
+  { action :: !(Action n),
     because :: !Cite
   }
   deriving (Eq, Show, Generic)
 
 -- | The things a node can do to a peer.
-data Action
-  = -- | send this message to the peer
-    Send !Message
-  | -- | drop the message without an answer, which is what the peer observes
-    Ignore
-  | -- | add to the ban score of the peer (Bitcoin Cash Node), and the reason
-    Misbehave !Int
-  | -- | mark the peer to be discouraged and disconnected (Bitcoin Core);
-    -- a discouraged address is the first to be evicted when inbound slots run
-    -- out, and the node does not connect to it again
-    Discourage
-  | -- | ban the address of the peer, for the given number of seconds
-    Ban !Int64
-  | -- | close the connection
-    Disconnect !DisconnectReason
-  | -- | hand a block, header or transaction to validation, or another effect
-    -- on the node outside this connection; the peer does not see it
-    Process !Text
-  deriving (Eq, Show, Generic)
+data Action (n :: Node) where
+  -- | send this message to the peer
+  Send :: !Message -> Action n
+  -- | drop the message without an answer, which is what the peer observes
+  Ignore :: Action n
+  -- | Bitcoin Cash Node only: add to the ban score of the peer
+  Misbehave :: !Int -> Action 'Bchn
+  -- | mark the peer to be discouraged and disconnected; a discouraged
+  -- address is the first to be evicted when inbound slots run out, and the
+  -- node does not connect to it again
+  Discourage :: Action n
+  -- | ban the address of the peer, for the given number of seconds
+  Ban :: !Int64 -> Action n
+  -- | close the connection
+  Disconnect :: !DisconnectReason -> Action n
+  -- | hand a block, header or transaction to validation, or another effect
+  -- on the node outside this connection; the peer does not see it
+  Process :: !Text -> Action n
+
+deriving instance Eq (Action n)
+
+deriving instance Show (Action n)
 
 -- | Why the node closed a connection.
 data DisconnectReason
@@ -389,70 +449,110 @@ data BlockStatus
     Invalid
   deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
 
--- | What validation says of a @headers@ message.
-data HeadersVerdict
-  = -- | they connect and are valid; the last one is now known at this height
-    HeadersAccepted !BlockHeight
-  | -- | the first one does not connect to a header the node knows
-    HeadersUnconnected
-  | -- | they do not follow one another
-    HeadersNonContinuous
-  | -- | one is invalid, with the reason that validation gives
-    HeadersInvalid !Text
-  | -- | they connect but carry too little work to be kept
-    HeadersLowWork
-  | -- | a header fails its own proof of work (@CheckHeadersPoW@)
-    HeadersBadPoW
-  | -- | a header was already known to be invalid (@BLOCK_CACHED_INVALID@)
-    HeadersCachedInvalid
-  | -- | a header has a time too far in the future (@BLOCK_TIME_FUTURE@),
-    -- which may become valid later
-    HeadersTimeFuture
-  | -- | one is invalid, with the misbehaviour score and the reason that
-    -- validation gives (@CValidationState::IsInvalid(nDoS)@)
-    HeadersRejected !Int !Text
-  deriving (Eq, Show, Read, Generic, NFData)
+-- | What validation says of a @headers@ message. Bitcoin Core's validation
+-- reports the kind of failure (@BlockValidationResult@), and Bitcoin Cash
+-- Node's a misbehaviour score and a reason (@CValidationState@): each node
+-- has the constructors of its own report, and the shared ones are those that
+-- both machines can act on as their node does.
+data HeadersVerdict (n :: Node) where
+  -- | they connect and are valid; the last one is now known at this height
+  HeadersAccepted :: !BlockHeight -> HeadersVerdict n
+  -- | the first one does not connect to a header the node knows
+  HeadersUnconnected :: HeadersVerdict n
+  -- | they do not follow one another
+  HeadersNonContinuous :: HeadersVerdict n
+  -- | one is invalid, with the reason that validation gives; Bitcoin Cash
+  -- Node charges a score of 100 for it
+  HeadersInvalid :: !Text -> HeadersVerdict n
+  -- | Bitcoin Core only: they connect but carry too little work to be kept,
+  -- which starts the low-work headers sync (@HeadersSyncState@)
+  HeadersLowWork :: HeadersVerdict 'Core
+  -- | Bitcoin Core only: a header fails its own proof of work
+  -- (@CheckHeadersPoW@)
+  HeadersBadPoW :: HeadersVerdict 'Core
+  -- | Bitcoin Core only: a header was already known to be invalid
+  -- (@BLOCK_CACHED_INVALID@)
+  HeadersCachedInvalid :: HeadersVerdict 'Core
+  -- | Bitcoin Core only: a header has a time too far in the future
+  -- (@BLOCK_TIME_FUTURE@), which may become valid later
+  HeadersTimeFuture :: HeadersVerdict 'Core
+  -- | Bitcoin Cash Node only: one is invalid, with the misbehaviour score and
+  -- the reason that validation gives (@CValidationState::IsInvalid(nDoS)@)
+  HeadersRejected :: !Int -> !Text -> HeadersVerdict 'Bchn
+
+deriving instance Eq (HeadersVerdict n)
+
+deriving instance Show (HeadersVerdict n)
+
+instance NFData (HeadersVerdict n) where
+  rnf = \case
+    HeadersAccepted h -> rnf h
+    HeadersInvalid r -> rnf r
+    HeadersRejected d r -> rnf d `seq` rnf r
+    v -> rwhnf v
 
 -- | What validation says of a @block@.
-data BlockVerdict
-  = BlockAccepted
-  | -- | the node already had it
-    BlockDuplicate
-  | -- | invalid by consensus; the flag is true when a peer can be blamed
-    -- for it, false for errors such as a mutated block
-    BlockInvalid !Bool !Text
-  | -- | does not connect to a known header
-    BlockMissingParent
-  | -- | its merkle root or witness commitment does not match its
-    -- transactions (@IsBlockMutated@), which may be the fault of the relay
-    -- and not of the block
-    BlockMutated
-  | -- | the block was already known to be invalid (@BLOCK_CACHED_INVALID@)
-    BlockCachedInvalid
-  | -- | invalid, with the reject code, the misbehaviour score and the reason
-    -- that validation gives
-    BlockRejected !Word8 !Int !Text
-  deriving (Eq, Show, Read, Generic, NFData)
+data BlockVerdict (n :: Node) where
+  -- | valid, and stored
+  BlockAccepted :: BlockVerdict n
+  -- | the node already had it
+  BlockDuplicate :: BlockVerdict n
+  -- | invalid by consensus; the flag is true when a peer can be blamed
+  -- for it, false for errors such as a mutated block
+  BlockInvalid :: !Bool -> !Text -> BlockVerdict n
+  -- | does not connect to a known header
+  BlockMissingParent :: BlockVerdict n
+  -- | Bitcoin Core only: its merkle root or witness commitment does not
+  -- match its transactions (@IsBlockMutated@), which may be the fault of the
+  -- relay and not of the block
+  BlockMutated :: BlockVerdict 'Core
+  -- | Bitcoin Core only: the block was already known to be invalid
+  -- (@BLOCK_CACHED_INVALID@)
+  BlockCachedInvalid :: BlockVerdict 'Core
+  -- | Bitcoin Cash Node only: invalid, with the reject code, the misbehaviour
+  -- score and the reason that validation gives
+  BlockRejected :: !Word8 -> !Int -> !Text -> BlockVerdict 'Bchn
+
+deriving instance Eq (BlockVerdict n)
+
+deriving instance Show (BlockVerdict n)
+
+instance NFData (BlockVerdict n) where
+  rnf = \case
+    BlockInvalid b r -> rnf b `seq` rnf r
+    BlockRejected c d r -> rnf c `seq` rnf d `seq` rnf r
+    v -> rwhnf v
 
 -- | What the mempool says of a @tx@.
-data TxVerdict
-  = TxAcceptedToMempool
-  | -- | already in the mempool or confirmed
-    TxAlreadyKnown
-  | -- | a parent is missing: an orphan
-    TxOrphan
-  | -- | refused by policy, not consensus
-    TxPolicyReject !Text
-  | -- | invalid by consensus
-    TxConsensusInvalid !Text
-  | -- | refused, with the reject code, the misbehaviour score and the reason
-    -- that @AcceptToMemoryPool@ gives
-    TxRejected !Word8 !Int !Text
-  deriving (Eq, Show, Read, Generic, NFData)
+data TxVerdict (n :: Node) where
+  -- | valid, and now in the mempool
+  TxAcceptedToMempool :: TxVerdict n
+  -- | already in the mempool or confirmed
+  TxAlreadyKnown :: TxVerdict n
+  -- | a parent is missing: an orphan
+  TxOrphan :: TxVerdict n
+  -- | refused by policy, not consensus
+  TxPolicyReject :: !Text -> TxVerdict n
+  -- | invalid by consensus
+  TxConsensusInvalid :: !Text -> TxVerdict n
+  -- | Bitcoin Cash Node only: refused, with the reject code, the
+  -- misbehaviour score and the reason that @AcceptToMemoryPool@ gives
+  TxRejected :: !Word8 -> !Int -> !Text -> TxVerdict 'Bchn
+
+deriving instance Eq (TxVerdict n)
+
+deriving instance Show (TxVerdict n)
+
+instance NFData (TxVerdict n) where
+  rnf = \case
+    TxPolicyReject r -> rnf r
+    TxConsensusInvalid r -> rnf r
+    TxRejected c d r -> rnf c `seq` rnf d `seq` rnf r
+    v -> rwhnf v
 
 -- | Answers about the rest of the node that a decision needs. The caller
 -- builds one before each step from its model of the node.
-data Env = Env
+data Env (n :: Node) = Env
   { -- | the current time
     now :: !Micros,
     -- | the tip of the active chain
@@ -468,11 +568,11 @@ data Env = Env
     -- | a block's data, if the node has it and has not pruned it
     blockData :: BlockHash -> Maybe Block,
     -- | validation of a @headers@ message
-    checkHeaders :: [BlockHeader] -> HeadersVerdict,
+    checkHeaders :: [BlockHeader] -> HeadersVerdict n,
     -- | validation of a @block@ message
-    checkBlock :: Block -> BlockVerdict,
+    checkBlock :: Block -> BlockVerdict n,
     -- | the mempool's verdict on a @tx@ message
-    checkTx :: Tx -> TxVerdict,
+    checkTx :: Tx -> TxVerdict n,
     -- | a transaction from the mempool, by txid or wtxid
     mempoolTx :: TxHash -> Maybe Tx,
     -- | every transaction in the mempool, for the @mempool@ message
@@ -575,7 +675,7 @@ data Env = Env
 
 -- | An environment of a node that has only the genesis block and an empty
 -- mempool, at the given time, to change with record updates.
-defaultEnv :: BlockInfo -> Block -> Micros -> Env
+defaultEnv :: BlockInfo -> Block -> Micros -> Env n
 defaultEnv genesis block t =
   Env
     { now = t,

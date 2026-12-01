@@ -54,11 +54,22 @@ import Haskoin.Network.Constants (btc)
 import Haskoin.Network.Protocol
 
 -- The node is Bitcoin Core on mainnet; the peer connected to it.
-let conn0 = start (machine btc) setup
-    (conn1, effects) = step env conn0 (Receive (MVersion ourVersion))
+case machine btc of
+  SomeMachine m ->
+    let conn0 = start m setup
+        (conn1, effects) = step env conn0 (Receive (MVersion ourVersion))
+     in ...
 -- effects: the node's version, wtxidrelay, sendaddrv2, verack, each with
 -- the Cite of the upstream line that sends it.
 ```
+
+The machine, its `Env`, its inputs and its effects carry the node as a type
+parameter, `'Core` or `'Bchn`. A verdict, a notification or an action that
+only one node has is typed for that node: the Bitcoin Cash Node machine is
+never handed `HeadersBadPoW` or `BlockMutated`, which its validation does not
+report, and the Bitcoin Core machine is never handed a ban score or a
+double-spend proof. Neither machine has to guess what its node would do with
+something the node has no counterpart of.
 
 `setup` says who opened the connection, the permissions of the peer and its
 address network. `env` answers what the rest of the node would: the time, the

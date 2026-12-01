@@ -1,3 +1,4 @@
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -267,8 +268,6 @@ handleTx tx = do
     TxPolicyReject _ ->
       process "transaction rejected" $ netProcessing 4773 "ProcessInvalidTx"
     TxConsensusInvalid _ ->
-      process "transaction rejected" $ netProcessing 4773 "ProcessInvalidTx"
-    TxRejected {} ->
       process "transaction rejected" $ netProcessing 4773 "ProcessInvalidTx"
 
 -- | @notfound@ (line 5343): the transaction entries mark the node's

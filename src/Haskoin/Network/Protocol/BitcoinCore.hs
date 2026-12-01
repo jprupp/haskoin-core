@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -152,7 +154,7 @@ import Haskoin.Network.Protocol.Types
 -- | One step of the machine: the new state and what the node did, in
 -- order. Nothing happens to a connection that the node already decided to
 -- close.
-step :: Options -> Env -> State -> Input -> (State, [Effect])
+step :: Options -> Env 'Core -> State -> Input 'Core -> (State, [Effect 'Core])
 step o e s input
   | s.disconnected = (s, [])
   | otherwise = runM o e s $ case input of
@@ -308,7 +310,7 @@ sendMessages = do
       sendInvs rest
 
 -- | News from the rest of the node.
-notify :: Notification -> M ()
+notify :: Notification 'Core -> M ()
 notify n = case n of
   NewTip hs -> newTip hs
   TxAccepted tx -> txAccepted tx
@@ -321,12 +323,9 @@ notify n = case n of
   PingRequested -> modifyS $ \s -> s {pingQueued = True}
   NewPoWValidBlock h -> newPoWValidBlock h
   Evict -> disconnect Resources $ netCpp 1749 "selected for eviction"
-  -- Bitcoin Core has nothing like these two, which are Bitcoin Cash Node's.
-  Penalty _ _ -> return ()
-  NewDoubleSpendProof _ _ -> return ()
 
 -- | The permissions of the peer, expanded.
-permissionsOf :: State -> Permissions
+permissionsOf :: State -> Permissions 'Core
 permissionsOf s = s.permissions
 
 -- | The common protocol version (@m_greatest_common_version@).

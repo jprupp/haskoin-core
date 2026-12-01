@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
@@ -117,9 +119,9 @@ import Haskoin.Transaction.Common (TxHash)
 -- t'RelayState'.
 data State = State
   { -- | the connection as it opened
-    conn :: !Setup,
+    conn :: !(Setup 'Bchn),
     -- | the permissions after 'effectivePermissions' (@m_permissionFlags@)
-    perms :: !Permissions,
+    perms :: !(Permissions 'Bchn),
     -- | services offered to this peer (@nLocalServices@, @src\/net.h:955@)
     ourServices :: !Word64,
     -- | randomness of the node for this connection
@@ -340,7 +342,7 @@ data RelayState = RelayState
 
 -- | The state when a connection opens (@CNode@ constructor,
 -- @CNodeState@ constructor and @InitializeNode@).
-initialState :: Options -> Setup -> State
+initialState :: Options -> Setup 'Bchn -> State
 initialState o s =
   State
     { conn = s,
@@ -440,10 +442,10 @@ addrKey a = (addressNetworkId a.network, a.address, a.port)
 
 -- | The language of the handlers: a reader of the options and the
 -- environment, a writer of effects, and the state.
-type M = RWS (Options, Env) [Effect] State
+type M = RWS (Options, Env 'Bchn) [Effect 'Bchn] State
 
 -- | Run a handler.
-runM :: Options -> Env -> State -> M () -> (State, [Effect])
+runM :: Options -> Env 'Bchn -> State -> M () -> (State, [Effect 'Bchn])
 runM o e s m = let ((), s', es) = runRWS m (o, e) s in (s', es)
 
 -- | The options.
@@ -451,7 +453,7 @@ options :: M Options
 options = asks fst
 
 -- | The environment.
-env :: M Env
+env :: M (Env 'Bchn)
 env = asks snd
 
 -- | The current time.
@@ -459,7 +461,7 @@ nowM :: M Micros
 nowM = asks (\(_, e) -> e.now)
 
 -- | Produce an effect.
-emit :: Action -> Cite -> M ()
+emit :: Action 'Bchn -> Cite -> M ()
 emit a c = tell [Effect a c]
 
 -- | Send a message, and note the time for the inactivity check.
@@ -527,11 +529,11 @@ randomDelay mean = do
   return d
 
 -- | The peer has this permission.
-hasPerm :: Permission -> M Bool
+hasPerm :: Permission 'Bchn -> M Bool
 hasPerm p = gets (Set.member p . (.perms))
 
 -- | The type of the connection.
-connType :: M ConnectionType
+connType :: M (ConnectionType 'Bchn)
 connType = gets (.conn.connectionType)
 
 -- | The peer connected to the node.

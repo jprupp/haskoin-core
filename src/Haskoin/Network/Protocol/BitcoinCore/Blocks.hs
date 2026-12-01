@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -374,7 +376,7 @@ handleGetHeaders gh = do
 
 -- | @FindForkInGlobalIndex@: the height of the first locator entry on the
 -- active chain, or of the genesis block when none is.
-forkHeight :: Env -> BlockLocator -> BlockHeight
+forkHeight :: Env 'Core -> BlockLocator -> BlockHeight
 forkHeight e loc =
   case find (.inActiveChain) [bi | Just bi <- map e.lookupBlock loc] of
     Just bi -> bi.height
@@ -721,7 +723,7 @@ handleBlock blk = do
 -- | @ProcessBlock@ and @BlockChecked@ (lines 3680 and 2328): hand the
 -- block to validation and judge the verdict. A block from a compact block
 -- reconstruction is judged leniently.
-processBlock :: Bool -> BlockVerdict -> BlockHash -> M ()
+processBlock :: Bool -> BlockVerdict 'Core -> BlockHash -> M ()
 processBlock viaCompact verdict _ = do
   process "block" $ netProcessing 3683 "ProcessNewBlock"
   s <- getS
@@ -739,11 +741,6 @@ processBlock viaCompact verdict _ = do
           misbehaving $ netProcessing 2056 "invalid block (cached invalid)"
       | otherwise -> return ()
     BlockMissingParent -> misbehaving $ netProcessing 2067 "invalid block (missing parent)"
-    -- Bitcoin Core has no reject code: the verdict is an invalid block, and
-    -- its score tells whether the peer is to blame.
-    BlockRejected _ dos _
-      | dos > 0 && not viaCompact -> misbehaving $ netProcessing 2047 "invalid block (rejected)"
-      | otherwise -> return ()
 
 -- | @cmpctblock@ (line 4785). Ignored in blocks-only mode and from a peer
 -- that never offered compact blocks. A block the node did not ask for is
@@ -1128,7 +1125,7 @@ sendBlockAnnouncements = do
   modifyBlocks $ \bs -> bs {forInvRelay = []}
   return invs
   where
-    collect :: Env -> [BlockHash] -> M (Bool, [BlockHeader], Maybe BlockInfo)
+    collect :: Env 'Core -> [BlockHash] -> M (Bool, [BlockHeader], Maybe BlockInfo)
     collect e queue = go queue Nothing False []
       where
         go [] best _ acc = return (False, reverse acc, best)

@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
@@ -171,12 +173,12 @@ whitelistRelayEffective o = case o.whitelistRelay of
 --   @-whitelistforcerelay@.
 -- * @forcerelay@ implies @relay@: its bits include those of @relay@
 --   (@src\/net_permissions.h@).
--- * There is no @download@ permission in Bitcoin Cash Node, so
---   'PermDownload' is dropped.
-effectivePermissions :: Options -> Setup -> Permissions
+-- * There is no @download@ permission in Bitcoin Cash Node: the type of the
+--   set cannot hold 'PermDownload'.
+effectivePermissions :: Options -> Setup 'Bchn -> Permissions 'Bchn
 effectivePermissions o s
   | isOutbound s.connectionType = Set.empty
-  | otherwise = forceImpliesRelay (Set.delete PermDownload implicit)
+  | otherwise = forceImpliesRelay implicit
   where
     given = s.permissions
     implicit
@@ -199,7 +201,7 @@ effectivePermissions o s
 -- @NODE_BITCOIN_CASH@ (@src\/init.cpp:2012@), @NODE_EXTVERSION@ with
 -- @-useextversion@ (@src\/init.cpp:2016-2018@), and @NODE_BLOOM@ for an
 -- inbound peer with the @bloomfilter@ permission (@src\/net.cpp:1123-1126@).
-localServices :: Options -> Permissions -> Word64
+localServices :: Options -> Permissions 'Bchn -> Word64
 localServices o perms =
   foldr
     (.|.)
@@ -212,7 +214,7 @@ localServices o perms =
 
 -- | The node offers @NODE_BLOOM@ to this peer (@pfrom->GetLocalServices() &
 -- NODE_BLOOM@).
-offersBloom :: Options -> Permissions -> Bool
+offersBloom :: Options -> Permissions 'Bchn -> Bool
 offersBloom o perms = o.peerBloomFilters || PermBloomFilter `Set.member` perms
 
 -- | The sub-version string that the node puts in its @version@, built as

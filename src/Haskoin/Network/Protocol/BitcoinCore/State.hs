@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
@@ -307,13 +309,13 @@ data BlockState = BlockState
 -- | What the node keeps about one peer.
 data State = State
   { -- | @m_conn_type@
-    connectionType :: !ConnectionType,
+    connectionType :: !(ConnectionType 'Core),
     -- | @m_permission_flags@, expanded by 'expandPermissions'
-    permissions :: !Permissions,
+    permissions :: !(Permissions 'Core),
     -- | address network of the peer
     peerNetwork :: !AddressNetwork,
     -- | the transport of the connection (@m_transport@)
-    transport :: !TransportVersion,
+    transport :: !(TransportVersion 'Core),
     -- | @addr.IsLocal()@: a local address, or an inbound Tor peer, whose
     -- address is that of the local proxy
     isLocal :: !Bool,
@@ -404,7 +406,7 @@ data State = State
 -- the flags that include others are expanded as their bit masks do in
 -- @src\/net_permissions.h@: 'PermForceRelay' includes 'PermRelay', and
 -- 'PermNoBan' includes 'PermDownload'.
-expandPermissions :: Options -> Permissions -> Permissions
+expandPermissions :: Options -> Permissions 'Core -> Permissions 'Core
 expandPermissions o ps0 = implied (implicit ps0)
   where
     relayDefault = case o.whitelistRelay of
@@ -427,13 +429,13 @@ expandPermissions o ps0 = implied (implicit ps0)
         ]
 
 -- | Whether the peer has a permission (@HasPermission@).
-hasPermission :: Permission -> State -> Bool
+hasPermission :: Permission 'Core -> State -> Bool
 hasPermission p s = p `Set.member` s.permissions
 
 -- | The state when a connection opens: what @CNode@'s constructor and
 -- @InitializeNode@ set up. The node offers @NODE_BLOOM@ to a peer with
 -- 'PermBloomFilter' even without @-peerbloomfilters@.
-start :: Options -> Setup -> State
+start :: Options -> Setup 'Core -> State
 start o s =
   let perms = expandPermissions o s.permissions
       (nonce, g) = nextWord64 (Rng s.seed)

@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -210,7 +212,7 @@ desirableServices services = do
       else nodeNetwork .|. nodeWitness
 
 -- | Whether the connection type requires services (@ExpectServicesFromConn@).
-expectServices :: ConnectionType -> Bool
+expectServices :: ConnectionType 'Core -> Bool
 expectServices t = t `elem` [OutboundFullRelay, BlockRelayOnly, AddrFetch, PrivateBroadcast]
 
 -- | @version@ (@ProcessMessage@, @src\/net_processing.cpp@, from line 3837).

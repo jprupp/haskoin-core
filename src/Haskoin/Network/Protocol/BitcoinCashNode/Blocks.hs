@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -122,7 +124,7 @@ import Haskoin.Transaction.Common (txHash)
 -- | What the node knows of a block, or what it assumes of a header that
 -- validation accepted but the t'Env' does not know: the height given, and one
 -- unit of work per block above the tip.
-blockInfoOf :: Env -> BlockHeader -> BlockHeight -> BlockInfo
+blockInfoOf :: Env 'Bchn -> BlockHeader -> BlockHeight -> BlockInfo
 blockInfoOf e h height =
   fromMaybe synth (e.lookupBlock hash)
   where
@@ -138,14 +140,14 @@ blockInfoOf e h height =
         }
 
 -- | The parent of a block, if the node knows it.
-parentOf :: Env -> BlockInfo -> Maybe BlockInfo
+parentOf :: Env 'Bchn -> BlockInfo -> Maybe BlockInfo
 parentOf e b
   | b.inActiveChain && b.height > 0 = e.blockAtHeight (b.height - 1)
   | otherwise = e.headerOf b.hash >>= e.lookupBlock . (.prev)
 
 -- | The ancestor of a block at a height (@CBlockIndex::GetAncestor@), found
 -- by height on the active chain and by walking parents elsewhere.
-ancestorAt :: Env -> BlockHeight -> BlockInfo -> Maybe BlockInfo
+ancestorAt :: Env 'Bchn -> BlockHeight -> BlockInfo -> Maybe BlockInfo
 ancestorAt e h b
   | h > b.height = Nothing
   | b.inActiveChain = e.blockAtHeight h
@@ -158,12 +160,12 @@ ancestorAt e h b
       | otherwise = parentOf e x >>= go (n - 1)
 
 -- | Is the first block an ancestor of the second, or the same?
-isAncestorOf :: Env -> BlockInfo -> BlockInfo -> Bool
+isAncestorOf :: Env 'Bchn -> BlockInfo -> BlockInfo -> Bool
 isAncestorOf e a b = ((.hash) <$> ancestorAt e a.height b) == Just a.hash
 
 -- | The locator of a block (@CChain::GetLocator@): ten steps back one at a
 -- time, then steps that double, and the genesis block.
-locatorOf :: Env -> BlockInfo -> [BlockHash]
+locatorOf :: Env 'Bchn -> BlockInfo -> [BlockHash]
 locatorOf e b = go b.height (1 :: BlockHeight) (0 :: Int)
   where
     go h stp n =
@@ -181,7 +183,7 @@ locatorOf e b = go b.height (1 :: BlockHeight) (0 :: Int)
 -- (@FindForkInGlobalIndex@, @src\/validation.cpp:311-328@, then
 -- @ChainActive().Next@): the first locator hash on the active chain, the
 -- tip when a hash descends from it, else the genesis block.
-startAfterFork :: Env -> [BlockHash] -> Maybe BlockInfo
+startAfterFork :: Env 'Bchn -> [BlockHash] -> Maybe BlockInfo
 startAfterFork e locator = e.blockAtHeight (fork.height + 1)
   where
     fork = case mapMaybe pick locator of
@@ -197,7 +199,7 @@ startAfterFork e locator = e.blockAtHeight (fork.height + 1)
 -- | The tip is recent enough to fetch blocks as they are announced
 -- (@CanDirectFetch@, @src\/net_processing.cpp:623-627@): younger than 20
 -- block intervals.
-canDirectFetch :: Env -> Bool
+canDirectFetch :: Env 'Bchn -> Bool
 canDirectFetch e =
   fromIntegral e.tip.time > e.now `div` 1000000 - targetSpacing * 20
 
@@ -205,7 +207,7 @@ canDirectFetch e =
 -- @src\/net_processing.cpp:936-950@): on the active chain, or validated and
 -- less than 30 days older than the best header. The proof-equivalent time
 -- of upstream is left out.
-blockRequestAllowed :: Env -> BlockInfo -> Bool
+blockRequestAllowed :: Env 'Bchn -> BlockInfo -> Bool
 blockRequestAllowed e b =
   b.inActiveChain
     || ( b.status == HaveData
@@ -416,14 +418,8 @@ processHeaders hs@(first : rest) punishDuplicateInvalid = do
           case e.checkHeaders hs of
             HeadersRejected dos r -> invalid e dos r
             HeadersInvalid r -> invalid e 100 r
-            -- Verdicts that Bitcoin Cash Node has no counterpart of: they
-            -- are handled as the nearest rejection that it has.
-            HeadersBadPoW -> invalid e 100 "high-hash"
-            HeadersCachedInvalid -> invalid e 0 "duplicate"
-            HeadersTimeFuture -> invalid e 0 "time-too-new"
             HeadersUnconnected -> invalid e 10 "prev-blk-not-found"
             HeadersNonContinuous -> misbehaving 20 (netProcessing 1665 "disconnected-header")
-            HeadersLowWork -> accepted e receivedNew count (blockInfoOf e lastH e.tip.height)
             HeadersAccepted height -> accepted e receivedNew count (blockInfoOf e lastH height)
   where
     invalid e dos r = do
@@ -644,10 +640,6 @@ processNewBlock b punish force = do
     BlockMissingParent -> ignore (netProcessing 1105 "prev-blk-not-found: no reject")
     BlockInvalid blame r -> rejected h 0x10 (if blame then 100 else 0) r
     BlockRejected code dos r -> rejected h code dos r
-    -- Verdicts that Bitcoin Cash Node has no counterpart of: they are
-    -- handled as an invalid block that the peer is not blamed for.
-    BlockMutated -> rejected h 0x10 0 "bad-txnmrklroot"
-    BlockCachedInvalid -> rejected h 0x10 0 "duplicate"
   where
     rejected h code dos r =
       when (code > 0) $ do
@@ -686,7 +678,7 @@ receiveCmpctBlock cb = do
         HeadersInvalid r -> headerInvalid 100 r
         HeadersUnconnected -> headerInvalid 10 "prev-blk-not-found"
         HeadersNonContinuous -> headerInvalid 20 "disconnected-header"
-        _ -> withHeader e h receivedNew (blockInfoOf e hdr (parentHeight + 1))
+        HeadersAccepted _ -> withHeader e h receivedNew (blockInfoOf e hdr (parentHeight + 1))
   where
     headerInvalid dos r
       | dos > 0 = misbehaving dos (netProcessing 3067 r)

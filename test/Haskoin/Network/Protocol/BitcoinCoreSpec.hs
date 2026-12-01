@@ -1,3 +1,5 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -43,16 +45,16 @@ genesisInfo net =
       time = net.genesisHeader.timestamp
     }
 
-mkEnv :: Network -> Env
+mkEnv :: Network -> Env 'Core
 mkEnv net =
   let gi = genesisInfo net
       e = defaultEnv gi (Block net.genesisHeader [net.genesisTx]) t0
    in e {headerOf = \h -> if h == gi.hash then Just net.genesisHeader else Nothing}
 
-at :: Micros -> Env -> Env
+at :: Micros -> Env 'Core -> Env 'Core
 at t e = e {now = t}
 
-setup :: ConnectionType -> [Permission] -> Setup
+setup :: ConnectionType 'Core -> [Permission 'Core] -> Setup 'Core
 setup ct ps =
   Setup
     { connectionType = ct,
@@ -113,21 +115,21 @@ ipv4 bs =
     }
 
 -- | Feed inputs one after another, collecting all effects.
-run :: Options -> Env -> State -> [Input] -> (State, [Effect])
+run :: Options -> Env 'Core -> State -> [Input 'Core] -> (State, [Effect 'Core])
 run o e s0 = foldl' go (s0, [])
   where
     go (s, acc) i = let (s', es) = step o e s i in (s', acc ++ es)
 
-sent :: [Effect] -> [Message]
+sent :: [Effect 'Core] -> [Message]
 sent es = [m | Effect (Send m) _ <- es]
 
-actions :: [Effect] -> [Action]
+actions :: [Effect 'Core] -> [Action 'Core]
 actions = map (.action)
 
-lines' :: [Effect] -> [Int]
+lines' :: [Effect 'Core] -> [Int]
 lines' = map (.because.line)
 
-isDisc :: Action -> Bool
+isDisc :: Action 'Core -> Bool
 isDisc (Disconnect _) = True
 isDisc _ = False
 
@@ -135,12 +137,12 @@ commands :: [Message] -> [MessageCommand]
 commands = map msgType
 
 -- | An inbound connection with the handshake done.
-inboundReady :: Options -> Env -> [Permission] -> State
+inboundReady :: Options -> Env 'Core -> [Permission 'Core] -> State
 inboundReady o e ps =
   fst $ run o e (start o (setup Inbound ps)) [Receive (MVersion peerVer), Receive MVerAck]
 
 -- | An outbound full relay connection with the handshake done.
-outboundReady :: Options -> Env -> State
+outboundReady :: Options -> Env 'Core -> State
 outboundReady o e =
   fst $
     run
@@ -152,7 +154,7 @@ outboundReady o e =
 btcO :: Options
 btcO = defaultOptions btc
 
-btcE :: Env
+btcE :: Env 'Core
 btcE = mkEnv btc
 
 -- | The payload of a @sendcmpct@ with the announce byte 2 and the version 2.
