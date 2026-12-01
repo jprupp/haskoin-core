@@ -97,6 +97,9 @@ what test vectors reach least:
 
 - signatures of every hash type, the undefined ones too, over every script
   code that `OP_CODESEPARATOR` can make, in branches taken and not taken;
+- signatures in strict DER whose numbers are half the order of the curve,
+  where S turns high, and the order itself, from which the node reads both
+  numbers as zero;
 - the signature of the hash of one, which `SIGHASH_SINGLE` signs outside a
   witness for an input with no output at its index;
 - input scripts that check a signature of themselves, which
@@ -114,19 +117,22 @@ what test vectors reach least:
   opcodes, ten thousand bytes a script, each at, below and above.
 
 Most random scripts fail at once with the same few errors. So many more
-are made than are sent to the node: the library judges each, and a few of
-each pair of verdicts (mempool and block) of each kind go to the node,
-which makes the rare verdicts as present as the common ones. The choice
-cannot hide a divergence, since a case goes to the node whatever the
-library says of it.
+are made than are sent to the node: the library judges each, and a few go
+to the node of each kind of output, of each template with each fault put
+in its signatures, and of each pair of verdicts (mempool and block). That
+makes the rare verdicts as present as the common ones. The choice cannot
+hide a divergence, since a case goes to the node whatever the library says
+of it.
 
-The audit ran RUNS_TEXT. The node and the library gave the same two reject
-strings for every one. Every message of a script error that the library
-has, but that of the unknown error, appeared in a compared verdict.
+The audit made 320,000 candidates in eleven runs, and sent 44,633 of them to
+the node. The node and the library gave the same two reject strings for
+every one. Every message of a script error that the library has, but that
+of the unknown error, appeared in a compared verdict.
 
-The spec runs 4,000 candidates from a fixed seed with the other tests.
-`HASKOIN_AUDIT_FUZZ=candidates,seed,cases-per-verdict` runs others, and
-`HASKOIN_AUDIT_LOG` names a file for every verdict compared.
+The spec runs 2,000 candidates from a fixed seed with the other tests.
+`HASKOIN_AUDIT_FUZZ=candidates,seed,cases` runs others (the last number is
+how many cases of a kind, a template and a pair of verdicts go to the
+node), and `HASKOIN_AUDIT_LOG` names a file for every verdict compared.
 
 ### Cases made by hand
 
@@ -149,11 +155,13 @@ with the verdict that the node gave:
   past at the boundary, relative locks in blocks at the boundary and in
   seconds at the second (the test sets the clock of the node), the
   maturity of a coinbase, and the coins of a transaction in the mempool.
-- **A block**: the input script and the claim of the coinbase, the witness
+- **A block**: the input script and the claim of the coinbase, the height
+  at its start where its form changes (16, 17 and 128), the witness
   commitment in every form that the search for it can meet (two of them,
   one cut short, one in another transaction, a reserved value of a wrong
   size), a weight of 4,000,000 and of 4,000,004, a size of 1,000,000 and
-  of 1,000,001, 20,000 and 20,001 signature operations, coins made and
+  of 1,000,001, 20,000 and 20,001 signature operations, two transactions
+  repeated so that the Merkle tree pairs them one level up, coins made and
   spent in the block with relative locks.
 
 ### Bytes
@@ -166,7 +174,9 @@ forms were made by hand (the marker and the flag in every combination,
 counts that are not canonical, counts above the limit of a size), and 400
 came from four transactions with one or two bytes changed, dropped or
 added. The node and the library failed together or gave the same verdict
-on every one.
+on every one, and on eight forms of the bytes of a block (a count of
+transactions that is not canonical or not that of the block, bytes after
+the block, a header cut short).
 
 ### Signature operations
 
@@ -203,10 +213,21 @@ flags: all pass.
 ## Do the tests see a defect?
 
 A test that cannot fail proves nothing. So the library was broken on
-purpose, and the tests run: 27 changes of one character or one line each
-(a limit moved by one, `<` for `<=`, the first commitment for the last, a
-rounding down for a rounding up, a check of the reader dropped), and
-MUTANTS_TEXT. Every change made at least one test of the audit fail.
+purpose, 47 times, and the tests run:
+
+- 26 changes of the rules of transactions and blocks, the policy, the
+  reader of bytes and the script numbers: a limit moved by one, `<` for
+  `<=`, the first commitment for the last, a rounding down for a rounding
+  up, a check dropped. Each made a case of `AuditSpec` fail.
+- 21 changes of the interpreter and of the digests: the hash of one for
+  the wrong index, the budget of a tapscript off by one, `OP_16` counted
+  as an opcode, a separator that the legacy digest keeps, the annex bit of
+  the Taproot digest, and others of that size. The random scripts found 16
+  of them as they were. The other five went unseen, which showed where
+  the scripts were too random: signatures were rarely right after an
+  `OP_CODESEPARATOR`, a budget rarely landed on its limit, and a rare
+  fault was crowded out by common ones with the same verdict. The
+  generators were changed for each, and the five were then found.
 
 ## What was found
 
@@ -222,7 +243,8 @@ development build, and a block can hold four times that.
 
 The machine now keeps the size of the alternate stack beside it
 (`Interpreter.Eval`). The same script takes 0.65 seconds. The verdicts do
-not change.
+not change, and five tests of the limit on both stacks together keep the
+count honest.
 
 ## Where the library differs on purpose
 

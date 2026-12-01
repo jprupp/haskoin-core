@@ -955,7 +955,8 @@ random scripts in eleven kinds of output, the limits of a transaction and
 of a block each at and above it, bytes changed at random in the place of a
 transaction, and the count of signature operations of random scripts, all
 compared with the node, and models of the script numbers and of the reader
-of opcodes. [audit-bitcoin-core.md](audit-bitcoin-core.md) says what was
+of opcodes. Both specs start nodes of their own in Podman, as the six
+above. [audit-bitcoin-core.md](audit-bitcoin-core.md) says what was
 compared, how, and what was found.
 
 **Unit tests** of each rule, ported from the unit tests of the nodes or

@@ -78,9 +78,13 @@ are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
   in all is refused (`bad-txns-undersize`): pay to a key hash in a test.
 ## The audit against Bitcoin Core (`AuditSpec`, `AuditScriptSpec`)
 
-- What was compared and found: `doc/validation/audit-bitcoin-core.md`. More
-  random scripts: `HASKOIN_AUDIT_FUZZ=30000,7,8` (candidates, seed, cases of
-  each verdict; 9 minutes) and `HASKOIN_AUDIT_LOG=file` for every verdict.
+- What was compared and found: `doc/validation/audit-bitcoin-core.md`. Both
+  specs start nodes, as the six above. More random scripts:
+  `HASKOIN_AUDIT_FUZZ=30000,7,4` (candidates, seed, cases of each verdict;
+  15 minutes) and `HASKOIN_AUDIT_LOG=file` for every verdict compared.
+- A fault that the random scripts should find and do not: its cases share a
+  verdict with commoner ones and are not chosen. Give them a name of their
+  own with `sub`, which `select` chooses by, as the limits of `genLimits`.
 - An output that is not standard: pay it in a transaction given to
   `generateblock`, which takes what the mempool refuses (`fundCases`).
 - Regtest halves the subsidy at height 150: a coinbase built for a block

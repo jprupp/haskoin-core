@@ -10,15 +10,16 @@
 -- @doc\/validation\/audit-bitcoin-core.md@ that a machine repeats.
 --
 -- A case is a script, the stack it starts from, and the transaction that
--- spends it. The script is locked in an output of one of five kinds
--- ('Kind'): a witness script of version 0, a redeem script of P2SH, an
--- output script, an input script that checks a signature of itself, and
--- a tapscript. The scripts are random strings of opcodes and pushes, and
--- templates around the rules that test vectors reach least: signatures of
--- every hash type over every script code that @OP_CODESEPARATOR@ can make,
--- @OP_CHECKMULTISIG@ with its counts at the limits, the budget of a
--- tapscript, numbers at the limits of their sizes, and the lock time
--- opcodes against the fields of the transaction.
+-- spends it. The script is locked in an output of one of eleven kinds
+-- ('Kind'): a witness script of version 0 and P2WPKH, bare and nested in
+-- P2SH, a redeem script of P2SH, an output script, an input script that
+-- checks a signature of itself, a tapscript, the key path of Taproot, and
+-- any witness program, bare and nested. The scripts are random strings of
+-- opcodes and pushes, and templates around the rules that test vectors
+-- reach least: signatures of every hash type over every script code that
+-- @OP_CODESEPARATOR@ can make, @OP_CHECKMULTISIG@ with its counts at the
+-- limits, the budget of a tapscript, numbers at the limits of their sizes,
+-- and the lock time opcodes against the fields of the transaction.
 --
 -- The node is the oracle. For each case the reject string of the library
 -- is compared with that of the node, both for the mempool
@@ -27,14 +28,17 @@
 --
 -- Most random scripts fail at once, with the same few errors. So many
 -- more cases are made than are sent to the node: the library gives its
--- verdict on each, and a few of each pair of verdicts are kept, so that
--- the rare ones are compared as well as the common ones. The choice
--- cannot hide a divergence: a case goes to the node whatever verdict the
--- library gives it, as long as few others had the same.
+-- verdict on each, and a few are kept of each kind, of each name ('tag':
+-- the template and the faults of its signatures) and of each pair of
+-- verdicts, so that the rare ones are compared as well as the common
+-- ones. The choice cannot hide a divergence: a case goes to the node
+-- whatever verdict the library gives it, as long as few others of its
+-- name had the same.
 --
 -- The cases come from a fixed seed, so a run repeats. Set
--- @HASKOIN_AUDIT_FUZZ@ to @candidates,seed@ to run others, as the audit
--- did with some millions of candidates.
+-- @HASKOIN_AUDIT_FUZZ@ to @candidates,seed,cases@ to run others, as the
+-- audit did with some hundreds of thousands of candidates; the last number
+-- is how many cases are kept of a kind, a name and a pair of verdicts.
 module Haskoin.Validation.BitcoinCore.AuditScriptSpec (spec) where
 
 import BitcoinCore
@@ -1144,8 +1148,8 @@ libraryVerdicts ctx coinHeight chain c own others = (inPool, inBlock)
 
 {- Against the node -}
 
--- | Candidates from a seed, and of each pair of verdicts that the library
--- gives for a kind, the first few.
+-- | Candidates from a seed, and the first few of each kind, each name and
+-- each pair of verdicts that the library gives.
 select :: Chain -> Int -> Int -> Int -> [Case]
 select chain candidates seed perBucket = reverse picked
   where
