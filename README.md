@@ -372,6 +372,15 @@ print (B.length newSeed)
 `mnemonicToSeed` checks the words and the checksum. `fromMnemonic` gives the
 entropy back.
 
+A passphrase may hold any text, with two limits. It may not have more than 30
+combining characters in a row, the limit of the Stream-Safe Text Format of
+Unicode, which keeps the work on a passphrase from an untrusted source short.
+And it may hold only characters that the Unicode data of the build assigns
+(the package `unicode-data`). BIP-39 names no version of Unicode, and a code
+point that a later version assigns could change the seed of a passphrase in a
+later build of your program. With this limit, the seed that `mnemonicToSeed`
+gives for a passphrase stays the same in every later build.
+
 ### Keys and signatures
 
 ```haskell
