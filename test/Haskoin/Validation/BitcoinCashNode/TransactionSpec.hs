@@ -274,9 +274,21 @@ checkSpec = describe "checkRegularTransaction and checkCoinbase" $ do
   it "refuses a duplicate input, among many" $ do
     let ins = map (spend . op) [1 .. 200] <> [spend (op 77)]
     checkRegularTransaction (mkTx ins [pay 1]) `shouldBe` Left (TxInputsDuplicate (op 77))
-  it "refuses the null output among two inputs, before a duplicate" $
+  -- found by the differential fuzzer: Bitcoin Cash Node 29.2.0 answers
+  -- bad-txns-inputs-duplicate for the first transaction, where the library
+  -- answered bad-txns-prevout-null
+  it "walks the inputs once under 120 of them: a duplicate before a null input" $ do
     checkRegularTransaction (mkTx [spend (op 1), spend (op 1), spend nullOutPoint] [pay 1])
-      `shouldBe` Left (TxPrevoutNull 2)
+      `shouldBe` Left (TxInputsDuplicate (op 1))
+    checkRegularTransaction (mkTx [spend (op 1), spend nullOutPoint, spend (op 1)] [pay 1])
+      `shouldBe` Left (TxInputsDuplicate (op 1))
+    checkRegularTransaction (mkTx [spend (op 2), spend nullOutPoint, spend (op 1), spend (op 1)] [pay 1])
+      `shouldBe` Left (TxPrevoutNull 1)
+  it "checks every input for the null output first from 120 inputs on" $ do
+    let ins n = [spend (op 1), spend (op 1)] <> map (spend . op) [2 .. n - 2] <> [spend nullOutPoint]
+    length (ins 120) `shouldBe` 120
+    checkRegularTransaction (mkTx (ins 120) [pay 1]) `shouldBe` Left (TxPrevoutNull 119)
+    checkRegularTransaction (mkTx (ins 119) [pay 1]) `shouldBe` Left (TxInputsDuplicate (op 1))
   it "checks a coinbase of 2 and 100 bytes of script, and not 1 or 101" $ do
     let cb n = mkTx [TxIn nullOutPoint (B.replicate n 0x51) 0xffffffff] [pay 1]
     checkCoinbase (cb 2) `shouldBe` Right ()

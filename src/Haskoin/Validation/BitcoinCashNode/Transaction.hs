@@ -135,6 +135,7 @@ import Data.ByteString.Short qualified as SBS
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (serialize)
 import Data.Int (Int32, Int64)
+import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -588,29 +589,38 @@ checkCoinbase tx = do
     _ -> return ()
 
 -- | @CheckRegularTransaction@ of @tx_check.cpp@: any transaction but the
--- coinbase. The node checks for duplicate inputs pair by pair under 120
--- inputs and by sorting above; both give the same answer, and so does the
--- set here. The null output is checked for each input before any
--- duplicate is, as in the node below 120 inputs; above, the node checks
--- every input for the null output first, which gives the same first error
--- since a null input is refused before any pair is compared.
+-- coinbase. The node has two loops, and the first error differs between
+-- them. Under 120 inputs it walks the inputs once: input @i@ is refused if
+-- it spends the null output, then if a later input spends the same output
+-- as it, so that a pair of duplicates before a null input is reported as
+-- the duplicate. From 120 inputs on, it checks every input for the null
+-- output first, then sorts the outputs spent and reports the smallest one
+-- spent twice.
 checkRegularTransaction :: Tx -> Either TxError ()
 checkRegularTransaction tx = do
   when (isCoinbase tx) $ Left TxIsCoinbase
   checkTransactionCommon tx
   let outs = map (.outpoint) tx.inputs
-  forM_ (zip [0 ..] outs) $ \(i, o) ->
-    when (o == nullOutPoint) $ Left (TxPrevoutNull i)
-  mapM_ (Left . TxInputsDuplicate) (firstDuplicate outs)
-
--- | The first value seen twice, in the order of the second sight.
-firstDuplicate :: (Ord a) => [a] -> Maybe a
-firstDuplicate = go Set.empty
+  if length outs < 120
+    then pairwise 0 outs
+    else do
+      forM_ (zip [0 ..] outs) $ \(i, o) ->
+        when (o == nullOutPoint) $ Left (TxPrevoutNull i)
+      mapM_ (Left . TxInputsDuplicate) (firstAdjacent (sort outs))
   where
-    go _ [] = Nothing
-    go seen (x : xs)
-      | x `Set.member` seen = Just x
-      | otherwise = go (Set.insert x seen) xs
+    -- the loop of the node under 120 inputs, quadratic as it is
+    pairwise :: Int -> [OutPoint] -> Either TxError ()
+    pairwise _ [] = Right ()
+    pairwise i (o : rest) = do
+      when (o == nullOutPoint) $ Left (TxPrevoutNull i)
+      when (o `elem` rest) $ Left (TxInputsDuplicate o)
+      pairwise (i + 1) rest
+    -- @std::adjacent_find@ over the sorted outputs
+    firstAdjacent :: [OutPoint] -> Maybe OutPoint
+    firstAdjacent (a : b : rest)
+      | a == b = Just a
+      | otherwise = firstAdjacent (b : rest)
+    firstAdjacent _ = Nothing
 
 -- | @IsFinalTx@ of @tx_verify.cpp@: the lock time has passed at this height
 -- and time, or every input has the final sequence number.
