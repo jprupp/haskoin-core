@@ -6,8 +6,15 @@ cabal-version: 1.12
 
 name:           haskoin-core
 version:        4.0.0
-synopsis:       Bitcoin & Bitcoin Cash library for Haskell
-description:    Please see the README on GitHub at <https://github.com/jprupp/haskoin-core#readme>
+synopsis:       Bitcoin and Bitcoin Cash library for Haskell
+description:    Keys, addresses, scripts, transactions, PSBTs, block headers and the
+                peer-to-peer message format of Bitcoin and Bitcoin Cash, with the
+                validation of transactions and blocks by the rules of Bitcoin Core and of
+                Bitcoin Cash Node, their mempools, address managers, the encrypted
+                transport of BIP 324 and the protocol machines of both nodes, all as pure
+                code that does no I/O. Needs libsecp256k1 0.4.0 or later with its ellswift
+                module. Please see the README on GitHub at
+                <https://github.com/jprupp/haskoin-core#readme>.
 category:       Bitcoin, Finance, Network
 homepage:       http://github.com/jprupp/haskoin-core#readme
 bug-reports:    http://github.com/jprupp/haskoin-core/issues
@@ -94,6 +101,34 @@ extra-source-files:
     data/regtest/blocks/rev00003.dat
     data/regtest/blocks/rev00004.dat
     data/regtest/blocks/xor.dat
+    data/utxo-commitments/bchreg.expected
+    data/utxo-commitments/btcreg.expected
+    data/utxo-commitments/bchreg/getblockchaininfo.txt
+    data/utxo-commitments/bchreg/getblockcount.txt
+    data/utxo-commitments/bchreg/getblockhash_100.txt
+    data/utxo-commitments/bchreg/getblockhash_150.txt
+    data/utxo-commitments/bchreg/getblockhash_200.txt
+    data/utxo-commitments/bchreg/getblockhash_59.txt
+    data/utxo-commitments/bchreg/getindexinfo_coinstatsindex.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_100.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_150.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_200.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_59.txt
+    data/utxo-commitments/btcreg/getblockchaininfo.txt
+    data/utxo-commitments/btcreg/getblockcount.txt
+    data/utxo-commitments/btcreg/getblockhash_0.txt
+    data/utxo-commitments/btcreg/getblockhash_100.txt
+    data/utxo-commitments/btcreg/getblockhash_120.txt
+    data/utxo-commitments/btcreg/getblockhash_150.txt
+    data/utxo-commitments/btcreg/getblockhash_200.txt
+    data/utxo-commitments/btcreg/getblockhash_50.txt
+    data/utxo-commitments/btcreg/getindexinfo_coinstatsindex.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_0.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_100.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_120.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_150.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_200.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_50.txt
     README.md
     CHANGELOG.md
     doc/protocol/bip324.md
@@ -106,6 +141,18 @@ extra-source-files:
     doc/validation/mempool-bitcoin-cash-node.md
     doc/validation/mempool-bitcoin-core.md
     doc/validation/README.md
+    scripts/abla-anchor-state.py
+    scripts/bchn-mainnet-blocks.py
+    scripts/bchn-vmb-sample.py
+    scripts/chainmap-memory.sh
+    scripts/ChainMapMemory.hs
+    scripts/fetch-core-blocks.py
+    scripts/fuzz.sh
+    scripts/protocol-cites.sh
+    scripts/snapshot-memory.sh
+    scripts/SnapshotMemory.hs
+    scripts/utxo-commitments-test.sh
+    scripts/utxo-commitments.sh
 
 source-repository head
   type: git
@@ -301,7 +348,6 @@ library
     , murmur3 >=1.0.3
     , network >=3.1.1.1
     , ram >=0.22.0
-    , safe >=0.3.18
     , scientific >=0.3.6.2
     , secp256k1-haskell >=3.1.0 && <3.2
     , split >=0.2.3.3
@@ -347,7 +393,6 @@ executable haskoin-node-files
     , murmur3 >=1.0.3
     , network >=3.1.1.1
     , ram >=0.22.0
-    , safe >=0.3.18
     , scientific >=0.3.6.2
     , secp256k1-haskell >=3.1.0 && <3.2
     , split >=0.2.3.3
@@ -504,7 +549,6 @@ test-suite spec
     , network >=3.1.1.1
     , podman-test >=0.1
     , ram >=0.22.0
-    , safe >=0.3.18
     , scientific >=0.3.6.2
     , secp256k1-haskell >=3.1.0 && <3.2
     , split >=0.2.3.3
@@ -547,7 +591,6 @@ benchmark bench
     , murmur3 >=1.0.3
     , network >=3.1.1.1
     , ram >=0.22.0
-    , safe >=0.3.18
     , scientific >=0.3.6.2
     , secp256k1-haskell >=3.1.0 && <3.2
     , split >=0.2.3.3

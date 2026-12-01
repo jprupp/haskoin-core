@@ -1031,7 +1031,7 @@ where they are; without it their tests are pending and say why:
   read from its `src/test/data` the whole VMB packs of libauth and
   `bigint_test_vectors.json`.
 
-**Differential tests against the nodes.** Fifteen specs start regtest
+**Differential tests against the nodes.** Sixteen specs of validation start regtest
 nodes in containers with rootless [Podman](https://podman.io/), and compare
 the verdict and the reject string of the library with those of the node:
 `testmempoolaccept` for a transaction, `getblocktemplate` in proposal mode
@@ -1041,7 +1041,8 @@ them, and how to leave them out.
 
 - Bitcoin Core 32.1: `CoreSpec` and `CoreScriptSpec` (the rules without
   scripts, then a spend of every standard kind of output, good and broken),
-  `Mempool.NodeSpec` (the relay rules of the mempool), `AuditSpec` and
+  `Mempool.NodeSpec` and `Mempool.PoolCoreSpec` (the relay rules and the
+  eviction of the mempool), `AuditSpec` and
   `AuditScriptSpec` (below), `FuzzSpec` (below), `SnapshotSpec` (snapshots
   and the files of the node) and `UtxoHashSpec`.
 - Bitcoin Cash Node 29.2.0: `NodeSpec` (the scenarios of `ScenarioSpec`),
@@ -1049,6 +1050,10 @@ them, and how to leave them out.
   audit, asked again), `RegtestHeightsSpec` (each rule that its regtest
   starts late, below, at and above its height), `FuzzSpec`, `SnapshotSpec`
   and `UtxoHashSpec`.
+
+Five more specs outside validation start a node too: `PsbtSpec` (Bitcoin
+Core), `Network.AddrMan.NodeSpec`, `Network.TransportCoreSpec` and the two
+`Network.Protocol.*DiffSpec`. Twenty-one in all.
 
 The `UtxoHashSpec` of each chain checks the commitment at every height of a
 chain, before and after its blocks are undone, against `gettxoutsetinfo`.

@@ -1356,9 +1356,10 @@ gives the runs and their results.
 
 A network also pins commitments to its set of coins (`utxoCommitments`),
 with which a set loaded from elsewhere can be checked
-(`anchorStateFromSnapshot`, `verifySnapshot`). In this release the list is
-empty on every network of the library: the values are being read from the
-nodes, and come in a later release.
+(`anchorStateFromSnapshot`, `verifySnapshot`). In this release the list has
+values on the two testnet4 networks only, each read from one node of its
+chain, and is empty on the other networks: their values come in a later
+release.
 
 [`doc/validation`](doc/validation/README.md) describes the design: the
 anchors and where their hashes come from, the order of the checks of each
