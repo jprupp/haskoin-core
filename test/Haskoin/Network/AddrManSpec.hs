@@ -149,6 +149,7 @@ spec = do
   describe "Bitcoin Core 32.1 addrman_tests.cpp" coreSpec
   describe "Bitcoin Cash Node 29.2.0 addrman_tests.cpp" bchnSpec
   filesSpec
+  rulesSpec
 
 randomSpec :: Spec
 randomSpec = describe "FastRandomContext(true)" $ do
@@ -1186,3 +1187,113 @@ filesSpec = describe "peers.dat and anchors.dat" $ do
     peersDatMagic bchRegTest `shouldBe` magic
     peersDatMagic btc `shouldBe` B.pack [0xf9, 0xbe, 0xb4, 0xd9]
     peersDatMagic bch `shouldBe` B.pack [0xf9, 0xbe, 0xb4, 0xd9]
+
+-- | Each limit of the rules, at, below and above it, in both nodes.
+rulesSpec :: Spec
+rulesSpec = describe "the limits of the rules" $ do
+  let base = AddrInfo
+        { address = caddrT (svc "250.1.1.1" 8333) now0,
+          source = ip "252.2.2.2",
+          lastTry = 0,
+          lastCountAttempt = 0,
+          lastSuccess = 0,
+          attempts = 0,
+          refCount = 1,
+          inTried = False,
+          randomPos = 0
+        }
+      withTime t = base {address = base.address {time = t}}
+  it "isTerrible: a try in the last minute protects an address" $ do
+    let old = (withTime (now0 - horizon - 1))
+    isTerrible Bitcoin now0 old {lastTry = now0 - 60} `shouldBe` False
+    isTerrible Bitcoin now0 old {lastTry = now0 - 61} `shouldBe` True
+    isTerrible BitcoinCash now0 old {lastTry = now0 - 60} `shouldBe` False
+    isTerrible BitcoinCash now0 old {lastTry = now0 - 61} `shouldBe` True
+    -- a last try of zero protects nothing in Bitcoin Cash Node, and in
+    -- Bitcoin Core only within a minute of 1970
+    isTerrible BitcoinCash 30 (withTime 0) `shouldBe` True
+    isTerrible Bitcoin 30 (withTime 0) `shouldBe` False
+  it "isTerrible: ten minutes in the future" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      isTerrible fam now0 (withTime (now0 + 600)) `shouldBe` False
+      isTerrible fam now0 (withTime (now0 + 601)) `shouldBe` True
+  it "isTerrible: thirty days old" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      isTerrible fam now0 (withTime (now0 - horizon)) `shouldBe` False
+      isTerrible fam now0 (withTime (now0 - horizon - 1)) `shouldBe` True
+    isTerrible BitcoinCash now0 (withTime 0) `shouldBe` True
+  it "isTerrible: three tries and never a success" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      isTerrible fam now0 base {attempts = 2} `shouldBe` False
+      isTerrible fam now0 base {attempts = 3} `shouldBe` True
+      isTerrible fam now0 base {attempts = 3, lastSuccess = now0 - 100} `shouldBe` False
+  it "isTerrible: ten failures and no success for a week" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      let failing = base {lastSuccess = now0 - minFail - 1}
+      isTerrible fam now0 failing {attempts = 9} `shouldBe` False
+      isTerrible fam now0 failing {attempts = 10} `shouldBe` True
+      isTerrible fam now0 failing {attempts = 10, lastSuccess = now0 - minFail} `shouldBe` False
+  it "getChance: a hundredth after a recent try, two thirds less for each failure, up to eight" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      getChance fam now0 base {lastTry = now0 - 600} `shouldBe` 1
+      getChance fam now0 base {lastTry = now0 - 599} `shouldBe` 0.01
+      getChance fam now0 base {attempts = 8} `shouldBe` 0.66 ** 8
+      getChance fam now0 base {attempts = 9} `shouldBe` 0.66 ** 8
+    -- a try in the future counts as now in Bitcoin Cash Node only
+    getChance Bitcoin now0 base {lastTry = now0 + 10000} `shouldBe` 0.01
+    getChance BitcoinCash now0 base {lastTry = now0 + 10000} `shouldBe` 0.01
+    getChance Bitcoin now0 base {lastTry = now0 - 1000} `shouldBe` 1
+  it "connected: brings the time forward after twenty minutes" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      let a = caddrT (svcF fam "250.1.1.1" 8333) now0
+          m = snd (add now0 [a] (ipF fam "252.2.2.2") 0 (newDeterministic (defaultParams fam)))
+          timeAfter t = fmap (\i -> i.address.time) (findInfo a.service (connected t a.service m))
+      timeAfter (now0 + 1200) `shouldBe` Just now0
+      timeAfter (now0 + 1201) `shouldBe` Just (now0 + 1201)
+  it "attempt: counts a failure once for each success since the last" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      let a = caddrT (svcF fam "250.1.1.1" 8333) now0
+          m0 = snd (add now0 [a] (ipF fam "252.2.2.2") 0 (newDeterministic (defaultParams fam)))
+          att t m = attempt t a.service True m
+          count m = fmap (.attempts) (findInfo a.service m)
+          -- lastGood starts at 1: the first failure counts, the next ones
+          -- not until a success elsewhere
+          m1 = att 10 (att 5 m0)
+      count m1 `shouldBe` Just 1
+      let other = caddrT (svcF fam "251.1.1.1" 8333) now0
+          m2 = snd (add now0 [other] (ipF fam "252.2.2.2") 0 m1)
+          m3 = att 30 (snd (good 20 other.service m2))
+      count m3 `shouldBe` Just 2
+      count (attempt 40 a.service False m3) `shouldBe` Just 2
+  it "add: the penalty, the update of the time, the services" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam -> do
+      let a = caddrT (svcF fam "250.1.1.1" 8333) (now0 - 7200)
+          src = ipF fam "252.2.2.2"
+          m1 = snd (add now0 [a] src 600 (newDeterministic (defaultParams fam)))
+          timeOf m = fmap (\i -> i.address.time) (findInfo a.service m)
+      timeOf m1 `shouldBe` Just (now0 - 7800)
+      -- online (seen in the last day): updated when more than an hour and
+      -- the penalty newer
+      timeOf (snd (add now0 [a {time = now0 - 3600}] src 600 m1)) `shouldBe` Just (now0 - 7800)
+      timeOf (snd (add now0 [a {time = now0 - 3599}] src 600 m1)) `shouldBe` Just (now0 - 4199)
+      fmap (\i -> i.address.services) (findInfo a.service (snd (add now0 [a {services = 4}] src 0 m1))) `shouldBe` Just 4
+  it "add: refuses unroutable addresses" $ do
+    forM_ [Bitcoin, BitcoinCash] $ \fam ->
+      forM_ ["10.0.0.1", "127.0.0.1", "192.168.1.1", "0.0.0.0"] $ \s ->
+        fst (add now0 [caddrT (svcF fam s 8333) now0] (ipF fam "252.2.2.2") 0 (newDeterministic (defaultParams fam)))
+          `shouldBe` False
+  it "good: keeps at most ten collisions" $ do
+    let source = ip "252.2.2.2"
+        addrs = [svc ("250.1." <> show (i `div` 250) <> "." <> show (i `mod` 250 + 1)) 8333 | i <- [0 .. 3999 :: Int]]
+        m = foldl' (\acc a -> snd (good now0 a (snd (add now0 [caddr a] source 0 acc)))) (newDeterministic (defaultParams Bitcoin)) addrs
+    collisionCount m `shouldBe` setTriedCollisionSize
+  it "getAddr: Bitcoin Core caps the percentage at 100, Bitcoin Cash Node does not" $ do
+    let mk fam = foldl' (\acc i -> snd (add now0 [caddrT (svcF fam ("250." <> show i <> ".1.1") 8333) now0] (ipF fam "252.2.2.2") 0 acc)) (newDeterministic (defaultParams fam)) [1 .. 10 :: Int]
+        n fam pct = length (fst (getAddr now0 0 pct Nothing True (mk fam)))
+    n Bitcoin 100 `shouldBe` 10
+    n Bitcoin 150 `shouldBe` 10
+    n BitcoinCash 150 `shouldBe` 10
+    n Bitcoin 50 `shouldBe` 5
+    n Bitcoin 9 `shouldBe` 0
+    length (fst (getAddr now0 3 0 Nothing True (mk Bitcoin))) `shouldBe` 3
+    length (fst (getAddr now0 0 0 (Just NetIPv6) True (mk Bitcoin))) `shouldBe` 0
