@@ -110,6 +110,19 @@ muHashSpec = describe "MuHash3072" $ do
               ChaCha.generate (ChaCha.initialize 20 key (B.replicate 12 0)) 384 :: (ByteString, ChaCha.State)
             number = B.foldr (\byte acc -> acc * 256 + toInteger byte) 0 stream
          in MuHash.muHashElement (B.pack a) === number `mod` muHashModulus
+    prop "the product of the kernel is the product modulo the prime" $
+      forAll (vectorOf 4 numbers) $ \ns ->
+        let states = [stateOf a b | (a, b) <- pairs ns]
+            fractions = map MuHash.muHashFraction states
+         in MuHash.muHashFraction (mconcat states) === foldl' (\x y -> x * y `mod` muHashModulus) 1 fractions
+    it "the product of the kernel at the edges of the prime" $ do
+      let p = muHashModulus
+          edges = [0, 1, 2, p - 2, p - 1, 2 ^ (3071 :: Int), 2 ^ (64 :: Int) - 1, 2 ^ (3008 :: Int) * 3]
+      sequence_
+        [ MuHash.muHashFraction (stateOf a 1 <> stateOf b 1) `shouldBe` a * b `mod` p
+        | a <- edges,
+          b <- edges
+        ]
     it "a state that is too short is refused" $
       (runGetS deserialize (B.replicate 767 0) :: Either String MuHash)
         `shouldSatisfy` either (const True) (const False)
@@ -133,11 +146,35 @@ muHashSpec = describe "MuHash3072" $ do
       forAll items $ \xs -> forAll items $ \ys ->
         let m = foldr MuHash.remove (foldr MuHash.insert emptyMuHash xs) ys
          in fmap MuHash.finalize (runGetS deserialize (runPutS (serialize m))) === Right (MuHash.finalize m)
+    prop "insertMany and removeMany are insert and remove of each item" $
+      forAll items $ \xs -> forAll items $ \ys ->
+        let one = foldr MuHash.remove (foldr MuHash.insert emptyMuHash xs) ys
+            many = MuHash.removeMany ys (MuHash.insertMany xs emptyMuHash)
+         in runPutS (serialize many) === runPutS (serialize one)
     prop "a different item gives a different digest" $
       \a b -> a /= b ==> MuHash.finalize (MuHash.muHashOf (B.pack a)) =/= MuHash.finalize (MuHash.muHashOf (B.pack b))
   where
     uniq :: [Hash256] -> [Hash256]
     uniq = foldr (\x acc -> if x `elem` acc then acc else x : acc) []
+
+-- | Numbers below 2^3072: any, and some near the prime.
+numbers :: Gen Integer
+numbers =
+  oneof
+    [ chooseInteger (0, 2 ^ (3072 :: Int) - 1),
+      (muHashModulus -) <$> chooseInteger (1, 2 ^ (64 :: Int)),
+      chooseInteger (0, 2 ^ (64 :: Int))
+    ]
+
+-- | The state of the fraction @a \/ b@, read from its bytes.
+stateOf :: Integer -> Integer -> MuHash
+stateOf a b = either error id (runGetS deserialize (le a <> le b))
+  where
+    le x = B.pack [fromIntegral (x `div` (256 ^ i)) | i <- [0 .. 383 :: Int]]
+
+pairs :: [a] -> [(a, a)]
+pairs (a : b : rest) = (a, b) : pairs rest
+pairs _ = []
 
 ecOf :: [ByteString] -> EcMultiset
 ecOf = foldl' (flip Ecmh.insert) emptyEcMultiset
@@ -226,6 +263,11 @@ ecMultisetSpec = describe "EC multiset hash" $ do
       forAll items $ \xs -> forAll items $ \ys ->
         let m = foldr Ecmh.remove (ecOf xs) ys
          in Ecmh.ecMultisetFromBytes (Ecmh.ecMultisetBytes m) === Just m
+    prop "insertMany and removeMany are insert and remove of each item" $
+      forAll items $ \xs -> forAll items $ \ys ->
+        let one = foldr MuHash.remove (foldr MuHash.insert emptyMuHash xs) ys
+            many = MuHash.removeMany ys (MuHash.insertMany xs emptyMuHash)
+         in runPutS (serialize many) === runPutS (serialize one)
     prop "a different item gives a different digest" $
       \a b -> a /= b ==> Ecmh.finalize (ecOf [B.pack a]) =/= Ecmh.finalize (ecOf [B.pack b])
     prop "changeItems adds and removes as insert and remove one by one" $

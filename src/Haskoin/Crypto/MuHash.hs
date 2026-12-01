@@ -38,8 +38,31 @@
 -- multiplies the numerator, 'remove' multiplies the denominator, and
 -- 'finalize' alone computes the one inverse. Each update is one SHA-256,
 -- one ChaCha20 keystream of six blocks and one multiplication of 3072-bit
--- numbers, which 'Integer' (GMP) does well enough: there is no need for
--- the limbs of the node.
+-- numbers modulo the prime.
+--
+-- = The arithmetic in C
+--
+-- A set of coins holds over a hundred million coins, and a program that
+-- hashes them all from scratch does little else. The keystream and the
+-- product modulo the prime are therefore a small kernel in C
+-- (@cbits\/muhash.c@), compiled with the library, and the numerator and
+-- the denominator are 384 bytes each, little-endian, as the kernel reads
+-- them. An update allocates the 384 bytes of the new number and nothing
+-- else; 'insertMany' and 'removeMany' allocate them once for a whole list
+-- of items, and keep the number in the limbs of the kernel in
+-- between.
+--
+-- Until 4.0.0 the numbers were 'Integer's (GMP). A product of GMP is
+-- twice as fast as that of the kernel, but around it the 'Integer' code
+-- spent more than the product: the keystream of crypton allocates a state
+-- with a finalizer for each item, the bytes of the stream become an
+-- 'Integer', and the reduction modulo the prime allocates five
+-- intermediate numbers. That was 6 kB and 4 µs for each coin, against
+-- 0.4 kB and 2 µs now. Calling GMP from C would need the bignum backend of
+-- GHC to be GMP, which it need not be.
+--
+-- The rare operations stay on 'Integer': the inverse of 'finalize', and
+-- the reduction of a state read from bytes.
 --
 -- Nothing here is secret: the items are public coins. The code makes no
 -- attempt to run in constant time.
@@ -58,6 +81,8 @@ module Haskoin.Crypto.MuHash
     muHashOf,
     insert,
     remove,
+    insertMany,
+    removeMany,
     divide,
     finalize,
 
@@ -70,32 +95,37 @@ module Haskoin.Crypto.MuHash
 where
 
 import Control.DeepSeq (NFData (..))
-import Crypto.Cipher.ChaCha qualified as ChaCha
+import Control.Monad (forM_)
 import Crypto.Number.Serialize.LE qualified as LE
 import Data.Bits (bit, shiftR, (.&.))
 import Data.Binary (Binary (..))
+import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.ByteString.Short.Internal qualified as Short
 import Data.Bytes.Get (getByteString)
 import Data.Bytes.Put (putByteString)
 import Data.Bytes.Serial (Serial (..))
-import Data.ByteString.Short (fromShort)
 import Data.Serialize (Serialize (..))
+import Data.Word (Word8)
+import Foreign.C.Types (CSize (..))
+import Foreign.Ptr (Ptr, plusPtr)
 import Haskoin.Crypto.Hash (Hash256 (..), sha256)
 import Haskoin.Util.Helpers (encodeHex, integerToBS)
 
 -- | The state of a MuHash3072: the hash of a multiset of byte strings, as a
 -- fraction modulo 'muHashModulus' whose numerator holds the items added and
--- whose denominator holds those removed.
+-- whose denominator holds those removed. Each is 384 bytes, little-endian,
+-- below the prime.
 --
 -- 'Eq' compares the multisets, not the fractions: @a \/ b@ and @c \/ d@ are
 -- equal when @a·d = b·c@ modulo the prime, as their digests are. The
 -- 'Semigroup' is the union of two multisets (@operator*=@ of the node), and
 -- 'mempty' the empty one.
-data MuHash = MuHash !Integer !Integer
+data MuHash = MuHash !ByteString !ByteString
 
 instance Eq MuHash where
-  MuHash a b == MuHash c d = (a * d - b * c) `mod` muHashModulus == 0
+  MuHash a b == MuHash c d = mulNum a d == mulNum b c
 
 instance Show MuHash where
   showsPrec _ m = showString "MuHash " . shows (encodeHex (bytesOf m))
@@ -104,7 +134,7 @@ instance NFData MuHash where
   rnf (MuHash a b) = a `seq` b `seq` ()
 
 instance Semigroup MuHash where
-  MuHash a b <> MuHash c d = MuHash (mulMod a c) (mulMod b d)
+  MuHash a b <> MuHash c d = MuHash (mulNum a c) (mulNum b d)
 
 instance Monoid MuHash where
   mempty = emptyMuHash
@@ -114,7 +144,7 @@ instance Serial MuHash where
   deserialize = do
     n <- getByteString byteSize
     d <- getByteString byteSize
-    return (MuHash (fromLE n `mod` muHashModulus) (fromLE d `mod` muHashModulus))
+    return (MuHash (reduceBytes n) (reduceBytes d))
 
 instance Binary MuHash where
   put = serialize
@@ -133,27 +163,42 @@ muHashModulus = bit 3072 - muHashOffset
 byteSize :: Int
 byteSize = 384
 
+-- | The number one, in 384 bytes.
+one :: ByteString
+one = B.cons 1 (B.replicate (byteSize - 1) 0)
+
 -- | The hash of the empty multiset (the fraction 1 \/ 1).
 emptyMuHash :: MuHash
-emptyMuHash = MuHash 1 1
+emptyMuHash = MuHash one one
 
 -- | The hash of a multiset of one item (@MuHash3072(span)@ of the node).
 muHashOf :: ByteString -> MuHash
-muHashOf item = MuHash (muHashElement item) 1
+muHashOf item = MuHash (mulItems one [item]) one
 
 -- | Add an item to the multiset (@Insert@): one multiplication.
 insert :: ByteString -> MuHash -> MuHash
-insert item (MuHash n d) = MuHash (mulMod n (muHashElement item)) d
+insert item (MuHash n d) = MuHash (mulItems n [item]) d
 
 -- | Remove an item from the multiset (@Remove@): one multiplication. An
 -- item that was never added is removed all the same: the state is then
 -- the hash of no multiset, and comes back to one when the item is added.
 remove :: ByteString -> MuHash -> MuHash
-remove item (MuHash n d) = MuHash n (mulMod d (muHashElement item))
+remove item (MuHash n d) = MuHash n (mulItems d [item])
+
+-- | Add items to the multiset: the same as 'insert' of each, in one call
+-- of the kernel, which allocates the new numerator once for the whole
+-- list. For the coins of a block, or a chunk of a set being loaded.
+insertMany :: [ByteString] -> MuHash -> MuHash
+insertMany items (MuHash n d) = MuHash (mulItems n items) d
+
+-- | Remove items from the multiset: the same as 'remove' of each, in one
+-- call of the kernel.
+removeMany :: [ByteString] -> MuHash -> MuHash
+removeMany items (MuHash n d) = MuHash n (mulItems d items)
 
 -- | The first multiset less the second (@operator\/=@ of the node).
 divide :: MuHash -> MuHash -> MuHash
-divide (MuHash a b) (MuHash c d) = MuHash (mulMod a d) (mulMod b c)
+divide (MuHash a b) (MuHash c d) = MuHash (mulNum a d) (mulNum b c)
 
 -- | The digest of the multiset (@Finalize@): the numerator divided by the
 -- denominator modulo the prime, as 384 bytes little-endian, hashed with
@@ -167,21 +212,54 @@ finalize m = sha256 (toLE (muHashFraction m))
 -- it would take an item whose number is zero, which nobody can find, and
 -- it gives zero here.
 muHashFraction :: MuHash -> Integer
-muHashFraction (MuHash n d) = mulMod n (inverseMod d)
+muHashFraction (MuHash n d) = muHashReduce (fromLE n * inverseMod (fromLE d))
 
 -- | The number of an item (@ToNum3072@): the ChaCha20 keystream of 384
 -- bytes keyed by the SHA-256 digest of the item, with a nonce and a block
 -- counter of zero, read as a little-endian number. The number is reduced
 -- modulo the prime, which changes it with a chance of one in 2^3050.
 muHashElement :: ByteString -> Integer
-muHashElement item = muHashReduce (fromLE stream)
-  where
-    key = fromShort (sha256 item).get
-    (stream, _) = ChaCha.generate (ChaCha.initialize 20 key (B.replicate 12 0)) byteSize :: (ByteString, ChaCha.State)
+muHashElement item = fromLE (mulItems one [item])
 
--- | The product modulo the prime, of two numbers of at least zero.
-mulMod :: Integer -> Integer -> Integer
-mulMod a b = muHashReduce (a * b)
+-- | The product of two numbers modulo the prime, by the kernel.
+mulNum :: ByteString -> ByteString -> ByteString
+mulNum a b =
+  BA.allocAndFreeze byteSize $ \out ->
+    BA.withByteArray a $ \pa ->
+      BA.withByteArray b $ \pb ->
+        c_muhash_mul out pa pb
+
+-- | A number times the numbers of items, modulo the prime, by the kernel:
+-- the digests of the items are laid end to end, and the kernel derives
+-- the number of each from its digest and multiplies it in.
+mulItems :: ByteString -> [ByteString] -> ByteString
+mulItems acc [] = acc
+mulItems acc items =
+  BA.allocAndFreeze byteSize $ \out ->
+    BA.withByteArray acc $ \pa ->
+      BA.withByteArray keys $ \pk ->
+        c_muhash_mul_keys out pa pk (fromIntegral count)
+  where
+    count = length items
+    keys :: ByteString
+    keys = BA.allocAndFreeze (32 * count) $ \p ->
+      forM_ (zip [0, 32 ..] items) $ \(at, item) ->
+        Short.copyToPtr (sha256 item).get 0 (p `plusPtr` at) 32
+
+-- The kernel of cbits/muhash.c. The calls are unsafe in the sense of the
+-- FFI only: each is a few microseconds of arithmetic that never calls
+-- back into Haskell nor blocks, for which a safe call would cost more than
+-- the work.
+
+foreign import ccall unsafe "haskoin_muhash_mul"
+  c_muhash_mul :: Ptr Word8 -> Ptr Word8 -> Ptr Word8 -> IO ()
+
+foreign import ccall unsafe "haskoin_muhash_mul_keys"
+  c_muhash_mul_keys :: Ptr Word8 -> Ptr Word8 -> Ptr Word8 -> CSize -> IO ()
+
+-- | 384 bytes read from a state, reduced modulo the prime.
+reduceBytes :: ByteString -> ByteString
+reduceBytes = toLE . (`mod` muHashModulus) . fromLE
 
 -- | A number of at least zero modulo the prime ('mod' for a number of
 -- at least zero), without a division: since
@@ -219,7 +297,7 @@ inverseMod a = go muHashModulus (a `mod` muHashModulus) 0 1
 
 -- | The state as the node serializes it.
 bytesOf :: MuHash -> ByteString
-bytesOf (MuHash n d) = toLE n <> toLE d
+bytesOf (MuHash n d) = n <> d
 
 -- | A number from its bytes, little-endian. The conversion of crypton
 -- copies the bytes into the number at once: twenty times faster than a

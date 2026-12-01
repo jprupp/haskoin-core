@@ -345,22 +345,23 @@ disconnectCoins height hash changes h0
   | height == 0 = h0
   | otherwise = changeCoins changes.spent (kept height hash changes.created) h0
 
--- | Add the first coins and remove the second. The EC multiset hash adds
--- the points of all of them at once ('Ecmh.changeItems'), which saves an
--- inversion on the curve for each coin; MuHash3072 has nothing to gain
--- from it, and goes coin by coin.
+-- | Add the first coins and remove the second, each hash in one call for
+-- the whole list: the EC multiset hash adds the points of all of them at
+-- once ('Ecmh.changeItems'), which saves an inversion on the curve for
+-- each coin; MuHash3072 multiplies the numbers of all the coins added into
+-- the numerator, and of all those removed into the denominator, in its
+-- kernel ('MuHash.insertMany', 'MuHash.removeMany'), which allocates each
+-- once for the block.
 changeCoins :: [(OutPoint, Utxo)] -> [(OutPoint, Utxo)] -> UtxoHash -> UtxoHash
 changeCoins added removed h = case h of
-  MuHashState _ -> foldl' add (foldl' remove h removed) added
-  EcmhState m -> EcmhState (m <> Ecmh.changeItems (map bytes added) (map bytes removed))
+  MuHashState m -> MuHashState (MuHash.insertMany (map (bytes UtxoMuHash) added) (removeAll m))
+  EcmhState m -> EcmhState (m <> Ecmh.changeItems (map (bytes UtxoEcmh) added) (map (bytes UtxoEcmh) removed))
   where
-    bytes (op, c) = utxoHashBytes UtxoEcmh op c
+    bytes kind (op, c) = utxoHashBytes kind op c
+    removeAll = MuHash.removeMany (map (bytes UtxoMuHash) removed)
 
 add :: UtxoHash -> (OutPoint, Utxo) -> UtxoHash
 add h (op, c) = addCoin op c h
-
-remove :: UtxoHash -> (OutPoint, Utxo) -> UtxoHash
-remove h (op, c) = removeCoin op c h
 
 -- | The coins made by a block that are in the set of the node.
 kept :: BlockHeight -> BlockHash -> [(OutPoint, Utxo)] -> [(OutPoint, Utxo)]

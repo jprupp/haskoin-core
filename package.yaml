@@ -70,6 +70,9 @@ flags:
     default: false
 library:
   source-dirs: src
+  # The arithmetic of MuHash3072 (Haskoin.Crypto.MuHash): no library, plain C.
+  c-sources: cbits/muhash.c
+  cc-options: -O2 -funroll-loops
   other-modules:
     - Haskoin.Crypto.Keys.Extended.Internal
     - Haskoin.Crypto.Keys.Extended.PathIndex

@@ -276,6 +276,9 @@ library
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
+  cc-options: -O2 -funroll-loops
+  c-sources:
+      cbits/muhash.c
   build-depends:
       QuickCheck >=2.13.2
     , aeson >=1.4.6.0
