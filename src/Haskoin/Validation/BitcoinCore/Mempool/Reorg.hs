@@ -74,6 +74,7 @@ import Haskoin.Validation.BitcoinCore.Mempool.Pool
   ( BlockRef (..),
     Entry (..),
     LockPoints (..),
+    Pool,
     RemovalReason (..),
     Removed,
     ReorgVerdict (..),
@@ -169,6 +170,8 @@ removeDisconnectedForBlock txs d
 -- | The part of @DisconnectTip@ that touches the pool: the transactions of
 -- the block go to the disconnected set, and those it drops for its limit
 -- leave the pool with their descendants.
+{-# SPECIALIZE disconnectBlock ::
+  [Tx] -> (DisconnectedTransactions, Pool) -> (DisconnectedTransactions, Pool) #-}
 disconnectBlock :: (MempoolEngine p) => [Tx] -> (DisconnectedTransactions, p) -> (DisconnectedTransactions, p)
 disconnectBlock txs (d, pool) =
   let (d', evicted) = addTransactionsFromBlock txs d
@@ -178,6 +181,8 @@ disconnectBlock txs (d, pool) =
 -- the transactions of the block and their conflicts leave the pool, and
 -- the disconnected set. Gives what left the pool, each with its reason
 -- ('InBlock' or 'Conflict').
+{-# SPECIALIZE connectBlock ::
+  Int64 -> [Tx] -> (DisconnectedTransactions, Pool) -> (DisconnectedTransactions, Pool, [Removed]) #-}
 connectBlock ::
   (MempoolEngine p) =>
   Int64 ->
@@ -231,6 +236,8 @@ filterFinalAndMature ctx pool entry
 -- refused with its descendants; link those that entered with their
 -- children; remove what the new tip makes invalid; trim the pool. The
 -- context is the new tip, and its time is that of the new entries.
+{-# SPECIALIZE maybeUpdateMempoolForReorg ::
+  Policy -> AcceptContext -> Bool -> DisconnectedTransactions -> Pool -> (DisconnectedTransactions, Pool) #-}
 maybeUpdateMempoolForReorg ::
   (MempoolEngine p) =>
   Policy ->

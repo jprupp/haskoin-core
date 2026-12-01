@@ -66,6 +66,7 @@ ephemeralMessage (MissingEphemeralSpends t w) =
 -- | @CheckEphemeralSpends@: for each transaction of the package in order,
 -- every dust output of each of its parents, in the package or in the pool,
 -- is spent by it. The first that leaves one is the error.
+{-# INLINEABLE checkEphemeralSpends #-}
 checkEphemeralSpends :: (MempoolEngine p) => FeeRate -> p -> [Tx] -> Either EphemeralError ()
 checkEphemeralSpends rate pool package = mapM_ check package
   where

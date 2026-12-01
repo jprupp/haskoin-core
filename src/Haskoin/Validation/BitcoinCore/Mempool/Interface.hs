@@ -197,15 +197,18 @@ instance MempoolEngine Pool where
   trimToSize = P.trimToSize
 
 -- | @exists@ by transaction id.
+{-# INLINEABLE existsTxid #-}
 existsTxid :: (MempoolEngine p) => TxHash -> p -> Bool
 existsTxid h p = isJust (lookupTxid h p)
 
 -- | @CTxMemPool::get@: the transaction of this id.
+{-# INLINEABLE getTx #-}
 getTx :: (MempoolEngine p) => TxHash -> p -> Maybe Tx
 getTx h p = (\(e :: Entry) -> e.tx) <$> lookupTxid h p
 
 -- | @GetParents@: the entries of the pool whose outputs a transaction
 -- spends, each once, in the order of their ids. The transaction need not
 -- be in the pool.
+{-# INLINEABLE txParents #-}
 txParents :: (MempoolEngine p) => Tx -> p -> [Entry]
 txParents tx p = mapMaybe (`lookupTxid` p) (Set.toAscList (Set.fromList [i.outpoint.hash | i <- tx.inputs]))

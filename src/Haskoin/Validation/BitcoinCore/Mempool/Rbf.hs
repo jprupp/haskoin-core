@@ -78,6 +78,7 @@ signalsOptInRbf tx = any (\i -> i.sequence < 0xfffffffe) tx.inputs
 -- their descendants, each once and in the order of their ids; or the
 -- message of rule 5 if the conflicts are in more than
 -- 'maxReplacementCandidates' clusters.
+{-# INLINEABLE getEntriesForConflicts #-}
 getEntriesForConflicts :: (MempoolEngine p) => p -> TxHash -> [Entry] -> Either Text [Entry]
 getEntriesForConflicts pool txid conflicts
   | clusters > maxReplacementCandidates =
@@ -139,6 +140,7 @@ paysForRbf originalFees replacementFees replacementVSize relayFee txid
 -- node gives one for a diagram it cannot compute (which the checks of
 -- cluster limits before it leave unreachable) and one for a diagram that
 -- is not better. The change set comes back with the work the diagrams took.
+{-# INLINEABLE improvesFeerateDiagram #-}
 improvesFeerateDiagram :: (MempoolEngine p) => Staged p -> (Either Text (), Staged p)
 improvesFeerateDiagram change = (verdict, change')
   where

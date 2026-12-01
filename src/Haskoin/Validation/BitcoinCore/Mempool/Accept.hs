@@ -121,6 +121,7 @@ import Haskoin.Validation.BitcoinCore.Mempool.Pool
     Entry (..),
     LockPoints (..),
     NewEntry (..),
+    Pool,
     PoolOptions (..),
     Removed (..),
     defaultPoolOptions,
@@ -533,6 +534,8 @@ finalize staged =
 
 -- | @LimitMempoolSize@: expire what is older than the expiry of the pool,
 -- then trim the pool to its size.
+{-# SPECIALIZE limitMempoolSize ::
+  Int64 -> Pool -> Pool #-}
 limitMempoolSize :: (MempoolEngine p) => Int64 -> p -> p
 limitMempoolSize now pool =
   let opts = poolOptions pool
@@ -849,6 +852,8 @@ acceptPackage policy ctx args pool0 package = case isWellFormedPackage package o
 -- put it in the pool. With @bypass_limits@ (a transaction back from a
 -- block in a reorganisation) the fee rate, the TRUC rules and the spends
 -- of ephemeral dust are not checked, and the pool is not trimmed.
+{-# SPECIALIZE acceptToMemoryPool ::
+  Policy -> AcceptContext -> Bool -> Bool -> Pool -> Tx -> (MempoolAcceptResult, Pool) #-}
 acceptToMemoryPool ::
   (MempoolEngine p) =>
   Policy ->
@@ -884,6 +889,8 @@ data BroadcastError
 -- transaction, signature operations not counted), the transaction is
 -- judged as a test first, and refused if it would pay more. Gives the
 -- witness id of the transaction in the pool.
+{-# SPECIALIZE broadcastTransaction ::
+  Policy -> AcceptContext -> Int64 -> Pool -> Tx -> (Either BroadcastError TxHash, Pool) #-}
 broadcastTransaction ::
   (MempoolEngine p) =>
   Policy ->
@@ -914,6 +921,8 @@ broadcastTransaction policy ctx maxFee pool0 tx
 -- test, several as 'processNewPackage' with a test. The pool comes back
 -- because even a test moves the rate that a full pool asks for, as it
 -- does in the node.
+{-# SPECIALIZE testMempoolAccept ::
+  Policy -> AcceptContext -> Pool -> [Tx] -> (PackageMempoolAcceptResult, Pool) #-}
 testMempoolAccept ::
   (MempoolEngine p) =>
   Policy ->
@@ -930,6 +939,8 @@ testMempoolAccept policy ctx pool txs = case txs of
 -- | @ProcessNewPackage@: a package for a test (@testmempoolaccept@: no
 -- replacement and no package fee rate), or to submit (@submitpackage@: a
 -- child and its parents, with the highest fee rate the caller allows).
+{-# SPECIALIZE processNewPackage ::
+  Policy -> AcceptContext -> Bool -> Maybe Feerate -> Pool -> [Tx] -> (PackageMempoolAcceptResult, Pool) #-}
 processNewPackage ::
   (MempoolEngine p) =>
   Policy ->

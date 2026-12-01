@@ -148,6 +148,7 @@ trucMessage e = case e of
 -- the only fault is that its parent has another child, that child is its
 -- only descendant, and it has no other ancestor: the caller may then judge
 -- the transaction as a replacement of that sibling.
+{-# INLINEABLE singleTrucChecks #-}
 singleTrucChecks ::
   (MempoolEngine p) =>
   p ->
@@ -197,6 +198,7 @@ singleTrucChecks pool tx parents conflicts vsize =
 -- of a package, given its virtual size and its parents in the pool. The
 -- package is sorted, so that the parents of a transaction in the package
 -- come before it.
+{-# INLINEABLE packageTrucChecks #-}
 packageTrucChecks ::
   (MempoolEngine p) =>
   p ->

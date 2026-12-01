@@ -431,6 +431,10 @@ entryFeerate e = FeeFrac e.modifiedFee e.adjustedWeight
 withModifiedFee :: Int64 -> Entry -> Entry
 withModifiedFee m (Entry t h w f _ wt aw vs u tm ht sq sc so lp r) = Entry t h w f m wt aw vs u tm ht sq sc so lp r
 
+-- | The entry with its handle in the graph.
+withRef :: Ref -> Entry -> Entry
+withRef r (Entry t h w f m wt aw vs u tm ht sq sc so lp _) = Entry t h w f m wt aw vs u tm ht sq sc so lp r
+
 -- | The entry with other lock points (@UpdateLockPoints@).
 withLockPoints :: LockPoints -> Entry -> Entry
 withLockPoints lp (Entry t h w f m wt aw vs u tm ht sq sc so _ r) = Entry t h w f m wt aw vs u tm ht sq sc so lp r
@@ -1178,10 +1182,13 @@ stageAddition n c
     h = txHash n.tx
     p = c.staged
     d = applyDelta h p
-    (r, g1) = G.addTransaction h (FeeFrac n.fee e.adjustedWeight) p.graph
-    g2 = if d /= 0 then G.setTransactionFee r e.modifiedFee g1 else g1
+    -- the entry before it has a handle: the graph needs its weight to
+    -- give one, and the fields of an entry are strict
+    sized = makeEntry p.options.bytesPerSigOp d (Ref 0) n
+    (r, g1) = G.addTransaction h (FeeFrac n.fee sized.adjustedWeight) p.graph
+    g2 = if d /= 0 then G.setTransactionFee r sized.modifiedFee g1 else g1
     p2 = p {graph = g2}
-    e = makeEntry p.options.bytesPerSigOp d r n
+    e = withRef r sized
 
 -- | @StageRemoval@ of an entry of the pool.
 stageRemoval :: Entry -> ChangeSet -> ChangeSet
