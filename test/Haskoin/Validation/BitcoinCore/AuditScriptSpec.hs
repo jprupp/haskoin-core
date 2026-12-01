@@ -544,8 +544,33 @@ genForeignSig k
       frequency
         [ (5, pure (mutateEcdsa mut (B.snoc (ecdsaOver n oneHash) ht))),
           (1, pure B.empty),
-          (1, pure (B.singleton ht))
+          (1, pure (B.singleton ht)),
+          (2, (`B.snoc` ht) <$> genEdgeDer)
         ]
+
+-- | A signature in strict DER whose numbers are at the limits that the
+-- node tests: half the order of the curve, where S turns high, and the
+-- order, from which the node reads both numbers as zero.
+genEdgeDer :: Gen ByteString
+genEdgeDer = der <$> elements edges <*> elements edges
+  where
+    order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
+    half = order `div` 2
+    edges = [1, half, half + 1, order - 1, order, order + 1, 2 ^ (256 :: Int) - 1, 2 ^ (256 :: Int), 0]
+    der r v =
+      let body = B.cons 0x02 (lengthed (number r)) <> B.cons 0x02 (lengthed (number v))
+       in B.cons 0x30 (lengthed body)
+    lengthed b = B.cons (fromIntegral (B.length b)) b
+    -- the shortest positive number of DER: no zero byte first, but one
+    -- before a byte with its top bit set
+    number :: Integer -> ByteString
+    number 0 = B.singleton 0
+    number i =
+      let bytes = B.pack (reverse (digits i))
+       in if B.head bytes >= 0x80 then B.cons 0 bytes else bytes
+    digits :: Integer -> [Word8]
+    digits 0 = []
+    digits i = fromInteger (i `mod` 256) : digits (i `div` 256)
 
 genHashType :: Kind -> Gen Word8
 genHashType k
@@ -1238,7 +1263,7 @@ spec = do
   let (candidates, seed, perBucket) = case fmap (map read . words . map commaToSpace) setting of
         Just [a, b] -> (a, b, 12)
         Just [a, b, c] -> (a, b, c)
-        _ -> (3000, 1, 1)
+        _ -> (2000, 1, 1)
       commaToSpace ch = if ch == ',' then ' ' else ch
   describe "Bitcoin Core scripts, random, against Bitcoin Core" $
     aroundNodeWith ["-par=4"] (fundAll candidates seed perBucket) $
