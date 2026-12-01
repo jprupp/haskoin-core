@@ -152,14 +152,6 @@ mempoolSpec = describe "checkMempoolRules" $ do
         rich = tx {outputs = [pay (100000 - fromIntegral size + 1)]}
     accept defaultPolicy rich `shouldBe` Left (TxMinRelayFeeNotMet (fromIntegral size - 1) (fromIntegral size))
     accept defaultPolicy {minRelayTxFee = 0} rich `shouldSatisfy` isRight
-  it "reports BIP 68 as non-BIP68-final" $ do
-    let locked = tx {inputs = [(spend (op 1)) {sequence = 200}]}
-    accept defaultPolicy locked `shouldBe` Left TxNotBip68Final
-    rejectReason TxNotBip68Final `shouldBe` "non-BIP68-final"
-  it "skips the standard rules when not required" $ do
-    let odd' = tx {version = 3}
-    accept defaultPolicy odd' `shouldBe` Left (TxNonstandardVersion 3)
-    accept defaultPolicy {requireStandard = False} odd' `shouldBe` Left (TxRelayVersion 3)
   -- found by the differential fuzzer: the node gives "64: bad-txns-nonfinal"
   -- for a lock time of the next block, and "64: bad-txns-undersize"
   it "reports the rules of the next block as nonstandard, with no penalty" $ do
@@ -171,3 +163,11 @@ mempoolSpec = describe "checkMempoolRules" $ do
     let small = TxRelayUndersize 64
     (rejectCode small, rejectReason small, dosScore small) `shouldBe` (RejectNonstandard, "bad-txns-undersize", 0)
     (rejectCode TxNonFinal, dosScore TxNonFinal) `shouldBe` (RejectInvalid, 10)
+  it "reports BIP 68 as non-BIP68-final" $ do
+    let locked = tx {inputs = [(spend (op 1)) {sequence = 200}]}
+    accept defaultPolicy locked `shouldBe` Left TxNotBip68Final
+    rejectReason TxNotBip68Final `shouldBe` "non-BIP68-final"
+  it "skips the standard rules when not required" $ do
+    let odd' = tx {version = 3}
+    accept defaultPolicy odd' `shouldBe` Left (TxNonstandardVersion 3)
+    accept defaultPolicy {requireStandard = False} odd' `shouldBe` Left (TxRelayVersion 3)
