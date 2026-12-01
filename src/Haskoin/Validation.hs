@@ -761,7 +761,19 @@ finishPreparedBlock p = do
 -- The tip is that of the best header chain whose headers are valid, as the
 -- caller's 'Haskoin.Block.Headers.connectBlocks' keeps it: not a height
 -- that a peer claims. A chain of headers without the work would not bury
--- anything.
+-- anything. The block must be on the chain of that tip: a block of another
+-- branch is buried only by the blocks of its own branch.
+--
+-- __The minimum chain work.__ The work on top of a block vouches for it
+-- only on a chain that has at least the minimum chain work of the network
+-- ('Haskoin.Network.Data.minimumChainWork'), as Bitcoin Core and Bitcoin
+-- Cash Node ask of their tip before they skip a script under
+-- @-assumevalid@. A node that has not yet seen such a chain may be fed one
+-- by its peers alone, and on Bitcoin Cash the difficulty of a branch from a
+-- block of months ago falls to the minimum within a few blocks (aserti3-2d
+-- halves it for every two days that its blocks are late), so that 100
+-- blocks on top of a block cost nothing. Below the minimum chain work every
+-- block above the anchor gets every rule.
 
 -- | The depth beyond which the scripts of a block are not run by
 -- 'processBlockHybrid': 100 blocks of valid proof of work on top of it.
@@ -774,7 +786,8 @@ data ValidationLevel
     -- applied (every input spends a coin that exists); no other rule. The
     -- work of the chain that reaches the anchor vouches for the rest.
     CoinsOnly
-  | -- | At or above the anchor and under more than 'hybridDepth' blocks:
+  | -- | At or above the anchor and under more than 'hybridDepth' blocks
+    -- of a chain with the minimum chain work of the network:
     -- every rule of 'processBlock' but running the scripts, and on Bitcoin
     -- Cash the limits on signature checks, which are counted by running
     -- them. See the section "Hybrid validation".
@@ -783,26 +796,29 @@ data ValidationLevel
     AllRules
   deriving (Eq, Ord, Show, Read, Enum, Bounded)
 
--- | The checks for a block at this height, given the height of the tip of
--- the best valid header chain of the caller: 'CoinsOnly' below the anchor
--- of the network; 'AllButScripts' at or above it when more than
--- 'hybridDepth' blocks are on top of the block (the tip at least 101
--- above it); 'AllRules' otherwise, a tip below the block included.
+-- | The checks for a block at this height, given the tip of the best
+-- valid header chain of the caller, a chain that holds the block:
+-- 'CoinsOnly' below the anchor of the network; 'AllButScripts' at or above
+-- it when more than 'hybridDepth' blocks are on top of the block (the tip
+-- at least 101 above it) and the tip has at least the minimum chain work of
+-- the network; 'AllRules' otherwise, a tip below the block included.
 --
 -- The depth counts the blocks on top of the block, not the block itself:
 -- with the tip 100 above, the block is under 100 blocks and gets every
 -- rule; with the tip 101 above, under 101, and its scripts are not run.
 -- Of the two readings of "buried by more than 100 blocks", this is the one
 -- that checks more.
-validationLevel :: Network -> BlockHeight -> BlockHeight -> ValidationLevel
+validationLevel :: Network -> BlockHeight -> BlockNode -> ValidationLevel
 validationLevel net height tip
   | isBelowAnchor net height = CoinsOnly
-  | toInteger tip - toInteger height > toInteger hybridDepth = AllButScripts
+  | tip.work < net.minimumChainWork = AllRules
+  | toInteger tip.height - toInteger height > toInteger hybridDepth = AllButScripts
   | otherwise = AllRules
 
 -- | 'processBlock' by the rule of hybrid validation: given, before the
--- other arguments of 'processBlock', the height of the tip of the best
--- valid header chain, it checks the block at the 'validationLevel' of its
+-- other arguments of 'processBlock', the tip of the best valid header
+-- chain, which holds the block, it checks the block at the
+-- 'validationLevel' of its
 -- height ('ChainContext' gives it) and says which in 'level'. At
 -- 'CoinsOnly' and 'AllRules' it is 'processBlock'. At 'AllButScripts' it
 -- is 'prepareBlock' with no script cache, then the check of a pinned
@@ -812,8 +828,8 @@ validationLevel net height tip
 -- on signature checks of Bitcoin Cash.
 processBlockHybrid ::
   Network ->
-  -- | the height of the tip of the best valid header chain
-  BlockHeight ->
+  -- | the tip of the best valid header chain, which holds the block
+  BlockNode ->
   ChainState ->
   ChainContext ->
   UtxoView ->

@@ -1330,11 +1330,12 @@ your mempool has checked. The modules of each chain, such as
 `Haskoin.Validation.BitcoinCore.Policy`, have every option of their node.
 Import them qualified, as their names repeat from one chain to the other.
 
-`processBlockHybrid` takes, besides, the height of the tip of your best
-valid header chain, and runs no script for a block buried under more than
-`hybridDepth` (100) blocks of it; every other rule, the coins and the
-Merkle root are checked at every depth, and the result says which checks
-the block got (`level`). That is faster than full validation and weaker
+`processBlockHybrid` takes, besides, the tip (`BlockNode`) of your best
+valid header chain, which must hold the block, and runs no script for a
+block buried under more than `hybridDepth` (100) blocks of it, once that
+chain has the minimum chain work of the network; every other rule, the
+coins and the Merkle root are checked at every depth, and the result says
+which checks the block got (`level`). That is faster than full validation and weaker
 against miners with most of the work: see
 [`doc/validation`](doc/validation/README.md) before you choose it.
 

@@ -216,11 +216,13 @@ explicit part of the API, beside full validation, never the default:
 
 - `hybridDepth` is the depth, 100.
 - `validationLevel net height tip` says which checks a block at `height`
-  gets, given the height `tip` of the tip of the best valid header chain:
-  `CoinsOnly` below the anchor (as `processBlock` does today);
-  `AllButScripts` at or above the anchor when more than 100 blocks are on
-  top of the block, that is `tip - height > 100`; `AllRules` otherwise,
-  and for a tip below the block. With the tip exactly 100 above, the block
+  gets, given the tip (a `BlockNode`) of the best valid header chain, a
+  chain that holds the block: `CoinsOnly` below the anchor (as
+  `processBlock` does today); `AllButScripts` at or above the anchor when
+  more than 100 blocks are on top of the block, that is
+  `tip.height - height > 100`, and the tip has at least the minimum chain
+  work of the network (`minimumChainWork`); `AllRules` otherwise, and for
+  a tip below the block. With the tip exactly 100 above, the block
   gets every rule; with 101, no script. Of the two readings of "buried by
   more than 100 blocks" this is the one that checks more.
 - `processBlockHybrid net tip` takes the arguments of `processBlock` after
@@ -260,6 +262,18 @@ chain however long, and trusts only the work on top of a block: 100
 blocks, the maturity of a coinbase (about 17 hours on Bitcoin), against
 two weeks there. It is weaker against a majority of the work, and needs no
 release to move.
+
+**The minimum chain work.** Like assumevalid, the rule asks that the tip
+have the minimum chain work of the network before it skips a script. A
+node that has not yet seen a chain with that work may be fed a chain by
+its peers alone, and the difficulty of such a chain can be far below that
+of the real one: on Bitcoin Cash, aserti3-2d halves the difficulty of a
+branch for every two days that its blocks are late, so a branch from a
+block of months ago reaches the minimum difficulty within a few blocks,
+and 100 blocks on top of a block cost nothing. Below the minimum chain
+work, every block above the anchor gets every rule. The block must also
+be on the chain of the tip: a block of another branch is buried only by
+the blocks of its own branch.
 
 ## How to use it
 

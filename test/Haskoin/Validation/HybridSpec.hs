@@ -7,7 +7,8 @@
 -- 'validationLevel'), on a regtest chain of each family: a block with a
 -- script that fails is refused within 'hybridDepth' blocks of the tip and
 -- accepted beyond, at exactly 100 and 101 blocks on top of it; a block
--- that breaks a rule that runs no script is refused at every depth.
+-- that breaks a rule that runs no script is refused at every depth; below
+-- the minimum chain work of the network every block gets every rule.
 module Haskoin.Validation.HybridSpec (spec) where
 
 import Control.Monad (forM_)
@@ -15,6 +16,7 @@ import Data.ByteString qualified as B
 import Data.Text qualified as T
 import Data.Word (Word64)
 import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight, headerHash)
+import Haskoin.Block.Headers (BlockNode (..), BlockWork)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxOut (..), txHash)
@@ -35,13 +37,34 @@ levelSpec = describe "validationLevel" $ do
   let net = btcRegTest {anchor = (150, headerHash btcRegTest.genesisHeader)}
   it "is 100" $ hybridDepth `shouldBe` 100
   it "gives the coins only below the anchor, whatever the tip" $
-    map (validationLevel net 149) [149, 250, 1000000] `shouldBe` replicate 3 CoinsOnly
+    map (validationLevel net 149 . tipAt) [149, 250, 1000000] `shouldBe` replicate 3 CoinsOnly
   it "gives every rule within 100 blocks of the tip, and no script beyond, from the anchor on" $
-    map (validationLevel net 150) [100, 150, 151, 249, 250, 251, 252]
+    map (validationLevel net 150 . tipAt) [100, 150, 151, 249, 250, 251, 252]
       `shouldBe` [AllRules, AllRules, AllRules, AllRules, AllRules, AllButScripts, AllButScripts]
   it "does not wrap around at the end of the heights" $ do
-    validationLevel net maxBound 0 `shouldBe` AllRules
-    validationLevel net 150 maxBound `shouldBe` AllButScripts
+    validationLevel net maxBound (tipAt 0) `shouldBe` AllRules
+    validationLevel net 150 (tipAt maxBound) `shouldBe` AllButScripts
+  it "gives every rule above the anchor to a tip with less than the minimum chain work" $ do
+    let hard = net {minimumChainWork = 1000}
+    map (validationLevel hard 150 . workedTip 251) [0, 999, 1000, 1001]
+      `shouldBe` [AllRules, AllRules, AllButScripts, AllButScripts]
+    validationLevel hard 149 (workedTip 251 0) `shouldBe` CoinsOnly
+
+-- | A tip at this height, with the work of no block: on regtest, whose
+-- minimum chain work is zero, enough.
+tipAt :: BlockHeight -> BlockNode
+tipAt h = workedTip h 0
+
+-- | A tip at this height with this chain work. Only its height and work
+-- are read.
+workedTip :: BlockHeight -> BlockWork -> BlockNode
+workedTip h w =
+  BlockNode
+    { header = btcRegTest.genesisHeader,
+      height = h,
+      work = w,
+      skip = headerHash btcRegTest.genesisHeader
+    }
 
 -- | What a chain at a height gives the tests: the coins, the state and the
 -- header of the tip, and the coin locked by a script that fails.
@@ -101,13 +124,14 @@ contextAfter parent h = ChainContext {height = h, medianTimePast = parent.timest
 
 chainSpec :: Network -> Spec
 chainSpec net = describe ("processBlockHybrid on " <> net.name) $ do
-  let run tip block = case setup net of
+  let runOn n tip block = case setup n of
         Left e -> Left e
         Right t ->
           either
             (Left . T.unpack . invalidBlockReason)
             (\p -> Right (p.level, p.validated))
-            (processBlockHybrid net tip t.state (contextAfter t.header 102) (utxoMapView t.coins) block)
+            (processBlockHybrid n tip t.state (contextAfter t.header 102) (utxoMapView t.coins) block)
+      run h = runOn net (tipAt h)
       withTip f = either (\e -> it "sets up the chain" (expectationFailure e)) f (setup net)
   withTip $ \t -> do
     -- block 102 spends the coin locked by OP_0: its script fails
@@ -144,6 +168,12 @@ chainSpec net = describe ("processBlockHybrid on " <> net.name) $ do
     it "refuses a coinbase that claims too much, at every depth" $
       forM_ [102, 202, 203, 100000] $ \tip ->
         either id (const "accepted") (run tip greedy) `shouldBe` "bad-cb-amount"
+    it "refuses the block with a bad script at any depth below the minimum chain work" $ do
+      let hard = net {minimumChainWork = 1000}
+      fmap (const ()) (runOn hard (workedTip 100000 999) badScript)
+        `shouldSatisfy` either (not . null) (const False)
+      runOn hard (workedTip 100000 1000) badScript `shouldBe` Right (AllButScripts, False)
+      runOn hard (workedTip 100000 999) good `shouldBe` Right (AllRules, True)
   where
     emptyTx = Tx 1 [] [] [] 0
 

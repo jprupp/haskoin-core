@@ -1356,6 +1356,23 @@ instances besides `Serial`.
   it. The short ids are checked against a compact block that each node
   sent.
 
+- **Review of the money-critical parts of 4.0.0.**
+  - Hybrid validation skips the scripts of a buried block only once the
+    tip of the header chain has the minimum chain work of the network, as
+    Bitcoin Core and Bitcoin Cash Node ask before they skip a script under
+    assumevalid. Before, 100 blocks of any work buried a block: on Bitcoin
+    Cash a branch from a block of months ago falls to the minimum
+    difficulty within a few blocks (aserti3-2d), so a node fed such a
+    chain by its peers alone took blocks that spend coins without their
+    signatures. `validationLevel` and `processBlockHybrid` take the tip as
+    a `BlockNode` (its height and work) instead of its height, and say that
+    the block must be on the chain of that tip.
+  - `MuHash.insertMany` and `MuHash.removeMany` call the C kernel with at
+    most 256 items at a time. An unsafe foreign call holds up every garbage
+    collection of the program while it runs, and the coins of a whole
+    block in one call (millions in a Bitcoin Cash block of 32 MB) stopped
+    every thread for seconds. The values are the same.
+
 ### Removed
 
 - `DerivationException`, `tryDerivePath` and `tryDerivePubPath`: no
