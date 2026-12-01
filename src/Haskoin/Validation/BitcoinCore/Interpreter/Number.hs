@@ -1,5 +1,9 @@
 {-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+#ifdef LIQUID
+{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
+#endif
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCore.Interpreter.Number
@@ -33,7 +37,7 @@ where
 import Data.Bits (complement, shiftL, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Int (Int32, Int64)
+import Data.Int (Int64)
 import Data.List (unfoldr)
 import Data.Word (Word64)
 import Haskoin.Validation.BitcoinCore.Interpreter.Error (ScriptError (..))
@@ -50,6 +54,11 @@ defaultMaxNumSize = 4
 -- includes a negative zero.
 --
 -- The limit is at most 8; the interpreter passes 4 or 5.
+--
+-- Checked by Liquid Haskell: a number is read only from bytes no longer
+-- than the limit.
+{-@ decodeNum :: Bool -> maxSize : Int -> bytes : ByteString
+              -> Either ScriptError {v : Int64 | bslen bytes <= maxSize} @-}
 decodeNum :: Bool -> Int -> ByteString -> Either ScriptError Int64
 decodeNum requireMinimal maxSize bytes
   | B.length bytes > maxSize = Left ErrScriptNum
@@ -106,10 +115,14 @@ encodeNum value
 
 -- | @CScriptNum::getint@: the value clamped to the range of a 32-bit
 -- signed integer.
+--
+-- Checked by Liquid Haskell: the result is in the range of an @int32_t@,
+-- whatever the number.
+{-@ numToInt :: Int64 -> {v : Int | -2147483648 <= v && v <= 2147483647} @-}
 numToInt :: Int64 -> Int
 numToInt n
-  | n > fromIntegral (maxBound :: Int32) = fromIntegral (maxBound :: Int32)
-  | n < fromIntegral (minBound :: Int32) = fromIntegral (minBound :: Int32)
+  | n > 2147483647 = 2147483647
+  | n < -2147483648 = -2147483648
   | otherwise = fromIntegral n
 
 -- | The truth of a stack item: @CastToBool@. False for the empty string
