@@ -86,7 +86,7 @@ module Haskoin.Network.Protocol
 where
 
 import Control.DeepSeq (NFData (..))
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Chain (..), Network (..))
 import Haskoin.Network.Protocol.BitcoinCashNode qualified as BCHN
 import Haskoin.Network.Protocol.BitcoinCore qualified as Core
 import Haskoin.Network.Protocol.Types
@@ -121,12 +121,12 @@ instance NFData SomeMachine where
   rnf (SomeMachine m) = rnf m
 
 -- | The machine of the reference node of a network, with the options that
--- node has when started with none. A network with a fork id is a Bitcoin Cash
--- network.
+-- node has when started with none: Bitcoin Cash Node for a network whose
+-- 'chain' is 'BitcoinCash', Bitcoin Core otherwise.
 machine :: Network -> SomeMachine
-machine net = case net.sigHashForkId of
-  Just _ -> SomeMachine (BitcoinCashNode (BCHN.defaultOptions net))
-  Nothing -> SomeMachine (BitcoinCore (Core.defaultOptions net))
+machine net = case net.chain of
+  BitcoinCash -> SomeMachine (BitcoinCashNode (BCHN.defaultOptions net))
+  Bitcoin -> SomeMachine (BitcoinCore (Core.defaultOptions net))
 
 -- | The upstream release that a machine translates.
 upstreamOf :: Machine n -> Upstream

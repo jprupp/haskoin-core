@@ -53,6 +53,7 @@ btc :: Network
 btc =
   Network
     { name = "btc",
+      chain = Bitcoin,
       addrPrefix = 0,
       scriptPrefix = 5,
       secretPrefix = 128,
@@ -89,6 +90,14 @@ btc =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0x0145ec036acc5ba740052af1a0,
       targetSpacing = 10 * 60,
+      -- the first block where Taproot was enforced (BIP 341: the miner
+      -- confirmation window after its lock-in; 709632 in the release notes of
+      -- Bitcoin Core 0.21.1). Hash from mempool.space and blockstream.info,
+      -- which agree.
+      anchor =
+        ( 709632,
+          "0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8244"
+        ),
       -- Bitcoin Core 32.1 has no checkpoints: its minimum chain work and the
       -- low-work headers sync protect the sync instead.
       checkpoints = [],
@@ -126,6 +135,7 @@ btcTest :: Network
 btcTest =
   Network
     { name = "btctest",
+      chain = Bitcoin,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -161,6 +171,14 @@ btcTest =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0x17f49f702147f10c0eb6,
       targetSpacing = 10 * 60,
+      -- the first block where Taproot was enforced: MinBIP9WarningHeight of
+      -- Bitcoin Core 32.1 (2013984) is that height plus the miner confirmation
+      -- window of 2016 blocks. Hash from mempool.space and blockstream.info,
+      -- which agree.
+      anchor =
+        ( 2011968,
+          "000000000000eb906ab072652b86b05a1afeb95df53ed5c5a63aa3574e1f1b33"
+        ),
       -- Bitcoin Core 32.1 has no checkpoints: its minimum chain work and the
       -- low-work headers sync protect the sync instead.
       checkpoints = [],
@@ -189,6 +207,7 @@ btcTest4 :: Network
 btcTest4 =
   Network
     { name = "btctest4",
+      chain = Bitcoin,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -225,6 +244,12 @@ btcTest4 =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0x0e346a558455ade8eca9,
       targetSpacing = 10 * 60,
+      -- every rule from block 1 (Bitcoin Core 32.1: BIP34Height, BIP65Height,
+      -- BIP66Height, CSVHeight and SegwitHeight 1, Taproot always active)
+      anchor =
+        ( 0,
+          "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043"
+        ),
       checkpoints = [],
       seeds =
         [ "seed.testnet4.bitcoin.sprovoost.nl", -- Sjors Provoost
@@ -249,6 +274,7 @@ btcRegTest :: Network
 btcRegTest =
   Network
     { name = "btcreg",
+      chain = Bitcoin,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -285,6 +311,12 @@ btcRegTest =
       targetTimespan = 24 * 60 * 60,
       minimumChainWork = 0,
       targetSpacing = 10 * 60,
+      -- every rule from block 1 (Bitcoin Core 32.1 activates them all at
+      -- height 0 or 1 on regtest)
+      anchor =
+        ( 0,
+          "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
+        ),
       checkpoints = [],
       -- the placeholder of Bitcoin Core, which never resolves
       seeds = ["dummySeed.invalid"],
@@ -307,6 +339,7 @@ bch :: Network
 bch =
   Network
     { name = "bch",
+      chain = BitcoinCash,
       addrPrefix = 0,
       scriptPrefix = 5,
       secretPrefix = 128,
@@ -342,6 +375,12 @@ bch =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0x030fd678912166474fe93f14,
       targetSpacing = 10 * 60,
+      -- the first block under upgrade 12 (May 2026): upgrade12Height + 1 of
+      -- Bitcoin Cash Node 29.2.0, whose checkpoints hold this hash
+      anchor =
+        ( 951145,
+          "000000000000000000f64dbed68370486f945097ba90b17e30d7bf5c43df7a60"
+        ),
       -- mapCheckpoints of Bitcoin Cash Node 29.2.0, src/chainparams.cpp
       checkpoints =
         [ ( 11111,
@@ -492,6 +531,7 @@ bchTest4 :: Network
 bchTest4 =
   Network
     { name = "bchtest4",
+      chain = BitcoinCash,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -527,6 +567,12 @@ bchTest4 =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0xbd5a1b5bda45b5da,
       targetSpacing = 10 * 60,
+      -- the first block under upgrade 12: upgrade12Height + 1 of Bitcoin
+      -- Cash Node 29.2.0, whose checkpoints hold this hash
+      anchor =
+        ( 305848,
+          "00000000601bf68f9927154cf55557b1c08245b4d415658d1cbcd1eb4502dabc"
+        ),
       -- mapCheckpoints of Bitcoin Cash Node 29.2.0, src/chainparams.cpp
       checkpoints =
         [ ( 5000,
@@ -624,6 +670,7 @@ bchTest3 :: Network
 bchTest3 =
   Network
     { name = "bchtest3",
+      chain = BitcoinCash,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -659,6 +706,12 @@ bchTest3 =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0x011fdbbe582349040762,
       targetSpacing = 10 * 60,
+      -- the first block under upgrade 12: upgrade12Height + 1 of Bitcoin
+      -- Cash Node 29.2.0, whose checkpoints hold this hash
+      anchor =
+        ( 1710483,
+          "00000000078fe0c74ffa0c5221081c34774aa7d17a3c14c36f952f829463f120"
+        ),
       -- mapCheckpoints of Bitcoin Cash Node 29.2.0, src/chainparams.cpp
       checkpoints =
         [ ( 546,
@@ -743,6 +796,7 @@ bchRegTest :: Network
 bchRegTest =
   Network
     { name = "bchreg",
+      chain = BitcoinCash,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -778,6 +832,12 @@ bchRegTest =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0,
       targetSpacing = 10 * 60,
+      -- every rule from block 1: upgrade12Height is 0 in Bitcoin Cash Node
+      -- 29.2.0, so block 1 is the first under upgrade 12
+      anchor =
+        ( 0,
+          "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
+        ),
       -- mapCheckpoints of Bitcoin Cash Node 29.2.0, src/chainparams.cpp
       checkpoints =
         [ ( 0,

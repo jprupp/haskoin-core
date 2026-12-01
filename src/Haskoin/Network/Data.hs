@@ -24,6 +24,7 @@
 -- update.
 module Haskoin.Network.Data
   ( Network (..),
+    Chain (..),
     getNetworkTx,
   )
 where
@@ -38,10 +39,24 @@ import GHC.Generics (Generic)
 import Haskoin.Block.Common
 import Haskoin.Transaction.Common (Tx, parseLegacyTx)
 
+-- | The chain that a network belongs to, and so the reference node whose
+-- rules it follows: Bitcoin Core for 'Bitcoin', Bitcoin Cash Node for
+-- 'BitcoinCash'. Code that has to choose between the rules of the two chains
+-- asks 'chain' of the t'Network'. Before this field it guessed from
+-- 'sigHashForkId', which a network made by hand could set either way.
+data Chain
+  = -- | Bitcoin (BTC) and its test networks
+    Bitcoin
+  | -- | Bitcoin Cash (BCH) and its test networks
+    BitcoinCash
+  deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
+
 -- | Network definition.
 data Network = Network
   { -- | lowercase alphanumeric and dashes
     name :: !String,
+    -- | the chain of the network, whose rules it follows
+    chain :: !Chain,
     -- | prefix for 'Base58' P2PKH addresses
     addrPrefix :: !Word8,
     -- | prefix for 'Base58' P2SH addresses
@@ -118,6 +133,19 @@ data Network = Network
     -- checkpoint the chain has reached. Bitcoin Core 32.1 has none, so the
     -- Bitcoin networks have none either; Bitcoin Cash Node keeps them.
     checkpoints :: ![(BlockHeight, BlockHash)],
+    -- | height and hash of the anchor of validation: the first block mined
+    -- under the rules that "Haskoin.Validation" implements (see
+    -- @doc\/validation\/README.md@). A block below it is applied to the
+    -- coins without its rules; the anchor and every block above it are
+    -- validated in full. Like a checkpoint, the chain must hold it:
+    -- 'Haskoin.Block.Headers.connectBlocks' refuses a header at its height
+    -- with another hash, and a fork below it once the best chain has
+    -- reached it. Height 0, the genesis block, where every rule applies
+    -- from the first block (testnet4 of Bitcoin and both regtests).
+    --
+    -- Not to be confused with 'asertAnchorBlock', the block from which the
+    -- difficulty rule aserti3-2d of Bitcoin Cash counts.
+    anchor :: !(BlockHeight, BlockHash),
     -- | work that the best chain is known to have, @nMinimumChainWork@ of the
     -- reference node. Once the best block has this much work,
     -- 'Haskoin.Block.Headers.connectBlocks' refuses a new header with less,

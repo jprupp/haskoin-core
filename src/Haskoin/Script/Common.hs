@@ -60,7 +60,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word8)
 import GHC.Generics (Generic)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Chain (..), Network (..))
 import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding)
 
 -- | Data type representing a transaction script. Scripts are defined as lists
@@ -417,7 +417,7 @@ opName net op = case op of
     | bitcoinCashOnly -> "OP_UNKNOWN"
     | otherwise -> T.pack (show op)
   where
-    bitcoinCash = isJust net.sigHashForkId
+    bitcoinCash = net.chain == BitcoinCash
     bitcoinCashNames =
       [ (OP_BEGIN, "OP_BEGIN"),
         (OP_UNTIL, "OP_UNTIL"),

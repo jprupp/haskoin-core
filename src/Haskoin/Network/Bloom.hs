@@ -75,14 +75,14 @@ import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Foldable qualified as F
 import Data.Hash.Murmur (murmur3)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe)
 import Data.Sequence qualified as S
 import Data.Serialize (Serialize (..))
 import Data.Serialize qualified as Ser
 import Data.Word
 import GHC.Generics (Generic)
 import Haskoin.Network.Common
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Chain (..), Network (..))
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common
@@ -457,10 +457,10 @@ inOrder match b0 txs = (reverse flags, final)
       let (found, b') = match b tx
        in found `seq` b' `seq` (found : acc, b')
 
--- | Does the network follow the rules of Bitcoin Cash Node? It does when it
--- has a fork id.
+-- | Does the network follow the rules of Bitcoin Cash Node? It does when its
+-- 'chain' is 'BitcoinCash'.
 cashRules :: Network -> Bool
-cashRules net = isJust net.sigHashForkId
+cashRules net = net.chain == BitcoinCash
 
 -- | The first half of the match, @MatchAndInsertOutputs@ in Bitcoin Cash
 -- Node: does the filter contain the hash of the transaction, or a data

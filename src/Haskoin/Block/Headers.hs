@@ -581,7 +581,17 @@ getParents = getpars []
             Just bn -> getpars (bn : acc) (n - 1) bn
             Nothing -> return . Left $ "The store has no parent for block " ++ show (headerHash header)
 
--- | Verify that checkpoint location is valid.
+-- | The blocks that a chain of the network must hold: its checkpoints and
+-- the anchor of validation ('anchor'). The anchor is pinned as a checkpoint
+-- is: blocks below it are taken without their rules because the chain
+-- reaches it (see "Haskoin.Validation.Anchor"), so a chain that does not
+-- hold it is refused as early as one that misses a checkpoint. On Bitcoin
+-- Cash the anchor is a checkpoint of the node already.
+pinnedBlocks :: Network -> [(BlockHeight, BlockHash)]
+pinnedBlocks net = net.anchor : net.checkpoints
+
+-- | Verify that a header at a pinned height (a checkpoint or the anchor of
+-- validation) has the pinned hash.
 validCP ::
   Network ->
   -- | new child height
@@ -590,12 +600,11 @@ validCP ::
   BlockHash ->
   Bool
 validCP net height newChildHash =
-  case lookup height net.checkpoints of
-    Just cpHash -> cpHash == newChildHash
-    Nothing -> True
+  all (== newChildHash) [h | (c, h) <- pinnedBlocks net, c == height]
 
--- | New block height above the last checkpoint imported. Used to prevent a
--- reorg below the highest checkpoint that was already imported.
+-- | New block height above the last checkpoint imported, the anchor of
+-- validation included. Used to prevent a reorg below the highest pinned
+-- block that was already imported.
 afterLastCP ::
   Network ->
   -- | best height
@@ -604,7 +613,7 @@ afterLastCP ::
   BlockHeight ->
   Bool
 afterLastCP net bestHeight newChildHeight =
-  all (< newChildHeight) [c | (c, _) <- net.checkpoints, c <= bestHeight]
+  all (< newChildHeight) [c | (c, _) <- pinnedBlocks net, c <= bestHeight]
 
 -- | This block should be at least version 2 (BIP34). Block height must be
 -- included in the coinbase transaction to prevent non-unique transaction
