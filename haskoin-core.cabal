@@ -144,6 +144,7 @@ library
       Haskoin.Crypto.Keys.Slip39
       Haskoin.Crypto.MuHash
       Haskoin.Crypto.Signature
+      Haskoin.Crypto.SipHash
       Haskoin.Network
       Haskoin.Network.AddrMan
       Haskoin.Network.AddrMan.Address
@@ -391,12 +392,14 @@ test-suite spec
       Haskoin.Crypto.KeysSpec
       Haskoin.Crypto.MultisetHashSpec
       Haskoin.Crypto.SignatureSpec
+      Haskoin.Crypto.SipHashSpec
       Haskoin.Network.AddrMan.AddressSpec
       Haskoin.Network.AddrMan.NodeSpec
       Haskoin.Network.AddrMan.OutboundSpec
       Haskoin.Network.AddrMan.PropertySpec
       Haskoin.Network.AddrManSpec
       Haskoin.Network.Bloom.RollingSpec
+      Haskoin.Network.CompactBlockSpec
       Haskoin.Network.Protocol.BitcoinCashNodeDiffSpec
       Haskoin.Network.Protocol.BitcoinCashNodeSpec
       Haskoin.Network.Protocol.BitcoinCoreDiffSpec

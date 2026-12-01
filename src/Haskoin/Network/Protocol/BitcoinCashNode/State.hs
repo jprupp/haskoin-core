@@ -100,7 +100,8 @@ import Haskoin.Block.Common (BlockHash)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Network.Bloom (BloomFilter (..), BloomFlags (..))
 import Haskoin.Network.Common
-  ( MessageCommand,
+  ( InvVector,
+    MessageCommand,
     NetworkAddressV2 (..),
     Reject (..),
     RejectCode (..),
@@ -166,6 +167,9 @@ data State = State
     timeOffset :: !Int64,
     -- | time of the last bytes received, 0 for never (@nLastRecv@)
     lastRecv :: !Micros,
+    -- | @vRecvGetData@: what the peer asked with @getdata@ and the node has
+    -- not served yet; served one pass at a time
+    getDataQueue :: ![InvVector],
     -- | time of the last bytes sent, 0 for never (@nLastSend@)
     lastSend :: !Micros,
     -- | nonce of the ping that waits for its pong, 0 for none
@@ -367,6 +371,7 @@ initialState o s =
       getAddrSent = False,
       timeOffset = 0,
       lastRecv = 0,
+      getDataQueue = [],
       lastSend = 0,
       pingNonceSent = 0,
       pingStart = 0,

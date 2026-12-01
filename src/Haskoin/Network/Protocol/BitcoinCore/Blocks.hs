@@ -3,6 +3,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -87,6 +88,7 @@ module Haskoin.Network.Protocol.BitcoinCore.Blocks
   )
 where
 
+import Control.Applicative ((<|>))
 import Control.Monad (forM_, unless, when)
 import Data.Bits ((.&.))
 import Data.List (find)
@@ -129,6 +131,8 @@ import Haskoin.Network.CompactBlock
     CompactBlock (..),
     GetBlockTxn (..),
     SendCompact (..),
+    compactBlock,
+    shortIdKind,
   )
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Network.Message (Message (..))
@@ -700,7 +704,7 @@ getBlockData iv = do
               send (MTx (stripTx tx)) $ netProcessing 2703 "matched transaction of merkleblock"
     InvCompactBlock
       | direct && fromIntegral bi.height >= (fromIntegral e.tip.height - maxCmpctBlockDepth :: Int) ->
-          case e.compactBlockOf h of
+          compactOf h >>= \case
             Just cb -> send (MCompactBlock cb) $ netProcessing 2717 "cmpctblock"
             Nothing -> send (MBlock blk) $ netProcessing 2720 "block instead of cmpctblock"
       | otherwise -> send (MBlock blk) $ netProcessing 2720 "block instead of cmpctblock"
@@ -1115,19 +1119,21 @@ sendBlockAnnouncements = do
       else collect e queue
   revert' <-
     if not revert && not (null hdrs)
-      then case bestIdx of
-        Just best
-          | length hdrs == 1 && b.requestedHbCmpct -> do
-              case e.compactBlockOf best.hash of
-                Just cb -> send (MCompactBlock cb) $ netProcessing 6262 "sending header-and-ids"
-                Nothing -> return ()
+      then do
+        mcb <- case bestIdx of
+          Just best | length hdrs == 1 && b.requestedHbCmpct -> compactOf best.hash
+          _ -> return Nothing
+        case bestIdx of
+         Just best
+          | Just cb <- mcb -> do
+              send (MCompactBlock cb) $ netProcessing 6262 "sending header-and-ids"
               modifyBlocks $ \bs -> bs {bestHeaderSent = Just best.hash}
               return False
           | b.prefersHeaders -> do
               send (MHeaders (Headers [(h, VarInt 0) | h <- hdrs])) $ netProcessing 6275 "headers announcement"
               modifyBlocks $ \bs -> bs {bestHeaderSent = Just best.hash}
               return False
-        _ -> return True
+         _ -> return True
       else return revert
   forM_ (if revert' then snd <$> L.unsnoc queue else Nothing) $ \lastHash ->
     case e.lookupBlock lastHash of
@@ -1260,9 +1266,28 @@ newPoWValidBlock hdr = do
       Just p -> peerHasHeader p
       Nothing -> return False
     when (not hasBlock && hasParent) $
-      forM_ (e.compactBlockOf h) $ \cb -> do
+      compactOf h >>= mapM_ (\cb -> do
         send (MCompactBlock cb) $ netProcessing 2280 "NewPoWValidBlock sending header-and-ids"
-        modifyBlocks $ \b -> b {bestHeaderSent = Just h}
+        modifyBlocks $ \b -> b {bestHeaderSent = Just h})
+
+-- | The compact block of a block: the one that the t'Env' gives
+-- ('compactBlockOf'), or one made here from the data of the block, or the
+-- most recent block, with a random nonce, as upstream makes one
+-- (@CBlockHeaderAndShortTxIDs@ with @rand64@). 'Nothing' only when the
+-- node has neither, which upstream never meets: it always has the block.
+compactOf :: BlockHash -> M (Maybe CompactBlock)
+compactOf h = do
+  e <- env
+  o <- opts
+  let recent = case e.recentBlock of
+        Just blk | headerHash blk.header == h -> Just blk
+        _ -> Nothing
+  case (e.compactBlockOf h, e.blockData h <|> recent) of
+    (Just cb, _) -> return (Just cb)
+    (Nothing, Just blk) -> do
+      nonce <- random nextWord64
+      return (Just (compactBlock (shortIdKind o.network) nonce blk))
+    (Nothing, Nothing) -> return Nothing
 
 -- | @MaybeSetPeerAsAnnouncingHeaderAndIDs@ (line 1372): the node chose the
 -- peer as one of its three high-bandwidth compact block peers, or dropped

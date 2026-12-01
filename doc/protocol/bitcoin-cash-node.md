@@ -147,8 +147,11 @@ any message does in any state (`dispatch`, `handle`):
    `Handshake.sendRejectsAndCheckIfShouldDiscourage`).
 
 Upstream does not read a peer's next message while its `getdata` queue is not
-empty ([np:3824-3851]); the machine answers the whole queue in one step, in
-the upstream order (see `getdata`).
+empty ([np:3824-3851]), and serves the queue one pass of `ProcessGetData` at a
+time, each followed by `SendMessages`. The machine keeps the queue
+(`getDataQueue`): a `getdata` gets one pass at once, and the rest is served a
+pass at each `Tick` and before the next message (`Relay.processGetData`,
+`drainGetData`).
 
 [np:3858-3869]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/net_processing.cpp#L3858-3869
 [np:2000-3769]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/net_processing.cpp#L2000-3769
@@ -825,6 +828,8 @@ peer's fee filter and matches its filter.
 | `-doublespendproof` | true | `doubleSpendProof` | `src/dsproof/dsproof.cpp` |
 | `-prune` | off | `prune` | [init:2806-2807] |
 | chain block size | per network | `defaultBlockSize` | [cp:158], [cp:417], [cp:642], [cp:1181] |
+| user agent in place of the one built | none | `userAgent` | |
+| services in place of those of the options | none | `services` | |
 
 `-maxuploadtarget` reaches the machine as `Env.uploadTargetReached` and
 `Env.historicalUploadTargetReached`; validation options

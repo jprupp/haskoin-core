@@ -587,6 +587,16 @@ blockSpec = describe "blocks" $ do
         iv = InvVector InvMerkleBlock childHash.get
         (_, es) = feedWith f 2 (Receive (MGetData (GetData [iv]))) p
     timeout 6000000 (evaluate [length mb.hashes | MMerkleBlock mb <- sent es]) `shouldReturn` Just [1]
+  it "serves one block per pass of the message loop" $ do
+    let iv = InvVector InvBlock (headerHash bch.genesisHeader).get
+        (p1, es1) = feed 2 (Receive (MGetData (GetData [iv, iv]))) (inboundReady bch [])
+        (_, es2) = feed 2 Tick p1
+        (_, es3) = feed 2 (Receive (MPing (Ping 5))) p1
+    sentCommands es1 `shouldBe` [MCBlock]
+    take 1 (sentCommands es2) `shouldBe` [MCBlock]
+    -- the queue is served before the ping is read
+    take 1 (sentCommands es3) `shouldBe` [MCBlock]
+    filter (== MCPong) (sentCommands es3) `shouldBe` [MCPong]
   it "sends nothing for an unknown block" $ do
     let iv = InvVector InvBlock childHash.get
         (_, es) = feed 2 (Receive (MGetData (GetData [iv]))) (inboundReady bch [])

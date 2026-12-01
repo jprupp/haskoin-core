@@ -1222,8 +1222,8 @@ instances besides `Serial`.
   that leaves the real one below the fork. The Haddocks of `edaHeight` and
   `nextWorkRequired` and the README say so, and say that `edaHeight = Just 1`
   on a network of your own gives the rule of the node at every height.
-- **The protocol machines are checked against running nodes, and four of
-  their rules were wrong.** The test suite drives regtest nodes of Bitcoin
+- **The protocol machines are checked against running nodes, and several
+  of their rules were wrong; compact blocks can be made and rebuilt.** The test suite drives regtest nodes of Bitcoin
   Core 32.1 and Bitcoin Cash Node 29.2.0 in Podman over raw v1 connections,
   in both directions, and compares what each node sends, whether it closes
   the connection, the scores it logs and fields of `getpeerinfo` with what
@@ -1249,6 +1249,39 @@ instances besides `Serial`.
   - The Bitcoin Core machine now gives the warning of the node for a
     misbehaving peer that it does not punish (`noban`, manual) as an
     `Ignore` effect, so that a caller sees that the peer misbehaved.
+  - Both machines walk back from new headers to the active chain as the
+    nodes do before a direct fetch: they stop at 17 blocks to fetch and
+    fetch nothing if the walk did not reach the chain. Bitcoin Cash Node
+    also takes the headers it accepted into its block index for the rest of
+    the message, and Bitcoin Core asks for more headers with the whole
+    locator of the last one.
+  - Both nodes serve a `getdata` one pass at a time: the transactions at its
+    front, one block, then the `notfound`; the rest waits for the next pass
+    of the message loop, and the peer's next message waits for the queue.
+    The machines served the whole message at once. They now keep the queue
+    (`getDataRequests`, `getDataQueue` of the states) and serve a pass at
+    each `Tick` and before the next message, each followed by a pass of
+    `SendMessages`.
+  - A machine whose `Env` gives no compact block (`compactBlockOf`) makes one
+    from the block, as the node always does: Bitcoin Core sent nothing to a
+    high-bandwidth peer then.
+
+  Changed for programs that run a machine as their own side of a connection:
+  the `Options` of both machines take the services to offer (`services`,
+  in place of those the options give), and those of Bitcoin Cash Node a
+  user agent (`userAgent`); the Bloom filter rules of Bitcoin Cash Node now
+  follow the services offered, as upstream reads them.
+
+  Added: `Haskoin.Crypto.SipHash` (`sipHash24`, with the vectors of its
+  specification), one implementation that the mempool's
+  `Haskoin.Validation.BitcoinCore.Mempool.TxRequest` now uses too; and in
+  `Haskoin.Network.CompactBlock` the short ids (`ShortIdKind`,
+  `shortIdKind`, `shortIdKey`, `shortId`), `compactBlock`, `rebuild` and
+  `fill`, the counterparts of `CBlockHeaderAndShortTxIDs` and
+  `PartiallyDownloadedBlock`, ported from haskoin-node. `CompactVerdict`
+  moved there from `Haskoin.Network.Protocol.Types`, which still exports
+  it. The short ids are checked against a compact block that each node
+  sent.
 - **The documentation says that a WIF or an extended key with white space
   around it is refused.** Bitcoin Core skips white space before and after a
   WIF, an address or an extended key in Base58. The library refuses it, as

@@ -138,7 +138,7 @@ import Haskoin.Network.BlockFilter
   )
 import Haskoin.Network.Bloom (BloomFilter)
 import Haskoin.Network.Common (AddressNetwork (..), NetworkAddressV2)
-import Haskoin.Network.CompactBlock (CompactBlock)
+import Haskoin.Network.CompactBlock (CompactBlock, CompactVerdict (..))
 import Haskoin.Network.Message (Message)
 import Haskoin.Transaction.Common (Tx, TxHash)
 
@@ -625,7 +625,10 @@ data Env (n :: Node) = Env
     -- | the transaction to send on a private broadcast connection
     -- (@PickTxForSend@)
     privateBroadcastTx :: !(Maybe Tx),
-    -- | a compact block for a block the node has (@CBlockHeaderAndShortTxIDs@)
+    -- | a compact block for a block the node has (@CBlockHeaderAndShortTxIDs@),
+    -- such as the one it keeps of its most recent block; 'Nothing' lets the
+    -- machine make one from @blockData@ or @recentBlock@ with
+    -- 'Haskoin.Network.CompactBlock.compactBlock'
     compactBlockOf :: BlockHash -> Maybe CompactBlock,
     -- | reconstruction of a compact block from the mempool
     -- (@PartiallyDownloadedBlock::InitData@)
@@ -773,17 +776,4 @@ poissonDelay mean g =
       u = (fromIntegral (w .&. 0xffffffffffff) + 1) / 281474976710656 :: Double
    in (round (negate (log u) * fromIntegral mean), g')
 
--- | What the node makes of a compact block when it tries to rebuild the
--- block from its mempool (@ReadStatus@ of @PartiallyDownloadedBlock@).
-data CompactVerdict
-  = -- | the message is malformed (@READ_STATUS_INVALID@): the peer is at
-    -- fault
-    CompactInvalid
-  | -- | the rebuild failed in a way the peer cannot be blamed for, such as a
-    -- collision of short ids (@READ_STATUS_FAILED@)
-    CompactFailed
-  | -- | the block is whole
-    CompactComplete !Block
-  | -- | these positions of transactions are missing
-    CompactMissing ![Word32]
-  deriving (Eq, Show, Read, Generic, NFData)
+

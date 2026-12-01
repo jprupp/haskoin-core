@@ -227,8 +227,11 @@ input i = do
       case i of
         Receive m -> do
           received
-          dispatch m
-          void sendRejectsAndCheckIfShouldDiscourage
+          drainGetData
+          closing' <- gets (.closing)
+          unless closing' $ do
+            dispatch m
+            void sendRejectsAndCheckIfShouldDiscourage
         BadFrame (BadPayload cmd _) -> do
           received
           badPayload cmd
@@ -364,8 +367,23 @@ badPayload cmd = do
 tick :: M ()
 tick = do
   inactivityCheck
+  closing <- gets (.closing)
+  unless closing processGetData
   s <- get
   when (s.connected && not s.closing) sendMessages
+
+-- | The passes of the message loop over the queue of @getdata@ before the
+-- node reads the peer's next message (@src\/net_processing.cpp:3824-3851@):
+-- a pass of @ProcessGetData@, then @SendMessages@, until the queue is
+-- empty or the node closes the connection.
+drainGetData :: M ()
+drainGetData = do
+  s <- get
+  unless (null s.getDataQueue || s.closing) $ do
+    processGetData
+    s' <- get
+    when (s'.connected && not s'.closing) sendMessages
+    drainGetData
 
 -- | @SendMessages@ (@src\/net_processing.cpp:4143-4848@).
 sendMessages :: M ()

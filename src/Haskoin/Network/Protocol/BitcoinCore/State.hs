@@ -76,6 +76,7 @@ import Haskoin.Block.Common (BlockHash)
 import Haskoin.Network.Bloom (BloomFilter)
 import Haskoin.Network.Common
   ( AddressNetwork (..),
+    InvVector,
     NetworkAddressV2,
     nodeBloom,
     nodeCompactFilters,
@@ -362,6 +363,9 @@ data State = State
     lastSend :: !(Maybe Micros),
     -- | @m_last_recv@; 'Nothing' before the first byte
     lastRecv :: !(Maybe Micros),
+    -- | @m_getdata_requests@: what the peer asked with @getdata@ and the
+    -- node has not served yet; served one pass at a time
+    getDataRequests :: ![InvVector],
     -- | @m_wtxid_relay@
     wtxidRelay :: !Bool,
     -- | @m_wants_addrv2@
@@ -479,6 +483,7 @@ start o s =
           successfullyConnected = False,
           lastSend = Nothing,
           lastRecv = Nothing,
+          getDataRequests = [],
           wtxidRelay = False,
           wantsAddrV2 = False,
           reconciliation = NoReconciliation,

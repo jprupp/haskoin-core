@@ -1,6 +1,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -33,6 +34,12 @@ module ProtocolScenarios
     inventory,
     addresses,
     lowWork,
+    compactScenarios,
+
+    -- * Chains
+    Chain (..),
+    prepareChain,
+    compactOfNode,
 
     -- * Steps
     hello,
@@ -52,19 +59,28 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.IORef (readIORef)
+import Control.Monad (forM_)
+import Data.Aeson qualified as A
+import Data.Bytes.Put (runPutS)
+import Data.Bytes.Serial (serialize)
+import Data.IORef (modifyIORef', readIORef)
 import Data.Int (Int32)
 import Data.Maybe (fromMaybe)
 import Data.Sequence qualified as Seq
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
+import Haskoin.Address (addrToText, addressHash160, addressToOutput, pubKeyAddr, textToAddr)
 import Haskoin.Block
+import Haskoin.Crypto.Keys.Common (derivePublicKey, wrapSecKey)
+import Haskoin.Script (ScriptOutput (..), setForkIdFlag, sigHashAll)
+import Haskoin.Util (encodeHex)
+import Crypto.Secp256k1 (secKey)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Network
 import Haskoin.Network.Protocol
 import Haskoin.Transaction
-import PeerWire (frame, frameWith)
+import PeerWire (Incoming (..), closeWire, connectWire, frame, frameWith, receiveQuiet, sendMessage)
 import ProtocolDiff
 
 -- | The test as a peer of one node.
@@ -536,3 +552,69 @@ lowWork p =
     hdrs hs = MHeaders (Headers [(h, VarInt 0) | h <- hs])
     fromGenesis :: Int -> Env n -> [BlockHeader]
     fromGenesis n e = validHeaders n e {tip = fromMaybe e.tip (e.blockAtHeight 0)}
+
+-- | The chain a node mines before its scenarios: so many blocks to an
+-- address that nobody holds, or enough blocks to a key of the test for
+-- their first coinbases to mature, then a block with so many transactions
+-- that spend them, for the short ids of compact blocks.
+data Chain = Mined Int | WithTransactions Int
+
+-- | Mine the chain of a group at a node.
+prepareChain :: Peer -> Target n -> Chain -> IO ()
+prepareChain p tg = \case
+  Mined 0 -> return ()
+  Mined n -> mineBlocks tg n p.miner
+  WithTransactions n -> do
+    let net = p.network
+        sk = fromMaybe (error "no key") (secKey (B.replicate 31 0 <> B.singleton 7))
+        key = wrapSecKey True sk
+        pub = derivePublicKey key
+        addr = pubKeyAddr pub
+        h = fromMaybe (error "no hash") (addressHash160 addr)
+        sighash = maybe sigHashAll (const (setForkIdFlag sigHashAll)) net.sigHashForkId
+    mineBlocks tg (100 + n + 1) (fromMaybe "" (addrToText net addr))
+    e <- readIORef tg.chain
+    forM_ [1 .. n] $ \height -> case e.blockAtHeight (fromIntegral height) >>= e.blockData . (.hash) of
+      Just blk | coinbase : _ <- blk.txs, out : _ <- coinbase.outputs -> do
+        let op = OutPoint (txHash coinbase) 0
+            payee = fromMaybe (error "no address") (textToAddr net p.miner)
+            tx = buildTx [op] [(fromMaybe (error "no script") (addressToOutput payee), out.value - 10000)]
+            signed = either error id (signTx net tx [SigInput (PayPKHash h) out.value op sighash Nothing] [sk])
+        _ <- tg.ops.call "sendrawtransaction" [A.String (encodeHex (runPutS (serialize signed)))]
+        return ()
+      _ -> fail ("No coinbase at height " <> show height)
+    mineBlocks tg 1 p.miner
+
+-- | The scenarios of a node whose tip holds transactions: the compact block
+-- of the tip, asked and announced, and the transactions of the tip asked
+-- with @getblocktxn@.
+compactScenarios :: Peer -> [Scenario n]
+compactScenarios p =
+  [ scenario ("compact blocks: " <> name) (handshake p <> ss)
+  | (name, ss) <-
+      [ ("getdata of the tip", [MsgE (\e -> MGetData (GetData [InvVector InvCompactBlock (hashOf (tipHash e))]))]),
+        ("getblocktxn of the tip", [MsgE (\e -> MGetBlockTxn (GetBlockTxn (tipHash e) [1, 2, 3]))]),
+        ("getblocktxn past the end", [MsgE (\e -> MGetBlockTxn (GetBlockTxn (tipHash e) [1, 99]))])
+      ]
+  ]
+
+-- | The compact block that the node sends for its tip, and the tip block:
+-- for a test of the short ids that the library makes.
+compactOfNode :: Peer -> Target n -> IO (Maybe CompactBlock, Maybe Block)
+compactOfNode p tg = do
+  e <- readIORef tg.chain
+  w <- connectWire p.network tg.ops.peerAt
+  t <- readIORef tg.clock
+  modifyIORef' tg.nextPeer (+ 1)
+  sendMessage w (MVersion (peerVersion p.services t))
+  sendMessage w MVerAck
+  _ <- receiveQuiet w 500
+  sendMessage w (MGetData (GetData [InvVector InvCompactBlock (hashOf e.tip.hash)]))
+  got <- receiveQuiet w 1000
+  closeWire w
+  return
+    ( case [c | Got (MCompactBlock c) <- got] of
+        c : _ -> Just c
+        [] -> Nothing,
+      e.blockData e.tip.hash
+    )

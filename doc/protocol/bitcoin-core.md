@@ -98,6 +98,7 @@ machine the decoded message.
 [net 837]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L837
 [net 1140]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1140
 [net 1099]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1099
+[np 5434]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L5434
 [np 2764]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L2764
 [net 1228]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1228
 [np 5492]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L5492
@@ -682,7 +683,11 @@ in flight. Haskell: `requestBlock`.
   [np 2784], [np 2790], [np 2816]; Haskell: `handleGetData`.
 - `ProcessGetData` works in passes ([np 2764]): the transactions at the front of the
   queue, then one more item, served if it is a block, and only then the `notfound` of
-  the pass. A `getdata` of a missing transaction and a block gets the block first.
+  the pass. A `getdata` of a missing transaction and a block gets the block first. The
+  rest of the queue waits for the next pass of the message loop, and the peer's next
+  message waits for the queue ([np 5434]). The machine keeps the queue
+  (`getDataRequests`) and serves a pass at each `Tick` and before the next message,
+  each followed by `SendMessages`. Haskell: `processGetData`, `drainGetData`.
 - `tx` from a peer told not to send transactions disconnects. Upstream: [np 4709];
   Haskell: `handleTx`.
 - `tx` in initial block download is dropped. Upstream: [np 4718]; Haskell: `handleTx`.
@@ -971,6 +976,7 @@ and so is the block interval of 600 seconds. Haskell: `defaultOptions`.
 | `-peertimeout` | 60 s | `peerTimeout` |
 | `-minimumchainwork` | per chain | `minimumChainWork` |
 | `-minrelaytxfee` | 100 sat/kvB | `minRelayTxFee` |
+| services in place of those of the options | none | `services` |
 
 The services the node offers follow from them ([init 893]; Haskell
 `localServices`): `NODE_NETWORK_LIMITED | NODE_WITNESS` always, `NODE_NETWORK` unless

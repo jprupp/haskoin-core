@@ -44,6 +44,7 @@ module Haskoin.Network.Protocol.BitcoinCore.Relay
   ( -- * Messages
     handleInv,
     handleGetData,
+    processGetData,
     handleTx,
     handleNotFound,
     handleMempool,
@@ -189,27 +190,32 @@ handleGetData (GetData ivs) = do
   when pb $ do
     privateGetData ivs
     stop
-  serve ivs
+  modifyS $ \s -> s {getDataRequests = s.getDataRequests <> ivs}
+  processGetData
+
+-- | One pass of @ProcessGetData@ (line 2764) over the queue of the peer:
+-- the transactions at its front, then one more item, served if it is a
+-- block, and only then the @notfound@ of the pass. The message loop serves
+-- the rest one pass at a time: at each 'Tick', and before the peer's next
+-- message, which upstream does not read while the queue holds anything.
+processGetData :: M ()
+processGetData = do
+  items <- (.getDataRequests) <$> getS
+  unless (null items) $ do
+    let (txs, rest) = span (isTxInv . (.invType)) items
+    missing <- concat <$> mapM serveTx txs
+    more <- case rest of
+      [] -> return []
+      (iv : more) -> do
+        when (iv.invType `elem` [InvBlock, InvWitnessBlock, InvMerkleBlock, InvCompactBlock]) $
+          scoped (getBlockData iv)
+        return more
+    modifyS $ \st -> st {getDataRequests = more}
+    s <- getS
+    unless (null missing || s.disconnected) $
+      send (MNotFound (NotFound missing)) $
+        netProcessing 2831 "notfound"
   where
-    -- One pass of @ProcessGetData@ (line 2764): the transactions at the
-    -- front of the queue, then one more item, served if it is a block,
-    -- and only then the @notfound@ of the pass. The next pass takes the
-    -- rest of the queue.
-    serve [] = return ()
-    serve items = do
-      let (txs, rest) = span (isTxInv . (.invType)) items
-      missing <- concat <$> mapM serveTx txs
-      more <- case rest of
-        [] -> return []
-        (iv : more) -> do
-          when (iv.invType `elem` [InvBlock, InvWitnessBlock, InvMerkleBlock, InvCompactBlock]) $
-            scoped (getBlockData iv)
-          return more
-      s <- getS
-      unless (null missing || s.disconnected) $
-        send (MNotFound (NotFound missing)) $
-          netProcessing 2831 "notfound"
-      unless s.disconnected (serve more)
     serveTx iv = do
       s <- getS
       e <- env

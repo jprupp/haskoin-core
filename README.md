@@ -1629,6 +1629,36 @@ any way.
 filter of no bytes, which matches everything. A rate of 0 or less gives the
 largest filter.
 
+### Compact blocks
+
+`Haskoin.Network.CompactBlock` makes the compact block of a block and makes
+the block again from a compact block, as both reference nodes do (BIP 152):
+`compactBlock` carries the coinbase and a six-byte short id of every other
+transaction; `rebuild` finds the transactions of a mempool, and names the
+positions it lacks; `fill` completes the block with the transactions of a
+`blocktxn`. The short ids are made from witness ids on Bitcoin and from
+txids on Bitcoin Cash (`shortIdKind`), with SipHash-2-4
+(`Haskoin.Crypto.SipHash`). The tests check the short ids against a compact
+block that each node sent for a block of transactions.
+
+```haskell
+import Haskoin
+import Haskoin.Network.CompactBlock
+
+-- the compact block of a block, sent with a random nonce
+let cb = compactBlock (shortIdKind btc) nonce block
+-- a peer rebuilds it from its mempool
+case rebuild (shortIdKind btc) mempoolTxs cb of
+  CompactComplete b -> b                   -- every transaction found
+  CompactMissing positions -> ...          -- ask for them with getblocktxn
+  CompactFailed -> ...                     -- two transactions share a short id
+  CompactInvalid -> ...                    -- the peer sent a malformed message
+```
+
+The functions take the transactions as a list, so they work with whatever a
+program keeps its mempool in, and give the `CompactVerdict` that the protocol
+machines take from their `Env`.
+
 ### Protocol machines
 
 The messages are half of the protocol. The other half is what a node does with

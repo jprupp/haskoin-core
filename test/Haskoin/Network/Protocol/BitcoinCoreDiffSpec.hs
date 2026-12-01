@@ -57,7 +57,7 @@ data Group = Group
     options :: [String],
     machineOptions :: Core.Options -> Core.Options,
     permissions :: [Permission 'Core],
-    blocks :: Int,
+    blocks :: Chain,
     scenarios :: [Scenario 'Core]
   }
 
@@ -79,7 +79,7 @@ target g node = do
         }
       coreInfo
       t
-  if g.blocks > 0 then mineBlocks tg g.blocks minerAddress else return ()
+  prepareChain peer tg g.blocks
   return tg
 
 -- | The fields of @getpeerinfo@ that the machine keeps too: whether the
@@ -129,6 +129,12 @@ spec =
             case r of
               Nothing -> expectationFailure "The scenario took more than three minutes"
               Just (nodeSide, machineSide) -> machineSide `shouldBe` nodeSide
+          when (g.label == "a tip of six transactions") $
+            it "short ids of the library, as the node makes them" $ \tg -> do
+              (cb, blk) <- compactOfNode peer tg
+              let ours = compactBlock (shortIdKind net) <$> fmap (.nonce) cb <*> blk
+              fmap (.shortIds) ours `shouldBe` fmap (.shortIds) cb
+              fmap length (fmap (.shortIds) cb) `shouldBe` Just 5
           when (null g.options) $
             it "a connection to itself" $ \tg -> do
               (nodeClosed, machineClosed) <- selfConnection tg full "outbound-full-relay"
@@ -143,13 +149,13 @@ peer = Peer {network = net, services = full, miner = minerAddress}
 -- the genesis block only.
 groups :: [Group]
 groups =
-  [ Group "defaults" [] id [] 10 (commonScenarios peer <> clockScenarios peer <> coreScenarios),
+  [ Group "defaults" [] id [] (Mined 10) (commonScenarios peer <> clockScenarios peer <> coreScenarios),
     Group
       "whitelisted (-whitelist=127.0.0.1)"
       ["-whitelist=127.0.0.1"]
       id
       [PermImplicit]
-      10
+      (Mined 10)
       ( concatMap
           ($ peer)
           [handshakeScenarios, framing, getHeaders, headersScenarios, getData, blockTxn, inventory, addresses]
@@ -159,22 +165,23 @@ groups =
       ["-peerbloomfilters=1"]
       (\o -> o {Core.peerBloomFilters = True})
       []
-      10
+      (Mined 10)
       (concatMap ($ peer) [handshakeScenarios, getData, inventory]),
     Group
       "blocks only (-blocksonly=1)"
       ["-blocksonly=1"]
       (\o -> o {Core.blocksOnly = True})
       []
-      10
+      (Mined 10)
       (concatMap ($ peer) [handshakeScenarios, inventory, announcements]),
-    Group "a chain of 200 blocks" [] id [] 200 (lowWork peer),
+    Group "a chain of 200 blocks" [] id [] (Mined 200) (lowWork peer),
+    Group "a tip of six transactions" [] id [] (WithTransactions 5) (compactScenarios peer),
     Group
       "initial block download"
       []
       id
       []
-      0
+      (Mined 0)
       ( concatMap ($ peer) [handshakeScenarios, getHeaders, getData, inventory]
           -- in initial block download the blocks of new headers are asked
           -- by the download of the whole node, across peers, which the

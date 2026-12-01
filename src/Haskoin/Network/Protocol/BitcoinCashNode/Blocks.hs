@@ -116,6 +116,8 @@ import Haskoin.Network.CompactBlock
     CompactBlock (..),
     GetBlockTxn (..),
     SendCompact (..),
+    ShortIdKind (..),
+    compactBlock,
   )
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Network.Message (Message (..))
@@ -180,6 +182,23 @@ learnHeaders e lastHeight hs =
 -- | A block and its ancestors, newest first, as far as the node knows them.
 chainBack :: Env 'Bchn -> BlockInfo -> [BlockInfo]
 chainBack e b = b : maybe [] (chainBack e) (parentOf e b)
+
+-- | The compact block of a block: the one that the t'Env' gives
+-- ('compactBlockOf'), or one made here from the data of the block, or the
+-- most recent block, with a random nonce, as upstream makes one
+-- (@CBlockHeaderAndShortTxIDs@). 'Nothing' only when the node has neither.
+compactOf :: BlockHash -> M (Maybe CompactBlock)
+compactOf h = do
+  e <- env
+  let recent = case e.recentBlock of
+        Just blk | headerHash blk.header == h -> Just blk
+        _ -> Nothing
+  case (e.compactBlockOf h, e.blockData h <|> recent) of
+    (Just cb, _) -> return (Just cb)
+    (Nothing, Just blk) -> do
+      nonce <- randomWord
+      return (Just (compactBlock ByTxId nonce blk))
+    (Nothing, Nothing) -> return Nothing
 
 -- | The parent of a block, if the node knows it.
 parentOf :: Env 'Bchn -> BlockInfo -> Maybe BlockInfo
@@ -633,8 +652,8 @@ getBlockData inv = do
       case inv.invType of
         InvMerkleBlock -> filtered blk
         InvCompactBlock
-          | canDirectFetch e && b.height + maxCmpctBlockDepth >= e.tip.height,
-            Just cb <- e.compactBlockOf b.hash ->
+          | canDirectFetch e && b.height + maxCmpctBlockDepth >= e.tip.height -> do
+              cb <- fromMaybe (compactBlock ByTxId 0 blk) <$> compactOf b.hash
               send (MCompactBlock cb) (netProcessing 1445 "CMPCTBLOCK in reply to getdata")
         _ -> send (MBlock blk) (netProcessing 1379 "BLOCK in reply to getdata")
       hc <- gets (.blocks.hashContinue)
@@ -858,9 +877,9 @@ newPoWValidBlock hdr = do
         has <- peerHasHeader b
         hasParent <- peerHasHeader parent
         when (s.blocks.preferHeaderAndIds && not has && hasParent) $
-          forM_ (e.compactBlockOf h) $ \cb -> do
+          compactOf h >>= mapM_ (\cb -> do
             send (MCompactBlock cb) (netProcessing 1041 "fast CMPCTBLOCK announcement")
-            modifyBlocks (\x -> x {bestHeaderSent = Just b})
+            modifyBlocks (\x -> x {bestHeaderSent = Just b}))
       _ -> return ()
 
 -- | The node chose this peer for high-bandwidth compact blocks, or dropped it
@@ -940,10 +959,11 @@ blockAnnouncements = do
     if not revert && not (null headers)
       then do
         bs' <- gets (.blocks)
+        mcb <- case best of
+          Just b | length headers == 1 && bs'.preferHeaderAndIds -> compactOf b.hash
+          _ -> return Nothing
         if
-          | length headers == 1 && bs'.preferHeaderAndIds,
-            Just b <- best,
-            Just cb <- e.compactBlockOf b.hash -> do
+          | Just cb <- mcb -> do
               send (MCompactBlock cb) (netProcessing 4393 "header-and-ids announcement")
               modifyBlocks (\x -> x {bestHeaderSent = best})
               return False

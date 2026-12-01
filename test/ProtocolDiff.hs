@@ -282,11 +282,8 @@ chainEnv o cached e = do
         -- the last block the node validated is its tip, as long as the
         -- tests send no block that it accepts
         recentBlock = Just (last blocks),
-        -- a compact block with the coinbase only: the tests compare its
-        -- hash, not its short ids
-        compactBlockOf = \h -> case Map.lookup h byHash of
-          Just (_, hdr, Just b) -> Just (CompactBlock hdr 0 [] [PrefilledTx 0 tx | tx <- take 1 b.txs])
-          _ -> Nothing
+        -- no compact block: the machines make their own from the block
+        compactBlockOf = const Nothing
       }
   where
     intOf = \case

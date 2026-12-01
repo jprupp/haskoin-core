@@ -1,3 +1,4 @@
+{-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
@@ -13,10 +14,44 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Messages of the compact block relay protocol (BIP 152): @sendcmpct@,
--- @cmpctblock@, @getblocktxn@ and @blocktxn@.
+-- Compact block relay (BIP 152): the messages @sendcmpct@, @cmpctblock@,
+-- @getblocktxn@ and @blocktxn@, and what a node does with them: make a
+-- compact block from a block, and make the block again from a compact block
+-- and the transactions at hand.
+--
+-- A compact block is a header, a nonce, and for each transaction either the
+-- transaction itself or six bytes of a keyed hash of its id (a short id). A
+-- peer that already has most of the transactions in its mempool rebuilds
+-- the block from them and asks only for those it lacks, so that at the tip
+-- a block crosses the network in a few kilobytes and often in no round
+-- trip.
+--
+-- The functions are those of the reference nodes: 'compactBlock' is
+-- @CBlockHeaderAndShortTxIDs@, 'rebuild' and 'fill' are @InitData@ and
+-- @FillBlock@ of @PartiallyDownloadedBlock@ (@src\/blockencodings.cpp@).
+-- They are pure functions of the transactions given, so that a program can
+-- call them with whatever it keeps its mempool in, and they give the
+-- t'CompactVerdict' that the protocol machines of
+-- "Haskoin.Network.Protocol" take (the fields @initCompact@ and
+-- @fillCompact@ of their environment), and the machines make their own
+-- compact blocks with 'compactBlock' when the environment gives none.
+--
+-- The two networks differ in one thing: Bitcoin (version 2 of the
+-- protocol) makes short ids from the id of the witness form of a
+-- transaction, Bitcoin Cash (version 1) from its plain id; on Bitcoin Cash
+-- the two are the same. t'ShortIdKind' says which.
+--
+-- What is left out: the extra pool of transactions that Bitcoin Core also
+-- searches (orphans and recent rejects) is the caller's to add to the list
+-- it gives; the limit on the number of transactions of a compact block
+-- (@MAX_BLOCK_WEIGHT@ over the smallest transaction on Bitcoin) and the
+-- size of the buckets of the hash table of short ids, which differ by node
+-- and implementation, are not checked; and the order in which the mempool
+-- is searched, random upstream, does not matter here, since every
+-- transaction given is looked at.
 module Haskoin.Network.CompactBlock
-  ( SendCompact (..),
+  ( -- * Messages
+    SendCompact (..),
     CompactBlock (..),
     PrefilledTx (..),
     GetBlockTxn (..),
@@ -26,13 +61,25 @@ module Haskoin.Network.CompactBlock
     getCompactBlock,
     getGetBlockTxn,
     getBlockTxn,
+
+    -- * Short ids
+    ShortIdKind (..),
+    shortIdKind,
+    shortIdKey,
+    shortId,
+
+    -- * Making and rebuilding compact blocks
+    compactBlock,
+    CompactVerdict (..),
+    rebuild,
+    fill,
   )
 where
 
 import Control.DeepSeq
 import Control.Monad (when)
 import Data.Binary (Binary (..))
-import Data.Bits (shiftL, shiftR, (.|.))
+import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
@@ -40,10 +87,15 @@ import Data.Maybe (isNothing)
 import Data.Serialize (Serialize (..))
 import Data.Word (Word32, Word64)
 import GHC.Generics (Generic)
-import Haskoin.Block.Common (BlockHash, BlockHeader)
+import Data.ByteString qualified as B
+import Data.Map.Strict qualified as Map
+import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..))
+import Haskoin.Block.Merkle (buildMerkleRoot)
+import Haskoin.Crypto.Hash (sha256)
+import Haskoin.Crypto.SipHash (sipHash24)
 import Haskoin.Network.Common
 import Haskoin.Network.Data (Network (..), getNetworkTx)
-import Haskoin.Transaction.Common (Tx)
+import Haskoin.Transaction.Common (Tx (..), TxHash (..), txHash, txWitnessHash)
 
 -- | The @sendcmpct@ message. It tells the peer whether to announce new blocks
 -- as compact blocks, and which version of the protocol to use. Version 1
@@ -289,3 +341,145 @@ putDifferentialList position element xs = do
               error ("Block positions must be strictly increasing: " ++ show p ++ " then " ++ show i)
       element x
       go (Just i) rest
+
+-- | Which id of a transaction the short ids are made from.
+data ShortIdKind
+  = -- | the id of the transaction (version 1, Bitcoin Cash)
+    ByTxId
+  | -- | the id of its witness form (version 2, Bitcoin)
+    ByWitnessId
+  deriving (Eq, Show, Read, Generic, NFData)
+
+-- | The short ids of a network: by witness id where there is SegWit.
+shortIdKind :: Network -> ShortIdKind
+shortIdKind net
+  | net.segWit = ByWitnessId
+  | otherwise = ByTxId
+
+-- | The key of the short ids of a compact block: the first sixteen bytes of
+-- the SHA-256 of its header and its nonce, as two little-endian numbers
+-- (@FillShortTxIDSelector@).
+shortIdKey :: BlockHeader -> Word64 -> (Word64, Word64)
+shortIdKey header nonce =
+  let digest = runPutS (serialize (sha256 (runPutS (serialize header >> putWord64le nonce))))
+      le = B.foldr (\x acc -> acc `shiftL` 8 .|. fromIntegral x) 0
+   in (le (B.take 8 digest), le (B.take 8 (B.drop 8 digest)))
+
+-- | The short id of a transaction: the six low bytes of the SipHash-2-4 of
+-- its id with the key of the block (@GetShortID@).
+shortId :: ShortIdKind -> (Word64, Word64) -> Tx -> Word64
+shortId kind (k0, k1) tx =
+  let TxHash h = case kind of
+        ByTxId -> txHash tx
+        ByWitnessId -> txWitnessHash tx
+   in sipHash24 k0 k1 (runPutS (serialize h)) .&. maxShortId
+
+-- | A block as a compact block with this nonce: the coinbase whole, and the
+-- short id of every other transaction (@CBlockHeaderAndShortTxIDs@). Both
+-- nodes draw the nonce at random for each compact block they make.
+compactBlock :: ShortIdKind -> Word64 -> Block -> CompactBlock
+compactBlock kind nonce blk =
+  CompactBlock
+    { header = blk.header,
+      nonce = nonce,
+      shortIds = map (shortId kind (shortIdKey blk.header nonce)) (drop 1 blk.txs),
+      prefilled = [PrefilledTx 0 tx | tx <- take 1 blk.txs]
+    }
+
+-- | What the node makes of a compact block when it tries to rebuild the
+-- block from its mempool (@ReadStatus@ of @PartiallyDownloadedBlock@).
+data CompactVerdict
+  = -- | the message is malformed (@READ_STATUS_INVALID@): the peer is at
+    -- fault
+    CompactInvalid
+  | -- | the rebuild failed in a way the peer cannot be blamed for, such as a
+    -- collision of short ids (@READ_STATUS_FAILED@)
+    CompactFailed
+  | -- | the block is whole
+    CompactComplete !Block
+  | -- | these positions of transactions are missing
+    CompactMissing ![Word32]
+  deriving (Eq, Show, Read, Generic, NFData)
+
+-- | The places of a compact block, in order: a transaction that it
+-- carries, or a short id. 'Nothing' when a transaction is placed past the
+-- end, twice at one place, or is null (no inputs and no outputs).
+places :: CompactBlock -> Maybe [Either Word64 Tx]
+places cb
+  | any (\p -> null p.tx.inputs && null p.tx.outputs) cb.prefilled = Nothing
+  | Map.size given /= length cb.prefilled = Nothing
+  | otherwise = go 0 cb.shortIds given
+  where
+    given = Map.fromList [(p.index, p.tx) | p <- cb.prefilled]
+    total = fromIntegral (length cb.shortIds + length cb.prefilled) :: Word32
+    go :: Word32 -> [Word64] -> Map.Map Word32 Tx -> Maybe [Either Word64 Tx]
+    go i ids rest
+      | i >= total = if Map.null rest && null ids then Just [] else Nothing
+      | otherwise = case Map.lookup i rest of
+          Just tx -> (Right tx :) <$> go (i + 1) ids (Map.delete i rest)
+          Nothing -> case ids of
+            sid : more -> (Left sid :) <$> go (i + 1) more rest
+            [] -> Nothing
+
+-- | The block of a list of transactions, if they are those of the header
+-- (the merkle root of @FillBlock@'s @CheckBlock@).
+finish :: CompactBlock -> [Tx] -> CompactVerdict
+finish cb txs
+  | buildMerkleRoot (map txHash txs) == Right cb.header.merkle = CompactComplete (Block cb.header txs)
+  | otherwise = CompactFailed
+
+-- | The transaction given for each short id of a compact block: none for
+-- an id that two different transactions share, as upstream resets a place
+-- that a second transaction matches.
+candidates :: ShortIdKind -> [Tx] -> CompactBlock -> Map.Map Word64 (Maybe Tx)
+candidates kind pool cb =
+  Map.fromListWith
+    same
+    [(sid, Just tx) | tx <- pool, let sid = shortId kind key tx, Map.member sid wanted]
+  where
+    key = shortIdKey cb.header cb.nonce
+    wanted = Map.fromList [(sid, ()) | sid <- cb.shortIds]
+    same (Just a) (Just b) | txWitnessHash a == txWitnessHash b = Just a
+    same _ _ = Nothing
+
+-- | Rebuild a block from a compact block and some transactions, those of a
+-- mempool (@PartiallyDownloadedBlock::InitData@): the block, the positions
+-- that no transaction fits, a failure that is nobody's fault when two
+-- transactions of the block have one short id, or a malformed message
+-- (a null header, no transaction at all, a transaction placed wrong). A
+-- short id that two of the transactions given share fits none of them.
+rebuild :: ShortIdKind -> [Tx] -> CompactBlock -> CompactVerdict
+rebuild kind pool cb = case places cb of
+  _ | cb.header.bits == 0 || (null cb.shortIds && null cb.prefilled) -> CompactInvalid
+  Nothing -> CompactInvalid
+  Just slots
+    | Map.size distinct /= length cb.shortIds -> CompactFailed
+    | otherwise ->
+        let found = map (either (\sid -> Map.lookup sid cands >>= id) Just) slots
+            missing = [i | (i, Nothing) <- zip [0 ..] found]
+         in if null missing
+              then finish cb [tx | Just tx <- found]
+              else CompactMissing missing
+  where
+    distinct = Map.fromList [(sid, ()) | sid <- cb.shortIds]
+    cands = candidates kind pool cb
+
+-- | Finish a block with the transactions that were missing, in the order
+-- of their positions (@PartiallyDownloadedBlock::FillBlock@): too few or
+-- too many is malformed, and a block whose merkle root does not match is a
+-- failure. The transactions of the mempool are found again as 'rebuild'
+-- found them, so give the same ones.
+fill :: ShortIdKind -> [Tx] -> CompactBlock -> [Tx] -> CompactVerdict
+fill kind pool cb sent = case places cb of
+  Nothing -> CompactInvalid
+  Just slots ->
+    let found = map (either (\sid -> Map.lookup sid cands >>= id) Just) slots
+     in maybe CompactInvalid (finish cb) (merge found sent)
+  where
+    cands = candidates kind pool cb
+    -- each gap takes the next transaction sent; none may be left over
+    merge [] [] = Just []
+    merge [] (_ : _) = Nothing
+    merge (Just tx : rest) more = (tx :) <$> merge rest more
+    merge (Nothing : rest) (tx : more) = (tx :) <$> merge rest more
+    merge (Nothing : _) [] = Nothing

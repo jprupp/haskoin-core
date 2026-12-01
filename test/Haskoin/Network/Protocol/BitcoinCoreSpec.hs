@@ -567,6 +567,30 @@ messageSpec = describe "messages" $ do
     let r = inboundReady btcO btcE []
         iv = InvVector InvWitnessBlock (headerHash btc.genesisHeader).get
     commands (sent (snd (step btcO btcE r (Receive (MGetData (GetData [iv])))))) `shouldBe` [MCBlock]
+  it "serves one block per pass of the message loop, and a missing transaction after it" $ do
+    -- ProcessGetData: the transactions at the front, one block, then the
+    -- notfound; the next block waits for the next pass, which runs at a
+    -- tick or before the peer's next message
+    let r = inboundReady btcO btcE []
+        blk = InvVector InvWitnessBlock (headerHash btc.genesisHeader).get
+        lack = InvVector InvTx (hashN 2)
+        (r1, es1) = step btcO btcE r (Receive (MGetData (GetData [lack, blk, blk])))
+        (_, es2) = step btcO btcE r1 Tick
+        (_, es3) = step btcO btcE r1 (Receive (MPing (Ping 5)))
+    commands (sent es1) `shouldBe` [MCBlock, MCNotFound]
+    take 1 (commands (sent es2)) `shouldBe` [MCBlock]
+    -- the queue is served before the ping is read
+    take 1 (commands (sent es3)) `shouldBe` [MCBlock]
+    filter (== MCPong) (commands (sent es3)) `shouldBe` [MCPong]
+  it "makes a compact block from the data of the block when the environment has none" $ do
+    let g0 = genesisInfo btc
+        gi :: BlockInfo
+        gi = BlockInfo g0.hash 0 HaveData True g0.work 1700000000
+        e = btcE {tip = gi, bestHeader = gi, initialBlockDownload = False, lookupBlock = \h -> if h == gi.hash then Just gi else Nothing}
+        r = inboundReady btcO e []
+        iv = InvVector InvCompactBlock gi.hash.get
+        (_, es) = step btcO e r (Receive (MGetData (GetData [iv])))
+    [length c.shortIds | MCompactBlock c <- sent es] `shouldBe` [0]
   it "discourages a mutated block" $ do
     let e = btcE {checkBlock = const BlockMutated}
         r = inboundReady btcO e []

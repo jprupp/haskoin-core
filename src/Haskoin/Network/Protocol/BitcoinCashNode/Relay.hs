@@ -48,6 +48,7 @@ module Haskoin.Network.Protocol.BitcoinCashNode.Relay
   ( -- * Messages
     receiveInv,
     receiveGetData,
+    processGetData,
     receiveTx,
     receiveNotFound,
     receiveDsProof,
@@ -76,7 +77,7 @@ module Haskoin.Network.Protocol.BitcoinCashNode.Relay
 where
 
 import Control.Monad (foldM, forM_, unless, when)
-import Control.Monad.RWS.Strict (get, gets)
+import Control.Monad.RWS.Strict (get, gets, modify')
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -210,33 +211,41 @@ otherEntry iv = do
           else ignore (netProcessing 2605 "DSProof INV ignored, -doublespendproof=0")
     | otherwise -> addTxAnnouncement (TxHash iv.invHash)
 
--- | @getdata@ (@src\/net_processing.cpp:2624-2645@ and @ProcessGetData@,
--- @src\/net_processing.cpp:1478-1585@). Upstream answers a run of
--- transactions and proofs, then one block, then sends @notfound@ for the run,
--- and does not read the peer's next message until the queue is empty. The
--- machine answers the whole queue in one step, in that order.
+-- | @getdata@ (@src\/net_processing.cpp:2624-2645@): the entries join the
+-- queue of the peer (@vRecvGetData@), and the node serves one pass of it at
+-- once ('processGetData'). The rest is served one pass at a time by the
+-- message loop: at each 'Tick', and before the peer's next message, which
+-- upstream does not read until the queue is empty, each pass followed by a
+-- pass of @SendMessages@.
 receiveGetData :: GetData -> M ()
 receiveGetData (GetData xs)
   | length xs > maxInvSize = misbehaving 20 (netProcessing 2629 "too-many-inv")
-  | otherwise = processGetData xs
+  | otherwise = do
+      modify' (\s -> s {getDataQueue = s.getDataQueue <> xs})
+      processGetData
 
-processGetData :: [InvVector] -> M ()
-processGetData [] = return ()
-processGetData q = do
-  let (run, rest) = span txOrProof q
-  missing <- concat <$> mapM serveTx run
-  rest' <- case rest of
-    [] -> return []
-    (x : more) -> do
-      if x.invType `elem` [InvBlock, InvMerkleBlock, InvCompactBlock]
-        then getBlockData x
-        else ignore (netProcessing 1543 "getdata of an unknown type")
-      return more
-  unless (null missing) $
-    send (MNotFound (NotFound missing)) (netProcessing 1583 "NOTFOUND")
-  closing <- gets (.closing)
-  unless closing $ processGetData rest'
+-- | One pass of @ProcessGetData@ (@src\/net_processing.cpp:1478-1585@) over
+-- the queue of the peer: the run of transactions and proofs at its front,
+-- then one more entry, served if it is a block, then @notfound@ for the
+-- run. Nothing when the queue is empty.
+processGetData :: M ()
+processGetData = do
+  q <- gets (.getDataQueue)
+  unless (null q) (pass q)
   where
+    pass q = do
+      let (run, rest) = span txOrProof q
+      missing <- concat <$> mapM serveTx run
+      rest' <- case rest of
+        [] -> return []
+        (x : more) -> do
+          if x.invType `elem` [InvBlock, InvMerkleBlock, InvCompactBlock]
+            then getBlockData x
+            else ignore (netProcessing 1543 "getdata of an unknown type")
+          return more
+      modify' (\s -> s {getDataQueue = rest'})
+      unless (null missing) $
+        send (MNotFound (NotFound missing)) (netProcessing 1583 "NOTFOUND")
     txOrProof iv = iv.invType == InvTx || iv.invType == dsProofType
 
 -- | One transaction or proof of a @getdata@

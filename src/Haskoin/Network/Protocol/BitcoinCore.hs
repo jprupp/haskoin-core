@@ -100,7 +100,8 @@
 -- Validation, the mempool and every decision that spans peers come from the
 -- t'Env' or as a 'Notification'; each submodule says what it leaves out.
 -- The machine has no send buffer, so the back-pressure of @fPauseSend@ is
--- not modelled, and a @getdata@ is served at once. Upstream keeps
+-- not modelled; a @getdata@ is served one pass at a time, as the message
+-- loop serves it, but never paused by a full buffer. Upstream keeps
 -- rolling Bloom filters of known transactions and addresses, which forget;
 -- the machine keeps sets, which do not.
 module Haskoin.Network.Protocol.BitcoinCore
@@ -171,7 +172,10 @@ step o e s input
       Tick -> do
         scoped inactivityCheck
         alive <- not . (.disconnected) <$> getS
-        when alive sendMessages
+        when alive $ do
+          scoped processGetData
+          alive' <- not . (.disconnected) <$> getS
+          when alive' sendMessages
       Notify n -> notify n
   where
     -- An inbound connection to a node that offers BIP 324 is v1 only if
@@ -192,6 +196,7 @@ step o e s input
       _ -> False
     message handler = do
       received
+      drainGetData
       outboundVersionFirst
       scoped handler
       _ <- maybeDiscourageAndDisconnect
@@ -204,6 +209,21 @@ step o e s input
       when (st.connectionType /= Inbound && not st.versionSent) $ do
         pushNodeVersion
         modifyS $ \x -> x {versionSent = True}
+
+-- | The passes of the message loop over the queue of @getdata@ before the
+-- node reads the peer's next message (@ProcessMessages@, lines 5434-5450): a pass
+-- of @ProcessGetData@, then @SendMessages@, until the queue is empty or the
+-- connection is closing.
+drainGetData :: M ()
+drainGetData = do
+  s <- getS
+  unless (null s.getDataRequests || s.disconnected) $ do
+    scoped processGetData
+    _ <- maybeDiscourageAndDisconnect
+    s' <- getS
+    unless s'.disconnected $ do
+      scoped sendMessages
+      drainGetData
 
 -- | An inbound connection whose first bytes were not those of a v1
 -- @version@, on a node that offers BIP 324

@@ -75,7 +75,7 @@ module Haskoin.Validation.BitcoinCore.Mempool.TxRequest
 where
 
 import Control.Monad (forM_, unless, when)
-import Data.Bits (rotateL, shiftL, shiftR, xor, (.|.))
+import Data.Bits (shiftL, shiftR, (.|.))
 import Data.ByteString qualified as B
 import Data.ByteString.Short (fromShort)
 import Data.Int (Int64)
@@ -85,6 +85,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Word (Word64)
 import Haskoin.Crypto.Hash (Hash256 (get))
+import Haskoin.Crypto.SipHash (sipHash24)
 import Haskoin.Transaction.Common (TxHash (..))
 
 -- | @GenTxid@: a transaction announced by id or by witness id (BIP 339).
@@ -149,44 +150,6 @@ computePriority t (TxHash h) peer preferred =
       bytes = fromShort h.get <> peerBytes
       v = sipHash24 k0 k1 bytes
    in (v `shiftR` 1) .|. (if preferred then 1 `shiftL` 63 else 0)
-
--- | SipHash-2-4 of bytes with a key of two words (@CSipHasher@ of
--- @crypto\/siphash.cpp@).
-sipHash24 :: Word64 -> Word64 -> B.ByteString -> Word64
-sipHash24 k0 k1 msg = finish (foldl compress v0 (blocks padded))
-  where
-    v0 =
-      ( k0 `xor` 0x736f6d6570736575,
-        k1 `xor` 0x646f72616e646f6d,
-        k0 `xor` 0x6c7967656e657261,
-        k1 `xor` 0x7465646279746573
-      )
-    len = B.length msg
-    -- the message, zeros to a multiple of eight bytes less one, and its
-    -- length in the last byte
-    padded = msg <> B.replicate (7 - len `mod` 8) 0 <> B.singleton (fromIntegral len)
-    blocks b
-      | B.null b = []
-      | otherwise = word (B.take 8 b) : blocks (B.drop 8 b)
-    word = B.foldr (\x acc -> acc `shiftL` 8 .|. fromIntegral x) 0
-    compress v m =
-      let (a, b, c, d) = sipRound (sipRound (let (a', b', c', d') = v in (a', b', c', d' `xor` m)))
-       in (a `xor` m, b, c, d)
-    finish (a, b, c, d) =
-      let (a', b', c', d') = sipRound (sipRound (sipRound (sipRound (a, b, c `xor` 0xff, d))))
-       in a' `xor` b' `xor` c' `xor` d'
-    sipRound (a, b, c, d) =
-      let a1 = a + b
-          b1 = rotateL b 13 `xor` a1
-          a2 = rotateL a1 32
-          c1 = c + d
-          d1 = rotateL d 16 `xor` c1
-          a3 = a2 + d1
-          d2 = rotateL d1 21 `xor` a3
-          c2 = c1 + b1
-          b2 = rotateL b1 17 `xor` c2
-          c3 = rotateL c2 32
-       in (a3, b2, c3, d2)
 
 priorityOf :: TxRequestTracker -> Announcement -> Word64
 priorityOf t a = computePriority t (genTxidHash a.gtxid) a.peer a.preferred
