@@ -74,7 +74,7 @@ blockRooted :: Hash256 -> [Tx] -> Block
 blockRooted root txs =
   Block
     { header =
-        mineBlock
+        mined $ mineBlock
           net
           0
           BlockHeader
@@ -312,3 +312,7 @@ belowAnchorSpec = describe "applyBlockBelowAnchor" $ do
         r = applyBlockBelowAnchor 5 view (blockOf [cb, s])
     fmap (.spent) r `shouldBe` Right []
     fmap (map fst . (.created)) r `shouldBe` Right [OutPoint (txId s) 0]
+
+-- | The header that 'mineBlock' found: on regtest a nonce always exists.
+mined :: Maybe BlockHeader -> BlockHeader
+mined = fromMaybe (error "mineBlock found no nonce")

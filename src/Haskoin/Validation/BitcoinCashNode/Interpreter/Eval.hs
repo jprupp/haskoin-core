@@ -1045,7 +1045,7 @@ bitShiftBlob bytes nbits right
           shifted
             | right = n `shiftR` nbits
             | otherwise = (n `shiftL` nbits) .&. (1 `shiftL` width - 1)
-          out = if shifted == 0 then B.empty else integerToBS shifted
+          out = if shifted == 0 then B.empty else integerToBS (fromInteger (abs shifted))
        in B.replicate (size - B.length out) 0 <> out
   where
     size = B.length bytes

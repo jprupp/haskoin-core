@@ -122,7 +122,7 @@ encodeNumber n
         | n < 0 -> B.snoc body (top .|. 0x80)
         | otherwise -> magnitude
   where
-    magnitude = B.reverse (integerToBS (abs n))
+    magnitude = B.reverse (integerToBS (fromInteger (abs n)))
 
 -- | Is the number encoded in the fewest bytes, and no longer than the
 -- size given (@ScriptNumEncoding::IsMinimallyEncoded@)? A negative zero is
