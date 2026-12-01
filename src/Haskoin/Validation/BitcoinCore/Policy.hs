@@ -37,7 +37,8 @@
 --
 -- = What is left out
 --
--- What needs a mempool, which this library does not keep:
+-- What needs a mempool, which "Haskoin.Validation.BitcoinCore.Mempool.Accept"
+-- adds over a pool of the caller's choosing:
 --
 -- * a transaction already in the mempool (@txn-already-in-mempool@,
 --   @txn-same-nonwitness-data-in-mempool@, @txn-already-known@);

@@ -27,7 +27,7 @@
 -- ('isChildWithParents', 'isChildWithParentsTree').
 --
 -- The errors of a whole package are t'PackageError': its reject string
--- ('packageReason') and its class (t'PackageValidationResult'), as
+-- ('packageReason') and its class ('PackageValidationResult'), as
 -- @PackageValidationState@ holds them.
 module Haskoin.Validation.BitcoinCore.Mempool.Packages
   ( -- * Constants of the node

@@ -136,6 +136,19 @@ instances besides `Serial`.
 
 ### Added
 
+- **The relay rules of a mempool, `Haskoin.Validation.BitcoinCore.Mempool.*`.**
+  What Bitcoin Core 32.1 lets into its mempool and what it relays, as pure
+  state machines over any pool that answers the class `MempoolEngine`:
+  `acceptToMemoryPool`, `processNewPackage` and `testMempoolAccept`
+  (`MemPoolAccept`: conflicts, full replacement with the feerate diagram,
+  TRUC transactions and sibling eviction, ephemeral dust, packages and
+  package replacement), what blocks do to the pool (`connectBlock`,
+  `disconnectBlock`, `maybeUpdateMempoolForReorg`), and the download state of
+  relay: the orphanage, the tracker of announcements, the download manager
+  with its filters of recent rejects, and `CRollingBloomFilter`. `TxError`
+  has the refusals that need a mempool, and `rejectDetails` and
+  `txStateString` give the debug message of the node. Compared with the node
+  in 33 scenarios; see `doc/validation/mempool-bitcoin-core-policy.md`.
 - **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
   a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
   constant memory. A snapshot is verified against the hashes that the node

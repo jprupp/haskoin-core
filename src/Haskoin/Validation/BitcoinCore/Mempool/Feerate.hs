@@ -88,7 +88,7 @@ feePerK r
 
 -- | @CFeeRate::ToString@: the rate in bitcoin for each thousand virtual
 -- bytes, with eight decimals, as the debug messages of the node print it:
--- @0.00001000 BTC/kvB@.
+-- @0.00001000 BTC\/kvB@.
 feerateString :: Feerate -> Text
 feerateString r =
   T.pack (printf "%s%d.%08d BTC/kvB" sign (abs (k `quot` 100000000)) (abs (k `rem` 100000000)))

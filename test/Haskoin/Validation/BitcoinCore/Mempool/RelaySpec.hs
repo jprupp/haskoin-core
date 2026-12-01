@@ -33,7 +33,8 @@ import Test.Hspec
 -- these outpoints, or one of a hash of its own; a witness on the first
 -- input; two outputs, made distinct by the number.
 spending :: Int -> [OutPoint] -> Tx
-spending n ops = Tx 2 [TxIn o B.empty 0 | o <- inputs] [TxOut 1000000 (script 0), TxOut 3000000 (script 1)] [[B.singleton 1]] 0
+spending n ops =
+  Tx 2 [TxIn o B.empty 0 | o <- inputs] [TxOut 1000000 (script 0), TxOut 3000000 (script 1)] [[B.singleton 1]] 0
   where
     inputs = if null ops then [OutPoint (fakeHash n) 0] else ops
     script k = B.pack [0x00, 0x14] <> B.take 20 (fromShort (doubleSHA256 (B.pack [fromIntegral n, k])).get)
@@ -53,7 +54,8 @@ bulk weight = case [t | d <- [guess - 8 .. guess + 8], d >= 0, let t = withData 
   [] -> withData guess
   where
     withData d =
-      Tx 2 [TxIn (OutPoint (fakeHash 9999) 0) B.empty 0] [TxOut 0 (B.pack [0x6a, 0x4e, b d 0, b d 1, b d 2, 0] <> B.replicate d 0)] [] 0
+      let script = B.pack [0x6a, 0x4e, b d 0, b d 1, b d 2, 0] <> B.replicate d 0
+       in Tx 2 [TxIn (OutPoint (fakeHash 9999) 0) B.empty 0] [TxOut 0 script] [] 0
     b d k = fromIntegral (d `div` (256 ^ (k :: Int)))
     guess = (weight - transactionWeight (withData 0)) `div` 4
 
@@ -139,7 +141,8 @@ spec = describe "Mempool relay without a node" $ do
       packageHash [a, b] `shouldNotBe` packageHash [a, d]
     it "the messages of package errors" $ do
       packageStateString PackageTransactionFailed `shouldBe` "transaction failed"
-      packageStateString (PackageRbfInsufficientFees "x") `shouldBe` "package RBF failed: insufficient anti-DoS fees, x"
+      packageStateString (PackageRbfInsufficientFees "x")
+        `shouldBe` "package RBF failed: insufficient anti-DoS fees, x"
       packageResult PackageUnspentDust `shouldBe` PackageTx
       packageResult PackageNotSorted `shouldBe` PackagePolicy
   describe "SipHash-2-4" $
@@ -220,7 +223,8 @@ spec = describe "Mempool relay without a node" $ do
           (a2, o3) = addTx mutated 0 o2
           (e2, o4) = eraseTx (txWitnessHash mutated) o3
           (e3, o5) = eraseTx (txWitnessHash normal) o4
-      (a1, e1, haveTx (txWitnessHash normal) o2, getTx (txWitnessHash normal) o2) `shouldBe` (True, False, True, Just normal)
+      (a1, e1, haveTx (txWitnessHash normal) o2, getTx (txWitnessHash normal) o2)
+        `shouldBe` (True, False, True, Just normal)
       (haveTx (txWitnessHash mutated) o2, a2) `shouldBe` (False, True)
       length (getChildrenFromSamePeer parent 0 o3) `shouldBe` 2
       (e2, haveTx (txWitnessHash normal) o4, haveTx (txWitnessHash mutated) o4) `shouldBe` (True, True, False)
@@ -261,7 +265,8 @@ spec = describe "Mempool relay without a node" $ do
           oPartial = spending 7 [op 4, op 5]
           o = foldl (\acc t -> snd (addTx t 0 acc)) emptyOrphanage [control, boSame, oDiffWitness, oConflict, oPartial]
           o' = eraseForBlock [boSame, bDiffWitness, bConflict, bPartial] o
-      [haveTx (txWitnessHash t) o' | t <- [boSame, oDiffWitness, oConflict, oPartial]] `shouldBe` [False, False, False, False]
+      [haveTx (txWitnessHash t) o' | t <- [boSame, oDiffWitness, oConflict, oPartial]]
+        `shouldBe` [False, False, False, False]
       (countUniqueOrphans o', haveTx (txWitnessHash control) o') `shouldBe` (1, True)
     it "trims the peer that uses the most of its share, its oldest first" $ do
       -- one peer has the whole weight of 404 000; the oldest orphans go

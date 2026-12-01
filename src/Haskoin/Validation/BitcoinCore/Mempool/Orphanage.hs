@@ -219,7 +219,7 @@ addTx tx peer o
           o2
             | brandNew =
                 o1
-                  { outpointToWtxids = foldl (\m i -> Map.insertWith Set.union i.outpoint (Set.singleton wtxid) m) o1.outpointToWtxids tx.inputs,
+                  { outpointToWtxids = foldl link o1.outpointToWtxids tx.inputs,
                     uniqueOrphans = o1.uniqueOrphans + 1,
                     uniqueUsage = o1.uniqueUsage + memUsage a,
                     uniqueRoundedInputScores = o1.uniqueRoundedInputScores + latencyScore a - 1
@@ -229,6 +229,8 @@ addTx tx peer o
   where
     wtxid = txWitnessHash tx
     brandNew = not (haveTx wtxid o)
+    link :: Map OutPoint (Set TxHash) -> TxIn -> Map OutPoint (Set TxHash)
+    link m i = Map.insertWith Set.union i.outpoint (Set.singleton wtxid) m
 
 -- | @AddAnnouncer@: one more peer for an orphan that is there. 'False' if
 -- it is not, or the peer announced it already.
@@ -291,11 +293,17 @@ eraseTx w o = let (r, o') = eraseTxInternal w o in (r, limitOrphans o')
 -- | @EraseForPeer@: the announcements of a peer, then trim.
 eraseForPeer :: NodeId -> Orphanage -> Orphanage
 eraseForPeer peer o =
-  let anns = [a | ((p, _, _), w) <- Map.toList (peerRange peer o), p == peer, Just a <- [Map.lookup (w, peer) o.byWtxid]]
+  let anns =
+        [ a
+        | ((p, _, _), w) <- Map.toList (peerRange peer o),
+          p == peer,
+          Just a <- [Map.lookup (w, peer) o.byWtxid]
+        ]
    in limitOrphans (foldl (flip erase) o anns)
 
 peerRange :: NodeId -> Orphanage -> Map (NodeId, Bool, Word64) TxHash
-peerRange peer o = Map.takeWhileAntitone (\(p, _, _) -> p == peer) (Map.dropWhileAntitone (\(p, _, _) -> p < peer) o.byPeer)
+peerRange peer o =
+  Map.takeWhileAntitone (\(p, _, _) -> p == peer) (Map.dropWhileAntitone (\(p, _, _) -> p < peer) o.byPeer)
 
 -- | @EraseForBlock@: the orphans that spend what the transactions of a
 -- block spend, then trim.
@@ -330,7 +338,9 @@ addChildrenToWorkSet choose tx o0
                      in ( acc <> [(w, a.peer)],
                           o
                             { byWtxid = Map.insert (w, a.peer) a' o.byWtxid,
-                              byPeer = Map.insert (a.peer, True, a.sequence) w (Map.delete (a.peer, False, a.sequence) o.byPeer),
+                              byPeer =
+                                Map.insert (a.peer, True, a.sequence) w $
+                                  Map.delete (a.peer, False, a.sequence) o.byPeer,
                               reconsiderable = Set.insert w o.reconsiderable
                             }
                         )

@@ -55,10 +55,11 @@ storage.
   [haskoin-node](https://github.com/jprupp/haskoin-node).
 - **Address and transaction indexing.** Use
   [haskoin-store](https://github.com/jprupp/haskoin-store).
-- **A mempool.** [Validation](#validation) answers what the mempool of a
-  node would answer for one transaction, but not the rules that need the
-  mempool itself: conflicts, replacement, packages, the fee rate of a full
-  mempool.
+- **A mempool of its own.** The relay rules that need a mempool
+  (conflicts, replacement, packages, TRUC, the orphanage and the download
+  state) are in `Haskoin.Validation.BitcoinCore.Mempool.*` for Bitcoin, over
+  any pool that answers the class `MempoolEngine`: see
+  [Mempool relay rules](#mempool-relay-rules).
 - **Signet, output descriptors, Miniscript and MuSig2.**
 - **Signing with Schnorr signatures, `SIGHASH_UTXOS` and token outputs of
   Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature, of one key
@@ -1347,6 +1348,20 @@ nodes, and come in a later release.
 anchors and where their hashes come from, the order of the checks of each
 node, the commitments to the coin set, the tests, and what Liquid Haskell
 proves about the code.
+
+### Mempool relay rules
+
+`Haskoin.Validation.BitcoinCore.Mempool.Accept` answers what the mempool of
+Bitcoin Core 32.1 answers, with its reject strings and their details:
+`acceptToMemoryPool` for a transaction (with a test, `testmempoolaccept`),
+`processNewPackage` for a package (`submitpackage`). It is pure: it takes the
+pool, which is any instance of `MempoolEngine`, the coins of the chain at the
+tip, where the chain stands and the time, and gives the verdict and the pool
+after it. `Mempool.Reorg` does what blocks do to the pool, and
+`Mempool.TxDownload` with `Mempool.Orphanage` and `Mempool.TxRequest` decides
+which transactions to fetch from peers and which orphans to keep.
+[`doc/validation/mempool-bitcoin-core-policy.md`](doc/validation/mempool-bitcoin-core-policy.md)
+describes the order of the checks, the choices and the tests.
 
 ### Peer-to-peer messages
 

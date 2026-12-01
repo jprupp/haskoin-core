@@ -37,7 +37,7 @@ import Data.IORef
 import Data.Int (Int64)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Scientific (Scientific)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -216,7 +216,7 @@ sendStep ref tx = do
         Right v -> Right (fromMaybe "?" (v ^? _String))
   ctx <- contextFor w [tx]
   let txid = txHash tx
-      inChain = any (\k -> maybe False (const True) (ctx.coins (OutPoint txid k))) [0 .. fromIntegral (length tx.outputs) - 1]
+      inChain = any (\k -> isJust (ctx.coins (OutPoint txid k))) [0 .. fromIntegral (length tx.outputs) - 1]
       (libAnswer, pool')
         | inChain = (Left "Transaction outputs already in utxo set", w.pool)
         | entryExists w.pool txid = (Right (txHashToHex txid), w.pool)
@@ -254,7 +254,7 @@ testStep ref txs = do
               vsize = o ^? key "vsize" . _Integer,
               fee = sats <$> o ^? key "fees" . key "base" . _Number,
               effective = sats <$> o ^? key "fees" . key "effective-feerate" . _Number,
-              includes = map (fromMaybe "" . (^? _String)) . toList <$> o ^? key "fees" . key "effective-includes" . _Array
+              includes = textList <$> o ^? key "fees" . key "effective-includes"
             }
         | o <- toList (fromMaybe mempty (r ^? _Array))
         ]
@@ -281,7 +281,11 @@ testStep ref txs = do
             Just (Rejected {failure})
               | txResult failure == TxMissingInputs -> base {allowed = Just False, reason = Just "missing-inputs"}
               | otherwise ->
-                  base {allowed = Just False, reason = Just (rejectReason failure), details = Just (txStateString t failure)}
+                  base
+                    { allowed = Just False,
+                      reason = Just (rejectReason failure),
+                      details = Just (txStateString t failure)
+                    }
             Just _ -> base
 
 fromListV :: [a] -> V.Vector a
@@ -304,7 +308,7 @@ data PackageView = PackageView
 -- | @submitpackage@ with no limit on the fee rate, on both sides: the
 -- message of the package, the view of each transaction, and the ids of
 -- what it replaced. An error of the call itself is the message.
-packageStep :: IORef World -> [Tx] -> IO (Either Text (Text, [PackageView], [Text]), Either Text (Text, [PackageView], [Text]))
+packageStep :: IORef World -> [Tx] -> IO (Either Text PackageAnswer, Either Text PackageAnswer)
 packageStep ref txs = do
   w <- readIORef ref
   r <- try (rpc w.node "submitpackage" [Array (fmap hexTx (fromListV txs)), Number 0])
@@ -320,11 +324,11 @@ packageStep ref txs = do
                       pVsize = o ^? key "vsize" . _Integer,
                       pFee = sats <$> o ^? key "fees" . key "base" . _Number,
                       pEffective = sats <$> o ^? key "fees" . key "effective-feerate" . _Number,
-                      pIncludes = map (fromMaybe "" . (^? _String)) . toList <$> o ^? key "fees" . key "effective-includes" . _Array
+                      pIncludes = textList <$> o ^? key "fees" . key "effective-includes"
                     }
                 | (k, o) <- KeyMap.toList results
                 ]
-              replaced = map (fromMaybe "" . (^? _String)) (toList (fromMaybe mempty (v ^? key "replaced-transactions" . _Array)))
+              replaced = maybe [] textList (v ^? key "replaced-transactions")
            in Right (fromMaybe "" (v ^? key "package_msg" . _String), sortViews views, sort replaced)
   ctx <- contextFor w txs
   let (result, pool') = processNewPackage defaultMempoolOptions ctx False Nothing w.pool txs
@@ -355,6 +359,14 @@ packageStep ref txs = do
             Just (InMempool {vsize, baseFee}) -> base {pVsize = Just (toInteger vsize), pFee = Just baseFee}
             Just (DifferentWitness {otherWtxid}) -> base {pOther = Just (txHashToHex otherWtxid)}
             Just (Rejected {failure}) -> base {pError = Just (txStateString t failure)}
+
+-- | The message of a package, the view of each transaction, and what it
+-- replaced.
+type PackageAnswer = (Text, [PackageView], [Text])
+
+-- | The texts of a JSON array.
+textList :: Value -> [Text]
+textList v = [t | String t <- toList (fromMaybe mempty (v ^? _Array))]
 
 sortOn' :: (Ord b) => (a -> b) -> [a] -> [a]
 sortOn' f = map snd . Map.toAscList . Map.fromList . map (\x -> (f x, x))

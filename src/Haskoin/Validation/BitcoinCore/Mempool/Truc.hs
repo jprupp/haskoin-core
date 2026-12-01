@@ -94,17 +94,45 @@ data TrucError
 trucMessage :: TrucError -> Text
 trucMessage e = case e of
   TrucTooBig t w s ->
-    T.concat ["version=3 tx ", hex t, " (wtxid=", hex w, ") is too big: ", num s, " > ", num trucMaxVSize, " virtual bytes"]
+    T.concat
+      ["version=3 tx ", hex t, " (wtxid=", hex w, ") is too big: ", num s, " > ", num trucMaxVSize, " virtual bytes"]
   TrucTooManyAncestors t w -> T.concat ["tx ", hex t, " (wtxid=", hex w, ") would have too many ancestors"]
   TrucChildTooBig t w s ->
     T.concat
-      ["version=3 child tx ", hex t, " (wtxid=", hex w, ") is too big: ", num s, " > ", num trucChildMaxVSize, " virtual bytes"]
+      [ "version=3 child tx ",
+        hex t,
+        " (wtxid=",
+        hex w,
+        ") is too big: ",
+        num s,
+        " > ",
+        num trucChildMaxVSize,
+        " virtual bytes"
+      ]
   TrucSpendsNonTruc t w pt pw ->
     T.concat
-      ["version=3 tx ", hex t, " (wtxid=", hex w, ") cannot spend from non-version=3 tx ", hex pt, " (wtxid=", hex pw, ")"]
+      [ "version=3 tx ",
+        hex t,
+        " (wtxid=",
+        hex w,
+        ") cannot spend from non-version=3 tx ",
+        hex pt,
+        " (wtxid=",
+        hex pw,
+        ")"
+      ]
   NonTrucSpendsTruc t w pt pw ->
     T.concat
-      ["non-version=3 tx ", hex t, " (wtxid=", hex w, ") cannot spend from version=3 tx ", hex pt, " (wtxid=", hex pw, ")"]
+      [ "non-version=3 tx ",
+        hex t,
+        " (wtxid=",
+        hex w,
+        ") cannot spend from version=3 tx ",
+        hex pt,
+        " (wtxid=",
+        hex pw,
+        ")"
+      ]
   TrucDescendantLimit pt pw -> T.concat ["tx ", hex pt, " (wtxid=", hex pw, ") would exceed descendant count limit"]
   where
     hex = txHashToHex

@@ -139,7 +139,8 @@ chunksOf g cluster = go cluster
                       closed s
                     ]
                 | otherwise = [Set.intersection left (reach (look g.parentsOf) [h]) | h <- items]
-              rate s = FeeFrac (sum [e.modifiedFee | h <- Set.toList s, Just e <- [Map.lookup h g.nodes]]) (sum [e.adjustedWeight | h <- Set.toList s, Just e <- [Map.lookup h g.nodes]])
+              members s = [e | h <- Set.toList s, Just e <- [Map.lookup h g.nodes]]
+              rate s = FeeFrac (sum (map (.modifiedFee) (members s))) (sum (map (.adjustedWeight) (members s)))
               better a b = case compareRate (rate a) (rate b) of
                 EQ -> comparing (negate . Set.size) a b
                 o -> o
@@ -185,13 +186,17 @@ instance MempoolEngine RefPool where
     | otherwise =
         let main = graphOf p.entries
             new = graphOf (staged p cs)
-            parentsOfAdded = [i.outpoint.hash | e <- cs.additions, i <- e.tx.inputs, Map.member i.outpoint.hash p.entries]
+            parentsOfAdded =
+              [i.outpoint.hash | e <- cs.additions, i <- e.tx.inputs, Map.member i.outpoint.hash p.entries]
             oldClusters = Set.toList (Set.fromList [clusterIn main h | h <- Set.toList cs.removals <> parentsOfAdded])
             oldTxs = Set.unions oldClusters
             newSeeds = Set.toList (Set.difference oldTxs cs.removals) <> map (.txid) cs.additions
             newClusters = Set.toList (Set.fromList [clusterIn new h | h <- newSeeds])
             sortChunks = sortBy (flip compareRate)
-         in Right (sortChunks (concatMap (chunksOf main) oldClusters), sortChunks (concatMap (chunksOf new) newClusters))
+         in Right
+              ( sortChunks (concatMap (chunksOf main) oldClusters),
+                sortChunks (concatMap (chunksOf new) newClusters)
+              )
   applyChangeSet cs p = foldl' (flip addEntryUnchecked) (removeAll cs.removals p) cs.additions
   removeRecursive _ tx p
     | Map.member (txHash tx) p.entries = removeAll (descendantsOf p (txHash tx)) p
@@ -214,7 +219,10 @@ instance MempoolEngine RefPool where
         gone = Set.unions [descendantsOf p e.txid | (e, RemoveEntry) <- verdicts]
         updated =
           foldl'
-            (\q (e, v) -> case v of KeepWithLockPoints lp -> q {entries = Map.adjust (\x -> x {lockPoints = lp}) e.txid q.entries}; _ -> q)
+            ( \q (e, v) -> case v of
+                KeepWithLockPoints lp -> q {entries = Map.adjust (\x -> x {lockPoints = lp}) e.txid q.entries}
+                _ -> q
+            )
             p
             verdicts
      in removeAll gone updated

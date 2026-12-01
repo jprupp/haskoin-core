@@ -144,7 +144,9 @@ newTxRequestTracker k = TxRequestTracker 0 k Map.empty Map.empty
 computePriority :: TxRequestTracker -> TxHash -> Int64 -> Bool -> Word64
 computePriority t (TxHash h) peer preferred =
   let (k0, k1) = t.key
-      bytes = fromShort h.get <> B.pack [fromIntegral (fromIntegral peer `shiftR` (8 * i) :: Word64) | i <- [0 .. 7 :: Int]]
+      -- the id of the peer as eight bytes in little-endian order
+      peerBytes = B.pack [fromIntegral (fromIntegral peer `shiftR` (8 * i) :: Word64) | i <- [0 .. 7 :: Int]]
+      bytes = fromShort h.get <> peerBytes
       v = sipHash24 k0 k1 bytes
    in (v `shiftR` 1) .|. (if preferred then 1 `shiftL` 63 else 0)
 
@@ -153,7 +155,12 @@ computePriority t (TxHash h) peer preferred =
 sipHash24 :: Word64 -> Word64 -> B.ByteString -> Word64
 sipHash24 k0 k1 msg = finish (foldl compress v0 (blocks padded))
   where
-    v0 = (k0 `xor` 0x736f6d6570736575, k1 `xor` 0x646f72616e646f6d, k0 `xor` 0x6c7967656e657261, k1 `xor` 0x7465646279746573)
+    v0 =
+      ( k0 `xor` 0x736f6d6570736575,
+        k1 `xor` 0x646f72616e646f6d,
+        k0 `xor` 0x6c7967656e657261,
+        k1 `xor` 0x7465646279746573
+      )
     len = B.length msg
     -- the message, zeros to a multiple of eight bytes less one, and its
     -- length in the last byte
@@ -258,12 +265,13 @@ receivedInv :: Int64 -> GenTxid -> Bool -> Int64 -> TxRequestTracker -> TxReques
 receivedInv peer gtxid preferred reqtime t
   | Map.member peer (group h t) = t
   | otherwise =
-      (setGroup h (Map.insert peer (Announcement gtxid reqtime peer t.currentSequence preferred Delayed) (group h t)) t)
+      (setGroup h (Map.insert peer new (group h t)) t)
         { currentSequence = t.currentSequence + 1,
           byPeer = Map.insertWith Set.union peer (Set.singleton h) t.byPeer
         }
   where
     h = genTxidHash gtxid
+    new = Announcement gtxid reqtime peer t.currentSequence preferred Delayed
 
 -- | @DisconnectedPeer@: forget every announcement of a peer.
 disconnectedPeer :: Int64 -> TxRequestTracker -> TxRequestTracker
@@ -313,8 +321,7 @@ setTimePoint now t0 = (expired, t2)
 getRequestable :: Int64 -> Int64 -> TxRequestTracker -> ([GenTxid], [(Int64, GenTxid)], TxRequestTracker)
 getRequestable peer now t0 =
   let (expired, t) = setTimePoint now t0
-      mine = [a | h <- Set.toList (Map.findWithDefault Set.empty peer t.byPeer), Just a <- [Map.lookup peer (group h t)]]
-      selected = sortOn (.sequence) [a | a <- mine, a.state == Best]
+      selected = sortOn (.sequence) [a | a <- peerAnns peer t, a.state == Best]
    in (map (.gtxid) selected, expired, t)
 
 -- | @RequestedTx@: a candidate of a peer is requested, until this time. A
@@ -341,7 +348,11 @@ receivedResponse :: Int64 -> TxHash -> TxRequestTracker -> TxRequestTracker
 receivedResponse peer h t = snd (makeCompleted h peer t)
 
 peerAnns :: Int64 -> TxRequestTracker -> [Announcement]
-peerAnns peer t = [a | h <- Set.toList (Map.findWithDefault Set.empty peer t.byPeer), Just a <- [Map.lookup peer (group h t)]]
+peerAnns peer t =
+  [ a
+  | h <- Set.toList (Map.findWithDefault Set.empty peer t.byPeer),
+    Just a <- [Map.lookup peer (group h t)]
+  ]
 
 -- | @CountInFlight@: the requests out to a peer.
 countInFlight :: Int64 -> TxRequestTracker -> Int

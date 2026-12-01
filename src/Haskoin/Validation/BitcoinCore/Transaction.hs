@@ -194,9 +194,12 @@ import Haskoin.Validation.Amount (maxMoney, moneyRange, signedAmount, toMoney)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a transaction, for every reason that it can tell
--- without running a script. Each constructor is one reject string of Bitcoin
--- Core 32.1 ('rejectReason'). Where two checks of the node give the same
--- string, there are two constructors, and their comments say so.
+-- from the transaction, its coins, its scripts and its mempool. Each
+-- constructor is one reject string of Bitcoin Core 32.1 ('rejectReason'),
+-- and 'rejectDetails' gives the debug message that goes with it. Where two
+-- checks of the node give the same string, there are two constructors, and
+-- their comments say so. The refusals that need a mempool are given by
+-- "Haskoin.Validation.BitcoinCore.Mempool.Accept".
 data TxError
   = -- | @bad-txns-vin-empty@: no input ('checkTransaction')
     VinEmpty
@@ -536,7 +539,8 @@ rejectDetails tx e = case e of
     Bip54SigOps -> "non-witness sigops exceed bip54 limit"
     UnknownScript i -> "input " <> showT i <> " script unknown"
     UndefinedWitnessProgram i -> "input " <> showT i <> " witness program is undefined"
-    P2shScriptSigMalformed i err -> "p2sh scriptsig malformed (input " <> showT i <> ": " <> scriptErrorString err <> ")"
+    P2shScriptSigMalformed i err ->
+      "p2sh scriptsig malformed (input " <> showT i <> ": " <> scriptErrorString err <> ")"
     RedeemScriptMissing i -> "input " <> showT i <> " P2SH redeemscript missing"
     RedeemScriptSigOps i n -> "p2sh redeemscript sigops exceed limit (input " <> showT i <> ": " <> showT n <> " > 15)"
   DustWithFee -> "tx with dust output must be 0-fee"

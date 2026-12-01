@@ -182,6 +182,9 @@ Read a file before any work on what its line names.
   extended keys and `verifyCashSchnorr`: what a test needs to reach each check.
 - `claude-notes/liquid.md`: Liquid Haskell (flag `liquid`,
   `scripts/liquid.sh`): its memory cap, what crashes the plugin, what it sees.
+- `claude-notes/mempool-policy.md`: the relay rules over a pool
+  (`Mempool.Accept`, `Reorg`, `Orphanage`, `TxRequest`, `TxDownload`), the
+  model pool and the scenarios against Bitcoin Core.
 - `claude-notes/protocol.md`: the protocol machines of the reference nodes
   (`Haskoin.Network.Protocol`), their report in `doc/protocol/` and citations.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer

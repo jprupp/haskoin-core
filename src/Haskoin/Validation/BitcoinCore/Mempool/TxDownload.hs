@@ -34,7 +34,7 @@
 -- block ('blockConnected', 'blockDisconnected', 'activeTipChange') and
 -- peers coming and going. For a parent refused for its fee, it looks among
 -- the orphans of the same peer for a child to try with it as a package of
--- one parent and one child ('PackageToValidate').
+-- one parent and one child (t'PackageToValidate').
 --
 -- = What the caller gives
 --
@@ -185,7 +185,10 @@ hashBytes (TxHash h) = fromShort h.get
 -- | @ActiveTipChange@: forget the rejects, with new tweaks.
 activeTipChange :: Word32 -> Word32 -> TxDownloadManager -> TxDownloadManager
 activeTipChange t1 t2 m =
-  m {recentRejects = rollingReset t1 m.recentRejects, recentRejectsReconsiderable = rollingReset t2 m.recentRejectsReconsiderable}
+  m
+    { recentRejects = rollingReset t1 m.recentRejects,
+      recentRejectsReconsiderable = rollingReset t2 m.recentRejectsReconsiderable
+    }
 
 -- | @BlockConnected@: the orphans the block confirms or conflicts with
 -- leave; the children of its transactions are tried again; its
@@ -223,7 +226,8 @@ alreadyHaveTx inMempool gtxid includeReconsiderable m =
 connectedPeer :: NodeId -> ConnectionInfo -> TxDownloadManager -> TxDownloadManager
 connectedPeer peer info m
   | Map.member peer m.peers = m
-  | otherwise = m {peers = Map.insert peer info m.peers, wtxidPeers = m.wtxidPeers + (if info.wtxidRelay then 1 else 0)}
+  | otherwise =
+      m {peers = Map.insert peer info m.peers, wtxidPeers = m.wtxidPeers + (if info.wtxidRelay then 1 else 0)}
 
 -- | @DisconnectedPeer@
 disconnectedPeer :: NodeId -> TxDownloadManager -> TxDownloadManager
@@ -252,13 +256,15 @@ addTxAnnouncement inMempool peer gtxid now m
        in if null parents
             then (True, m)
             else case maybeAddOrphanResolutionCandidate parents w peer now m of
-              (True, m') -> (True, m' {orphanage = snd (Orphanage.addAnnouncer (txWitnessHash orphan) peer m'.orphanage)})
+              (True, m') ->
+                (True, m' {orphanage = snd (Orphanage.addAnnouncer (txWitnessHash orphan) peer m'.orphanage)})
               (False, m') -> (True, m')
   | alreadyHaveTx inMempool gtxid True m = (True, m)
   | otherwise = case Map.lookup peer m.peers of
       Nothing -> (False, m)
       Just info
-        | not info.relayPermissions && TxRequest.countAnnouncements peer m.txrequest >= maxPeerTxAnnouncements -> (False, m)
+        | not info.relayPermissions && TxRequest.countAnnouncements peer m.txrequest >= maxPeerTxAnnouncements ->
+            (False, m)
         | otherwise ->
             let isTxid = case gtxid of Txid _ -> True; Wtxid _ -> False
                 delay = delayFor info isTxid (TxRequest.countInFlight peer m.txrequest) m
@@ -271,15 +277,24 @@ uniqueParentsOf t = Set.toAscList (Set.fromList [i.outpoint.hash | i <- t.inputs
 
 -- | @MaybeAddOrphanResolutionCandidate@: treat the missing parents of an
 -- orphan as announced by a peer, if it may resolve it.
-maybeAddOrphanResolutionCandidate :: [TxHash] -> TxHash -> NodeId -> Int64 -> TxDownloadManager -> (Bool, TxDownloadManager)
+maybeAddOrphanResolutionCandidate ::
+  [TxHash] ->
+  TxHash ->
+  NodeId ->
+  Int64 ->
+  TxDownloadManager ->
+  (Bool, TxDownloadManager)
 maybeAddOrphanResolutionCandidate parents wtxid peer now m = case Map.lookup peer m.peers of
   Nothing -> (False, m)
   Just info
     | Orphanage.haveTxFromPeer wtxid peer m.orphanage -> (False, m)
-    | not info.relayPermissions && TxRequest.countAnnouncements peer m.txrequest + length parents > maxPeerTxAnnouncements -> (False, m)
+    | not info.relayPermissions
+        && TxRequest.countAnnouncements peer m.txrequest + length parents > maxPeerTxAnnouncements ->
+        (False, m)
     | otherwise ->
         let delay = delayFor info True (TxRequest.countInFlight peer m.txrequest) m
-            tr = foldl (\acc p -> TxRequest.receivedInv peer (Txid p) info.preferred (now + delay) acc) m.txrequest parents
+            announce acc p = TxRequest.receivedInv peer (Txid p) info.preferred (now + delay) acc
+            tr = foldl announce m.txrequest parents
          in (True, m {txrequest = tr})
 
 -- | @GetRequestsToSend@: the transactions to ask a peer for now; those
@@ -289,13 +304,16 @@ getRequestsToSend inMempool peer now m0 =
   let (requestable, _, tr0) = TxRequest.getRequestable peer now m0.txrequest
       step (acc, m) g
         | not (alreadyHaveTx inMempool g False m) =
-            (acc <> [g], m {txrequest = TxRequest.requestedTx peer (genTxidHash g) (now + getdataTxInterval) m.txrequest})
+            ( acc <> [g],
+              m {txrequest = TxRequest.requestedTx peer (genTxidHash g) (now + getdataTxInterval) m.txrequest}
+            )
         | otherwise = (acc, m {txrequest = TxRequest.forgetTxHash (genTxidHash g) m.txrequest})
    in foldl step ([], m0 {txrequest = tr0}) requestable
 
 -- | @ReceivedNotFound@
 receivedNotFound :: NodeId -> [GenTxid] -> TxDownloadManager -> TxDownloadManager
-receivedNotFound peer gs m = m {txrequest = foldl (\acc g -> TxRequest.receivedResponse peer (genTxidHash g) acc) m.txrequest gs}
+receivedNotFound peer gs m =
+  m {txrequest = foldl (\acc g -> TxRequest.receivedResponse peer (genTxidHash g) acc) m.txrequest gs}
 
 -- | @Find1P1CPackage@: a child of this parent among the orphans of the same
 -- peer, the most recent first, that has not been tried with it and is not
@@ -362,7 +380,10 @@ mempoolRejectedTx inMempool now tx result peer firstTime m0 =
             m2 = m1 {txrequest = TxRequest.forgetTxHash wtxid m1.txrequest}
             m3
               | result == TxInputsNotStandard && hasWitness tx =
-                  m2 {recentRejects = rollingInsert (hashBytes txid) m2.recentRejects, txrequest = TxRequest.forgetTxHash txid m2.txrequest}
+                  m2
+                    { recentRejects = rollingInsert (hashBytes txid) m2.recentRejects,
+                      txrequest = TxRequest.forgetTxHash txid m2.txrequest
+                    }
               | otherwise = m2
          in (RejectedTxTodo firstTime [] package, m3)
     orphan =
@@ -380,7 +401,8 @@ mempoolRejectedTx inMempool now tx result peer firstTime m0 =
             then
               let m1 =
                     m0
-                      { recentRejects = rollingInsert (hashBytes wtxid) (rollingInsert (hashBytes txid) m0.recentRejects)
+                      { recentRejects =
+                          rollingInsert (hashBytes wtxid) (rollingInsert (hashBytes txid) m0.recentRejects)
                       }
                in (RejectedTxTodo firstTime [] Nothing, forgetBoth m1)
             else
@@ -405,7 +427,12 @@ mempoolRejectedPackage txs m =
 -- | @ReceivedTx@: a transaction from a peer. Whether to give it to the
 -- mempool, and a package of it with an orphan child to try instead when it
 -- is a reconsiderable reject.
-receivedTx :: (GenTxid -> Bool) -> NodeId -> Tx -> TxDownloadManager -> ((Bool, Maybe PackageToValidate), TxDownloadManager)
+receivedTx ::
+  (GenTxid -> Bool) ->
+  NodeId ->
+  Tx ->
+  TxDownloadManager ->
+  ((Bool, Maybe PackageToValidate), TxDownloadManager)
 receivedTx inMempool peer tx m0
   | alreadyHaveTx inMempool (Wtxid wtxid) False m = ((False, Nothing), m)
   | rollingContains (hashBytes wtxid) m.recentRejectsReconsiderable = ((False, find1P1CPackage tx peer m), m)

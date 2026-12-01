@@ -21,13 +21,13 @@
 -- = The entries
 --
 -- * 'acceptToMemoryPool': one transaction, as @sendrawtransaction@, a
---   transaction from a peer, or with 'testAccept' set as
+--   transaction from a peer, or with the test flag set as
 --   @testmempoolaccept@ with one transaction. Full replacement by fee: a
 --   transaction may replace what it conflicts with, whatever their
 --   sequences.
 -- * 'processNewPackage': a package, as @submitpackage@ (a child and its
 --   parents, judged one by one first and then together for their fee rate)
---   or, with 'testAccept', as @testmempoolaccept@ with several
+--   or, with the test flag, as @testmempoolaccept@ with several
 --   transactions (no replacement, no package fee rate).
 --
 -- Each gives the result of each transaction as t'MempoolAcceptResult'
@@ -39,7 +39,7 @@
 -- = The order of the checks
 --
 -- The checks run in the order of the node, so that the first refusal is
--- the one it gives: 'preChecks' (the rules that need no script, the
+-- the one it gives: @PreChecks@ (the rules that need no script, the
 -- conflicts with the pool and the fee), the rules of replacement, the
 -- limits of clusters, the spends of ephemeral dust, then the scripts with
 -- the flags of relay and those of a block. A package runs the checks of
@@ -239,7 +239,14 @@ packageChildWithParents time = Args time False False True False True True
 
 -- | @ATMPArgs::SingleInPackageAccept@
 singleInPackageAccept :: Args -> Args
-singleInPackageAccept a = a {bypassLimits = False, allowReplacement = True, allowSiblingEviction = True, packageSubmission = True, packageFeerates = False}
+singleInPackageAccept a =
+  a
+    { bypassLimits = False,
+      allowReplacement = True,
+      allowSiblingEviction = True,
+      packageSubmission = True,
+      packageFeerates = False
+    }
 
 -- | @Workspace@: what the checks of one transaction found out.
 data Workspace = Workspace
@@ -275,7 +282,7 @@ data SubState = SubState
 emptySubState :: SubState
 emptySubState = SubState 0 0 False emptyChangeSet 0 0 Map.empty
 
--- | A refusal by 'preChecks', with the modified fee and virtual size when
+-- | A refusal by @PreChecks@, with the modified fee and virtual size when
 -- they were known.
 data PreCheckFailure = PreCheckFailure !TxError !(Maybe (Int64, Int64))
 
@@ -516,7 +523,9 @@ acceptSingle opts ctx args pool0 tx = case pre of
     rest ws sub0 = do
       sub1 <-
         if sub0.rbf
-          then either (\e -> Left (reject e (Just (ws.modifiedFee, ws.vsize)))) Right (replacementChecks opts pool sub0 ws)
+          then
+            either (\e -> Left (reject e (Just (ws.modifiedFee, ws.vsize)))) Right $
+              replacementChecks opts pool sub0 ws
           else Right sub0
       unless (withinClusterLimits pool sub1.changes) $ plain TooLargeCluster
       unless (Set.null ws.conflicts) $
@@ -733,7 +742,8 @@ acceptPackage opts ctx args pool0 package = case isWellFormedPackage package of
     | length package > 1 && not (isChildWithParents package) ->
         (PackageMempoolAcceptResult (Just PackageNotChildWithParents) Map.empty, pool0)
     | otherwise ->
-        let (final0, nonfinal, quitEarly, quitState, toEval, pool1) = foldl' step (Map.empty, Map.empty, False, Nothing, [], pool0) package
+        let (final0, nonfinal, quitEarly, quitState, toEval, pool1) =
+              foldl' step (Map.empty, Map.empty, False, Nothing, [], pool0) package
             (multi, pool2) =
               if quitEarly || null toEval
                 then (PackageMempoolAcceptResult quitState Map.empty, pool1)
@@ -742,8 +752,10 @@ acceptPackage opts ctx args pool0 package = case isWellFormedPackage package of
          in assemble final0 nonfinal multi pool3
   where
     step (final, nonfinal, quit, qstate, toEval, pool) tx
-      | Just e <- entryByWtxid pool wtxid = (Map.insert wtxid (InMempool e.vsize e.fee) final, nonfinal, quit, qstate, toEval, pool)
-      | Just e <- entryByTxid pool txid = (Map.insert wtxid (DifferentWitness e.wtxid) final, nonfinal, quit, qstate, toEval, pool)
+      | Just e <- entryByWtxid pool wtxid =
+          (Map.insert wtxid (InMempool e.vsize e.fee) final, nonfinal, quit, qstate, toEval, pool)
+      | Just e <- entryByTxid pool txid =
+          (Map.insert wtxid (DifferentWitness e.wtxid) final, nonfinal, quit, qstate, toEval, pool)
       | otherwise =
           let (single, pool') = acceptSubPackage opts ctx args pool [tx]
               r = fromMaybe (Rejected InputsMissingOrSpent Nothing) (Map.lookup wtxid single.results)
@@ -789,7 +801,7 @@ acceptPackage opts ctx args pool0 package = case isWellFormedPackage package of
         wtxid = txWitnessHash tx
 
 -- | @AcceptToMemoryPool@: judge one transaction and, unless it is a test,
--- put it in the pool. With 'bypassLimits' (a transaction back from a
+-- put it in the pool. With @bypass_limits@ (a transaction back from a
 -- block in a reorganisation) the fee rate, the TRUC rules and the spends
 -- of ephemeral dust are not checked, and the pool is not trimmed.
 acceptToMemoryPool ::
