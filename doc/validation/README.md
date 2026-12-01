@@ -263,3 +263,56 @@ loops. This is what makes loops (`OP_BEGIN`, `OP_UNTIL`) and functions
 its own input pays for. Relay is stricter than a block, and the node
 counts a script that only breaks the budget of relay as a mandatory
 failure.
+
+## The commitment to the coin set
+
+Validation takes the coins from the caller, and blocks below the anchor
+are not validated in full. A caller that loads a set of coins from
+anywhere (a snapshot, another program, a backup) needs a way to know it is
+the right one, and a caller that connects blocks wants to check its own
+set now and then. For that the library pins a commitment to the coin set:
+32 bytes that sum up the whole set, at the anchor and at a few later
+heights.
+
+The commitment is a multiset hash. Each coin is hashed alone, and the
+hashes are combined by an operation that ignores the order and can be
+undone: a product modulo a prime of 3072 bits (MuHash3072,
+`Haskoin.Crypto.MuHash`) or a sum of points of the curve secp256k1 (the EC
+multiset hash, `Haskoin.Crypto.EcMultiset`). Connecting a block removes
+the coins it spends and adds those it makes, at the cost of the block
+alone; undoing it does the opposite. A hash of the whole set in order
+(`hash_serialized_3`) would have to read the whole set again for each
+value, so it is not used.
+
+Neither node enforces such a commitment, but each computes one in its
+index of coin statistics (`-coinstatsindex=1`), so the values here can be
+checked against a real node:
+
+| Chain        | Hash             | What the node prints                          |
+|--------------|------------------|-----------------------------------------------|
+| Bitcoin      | MuHash3072       | `gettxoutsetinfo muhash <height>`, `muhash`   |
+| Bitcoin Cash | EC multiset hash | `gettxoutsetinfo ecmh <height>`, `ecmh`       |
+| Bitcoin Cash | MuHash3072       | `gettxoutsetinfo muhash_testing <height>`     |
+
+The value at a height is that of the set after connecting the block of
+that height. `ecmh_pubkey` is the running state of the EC multiset hash,
+the 33 bytes that the library writes for it. The hex is the digest
+reversed, as block hashes are printed (`commitmentToHex`).
+
+`Haskoin.Validation.UtxoHash` keeps the commitment: `emptyUtxoHash`
+chooses the hash of the network, `addCoin` and `removeCoin` change it by
+one coin, `connectBitcoinBlock` and `connectBitcoinCashBlock` (and their
+`disconnect` twins) apply the coins that the block functions of each chain
+report, and `utxoCommitment` gives the 32 bytes. The coins hashed are
+those of the set of the node: no output that can never be spent, nothing
+of the genesis block, and not the coinbases of blocks 91722 and 91812,
+which the repeated coinbases of BIP 30 replaced. The tests compare the
+value at every height of a regtest chain with each node, before and after
+undoing its blocks.
+
+What the commitment proves: a coin set with the pinned value is the set
+that the value was computed from, at that block, by whoever pinned it,
+unless the hash is broken. It does not prove that the set is the result
+of valid blocks; that rests on whoever pinned it and on the work of the
+chain above it. It is a convention of this library, not a rule of either
+chain.

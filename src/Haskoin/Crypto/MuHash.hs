@@ -190,7 +190,7 @@ inverseMod a = go muHashModulus (a `mod` muHashModulus) 0 1
       | r2 == 0 = if r1 == 1 then t1 `mod` muHashModulus else 0
       | otherwise =
           let (q, r) = r1 `quotRem` r2
-           in go r2 r (t2) (t1 - q * t2)
+           in go r2 r t2 (t1 - q * t2)
 
 -- | The state as the node serializes it.
 bytesOf :: MuHash -> ByteString
