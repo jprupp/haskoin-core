@@ -5,26 +5,190 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.0.0] - 2026-12-01
 
-This version breaks backwards compatibility in nine places: the six
-functions that give a nested SegWit address take the network, six functions
-of the difficulty rules return `Either`, the map of the memory header store
-is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
-`RejectCode` is a byte with names, `BadPayload` carries the payload,
-`psbtFee` takes the network, the test helper `SerialBox` asks for the
-cereal and binary instances of its type, and the index of a derivation path
-step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
+This release validates transactions and blocks, scripts included, by the
+rules of Bitcoin Core 32.1 and of Bitcoin Cash Node 29.2.0: see "Added"
+below and the new section "Validation" of the README. It is also a major
+release on purpose. Most functions that could raise an error out of pure
+code now say so in their type, a derivation path cannot hold an index out of
+range, and the types of the protocol machines name their node. It needs GHC
+9.10 or later.
+
+The comparison below is with 3.0.1. This entry also covers the changes made
+after 3.0.0 that 3.0.1 did not carry.
+
+### Breaking changes
+
+Every public signature that changed or went away, by area, and what to write
+instead. The sections "Changed" and "Removed" give the reasons.
+
+**Compiler.** GHC 9.10 or later (`base >= 4.20`), since `idx` takes a
+required type argument.
+
+**Derivation paths.** The index of a step is a `PathIndex`, 0 to 2^31 - 1,
+without the hard bit:
+
+- `Deriv :| 44 :| 0 :/ 1`, with indices of type `KeyIndex`: write
+  `Deriv :| idx 44 :| idx 0 :/ idx 1`. An index known only at run time goes
+  through `pathIndex :: Word32 -> Maybe PathIndex`.
+- The constructors `HardStep` and `SoftStep` are gone: `(:|)` and `(:/)` are
+  the constructors now, where they were pattern synonyms.
+- `Bip32HardIndex` and `Bip32SoftIndex` hold a `PathIndex`.
+- `xPrvChild` and `xPubChild` return a `PathIndex`; `splitKeyIndex` splits
+  the field `index` of a key into its hard bit and a `PathIndex`.
+- `cycleIndex :: PathIndex -> [PathIndex]`.
+
+**Extended keys.** Every derivation returns `Either String`, and takes a
+`PathIndex` where it took a `KeyIndex`. Handle the `Left` where you caught
+`DerivationException`:
+
+- `makeXPrvKey :: ByteString -> Either String XPrvKey`.
+- `prvSubKey`, `hardSubKey :: XPrvKey -> PathIndex -> Either String XPrvKey`,
+  and `pubSubKey :: XPubKey -> PathIndex -> Either String XPubKey`.
+- `prvSubKeys`, `hardSubKeys` and `pubSubKeys` give `Either String` of
+  their list.
+- `derivePath :: DerivPathI t -> XPrvKey -> Either String XPrvKey` and
+  `derivePubPath :: SoftPath -> XPubKey -> Either String XPubKey`. Write them
+  in place of `tryDerivePath` and `tryDerivePubPath`, which are gone.
+- `deriveAddr`, `deriveWitnessAddr` and `derivePathAddr` give `Either String`
+  of their pair, and `deriveAddrs`, `deriveWitnessAddrs` and
+  `derivePathAddrs` `Either String` of their list.
+- `deriveMSAddr`, `deriveMSAddrs`, `derivePathMSAddr` and `derivePathMSAddrs`
+  take a `PathIndex`.
+
+**Nested SegWit addresses.** They take the network first, and give no
+address where it has no SegWit:
+
+- `p2shP2wpkhAddr :: Network -> Hash160 -> Maybe Address`.
+- `pubKeyCompatWitnessAddr :: Network -> PublicKey -> Maybe Address`.
+- `payToNestedScriptAddress :: Network -> ScriptOutput -> Either String Address`.
+- `xPubCompatWitnessAddr :: Network -> XPubKey -> Maybe Address`.
+- `deriveCompatWitnessAddr ::
+  Network -> XPubKey -> PathIndex -> Either String (Address, PubKey)`, and
+  `deriveCompatWitnessAddrs` likewise with a list.
+
+**Other addresses.** `Address` has no `MarshalJSON Network` instance: write
+`addrToJSON net` and `addrToEncoding net`, which give `Maybe`, and
+`addrFromJSON net`. `Word5` no longer exports its constructor and has no
+`Ix` instance.
+
+**Blocks and headers.** A walk down a store that lacks a block, and the
+difficulty rules on a network made by hand, give an error value:
+
+- `nextWorkRequired`, `nextWorkRequiredWith`, `nextPowWorkRequired`,
+  `nextEdaWorkRequired`, `nextDaaWorkRequired` and `nextAsertWorkRequired`
+  give `m (Either String Word32)`.
+- `getSuitableBlock` and `lastNoMinDiff` give `m (Either String BlockNode)`,
+  `getParents` and `blockLocatorNodes` `m (Either String [BlockNode])`,
+  `blockLocator` `m (Either String BlockLocator)`, `mtp`
+  `m (Either String Timestamp)`, and `asertAnchor`
+  `m (Either String (Maybe BlockNode))`.
+- `computeTarget` gives `Either String Integer`, and `splitPoint`
+  `m (Maybe BlockNode)`.
+- `calcNextWork` and `computeAsertBits` give `Maybe Word32`, and
+  `encodeCompact :: Integer -> Maybe Word32`.
+- `medianTime :: NonEmpty Timestamp -> Timestamp`.
+- `mineBlock` and `appendBlocks` give `Maybe` of their header and list.
+- `type BlockMap = HashMap BlockHash ShortByteString`; `ShortBlockHash` and
+  `shortBlockHash` are gone.
+- `getAncestor` keeps its type, and gives `Nothing` where it raised an
+  error.
+
+**Networks.** `Network` has three new fields, `chain`, `anchor` and
+`utxoCommitments`, and has lost `replaceByFee`. Code that builds a `Network`
+field by field, or with its constructor, sets the three and drops the
+fourth; code that updates a copy of a network of the library compiles as
+before.
+
+**Peer-to-peer messages.** `bloomRelevantUpdate` takes the network first.
+`RejectCode` is a byte: the eight codes of BIP 61 are patterns, and a match on
+them needs a last case. `sockToHostAddress` returns `Maybe HostAddress`.
+
+**Protocol machines.** The types of `Haskoin.Network.Protocol` take the node
+they belong to, `Core` or `Bchn`: `Machine n`, `Connection n`, `Setup n`,
+`Env n`, `Input n`, `Effect n`, `Action n`, the verdicts, `Notification n`,
+`ConnectionType n`, `Permission n` and `TransportVersion n`. `machine`
+returns a `SomeMachine`: match `SomeMachine m`, and use `m` as before. A
+constructor that only one node has can only be written for that node.
+`BadPayload` takes the payload after the command.
+
+**Scripts and transactions.** `SigHashFlag` has no `Enum` instance: write
+`sigHashFlagValue`, `sigHashFlagOfValue` and `sigHashFlags`. `psbtFee` takes
+the network first. `==`, `compare` and `hash` of a `Tx` no longer see how its
+witness list is written, so the hash of a transaction is another number.
+
+**Utilities and test helpers.** `integerToBS` takes a `Natural`. `getBits`
+returns `Maybe ByteString`. `SerialBox` asks for `Serialize` and `Binary`
+instances besides `Serial`.
 
 ### Added
 
+- **Validation of transactions and blocks, scripts included, on both
+  chains.** `Haskoin.Validation`, a separate import, answers whether the
+  node of a network would take a transaction into its mempool
+  (`validateTransaction`), and connects a block to a set of coins
+  (`processBlock`), as Bitcoin Core 32.1 does on the Bitcoin networks and
+  Bitcoin Cash Node 29.2.0 on the Bitcoin Cash networks. A refusal carries
+  the reject string of the node (`invalidTxReason`, `invalidBlockReason`).
+  The code is pure: the caller hands it the coins that are spent
+  (`UtxoView`) and where the chain stands (`ChainContext`, which
+  `blockContext` and `transactionContext` read from the header chain), and
+  keeps the coins itself, with the changes of each block, which also undo
+  it. What one block leaves for the next, the state of the adaptive block
+  size limit of Bitcoin Cash, is a `ChainState` that the caller carries.
+  `processBlockSkipping` does not run again the scripts of transactions the
+  caller has checked, and `processBlockParallel` runs them as sparks.
+  Behind the entry are the modules of each node, which a program that
+  follows one chain may call with every option:
+  `Haskoin.Validation.BitcoinCore.{Interpreter,Transaction,Policy,Block}`
+  and `Haskoin.Validation.BitcoinCashNode.{Interpreter,Transaction,Policy,
+  Block,Abla}`, with an interpreter for each chain, ported from the node
+  line by line, and the shared `Haskoin.Validation.{Common,Amount,Merkle}`.
+  `Haskoin.Validation.UtxoMap` keeps a set of coins in memory for tests and
+  small tools. The test vectors of both nodes run whole, and differential
+  tests compare the verdicts with those of both nodes in Podman. See the
+  README and `doc/validation/README.md`.
+- **The anchor of validation.** Validation carries only the rules of today:
+  Taproot on Bitcoin, the upgrade of May 2026 on Bitcoin Cash. Each
+  network names the first block mined under them in its new field `anchor`,
+  a height and a hash; `Haskoin.Validation.Anchor` reads it, with the state
+  of the adaptive block size limit after the parent of the anchor on the
+  Bitcoin Cash networks. A block below the anchor is applied to the coins
+  without its scripts, on the strength of the work of the chain that leads
+  to the anchor; `connectBlocks` holds the anchor as it holds a checkpoint,
+  so a chain without it is refused. The anchors, and where each hash comes
+  from, are in `doc/validation/README.md`.
+- **The chain of a network is a field.** `Network` has a field `chain`, of
+  the new type `Chain` (`Bitcoin` or `BitcoinCash`), which says which node
+  the network follows. The code that guessed it from `sigHashForkId` (the
+  protocol machines, the Bloom filters, `opName`) asks it.
+- **The commitment to the coin set.** `Haskoin.Crypto.MuHash` (MuHash3072,
+  as Bitcoin Core computes it) and `Haskoin.Crypto.EcMultiset` (the EC
+  multiset hash of Bitcoin Cash Node) hash a set of coins in any order, a
+  coin at a time, and can take a coin out again. `Haskoin.Validation.UtxoHash`
+  keeps such a hash of the coin set as the node of the network does, and
+  gives the 32 bytes that its `gettxoutsetinfo` prints with
+  `-coinstatsindex=1`; the tests compare them with both nodes at every
+  height of a regtest chain. A network pins commitments in its new field
+  `utxoCommitments`, of the new type `UtxoCommitment`, so that a set of
+  coins loaded from elsewhere can be checked (`anchorStateFromSnapshot`,
+  `verifySnapshot`), and so that `processBlock` checks the set of a caller
+  that carries its hash (`withUtxoHash`). No value is pinned yet: the list
+  is empty on the eight networks of the library, and the values come in a
+  later release. `scripts/utxo-commitments.sh` reads them from a node.
 - **The flag `liquid` checks Liquid Haskell refinements.** It is off by
   default, so users and Stackage build as before. Built with it, the modules
   that ask for the plugin under `#ifdef LIQUID` are checked by Liquid Haskell
   0.9.12.2.1, with z3. `scripts/liquid.sh` runs this build in a work folder of
-  its own, under a memory cap. The first such module, `Haskoin.Util.Liquid`,
-  has a `head` of a list proved not empty and an index proved inside its
-  bytes. See "Liquid Haskell" in the README.
+  its own, under a memory cap. Eight modules ask for it: `Haskoin.Util.Liquid`,
+  a few small examples, and seven of validation, whose proofs say that the
+  opcode readers of both interpreters never read past the end of a script
+  and always move forward, that their loops end, that the numbers of
+  scripts stay within their sizes and ranges, that the stacks of Bitcoin
+  Cash count their items, that the Merkle root is computed for any list,
+  and that an amount converted to 64 bits is within `MAX_MONEY`. See
+  "Liquid Haskell" in the README and `doc/validation/liquid-haskell.md`.
 - **`getSendCompact` reads a `sendcmpct` message as the node of a network
   does.** It is in `Haskoin.Network.CompactBlock`, beside `getCompactBlock`
   and `getGetBlockTxn`, and `getMessage` uses it. See "Fixed" below.
@@ -66,18 +230,6 @@ step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
   path without `m` or `M`, which takes the kind of the key it is given: six
   cases now do, on the keys of BIP 32 test vectors 1 and 2 and from a key
   below the master key, whose text holds its depth. No code changed.
-- **`tryPrvSubKey`, `tryPubSubKey` and `tryHardSubKey` derive one child of
-  an extended key, with an error value.** They are in
-  `Haskoin.Crypto.Keys.Extended`, beside `prvSubKey`, `pubSubKey` and
-  `hardSubKey`, which throw `DerivationException` and were built on them.
-  They give `Left` for a parent at depth 255, which has no child, and for
-  an index of 2^31 or more. `xPubImport` and `xPrvImport` read a key at
-  depth 255, as Bitcoin Core does, so a program that derived one child of a
-  key it was given had to check the depth itself, catch an exception out of
-  pure code, or go through a path of one step with `tryDerivePubPath`. The
-  address functions get no form with an error value, since
-  `xPubAddr <$> tryPubSubKey key i` gives the address of `deriveAddr key i`.
-
 - **Tests at the bounds of the helpers of `Haskoin.Util`.** Three bounds
   could move with every test passing. `getMaybe` could read any tag byte but
   0x00 as `Just`: the one test of a wrong tag had no byte after it, so the
@@ -189,6 +341,58 @@ step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
 
 ### Changed
 
+- **The library builds with `-Wall` and four more warning flags, with no
+  warning.** The flags are `-Wall -Wcompat -Wincomplete-uni-patterns
+  -Wincomplete-record-updates -Wredundant-constraints`, for the library, the
+  tests and the benchmarks. Unused imports, shadowed names and incomplete
+  patterns are gone.
+- **Most functions that raised an error out of pure code give an error
+  value.** A partial function (`head`, `!!`, `last`, `fromJust`, `error`)
+  stopped a program far from the input that caused it, and nothing in its
+  type said so. The library no longer calls them on input it does not
+  control, and the types say where an answer may be missing:
+  - the header chain, on a store that lacks a block of the chain, and the
+    difficulty rules, on a network made by hand (see "Breaking changes");
+    `encodeCompact` for a number of more than 255 bytes; `mineBlock` and
+    `appendBlocks` when no nonce meets the target;
+  - every derivation of an extended key, and `makeXPrvKey` for a seed of a
+    wrong length;
+  - the JSON of an address with no text on the network, now
+    `addrToJSON` and `addrToEncoding`;
+  - `sockToHostAddress` for a socket that is neither IPv4 nor IPv6, such as
+    a Unix socket; `inetHostAddress` and `inet6HostAddress` build a host
+    address without one;
+  - `getBits` for bytes that do not hold the bits asked for, and
+    `integerToBS`, which takes a `Natural` and so has no negative number to
+    refuse;
+  - the flags of a hash type, whose `Enum` instance raised errors in
+    `toEnum`, `succ` and `pred`: `sigHashFlagValue`, `sigHashFlagOfValue`
+    and `sigHashFlags` take its place.
+
+  The readers of signatures, control blocks, PSBT keys, token prefixes and
+  word lists, the protocol machines, the Merkle trees and the generators of
+  `Haskoin.Util.Arbitrary` take their input apart without partial functions
+  too, with the answers they gave. The `IsString` instances of hashes,
+  paths, keys and commitments still raise an error on a bad literal, as the
+  README says, and so do the writer of a push of data too long for any
+  script and the writer of a compact block whose short ids do not fit six
+  bytes or whose positions do not increase.
+- **The types of the protocol machines name their node.** The verdicts,
+  notifications, actions, connection types, permissions and transports that
+  only one reference node has are typed for that node, by a parameter of
+  kind `Node` (`Core` or `Bchn`) on the types of
+  `Haskoin.Network.Protocol.Types`. Each machine takes the `Env`, `Input`
+  and `Setup` of its node and gives `Effect`s of its node. The machines used
+  to handle constructors that their node has no counterpart of, with an
+  answer made up for the purpose: ban scores on Bitcoin Cash Node for
+  verdicts that only Bitcoin Core gives, a score on Bitcoin Core for
+  `BlockRejected` and `TxRejected`, `HeadersLowWork` taken as accepted on
+  Bitcoin Cash Node. Those cases can no longer be written. `machine` gives a
+  `SomeMachine`, which holds a `Machine Core` or a `Machine Bchn`.
+- **The field `replaceByFee` of `Network` is gone.** Nothing in the library
+  read it, and neither reference node has such a parameter of the chain:
+  Bitcoin Core replaces a transaction of its mempool by rules of the mempool,
+  which are outside this library, and Bitcoin Cash Node does not replace.
 - **The index of a derivation path step is a `PathIndex`, which cannot be
   out of range, and the path builders cannot fail.** `PathIndex`, in
   `Haskoin.Crypto.Keys.Extended`, holds 0 to 2^31 - 1, the index of a step
@@ -248,9 +452,10 @@ step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
     [XPubKey] -> SoftPath -> Int -> PathIndex -> Either String [(Address, RedeemScript, PathIndex)]
   ```
 
-  The derivations keep their `Either` for a parent at depth 255 and for the
-  child that BIP 32 calls invalid, but "Invalid child derivation index" is
-  no longer one of their errors. `cycleIndex` always has its list.
+  The derivations give `Left` for a parent at depth 255, which has no
+  child, and for the child that BIP 32 calls invalid, which a list leaves
+  out, as BIP 32 asks; an index out of range is no longer one of their
+  errors, since it cannot be written. `cycleIndex` always has its list.
   `DerivationException` is gone, since nothing throws it. The generator
   `arbitraryPathIndex` is new in `Haskoin.Util.Arbitrary.Keys`.
 
@@ -290,19 +495,19 @@ step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
   pubKeyCompatWitnessAddr :: Network -> PublicKey -> Maybe Address
   payToNestedScriptAddress :: Network -> ScriptOutput -> Either String Address
   xPubCompatWitnessAddr :: Network -> XPubKey -> Maybe Address
-  deriveCompatWitnessAddr :: Network -> XPubKey -> KeyIndex -> Maybe (Address, PubKey)
+  deriveCompatWitnessAddr :: Network -> XPubKey -> PathIndex -> Either String (Address, PubKey)
   deriveCompatWitnessAddrs ::
-    Network -> XPubKey -> KeyIndex -> Maybe [(Address, PubKey, KeyIndex)]
+    Network -> XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
   ```
 
   Before, none took the network. `p2shP2wpkhAddr` and `xPubCompatWitnessAddr`
   returned an `Address`, `deriveCompatWitnessAddr` a pair and
-  `deriveCompatWitnessAddrs` a list, without `Maybe`.
+  `deriveCompatWitnessAddrs` a list, without `Maybe` or `Either`.
   `pubKeyCompatWitnessAddr` and `payToNestedScriptAddress` keep their result
   types.
 
   To migrate, pass the network, and handle `Nothing` or `Left` as "this
-  network has no such address". `deriveCompatWitnessAddrs` gives `Nothing`
+  network has no such address". `deriveCompatWitnessAddrs` gives `Left`
   and not an empty list there, so that a caller cannot take it for a wallet
   without addresses. The native SegWit functions (`pubKeyWitnessAddr`,
   `xPubWitnessAddr`, `payToWitnessScriptAddress` and the others) keep their
@@ -342,8 +547,8 @@ step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
   Before, each gave its result without `Either`. To migrate, handle `Left`
   as "this chain has no required work for that header". On the eight
   networks of the library the result is always `Right`, with the value it
-  had. `connectBlock`, `connectBlocks`, `nextPowWorkRequired` and
-  `nextAsertWorkRequired` keep their types. The new `daaFirstParent` gives
+  had. `connectBlock` and `connectBlocks` keep their types. The new
+  `daaFirstParent` gives
   the lowest height of a parent for which the DAA has an answer.
 - **The memory header store keeps every header: its map is keyed by the
   whole block hash.** `HeaderMemory`, the store behind the `BlockHeaders`
@@ -655,27 +860,9 @@ step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
   255. A key at depth 255 is a valid extended key, which `xPubImport` reads
   as Bitcoin Core does. So a program that makes multisig addresses from the
   keys of other parties, and handles the `Left`, could still be stopped by
-  the key of one party. The four functions now give
-  `Left "Maximum derivation depth exceeded"` and
-  `Left "Invalid child derivation index"`, the texts of `tryDerivePubPath`.
-  No type changes, and keys that derive give the addresses they gave.
-- **The documentation says when a derivation throws.** The Haddock of
-  `DerivationException` called it "very unlikely". That was true of one
-  cause only, the child key that BIP 32 calls invalid, less than once in
-  2^127 derivations. The others are ordinary values: a parent at depth 255,
-  an index of 2^31 or more, a path that leads below depth 255, a seed of a
-  wrong length. The Haddock now lists the five causes and the two ways of a
-  program that derives from a key it was given. Fourteen functions that
-  throw said nothing of it, and say it now: `prvSubKey`, `pubSubKey`,
-  `hardSubKey`, their three lists, `deriveAddr`, `deriveWitnessAddr`,
-  `deriveCompatWitnessAddr`, their three lists, `derivePathAddr` and
-  `derivePathAddrs`. For `deriveCompatWitnessAddr` and its list, `Nothing`
-  is about the network only: for a key without the child the result is
-  `Just`, and the exception comes when the address is used. The README said
-  "Functions that can fail return `Maybe` or `Either String`" and called
-  `derivePath` in its examples: its sections "Errors" and "Extended keys"
-  now name the functions that throw and the forms with an error value. No
-  code changed.
+  the key of one party. They now give `Left "Maximum derivation depth
+  exceeded"`, as every derivation does, and an index of 2^31 or more cannot
+  be written (see "Changed"). Keys that derive give the addresses they gave.
 - **A transaction is equal to itself however its witness list is written.**
   The witness of a `Tx` is a list beside the inputs, so one transaction has
   several lists: none or a list of empty stacks, with or without the empty
@@ -858,6 +1045,24 @@ step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
   - The message of the testnet4 genesis block lost its two slashes on its
     page, five links of the Haddocks led nowhere, and 16 module headers
     named their module by an old name. `Haskoin.Network.Data` has a header.
+
+### Removed
+
+- `DerivationException`, `tryDerivePath` and `tryDerivePubPath`: no
+  derivation throws, and `derivePath` and `derivePubPath` return
+  `Either String`.
+- The constructors `HardStep` and `SoftStep` of a derivation path: `(:|)`
+  and `(:/)` are the constructors.
+- `ShortBlockHash` and `shortBlockHash`: the memory header store is keyed by
+  the whole block hash.
+- The field `replaceByFee` of `Network`.
+- The `MarshalJSON Network Address` instance, which raised an error for an
+  address without text on the network: `addrToJSON`, `addrToEncoding` and
+  `addrFromJSON`.
+- The `Enum` instance of `SigHashFlag`: `sigHashFlagValue`,
+  `sigHashFlagOfValue` and `sigHashFlags`.
+- The constructor of `Word5`, from the exports, and its `Ix` instance, so
+  that a five-bit word is always below 32.
 
 ## [3.0.1] - 2026-11-30
 
