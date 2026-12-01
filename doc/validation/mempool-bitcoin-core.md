@@ -368,7 +368,12 @@ case.
   `cluster_linearize_tests.cpp` (its 227 graphs with their optimal orders
   are in `data/cluster_linearize_optimal.txt`), `txgraph_tests.cpp`,
   `mempool_tests.cpp`, the tests of `rbf_tests.cpp` on diagrams,
-  `calculate_cluster` of `miniminer_tests.cpp`, and `orphanage_tests.cpp`.
+  `calculate_cluster` of `miniminer_tests.cpp`, `orphanage_tests.cpp`,
+  and `rolling_bloom` of `bloom_tests.cpp` (the filters of recent
+  refusals), with the node's counts of false positives: the test draws
+  its data and tweaks as the node's random source does after
+  `SeedRandomForTest(SeedRand::ZEROS)`, ChaCha20 keyed with zeros, then
+  a new ChaCha20 for each 32 bytes of it (`RollingSpec`).
 - The fuzz targets of the node as QuickCheck properties, with their
   models: every topological subset and, for small clusters, every order
   (`fuzz/cluster_linearize.cpp`); a naive graph of ancestor sets compared
