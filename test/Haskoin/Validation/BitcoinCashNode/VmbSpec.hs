@@ -38,7 +38,7 @@
 -- runs always.
 module Haskoin.Validation.BitcoinCashNode.VmbSpec (spec) where
 
-import Control.Monad (foldM, forM, when)
+import Control.Monad (foldM, forM, forM_, when)
 import Data.Aeson qualified as A
 import Data.Aeson.Types qualified as A
 import Data.Bits (complement, (.&.), (.|.))
@@ -91,8 +91,10 @@ spec = do
     report "sample" tally
     tally.mismatches `shouldBe` []
     (tally.checked, tally.passed, tally.outOfScope) `shouldBe` (887, 887, 0)
-  describe "the full VMB vectors (HASKOIN_BCHN_SOURCE)" $
-    mapM_ fullPack ["2026", "2025", "2023", "2022"]
+  -- a group of its own for each pack, so that the test processes of
+  -- haskell-dev share them (slow-specs)
+  forM_ ["2026", "2025", "2023", "2022"] $ \p ->
+    describe ("the full VMB vectors of " <> T.unpack p <> " (HASKOIN_BCHN_SOURCE)") (fullPack p)
 
 -- | The standardness of a vector, and of a run.
 data Std = Invalid | NonStandard | Standard
