@@ -13,6 +13,7 @@
 -- Node 29.2.0, and of its @src\/test\/ec_multiset_tests.cpp@.
 module Haskoin.Crypto.MultisetHashSpec (spec) where
 
+import Crypto.Cipher.ChaCha qualified as ChaCha
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Short (fromShort)
@@ -24,7 +25,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Haskoin.Crypto.EcMultiset (EcMultiset, emptyEcMultiset, isEmpty)
 import Haskoin.Crypto.EcMultiset qualified as Ecmh
-import Haskoin.Crypto.Hash (Hash256 (..))
+import Haskoin.Crypto.Hash (Hash256 (..), sha256)
 import Haskoin.Crypto.MuHash (MuHash, emptyMuHash, muHashModulus)
 import Haskoin.Crypto.MuHash qualified as MuHash
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
@@ -93,6 +94,21 @@ muHashSpec = describe "MuHash3072" $ do
       B.length (runPutS (serialize emptyMuHash)) `shouldBe` 768
     it "the empty set is 1/1, little-endian" $
       runPutS (serialize emptyMuHash) `shouldBe` B.concat [B.cons 1 (B.replicate 383 0), B.cons 1 (B.replicate 383 0)]
+    it "reduces modulo the prime at each edge of its steps" $ do
+      let p = muHashModulus
+          top = 2 ^ (3072 :: Int)
+          edges = [0, 1, p - 1, p, p + 1, top - 1, top, top + 1, 2 * top, (p - 1) * (p - 1), top * top - 1]
+      map MuHash.muHashReduce edges `shouldBe` map (`mod` p) edges
+    prop "reduces any number of at least zero as mod does" $
+      forAll (listOf1 (chooseInteger (0, 2 ^ (64 :: Int) - 1))) $ \limbs ->
+        let x = foldr (\w acc -> acc * 2 ^ (64 :: Int) + w) 0 (take 96 limbs)
+         in MuHash.muHashReduce x === x `mod` muHashModulus
+    prop "the number of an item is its ChaCha20 stream, little-endian, modulo the prime" $
+      \a ->
+        let key = fromShort (sha256 (B.pack a)).get
+            (stream, _) = ChaCha.generate (ChaCha.initialize 20 key (B.replicate 12 0)) 384 :: (ByteString, ChaCha.State)
+            number = B.foldr (\byte acc -> acc * 256 + toInteger byte) 0 stream
+         in MuHash.muHashElement (B.pack a) === number `mod` muHashModulus
     it "a state that is too short is refused" $
       (runGetS deserialize (B.replicate 767 0) :: Either String MuHash)
         `shouldSatisfy` either (const True) (const False)
@@ -211,6 +227,12 @@ ecMultisetSpec = describe "EC multiset hash" $ do
          in Ecmh.ecMultisetFromBytes (Ecmh.ecMultisetBytes m) === Just m
     prop "a different item gives a different digest" $
       \a b -> a /= b ==> Ecmh.finalize (ecOf [B.pack a]) =/= Ecmh.finalize (ecOf [B.pack b])
+    prop "changeItems adds and removes as insert and remove one by one" $
+      forAll items $ \xs -> forAll items $ \ys ->
+        Ecmh.changeItems xs ys === foldr Ecmh.remove (ecOf xs) ys
+    it "changeItems of nothing, and of items that cancel, is the empty set" $ do
+      isEmpty (Ecmh.changeItems [] []) `shouldBe` True
+      isEmpty (Ecmh.changeItems ["x", "y"] ["y", "x"]) `shouldBe` True
   where
     d12 = "fabafd38d07370982a34547daf5b57b8a4398696d6fd2294788abda07b1faaaf"
     d123 = "1cbccda23d7ce8c5a8b008008e1738e6bf9cffb1d5b86a92a4e62b5394a636e2"

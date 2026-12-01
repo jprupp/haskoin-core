@@ -286,14 +286,25 @@ removeRawCoin op value script height coinbase h = case h of
 connectCoins :: BlockHeight -> BlockHash -> CoinChanges -> UtxoHash -> UtxoHash
 connectCoins height hash changes h0
   | height == 0 = h0
-  | otherwise = foldl' add (foldl' remove h0 changes.spent) (kept height hash changes.created)
+  | otherwise = changeCoins (kept height hash changes.created) changes.spent h0
 
 -- | Undo 'connectCoins' of the same block: remove the coins it made, put
 -- back those it spent.
 disconnectCoins :: BlockHeight -> BlockHash -> CoinChanges -> UtxoHash -> UtxoHash
 disconnectCoins height hash changes h0
   | height == 0 = h0
-  | otherwise = foldl' add (foldl' remove h0 (kept height hash changes.created)) changes.spent
+  | otherwise = changeCoins changes.spent (kept height hash changes.created) h0
+
+-- | Add the first coins and remove the second. The EC multiset hash adds
+-- the points of all of them at once ('Ecmh.changeItems'), which saves an
+-- inversion on the curve for each coin; MuHash3072 has nothing to gain
+-- from it, and goes coin by coin.
+changeCoins :: [(OutPoint, Utxo)] -> [(OutPoint, Utxo)] -> UtxoHash -> UtxoHash
+changeCoins added removed h = case h of
+  MuHashState _ -> foldl' add (foldl' remove h removed) added
+  EcmhState m -> EcmhState (m <> Ecmh.changeItems (map bytes added) (map bytes removed))
+  where
+    bytes (op, c) = utxoHashBytes UtxoEcmh op c
 
 add :: UtxoHash -> (OutPoint, Utxo) -> UtxoHash
 add h (op, c) = addCoin op c h
