@@ -74,7 +74,7 @@ binary :: Word8 -> Integer -> Integer -> Either ScriptError Integer
 binary op a b = do
   out <- runOp op [encodeNumber b, encodeNumber a]
   case out of
-    [x] -> decodeNumber False maxIntegerSizeBigInt x
+    [x] -> decodeNumber False NumberSizeBigInt x
     _ -> Left ErrUnknown
 
 -- | What the node computes, with its range.
@@ -105,30 +105,29 @@ encodingSpec = describe "encoding" $ do
           ]
     forM_ cases $ \(n, bytes) -> do
       encodeNumber n `shouldBe` bytes
-      decodeNumber True 8 bytes `shouldBe` Right n
+      decodeNumber True NumberSizeLegacy bytes `shouldBe` Right n
   it "takes 10,000 bytes at most, and 2^79999 - 1 at most" $ do
     B.length (encodeNumber maxBig) `shouldBe` 10000
     B.length (encodeNumber (maxBig + 1)) `shouldBe` 10001
-    decodeNumber True 10000 (encodeNumber maxBig) `shouldBe` Right maxBig
-    decodeNumber True 10000 (encodeNumber (negate maxBig)) `shouldBe` Right (negate maxBig)
-    decodeNumber True 10000 (encodeNumber (maxBig + 1)) `shouldBe` Left ErrInvalidNumberRangeBigInt
+    decodeNumber True NumberSizeBigInt (encodeNumber maxBig) `shouldBe` Right maxBig
+    decodeNumber True NumberSizeBigInt (encodeNumber (negate maxBig)) `shouldBe` Right (negate maxBig)
+    decodeNumber True NumberSizeBigInt (encodeNumber (maxBig + 1)) `shouldBe` Left ErrInvalidNumberRangeBigInt
     inNumberRange True maxBig `shouldBe` True
     inNumberRange True (maxBig + 1) `shouldBe` False
     inNumberRange False (2 ^ (63 :: Int) - 1) `shouldBe` True
     inNumberRange False (-(2 ^ (63 :: Int))) `shouldBe` False
   it "names the range of the size that was asked for" $ do
-    decodeNumber True 4 "\x00\x00\x00\x00\x01" `shouldBe` Left ErrInvalidNumberRange32Bit
-    decodeNumber True 5 "\x00\x00\x00\x00\x00\x01" `shouldBe` Left ErrInvalidNumberRange32Bit
-    decodeNumber True 8 (B.replicate 9 1) `shouldBe` Left ErrInvalidNumberRange64Bit
-    decodeNumber True 9 (B.replicate 10 1) `shouldBe` Left ErrInvalidNumberRangeBigInt
+    decodeNumber True NumberSize5 "\x00\x00\x00\x00\x00\x01" `shouldBe` Left ErrInvalidNumberRange32Bit
+    decodeNumber True NumberSizeLegacy (B.replicate 9 1) `shouldBe` Left ErrInvalidNumberRange64Bit
+    decodeNumber True NumberSizeBigInt (B.replicate 10001 1) `shouldBe` Left ErrInvalidNumberRangeBigInt
   it "refuses a number that is not minimal, only when asked" $ do
     forM_ ["\x00", "\x80", "\x01\x00", "\x7f\x80", "\x00\x00\x80"] $ \bytes -> do
-      decodeNumber True 8 bytes `shouldBe` Left ErrMinimalNum
-      isMinimallyEncoded 8 bytes `shouldBe` False
-    decodeNumber False 8 "\x80" `shouldBe` Right 0
-    decodeNumber False 8 "\x01\x80" `shouldBe` Right (-1)
+      decodeNumber True NumberSizeLegacy bytes `shouldBe` Left ErrMinimalNum
+      isMinimallyEncoded NumberSizeLegacy bytes `shouldBe` False
+    decodeNumber False NumberSizeLegacy "\x80" `shouldBe` Right 0
+    decodeNumber False NumberSizeLegacy "\x01\x80" `shouldBe` Right (-1)
     forM_ ["\xff\x00", "\xff\x80", "\x80\x00"] $ \bytes ->
-      isMinimallyEncoded 8 bytes `shouldBe` True
+      isMinimallyEncoded NumberSizeLegacy bytes `shouldBe` True
   it "makes any string minimal as OP_BIN2NUM does" $ do
     minimallyEncode "" `shouldBe` ""
     minimallyEncode "\x00\x00\x00" `shouldBe` ""
@@ -255,12 +254,12 @@ nodeVectorsSpec = describe "bigint_test_vectors.json (HASKOIN_BCHN_SOURCE)" $ do
         if inNumberRange True n
           then do
             (B.length bytes <= 10000) `shouldBe` True
-            decodeNumber True 10000 bytes `shouldBe` Right n
+            decodeNumber True NumberSizeBigInt bytes `shouldBe` Right n
             let in64 = abs n <= 2 ^ (63 :: Int) - 1
-            decodeNumber True 8 bytes `shouldBe` (if in64 then Right n else Left ErrInvalidNumberRange64Bit)
+            decodeNumber True NumberSizeLegacy bytes `shouldBe` (if in64 then Right n else Left ErrInvalidNumberRange64Bit)
           else do
             (B.length bytes > 10000) `shouldBe` True
-            decodeNumber True 10000 bytes `shouldBe` Left ErrInvalidNumberRangeBigInt
+            decodeNumber True NumberSizeBigInt bytes `shouldBe` Left ErrInvalidNumberRangeBigInt
   where
     withVectors act = do
       root <- lookupEnv "HASKOIN_BCHN_SOURCE"

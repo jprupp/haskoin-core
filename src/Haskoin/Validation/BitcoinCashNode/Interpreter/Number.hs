@@ -27,13 +27,18 @@
 -- it. Division and remainder truncate toward zero, as in C++ ('quot' and
 -- 'rem'); shifts to the right round toward minus infinity, as in C++20.
 --
--- A number is read only from bytes no longer than the size asked for, and
--- 'clampInt32' and 'toInt64Clamped' return values in the range of their
--- type, so that their conversion from 'Integer' never wraps around.
+-- The size of a read is a t'NumberSize', with only the three sizes of the
+-- node. A number is read only from bytes no longer than that size, and
+-- 'clampInt32' and 'toInt64Clamped' return the value clamped to the range
+-- of their type, so that their conversion from 'Integer' never wraps
+-- around: properties of the tests (@InvariantSpec@) check both, the clamps
+-- at each bound and across the whole 'Integer' domain.
 module Haskoin.Validation.BitcoinCashNode.Interpreter.Number
   ( -- * Limits
     maxIntegerSizeLegacy,
     maxIntegerSizeBigInt,
+    NumberSize (..),
+    numberSizeBytes,
     inNumberRange,
 
     -- * Encoding
@@ -67,6 +72,28 @@ maxIntegerSizeLegacy = 8
 maxIntegerSizeBigInt :: Int
 maxIntegerSizeBigInt = 10000
 
+-- | The longest number that a read accepts. The node takes any size; its
+-- interpreter passes only these three, and the error of a number too long
+-- depends on which. A type with only the sizes in use rules out any other
+-- when the program compiles, and names the error by a match.
+data NumberSize
+  = -- | 5 bytes: the operand of @OP_CHECKLOCKTIMEVERIFY@ and
+    -- @OP_CHECKSEQUENCEVERIFY@
+    NumberSize5
+  | -- | 'maxIntegerSizeLegacy' bytes
+    NumberSizeLegacy
+  | -- | 'maxIntegerSizeBigInt' bytes
+    NumberSizeBigInt
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The size in bytes.
+numberSizeBytes :: NumberSize -> Int
+numberSizeBytes size = case size of
+  NumberSize5 -> 5
+  NumberSizeLegacy -> maxIntegerSizeLegacy
+  NumberSizeBigInt -> maxIntegerSizeBigInt
+{-# INLINE numberSizeBytes #-}
+
 -- | Is the number in the range of the node (@validRange@)? With 'True', the
 -- range of big integers, [-2^79999 + 1, 2^79999 - 1]; with 'False', that of
 -- @int64_t@ without its smallest value, [-2^63 + 1, 2^63 - 1].
@@ -83,31 +110,29 @@ bigIntMax = 1 `shiftL` (maxIntegerSizeBigInt * 8 - 1) - 1
 
 -- | Check that bytes are a number of at most the given size, and minimally
 -- encoded when asked (@throwIfInvalidScriptNumEncoding@). A string too long
--- fails with the error of the range of that size: big integer above 8
--- bytes, 64 bits at 8, 32 bits below (5 bytes is the size of the operand of
--- @OP_CHECKLOCKTIMEVERIFY@).
+-- fails with the error of the range of that size: big integer, 64 bits,
+-- or 32 bits for the 5 bytes of the operand of @OP_CHECKLOCKTIMEVERIFY@.
 --
 -- It succeeds only on bytes no longer than the size.
-checkNumberEncoding :: Bool -> Int -> ByteString -> Either ScriptError ()
+checkNumberEncoding :: Bool -> NumberSize -> ByteString -> Either ScriptError ()
 checkNumberEncoding requireMinimal maxSize bytes
-  | B.length bytes > maxSize = Left rangeError
+  | B.length bytes > numberSizeBytes maxSize = Left rangeError
   | requireMinimal && not (isMinimallyEncoded maxSize bytes) = Left ErrMinimalNum
   | otherwise = Right ()
   where
-    rangeError
-      | maxSize > maxIntegerSizeLegacy = ErrInvalidNumberRangeBigInt
-      | maxSize == maxIntegerSizeLegacy = ErrInvalidNumberRange64Bit
-      | otherwise = ErrInvalidNumberRange32Bit
+    rangeError = case maxSize of
+      NumberSizeBigInt -> ErrInvalidNumberRangeBigInt
+      NumberSizeLegacy -> ErrInvalidNumberRange64Bit
+      NumberSize5 -> ErrInvalidNumberRange32Bit
 
 -- | Read a number off the stack, as the constructor of @CScriptNum@ or
 -- @FastBigNum@ does: the arguments are whether minimal encoding is
 -- required (@MINIMALDATA@) and the largest size in bytes.
 --
 -- A number is read only from bytes no longer than the size.
-decodeNumber :: Bool -> Int -> ByteString -> Either ScriptError Integer
-decodeNumber requireMinimal maxSize bytes = case checkNumberEncoding requireMinimal maxSize bytes of
-  Left e -> Left e
-  Right checked -> checked `seq` Right (fromBytes bytes)
+decodeNumber :: Bool -> NumberSize -> ByteString -> Either ScriptError Integer
+decodeNumber requireMinimal maxSize bytes =
+  fromBytes bytes <$ checkNumberEncoding requireMinimal maxSize bytes
 
 -- | The value of bytes without any check (@set_vch@, @unserialize@): a
 -- negative zero is zero.
@@ -135,9 +160,9 @@ encodeNumber n
 -- | Is the number encoded in the fewest bytes, and no longer than the
 -- size given (@ScriptNumEncoding::IsMinimallyEncoded@)? A negative zero is
 -- not minimal.
-isMinimallyEncoded :: Int -> ByteString -> Bool
+isMinimallyEncoded :: NumberSize -> ByteString -> Bool
 isMinimallyEncoded maxSize bytes
-  | B.length bytes > maxSize = False
+  | B.length bytes > numberSizeBytes maxSize = False
   | otherwise = case B.unsnoc bytes of
       Nothing -> True
       Just (body, top)

@@ -107,7 +107,8 @@ import Haskoin.Validation.BitcoinCashNode.Interpreter
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Eval (evalScript)
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Metrics (emptyMetrics)
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Number
-  ( decodeNumber,
+  ( NumberSize (..),
+    decodeNumber,
     encodeNumber,
     isMinimallyEncoded,
     minimallyEncode,
@@ -2128,8 +2129,8 @@ propertySpec = describe "properties of the port of Bitcoin Cash Node, one path a
     forAll genNumber $ \n ->
       abs n <= largest ==>
         let e = encodeNumber n
-         in decodeNumber True 10000 e === Right n
-              .&&. isMinimallyEncoded 10000 e === True
+         in decodeNumber True NumberSizeBigInt e === Right n
+              .&&. isMinimallyEncoded NumberSizeBigInt e === True
               .&&. minimallyEncode e === e
   prop "padding a number leaves its value, and OP_BIN2NUM takes the padding off" $
     forAll genNumber $ \n -> forAll (choose (1, 5)) $ \extra ->
@@ -2142,7 +2143,7 @@ propertySpec = describe "properties of the port of Bitcoin Cash Node, one path a
                   <> B.singleton (top Bits..&. 0x7f)
                   <> B.replicate (extra - 1) 0
                   <> B.singleton (top Bits..&. 0x80)
-         in decodeNumber False 10000 padded === Right n
+         in decodeNumber False NumberSizeBigInt padded === Right n
               .&&. minimallyEncode padded === e
               .&&. (fst <$> runFree [padded] (ops [OP_BIN2NUM])) === Right [e]
   prop "the arithmetic of the interpreter is that of Integer" $

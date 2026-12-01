@@ -111,7 +111,7 @@ data Env = Env
     -- | upgrade 12
     may2026 :: !Bool,
     maxElem :: !Int,
-    maxInt :: !Int,
+    maxInt :: !NumberSize,
     rangeError :: !ScriptError
   }
 
@@ -218,7 +218,7 @@ evalScript flags ctx nIn metrics0 stack0 script
           vmLimits = vmLimitsOn,
           may2026 = hasFlag flags enableMay2026,
           maxElem = if vmLimitsOn then maxScriptElementSize else maxScriptElementSizeLegacy,
-          maxInt = if vmLimitsOn then maxIntegerSizeBigInt else maxIntegerSizeLegacy,
+          maxInt = if vmLimitsOn then NumberSizeBigInt else NumberSizeLegacy,
           rangeError = if vmLimitsOn then ErrInvalidNumberRangeBigInt else ErrInvalidNumberRange64Bit
         }
     -- See "Why it ends" in the header.
@@ -328,7 +328,7 @@ number env = decodeNumber env.requireMinimal env.maxInt
 -- | Read a number of at most 8 bytes, as an @int64_t@ (@CScriptNum@ with
 -- @maxIntegerSizeLegacy@ and @getint64@).
 smallNumber :: Env -> ByteString -> Either ScriptError Int64
-smallNumber env bytes = toInt64Clamped <$> decodeNumber env.requireMinimal maxIntegerSizeLegacy bytes
+smallNumber env bytes = toInt64Clamped <$> decodeNumber env.requireMinimal NumberSizeLegacy bytes
 
 checkRange :: Env -> Integer -> Either ScriptError Integer
 checkRange env n
@@ -360,7 +360,7 @@ exec env op fExec frame vm = case op of
     | not (hasFlag env.flags verifyCheckLockTimeVerify) -> done vm
     | otherwise -> do
         x <- topItem
-        n <- decodeNumber env.requireMinimal 5 x
+        n <- decodeNumber env.requireMinimal NumberSize5 x
         when (n < 0) $ Left ErrNegativeLocktime
         unless (checkLockTime n) $ Left ErrUnsatisfiedLocktime
         done vm
@@ -368,7 +368,7 @@ exec env op fExec frame vm = case op of
     | not (hasFlag env.flags verifyCheckSequenceVerify) -> done vm
     | otherwise -> do
         x <- topItem
-        n <- decodeNumber env.requireMinimal 5 x
+        n <- decodeNumber env.requireMinimal NumberSize5 x
         when (n < 0) $ Left ErrNegativeLocktime
         if n .&. sequenceDisableFlag /= 0
           then done vm
