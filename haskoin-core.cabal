@@ -146,6 +146,7 @@ library
       Haskoin.Validation.BitcoinCashNode.Block
       Haskoin.Validation.BitcoinCashNode.Policy
       Haskoin.Validation.BitcoinCashNode.Transaction
+      Haskoin.Validation.BitcoinCore.Interpreter
       Haskoin.Validation.BitcoinCore.Interpreter.Error
       Haskoin.Validation.BitcoinCore.Interpreter.Eval
       Haskoin.Validation.BitcoinCore.Interpreter.Flags
@@ -153,6 +154,7 @@ library
       Haskoin.Validation.BitcoinCore.Interpreter.Script
       Haskoin.Validation.BitcoinCore.Interpreter.SigHash
       Haskoin.Validation.BitcoinCore.Interpreter.Signature
+      Haskoin.Validation.BitcoinCore.Interpreter.Verify
       Haskoin.Validation.Common
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
