@@ -1362,6 +1362,52 @@ after it. `Mempool.Reorg` does what blocks do to the pool, and
 which transactions to fetch from peers and which orphans to keep.
 [`doc/validation/mempool-bitcoin-core-policy.md`](doc/validation/mempool-bitcoin-core-policy.md)
 describes the order of the checks, the choices and the tests.
+#### The mempool of Bitcoin Cash Node
+
+`Haskoin.Validation.BitcoinCashNode.Mempool.*` keeps a mempool as Bitcoin
+Cash Node 29.2.0 keeps it, to relay transactions exactly as the node does:
+its pool, the acceptance of a transaction with the node's reject reasons and
+codes, double-spend proofs, the orphan transactions, and the tracking of
+which peer to ask for which transaction. The pool is a value: each step
+takes it and returns a new one, and the clock and the coins of the chain are
+arguments.
+
+```haskell
+{-# LANGUAGE OverloadedRecordDot #-}
+import Data.Int (Int64)
+import Data.Text (Text)
+import Haskoin.Network.Constants (bch)
+import Haskoin.Transaction.Common (Tx)
+import Haskoin.Validation.BitcoinCashNode.Mempool.Accept
+import Haskoin.Validation.BitcoinCashNode.Mempool.Pool
+import Haskoin.Validation.BitcoinCashNode.Policy (defaultPolicy)
+import Haskoin.Validation.BitcoinCashNode.Transaction (rejectReason)
+import Haskoin.Validation.Common (ChainContext, UtxoView)
+
+-- | Offer a transaction to the mempool at this time: the new pool, and the
+-- reject reason of the node if it refused it.
+offer :: UtxoView -> ChainContext -> Int64 -> Tx -> Pool -> (Pool, Maybe Text)
+offer coins context now tx pool = (result.pool, either (Just . reason) (const Nothing) result.outcome)
+  where
+    env =
+      AcceptEnv
+        { policy = defaultPolicy,
+          network = bch,
+          context,
+          coins,
+          maxMempool = defaultMaxMempool,
+          expiry = defaultMempoolExpiry,
+          now,
+          doubleSpendProofs = True
+        }
+    result = acceptToMemoryPool env (defaultAcceptOptions now) tx pool
+    reason r = rejectReason r.reason
+```
+
+Its pool differs from Bitcoin Core's: no ancestor limits, no replacement,
+no package mining; on a reorganisation it takes every transaction again.
+[`doc/validation/mempool-bitcoin-cash-node.md`](doc/validation/mempool-bitcoin-cash-node.md)
+says what it is, what is ported, and how exact each part is.
 
 ### Peer-to-peer messages
 
@@ -1571,6 +1617,8 @@ modules you need, or to import it qualified.
 | `Haskoin.Validation.NodeFiles.*`       | The block and undo files of a node, and the map of its chain        |
 | `Haskoin.Validation.BitcoinCore.*`     | Rules and script interpreter of Bitcoin Core (separate imports)     |
 | `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter and ABLA of Bitcoin Cash Node (separate imports) |
+| `Haskoin.Validation.BitcoinCashNode.Mempool.*` | The mempool of Bitcoin Cash Node and its relay state (separate imports) |
+| `Haskoin.Network.Bloom.Rolling`        | The rolling Bloom filter of both nodes (separate import)            |
 | `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)     |
 | `Haskoin.Crypto.EcMultiset`            | The EC multiset hash of Bitcoin Cash Node (separate import)         |
 

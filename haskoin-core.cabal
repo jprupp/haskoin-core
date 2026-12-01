@@ -99,6 +99,7 @@ extra-source-files:
     doc/protocol/README.md
     doc/validation/audit-bitcoin-cash-node.md
     doc/validation/liquid-haskell.md
+    doc/validation/mempool-bitcoin-cash-node.md
     doc/validation/mempool-bitcoin-core-policy.md
     doc/validation/README.md
 

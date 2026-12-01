@@ -149,6 +149,24 @@ instances besides `Serial`.
   has the refusals that need a mempool, and `rejectDetails` and
   `txStateString` give the debug message of the node. Compared with the node
   in 33 scenarios; see `doc/validation/mempool-bitcoin-core-policy.md`.
+- **The mempool of Bitcoin Cash Node, `Haskoin.Validation.BitcoinCashNode.Mempool.*`.**
+  A pure port of the mempool of Bitcoin Cash Node 29.2.0 and of its relay
+  state, as values: the pool (`Pool`: entries, the index by fee rate,
+  trimming in memory as the node counts it, expiry, the rolling minimum fee,
+  removals for blocks and conflicts, block templates, `check`), acceptance
+  (`acceptToMemoryPool` of `Mempool.Accept`, with the node's reject reasons
+  and codes, and reorganisations), double-spend proofs (`Mempool.DoubleSpendProof`,
+  `Mempool.ProofStorage`), orphan transactions (`Mempool.Orphanage`), the
+  request tracker (`Mempool.TxRequest`) and the handling of `inv`, `tx`,
+  `notfound` and `dsproof-beta` (`Mempool.Relay`). Tested with the node's unit
+  tests and step by step against a real node. `TxError` of
+  `Haskoin.Validation.BitcoinCashNode.Transaction` has six new constructors
+  for the reasons of the mempool (`TxAlreadyInMempool`, `TxMempoolConflict`,
+  `TxAlreadyKnown`, `TxAbsurdlyHighFee`, `TxMempoolMinFeeNotMet`,
+  `TxMempoolFull`), and `RejectCode` two (`RejectDuplicate`, `RejectHighFee`).
+  See `doc/validation/mempool-bitcoin-cash-node.md`.
+- **The rolling Bloom filter, `Haskoin.Network.Bloom.Rolling`.** The
+  `CRollingBloomFilter` of both nodes, bit for bit, as a value.
 - **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
   a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
   constant memory. A snapshot is verified against the hashes that the node

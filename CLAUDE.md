@@ -185,6 +185,8 @@ Read a file before any work on what its line names.
 - `claude-notes/mempool-policy.md`: the relay rules over a pool
   (`Mempool.Accept`, `Reorg`, `Orphanage`, `TxRequest`, `TxDownload`), the
   model pool and the scenarios against Bitcoin Core.
+- `claude-notes/mempool-bchn.md`: the mempool of Bitcoin Cash Node
+  (`...BitcoinCashNode.Mempool.*`), its specs and the comparison with the node.
 - `claude-notes/protocol.md`: the protocol machines of the reference nodes
   (`Haskoin.Network.Protocol`), their report in `doc/protocol/` and citations.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer

@@ -445,6 +445,10 @@ script cache of the node does.
 The steps below are those of the code, in its order, which is the order of
 Bitcoin Cash Node 29.2.0: the first step that fails gives the reason.
 
+The steps of a transaction below need no mempool. The mempool of the node,
+with the steps that need one (conflicts, double-spend proofs, the fee of a
+full mempool), is in [mempool-bitcoin-cash-node.md](mempool-bitcoin-cash-node.md).
+
 ### A transaction for the mempool
 
 `acceptToMemoryPool` of `Haskoin.Validation.BitcoinCashNode.Policy`. The

@@ -42,12 +42,19 @@
 --
 -- = Left out, because it needs a mempool or the set of coins
 --
+-- "Haskoin.Validation.BitcoinCashNode.Mempool.Accept" runs these rules with
+-- a mempool ("Haskoin.Validation.BitcoinCashNode.Mempool.Pool") and adds
+-- what needs one:
+--
 -- * @txn-already-in-mempool@, @txn-mempool-conflict@, double-spend proofs.
 -- * @txn-already-known@: the outputs of the transaction already in the set
 --   of coins.
 -- * @mempool min fee not met@ and @mempool full@: the fee rate a full
 --   mempool asks for, by virtual size ('virtualTransactionSize').
 -- * @absurdly-high-fee@: an argument of the RPC, not a rule.
+--
+-- The following are left out there too:
+--
 -- * The second run of the scripts with the flags of the next block
 --   (@CheckInputsFromMempoolAndCache@), and the comparison of its SigChecks
 --   with those of the first run. The node does it to fill its script cache,

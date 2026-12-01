@@ -59,9 +59,9 @@
 --
 -- = Errors
 --
--- 'TxError' has one constructor for each reject reason of the node, relay
--- and script reasons included, and 'rejectReason' gives the string of the
--- node. One constructor is not a reason of the node: 'TxUnknownMedianTime'
+-- 'TxError' has one constructor for each reject reason of the node, relay,
+-- mempool ("Haskoin.Validation.BitcoinCashNode.Mempool.Accept") and script
+-- reasons included, and 'rejectReason' gives the string of the node. One constructor is not a reason of the node: 'TxUnknownMedianTime'
 -- says that the caller did not give a fact the rules need ('isNodeReason').
 -- Reasons that no transaction can reach once its outputs are read by
 -- "Haskoin.Script.CashToken" have no constructor: a token amount that is
