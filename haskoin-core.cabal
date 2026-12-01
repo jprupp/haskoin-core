@@ -134,6 +134,13 @@ library
       Haskoin.Crypto.MuHash
       Haskoin.Crypto.Signature
       Haskoin.Network
+      Haskoin.Network.AddrMan
+      Haskoin.Network.AddrMan.Address
+      Haskoin.Network.AddrMan.Asmap
+      Haskoin.Network.AddrMan.Internal
+      Haskoin.Network.AddrMan.NetGroup
+      Haskoin.Network.AddrMan.Random
+      Haskoin.Network.AddrMan.Serial
       Haskoin.Network.BlockFilter
       Haskoin.Network.Bloom
       Haskoin.Network.Bloom.Rolling
