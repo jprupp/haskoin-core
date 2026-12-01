@@ -73,7 +73,7 @@
 --   that node instead ('verifyCashSnapshotAgainst'): the result then says
 --   'TrustCaller', so the two can never be confused.
 --
--- The result is a 'SnapshotStart': the t'ChainState' to validate the next
+-- The result is a t'SnapshotStart': the t'ChainState' to validate the next
 -- block from, with the running hash of the coins.
 module Haskoin.Validation.Snapshot
   ( -- * Metadata
@@ -824,15 +824,15 @@ data PinCheck
   | -- | the network pins no commitment at that height: not checked
     NoPinAtHeight
   | -- | a commitment is pinned, but the reader did not compute the hash of
-    -- the coins ('utxoHash' off): not checked
+    -- the coins (the option @utxoHash@ off): not checked
     PinNotComputed
   deriving (Eq, Show)
 
 -- | A snapshot that passed, and how to go on from it.
 --
 -- What the caller still has to do: its header chain (with its proof of
--- work, from 'Haskoin.Block.Headers.connectBlocks') must hold 'blockHash'
--- at 'height' on its best chain; it stores the coins it read; and it
+-- work, from 'Haskoin.Block.Headers.connectBlocks') must hold @blockHash@
+-- at @height@ on its best chain; it stores the coins it read; and it
 -- connects the blocks from @height + 1@ with 'Haskoin.Validation.processBlock'
 -- from 'state'. The blocks up to the snapshot are then not validated by it
 -- at all, from the anchor to the base block included: the snapshot stands
@@ -930,7 +930,7 @@ verifyCashSnapshotWith ablaPins net s = do
 
 -- | What a caller read from a node of its own, for a snapshot of Bitcoin
 -- Cash at a height that the library does not pin: @gettxoutsetinfo ecmh
--- <height>@ (with @-coinstatsindex=1@) for the commitment, and
+-- \<height\>@ (with @-coinstatsindex=1@) for the commitment, and
 -- @getblockheader@ of the block for the state of the size limit.
 data CallerCommitment = CallerCommitment
   { height :: !BlockHeight,

@@ -140,7 +140,7 @@ snapshotTests = do
     let pinned = btcRegTest {utxoCommitments = [(d.height, d.hash, pin)]}
     fmap (.pinCheck) (verifyBitcoinSnapshotWith [entry] pinned s) `shouldBe` Right PinMatched
   it "refuses the snapshot against the constants of the node, which are for another chain" $ \run -> do
-    s <- either (fail . show) (return . snd) (readAll btcRegTest (optionsAt run.tipDump.height) 65536 run.tipDump.bytes)
+    s <- summaryOf run.tipDump
     verifyBitcoinSnapshot btcRegTest s `shouldBe` Left (UnknownBase run.tipDump.hash)
     let refused = readAll btcRegTest (defaultReadOptions btcRegTest) 65536 run.tipDump.bytes
     fmap (const ()) refused `shouldBe` Left (UnknownBase run.tipDump.hash)
@@ -217,7 +217,8 @@ fileTests = do
       (h, either (const Nothing) (Just . (== expected) . Just) r) `shouldBe` (h, Just True)
   it "gives the muhash of the node at several heights from the changes of the blocks in any order" $ \run -> do
     undos <- fileUndos run
-    let deltas = [(h, either (error . show) (utxoDelta btcRegTest h (headerHash b.header)) (changesOf undos h b)) | (h, b) <- run.blocks, h > 0]
+    let deltaOf h b = either (error . show) (utxoDelta btcRegTest h (headerHash b.header)) (changesOf undos h b)
+        deltas = [(h, deltaOf h b) | (h, b) <- run.blocks, h > 0]
     forM_ [50, 101, 103, run.earlyDump.height, run.tip] $ \upTo -> do
       let shuffled = sortOn (\(h, _) -> (h * 7919) `mod` 104729) [d | d@(h, _) <- deltas, h <= upTo]
           total = mconcat (map snd shuffled)
@@ -243,11 +244,11 @@ fileTests = do
               [ unmask mask (r.place.offset - 8) record == recordOnDisk file r.place 32
               | (file, r) <- undoPlaces,
                 r.txCount == length b.txs - 1,
-                isRight (checkUndo b.header.prev (B.drop 8 (unmask mask (r.place.offset - 8) (recordOnDisk file r.place 32))))
+                isRight (checkUndo b.header.prev (B.drop 8 (unmask mask (offsetOf r.place) (onDisk' file r))))
               ]
         (h, or matching) `shouldBe` (h, True)
         decodeUndo btcRegTest (B.take (B.length record - 40) (B.drop 8 record)) `shouldBe` Right undo
-  it "fails the commitment when an undo record lies about an amount, and the checksum when its bytes change" $ \run -> do
+  it "fails the commitment when an undo record lies about an amount, and the checksum on other bytes" $ \run -> do
     undos <- fileUndos run
     let spending = [(h, b) | (h, b) <- run.blocks, length b.txs > 1]
     case spending of
@@ -256,8 +257,10 @@ fileTests = do
         let lie = case undo of
               (c : cs) : rest -> (c {output = c.output {value = c.output.value + 1}} : cs) : rest
               other -> other
-            honest = either (error . show) (utxoDelta btcRegTest h (headerHash b.header)) (blockUndoChanges btcRegTest h b undo)
-            lying = either (error . show) (utxoDelta btcRegTest h (headerHash b.header)) (blockUndoChanges btcRegTest h b lie)
+            hash = headerHash b.header
+            deltaOf u = either (error . show) (utxoDelta btcRegTest h hash) (blockUndoChanges btcRegTest h b u)
+            honest = deltaOf undo
+            lying = deltaOf lie
         (honest == lying) `shouldBe` False
         checkUndo b.header.prev (flipAt 3 raw) `shouldSatisfy` isLeft
         checkUndo b.header.prev raw `shouldSatisfy` isRight
@@ -277,7 +280,8 @@ fileBlocks :: Run -> IO [Block]
 fileBlocks run = do
   mask <- either fail return (xorKey (fromMaybe B.empty (Map.lookup "xor.dat" run.files)))
   magic <- maybe (fail "magic") return (diskMagic btcRegTest)
-  fmap concat . forM [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "blk" name]] $ \(n, bytes) -> do
+  let numbered = [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "blk" name]]
+  fmap concat . forM numbered $ \(n, bytes) -> do
     walk <- either (fail . show) return =<< blockRecords magic mask n 0 (bytesFile bytes)
     forM walk.records $ \r -> do
       let hash = headerHash r.header
@@ -289,9 +293,12 @@ fileUndos :: Run -> IO [(UndoRecord, ByteString)]
 fileUndos run = do
   mask <- either fail return (xorKey (fromMaybe B.empty (Map.lookup "xor.dat" run.files)))
   magic <- maybe (fail "magic") return (diskMagic btcRegTest)
-  fmap concat . forM [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "rev" name]] $ \(n, bytes) -> do
+  let numbered = [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "rev" name]]
+  fmap concat . forM numbered $ \(n, bytes) -> do
     walk <- either (fail . show) return =<< undoRecords magic mask n 0 (bytesFile bytes)
-    return [(r, unmask mask r.place.offset (B.take (r.place.size + 32) (B.drop r.place.offset bytes))) | r <- walk.records]
+    let raw :: UndoRecord -> ByteString
+        raw r = unmask mask r.place.offset (B.take (r.place.size + 32) (B.drop r.place.offset bytes))
+    return [(r, raw r) | r <- walk.records]
 
 -- | The records of every file of a kind, with the bytes of their file.
 recordPlaces ::
@@ -312,6 +319,10 @@ recordOnDisk file p tl = B.take (8 + p.size + tl) (B.drop (p.offset - 8) file)
 
 recordHash :: BlockRecord -> BlockHash
 recordHash r = headerHash r.header
+
+-- | An undo record with its checksum as it is on disk.
+onDisk' :: ByteString -> UndoRecord -> ByteString
+onDisk' file r = recordOnDisk file r.place 32
 
 offsetOf :: Place -> Int
 offsetOf p = p.offset - 8
@@ -342,7 +353,8 @@ longestChain headers = reverse (walk tipHash)
     byHash = Map.fromList [(headerHash h, h) | h <- headers]
     heightOf = Map.fromList [(headerHash h, depth h) | h <- headers]
     depth h = maybe (0 :: Int) (\p -> 1 + depth p) (Map.lookup h.prev byHash)
-    tipHash = fst (foldl (\(b, d) (k, v) -> if v > d then (k, v) else (b, d)) (headerHash (headOf headers), -1) (Map.toList heightOf))
+    deeper (b, d) (k, v) = if v > d then (k, v) else (b, d)
+    tipHash = fst (foldl deeper (headerHash (headOf headers), -1) (Map.toList heightOf))
     walk h = h : maybe [] (\hd -> if Map.member hd.prev byHash then walk hd.prev else []) (Map.lookup h byHash)
     headOf (x : _) = x
     headOf [] = error "no header"
@@ -429,15 +441,18 @@ setup node = do
   muhashes <- fmap Map.fromList . forM [0 .. tip] $ \h -> do
     r <- rpc node "gettxoutsetinfo" [String "muhash", Number (fromIntegral h)]
     (,) h <$> textAt "muhash" r
-  serializedAtTip <- textAt "hash_serialized_3" =<< rpc node "gettxoutsetinfo" [String "hash_serialized_3", Null, Bool False]
+  serializedAtTip <-
+    textAt "hash_serialized_3" =<< rpc node "gettxoutsetinfo" [String "hash_serialized_3", Null, Bool False]
   tmp <- getTemporaryDirectory
   let dir = tmp </> ("haskoin-snapshot-" <> nodeName node)
   createDirectoryIfMissing True dir
   tipDump <- dump node dir "/tmp/utxo.dat" [String "/tmp/utxo.dat", String "latest"]
-  earlyDump <- dump node dir "/tmp/utxo104.dat" [String "/tmp/utxo104.dat", String "rollback", object ["rollback" .= (104 :: Int)]]
+  let rollback = object ["rollback" .= (104 :: Int)]
+  earlyDump <- dump node dir "/tmp/utxo104.dat" [String "/tmp/utxo104.dat", String "rollback", rollback]
   copyFromNode node "/chain/regtest/blocks" (dir </> "blocks")
   names <- listDirectory (dir </> "blocks")
-  files <- fmap Map.fromList . forM [n | n <- names, n == "xor.dat" || fileNumber "blk" n /= Nothing || fileNumber "rev" n /= Nothing] $ \n ->
+  let wanted n = n == "xor.dat" || fileNumber "blk" n /= Nothing || fileNumber "rev" n /= Nothing
+  files <- fmap Map.fromList . forM (filter wanted names) $ \n ->
     (,) n <$> B.readFile (dir </> "blocks" </> n)
   removeDirectoryRecursive dir
   chain' <- readChain node

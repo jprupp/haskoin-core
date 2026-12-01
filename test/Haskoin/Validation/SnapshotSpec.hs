@@ -178,11 +178,12 @@ swapTwo xs = case xs of
 -- to 150.
 sampleCoins :: Int -> [(OutPoint, Utxo)]
 sampleCoins n = sortOn (\(op, _) -> (op.hash, op.index)) $
-  [ (OutPoint (txid i) (fromIntegral j), Utxo (TxOut (value i j) (scriptOf (i + j))) (fromIntegral (i `mod` 151)) (j == 0 && even i))
+  [ (OutPoint (txid i) (fromIntegral j), Utxo (TxOut (value i j) (scriptOf (i + j))) (heightOf i) (j == 0 && even i))
   | i <- [1 .. n],
     j <- [0 .. i `mod` 3]
   ]
   where
+    heightOf i = fromIntegral (i `mod` 151)
     value i j = fromIntegral (i * 1000 + j) * (if even i then 100000 else 1)
     scriptOf k = case k `mod` 9 of
       0 -> B.pack [0x76, 0xa9, 20] <> B.replicate 20 (fromIntegral k) <> B.pack [0x88, 0xac]
@@ -200,10 +201,12 @@ txid i = TxHash (sha256 (runPutS (serialize (fromIntegral i :: Word32))))
 
 -- | 'sampleCoins' with tokens on some of them.
 cashSampleCoins :: Int -> [(OutPoint, Utxo)]
-cashSampleCoins n = [(op, if i `mod` 4 == 0 then withToken i u else u) | (i, (op, u)) <- zip [0 :: Int ..] (sampleCoins n)]
+cashSampleCoins n =
+  [(op, if i `mod` 4 == 0 then withToken i u else u) | (i, (op, u)) <- zip [0 :: Int ..] (sampleCoins n)]
   where
     withToken i u =
-      let t = TokenData (txid (i + 1000)) (max 1 (fromIntegral i)) (if even i then Just (NFToken MintingCapability "abc") else Nothing)
+      let nft = if even i then Just (NFToken MintingCapability "abc") else Nothing
+          t = TokenData (txid (i + 1000)) (max 1 (fromIntegral i)) nft
           pfx = fromMaybe (error "token") (encodeTokenPrefix t)
        in withScript (pfx <> u.output.script) u
 
@@ -288,7 +291,8 @@ readerSpec = describe "the reader, as PopulateAndValidateSnapshot" $ do
   it "refuses bad magic bytes" $
     firstErr (B.pack [0xf0, 0x0f, 0x00, 0xf0, 0x00] <> B.drop 5 file) `shouldBe` Just BadMagicBytes
   it "refuses another version" $
-    mapM_ (\v -> firstErr (B.take 5 file <> B.pack [v, 0] <> B.drop 7 file) `shouldBe` Just (UnsupportedVersion (fromIntegral v))) [0, 1, 3]
+    mapM_ (\v -> firstErr (B.take 5 file <> B.pack [v, 0] <> B.drop 7 file)
+      `shouldBe` Just (UnsupportedVersion (fromIntegral v))) [0, 1, 3]
   it "refuses the version of Bitcoin Cash on Bitcoin" $
     firstErr (B.take 5 file <> B.pack [0x01, 0xbc] <> B.drop 7 file) `shouldBe` Just (UnsupportedVersion 0xbc01)
   it "names the network of another magic, or says it is unknown" $ do
@@ -341,7 +345,8 @@ readerSpec = describe "the reader, as PopulateAndValidateSnapshot" $ do
   it "refuses a long script that ends beyond the file" $ do
     let f = rawFile btcRegTest [(txid 1, [(0, B.pack [0, 0, 0x8a, 0x95, 0xc0, 0xbb, 0x00])])]
     mapM_
-      (\size -> either Just (const Nothing) (readAll btcRegTest (opts 150) size f) `shouldBe` Just (BadOrTruncated 0 "end of data"))
+      (\size -> either Just (const Nothing) (readAll btcRegTest (opts 150) size f)
+        `shouldBe` Just (BadOrTruncated 0 "end of data"))
       [1, 3, 100]
   it "notes the first coin out of order, without refusing it" $ do
     let f = rawFileOf btcRegTest (swapTwo coins)
@@ -353,7 +358,8 @@ readerSpec = describe "the reader, as PopulateAndValidateSnapshot" $ do
 -- | A compressed coin of bytes chosen by hand: a height code, an amount
 -- and a script of 6 bytes at most, uncompressed.
 coinBytes :: Word64 -> Word64 -> ByteString -> ByteString
-coinBytes code amount script = putV code <> putV (compressAmount amount) <> putV (fromIntegral (B.length script) + 6) <> script
+coinBytes code amount script =
+  putV code <> putV (compressAmount amount) <> putV (fromIntegral (B.length script) + 6) <> script
 
 putV :: Word64 -> ByteString
 putV = diskVarIntBytes
@@ -364,7 +370,9 @@ rawFile :: Network -> [(TxHash, [(Word32, ByteString)])] -> ByteString
 rawFile net groups =
   metadataBytes (snapshotMetadata net base (fromIntegral (sum (map (length . snd) groups))) Nothing)
     <> mconcat
-      [ runPutS (serialize t) <> compactBytes (length cs) <> mconcat [compactBytes (fromIntegral i) <> c | (i, c) <- cs]
+      [ runPutS (serialize t)
+          <> compactBytes (length cs)
+          <> mconcat [compactBytes (fromIntegral i) <> c | (i, c) <- cs]
       | (t, cs) <- groups
       ]
 
@@ -410,7 +418,8 @@ verifySpec = describe "the verification of a snapshot of Bitcoin" $ do
   it "refuses a base block the node does not know, and another height" $ do
     verifyBitcoinSnapshotWith [] btcRegTest s `shouldBe` Left (UnknownBase base)
     verifyBitcoinSnapshot btcRegTest s `shouldBe` Left (UnknownBase base)
-    verifyBitcoinSnapshotWith [AssumeutxoData 149 good 777 base] btcRegTest s `shouldBe` Left (BaseHeightMismatch 150 149)
+    verifyBitcoinSnapshotWith [AssumeutxoData 149 good 777 base] btcRegTest s
+      `shouldBe` Left (BaseHeightMismatch 150 149)
   it "refuses coins out of order" $ do
     let s' = either (error . show) snd (readAll btcRegTest (opts 150) 4096 (rawFileOf btcRegTest (swapTwo coins)))
     verifyBitcoinSnapshotWith [entry] btcRegTest s' `shouldBe` Left (NotInNodeOrder (firstOf coins))
@@ -418,7 +427,8 @@ verifySpec = describe "the verification of a snapshot of Bitcoin" $ do
     verifyBitcoinSnapshotWith [entry] bchRegTest s `shouldBe` Left WrongChain
   it "has the constants of Bitcoin Core 32.1" $ do
     map (.height) (assumeutxoData btc) `shouldBe` [840000, 880000, 910000, 935000, 965000]
-    fmap (serializedHashToHex . (.hashSerialized)) (assumeutxoForHash (assumeutxoData btc) "0000000000000000000320283a032748cef8227873ff4872689bf23f1cda83a5")
+    let block840000 = "0000000000000000000320283a032748cef8227873ff4872689bf23f1cda83a5"
+    fmap (serializedHashToHex . (.hashSerialized)) (assumeutxoForHash (assumeutxoData btc) block840000)
       `shouldBe` Just "a2a5521b1b5ab65f67818e5e8eccabb7171a517f9e2382208f77687310768f96"
   where
     zero = "0000000000000000000000000000000000000000000000000000000000000001"
@@ -437,7 +447,8 @@ cashSpec = describe "snapshots of Bitcoin Cash" $ do
   it "gives the coins and the state of the size limit back" $ do
     fmap (\(cs, x) -> (cs == coins, x.metadata.ablaState, x.metadata.version)) (readAll bchRegTest cashOpts 7 file)
       `shouldBe` Right (True, abla, cashSnapshotVersion)
-    fmap (\(cs, x) -> (cs == coins, x.metadata.ablaState)) (readAll bchRegTest cashOpts 7 (writeAll bchRegTest 150 base Nothing coins))
+    let noAbla = writeAll bchRegTest 150 base Nothing coins
+    fmap (\(cs, x) -> (cs == coins, x.metadata.ablaState)) (readAll bchRegTest cashOpts 7 noAbla)
       `shouldBe` Right (True, Nothing)
   it "takes the file against values from the caller's node, and says so" $ do
     let r = verifyCashSnapshotAgainst caller bchRegTest s
@@ -451,11 +462,15 @@ cashSpec = describe "snapshots of Bitcoin Cash" $ do
     verifyCashSnapshot bchRegTest s `shouldBe` Left (NoPinnedCommitmentAt 150)
     verifyCashSnapshot bchRegTest {utxoCommitments = [(150, base, ecmh)]} s `shouldBe` Left (NoPinnedAblaState 150)
   it "refuses another commitment, state of the size limit or block" $ do
-    verifyCashSnapshotAgainst (CallerCommitment 150 base one abla) bchRegTest s `shouldBe` Left (CommitmentMismatch 150 one ecmh)
-    verifyCashSnapshotAgainst (CallerCommitment 150 base ecmh Nothing) bchRegTest s `shouldBe` Left (AblaStateMismatch Nothing abla)
-    verifyCashSnapshotAgainst (CallerCommitment 151 base ecmh abla) bchRegTest s `shouldBe` Left (BaseHeightMismatch 150 151)
+    verifyCashSnapshotAgainst (CallerCommitment 150 base one abla) bchRegTest s
+      `shouldBe` Left (CommitmentMismatch 150 one ecmh)
+    verifyCashSnapshotAgainst (CallerCommitment 150 base ecmh Nothing) bchRegTest s
+      `shouldBe` Left (AblaStateMismatch Nothing abla)
+    verifyCashSnapshotAgainst (CallerCommitment 151 base ecmh abla) bchRegTest s
+      `shouldBe` Left (BaseHeightMismatch 150 151)
     let other = "0000000000000000000000000000000000000000000000000000000000000def"
-    verifyCashSnapshotAgainst (CallerCommitment 150 other ecmh abla) bchRegTest s `shouldBe` Left (PinnedBlockDiffers 150 other base)
+    verifyCashSnapshotAgainst (CallerCommitment 150 other ecmh abla) bchRegTest s
+      `shouldBe` Left (PinnedBlockDiffers 150 other base)
     verifyCashSnapshotAgainst caller btcRegTest s `shouldBe` Left WrongChain
   it "refuses a file read without the hash of its coins" $ do
     let s' = either (error . show) snd (readAll bchRegTest (noHash cashOpts) 333 file)

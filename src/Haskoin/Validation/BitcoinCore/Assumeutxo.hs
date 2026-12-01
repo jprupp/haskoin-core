@@ -61,7 +61,7 @@ instance Show SerializedHash where
 
 -- | For the literals of the constants, in the order the node prints. Hex
 -- that is not 32 bytes is a mistake of the program, and an error when the
--- value is used, as for a literal 'BlockHash'.
+-- value is used, as for a literal t'BlockHash'.
 instance IsString SerializedHash where
   fromString s = SerializedHash (fromString s :: BlockHash).get
 

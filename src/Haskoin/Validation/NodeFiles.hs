@@ -28,7 +28,7 @@
 -- the coins the block spends to an undo file. With its undo record, each
 -- block is complete by itself, so blocks can be read in any order and on
 -- every core, with no lookup ('blockUndoChanges'). And since the hashes of
--- the coin set ignore order and combine ('Haskoin.Validation.UtxoHash.UtxoDelta'),
+-- the coin set ignore order and combine (@UtxoDelta@ of "Haskoin.Validation.UtxoHash"),
 -- the changes of a range of blocks can be hashed apart and checked against
 -- a commitment at the end of the range: an undo record that lied about a
 -- coin would not match ('rangeDelta'). See the section "Starting without a

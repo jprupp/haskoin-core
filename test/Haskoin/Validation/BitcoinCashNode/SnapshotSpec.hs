@@ -50,7 +50,16 @@ import Haskoin.Util.Helpers (decodeHex, encodeHex)
 import Haskoin.Validation
 import Haskoin.Validation.BitcoinCashNode.Abla (AblaState (..))
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Context (OutputTokens (..))
-import Haskoin.Validation.BitcoinCashNode.ScenarioSpec (Scenario (..), blockAt, fundingTx, p2pkhOf, pubOf, scenarios, signP2pkh, spendFunding)
+import Haskoin.Validation.BitcoinCashNode.ScenarioSpec
+  ( Scenario (..),
+    blockAt,
+    fundingTx,
+    p2pkhOf,
+    pubOf,
+    scenarios,
+    signP2pkh,
+    spendFunding,
+  )
 import Haskoin.Validation.BitcoinCashNode.Transaction (outputTokens, txId)
 import Haskoin.Validation.NodeFiles
 import Haskoin.Validation.Snapshot
@@ -101,7 +110,9 @@ spec = describe "snapshots and node files, against Bitcoin Cash Node" $
       fmap (.trust) (verifyCashSnapshotWith (\h -> if h == snapHeight then c.ablaState else Nothing) pinned s)
         `shouldBe` Right TrustLibraryPin
       verifyCashSnapshot bchRegTest s `shouldBe` Left (NoPinnedCommitmentAt snapHeight)
-      fmap (const ()) (verifyCashSnapshotAgainst (CallerCommitment c.height c.blockHash c.commitment Nothing) bchRegTest s) `shouldSatisfy` isLeft
+      let noAbla = CallerCommitment c.height c.blockHash c.commitment Nothing
+      fmap (const ()) (verifyCashSnapshotAgainst noAbla bchRegTest s)
+        `shouldSatisfy` isLeft
     it "continues from the snapshot to the tip as the full replay does" $ \run -> do
       (file, _, start) <- snapshotOf run
       (coins, _) <- either (fail . show) return (readAll bchRegTest (optionsAt snapHeight) 1000 file)
@@ -127,10 +138,12 @@ spec = describe "snapshots and node files, against Bitcoin Cash Node" $
           `shouldBe` (h, Just True)
     it "gives the ecmh of the node at several heights from the changes in any order" $ \run -> do
       undos <- fileUndos run
-      let deltas = [(h, either (error . show) (utxoDelta bchRegTest h (headerHash b.header)) (changesOf undos h b)) | (h, b) <- run.blocks, h > 0]
+      let deltaOf h b = either (error . show) (utxoDelta bchRegTest h (headerHash b.header)) (changesOf undos h b)
+          deltas = [(h, deltaOf h b) | (h, b) <- run.blocks, h > 0]
       forM_ [101, 102, 103, snapHeight, run.tip] $ \upTo -> do
         let total = mconcat (map snd (sortOn (\(h, _) -> (h * 7919) `mod` 104729) [d | d@(h, _) <- deltas, h <= upTo]))
-        (upTo, commitmentToHex . utxoCommitment <$> deltaUtxoHash bchRegTest total) `shouldBe` (upTo, Map.lookup upTo run.ecmhs)
+        (upTo, commitmentToHex . utxoCommitment <$> deltaUtxoHash bchRegTest total)
+          `shouldBe` (upTo, Map.lookup upTo run.ecmhs)
     it "writes the block and undo records of the node byte for byte, from processBlock, masked as on disk" $ \run -> do
       let mask = noXorKey
       magic <- maybe (fail "magic") return (diskMagic bchRegTest)
@@ -151,7 +164,7 @@ spec = describe "snapshots and node files, against Bitcoin Cash Node" $
                 [ unmask mask (r.place.offset - 8) record == recordOnDisk file r.place 32
                 | (file, r) <- undoPlaces,
                   r.txCount == length b.txs - 1,
-                  isRight (checkUndo b.header.prev (B.drop 8 (unmask mask (r.place.offset - 8) (recordOnDisk file r.place 32))))
+                  isRight (checkUndo b.header.prev (B.drop 8 (unmask mask (offsetOf r.place) (onDisk' file r))))
                 ]
           (h, or matching) `shouldBe` (h, True)
           decodeUndo bchRegTest (B.take (B.length record - 40) (B.drop 8 record)) `shouldBe` Right undo
@@ -163,7 +176,8 @@ spec = describe "snapshots and node files, against Bitcoin Cash Node" $
           let lie = case undo of
                 (c : cs) : rest -> (c {output = c.output {value = c.output.value + 1}} : cs) : rest
                 other -> other
-              delta u = either (error . show) (utxoDelta bchRegTest h (headerHash b.header)) (blockUndoChanges bchRegTest h b u)
+              hash = headerHash b.header
+              delta u = either (error . show) (utxoDelta bchRegTest h hash) (blockUndoChanges bchRegTest h b u)
           (delta undo == delta lie) `shouldBe` False
           checkUndo b.header.prev (flipAt 5 raw) `shouldSatisfy` isLeft
           checkUndo b.header.prev raw `shouldSatisfy` isRight
@@ -200,14 +214,16 @@ snapshotOf run = do
 fileBlocks :: Run -> IO [Block]
 fileBlocks run = do
   magic <- maybe (fail "magic") return (diskMagic bchRegTest)
-  fmap concat . forM [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "blk" name]] $ \(n, bytes) -> do
+  let numbered = [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "blk" name]]
+  fmap concat . forM numbered $ \(n, bytes) -> do
     walk <- either (fail . show) return =<< blockRecords magic noXorKey n 0 (bytesFile bytes)
     forM walk.records $ \r -> either fail return =<< readBlock noXorKey (bytesFile bytes) r.place (headerHash r.header)
 
 fileUndos :: Run -> IO [(UndoRecord, ByteString)]
 fileUndos run = do
   magic <- maybe (fail "magic") return (diskMagic bchRegTest)
-  fmap concat . forM [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "rev" name]] $ \(n, bytes) -> do
+  let numbered = [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "rev" name]]
+  fmap concat . forM numbered $ \(n, bytes) -> do
     walk <- either (fail . show) return =<< undoRecords magic noXorKey n 0 (bytesFile bytes)
     return [(r, B.take (r.place.size + 32) (B.drop r.place.offset bytes)) | r <- walk.records]
 
@@ -230,6 +246,10 @@ recordOnDisk file p tl = B.take (8 + p.size + tl) (B.drop (p.offset - 8) file)
 
 recordHash :: BlockRecord -> BlockHash
 recordHash r = headerHash r.header
+
+-- | An undo record with its checksum as it is on disk.
+onDisk' :: ByteString -> UndoRecord -> ByteString
+onDisk' file r = recordOnDisk file r.place 32
 
 offsetOf :: Place -> Int
 offsetOf p = p.offset - 8
@@ -272,11 +292,17 @@ setup node = do
       goods = [fst (s.spends c) | (s, c) <- zip scenarios coins]
       spent = concat coins
       feeOf :: Tx -> Word64
-      feeOf tx = sum [maybe 0 (.output.value) (lookup i.outpoint spent) | i <- tx.inputs] - sum (map (.value) tx.outputs)
+      feeOf tx =
+        sum [maybe 0 (.output.value) (lookup i.outpoint spent) | i <- tx.inputs] - sum (map (.value) tx.outputs)
       value2 = (snd coinbase2).output.value
       burn =
         signP2pkh True 0 [snd coinbase2] $
-          Tx 2 [TxIn (fst coinbase2) B.empty 0xffffffff] [TxOut 0 (B.pack [0x6a, 0x01, 0x07]), TxOut (value2 - 6000) (p2pkhOf 0)] [] 0
+          Tx
+            2
+            [TxIn (fst coinbase2) B.empty 0xffffffff]
+            [TxOut 0 (B.pack [0x6a, 0x01, 0x07]), TxOut (value2 - 6000) (p2pkhOf 0)]
+            []
+            0
   tip102 <- tipHeader node
   submit node (blockAt bchRegTest tip102 103 (sum (map feeOf goods) + 6000) (burn : goods))
   _ <- rpc node "generatetoaddress" [Number 4, String addr]
@@ -293,7 +319,8 @@ setup node = do
     ecmh <- textAt "ecmh" e
     mtp <- fromInteger <$> (asInt =<< at "mediantime" hdr)
     let int k = hdr ^? key "ablastate" . key k . _Integer
-        abla = AblaState <$> (fromInteger <$> int "blocksize") <*> (fromInteger <$> int "epsilon") <*> (fromInteger <$> int "beta")
+        num k = fromInteger <$> int k
+        abla = AblaState <$> num "blocksize" <*> num "epsilon" <*> num "beta"
     b <- fromHex =<< asText =<< rpc node "getblock" [hash, Number 0]
     return (h, ecmh, mtp, abla, b)
   tmp <- getTemporaryDirectory
@@ -301,12 +328,15 @@ setup node = do
   createDirectoryIfMissing True dir
   copyFromNode node "/chain/regtest/blocks" (dir </> "blocks")
   names <- listDirectory (dir </> "blocks")
-  files <- fmap Map.fromList . forM [n | n <- names, n == "xor.dat" || fileNumber "blk" n /= Nothing || fileNumber "rev" n /= Nothing] $ \n ->
+  let wanted n = n == "xor.dat" || fileNumber "blk" n /= Nothing || fileNumber "rev" n /= Nothing
+  files <- fmap Map.fromList . forM (filter wanted names) $ \n ->
     (,) n <$> B.readFile (dir </> "blocks" </> n)
   removeDirectoryRecursive dir
   let blocks = [(h, b) | (h, _, _, _, b) <- info]
       mtps = Map.fromList [(h, m) | (h, _, m, _, _) <- info]
-      run0 = Run {node, tip, ecmhs = Map.fromList [(h, e) | (h, e, _, _, _) <- info], ablas = Map.fromList [(h, a) | (h, _, _, Just a, _) <- info], blocks, mtps, changes = Map.empty, sets = Map.empty, files}
+      ecmhs = Map.fromList [(h, e) | (h, e, _, _, _) <- info]
+      ablas = Map.fromList [(h, a) | (h, _, _, Just a, _) <- info]
+      run0 = Run {node, tip, ecmhs, ablas, blocks, mtps, changes = Map.empty, sets = Map.empty, files}
       step (set, st, chs, kept) (h, b) =
         case processBlock bchRegTest st (ctxOf run0 h) (utxoMapView set) b of
           Left e -> error ("processBlock " <> show h <> ": " <> show e)

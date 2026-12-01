@@ -85,12 +85,14 @@ walkSpec = describe "the walk of a file" $ do
   it "stops at the zeros the node reserved, which it does not mask" $
     ends magic key (masked <> B.replicate 100 0) `shouldBe` Just (Right (2, Reserved (B.length plain)))
   it "stops at bytes that are no record" $
-    ends magic key (masked <> unmask key (B.length plain) (B.replicate 20 0x55)) `shouldBe` Just (Right (2, NotARecord (B.length plain)))
+    ends magic key (masked <> unmask key (B.length plain) (B.replicate 20 0x55))
+      `shouldBe` Just (Right (2, NotARecord (B.length plain)))
   it "refuses a record cut short" $ do
     ends magic key (B.take (B.length masked - 1) masked) `shouldBe` Just (Left (TruncatedRecord 4 149))
     ends magic key (B.take 160 masked) `shouldBe` Just (Left (TruncatedRecord 4 149))
   it "walks undo records with their checksum" $ do
-    let undo = unmask key 0 (record magic (B.singleton 0) (B.replicate 32 9) <> record magic (B.pack [1, 0]) (B.replicate 32 9))
+    let sums = B.replicate 32 9
+        undo = unmask key 0 (record magic (B.singleton 0) sums <> record magic (B.pack [1, 0]) sums)
     fmap (fmap (map (\r -> (r.place, r.txCount)) . (.records))) (undoRecords magic key 0 0 (bytesFile undo))
       `shouldBe` Just (Right [(Place 0 8 1, 0), (Place 0 49 2, 1)])
   it "finds nothing with the magic of another network" $
@@ -107,7 +109,8 @@ coinbase :: Tx
 coinbase = Tx 1 [TxIn nullOutPoint (B.pack [1, 5]) 0xffffffff] [TxOut 5000 (B.singleton 0x51)] [] 0
 
 spending :: Tx
-spending = Tx 2 [TxIn earlier B.empty 0, TxIn (OutPoint (txHash coinbase) 0) B.empty 0] [TxOut 100 (B.singleton 0x52)] [] 0
+spending =
+  Tx 2 [TxIn earlier B.empty 0, TxIn (OutPoint (txHash coinbase) 0) B.empty 0] [TxOut 100 (B.singleton 0x52)] [] 0
 
 earlier :: OutPoint
 earlier = case sampleCoins 1 of
@@ -133,7 +136,8 @@ undoSpec = describe "undo data" $ do
     decodeUndo btcRegTest bytes `shouldBe` Right [[coin, coin {height = 9, coinbase = False}]]
   it "reads undo data of before 0.15 as the node does: height 0 when unknown" $ do
     -- code 0 (no height, no flag), no version field, then the output
-    let old = B.pack [1, 1, 0] <> B.drop 1 (BL.toStrict (toLazyByteString (putCoin coin {height = 0, coinbase = False})))
+    let unknown = coin {height = 0, coinbase = False}
+        old = B.pack [1, 1, 0] <> B.drop 1 (BL.toStrict (toLazyByteString (putCoin unknown)))
     decodeUndo btcRegTest old `shouldBe` Right [[coin {height = 0, coinbase = False}]]
   it "refuses bytes after the undo data, and data cut short" $ do
     decodeUndo btcRegTest (B.pack [0, 0]) `shouldSatisfy` isLeft
@@ -196,7 +200,9 @@ deltaSpec = describe "changes that combine" $ do
   it "hashes a coin from its parts as addCoin does" $
     mapM_
       ( \net ->
-          let raw = foldl (\h (op, u) -> addRawCoin op u.output.value u.output.script u.height u.coinbase h) (emptyUtxoHash net) coins
+          let addOne :: UtxoHash -> (OutPoint, Utxo) -> UtxoHash
+              addOne h (op, u) = addRawCoin op u.output.value u.output.script u.height u.coinbase h
+              raw = foldl addOne (emptyUtxoHash net) coins
               gone = foldl (\h (op, u) -> removeRawCoin op u.output.value u.output.script u.height u.coinbase h) raw a
            in (utxoCommitment raw, utxoCommitment gone)
                 `shouldBe` (utxoCommitment (hashCoins net coins), utxoCommitment (hashCoins net (b <> c)))

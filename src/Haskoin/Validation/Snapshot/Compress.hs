@@ -32,7 +32,7 @@
 -- = The variable-length number
 --
 -- Two encodings of numbers meet here. The compact size of the network
--- protocol ("Haskoin.Network.Common.VarInt") counts items. The @VARINT@ of
+-- protocol (@VarInt@ of "Haskoin.Network.Common") counts items. The @VARINT@ of
 -- the disk formats ('putDiskVarInt') is another one: base 128, most
 -- significant digit first, with one subtracted from every digit but the
 -- last so that each number has one encoding. It is used for the height
@@ -173,7 +173,7 @@ compressAmount n0 = finish (strip n0 0)
 -- | @DecompressAmount@ of @compressor.cpp@, the inverse of
 -- 'compressAmount' on its range. Any number decodes: a large one wraps
 -- around in 64 bits, as in the node, whose reader then refuses the amount
--- if it is not in the money range ('Haskoin.Validation.Snapshot').
+-- if it is not in the money range ("Haskoin.Validation.Snapshot").
 decompressAmount :: Word64 -> Word64
 decompressAmount 0 = 0
 decompressAmount x0 = times (fromIntegral e) n
