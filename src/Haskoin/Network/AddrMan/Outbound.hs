@@ -46,9 +46,10 @@
 -- caller, as it involves names or sockets rather than decisions: the
 -- connections of @-connect@, @-addnode@ and @-seednode@, the @addrfetch@
 -- connections, the resolution of names, bans, and the eviction of inbound
--- and extra outbound peers (@node/eviction.cpp@ and @net_processing.cpp@).
+-- and extra outbound peers (@node\/eviction.cpp@ and @net_processing.cpp@).
 module Haskoin.Network.AddrMan.Outbound
   ( -- * Connections
+    Micros,
     ConnectionType (..),
     Peer (..),
 

@@ -191,6 +191,7 @@ getBytes n = Reader $ \bs ->
 skipBytes :: Int -> Reader ()
 skipBytes n = () <$ getBytes n
 
+-- | One byte.
 getWord8 :: Reader Word8
 getWord8 = Reader $ \bs -> case B.uncons bs of
   Nothing -> Left EndOfData
@@ -199,18 +200,23 @@ getWord8 = Reader $ \bs -> case B.uncons bs of
 leWord :: (Num a) => ByteString -> a
 leWord = B.foldr' (\b acc -> acc * 256 + fromIntegral b) 0
 
+-- | Two bytes, big-endian: a port.
 getWord16be :: Reader Word16
 getWord16be = B.foldl' (\acc b -> acc `shiftL` 8 .|. fromIntegral b) 0 <$> getBytes 2
 
+-- | Four bytes, little-endian.
 getWord32le :: Reader Word32
 getWord32le = leWord <$> getBytes 4
 
+-- | A signed integer of four bytes, little-endian (an @int@ of the nodes).
 getInt32le :: Reader Int32
 getInt32le = fromIntegral <$> getWord32le
 
+-- | Eight bytes, little-endian.
 getWord64le :: Reader Word64
 getWord64le = leWord <$> getBytes 8
 
+-- | A signed integer of eight bytes, little-endian.
 getInt64le :: Reader Int64
 getInt64le = fromIntegral <$> getWord64le
 
@@ -241,24 +247,31 @@ getCompactSizeUnchecked = do
 toStrict :: Builder -> ByteString
 toStrict = BL.toStrict . BB.toLazyByteString
 
+-- | Bytes as they are.
 putBytes :: ByteString -> Builder
 putBytes = BB.byteString
 
+-- | One byte.
 putWord8 :: Word8 -> Builder
 putWord8 = BB.word8
 
+-- | Two bytes, big-endian.
 putWord16be :: Word16 -> Builder
 putWord16be = BB.word16BE
 
+-- | Four bytes, little-endian.
 putWord32le :: Word32 -> Builder
 putWord32le = BB.word32LE
 
+-- | A signed integer of four bytes, little-endian.
 putInt32le :: Int32 -> Builder
 putInt32le = BB.int32LE
 
+-- | Eight bytes, little-endian.
 putWord64le :: Word64 -> Builder
 putWord64le = BB.word64LE
 
+-- | A signed integer of eight bytes, little-endian.
 putInt64le :: Int64 -> Builder
 putInt64le = BB.int64LE
 

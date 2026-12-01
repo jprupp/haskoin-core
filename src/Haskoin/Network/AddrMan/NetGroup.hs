@@ -13,8 +13,8 @@
 -- @CNetAddr::GetGroup@ of Bitcoin Cash Node): the unit of diversity of the
 -- address manager and of outbound connections.
 --
--- Addresses of one group are cheap to get in bulk: an IPv4 @/16@, an IPv6
--- @/32@, or with an asmap the whole autonomous system. Addresses of many
+-- Addresses of one group are cheap to get in bulk: an IPv4 @\/16@, an IPv6
+-- @\/32@, or with an asmap the whole autonomous system. Addresses of many
 -- groups are not. So the manager spreads the addresses of one group over a
 -- few buckets only, and a node makes at most one outbound connection to each
 -- group. The group is a short byte string: the network class
@@ -58,8 +58,8 @@ getMappedAS fam (Just asmap) a
 -- an IPv4 or IPv6 address that the map covers is grouped by its autonomous
 -- system, under the class of IPv6, so that both families of one system
 -- share a group. Otherwise: one group for all local addresses, one for all
--- other unroutable ones, each internal address its own, @/16@ for IPv4 and
--- for IPv6 that carries IPv4, @/36@ for Hurricane Electric, @/32@ for other
+-- other unroutable ones, each internal address its own, @\/16@ for IPv4 and
+-- for IPv6 that carries IPv4, @\/36@ for Hurricane Electric, @\/32@ for other
 -- IPv6, and the first four bits for Tor and I2P (and for CJDNS in Bitcoin
 -- Cash Node; Bitcoin Core takes twelve, the first byte of CJDNS being fixed).
 getGroup :: ChainFamily -> Maybe Asmap -> NetAddr -> ByteString

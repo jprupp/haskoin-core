@@ -15,7 +15,7 @@
 -- Portability : POSIX
 --
 -- The map from IP addresses to autonomous systems that a node may be given
--- (@-asmap@), and its interpreter (@util/asmap.cpp@).
+-- (@-asmap@), and its interpreter (@util\/asmap.cpp@).
 --
 -- Without a map, the address manager groups IPv4 addresses by their first
 -- sixteen bits and IPv6 addresses by their first 32. That keeps an attacker

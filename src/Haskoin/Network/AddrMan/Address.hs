@@ -20,8 +20,8 @@
 -- @CService@ and @CAddress@ of @netaddress.h@ and @protocol.h@, with the
 -- rules that sort them into networks and say which ones are worth keeping.
 --
--- "Haskoin.Network.Common" has the addresses of the wire: 'NetworkAddress'
--- (sixteen bytes and a port) and 'NetworkAddressV2' (a BIP 155 network
+-- "Haskoin.Network.Common" has the addresses of the wire: t'NetworkAddress'
+-- (sixteen bytes and a port) and t'NetworkAddressV2' (a BIP 155 network
 -- identifier and its bytes). That is enough to read and write @addr@ and
 -- @addrv2@ messages, but not to manage addresses, which needs what the nodes
 -- know about each one: whether it is routable on the Internet, which network
@@ -32,11 +32,11 @@
 -- and converts from and to the types of "Haskoin.Network.Common".
 --
 -- The two nodes have drifted apart here too, so the rules that differ take
--- the 'ChainFamily': Bitcoin Core 32.1 for 'Bitcoin', Bitcoin Cash Node
+-- the t'Haskoin.Network.Data.ChainFamily': Bitcoin Core 32.1 for 'Bitcoin', Bitcoin Cash Node
 -- 29.2.0 for 'BitcoinCash'. Bitcoin Cash Node still knows Tor v2 addresses
 -- (ten bytes, carried in IPv6 under the OnionCat prefix); Bitcoin Core
 -- dropped them and reads them as invalid. Bitcoin Core also refuses the IPv6
--- documentation range @3fff::/20@ and CJDNS addresses without their @fc@
+-- documentation range @3fff::\/20@ and CJDNS addresses without their @fc@
 -- prefix, which Bitcoin Cash Node accepts.
 --
 -- An address keeps no IPv6 scope: the nodes do not keep one in the address
@@ -270,7 +270,7 @@ internalInIPv6Prefix :: ByteString
 internalInIPv6Prefix = B.pack [0xfd, 0x6b, 0x88, 0xc0, 0x87, 0x24]
 
 -- | The address of sixteen bytes of the @addr@ message (@SetLegacyIPv6@):
--- IPv4 under @::ffff:0:0/96@, an internal address under its prefix, and
+-- IPv4 under @::ffff:0:0\/96@, an internal address under its prefix, and
 -- under the OnionCat prefix a Tor v2 address for Bitcoin Cash Node and the
 -- invalid @::@ for Bitcoin Core, which dropped Tor v2. Anything else is
 -- IPv6. The bytes must be sixteen.
@@ -291,6 +291,8 @@ internalAddr name
   | B.null name = Nothing
   | otherwise = Just (NetAddr NetInternal (B.take 10 (BA.convert (hash name :: Digest SHA256))))
 
+-- | The network an address is stored under (@IsIPv4@, @IsIPv6@, @IsTor@,
+-- @IsI2P@, @IsCJDNS@, @IsInternal@).
 isIPv4, isIPv6, isTor, isI2P, isCJDNS, isInternal :: NetAddr -> Bool
 isIPv4 a = a.net == NetIPv4
 isIPv6 a = a.net == NetIPv6
@@ -309,6 +311,9 @@ hasPrefix p a = B.pack p `B.isPrefixOf` a.bytes
 isBindAny :: NetAddr -> Bool
 isBindAny a = (isIPv4 a || isIPv6 a) && B.all (== 0) a.bytes
 
+-- | The private and reserved IPv4 ranges of the RFCs that name them
+-- (@IsRFC1918@ and the others): private networks, benchmarking,
+-- autoconfiguration, shared address space and documentation.
 isRFC1918, isRFC2544, isRFC3927, isRFC6598, isRFC5737 :: NetAddr -> Bool
 isRFC1918 a =
   isIPv4 a
@@ -321,9 +326,11 @@ isRFC3927 a = isIPv4 a && hasPrefix [169, 254] a
 isRFC6598 a = isIPv4 a && byte a 0 == 100 && byte a 1 >= 64 && byte a 1 <= 127
 isRFC5737 a = isIPv4 a && (hasPrefix [192, 0, 2] a || hasPrefix [198, 51, 100] a || hasPrefix [203, 0, 113] a)
 
+-- | The IPv6 ranges of the RFCs that name them: documentation, 6to4,
+-- IPv4-embedded, Teredo, link-local and unique local addresses.
 isRFC3849, isRFC9637, isRFC3964, isRFC6052, isRFC4380, isRFC4862, isRFC4193 :: NetAddr -> Bool
 isRFC3849 a = isIPv6 a && hasPrefix [0x20, 0x01, 0x0d, 0xb8] a
--- | @3fff::/20@, a documentation range that only Bitcoin Core knows.
+-- @3fff::\/20@ is a documentation range that only Bitcoin Core knows.
 isRFC9637 a = isIPv6 a && hasPrefix [0x3f, 0xff] a && byte a 2 .&. 0xf0 == 0
 isRFC3964 a = isIPv6 a && hasPrefix [0x20, 0x02] a
 isRFC6052 a = isIPv6 a && hasPrefix [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] a
@@ -331,13 +338,15 @@ isRFC4380 a = isIPv6 a && hasPrefix [0x20, 0x01, 0, 0] a
 isRFC4862 a = isIPv6 a && hasPrefix [0xfe, 0x80, 0, 0, 0, 0, 0, 0] a
 isRFC4193 a = isIPv6 a && byte a 0 .&. 0xfe == 0xfc
 
+-- | More IPv6 ranges: IPv4-translated, ORCHID, ORCHIDv2, and Hurricane
+-- Electric (@2001:470::\/36@).
 isRFC6145, isRFC4843, isRFC7343, isHeNet :: NetAddr -> Bool
 isRFC6145 a = isIPv6 a && hasPrefix [0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0] a
 isRFC4843 a = isIPv6 a && hasPrefix [0x20, 0x01, 0x00] a && byte a 3 .&. 0xf0 == 0x10
 isRFC7343 a = isIPv6 a && hasPrefix [0x20, 0x01, 0x00] a && byte a 3 .&. 0xf0 == 0x20
 isHeNet a = isIPv6 a && hasPrefix [0x20, 0x01, 0x04, 0x70] a
 
--- | Loopback: @127.0.0.0/8@, @0.0.0.0/8@ and @::1@ (@IsLocal@).
+-- | Loopback: @127.0.0.0\/8@, @0.0.0.0\/8@ and @::1@ (@IsLocal@).
 isLocal :: NetAddr -> Bool
 isLocal a =
   (isIPv4 a && (byte a 0 == 127 || byte a 0 == 0))
@@ -345,7 +354,7 @@ isLocal a =
 
 -- | Whether the address could be that of a host (@IsValid@): not @::@, not
 -- @0.0.0.0@ or @255.255.255.255@, not internal, not a documentation range.
--- Bitcoin Core also refuses @3fff::/20@ and a CJDNS address without its
+-- Bitcoin Core also refuses @3fff::\/20@ and a CJDNS address without its
 -- prefix.
 isValid :: ChainFamily -> NetAddr -> Bool
 isValid fam a

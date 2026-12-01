@@ -9,12 +9,12 @@
 -- The address manager of a node: the addresses of peers it has heard of,
 -- and the choice of which to connect to. A port of @addrman.cpp@ of Bitcoin
 -- Core 32.1 and of @addrman.h@ and @addrman.cpp@ of Bitcoin Cash Node
--- 29.2.0, chosen by the 'ChainFamily' of the 'Params'.
+-- 29.2.0, chosen by the t'Haskoin.Network.Data.ChainFamily' of the t'Params'.
 --
 -- = Why it is built this way
 --
 -- A node learns addresses from its peers, and some of those peers may be
--- an attacker's. An /eclipse attack/ fills the address book of a node with
+-- an attacker's. An eclipse attack fills the address book of a node with
 -- the attacker's addresses, so that every connection the node makes goes to
 -- the attacker, who can then hide blocks and transactions from it, or feed
 -- it a chain of its own. The address manager is designed to make that hard
@@ -25,7 +25,7 @@
 -- buckets) holds addresses that the node has heard of; the /tried/ table
 -- (256 buckets) holds addresses it has connected to. An address goes into
 -- one place only, chosen by a keyed hash: in the new table the hash reads
--- the group of the peer that announced it (the @/16@ of IPv4, or its
+-- the group of the peer that announced it (the @\/16@ of IPv4, or its
 -- autonomous system with an asmap) and picks one of 64 buckets for that
 -- source group, then a place from the address itself; in the tried table
 -- it reads the group of the address and picks one of 8 buckets. So the
@@ -41,7 +41,7 @@
 --
 -- The hash is keyed with a secret of 32 bytes. An attacker who knows it can
 -- compute addresses that land in buckets of his choice, so the key must stay
--- secret: it is part of 'AddrMan' and of @peers.dat@
+-- secret: it is part of t'AddrMan' and of @peers.dat@
 -- ("Haskoin.Network.AddrMan.PeersDat"), and neither must leave the machine.
 --
 -- = What the caller must do
@@ -54,7 +54,8 @@
 -- * Feed real entropy. The manager draws random numbers where the nodes do,
 --   from the generator in its state ("Haskoin.Network.AddrMan.Random"). Make
 --   the manager with 'newAddrMan' and a generator from 32 bytes of real
---   entropy ('genFromSeed'); the key is drawn from it, as the nodes draw
+--   entropy ('Haskoin.Network.AddrMan.Random.genFromSeed'); the key is
+--   drawn from it, as the nodes draw
 --   theirs. 'newDeterministic' is for tests only.
 --
 -- * Give the time. Each operation takes the current time, in seconds since

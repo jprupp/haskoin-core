@@ -23,12 +23,12 @@
 -- @getaddr@ answer holds: all of them come from that stream. The unit tests
 -- of the nodes run with the key of zeros, and pin what comes out. A generator
 -- of the library that drew its numbers any other way could not be checked
--- against them, so 'Gen' is a port of @FastRandomContext@, bit for bit, in the
+-- against them, so t'Gen' is a port of @FastRandomContext@, bit for bit, in the
 -- version of each node: Bitcoin Core 32.1 ('Bitcoin') and Bitcoin Cash Node
 -- 29.2.0 ('BitcoinCash') read the same key stream but split it into bits in
 -- two different ways.
 --
--- A 'Gen' is a value. Each draw returns the number and the generator to use
+-- A t'Gen' is a value. Each draw returns the number and the generator to use
 -- for the next one. The library never seeds one itself, as it does no IO
 -- here: a program makes one with 'genFromSeed' and 32 bytes of real entropy,
 -- for example from @System.Entropy.getEntropy 32@ of the @entropy@ package,

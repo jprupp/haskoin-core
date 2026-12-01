@@ -247,7 +247,7 @@ data AddressPosition = AddressPosition
 
 -- | The address manager (@AddrManImpl@ of Bitcoin Core, @CAddrMan@ of
 -- Bitcoin Cash Node). Its fields are those of the nodes, under the names
--- of 'RawState'.
+-- of the C++ code where it helps.
 data AddrMan = AddrMan
   { params :: !Params,
     key :: !ByteString,
@@ -293,6 +293,7 @@ addrManCheckFailure m = m.checkFailure
 collisionCount :: AddrMan -> Int
 collisionCount m = Set.size m.collisions
 
+-- | An empty manager with a key and a generator.
 empty :: Params -> ByteString -> Gen -> AddrMan
 empty p k g =
   AddrMan
@@ -386,15 +387,19 @@ bucketPosition k isNew b s =
       h = cheapHash (k <> tableAndBucket <> vec (serviceKey s))
    in fromIntegral (h `mod` fromIntegral bucketSize)
 
+-- | The key of a place in a table: @bucket * 64 + place@.
 slot :: Int -> Int -> Int
 slot b p = b * bucketSize + p
 
+-- | The tried bucket of an entry.
 infoTriedBucket :: AddrMan -> AddrInfo -> Int
 infoTriedBucket m i = triedBucket m.params m.key i.address.service
 
+-- | The new bucket of an entry announced by a source.
 infoNewBucket :: AddrMan -> AddrInfo -> NetAddr -> Int
 infoNewBucket m i = newBucket m.params m.key i.address.service.addr
 
+-- | The place of an entry in a bucket of the new ('True') or tried table.
 infoPosition :: AddrMan -> Bool -> Int -> AddrInfo -> Int
 infoPosition m isNew b i = bucketPosition m.key isNew b i.address.service
 
@@ -451,6 +456,7 @@ indexKey :: ChainFamily -> Service -> Service
 indexKey Bitcoin s = s
 indexKey BitcoinCash s = s {port = 0}
 
+-- | A random draw from the generator of the manager.
 draw :: (Gen -> (a, Gen)) -> AddrMan -> (a, AddrMan)
 draw f m = let (a, g) = f m.gen in (a, m {gen = g})
 
@@ -464,15 +470,19 @@ lookupId i m = info m i
 modifyInfo :: Int -> (AddrInfo -> AddrInfo) -> AddrMan -> AddrMan
 modifyInfo i f m = m {infos = IntMap.adjust f i m.infos}
 
+-- | Change the counts of new and tried entries of a network (Bitcoin
+-- Core only; Bitcoin Cash Node keeps none).
 netCount :: Net -> ((Int, Int) -> (Int, Int)) -> AddrMan -> AddrMan
 netCount n f m = case familyOf m of
   Bitcoin -> m {netCounts = Map.alter (Just . f . fromMaybe (0, 0)) n m.netCounts}
   BitcoinCash -> m
 
+-- | Add to the count of new or tried entries.
 addNew, addTried :: Int -> (Int, Int) -> (Int, Int)
 addNew d (a, b) = (a + d, b)
 addTried d (a, b) = (a, b + d)
 
+-- | The network an entry is counted under ('getNetwork').
 infoNet :: AddrMan -> AddrInfo -> Net
 infoNet m i = getNetwork (familyOf m) i.address.service.addr
 
