@@ -92,6 +92,7 @@ import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
 import Haskoin.Validation.Common qualified as Validation
 import Haskoin.Validation.Snapshot qualified as Snapshot
 import Haskoin.Validation.UtxoHash qualified as UtxoHash
+import Haskoin.Crypto.MuHash qualified as MuHash
 import Numeric (showIntAtBase)
 -- The cluster mempool
 import Haskoin.Validation.BitcoinCore.Mempool.Accept qualified as CoreAccept
@@ -733,9 +734,16 @@ utxoHashBenchmarks =
   [ bench "MuHash3072, 100 coins" $ nf (addAll UtxoHash.UtxoMuHash) utxoHashCoins,
     bench "EC multiset hash, 100 coins" $ nf (addAll UtxoHash.UtxoEcmh) utxoHashCoins,
     bench "MuHash3072, commitment" $ nf (commit UtxoHash.UtxoMuHash) (take 1 utxoHashCoins),
-    bench "EC multiset hash, commitment" $ nf (commit UtxoHash.UtxoEcmh) (take 1 utxoHashCoins)
+    bench "EC multiset hash, commitment" $ nf (commit UtxoHash.UtxoEcmh) (take 1 utxoHashCoins),
+    -- the parts of the cost of a coin for MuHash3072, 100 coins each
+    bench "MuHash3072 parts, bytes of 100 coins" $ nf (map (coinBytes UtxoHash.UtxoMuHash)) utxoHashCoins,
+    bench "MuHash3072 parts, 100 elements" $ nf (map MuHash.muHashElement) muHashItems,
+    bench "MuHash3072 parts, 100 products" $ nf (foldl (<>) mempty) muHashSingles
   ]
   where
+    coinBytes kind (op, c) = UtxoHash.utxoHashBytes kind op c
+    muHashItems = map (coinBytes UtxoHash.UtxoMuHash) utxoHashCoins
+    muHashSingles = map MuHash.muHashOf muHashItems
     commit kind = UtxoHash.utxoCommitment . addAll kind
     addAll kind = foldl (\h (op, c) -> UtxoHash.addCoin op c h) (UtxoHash.emptyUtxoHashOf kind)
 

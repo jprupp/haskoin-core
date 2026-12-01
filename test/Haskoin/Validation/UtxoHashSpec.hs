@@ -14,11 +14,15 @@ module Haskoin.Validation.UtxoHashSpec (spec) where
 
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
-import Data.Bytes.Put (runPutS)
+import Data.Bits (shiftL, (.|.))
+import Data.Bytes.Put (putWord32le, putWord64le, runPutS)
 import Data.Bytes.Serial (deserialize, serialize)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash, hexToBlockHash)
+import Data.Word (Word64)
+import Haskoin.Block.Common (BlockHeight)
+import Haskoin.Network.Common (putVarInt, putVarIntBytes)
 import Haskoin.Network.Constants (bch, bchRegTest, bchTest4, btc, btcRegTest, btcTest4)
 import Haskoin.Transaction.Common (OutPoint (..), TxOut (..))
 import Haskoin.Util.Arbitrary.Block (arbitraryBlockHash)
@@ -49,6 +53,36 @@ blockHash = fromMaybe (error "bad block hash") . hexToBlockHash
 coins :: Gen [(OutPoint, Utxo)]
 coins = listOf ((,) <$> arbitraryOutPoint <*> (Utxo <$> arbitraryTxOut btc <*> arbitrary <*> arbitrary))
 
+-- | The parts of a coin, with outputs of either chain (tokens on Bitcoin
+-- Cash), any height and value, indices and script lengths on each side of
+-- the limits of a compact size.
+rawCoins :: Gen (OutPoint, Word64, B.ByteString, BlockHeight, Bool)
+rawCoins = do
+  op <- arbitraryOutPoint
+  index <- oneof [pure op.index, elements [0xfc, 0xfd, 0xffff, 0x10000, maxBound], arbitrary]
+  out <- oneof [arbitraryTxOut btc, arbitraryTxOut bch]
+  value <- oneof [pure out.value, elements [0xfc, 0xfd, 0xffff, 0x10000, 0xffffffff, 0x100000000], arbitrary]
+  script <- oneof [pure out.script, (`B.replicate` 0x51) <$> elements [0, 0xfc, 0xfd, 0xffff, 0x10000]]
+  (,,,,) (OutPoint op.hash index) value script <$> arbitrary <*> arbitrary
+
+-- | The bytes of a coin as the serializer writes them, as
+-- 'rawCoinHashBytes' wrote them until it wrote them without a builder.
+serializedCoin :: UtxoHashKind -> OutPoint -> Word64 -> B.ByteString -> BlockHeight -> Bool -> B.ByteString
+serializedCoin kind op value script height coinbase = runPutS $ case kind of
+  UtxoMuHash -> do
+    serialize op
+    putWord32le code
+    putWord64le value
+    putVarIntBytes script
+  UtxoEcmh -> do
+    serialize op.hash
+    putVarInt op.index
+    putWord32le code
+    putVarInt value
+    putVarIntBytes script
+  where
+    code = (height `shiftL` 1) .|. (if coinbase then 1 else 0)
+
 kinds :: Gen UtxoHashKind
 kinds = elements [minBound .. maxBound]
 
@@ -69,6 +103,9 @@ spec = describe "Haskoin.Validation.UtxoHash" $ do
           script = hex "ef" <> B.replicate 33 7 <> B.pack [0x76, 0xa9]
           bytes = utxoHashBytes UtxoEcmh op (Utxo (TxOut 1 script) u.height u.coinbase)
       B.drop (32 + 3 + 4 + 1) bytes `shouldBe` B.cons (fromIntegral (B.length script)) script
+    prop "are those of the serializer, on random coins of both chains" $
+      forAll kinds $ \k -> forAll rawCoins $ \(op, v, script, h, cb) ->
+        rawCoinHashBytes k op v script h cb === serializedCoin k op v script h cb
     it "a height of 2^31 or more loses its top bit, as in the nodes" $ do
       let (op, u) = aCoin
       B.take 4 (B.drop 36 (utxoHashBytes UtxoMuHash op (Utxo u.output 0x80000001 False)))

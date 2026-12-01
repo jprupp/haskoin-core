@@ -130,10 +130,14 @@ where
 
 import Control.DeepSeq (NFData (..))
 import Data.Binary (Binary (..))
-import Data.Bits (shiftL, (.|.))
+import Control.Monad (forM_)
+import Data.Bits (shiftL, shiftR, (.|.))
+import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.ByteString.Short.Internal qualified as Short
 import Data.Bytes.Get (getWord8)
-import Data.Bytes.Put (putWord32le, putWord64le, putWord8, runPutS)
+import Data.Bytes.Put (putWord8)
 import Data.Bytes.Serial (Serial (..))
 import Data.Serialize (Serialize (..))
 import Haskoin.Block.Common (BlockHash, BlockHeight, hexToBlockHash)
@@ -141,10 +145,12 @@ import Haskoin.Crypto.EcMultiset (EcMultiset, emptyEcMultiset)
 import Haskoin.Crypto.EcMultiset qualified as Ecmh
 import Haskoin.Crypto.MuHash (MuHash, emptyMuHash)
 import Haskoin.Crypto.MuHash qualified as MuHash
-import Haskoin.Network.Common (putVarInt, putVarIntBytes)
 import Haskoin.Network.Data (ChainFamily (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
-import Data.Word (Word64)
-import Haskoin.Transaction.Common (OutPoint (..), TxOut (..))
+import Data.Word (Word64, Word8)
+import Foreign.Ptr (Ptr, plusPtr)
+import Foreign.Storable (pokeByteOff)
+import Haskoin.Crypto.Hash (Hash256 (..))
+import Haskoin.Transaction.Common (OutPoint (..), TxHash (..), TxOut (..))
 import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))
 
 -- | Which multiset hash a commitment uses.
@@ -249,20 +255,64 @@ utxoHashBytes kind op coin =
 -- hashes coins straight from the records of a file needs no t'TxOut' nor
 -- t'Utxo' for each.
 rawCoinHashBytes :: UtxoHashKind -> OutPoint -> Word64 -> ByteString -> BlockHeight -> Bool -> ByteString
-rawCoinHashBytes kind op value script height coinbase = runPutS $ case kind of
-  UtxoMuHash -> do
-    serialize op
-    putWord32le code
-    putWord64le value
-    putVarIntBytes script
-  UtxoEcmh -> do
-    serialize op.hash
-    putVarInt op.index
-    putWord32le code
-    putVarInt value
-    putVarIntBytes script
+rawCoinHashBytes kind op value script height coinbase = case kind of
+  UtxoMuHash ->
+    exactBytes (48 + compactSize len + len) $ \p -> do
+      copyTxid p
+      pokeLE p 32 4 (fromIntegral op.index)
+      pokeLE p 36 4 (fromIntegral code)
+      pokeLE p 40 8 value
+      pokeScript p 48
+  UtxoEcmh ->
+    exactBytes (32 + compactSize index + 4 + compactSize value + compactSize len + len) $ \p -> do
+      copyTxid p
+      a <- pokeCompact p 32 index
+      pokeLE p a 4 (fromIntegral code)
+      b <- pokeCompact p (a + 4) value
+      pokeScript p b
   where
     code = (height `shiftL` 1) .|. (if coinbase then 1 else 0)
+    len = fromIntegral (B.length script) :: Word64
+    index = fromIntegral op.index :: Word64
+    copyTxid p = Short.copyToPtr op.hash.get.get 0 p 32
+    pokeScript p at = do
+      c <- pokeCompact p at len
+      BA.copyByteArrayToPtr script (p `plusPtr` c)
+
+-- | Bytes of an exact length, written by an action on a pointer to them.
+--
+-- The hashes of the coin set write tens of millions of coins, a few dozen
+-- bytes each. 'runPutS' starts a builder whose first buffer of about 4 kB
+-- GHC allocates as a large object, under the global lock of its storage
+-- manager: with every core hashing coins, the cores queue on that lock,
+-- and a coin costs 4 kB of allocation for 60 bytes of output. Here a coin
+-- costs one allocation of its own size.
+exactBytes :: Word64 -> (Ptr Word8 -> IO ()) -> ByteString
+exactBytes n = BA.allocAndFreeze (fromIntegral n)
+
+-- | The length of a number in a compact size (@WriteCompactSize@ of the
+-- nodes, 'Haskoin.Network.Common.putVarInt').
+compactSize :: Word64 -> Word64
+compactSize x
+  | x < 0xfd = 1
+  | x <= 0xffff = 3
+  | x <= 0xffffffff = 5
+  | otherwise = 9
+
+-- | Write a number in a compact size at an offset, and give the offset
+-- after it.
+pokeCompact :: Ptr Word8 -> Int -> Word64 -> IO Int
+pokeCompact p at x
+  | x < 0xfd = pokeLE p at 1 x >> return (at + 1)
+  | x <= 0xffff = pokeByteOff p at (0xfd :: Word8) >> pokeLE p (at + 1) 2 x >> return (at + 3)
+  | x <= 0xffffffff = pokeByteOff p at (0xfe :: Word8) >> pokeLE p (at + 1) 4 x >> return (at + 5)
+  | otherwise = pokeByteOff p at (0xff :: Word8) >> pokeLE p (at + 1) 8 x >> return (at + 9)
+
+-- | Write the low bytes of a number, little-endian, at an offset.
+pokeLE :: Ptr Word8 -> Int -> Int -> Word64 -> IO ()
+pokeLE p at count x =
+  forM_ [0 .. count - 1] $ \i ->
+    pokeByteOff p (at + i) (fromIntegral (x `shiftR` (8 * i)) :: Word8)
 
 -- | 'addCoin' from the parts of a coin ('rawCoinHashBytes'): the same
 -- value, without a t'Utxo'.
