@@ -429,6 +429,50 @@ standard forms without running a script.
   whole, and differential tests compare the verdicts with those of real
   nodes. See [Tests](#tests).
 
+## Invariants
+
+Some facts about the code are not rules of a node but conditions for the
+code to be right at all: a reader of opcodes that never moves forward would
+loop, a count of stack items that drifts from the stack would make
+`OP_DEPTH` lie. Each such fact is enforced either by a type, so that a
+program that breaks it does not compile, or by a QuickCheck property of
+`test/Haskoin/Validation/InvariantSpec.hs`, run on arbitrary inputs with
+the edges (bounds, short pushes, ends of scripts) generated on purpose.
+A type is preferred; a property covers what a type cannot say.
+
+| Invariant | Enforced by | Where |
+|-----------|-------------|-------|
+| `readOp` (Bitcoin Core) takes at least one byte | type | `OpResult` has hidden constructors; its count is built from the opcode byte plus a `Word32` (`BitcoinCore.Interpreter.Script`) |
+| `readOp` takes at most what is left; the data of a push are the last bytes it took | property | `InvariantSpec`, reader of Bitcoin Core |
+| `walkOps`, the loop of the interpreter of Bitcoin Core, ends in at most one step per byte, each step forward and inside the script | both | the type above; property `walkOps ends ...` |
+| `isPushOnly` and `findAndDelete` (Bitcoin Core) end; `findAndDelete` takes out only whole copies | both | the type above; properties |
+| `getScriptOp` (Bitcoin Cash) moves forward, stays inside the script, the data before the next position | property | `InvariantSpec`, reader of Bitcoin Cash |
+| `scriptOps` and `findAndDelete` (Bitcoin Cash) end | property | `InvariantSpec` |
+| The depth of a Bitcoin Cash stack equals its number of items | both | `Stack` is abstract (`BitcoinCashNode.Interpreter.Stack`); property over arbitrary sequences of operations |
+| Pops and picks on a Bitcoin Cash stack answer `Nothing` exactly when it is too shallow, and change the depth by what they take | both | `Maybe` results; properties |
+| A script number is read with one of the sizes of the node only | type | `NumSize` (4, 5), `NumberSize` (5, 8, 10,000) |
+| A number is read only from bytes within its size | property | `decodeNum`, `decodeNumber`, `checkNumberEncoding` |
+| `numToInt`, `clampInt32`, `toInt64Clamped` are in the range of `int32_t` or `int64_t` | type | they return `Int32`, `Int32`, `Int64` |
+| ... and equal the clamped value, so a conversion never wraps | property | over the whole `Integer` domain, each bound and one off it |
+| `toMoney` gives back its argument, in `[0, MAX_MONEY]`, so no fee wraps around | property | `InvariantSpec`, amounts |
+| A level of a merkle tree is never empty | type | `NonEmpty` (`Haskoin.Validation.Merkle`) |
+| Each level is half the one below, rounded up, so the climb to the root ends | property | `merkleLevelUp` |
+
+`toMoney` keeps a plain `Word64` result rather than a type of money: the
+fees it makes are fields of public results, so such a type would be
+unwrapped at once at each of its four callers. The reader of Bitcoin Cash
+gives the position after a step, as the node's iterator does, not the count
+it took, so its forward step is a property rather than a type.
+
+**What neither enforces.** Fixed-width arithmetic: that script numbers of
+Bitcoin (`Int64`) never overflow, that the adaptive block size of Bitcoin
+Cash (`Abla`) wraps where the node's `uint64_t` wraps, that the cost
+counters of the Bitcoin Cash VM stay in range. These follow from the bounds
+argued in the headers of their modules, and are covered by the vectors of
+the nodes and the differential tests against them, not by a type or a
+property. Nor does any of this show that the code computes what the nodes
+compute: that is the job of the tests below.
+
 ## Bitcoin: how a transaction and a block are checked
 
 The checks run in the order of Bitcoin Core 32.1, so that the first that

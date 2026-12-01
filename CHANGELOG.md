@@ -409,6 +409,15 @@ instances besides `Serial`.
   node loads a `peers.dat` that the library wrote, and writes one the
   library loads. The test helpers `copyToNode` and `execNode` start a second
   node in the container of the first.
+- **The invariants of the interpreters are in their types, or tested as
+  properties.** The limit of a script number is a `NumSize`
+  (Bitcoin Core: 4 or 5 bytes) or a `NumberSize` (Bitcoin Cash: 5, 8 or
+  10,000 bytes), not an `Int`; `numToInt` returns an `Int32`; the count of
+  bytes in an `OpResult` of `readOp` is at least one by construction (its
+  constructors are hidden, `OpEnd`, `OpBad` and `OpNext` are patterns); the
+  levels of a merkle tree are `NonEmpty` (`merkleLevelUp`). What no type
+  says is a QuickCheck property of `InvariantSpec`. See "Invariants" in
+  `doc/validation/README.md`.
 - **An audit of the rules of Bitcoin beside Bitcoin Core 32.1, and its
   tests.** `doc/validation/audit-bitcoin-core.md` is its record: the C++ of
   the node read beside the port, check by check (330 of them), and every
