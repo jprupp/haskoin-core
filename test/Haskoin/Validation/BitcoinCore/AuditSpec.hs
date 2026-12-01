@@ -76,6 +76,14 @@ import Haskoin.Transaction.Taproot (keyParity)
 import Haskoin.Util (encodeHex)
 import Haskoin.Validation.BitcoinCore.Block
 import Haskoin.Validation.BitcoinCore.CoreSpec hiding (spec)
+import Haskoin.Validation.BitcoinCore.Interpreter
+  ( ScriptError (..),
+    SigVersion (..),
+    emptyExecData,
+    evalScript,
+    noFlags,
+    nullChecker,
+  )
 import Haskoin.Validation.BitcoinCore.Interpreter.Number
 import Haskoin.Validation.BitcoinCore.Interpreter.Script
   ( OpResult (..),
@@ -90,7 +98,7 @@ import Haskoin.Validation.BitcoinCore.Policy
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common
 import Test.Hspec hiding (after)
-import Test.Hspec.QuickCheck (prop)
+import Test.Hspec.QuickCheck (modifyMaxSuccess, prop)
 import Test.QuickCheck hiding (sized, witness, (.&.))
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -98,10 +106,12 @@ import Test.QuickCheck.Random (mkQCGen)
 spec :: Spec
 spec = do
   describe "Audit of the rules of Bitcoin Core, models" $ do
-    numberModelSpec
-    readerModelSpec
-    sigOpModelSpec
+    modifyMaxSuccess (const 3000) $ do
+      numberModelSpec
+      readerModelSpec
+      sigOpModelSpec
     derSpec
+    stackLimitSpec
   describe "Audit of the rules of Bitcoin Core, against Bitcoin Core: transactions" $
     aroundNodeWith ["-par=4"] fund transactionSpec
   describe "Audit of the rules of Bitcoin Core, against Bitcoin Core: blocks" $
@@ -147,10 +157,7 @@ numberModelSpec = describe "script numbers, against a model on Integer" $ do
     forAll wide $ \n -> n /= minBound ==> decodeNum True 8 (encodeNum n) === Right n
   prop "reads any bytes as the model, up to 8" $
     forAll (chooseInt (0, 8) >>= \k -> vectorOf k arbitrary) $ \bytes ->
-      let value = modelDecode bytes
-       in -- the least number of 64 bits has no negative: the node cannot read it either
-          (inRange value && bytes /= [0, 0, 0, 0, 0, 0, 0, 0x80] || length bytes < 8) ==>
-            fmap toInteger (decodeNum False 8 (B.pack bytes)) === Right value
+      fmap toInteger (decodeNum False 8 (B.pack bytes)) === Right (modelDecode bytes)
   prop "takes as minimal exactly what the model writes" $
     forAll (chooseInt (0, 5) >>= \k -> vectorOf k (frequency [(3, elements [0, 0x80, 0x7f, 0xff, 1]), (1, arbitrary)])) $ \bytes ->
       let minimal = modelEncode (modelDecode bytes) == bytes
@@ -301,6 +308,22 @@ derSpec = describe "signatures in DER" $ do
           i = at' `mod` B.length der
           changed = B.take i der <> B.singleton (B.index der i `xor` change) <> B.drop (i + 1) der
        in not (isValidSignatureEncoding (B.snoc changed 1)) .||. parseDerLax changed =/= parseDerLax der
+
+-- | The limit of a thousand items is on both stacks together, and the
+-- machine keeps the size of the alternate stack beside it.
+stackLimitSpec :: Spec
+stackLimitSpec = describe "the limit on both stacks together" $ do
+  let ones n = B.replicate n 0x51
+      toAlt n = B.concat (replicate n (B.pack [0x51, 0x6b]))
+      fromAlt n = B.replicate n 0x6c
+      run script = fmap (length . fst) (evalScript noFlags nullChecker SigTapscript emptyExecData [] script)
+  it "takes 500 items on each stack" $ run (toAlt 500 <> ones 500) `shouldBe` Right 500
+  it "refuses one more on the stack" $ run (toAlt 500 <> ones 501) `shouldBe` Left ErrStackSize
+  it "refuses one more on the alternate stack" $ run (ones 500 <> toAlt 501) `shouldBe` Left ErrStackSize
+  it "counts an item once when it comes back from the alternate stack" $
+    run (toAlt 1000 <> fromAlt 1000 <> B.replicate 1000 0x6b <> fromAlt 500) `shouldBe` Right 500
+  it "counts the items that come back and those that go again" $
+    run (toAlt 600 <> fromAlt 300 <> ones 400 <> B.pack [0x51]) `shouldBe` Left ErrStackSize
 
 {- Keys and scripts -}
 

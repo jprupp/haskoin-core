@@ -57,6 +57,7 @@ import Crypto.Secp256k1
     signSchnorr,
     tweak,
     tweakAddXOnlyPubKey,
+    tweakAddXOnlySecKey,
   )
 import Data.Aeson (Value (..))
 import Data.Bits (xor, (.&.), (.|.))
@@ -97,7 +98,7 @@ import Haskoin.Validation.BitcoinCore.Interpreter.SigHash
     txContext,
     witnessV0SigHash,
   )
-import Haskoin.Validation.BitcoinCore.Interpreter.Verify (tapleafHash)
+import Haskoin.Validation.BitcoinCore.Interpreter.Verify (tapbranchHash, tapleafHash)
 import Haskoin.Validation.BitcoinCore.Policy (acceptTransaction, defaultPolicy)
 import Haskoin.Validation.BitcoinCore.Transaction
   ( TxError (..),
@@ -126,9 +127,25 @@ data Kind
     -- check a signature of itself, which @FindAndDelete@ takes out of what
     -- is signed
     SelfSig
-  | -- | the one leaf of a Taproot output
+  | -- | a leaf of a Taproot output
     Tap
+  | -- | the witness script of P2WSH, nested in P2SH
+    ShWsh
+  | -- | P2WPKH: the script is the public key
+    Wpkh
+  | -- | P2WPKH nested in P2SH
+    ShWpkh
+  | -- | the key path of a Taproot output with no script
+    TapKey
+  | -- | any witness program as the output script: the script is the program
+    Program
+  | -- | any witness program as a redeem script of P2SH
+    ShProgram
   deriving (Eq, Ord, Show, Enum, Bounded)
+
+-- | The kinds that run a script under the rules of witness version 0.
+isV0 :: Kind -> Bool
+isV0 k = k `elem` [Wsh, ShWsh, Wpkh, ShWpkh]
 
 -- | What is done to a signature after it is made.
 data SigMut
@@ -179,6 +196,14 @@ data Case = Case
     -- | 0: the control block as it should be; 1: a byte more; 2: another
     -- internal key; 3: the other parity
     control :: !Int,
+    -- | the hashes beside the path from the leaf to the root of the tree
+    path :: ![ByteString],
+    -- | what is done to the input script and the witness once they are
+    -- made: 0 nothing; 1 the witness dropped; 2 @OP_1@ added to the input
+    -- script; 3 a witness given where none belongs, or an item more; 4
+    -- @OP_NOP@ before the input script; 5 the last item of the witness
+    -- changed
+    decor :: !Int,
     version :: !Word32,
     locktime :: !Word32,
     sequence :: !Word32,
@@ -277,15 +302,34 @@ scriptBytes sigOf = B.concat . map chunk
 strippedFrom :: Int -> [Chunk] -> ByteString
 strippedFrom c chunks = B.concat [b | Bytes b <- drop c chunks]
 
--- | The leaf, the output script and the control block of a tapscript.
-tapOutput :: Word8 -> ByteString -> (ByteString, ByteString)
-tapOutput v s =
-  (B.pack [0x51, 32] <> exportXOnlyPubKey out, B.cons (v .|. keyParity out) (xonly 1))
+-- | The output script and the control block of a tapscript, given its leaf
+-- version and the hashes beside its path to the root.
+tapOutput :: Word8 -> ByteString -> [ByteString] -> (ByteString, ByteString)
+tapOutput v s siblings =
+  (B.pack [0x51, 32] <> exportXOnlyPubKey out, B.cons (v .|. keyParity out) (xonly 1) <> B.concat siblings)
   where
     leaf = BA.convert (tapleafHash v s) :: ByteString
-    t = fromMaybe (error "tweak") (tweak (tagged "TapTweak" (xonly 1 <> leaf)))
+    root = foldl tapbranchHash leaf siblings
+    t = fromMaybe (error "tweak") (tweak (tagged "TapTweak" (xonly 1 <> root)))
     out = fromMaybe (error "tweak") (tweakAddXOnlyPubKey (derivePubKey (key 1)) t)
-    tagged tag m = let h = hash256 tag in hash256 (h <> h <> m)
+
+tagged :: ByteString -> ByteString -> ByteString
+tagged tag m = let h = hash256 tag in hash256 (h <> h <> m)
+
+-- | The output script and the secret key of a Taproot output of the
+-- internal key 1 with no script.
+keyOnly :: (ByteString, SecKey)
+keyOnly = (B.pack [0x51, 32] <> exportXOnlyPubKey out, secret)
+  where
+    t = fromMaybe (error "tweak") (tweak (tagged "TapTweak" (xonly 1)))
+    out = fromMaybe (error "tweak") (tweakAddXOnlyPubKey (derivePubKey (key 1)) t)
+    secret = fromMaybe (error "tweak") (tweakAddXOnlySecKey (key 1) t)
+
+p2pkhOf :: ByteString -> ByteString
+p2pkhOf k = B.pack [0x76, 0xa9] <> pushData (hash160 k) <> B.pack [0x88, 0xac]
+
+p2shOf :: ByteString -> ByteString
+p2shOf r = B.singleton 0xa9 <> pushData (hash160 r) <> B.singleton 0x87
 
 -- | The shortest push of an item, as MINIMALDATA asks.
 minimalPush :: ByteString -> ByteString
@@ -299,14 +343,22 @@ minimalPush b = case B.unpack b of
 -- is its input script, and the output script is empty.
 lockOf :: Case -> ByteString
 lockOf c = case c.kind of
-  Wsh -> B.singleton 0 <> pushData (hash256 s)
-  Sh -> B.singleton 0xa9 <> pushData (hash160 s) <> B.singleton 0x87
+  Wsh -> wsh
+  ShWsh -> p2shOf wsh
+  Wpkh -> wpkh
+  ShWpkh -> p2shOf wpkh
+  Sh -> p2shOf s
   Bare -> s
   SelfSig -> B.empty
-  Tap -> fst (tapOutput (c.leafVersion .&. 0xfe) s)
+  Tap -> fst (tapOutput (c.leafVersion .&. 0xfe) s c.path)
+  TapKey -> fst keyOnly
+  Program -> s
+  ShProgram -> p2shOf s
   where
     -- no other kind has a signature in its script
     s = scriptBytes (const B.empty) c.code
+    wsh = B.singleton 0 <> pushData (hash256 s)
+    wpkh = B.singleton 0 <> pushData (hash160 s)
 
 -- | The transaction of a case, and the outputs it spends, given the
 -- outpoint under test and those of the other inputs.
@@ -328,19 +380,34 @@ realise c own others = (tx, spent)
     sigOf = signature c ctx i plain
     stack = map sigOf c.items
     pushes = B.concat (map (if c.minimal then minimalPush else pushData) stack)
-    (scriptSig, witness) = case c.kind of
+    (scriptSig0, witness0) = case c.kind of
       Wsh -> (B.empty, stack <> [plain])
+      ShWsh -> (pushData (B.singleton 0 <> pushData (hash256 plain)), stack <> [plain])
+      Wpkh -> (B.empty, stack)
+      ShWpkh -> (pushData (B.singleton 0 <> pushData (hash160 plain)), stack)
       Sh -> (pushes <> pushData plain, [])
       Bare -> (pushes, [])
       SelfSig -> (scriptBytes sigOf c.code, [])
       Tap ->
-        let (_, good) = tapOutput (c.leafVersion .&. 0xfe) plain
+        let (_, good) = tapOutput (c.leafVersion .&. 0xfe) plain c.path
             block = case c.control of
               1 -> B.snoc good 0
-              2 -> B.take 1 good <> xonly 3
+              2 -> B.take 1 good <> xonly 3 <> B.drop 33 good
               3 -> B.cons (B.head good `xor` 1) (B.drop 1 good)
               _ -> good
          in (B.empty, stack <> [plain, block] <> maybe [] pure c.annex)
+      TapKey -> (B.empty, stack <> maybe [] pure c.annex)
+      Program -> (B.empty, stack)
+      ShProgram -> (pushData plain, stack)
+    (scriptSig, witness) = case c.decor of
+      1 -> (scriptSig0, [])
+      2 -> (scriptSig0 <> B.singleton 0x51, witness0)
+      3 -> (scriptSig0, witness0 <> [B.singleton 1])
+      4 -> (B.singleton 0x61 <> scriptSig0, witness0)
+      5 -> case reverse witness0 of
+        (w : rest) -> (scriptSig0, reverse (flipAt 0 (w <> B.singleton 0) : rest))
+        [] -> (scriptSig0, witness0)
+      _ -> (scriptSig0, witness0)
     sigFor k
       | k == i = scriptSig
       | otherwise = anyoneSig
@@ -359,16 +426,23 @@ signature c ctx i plain item = case item of
   Ecdsa k ht start one mut ->
     let code = case c.kind of
           SelfSig -> strippedFrom start c.code
+          Wpkh -> p2pkhOf plain
+          ShWpkh -> p2pkhOf plain
           _ -> B.drop (offsetOf start) plain
         digest
           | one = oneHash
-          | c.kind == Wsh = hashBytes (witnessV0SigHash ctx i code amount (fromIntegral ht))
+          | isV0 c.kind = hashBytes (witnessV0SigHash ctx i code amount (fromIntegral ht))
           | otherwise = hashBytes (legacySigHash ctx i code (fromIntegral ht))
      in mutateEcdsa mut (B.snoc (ecdsaOver k digest) ht)
   Schnorr k ht pos mut ->
-    let leaf = (tapleafHash (c.leafVersion .&. 0xfe) plain, pos)
-        digest = maybe (B.replicate 32 7) hashBytes (schnorrSigHash ctx i ht c.annex (Just leaf))
-        body = schnorrOver k digest
+    let leaf
+          | c.kind == TapKey = Nothing
+          | otherwise = Just (tapleafHash (c.leafVersion .&. 0xfe) plain, pos)
+        digest = maybe (B.replicate 32 7) hashBytes (schnorrSigHash ctx i ht c.annex leaf)
+        signer
+          | c.kind == TapKey && k == 0 = snd keyOnly
+          | otherwise = key k
+        body = (.get) (signSchnorr signer (fromMaybe (error "msg") (msg digest)))
         sig = if ht == 0 then body else B.snoc body ht
      in case mut of
           MutNone -> sig
@@ -569,15 +643,23 @@ baseCase k s its = do
   annex <- frequency [(12, pure Nothing), (1, Just . B.cons 0x50 <$> genBlob)]
   leafVersion <- frequency [(20, pure 0xc0), (1, elements [0xc2, 0x50, 0x00, 0xfe])]
   control <- frequency [(30, pure 0), (1, elements [1, 2, 3])]
+  let hash = B.pack <$> vectorOf 32 (choose (0, 255))
+  path <-
+    if k == Tap
+      then frequency [(10, pure []), (4, chooseInt (1, 3) >>= (`vectorOf` hash)), (1, vectorOf 128 hash), (1, vectorOf 129 hash)]
+      else pure []
+  decor <- frequency [(25, pure 0), (1, elements [1, 2, 3, 4, 5])]
   return
     Case
       { kind = k,
         code = s,
         items = its,
         minimal,
-        annex = if k == Tap then annex else Nothing,
+        annex = if k == Tap || k == TapKey then annex else Nothing,
         leafVersion,
         control,
+        path,
+        decor,
         version,
         locktime,
         sequence = sequence',
@@ -697,7 +779,7 @@ genLimits k = do
       n <- elements [998, 999, 1000, 1001]
       alt <- chooseInt (0, 3)
       s <- elements [[], [op 0x51], [op 0x74], [op 0x75], [op 0x76], [op 0x00, op 0x63, op 0x68]]
-      if k == Wsh || k == Tap
+      if k == Wsh || k == ShWsh || k == Tap
         then baseCase k (replicate alt (op 0x6b) <> s) (replicate n (Raw (B.singleton 1)))
         else baseCase k (replicate n (op 0x51) <> replicate alt (op 0x6b) <> s) []
     1 -> do
@@ -758,19 +840,96 @@ genSelfSig = do
       let sig = SigPush canonical (Ecdsa n ht 0 False mut)
       baseCase SelfSig (take at' s <> [sig, push (pub n), op 0xac] <> drop at' s) []
 
-genCase :: Kind -> Gen Case
-genCase k = do
-  c <-
-    frequency $
-      [ (10, genRandom k),
-        (5, genChecksig k),
-        (3, genArithmetic k),
-        (2, genLimits k)
+-- | P2WPKH: a signature and the key, or not quite.
+genWpkh :: Kind -> Gen Case
+genWpkh k = do
+  n <- elements [1, 2]
+  pk <- frequency [(8, pure (pub n)), (1, pure (pubU n)), (1, pure (pubH n))]
+  sig <-
+    frequency
+      [ (8, Ecdsa n <$> genHashType k <*> pure 0 <*> pure False <*> genMut),
+        (1, Ecdsa 3 <$> genHashType k <*> pure 0 <*> pure False <*> genMut),
+        (1, pure (Raw B.empty)),
+        (1, Raw <$> genForeignSig k)
       ]
-        <> [(4, genMultisig k) | k /= Tap]
-        <> [(4, genTapBudget) | k == Tap]
-        <> [(8, genSelfSig) | k == SelfSig]
-  complete c
+  its <-
+    frequency
+      [ (12, pure [sig, Raw pk]),
+        (1, pure [sig]),
+        (1, pure [Raw pk, sig]),
+        (1, pure [sig, Raw pk, Raw B.empty]),
+        (1, pure [sig, Raw (pub 3)]),
+        (1, pure [])
+      ]
+  baseCase k [Bytes pk] its
+
+-- | The key path of Taproot: one signature of the output key, or not quite.
+genTapKey :: Gen Case
+genTapKey = do
+  sig <-
+    frequency
+      [ (10, Schnorr 0 <$> genHashType Tap <*> pure 0 <*> genMut),
+        (1, Schnorr 1 <$> genHashType Tap <*> pure 0 <*> genMut),
+        (1, Raw . B.pack <$> vectorOf 64 (choose (0, 255))),
+        (1, pure (Raw B.empty))
+      ]
+  its <-
+    frequency
+      [ (12, pure [sig]),
+        (1, pure []),
+        (1, (\b -> [sig, Raw b]) <$> genBlob),
+        (1, pure [sig, Raw B.empty, Raw (B.replicate 33 2)])
+      ]
+  baseCase TapKey [] its
+
+-- | A witness program of any version and size, and any witness.
+genProgram :: Kind -> Gen Case
+genProgram k = do
+  v <- frequency [(2, pure 0), (3, pure 0x51), (3, choose (0x52, 0x60))]
+  size <- frequency [(3, elements [2, 20, 32, 40]), (1, chooseInt (2, 40))]
+  body <-
+    frequency
+      [ (6, B.pack <$> vectorOf size (choose (0, 255))),
+        (1, pure (B.pack [0x4e, 0x73])),
+        (1, pure (xonly 1))
+      ]
+  count <- frequency [(3, pure 0), (3, chooseInt (1, 3))]
+  its <- vectorOf count (Raw <$> genBlob)
+  baseCase k [Bytes (B.cons v (pushData body))] its
+
+-- | A signature of the hash of one: what @SIGHASH_SINGLE@ signs outside a
+-- witness for an input that has no output at its index. It is valid for
+-- any transaction of that shape.
+genSingleBug :: Kind -> Gen Case
+genSingleBug k = do
+  n <- elements [1, 2]
+  ht <- frequency [(6, elements [0x03, 0x83, 0x23, 0x43, 0xc3, 0xe3]), (1, elements [0x01, 0x02, 0x13])]
+  mut <- frequency [(8, pure MutNone), (1, genMut)]
+  c <- baseCase k [push (pub n), op 0xac] [Ecdsa n ht 0 True mut]
+  shape <- frequency [(6, pure (3, 2, 1)), (3, pure (2, 1, 1)), (1, pure (2, 1, 2)), (1, pure (2, 0, 1)), (1, pure (3, 2, 3))]
+  return (reshape shape c)
+  where
+    reshape :: (Int, Int, Int) -> Case -> Case
+    reshape (a, b, m) c = c {inputs = a, index = b, outputs = m}
+
+genCase :: Kind -> Gen Case
+genCase k
+  | k == Wpkh || k == ShWpkh = genWpkh k
+  | k == TapKey = genTapKey
+  | k == Program || k == ShProgram = genProgram k
+  | otherwise = do
+      c <-
+        frequency $
+          [ (10, genRandom k),
+            (5, genChecksig k),
+            (3, genArithmetic k),
+            (2, genLimits k),
+            (1, genSingleBug k)
+          ]
+            <> [(4, genMultisig k) | k /= Tap]
+            <> [(4, genTapBudget) | k == Tap]
+            <> [(8, genSelfSig) | k == SelfSig]
+      complete c
 
 -- | Make a script that runs to its end leave one true item, so that the
 -- rules after the script are reached as well: the opcodes that drop what
@@ -787,6 +946,7 @@ complete c = do
       first = map (signature c ctx i plain) c.items
       sigVersion = case c.kind of
         Wsh -> SigWitnessV0
+        ShWsh -> SigWitnessV0
         Tap -> SigTapscript
         _ -> SigBase
       run = evalScript consensusFlags (txChecker ctx i) sigVersion emptyExecData first plain

@@ -184,6 +184,10 @@ condToggle c
 data St = St
   { stack :: !Stack,
     alt :: ![ByteString],
+    -- | the number of items of the alternate stack, kept beside it: the
+    -- sizes of both stacks are checked after every opcode, and a tapscript
+    -- may hold millions of opcodes
+    altSize :: !Int,
     cond :: !CondStack,
     opCount :: !Int,
     -- | where the script code starts: after the last @OP_CODESEPARATOR@
@@ -230,6 +234,7 @@ evalScriptSeq flags checker sigVersion execData initial script
       St
         { stack = initial,
           alt = [],
+          altSize = 0,
           cond = condEmpty,
           opCount = 0,
           codeStart = 0,
@@ -247,7 +252,7 @@ evalScriptSeq flags checker sigVersion execData initial script
     next :: Word8 -> ByteString -> Int -> Int -> St -> Either ScriptError St
     next op pushed pc' opPos st = do
       st' <- stepOp st op pushed pc' (fromIntegral opPos)
-      if Seq.length st'.stack + length st'.alt > maxStackSize
+      if Seq.length st'.stack + st'.altSize > maxStackSize
         then Left ErrStackSize
         else Right st'
 
@@ -333,10 +338,10 @@ evalScriptSeq flags checker sigVersion execData initial script
           Empty -> invalid
       | op == OP_RETURN = Left ErrOpReturn
       | op == OP_TOALTSTACK = case s of
-          rest :|> x -> Right st {stack = rest, alt = x : st.alt}
+          rest :|> x -> Right st {stack = rest, alt = x : st.alt, altSize = st.altSize + 1}
           Empty -> invalid
       | op == OP_FROMALTSTACK = case st.alt of
-          x : rest -> Right st {stack = s :|> x, alt = rest}
+          x : rest -> Right st {stack = s :|> x, alt = rest, altSize = st.altSize - 1}
           [] -> Left ErrInvalidAltstackOperation
       | op == OP_2DROP = case s of
           rest :|> _ :|> _ -> setStack rest
