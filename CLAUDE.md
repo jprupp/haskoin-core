@@ -273,6 +273,6 @@ Read a file before any work on what its line names.
 - The seconds that `haskell-dev test` prints change with the load of the
   machine: 3 to 9 for one spec. To time examples, run the built `spec` of
   `.stack-work/dist` with `--match "/Module/" --times`.
-- The long-line check of the whole tree prints about 1450 old lines. CI
+- The long-line check of the whole tree prints about 1430 old lines. CI
   checks the added lines only: `check-long-lines master` (jprupp/tools) does
   the same on commits, `git diff -U0 | grep '^+' | awk 'length > 120'` before.
