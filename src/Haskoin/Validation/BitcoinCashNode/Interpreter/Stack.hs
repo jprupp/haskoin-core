@@ -19,11 +19,13 @@
 -- the limit count wrong, a consensus failure that no type would catch.
 --
 -- Here the count and the list live in one abstract type, t'Stack', whose
--- constructor is not exported. Every function of this module keeps the
--- count equal to the length of the list, so every t'Stack' that the
--- interpreter can hold has 'depth' equal to the number of its items: 'push'
--- adds one, 'pop' takes one, 'dropN' takes as many as it is asked and the
--- stack has.
+-- constructor is not exported: no code outside this module can build a
+-- t'Stack' whose count differs from its list. Every function of this
+-- module keeps the two equal, so every t'Stack' that the interpreter can
+-- hold has 'depth' equal to the number of its items: 'push' adds one, 'pop'
+-- takes one, 'dropN' takes as many as it is asked and the stack has. A
+-- property of the tests (@InvariantSpec@) runs arbitrary sequences of
+-- every operation and checks the count after each.
 --
 -- The functions that read an item ('top', 'itemAt', 'peekN', 'pop',
 -- 'removeAt') return 'Nothing' when the stack is too shallow, so that a
@@ -91,15 +93,7 @@ dropN :: Int -> Stack -> Stack
 dropN n s@(Stack d xs)
   | n <= 0 = s
   | n >= d = empty
-  | otherwise = Stack (d - n) (dropList n xs)
-
--- | 'drop', with the length it leaves.
-dropList :: Int -> [a] -> [a]
-dropList n xs
-  | n <= 0 = xs
-  | otherwise = case xs of
-      _ : rest -> dropList (n - 1) rest
-      [] -> []
+  | otherwise = Stack (d - n) (drop n xs)
 
 -- | The top @n@ items, top first, when there are at least @n@.
 peekN :: Int -> Stack -> Maybe [ByteString]
@@ -120,16 +114,6 @@ itemAt i (Stack _ xs)
 removeAt :: Int -> Stack -> Maybe (ByteString, Stack)
 removeAt i (Stack d xs)
   | i < 0 = Nothing
-  | otherwise = case removeList i xs of
-      Just (x, rest) -> Just (x, Stack (d - 1) rest)
-      Nothing -> Nothing
-
--- | The element at a position of a list, and the list without it.
-removeList :: Int -> [a] -> Maybe (a, [a])
-removeList i xs = case xs of
-  [] -> Nothing
-  x : rest
-    | i <= 0 -> Just (x, rest)
-    | otherwise -> case removeList (i - 1) rest of
-        Just (y, ys) -> Just (y, x : ys)
-        Nothing -> Nothing
+  | otherwise = case splitAt i xs of
+      (above, x : below) -> Just (x, Stack (d - 1) (above ++ below))
+      _ -> Nothing
