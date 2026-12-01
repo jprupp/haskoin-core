@@ -212,8 +212,14 @@ is a rule of the harness:
   would not be those of the case.
 - **The height of the chain on Bitcoin Cash.** The regtest of Bitcoin Cash
   Node enforces BIP 65, BIP 66 and BIP 68 only from heights 1351, 1251 and
-  576, where the library enforces them from block 1; the harness starts
-  from height 1,400.
+  576, and BIP 34 never. The library follows those heights (`lateRules` of
+  `bchRegTest`, tested by `RegtestHeightsSpec`); the harness starts from
+  height 1,400 by default, so that its cases test the rules of today's
+  chain, and `HASKOIN_FUZZ_START` (250 or more) starts it lower, to fuzz the
+  chain below 576, 1251 or 1351 against the node. A block
+  of cases is checked by the library against the unspent coinbases of the
+  chain too: the node checks BIP 30 on every block of that regtest, and a
+  coinbase that repeats one of the chain is refused (`bad-txns-BIP30`).
 
 ### The rules that exclude a difference
 
@@ -227,11 +233,9 @@ each rule apart. Nothing else is set aside.
    and the error of the node is that of an input that fails in the library
    too (every input is checked alone with `scriptChecks`), the difference is
    excluded.
-2. **BIP 34 on the regtest of Bitcoin Cash Node** (blocks). The node never
-   asks a coinbase of regtest for its height (`BIP34Height` is 100,000,000),
-   and checks BIP 30 instead; the library applies BIP 34 from block 1 on
-   every network of Bitcoin Cash. When the library answers `bad-cb-height`,
-   the difference is excluded.
+
+No rule excludes a difference on Bitcoin Cash. (BIP 34 on its regtest was
+excluded until the library took the heights of regtest from `lateRules`.)
 
 ## What it found
 
