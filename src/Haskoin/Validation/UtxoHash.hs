@@ -52,14 +52,28 @@
 --
 -- * an output that no script can spend (@OP_RETURN@ first, or a script
 --   over 10,000 bytes) is never a coin: the block functions of each chain
---   leave it out already;
+--   leave it out of the t'CoinChanges' already;
 -- * the genesis block adds nothing: its coinbase is not in the set;
--- * the coinbases of blocks 91722 and 91812 of the main chain, which later
---   coinbases repeated (BIP 30), are left out, as the index of the node
---   leaves them out (@IsBIP30Unspendable@). The repeats, in blocks 91842
---   and 91880, replaced them in the set of the node; the block functions
---   of the library report the repeats as new coins and not the replaced
---   ones as spent, so leaving out the first ones gives the set of the node.
+-- * the coinbases of blocks 91722 and 91812 of the main chain are left out
+--   ('isBip30Unspendable'), as the index of the node leaves them out
+--   (@IsBIP30Unspendable@ of @CoinStatsIndex::CustomAppend@).
+--
+-- == The repeated coinbases of BIP 30, and t'CoinChanges'
+--
+-- This is the one place that says how the two fit. The coinbases of blocks
+-- 91842 and 91880 repeat, byte for byte, those of 91812 and 91722. The
+-- t'CoinChanges' of 91722 and 91812 hold their coinbase coin in 'created',
+-- as of any block; those of 91842 and 91880 hold the repeat in 'created'
+-- and nothing in 'spent': the repeat overwrites the earlier coin, which
+-- the nodes lost for good. The hash never adds the coinbases of 91722 and
+-- 91812 ('connectCoins' leaves them out), so when 91842 and 91880 add
+-- theirs, each outpoint is in the hash once, as in the set of the node,
+-- and undoing 91842 or 91880 removes it and brings nothing back, as
+-- undoing the t'CoinChanges' does. Between 91722 and 91880 a set held by a
+-- caller (a 'Haskoin.Validation.UtxoMap.UtxoMap') holds a coin that the
+-- hash leaves out, so a hash of that whole set differs from the running
+-- one there; from block 91880 up the two agree, at every height a network
+-- pins.
 --
 -- The hash after a block is that of the set after connecting that block,
 -- as @gettxoutsetinfo@ prints it for that block.
@@ -71,7 +85,9 @@
 -- from: a pinned value proves that a set is the one that whoever pinned it
 -- computed it from, at that block. It is a convention of this library, not
 -- a rule of either chain: no block commits to it, and a node does not
--- check it.
+-- check it. "Haskoin.Validation" checks the values that a network pins
+-- ('Haskoin.Network.Data.utxoCommitments'), during the processing of blocks
+-- and for a snapshot.
 module Haskoin.Validation.UtxoHash
   ( -- * The state
     UtxoHash,
@@ -89,11 +105,10 @@ module Haskoin.Validation.UtxoHash
     -- * Blocks
     connectCoins,
     disconnectCoins,
-    connectBitcoinBlock,
-    disconnectBitcoinBlock,
-    connectBitcoinCashBlock,
-    disconnectBitcoinCashBlock,
     isBip30Unspendable,
+
+    -- * A whole set
+    hashCoins,
 
     -- * The commitment
     UtxoCommitment (..),
@@ -107,27 +122,19 @@ import Control.DeepSeq (NFData (..))
 import Data.Binary (Binary (..))
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
-import Data.ByteString qualified as B
-import Data.ByteString.Short (fromShort)
-import Data.Bytes.Get (getWord8, runGetS)
+import Data.Bytes.Get (getWord8)
 import Data.Bytes.Put (putWord32le, putWord8, runPutS)
 import Data.Bytes.Serial (Serial (..))
-import Data.Maybe (isJust)
 import Data.Serialize (Serialize (..))
-import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash, BlockHeight, hexToBlockHash)
 import Haskoin.Crypto.EcMultiset (EcMultiset, emptyEcMultiset)
 import Haskoin.Crypto.EcMultiset qualified as Ecmh
-import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Crypto.MuHash (MuHash, emptyMuHash)
 import Haskoin.Crypto.MuHash qualified as MuHash
 import Haskoin.Network.Common (putVarInt, putVarIntBytes)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Chain (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
 import Haskoin.Transaction.Common (OutPoint (..), TxOut (..))
-import Haskoin.Util.Helpers (decodeHex, encodeHex)
-import Haskoin.Validation.BitcoinCashNode.Block qualified as Bchn
-import Haskoin.Validation.BitcoinCore.Block qualified as Core
-import Haskoin.Validation.Common (Utxo (..))
+import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))
 
 -- | Which multiset hash a commitment uses.
 data UtxoHashKind
@@ -171,13 +178,13 @@ instance Serialize UtxoHash where
   put = serialize
   get = deserialize
 
--- | The kind of the node of a network: the EC multiset hash on Bitcoin
--- Cash, MuHash3072 on Bitcoin.
---
--- The chain is told by 'sigHashForkId' for now, which only Bitcoin Cash
--- networks set. This is the one place that tells.
+-- | The kind of the node of the 'chain' of a network: the EC multiset hash
+-- on Bitcoin Cash, MuHash3072 on Bitcoin. The values that a network pins
+-- ('Haskoin.Network.Data.utxoCommitments') are of this kind.
 utxoHashKind :: Network -> UtxoHashKind
-utxoHashKind net = if isJust net.sigHashForkId then UtxoEcmh else UtxoMuHash
+utxoHashKind net = case net.chain of
+  Bitcoin -> UtxoMuHash
+  BitcoinCash -> UtxoEcmh
 
 -- | The hash of an empty set of coins, of the kind of the node of the
 -- network ('utxoHashKind').
@@ -236,25 +243,29 @@ utxoHashBytes kind op coin = runPutS $ case kind of
   where
     code = (coin.height `shiftL` 1) .|. (if coin.coinbase then 1 else 0)
 
--- | Connect a block: remove the coins it spends, add those it makes. The
--- block is named by its height and hash, for the special cases of the
--- node: the genesis block (height 0) changes nothing, and the coinbases of
--- 'isBip30Unspendable' blocks are not added.
-connectCoins :: BlockHeight -> BlockHash -> [(OutPoint, Utxo)] -> [(OutPoint, Utxo)] -> UtxoHash -> UtxoHash
-connectCoins height hash spent created h0
+-- | Connect a block: remove the coins it spends, add those it makes, as
+-- the t'CoinChanges' that "Haskoin.Validation" (or the block functions of
+-- either chain) gives for it. The block is named by its height and hash,
+-- for the special cases of the node: the genesis block (height 0) changes
+-- nothing, and the coinbases of 'isBip30Unspendable' blocks are not added
+-- (see the module header for the repeated coinbases).
+connectCoins :: BlockHeight -> BlockHash -> CoinChanges -> UtxoHash -> UtxoHash
+connectCoins height hash changes h0
   | height == 0 = h0
-  | otherwise = foldl' add (foldl' (\h (op, c) -> removeCoin op c h) h0 spent) (kept height hash created)
-  where
-    add h (op, c) = addCoin op c h
+  | otherwise = foldl' add (foldl' remove h0 changes.spent) (kept height hash changes.created)
 
 -- | Undo 'connectCoins' of the same block: remove the coins it made, put
 -- back those it spent.
-disconnectCoins :: BlockHeight -> BlockHash -> [(OutPoint, Utxo)] -> [(OutPoint, Utxo)] -> UtxoHash -> UtxoHash
-disconnectCoins height hash spent created h0
+disconnectCoins :: BlockHeight -> BlockHash -> CoinChanges -> UtxoHash -> UtxoHash
+disconnectCoins height hash changes h0
   | height == 0 = h0
-  | otherwise = foldl' add (foldl' (\h (op, c) -> removeCoin op c h) h0 (kept height hash created)) spent
-  where
-    add h (op, c) = addCoin op c h
+  | otherwise = foldl' add (foldl' remove h0 (kept height hash changes.created)) changes.spent
+
+add :: UtxoHash -> (OutPoint, Utxo) -> UtxoHash
+add h (op, c) = addCoin op c h
+
+remove :: UtxoHash -> (OutPoint, Utxo) -> UtxoHash
+remove h (op, c) = removeCoin op c h
 
 -- | The coins made by a block that are in the set of the node.
 kept :: BlockHeight -> BlockHash -> [(OutPoint, Utxo)] -> [(OutPoint, Utxo)]
@@ -262,25 +273,18 @@ kept height hash created
   | isBip30Unspendable height hash = filter (\(_, c) -> not c.coinbase) created
   | otherwise = created
 
--- | 'connectCoins' with the coins of a Bitcoin block, from
--- 'Haskoin.Validation.BitcoinCore.Block.validateBlock' or
--- 'Haskoin.Validation.BitcoinCore.Block.applyBlock'.
-connectBitcoinBlock :: BlockHeight -> BlockHash -> Core.BlockCoins -> UtxoHash -> UtxoHash
-connectBitcoinBlock height hash coins = connectCoins height hash coins.spent coins.created
-
--- | 'disconnectCoins' with the coins of a Bitcoin block.
-disconnectBitcoinBlock :: BlockHeight -> BlockHash -> Core.BlockCoins -> UtxoHash -> UtxoHash
-disconnectBitcoinBlock height hash coins = disconnectCoins height hash coins.spent coins.created
-
--- | 'connectCoins' with the coins of a Bitcoin Cash block, from
--- 'Haskoin.Validation.BitcoinCashNode.Block.validateBlock' or
--- 'Haskoin.Validation.BitcoinCashNode.Block.applyBlockBelowAnchor'.
-connectBitcoinCashBlock :: BlockHeight -> BlockHash -> Bchn.BlockChanges -> UtxoHash -> UtxoHash
-connectBitcoinCashBlock height hash changes = connectCoins height hash changes.spent changes.created
-
--- | 'disconnectCoins' with the coins of a Bitcoin Cash block.
-disconnectBitcoinCashBlock :: BlockHeight -> BlockHash -> Bchn.BlockChanges -> UtxoHash -> UtxoHash
-disconnectBitcoinCashBlock height hash changes = disconnectCoins height hash changes.spent changes.created
+-- | The hash of a whole set of coins, of the kind of the network: what a
+-- caller computes for a snapshot it loaded, to compare it with a pinned
+-- value. The order of the coins does not matter, and the fold is strict,
+-- so a caller can stream the coins from a file or a database (any
+-- 'Foldable', or 'addCoin' in its own loop) without holding them. Each
+-- coin must be in the set once.
+--
+-- On the main networks between blocks 91722 and 91880 this differs from
+-- the running hash of the same set (see the module header); at every other
+-- height the two agree.
+hashCoins :: (Foldable f) => Network -> f (OutPoint, Utxo) -> UtxoHash
+hashCoins net = foldl' add (emptyUtxoHash net)
 
 -- | The two blocks of the main chain whose coinbases later coinbases
 -- repeated, and which are therefore not in the set of the node
@@ -293,19 +297,6 @@ isBip30Unspendable height hash =
   where
     is t = Just hash == hexToBlockHash t
 
--- | The 32 bytes that sum up a set of coins. 'Show', 'commitmentToHex'
--- and 'hexToCommitment' write them as the node prints them: the bytes of
--- the digest reversed, in hexadecimal, as block hashes are printed. The
--- field holds the digest in its own order.
-newtype UtxoCommitment = UtxoCommitment {get :: Hash256}
-  deriving (Eq, Ord)
-
-instance Show UtxoCommitment where
-  showsPrec _ = shows . commitmentToHex
-
-instance NFData UtxoCommitment where
-  rnf (UtxoCommitment h) = rnf h
-
 -- | The commitment of the set: the digest of the multiset hash
 -- ('Haskoin.Crypto.MuHash.finalize',
 -- 'Haskoin.Crypto.EcMultiset.finalize'). Computing it from a MuHash3072
@@ -313,16 +304,3 @@ instance NFData UtxoCommitment where
 utxoCommitment :: UtxoHash -> UtxoCommitment
 utxoCommitment (MuHashState m) = UtxoCommitment (MuHash.finalize m)
 utxoCommitment (EcmhState m) = UtxoCommitment (Ecmh.finalize m)
-
--- | The commitment as @gettxoutsetinfo@ prints it (@muhash@, @ecmh@,
--- @muhash_testing@).
-commitmentToHex :: UtxoCommitment -> Text
-commitmentToHex (UtxoCommitment h) = encodeHex (B.reverse (fromShort h.get))
-
--- | Read the hex of 'commitmentToHex'.
-hexToCommitment :: Text -> Maybe UtxoCommitment
-hexToCommitment t = do
-  bytes <- decodeHex t
-  if B.length bytes == 32
-    then either (const Nothing) (Just . UtxoCommitment) (runGetS deserialize (B.reverse bytes))
-    else Nothing

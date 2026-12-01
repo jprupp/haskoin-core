@@ -24,7 +24,7 @@ import Haskoin.Transaction.Common (OutPoint (..), TxOut (..))
 import Haskoin.Util.Arbitrary.Block (arbitraryBlockHash)
 import Haskoin.Util.Arbitrary.Transaction (arbitraryOutPoint, arbitraryTxOut)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
-import Haskoin.Validation.Common (Utxo (..))
+import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))
 import Haskoin.Validation.UtxoHash
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
@@ -101,18 +101,19 @@ spec = describe "Haskoin.Validation.UtxoHash" $ do
         let c = utxoCommitment (addAll cs (emptyUtxoHashOf k)) in hexToCommitment (commitmentToHex c) === Just c
   describe "blocks" $ do
     it "the genesis block changes nothing" $
-      utxoCommitment (connectCoins 0 genesis [] [aCoin] (emptyUtxoHash btc))
+      utxoCommitment (connectCoins 0 genesis (CoinChanges [] [aCoin]) (emptyUtxoHash btc))
         `shouldBe` utxoCommitment (emptyUtxoHash btc)
     it "the coinbases of blocks 91722 and 91812 are left out" $ do
       let (op, u) = aCoin
           plain = (op, Utxo u.output u.height False)
           only = addAll [plain] (emptyUtxoHash btc)
-      utxoCommitment (connectCoins 91722 bip30a [] [aCoin, plain] (emptyUtxoHash btc)) `shouldBe` utxoCommitment only
-      utxoCommitment (connectCoins 91812 bip30b [] [aCoin, plain] (emptyUtxoHash btc)) `shouldBe` utxoCommitment only
-      utxoCommitment (disconnectCoins 91812 bip30b [] [aCoin, plain] only)
+          both = CoinChanges [] [aCoin, plain]
+      utxoCommitment (connectCoins 91722 bip30a both (emptyUtxoHash btc)) `shouldBe` utxoCommitment only
+      utxoCommitment (connectCoins 91812 bip30b both (emptyUtxoHash btc)) `shouldBe` utxoCommitment only
+      utxoCommitment (disconnectCoins 91812 bip30b both only)
         `shouldBe` utxoCommitment (emptyUtxoHash btc)
     it "but not at another height or with another hash" $ do
-      let with h hash = utxoCommitment (connectCoins h hash [] [aCoin] (emptyUtxoHash btc))
+      let with h hash = utxoCommitment (connectCoins h hash (CoinChanges [] [aCoin]) (emptyUtxoHash btc))
           added = utxoCommitment (addAll [aCoin] (emptyUtxoHash btc))
       with 91723 bip30a `shouldBe` added
       with 91812 bip30a `shouldBe` added
@@ -126,14 +127,15 @@ spec = describe "Haskoin.Validation.UtxoHash" $ do
         forAll (sublistOf old) $ \spent ->
           forAll (choose (1, maxBound)) $ \h ->
             let start = addAll old (emptyUtxoHashOf k)
-             in utxoCommitment (disconnectCoins h hash spent new (connectCoins h hash spent new start))
+                changes = CoinChanges spent new
+             in utxoCommitment (disconnectCoins h hash changes (connectCoins h hash changes start))
                   === utxoCommitment start
     prop "connecting a block is removing what it spends and adding what it makes" $
       forAll kinds $ \k -> forAll coins $ \old -> forAll coins $ \new -> forAll arbitraryBlockHash $ \hash ->
         forAll (sublistOf old) $ \spent ->
           let start = addAll old (emptyUtxoHashOf k)
               rest = [c | c <- old, c `notElem` spent]
-           in utxoCommitment (connectCoins 1 hash spent new start)
+           in utxoCommitment (connectCoins 1 hash (CoinChanges spent new) start)
                 === utxoCommitment (addAll (rest <> new) (emptyUtxoHashOf k))
   describe "the state as bytes" $ do
     it "a byte for the kind, then the state of the node" $ do

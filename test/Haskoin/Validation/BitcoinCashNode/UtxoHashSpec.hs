@@ -58,7 +58,8 @@ import Haskoin.Validation.BitcoinCashNode.ScenarioSpec
     spendFunding,
   )
 import Haskoin.Validation.BitcoinCashNode.Transaction (outputTokens, txId)
-import Haskoin.Validation.Common (Utxo (..))
+import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))
+import Haskoin.Validation.PinnedSpec (nodePinnedSpec)
 import Haskoin.Validation.UtxoHash
 import Test.Hspec
 
@@ -69,13 +70,21 @@ data Run = Run
     -- | ecmh, ecmh_pubkey and muhash_testing of the node at each height
     nodeValues :: !(Map Word32 (Text, Text, Text)),
     -- | each block with its coins, from the genesis up
-    applied :: ![(Word32, Block, BlockChanges)],
+    applied :: ![(Word32, Block, CoinChanges)],
     -- | the two states of the library after each height
     states :: !(Map Word32 (UtxoHash, UtxoHash))
   }
 
+-- | Two groups, each with a node of its own, so that the test processes
+-- share them: the values at each height, and the values after undoing
+-- blocks with the commitments that "Haskoin.Validation" checks.
 spec :: Spec
-spec = describe "the commitment to the coins, against Bitcoin Cash Node" $
+spec = do
+  valuesSpec
+  undoAndPinSpec
+
+valuesSpec :: Spec
+valuesSpec = describe "the commitment to the coins, against Bitcoin Cash Node" $
   aroundNodeWith ["-coinstatsindex=1"] setup $ do
     it "the chain has the outputs it should" $ \run -> do
       let outs = [o | (_, b, _) <- run.applied, t <- b.txs, o <- t.outputs]
@@ -103,10 +112,14 @@ spec = describe "the commitment to the coins, against Bitcoin Cash Node" $
       r <- rpc run.node "gettxoutsetinfo" [String "ecmh", Null, Bool False]
       theirs <- textAt "ecmh" r
       fmap (commitmentToHex . utxoCommitment . fst) (Map.lookup run.tip run.states) `shouldBe` Just theirs
+
+undoAndPinSpec :: Spec
+undoAndPinSpec = describe "the commitment to the coins undone and pinned, against Bitcoin Cash Node" $
+  aroundNodeWith ["-coinstatsindex=1"] setup $ do
     it "gives the value of each height again when the blocks are undone" $ \run -> do
-      let undo :: (Word32, Block, BlockChanges) -> States -> States
+      let undo :: (Word32, Block, CoinChanges) -> States -> States
           undo (h, b, changes) ((e, m), acc) =
-            let back = disconnectBitcoinCashBlock h (headerHash b.header) changes
+            let back = disconnectCoins h (headerHash b.header) changes
                 st' = (back e, back m)
              in (st', (h - 1, both st') : acc)
           both (e, m) = (commitmentToHex (utxoCommitment e), commitmentToHex (utxoCommitment m))
@@ -115,6 +128,10 @@ spec = describe "the commitment to the coins, against Bitcoin Cash Node" $
       forM_ undone $ \(h, v) ->
         (h, Just v) `shouldBe` (h, (\(e, _, m) -> (e, m)) <$> Map.lookup h run.nodeValues)
       both end `shouldBe` both (emptyUtxoHash bchRegTest, emptyUtxoHashOf UtxoMuHash)
+    nodePinnedSpec bchRegTest (\run -> [b | (_, b, _) <- run.applied]) (fmap (\(e, _, _) -> e) . nodeValuesOf)
+  where
+    nodeValuesOf :: Run -> Map Word32 (Text, Text, Text)
+    nodeValuesOf run = run.nodeValues
 
 hexOf :: (Serial a) => a -> Text
 hexOf = encodeHex . runPutS . serialize
@@ -168,10 +185,11 @@ setup node = do
   let step (set, (e, m), acc, sts) (h, b) =
         case applyBlockBelowAnchor h (`Map.lookup` set) b of
           Left err -> error ("applyBlockBelowAnchor " <> show h <> ": " <> show err)
-          Right changes ->
-            let gone = foldl (flip Map.delete) set (map fst changes.spent)
+          Right found ->
+            let changes = CoinChanges found.spent found.created
+                gone = foldl (flip Map.delete) set (map fst changes.spent)
                 set' = foldl (\x (op, c) -> Map.insert op c x) gone changes.created
-                next = connectBitcoinCashBlock h (headerHash b.header) changes
+                next = connectCoins h (headerHash b.header) changes
                 st' = (next e, next m)
              in (set', st', (h, b, changes) : acc, Map.insert h st' sts)
       start = (emptyUtxoHash bchRegTest, emptyUtxoHashOf UtxoMuHash)

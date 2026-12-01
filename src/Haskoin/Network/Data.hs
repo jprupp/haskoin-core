@@ -1,5 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
@@ -25,19 +26,31 @@
 module Haskoin.Network.Data
   ( Network (..),
     Chain (..),
+    UtxoCommitment (..),
+    commitmentToHex,
+    hexToCommitment,
     getNetworkTx,
   )
 where
 
 import Control.DeepSeq
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.ByteString.Short (fromShort)
+import Data.Bytes.Get (runGetS)
 import Data.Bytes.Get (MonadGet)
 import Data.Bytes.Serial (deserialize)
+import Data.Maybe (fromMaybe)
+import Data.String (IsString (..))
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Block.Common
+import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Transaction.Common (Tx, parseLegacyTx)
+import Haskoin.Util.Helpers (decodeHex, encodeHex)
+import Text.Read qualified as R
 
 -- | The chain that a network belongs to, and so the reference node whose
 -- rules it follows: Bitcoin Core for 'Bitcoin', Bitcoin Cash Node for
@@ -146,6 +159,25 @@ data Network = Network
     -- Not to be confused with 'asertAnchorBlock', the block from which the
     -- difficulty rule aserti3-2d of Bitcoin Cash counts.
     anchor :: !(BlockHeight, BlockHash),
+    -- | commitments to the set of unspent outputs that the library pins:
+    -- for each entry, a height, the hash of the block at that height, and
+    -- the commitment to the set after connecting that block, as the node of
+    -- the chain prints it (@gettxoutsetinfo muhash@ of Bitcoin Core on
+    -- Bitcoin, @gettxoutsetinfo ecmh@ of Bitcoin Cash Node on Bitcoin Cash).
+    -- One entry at a height at most, in ascending order of height.
+    --
+    -- The entry at the parent of the anchor (height of the anchor less one)
+    -- is the one that lets a caller start validation at the anchor from a
+    -- snapshot of the coins: "Haskoin.Validation" checks a snapshot against
+    -- it, and a caller that connects blocks while carrying a running hash
+    -- of its coins is refused at any pinned height where its set differs.
+    -- The other entries are sparse later heights (see
+    -- @doc\/validation\/README.md@, which also says how to produce and
+    -- check a value with @scripts\/utxo-commitments.sh@). Not a checkpoint:
+    -- 'Haskoin.Block.Headers.connectBlocks' does not read it.
+    --
+    -- A network made by hand sets its own list; an empty list pins nothing.
+    utxoCommitments :: ![(BlockHeight, BlockHash, UtxoCommitment)],
     -- | work that the best chain is known to have, @nMinimumChainWork@ of the
     -- reference node. Once the best block has this much work,
     -- 'Haskoin.Block.Headers.connectBlocks' refuses a new header with less,
@@ -211,6 +243,47 @@ data Network = Network
     halvingInterval :: !Word32
   }
   deriving (Eq, Show, Read, Generic, NFData)
+
+-- | The 32 bytes that sum up a set of unspent outputs: the digest of a
+-- multiset hash of its coins (see "Haskoin.Validation.UtxoHash", which
+-- computes it). It is defined here, with the networks, so that a t'Network'
+-- can pin values of it ('utxoCommitments').
+--
+-- 'Show', 'Read', 'IsString', 'commitmentToHex' and 'hexToCommitment' write
+-- it as the node prints it: the bytes of the digest reversed, in
+-- hexadecimal, as block hashes are printed. The field holds the digest in
+-- its own order.
+newtype UtxoCommitment = UtxoCommitment {get :: Hash256}
+  deriving (Eq, Ord, Generic)
+
+instance NFData UtxoCommitment where
+  rnf (UtxoCommitment h) = rnf h
+
+instance Show UtxoCommitment where
+  showsPrec _ = shows . commitmentToHex
+
+instance Read UtxoCommitment where
+  readPrec = do
+    R.String str <- R.lexP
+    maybe R.pfail return (hexToCommitment (T.pack str))
+
+-- | For the literals of 'utxoCommitments'. Hex that is not 32 bytes is a
+-- mistake of the program, and an error when the value is used.
+instance IsString UtxoCommitment where
+  fromString s = fromMaybe (error ("Not a commitment to a coin set: " <> s)) (hexToCommitment (T.pack s))
+
+-- | The commitment as @gettxoutsetinfo@ prints it (@muhash@, @ecmh@,
+-- @muhash_testing@).
+commitmentToHex :: UtxoCommitment -> Text
+commitmentToHex (UtxoCommitment h) = encodeHex (B.reverse (fromShort h.get))
+
+-- | Read the hex of 'commitmentToHex': 64 hexadecimal digits.
+hexToCommitment :: Text -> Maybe UtxoCommitment
+hexToCommitment t = do
+  bytes <- decodeHex t
+  if B.length bytes == 32
+    then either (const Nothing) (Just . UtxoCommitment) (runGetS deserialize (B.reverse bytes))
+    else Nothing
 
 -- | Read a transaction as the reference node of the network reads one that
 -- a peer sends. On a network with SegWit this is the extended format of BIP

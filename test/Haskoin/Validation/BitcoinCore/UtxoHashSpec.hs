@@ -46,7 +46,8 @@ import Haskoin.Transaction.Common
 import Haskoin.Util (decodeHex, encodeHex)
 import Haskoin.Validation.BitcoinCore.Block (BlockCoins (..), applyBlock, blockSubsidy)
 import Haskoin.Validation.BitcoinCore.CoreSpec (anyoneScript, anyoneSig, coinbaseFor, onTip, readChain)
-import Haskoin.Validation.Common (Utxo (..))
+import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))
+import Haskoin.Validation.PinnedSpec (nodePinnedSpec)
 import Haskoin.Validation.UtxoHash
 import Test.Hspec
 
@@ -57,13 +58,21 @@ data Run = Run
     tip :: !Word32,
     nodeValues :: !(Map Word32 Text),
     -- | each block with its coins, from the genesis up
-    applied :: ![(Word32, Block, BlockCoins)],
+    applied :: ![(Word32, Block, CoinChanges)],
     -- | the state of the library after each height
     states :: !(Map Word32 UtxoHash)
   }
 
+-- | Two groups, each with a node of its own, so that the test processes
+-- share them: the values at each height, and the values after undoing
+-- blocks with the commitments that "Haskoin.Validation" checks.
 spec :: Spec
-spec = describe "the commitment to the coins, against Bitcoin Core" $
+spec = do
+  valuesSpec
+  undoAndPinSpec
+
+valuesSpec :: Spec
+valuesSpec = describe "the commitment to the coins, against Bitcoin Core" $
   aroundNodeWith ["-coinstatsindex=1"] setup $ do
     it "the chain has the outputs it should" $ \run -> do
       let outs = [o | (_, b, _) <- run.applied, t <- b.txs, o <- t.outputs]
@@ -79,18 +88,25 @@ spec = describe "the commitment to the coins, against Bitcoin Core" $
       r <- rpc run.node "gettxoutsetinfo" [String "muhash", Null, Bool False]
       theirs <- textAt "muhash" r
       fmap (commitmentToHex . utxoCommitment) (Map.lookup run.tip run.states) `shouldBe` Just theirs
+    it "a state read back from its bytes gives the same commitment" $ \run ->
+      forM_ (Map.elems run.states) $ \st ->
+        fmap utxoCommitment (runGetS deserialize (runPutS (serialize st))) `shouldBe` Right (utxoCommitment st)
+
+undoAndPinSpec :: Spec
+undoAndPinSpec = describe "the commitment to the coins undone and pinned, against Bitcoin Core" $
+  aroundNodeWith ["-coinstatsindex=1"] setup $ do
     it "gives the value of each height again when the blocks are undone" $ \run -> do
       let undo (h, _, coins) (st, acc) =
-            let st' = disconnectBitcoinBlock h (blockHashAt run h) coins st
+            let st' = disconnectCoins h (blockHashAt run h) coins st
              in (st', (h - 1, commitmentToHex (utxoCommitment st')) : acc)
           top = fromMaybe (error "no state") (Map.lookup run.tip run.states)
           (end, undone) = foldr undo (top, []) [x | x@(h, _, _) <- run.applied, h > 0]
       forM_ undone $ \(h, v) -> (h, Just v) `shouldBe` (h, Map.lookup h run.nodeValues)
       utxoCommitment end `shouldBe` utxoCommitment (emptyUtxoHash btcRegTest)
-    it "a state read back from its bytes gives the same commitment" $ \run ->
-      forM_ (Map.elems run.states) $ \st ->
-        fmap utxoCommitment (runGetS deserialize (runPutS (serialize st))) `shouldBe` Right (utxoCommitment st)
+    nodePinnedSpec btcRegTest blocksOf (\run -> run.nodeValues)
   where
+    blocksOf :: Run -> [Block]
+    blocksOf run = [b | (_, b, _) <- run.applied]
     blockHashAt :: Run -> Word32 -> BlockHash
     blockHashAt run h = case [headerHash b.header | (h', b, _) <- run.applied, h' == h] of
       x : _ -> x
@@ -168,10 +184,11 @@ setup node = do
   let step (set, st, acc, sts) (h, b) =
         case applyBlock (`Map.lookup` set) h b of
           Left e -> error ("applyBlock " <> show h <> ": " <> show e)
-          Right coins ->
-            let gone = foldl' (flip Map.delete) set (map fst coins.spent)
+          Right found ->
+            let coins = CoinChanges found.spent found.created
+                gone = foldl' (flip Map.delete) set (map fst coins.spent)
                 set' = foldl' (\m (op, c) -> Map.insert op c m) gone coins.created
-                st' = connectBitcoinBlock h (headerHash b.header) coins st
+                st' = connectCoins h (headerHash b.header) coins st
              in (set', st', (h, b, coins) : acc, Map.insert h st' sts)
       (_, _, appliedRev, states) =
         foldl' step (Map.empty :: Map OutPoint Utxo, emptyUtxoHash btcRegTest, [], Map.empty) blocks

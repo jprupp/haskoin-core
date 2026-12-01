@@ -296,6 +296,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.PolicySpec
       Haskoin.Validation.BitcoinCore.TransactionSpec
       Haskoin.Validation.BitcoinCore.UtxoHashSpec
+      Haskoin.Validation.PinnedSpec
       Haskoin.Validation.UtxoHashSpec
       Haskoin.ValidationSpec
       Paths_haskoin_core

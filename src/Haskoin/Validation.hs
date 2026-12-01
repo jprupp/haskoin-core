@@ -2,6 +2,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -97,6 +98,7 @@ module Haskoin.Validation
     invalidTxReason,
     InvalidBlock (..),
     invalidBlockReason,
+    isNodeBlockReason,
 
     -- * A transaction
     RelayPolicy (..),
@@ -112,6 +114,10 @@ module Haskoin.Validation
     anchorState,
     chainStateAbla,
     chainStateFromAbla,
+    withUtxoHash,
+    withoutUtxoHash,
+    chainStateUtxoHash,
+    undoBlockState,
 
     -- * A block
     ProcessedBlock (..),
@@ -128,6 +134,25 @@ module Haskoin.Validation
     ScriptJob,
     forceScriptJob,
     finishPreparedBlock,
+
+    -- * The commitment to the coin set
+    UtxoHash,
+    emptyUtxoHash,
+    addCoin,
+    removeCoin,
+    hashCoins,
+    hashUtxoMap,
+    UtxoCommitment (..),
+    utxoCommitment,
+    commitmentToHex,
+    hexToCommitment,
+    pinnedCommitment,
+
+    -- * A snapshot of the coin set
+    anchorParentHeight,
+    SnapshotError (..),
+    verifySnapshot,
+    anchorStateFromSnapshot,
   )
 where
 
@@ -144,9 +169,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word64)
 import GHC.Conc (par, pseq)
-import Haskoin.Block.Common (Block (..), BlockHeight, headerHash)
+import Haskoin.Block.Common (Block (..), BlockHash, BlockHeight, headerHash)
 import Haskoin.Block.Headers (BlockHeaders, BlockNode (..), genesisBlock, getAncestor, mtp)
-import Haskoin.Network.Data (Chain (..), Network (..))
+import Haskoin.Network.Data (Chain (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash, txWitnessHash)
 import Haskoin.Validation.Anchor (anchorAblaState, anchorHash, anchorHeight, isBelowAnchor)
 import Haskoin.Validation.BitcoinCashNode.Abla (AblaState, blockAblaState, nextBlockLimit)
@@ -158,6 +183,17 @@ import Haskoin.Validation.BitcoinCore.Block qualified as Core
 import Haskoin.Validation.BitcoinCore.Policy qualified as CorePolicy
 import Haskoin.Validation.BitcoinCore.Transaction qualified as CoreTx
 import Haskoin.Validation.Common (ChainContext (..), CoinChanges (..), Utxo (..), UtxoView)
+import Haskoin.Validation.UtxoHash
+  ( UtxoHash,
+    addCoin,
+    connectCoins,
+    disconnectCoins,
+    emptyUtxoHash,
+    hashCoins,
+    removeCoin,
+    utxoCommitment,
+  )
+import Haskoin.Validation.UtxoMap (UtxoMap, utxoMapToList)
 
 -- | The heights whose median time past the relative lock times in seconds
 -- (BIP 68) of these transactions count from, for a block at this height (or
@@ -239,13 +275,46 @@ data InvalidBlock
     InvalidBitcoinBlock !Core.BlockError
   | -- | by Bitcoin Cash Node
     InvalidBitcoinCashBlock !Cash.BlockError
+  | -- | by this library, not by a node, and only for a caller that carries
+    -- the hash of its coins ('withUtxoHash'): the network pins a
+    -- commitment at the height of the block ('pinnedCommitment'), and the
+    -- block is not the pinned one. Holds the height, the hash pinned and
+    -- the hash of the block. The chain of the caller has left the chain
+    -- whose coins were pinned, far below its tip.
+    PinnedBlockMismatch !BlockHeight !BlockHash !BlockHash
+  | -- | by this library, not by a node, and only for a caller that carries
+    -- the hash of its coins: after the block at a pinned height, the set
+    -- of the caller is not the pinned one. Holds the height, the
+    -- commitment pinned and that of the set of the caller. The block may
+    -- well be valid: what is wrong is the set the caller started from (a
+    -- snapshot, a database), or a coin it changed since.
+    PinnedCommitmentMismatch !BlockHeight !UtxoCommitment !UtxoCommitment
   deriving (Eq, Show)
 
--- | The reject string of the node, such as @bad-txnmrklroot@.
+-- | The reject string of the node, such as @bad-txnmrklroot@. For a refusal
+-- of this library alone ('isNodeBlockReason' is 'False'), a string in the
+-- same style that no node sends: @pinned-block-mismatch@,
+-- @utxo-commitment-mismatch@.
 invalidBlockReason :: InvalidBlock -> Text
 invalidBlockReason e = case e of
   InvalidBitcoinBlock b -> CoreTx.rejectReason b
   InvalidBitcoinCashBlock b -> Cash.blockRejectReason b
+  PinnedBlockMismatch {} -> "pinned-block-mismatch"
+  PinnedCommitmentMismatch {} -> "utxo-commitment-mismatch"
+
+-- | Is the refusal one the node of the chain gives? 'False' for the checks
+-- of the pinned commitments, which no node makes, and on Bitcoin Cash for a
+-- transaction refused because the caller did not give a fact the rules need
+-- ('Haskoin.Validation.BitcoinCashNode.Transaction.isNodeReason'). A peer
+-- should not be punished for a block refused for a reason that is not the
+-- node's.
+isNodeBlockReason :: InvalidBlock -> Bool
+isNodeBlockReason e = case e of
+  InvalidBitcoinBlock _ -> True
+  InvalidBitcoinCashBlock (Cash.BlockTx _ t) -> CashTx.isNodeReason t
+  InvalidBitcoinCashBlock _ -> True
+  PinnedBlockMismatch {} -> False
+  PinnedCommitmentMismatch {} -> False
 
 -- | The settings of relay of both nodes. A network uses the one of its
 -- chain; the other is ignored. One record for both, rather than one type for
@@ -312,20 +381,33 @@ validateTransactionWith policy net ctx view tx = case net.chain of
 -- caller keeps the state that 'processBlock' returns for a block with that
 -- block, and hands it to 'processBlock' for its child.
 --
+-- It may also carry, if the caller asks ('withUtxoHash'), the running
+-- hash of the coin set ("Haskoin.Validation.UtxoHash"). Then 'processBlock'
+-- and its variants update it with each block, below the anchor too, and at
+-- a height where the network pins a commitment ('pinnedCommitment') they
+-- refuse the block if the set differs ('PinnedCommitmentMismatch'). The
+-- hash costs 10 to 18 µs for each coin spent or made, more than the rest of
+-- the work of a block below the anchor, so it is a choice: without it,
+-- nothing is checked and nothing costs more.
+--
 -- Opaque, so that a program can carry it without knowing the chain. It
 -- starts at the genesis block ('genesisState'), or at the anchor
--- ('anchorState') for a caller that starts from a snapshot of the coins
--- there. 'chainStateAbla' and 'chainStateFromAbla' store and restore it.
-newtype ChainState = ChainState (Maybe AblaState)
+-- ('anchorState', 'anchorStateFromSnapshot') for a caller that starts from a
+-- snapshot of the coins there. 'chainStateAbla' and 'chainStateFromAbla'
+-- store and restore the state of the limit; 'chainStateUtxoHash' and
+-- 'withUtxoHash' the hash, which has a 'Data.Bytes.Serial.Serial' instance.
+data ChainState = ChainState !(Maybe AblaState) !(Maybe UtxoHash)
   deriving (Eq, Show)
 
 -- | The state after the genesis block. On Bitcoin Cash the adaptive block
 -- size limit starts at the genesis block of regtest, so its state there is
--- the initial one; elsewhere it starts later, and there is none yet.
+-- the initial one; elsewhere it starts later, and there is none yet. No
+-- hash of the coins: add @'emptyUtxoHash' net@ with 'withUtxoHash' to carry
+-- one from the genesis block (whose coinbase is no coin).
 genesisState :: Network -> ChainState
 genesisState net = case net.chain of
-  Bitcoin -> ChainState Nothing
-  BitcoinCash -> ChainState (blockAblaState net 0 Nothing (Cash.blockSize (genesisBlock net)))
+  Bitcoin -> ChainState Nothing Nothing
+  BitcoinCash -> ChainState (blockAblaState net 0 Nothing (Cash.blockSize (genesisBlock net))) Nothing
 
 -- | The state after the parent of the anchor: what 'processBlock' takes to
 -- validate the anchor, for a caller whose coins are those of the chain up
@@ -333,23 +415,55 @@ genesisState net = case net.chain of
 -- it, to validate block 1 ('genesisState'). 'Nothing' on a network of
 -- Bitcoin Cash whose state at the anchor the library does not know (see
 -- 'Haskoin.Validation.Anchor.anchorAblaState'): the caller replays its
--- chain, or gives the state with 'chainStateFromAbla'.
+-- chain, or gives the state with 'chainStateFromAbla'. No hash of the
+-- coins: 'anchorStateFromSnapshot' checks a snapshot and adds its hash.
 anchorState :: Network -> Maybe ChainState
 anchorState net
   | anchorHeight net == 0 = Just (genesisState net)
   | otherwise = case net.chain of
-      Bitcoin -> Just (ChainState Nothing)
-      BitcoinCash -> ChainState . Just <$> anchorAblaState net
+      Bitcoin -> Just (ChainState Nothing Nothing)
+      BitcoinCash -> (\s -> ChainState (Just s) Nothing) <$> anchorAblaState net
 
 -- | The state of the adaptive block size limit within, 'Nothing' on
 -- Bitcoin, and on Bitcoin Cash before the activation of the algorithm.
 chainStateAbla :: ChainState -> Maybe AblaState
-chainStateAbla (ChainState s) = s
+chainStateAbla (ChainState s _) = s
 
--- | A state from that of the adaptive block size limit, as stored. On
--- Bitcoin any state is the same: give 'Nothing'.
+-- | A state from that of the adaptive block size limit, as stored, without
+-- a hash of the coins. On Bitcoin any state is the same: give 'Nothing'.
 chainStateFromAbla :: Maybe AblaState -> ChainState
-chainStateFromAbla = ChainState
+chainStateFromAbla s = ChainState s Nothing
+
+-- | Carry this hash of the coin set from now on: it must be the hash of the
+-- set after the block whose state this is (@'emptyUtxoHash' net@ after the
+-- genesis block, 'hashCoins' of a snapshot, or a hash stored from
+-- 'chainStateUtxoHash'). It replaces any hash the state carried.
+withUtxoHash :: UtxoHash -> ChainState -> ChainState
+withUtxoHash h (ChainState s _) = ChainState s (Just h)
+
+-- | Stop carrying the hash: 'processBlock' then checks no pinned
+-- commitment and costs nothing more.
+withoutUtxoHash :: ChainState -> ChainState
+withoutUtxoHash (ChainState s _) = ChainState s Nothing
+
+-- | The hash of the coin set that the state carries, if any.
+chainStateUtxoHash :: ChainState -> Maybe UtxoHash
+chainStateUtxoHash (ChainState _ h) = h
+
+-- | Undo a block: the state to hand again to a child of its parent, with
+-- the hash carried back to the set before the block. Takes the height and
+-- hash of the block, its t'CoinChanges' (from its 'ProcessedBlock'), the
+-- state kept with its parent, and the state after the block. The state of
+-- the adaptive block size limit cannot be computed backwards, so it comes
+-- from the state of the parent; the hash comes from the state after the
+-- block, with the block taken out
+-- ('Haskoin.Validation.UtxoHash.disconnectCoins'). A caller that kept the
+-- state of the parent with its hash needs only that state; this lets one
+-- keep the states without their hash (769 bytes for MuHash3072) and carry
+-- one hash down a reorganisation.
+undoBlockState :: BlockHeight -> BlockHash -> CoinChanges -> ChainState -> ChainState -> ChainState
+undoBlockState height hash changes (ChainState parent _) (ChainState _ carried) =
+  ChainState parent (disconnectCoins height hash changes <$> carried)
 
 -- | A block connected to the coins.
 data ProcessedBlock = ProcessedBlock
@@ -441,7 +555,9 @@ processBlockParallel known net st ctx view block = do
 data PreparedBlock = PreparedBlock
   { processed :: !ProcessedBlock,
     -- | lazy: the checks are computed when read
-    pending :: Pending
+    pending :: Pending,
+    -- | lazy: the check of a pinned commitment, made after the scripts
+    pinned :: Either InvalidBlock ()
   }
 
 -- | The script checks of a block, as the module of its chain gives them.
@@ -480,31 +596,62 @@ prepareBlock ::
   UtxoView ->
   Block ->
   Either InvalidBlock PreparedBlock
-prepareBlock known net (ChainState parent) ctx view block
+prepareBlock known net (ChainState parent carried) ctx view block = do
+  (done, pending) <- prepareRules known net parent ctx view block
+  let hash = headerHash block.header
+  return $ case carried of
+    Nothing -> PreparedBlock done pending (Right ())
+    Just h ->
+      let h' = connectCoins ctx.height hash done.changes h
+          tracked = ProcessedBlock done.changes done.fees (withUtxoHash h' done.state) done.validated
+       in PreparedBlock tracked pending (checkPinned net ctx.height hash h')
+
+-- | Whether the set after the block at this height, of this hash, is the
+-- one the network pins there, if it pins one.
+checkPinned :: Network -> BlockHeight -> BlockHash -> UtxoHash -> Either InvalidBlock ()
+checkPinned net height hash h = case pinnedCommitment net height of
+  Nothing -> Right ()
+  Just (pinnedHash, pinned)
+    | pinnedHash /= hash -> Left (PinnedBlockMismatch height pinnedHash hash)
+    | ours /= pinned -> Left (PinnedCommitmentMismatch height pinned ours)
+    | otherwise -> Right ()
+  where
+    ours = utxoCommitment h
+
+-- | The rules of 'prepareBlock', with the state of the adaptive block size
+-- limit after the parent; the state of the result carries no hash.
+prepareRules ::
+  KnownScripts ->
+  Network ->
+  Maybe AblaState ->
+  ChainContext ->
+  UtxoView ->
+  Block ->
+  Either InvalidBlock (ProcessedBlock, Pending)
+prepareRules known net parent ctx view block
   | headerHash block.header == headerHash net.genesisHeader =
-      Right (PreparedBlock (ProcessedBlock (CoinChanges [] []) 0 (genesisState net) True) NoScripts)
+      Right (ProcessedBlock (CoinChanges [] []) 0 (genesisState net) True, NoScripts)
   | isBelowAnchor net ctx.height = case net.chain of
       Bitcoin -> do
         coins <- either (Left . InvalidBitcoinBlock) Right (Core.applyBlock view ctx.height block)
         let changes = CoinChanges coins.spent coins.created
-            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState Nothing) False
-        return (PreparedBlock done NoScripts)
+            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState Nothing Nothing) False
+        return (done, NoScripts)
       BitcoinCash -> do
         ch <- either (Left . InvalidBitcoinCashBlock) Right (Cash.applyBlockBelowAnchor ctx.height view block)
         let changes = CoinChanges ch.spent ch.created
             next = blockAblaState net ctx.height parent (Cash.blockSize block)
-            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState next) False
-        return (PreparedBlock done NoScripts)
+            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState next Nothing) False
+        return (done, NoScripts)
   | otherwise = case net.chain of
       Bitcoin -> do
         r <- either (Left . InvalidBitcoinBlock) Right (Core.validateBlockWithoutScripts net ctx view block)
         let skip = HashSet.fromList [txWitnessHash t | t <- block.txs, isJust (known t)]
             changes = CoinChanges r.coins.spent r.coins.created
         return
-          PreparedBlock
-            { processed = ProcessedBlock changes r.fees (ChainState Nothing) True,
-              pending = BitcoinScripts (Core.blockScriptChecks skip r)
-            }
+          ( ProcessedBlock changes r.fees (ChainState Nothing Nothing) True,
+            BitcoinScripts (Core.blockScriptChecks skip r)
+          )
       BitcoinCash -> do
         let cached = Map.fromList [(txHash t, n) | t <- block.txs, Just n <- [known t]]
             limit = nextBlockLimit net parent
@@ -514,21 +661,23 @@ prepareBlock known net (ChainState parent) ctx view block
         let changes = CoinChanges r.changes.spent r.changes.created
             next = blockAblaState net ctx.height parent r.size
         return
-          PreparedBlock
-            { processed = ProcessedBlock changes r.fees (ChainState next) True,
-              pending = BitcoinCashScripts r (Cash.scriptChecks r)
-            }
+          ( ProcessedBlock changes r.fees (ChainState next Nothing) True,
+            BitcoinCashScripts r (Cash.scriptChecks r)
+          )
 
 -- | The end of 'processBlockSkipping': the verdict of the script checks of
 -- a prepared block, in the order of the block, as the node of the chain
--- gives it; then the block.
+-- gives it; then, for a caller that carries the hash of its coins, the
+-- check of a pinned commitment; then the block. The refusals of the node
+-- come first, so that a block that breaks a rule is refused for that rule.
 finishPreparedBlock :: PreparedBlock -> Either InvalidBlock ProcessedBlock
-finishPreparedBlock p = case p.pending of
-  NoScripts -> Right p.processed
-  BitcoinScripts cs ->
-    either (Left . InvalidBitcoinBlock) (const (Right p.processed)) (Core.runScriptChecks cs)
-  BitcoinCashScripts r rs ->
-    either (Left . InvalidBitcoinCashBlock) (const (Right p.processed)) (Cash.finishBlock r rs)
+finishPreparedBlock p = do
+  case p.pending of
+    NoScripts -> Right ()
+    BitcoinScripts cs -> either (Left . InvalidBitcoinBlock) (const (Right ())) (Core.runScriptChecks cs)
+    BitcoinCashScripts r rs -> either (Left . InvalidBitcoinCashBlock) (const (Right ())) (Cash.finishBlock r rs)
+  p.pinned
+  return p.processed
 
 -- | The fees of a block below the anchor, whose rules are not checked: what
 -- the inputs of its transactions but the coinbase spend, less what their
@@ -545,3 +694,81 @@ feesBelowAnchor changes block = fromInteger (max 0 (sum (map fee block.txs)))
       | otherwise =
           sum [maybe 0 toInteger (HashMap.lookup i.outpoint values) | i <- t.inputs]
             - sum (map (toInteger . (.value)) t.outputs)
+
+-- | The hash of the coins of a t'UtxoMap', of the kind of the network
+-- ('hashCoins').
+hashUtxoMap :: Network -> UtxoMap -> UtxoHash
+hashUtxoMap net = hashCoins net . utxoMapToList
+
+-- | The commitment that the network pins after the block at this height,
+-- with the hash of that block ('Haskoin.Network.Data.utxoCommitments'):
+-- the first entry of that height.
+pinnedCommitment :: Network -> BlockHeight -> Maybe (BlockHash, UtxoCommitment)
+pinnedCommitment net height = case [(b, c) | (h, b, c) <- net.utxoCommitments, h == height] of
+  x : _ -> Just x
+  [] -> Nothing
+
+-- | The height of the parent of the anchor: a caller that starts
+-- validation at the anchor starts from the coin set after this block, and
+-- the commitment pinned at this height is the one its snapshot must match
+-- ('anchorStateFromSnapshot'). 0 where the anchor is the genesis block,
+-- which has no parent: the set after the genesis block is empty, and the
+-- caller starts at block 1.
+anchorParentHeight :: Network -> BlockHeight
+anchorParentHeight net = if anchorHeight net == 0 then 0 else anchorHeight net - 1
+
+-- | Why a snapshot of the coin set is not taken.
+data SnapshotError
+  = -- | the network pins no commitment at this height: the snapshot
+    -- cannot be checked there
+    NoPinnedCommitment !BlockHeight
+  | -- | the network pins a commitment at this height, and the snapshot has
+    -- another: holds the height, the commitment pinned and that of the
+    -- snapshot
+    SnapshotMismatch !BlockHeight !UtxoCommitment !UtxoCommitment
+  | -- | the snapshot matches, but the library does not know the state of
+    -- the adaptive block size limit at the anchor of this network of
+    -- Bitcoin Cash ('anchorState'): check with 'verifySnapshot' and give
+    -- the state with 'chainStateFromAbla' and 'withUtxoHash'
+    NoAnchorState
+  deriving (Eq, Show)
+
+-- | Check the hash of a snapshot, the coin set after the block at this
+-- height ('hashCoins' or 'hashUtxoMap'), against the commitment that the
+-- network pins there. 'Right' with the hash of the pinned block, which the
+-- header chain of the caller must hold at that height. At height 0, with
+-- no entry pinned, the set after the genesis block is empty by the rules
+-- of both nodes, and the snapshot is checked against that.
+--
+-- What a match proves: the set is the one from which whoever pinned the
+-- value computed it, at that block; for the networks of the library, its
+-- maintainers, and anyone can compute the value again from a node of their
+-- own (@scripts\/utxo-commitments.sh@). What it does not prove: that the
+-- blocks below were valid, which rests on the work of the chain and on
+-- whoever pinned the value; and nothing at all about a set at another
+-- height.
+verifySnapshot :: Network -> BlockHeight -> UtxoHash -> Either SnapshotError BlockHash
+verifySnapshot net height h = case pinnedCommitment net height of
+  Just (hash, pinned)
+    | ours == pinned -> Right hash
+    | otherwise -> Left (SnapshotMismatch height pinned ours)
+  Nothing
+    | height == 0 && ours == empty -> Right (headerHash net.genesisHeader)
+    | height == 0 -> Left (SnapshotMismatch 0 empty ours)
+    | otherwise -> Left (NoPinnedCommitment height)
+  where
+    ours = utxoCommitment h
+    empty = utxoCommitment (emptyUtxoHash net)
+
+-- | The state to validate the anchor from, for a snapshot of the coin set
+-- after the parent of the anchor ('anchorParentHeight'), given by its hash:
+-- the snapshot is checked against the commitment pinned there
+-- ('verifySnapshot'), and the state is 'anchorState' (with, on Bitcoin
+-- Cash, the pinned state of the adaptive block size limit) carrying the
+-- hash, so that 'processBlock' checks the set again at each later pinned
+-- height.
+anchorStateFromSnapshot :: Network -> UtxoHash -> Either SnapshotError ChainState
+anchorStateFromSnapshot net h = do
+  _ <- verifySnapshot net (anchorParentHeight net) h
+  st <- maybe (Left NoAnchorState) Right (anchorState net)
+  return (withUtxoHash h st)

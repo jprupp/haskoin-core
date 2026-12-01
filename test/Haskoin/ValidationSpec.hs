@@ -8,7 +8,19 @@
 -- entry only: a regtest chain of each family followed through a
 -- reorganisation with the in-memory set of coins, the real blocks of both
 -- main networks, a block below the anchor, and transactions for relay.
-module Haskoin.ValidationSpec (spec) where
+module Haskoin.ValidationSpec
+  ( spec,
+
+    -- * Building blocks, for "Haskoin.Validation.PinnedSpec"
+    opTrue,
+    blockOn,
+    emptyBlocks,
+    spend,
+    spendWith,
+    coinbaseCoin,
+    txCoin,
+  )
+where
 
 import Control.Monad (forM_)
 import Control.Monad.State.Strict (State, runState)
