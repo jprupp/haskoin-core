@@ -475,11 +475,11 @@ testMatchTemplate :: [Int] -> Int -> Bool
 testMatchTemplate as i = catMaybes res == bs
   where
     res = matchTemplate as bs (==)
-    idx =
+    pick =
       if null as
         then 0
         else i `mod` length as
-    bs = permutations as !! idx
+    bs = permutations as !! pick
 
 testMatchTemplateLen :: [Int] -> [Int] -> Bool
 testMatchTemplateLen as bs = length bs == length res
