@@ -83,7 +83,7 @@ spec = do
     forM_ bip86Vectors $ \(path, internalKey, outputKey, address) ->
       it ("of the BIP 86 key at " <> show path <> " is " <> show outputKey) $ do
         let root = fromJust (xPrvImport btc "xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu")
-            secret = (derivePath (path :: DerivPath) root).key
+            secret = (either error id (derivePath (path :: DerivPath) root)).key
             output = TaprootOutput (derivePubKey secret) Nothing
         encodeHex (exportXOnlyPubKey (derivePubKey secret)) `shouldBe` internalKey
         encodeHex (exportXOnlyPubKey (either error id (taprootOutputKey output))) `shouldBe` outputKey
@@ -677,7 +677,7 @@ bip86Key :: (PrivateKey, PublicKey)
 bip86Key = (PrivateKey secret True, PublicKey (derivePubKey secret) True)
   where
     root = fromJust (xPrvImport btc "xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu")
-    secret = (derivePath ("m/86'/0'/0'/0/0" :: DerivPath) root).key
+    secret = (either error id (derivePath ("m/86'/0'/0'/0/0" :: DerivPath) root)).key
 
 -- | The test vectors of BIP 86: path, internal key, output key, address
 bip86Vectors :: [(DerivPath, Text, Text, Text)]

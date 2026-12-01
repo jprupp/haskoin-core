@@ -152,13 +152,13 @@ mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon aban
 main :: IO ()
 main = do
   seed <- either fail pure (mnemonicToSeed "" mnemonic)
-  let master = makeXPrvKey seed
-      -- Hardened steps need the private key.
-      account = derivePath ("m/84'/0'/0'" :: HardPath) master
-      accountPub = deriveXPubKey account
-      -- The remaining steps only need the public key.
-      receiving = derivePubPath ("m/0" :: SoftPath) accountPub
-      (address, _publicKey) = deriveWitnessAddr receiving 0
+  master <- either fail pure (makeXPrvKey seed)
+  -- Hardened steps need the private key.
+  account <- either fail pure (derivePath ("m/84'/0'/0'" :: HardPath) master)
+  let accountPub = deriveXPubKey account
+  -- The remaining steps only need the public key.
+  receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
+  (address, _publicKey) <- either fail pure (deriveWitnessAddr receiving 0)
   print (addrToText btc address)
   -- => Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 ```
@@ -353,7 +353,7 @@ main = do
   seed <-
     either fail pure $
       mnemonicToSeed "" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
-  let master = makeXPrvKey seed
+  master <- either fail pure (makeXPrvKey seed)
   -- Paste an example here.
   pure ()
 ```
@@ -430,15 +430,15 @@ only normal steps, which a public key can derive. A `DerivPath` can mix both.
 Hardened steps can be written `'`, `h` or `H`.
 
 ```haskell
-let account = derivePath ("m/84'/0'/0'" :: HardPath) master
-    accountPub = deriveXPubKey account
+account <- either fail pure (derivePath ("m/84'/0'/0'" :: HardPath) master)
+let accountPub = deriveXPubKey account
 
 print (xPubExport btc accountPub)
 -- => "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
 
 -- The account's public key derives all its receiving addresses.
-let receiving = derivePubPath ("m/0" :: SoftPath) accountPub
-    addresses = [address | (address, _, _) <- deriveWitnessAddrs receiving 0]
+receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
+addresses <- either fail pure (map (\(address, _, _) -> address) <$> deriveWitnessAddrs receiving 0)
 print (map (addrToText btc) (take 2 addresses))
 -- => [Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",Just "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"]
 ```
@@ -597,8 +597,8 @@ the network: see [Bitcoin Cash](#bitcoin-cash).
 
 ```haskell
 -- The key at m/84'/0'/0'/0/0 and its address.
-let key = derivePath ("m/84'/0'/0'/0/0" :: DerivPath) master
-    address = xPubWitnessAddr (deriveXPubKey key)
+key <- either fail pure (derivePath ("m/84'/0'/0'/0/0" :: DerivPath) master)
+let address = xPubWitnessAddr (deriveXPubKey key)
 
 -- The coin to spend, and the transaction that paid it. Both are made up.
 -- The coin holds 100,000 satoshi.
@@ -858,8 +858,8 @@ Some other useful functions:
 ### Taproot
 
 ```haskell
-let key = derivePath ("m/86'/0'/0'/0/0" :: DerivPath) master
-    internalKey = (deriveXPubKey key).key
+key <- either fail pure (derivePath ("m/86'/0'/0'/0/0" :: DerivPath) master)
+let internalKey = (deriveXPubKey key).key
 
 -- Nothing means that the output has no script tree.
 output <- either fail pure (taprootScriptOutput (TaprootOutput internalKey Nothing))
@@ -958,8 +958,8 @@ Pass `bch` wherever the examples above pass `btc`. A few things differ.
 
 ```haskell
 -- The BIP-44 coin type of Bitcoin Cash is 145.
-let key = derivePath ("m/44'/145'/0'/0/0" :: DerivPath) master
-    address = xPubAddr (deriveXPubKey key)
+key <- either fail pure (derivePath ("m/44'/145'/0'/0/0" :: DerivPath) master)
+let address = xPubAddr (deriveXPubKey key)
 
 -- addrToText writes CashAddr on Bitcoin Cash.
 print (addrToText bch address)

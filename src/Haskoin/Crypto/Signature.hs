@@ -35,6 +35,7 @@ where
 
 import Control.Monad (unless, when)
 import Crypto.Secp256k1 hiding (sig)
+import Crypto.Secp256k1.Internal.Base (Msg (..))
 import Data.Aeson
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
@@ -43,18 +44,17 @@ import Data.ByteString.Lazy qualified as L
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
-import Data.Maybe (catMaybes, fromMaybe)
+import Data.Maybe (catMaybes)
 import Data.Serialize (Serialize (..))
 import Haskoin.Crypto.Hash
 import Haskoin.Util.Helpers
 import Numeric (showHex)
 
--- | Convert 256-bit hash into a 'Msg' for signing or verification.
+-- | Convert 256-bit hash into a 'Msg' for signing or verification. A
+-- 'Hash256' always has the 32 bytes of a message: its constructor is not
+-- exported, and every function that makes one makes 32 bytes.
 hashToMsg :: Hash256 -> Msg
-hashToMsg =
-  fromMaybe e . msg . runPutS . serialize
-  where
-    e = error "Could not convert 32-byte hash to secp256k1 message"
+hashToMsg = Msg . runPutS . serialize
 
 -- | Sign a 256-bit hash using secp256k1 elliptic curve.
 signHash :: SecKey -> Hash256 -> Sig

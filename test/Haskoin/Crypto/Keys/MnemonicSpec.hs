@@ -217,7 +217,7 @@ spec =
         let ent = fromJust (decodeHex entTxt)
         toMnemonic ent `shouldBe` Right mnem
         fmap encodeHex (mnemonicToSeed "TREZOR" mnem) `shouldBe` Right seedTxt
-        fmap (xPrvExport btc . makeXPrvKey) (mnemonicToSeed "TREZOR" mnem) `shouldBe` Right xprvTxt
+        (fmap (xPrvExport btc) . makeXPrvKey =<< mnemonicToSeed "TREZOR" mnem) `shouldBe` Right xprvTxt
     it "gives the seed of the first vector for its sentence in fullwidth letters with ideographic spaces" $
       -- NFKD turns the fullwidth letters (U+FF41...) into ASCII and U+3000
       -- into a space, as a Japanese or Chinese input method types them. The
@@ -326,7 +326,7 @@ trezorVectorTests =
         xprv = fromJust $ xPrvImport btc xprvTxt
     assertEqual "toMnemonic" (Right mnem) $ toMnemonic ent
     assertEqual "mnemonicToSeed" (Right seed) $ mnemonicToSeed "TREZOR" mnem
-    assertEqual "xPrv" xprv $ makeXPrvKey seed
+    assertEqual "xPrv" (Right xprv) $ makeXPrvKey seed
 
 -- The next three lists are the English vectors of an earlier vectors.json
 -- of python-mnemonic, whose random cases (from the 13th on) were replaced

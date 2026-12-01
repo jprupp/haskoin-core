@@ -934,11 +934,11 @@ signingSpec =
     -- The derivation records name keys by the master key, b4a6ba67 with
     -- the full path, or by the extended key given, with the path from it
     it "finds the key an extended private key derives, by its own fingerprint or by the origin given" $ do
-      let root = makeXPrvKey "PSBT signer test"
+      let root = either error id (makeXPrvKey "PSBT signer test")
           rootFingerprint = xPubFP (deriveXPubKey root)
-          account = derivePath (Deriv :| 444 :: HardPath) root
+          account = either error id (derivePath (Deriv :| 444 :: HardPath) root)
           accountFingerprint = xPubFP (deriveXPubKey account)
-          secretAt path = (derivePath (path :: DerivPath) root).key
+          secretAt path = (either error id (derivePath (path :: DerivPath) root)).key
           publicOf secret = PublicKey (derivePubKey secret) True
           signer = xPrvSigner account (Just (Derivation rootFingerprint "m/444'"))
           unknownOrigin = xPrvSigner account Nothing
@@ -1045,7 +1045,7 @@ testKey label =
     }
   where
     -- A seed has 16 bytes at least
-    privKey = wrapSecKey True (makeXPrvKey ("Key of the tests against Bitcoin Core: " <> label)).key
+    privKey = wrapSecKey True (either error id (makeXPrvKey ("Key of the tests against Bitcoin Core: " <> label))).key
 
 -- | The library signs the PSBTs that Bitcoin Core makes for coins of every
 -- kind that both sign, and Bitcoin Core finalizes them and accepts their
@@ -2149,12 +2149,12 @@ signerScopeSpec =
     -- BIP 32 gives a key a depth of one byte, so no key is 256 steps below
     -- another
     it "a signer built from an extended key holds no key for a record whose path has 256 steps" $ do
-      let master = makeXPrvKey "PSBT signer test"
+      let master = either error id (makeXPrvKey "PSBT signer test")
           tooDeep = Derivation (xPubFP (deriveXPubKey master)) (listToPath (replicate 256 0))
       (xPrvSigner master Nothing).keyOfRecord public tooDeep `shouldBe` Nothing
 
     it "signing leaves unsigned an input whose record names the signer's key with a path of 256 steps" $ do
-      let master = makeXPrvKey "PSBT signer test"
+      let master = either error id (makeXPrvKey "PSBT signer test")
           tooDeep = Derivation (xPubFP (deriveXPubKey master)) (listToPath (replicate 256 0))
           withRecord = withInputs (insertInputDerivation public tooDeep <$> psbt.inputs) psbt
       (signatureCounts =<< signPsbt btc (xPrvSigner master Nothing) withRecord) `shouldBe` Right [0]

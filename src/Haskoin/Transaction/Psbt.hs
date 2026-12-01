@@ -1882,7 +1882,7 @@ xPrvSigner xprv originM =
   Signer
     { keyOfRecord = \public derivation -> do
         path <- relative derivation
-        secret <- (.key) <$> eitherToMaybe (tryDerivePath path xprv)
+        secret <- (.key) <$> eitherToMaybe (derivePath path xprv)
         guard (public.point == derivePubKey secret)
         return secret,
       keyOfHash = const Nothing,

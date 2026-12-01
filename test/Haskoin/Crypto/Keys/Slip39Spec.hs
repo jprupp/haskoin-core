@@ -745,7 +745,7 @@ spec = do
       if secret /= ""
         then it (T.unpack d <> ": gives the master secret and its BIP-32 key") $ do
           combineMnemonics "TREZOR" ms `shouldBe` Right (hex secret)
-          xPrvExport btc (makeXPrvKey (hex secret)) `shouldBe` xprv
+          xPrvExport btc <$> makeXPrvKey (hex secret) `shouldBe` Right xprv
         else
           it (T.unpack d <> ": is refused") $
             combineMnemonics "TREZOR" ms `shouldBe` Left (refusalOf n)

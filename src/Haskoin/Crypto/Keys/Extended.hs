@@ -37,9 +37,6 @@ module Haskoin.Crypto.Keys.Extended
     prvSubKey,
     pubSubKey,
     hardSubKey,
-    tryPrvSubKey,
-    tryPubSubKey,
-    tryHardSubKey,
     xPrvIsHard,
     xPubIsHard,
     xPrvChild,
@@ -84,8 +81,6 @@ module Haskoin.Crypto.Keys.Extended
     Bip32PathIndex (..),
     derivePath,
     derivePubPath,
-    tryDerivePath,
-    tryDerivePubPath,
     toHard,
     toSoft,
     toGeneric,
@@ -125,7 +120,7 @@ import Data.Aeson as Aeson
 import Data.Aeson.Encoding (string, text)
 import Data.Bifunctor (first)
 import Data.Binary (Binary (get, put))
-import Data.Bits (clearBit, setBit, testBit)
+import Data.Bits (clearBit, setBit, shiftL, testBit, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get
@@ -134,7 +129,6 @@ import Data.Bytes.Get
         getWord32be,
         getWord8
       ),
-    runGetS,
   )
 import Data.Bytes.Put
   ( MonadPut
@@ -146,8 +140,8 @@ import Data.Bytes.Put
   )
 import Data.Bytes.Serial (Serial (..))
 import Data.Char (isDigit)
-import Data.Either (fromRight)
 import Data.Hashable (Hashable)
+import Data.List.NonEmpty qualified as NE
 import Data.List.Split (splitOn)
 import Data.Maybe (fromMaybe)
 import Data.Serialize (Serialize (..))
@@ -173,10 +167,10 @@ import Text.Read as Read
   )
 import Text.Read.Lex (numberToInteger)
 
--- | The exception of the derivation functions that return no error value:
--- 'prvSubKey', 'pubSubKey', 'hardSubKey', 'derivePath', 'derivePubPath',
--- 'makeXPrvKey', the address functions such as 'deriveAddr', and the lists.
--- They throw it out of pure code, and for ordinary values:
+-- | The exception of the steps of a derivation path built with '(:|)' or
+-- '(:/)' from an index of 2^31 or more, which no path can hold. The
+-- derivation functions themselves never throw: they give every failure as
+-- an error value. These are the failures of a derivation:
 --
 -- * A parent key at depth 255. BIP 32 writes the depth of a key in one
 --   byte, so such a key has no child. It is a valid key all the same:
@@ -195,22 +189,11 @@ import Text.Read.Lex (numberToInteger)
 --   infinity. BIP 32 puts this below once in 2^127 derivations. No key and
 --   index are known that give it, and to find one takes about 2^127 tries.
 --
--- These functions are for keys and paths that the program made itself,
--- where a failure is a fault of the program: with an error value, each of
--- their callers would handle a case that never comes. A program that
--- derives from a key or a path that it was given has two ways:
---
--- * It checks the key once, before it derives. A key at depth /d/ has
---   descendants for 255 - /d/ steps. With that and indices below 2^31, the
---   last case only is left.
---
--- * It calls the forms that give every failure as an error value:
---   'tryPrvSubKey', 'tryPubSubKey', 'tryHardSubKey', 'tryDerivePath',
---   'tryDerivePubPath' and 'applyPath'.
---
--- As any exception of pure code, it comes where the key or the address is
--- first used. That can be far from the call that derived it, for example in
--- a list that is kept for later.
+-- Version 3.0.0 threw this exception for each of them from the plain forms
+-- of the functions, and had forms named @try@ with an error value. A key at
+-- depth /d/ has descendants for 255 - /d/ steps: a program that checks the
+-- depth of a key once, and derives with indices below 2^31, meets only the
+-- last case.
 newtype DerivationException = DerivationException String
   deriving (Eq, Read, Show, Generic)
   deriving newtype (NFData)
@@ -340,7 +323,7 @@ instance MarshalJSON Network XPubKey where
 getCompressedPubKey :: (MonadGet m) => m PubKey
 getCompressedPubKey = do
   bs <- getByteString 33
-  unless (B.head bs `elem` [0x02, 0x03]) $
+  unless (B.take 1 bs `elem` [B.singleton 0x02, B.singleton 0x03]) $
     fail "Extended key must hold a compressed public key"
   case importPubKey bs of
     Nothing -> fail "Extended key holds an invalid public key"
@@ -362,20 +345,18 @@ checkMasterFields depth parent index =
 -- as the empty string left by a failed read of entropy, would give a master
 -- key that anyone can compute.
 --
--- Throws 'DerivationException' for a seed of another length, and in the
--- vanishingly unlikely case that the seed gives a key outside the curve order,
--- which BIP32 declares invalid.
-makeXPrvKey :: ByteString -> XPrvKey
+-- 'Left' for a seed of another length, and in the vanishingly unlikely case
+-- that the seed gives a key outside the curve order, which BIP32 declares
+-- invalid.
+makeXPrvKey :: ByteString -> Either String XPrvKey
 makeXPrvKey bs
   | B.length bs < 16 || B.length bs > 64 =
-      throw $
-        DerivationException
-          "Invalid seed: its length must be between 16 and 64 bytes"
-  | otherwise = XPrvKey 0 (Fingerprint 0) 0 c k
+      Left "Invalid seed: its length must be between 16 and 64 bytes"
+  | otherwise =
+      maybe (Left "Invalid seed") (Right . XPrvKey 0 (Fingerprint 0) 0 c) $
+        decodeSecKey (runPutS (serialize p))
   where
     (p, c) = split512 $ hmac512 "Bitcoin seed" bs
-    k = fromMaybe err (decodeSecKey (runPutS (serialize p)))
-    err = throw $ DerivationException "Invalid seed"
 
 -- | Derive an extended public key from an extended private key. This function
 -- will preserve the depth, parent, index and chaincode fields of the extended
@@ -393,23 +374,16 @@ deriveXPubKey (XPrvKey d p i c k) = XPubKey d p i c (derivePubKey k)
 -- and one of the extended child private keys as this would compromise the
 -- extended parent private key.
 --
--- Throws 'DerivationException' for a parent at depth 255 and for an index of
--- 2^31 or more. 'tryPrvSubKey' gives the same failures as an error value.
+-- 'Left' for a parent at depth 255, for an index of 2^31 or more, and for
+-- the child that BIP 32 calls invalid (see 'DerivationException').
 prvSubKey ::
   -- | extended parent private key
   XPrvKey ->
   -- | child derivation index
   KeyIndex ->
   -- | extended child private key
-  XPrvKey
-prvSubKey xkey child = orThrow (tryPrvSubKey xkey child)
-
--- | 'prvSubKey' with its failures as an error value: 'Left' for a parent at
--- depth 255, for an index of 2^31 or more, and for the child that BIP 32
--- calls invalid (see 'DerivationException'). It does not throw. Use it for
--- a key that the program was given.
-tryPrvSubKey :: XPrvKey -> KeyIndex -> Either String XPrvKey
-tryPrvSubKey xkey child = do
+  Either String XPrvKey
+prvSubKey xkey child = do
   unless (child < 0x80000000) $ Left hardIndexError
   depth <- nextDepth xkey.depth
   k <-
@@ -424,29 +398,16 @@ tryPrvSubKey xkey child = do
 -- | Compute a public, soft child key derivation. Given a parent key /M/
 -- and a derivation index /i/, this function will compute /M\/i/.
 --
--- Throws 'DerivationException' for a parent at depth 255 and for an index of
--- 2^31 or more. 'tryPubSubKey' gives the same failures as an error value.
+-- 'Left' for a parent at depth 255, for an index of 2^31 or more, and for
+-- the child that BIP 32 calls invalid (see 'DerivationException').
 pubSubKey ::
   -- | extended parent public key
   XPubKey ->
   -- | child derivation index
   KeyIndex ->
   -- | extended child public key
-  XPubKey
-pubSubKey xKey child = orThrow (tryPubSubKey xKey child)
-
--- | 'pubSubKey' with its failures as an error value: 'Left' for a parent at
--- depth 255, for an index of 2^31 or more, and for the child that BIP 32
--- calls invalid (see 'DerivationException'). It does not throw.
---
--- Use it for a key that the program was given, such as the account key of
--- another party or of a request. The address functions have no form of
--- their own with an error value, because this one gives them all. The
--- address of 'deriveAddr', for example:
---
--- > xPubAddr <$> tryPubSubKey key i
-tryPubSubKey :: XPubKey -> KeyIndex -> Either String XPubKey
-tryPubSubKey xKey child = do
+  Either String XPubKey
+pubSubKey xKey child = do
   unless (child < 0x80000000) $ Left hardIndexError
   depth <- nextDepth xKey.depth
   pK <-
@@ -464,24 +425,17 @@ tryPubSubKey xKey child = do
 -- parent private key. Given a parent key /m/ and a derivation index /i/, this
 -- function will compute /m\/i'/.
 --
--- Throws 'DerivationException' for a parent at depth 255 and for an index of
--- 2^31 or more: the index is given without the hard bit. 'tryHardSubKey'
--- gives the same failures as an error value.
+-- 'Left' for a parent at depth 255, for an index of 2^31 or more (the index
+-- is given without the hard bit), and for the child that BIP 32 calls
+-- invalid (see 'DerivationException').
 hardSubKey ::
   -- | extended parent private key
   XPrvKey ->
   -- | child derivation index
   KeyIndex ->
   -- | extended child private key
-  XPrvKey
-hardSubKey xkey child = orThrow (tryHardSubKey xkey child)
-
--- | 'hardSubKey' with its failures as an error value: 'Left' for a parent at
--- depth 255, for an index of 2^31 or more, and for the child that BIP 32
--- calls invalid (see 'DerivationException'). It does not throw. Use it for
--- a key that the program was given.
-tryHardSubKey :: XPrvKey -> KeyIndex -> Either String XPrvKey
-tryHardSubKey xkey child = do
+  Either String XPrvKey
+hardSubKey xkey child = do
   unless (child < 0x80000000) $ Left hardIndexError
   depth <- nextDepth xkey.depth
   k <-
@@ -492,12 +446,6 @@ tryHardSubKey xkey child = do
     i = setBit child 31
     m = B.append (bsPadPrvKey xkey.key) (runPutS $ serialize i)
     (a, c) = split512 $ hmac512 (runPutS $ serialize xkey.chain) m
-
--- | Turn the failure of a derivation into a 'DerivationException'. Every
--- failure of a derivation function that does not return 'Either' throws that
--- exception, so that a caller can catch them all at once.
-orThrow :: Either String a -> a
-orThrow = either (throw . DerivationException) id
 
 -- | The error for a child index with the hard bit set. The derivation
 -- functions take the index without the bit, below 2^31, and 'hardSubKey'
@@ -553,27 +501,21 @@ xPubID =
 
 -- | Computes the key fingerprint of an extended private key.
 xPrvFP :: XPrvKey -> Fingerprint
-xPrvFP =
-  fromRight err
-    . runGetS deserialize
-    . B.take 4
-    . runPutS
-    . serialize
-    . xPrvID
-  where
-    err = error "Could not decode xPrvFP"
+xPrvFP = fingerprintOf . xPrvID
 
 -- | Computes the key fingerprint of an extended public key.
 xPubFP :: XPubKey -> Fingerprint
-xPubFP =
-  fromRight err
-    . runGetS deserialize
+xPubFP = fingerprintOf . xPubID
+
+-- | The fingerprint of a key identifier: its first four bytes, read big
+-- endian as the binary form of a 'Fingerprint' is.
+fingerprintOf :: Hash160 -> Fingerprint
+fingerprintOf =
+  Fingerprint
+    . B.foldl' (\acc b -> acc `shiftL` 8 .|. fromIntegral b) 0
     . B.take 4
     . runPutS
     . serialize
-    . xPubID
-  where
-    err = error "Could not decode xPubFP"
 
 -- | Compute a standard P2PKH address for an extended public key.
 xPubAddr :: XPubKey -> Address
@@ -655,110 +597,90 @@ xPrvWif net xkey = toWif net (wrapSecKey True xkey.key)
 -- | Cyclic list of all private soft child key derivations of a parent key
 -- starting from an offset index.
 --
--- Throws 'DerivationException' as 'prvSubKey' does, when a key of the list
--- is used, and as 'cycleIndex' does for a start index of 2^31 or more.
-prvSubKeys :: XPrvKey -> KeyIndex -> [(XPrvKey, KeyIndex)]
-prvSubKeys k = map (\i -> (prvSubKey k i, i)) . cycleIndex
+-- 'Left' for a parent at depth 255 and for a start index of 2^31 or more,
+-- which no key of the list could have. The list leaves out an index at
+-- which the child is invalid, and goes on with the next one, as BIP 32 asks
+-- of a wallet. That happens less than once in 2^127 derivations.
+prvSubKeys :: XPrvKey -> KeyIndex -> Either String [(XPrvKey, KeyIndex)]
+prvSubKeys k = childList k.depth (prvSubKey k)
 
 -- | Cyclic list of all public soft child key derivations of a parent key
--- starting from an offset index.
---
--- Throws 'DerivationException' as 'pubSubKey' does, when a key of the list
--- is used, and as 'cycleIndex' does for a start index of 2^31 or more.
-pubSubKeys :: XPubKey -> KeyIndex -> [(XPubKey, KeyIndex)]
-pubSubKeys k = map (\i -> (pubSubKey k i, i)) . cycleIndex
+-- starting from an offset index. Fails and lists as 'prvSubKeys' does.
+pubSubKeys :: XPubKey -> KeyIndex -> Either String [(XPubKey, KeyIndex)]
+pubSubKeys k = childList k.depth (pubSubKey k)
 
 -- | Cyclic list of all hard child key derivations of a parent key starting
--- from an offset index.
---
--- Throws 'DerivationException' as 'hardSubKey' does, when a key of the list
--- is used, and as 'cycleIndex' does for a start index of 2^31 or more.
-hardSubKeys :: XPrvKey -> KeyIndex -> [(XPrvKey, KeyIndex)]
-hardSubKeys k = map (\i -> (hardSubKey k i, i)) . cycleIndex
+-- from an offset index. Fails and lists as 'prvSubKeys' does.
+hardSubKeys :: XPrvKey -> KeyIndex -> Either String [(XPrvKey, KeyIndex)]
+hardSubKeys k = childList k.depth (hardSubKey k)
+
+-- | The children of a key at a depth, from a start index on, through a
+-- derivation: 'Left' when the key has no child or the start index is out of
+-- range, and an endless list without the invalid children otherwise.
+childList :: Word8 -> (KeyIndex -> Either String a) -> KeyIndex -> Either String [(a, KeyIndex)]
+childList depth derive start = do
+  _ <- nextDepth depth
+  is <- maybeToEither hardIndexError (cycleIndex start)
+  return [(c, i) | i <- is, Right c <- [derive i]]
 
 -- | Derive a standard address from an extended public key and an index.
---
--- Throws 'DerivationException' as 'pubSubKey' does, for a key at depth 255
--- and for an index of 2^31 or more, when the address or the key is used.
--- The type has no error value because whether a key has children is known
--- before the first address: check the depth of a key that the program was
--- given, or derive with 'tryPubSubKey', whose comment has the line that
--- gives this address.
-deriveAddr :: XPubKey -> KeyIndex -> (Address, PubKey)
-deriveAddr k i =
-  (xPubAddr key, key.key)
-  where
-    key = pubSubKey k i
+-- 'Left' as 'pubSubKey' gives it, for a key at depth 255, for an index of
+-- 2^31 or more and for an invalid child.
+deriveAddr :: XPubKey -> KeyIndex -> Either String (Address, PubKey)
+deriveAddr k i = do
+  key <- pubSubKey k i
+  return (xPubAddr key, key.key)
 
 -- | Derive a SegWit P2WPKH address from an extended public key and an index.
--- Throws 'DerivationException' as 'deriveAddr' does.
-deriveWitnessAddr :: XPubKey -> KeyIndex -> (Address, PubKey)
-deriveWitnessAddr k i =
-  (xPubWitnessAddr key, key.key)
-  where
-    key = pubSubKey k i
+-- 'Left' as 'deriveAddr' gives it.
+deriveWitnessAddr :: XPubKey -> KeyIndex -> Either String (Address, PubKey)
+deriveWitnessAddr k i = do
+  key <- pubSubKey k i
+  return (xPubWitnessAddr key, key.key)
 
 -- | Derive a backwards-compatible SegWit P2SH-P2WPKH address from an extended
--- public key and an index. 'Nothing' on a network without SegWit, as
--- 'xPubCompatWitnessAddr'.
---
--- 'Nothing' says that the network has no such address, and nothing else.
--- On a network with SegWit, the result for a key at depth 255 or for an
--- index of 2^31 or more is 'Just', and 'DerivationException' comes when the
--- address or the key in it is used, as with 'deriveAddr'.
-deriveCompatWitnessAddr :: Network -> XPubKey -> KeyIndex -> Maybe (Address, PubKey)
+-- public key and an index. 'Left' as 'deriveAddr' gives it, and on a network
+-- without SegWit, which has no such address ('xPubCompatWitnessAddr').
+deriveCompatWitnessAddr :: Network -> XPubKey -> KeyIndex -> Either String (Address, PubKey)
 deriveCompatWitnessAddr net k i = do
-  addr <- xPubCompatWitnessAddr net key
+  key <- pubSubKey k i
+  addr <- maybeToEither (noSegWit net) (xPubCompatWitnessAddr net key)
   return (addr, key.key)
-  where
-    key = pubSubKey k i
+
+-- | The error for an address of SegWit on a network without it.
+noSegWit :: Network -> String
+noSegWit net = "No SegWit address on network " <> net.name
 
 -- | Cyclic list of all addresses derived from a public key starting from an
 -- offset index.
 --
--- Throws 'DerivationException' as 'deriveAddr' does, when an address of the
--- list is used, and as 'cycleIndex' does for a start index of 2^31 or more.
--- That includes the index at which BIP 32 calls the child key invalid, less
--- than once in 2^127 derivations: the list does not go on to the next
--- index, and neither do the descriptors of Bitcoin Core.
-deriveAddrs :: XPubKey -> KeyIndex -> [(Address, PubKey, KeyIndex)]
-deriveAddrs k =
-  map f . cycleIndex
-  where
-    f i = let (a, key) = deriveAddr k i in (a, key, i)
+-- 'Left' for a key at depth 255 and for a start index of 2^31 or more,
+-- which no address of the list could have. The list leaves out an index at
+-- which BIP 32 calls the child key invalid, less than once in 2^127
+-- derivations, and goes on with the next one, as BIP 32 asks of a wallet.
+deriveAddrs :: XPubKey -> KeyIndex -> Either String [(Address, PubKey, KeyIndex)]
+deriveAddrs k = fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveAddr k)
 
 -- | Cyclic list of all SegWit P2WPKH addresses derived from a public key
--- starting from an offset index. Throws 'DerivationException' as
--- 'deriveAddrs' does.
+-- starting from an offset index. Fails and lists as 'deriveAddrs' does.
 deriveWitnessAddrs ::
-  XPubKey -> KeyIndex -> [(Address, PubKey, KeyIndex)]
+  XPubKey -> KeyIndex -> Either String [(Address, PubKey, KeyIndex)]
 deriveWitnessAddrs k =
-  map f . cycleIndex
-  where
-    f i = let (a, key) = deriveWitnessAddr k i in (a, key, i)
+  fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveWitnessAddr k)
 
 -- | Cyclic list of all backwards-compatible SegWit P2SH-P2WPKH addresses
--- derived from a public key starting from an offset index. 'Nothing' on a
--- network without SegWit, as 'xPubCompatWitnessAddr': there is no list
--- there, not an empty one, so that a caller cannot take it for a wallet
--- without addresses.
---
--- As with 'deriveCompatWitnessAddr', 'Nothing' is about the network only.
--- For a key at depth 255 the result is 'Just' a list, and
--- 'DerivationException' comes when its first address is used. A start index
--- of 2^31 or more throws as 'cycleIndex' does.
+-- derived from a public key starting from an offset index. Fails and lists
+-- as 'deriveAddrs' does, and fails on a network without SegWit: there is no
+-- list there, not an empty one, so that a caller cannot take it for a
+-- wallet without addresses.
 deriveCompatWitnessAddrs ::
-  Network -> XPubKey -> KeyIndex -> Maybe [(Address, PubKey, KeyIndex)]
+  Network -> XPubKey -> KeyIndex -> Either String [(Address, PubKey, KeyIndex)]
 deriveCompatWitnessAddrs net k start = do
   -- Whether an address exists depends on the network, not on the key. One
   -- check on the parent key therefore covers the whole list, which stays
   -- lazy and endless.
-  _ <- xPubCompatWitnessAddr net k
-  return
-    [ (a, key, i)
-    | i <- cycleIndex start,
-      Just (a, key) <- [deriveCompatWitnessAddr net k i]
-    ]
+  _ <- maybeToEither (noSegWit net) (xPubCompatWitnessAddr net k)
+  map (\((a, key), i) -> (a, key, i)) <$> childList k.depth (deriveCompatWitnessAddr net k) start
 
 -- | Derive a pay-to-script-hash multisig address from a list of public keys,
 -- the number of required signatures /m/ and a derivation index. The
@@ -784,7 +706,7 @@ deriveCompatWitnessAddrs net k start = do
 deriveMSAddr ::
   [XPubKey] -> Int -> KeyIndex -> Either String (Address, RedeemScript)
 deriveMSAddr keys m i = do
-  children <- mapM (`tryPubSubKey` i) keys
+  children <- mapM (`pubSubKey` i) keys
   let rdm = sortMulSig $ PayMulSig (map (wrapPubKey True . (.key)) children) m
   addr <- payToScriptAddress rdm
   return (addr, rdm)
@@ -792,7 +714,7 @@ deriveMSAddr keys m i = do
 -- | Cyclic list of all multisig addresses derived from a list of public keys,
 -- a number of required signatures /m/ and starting from an offset index. The
 -- derivation type is a public, soft derivation. Fails as 'deriveMSAddr' does,
--- and does not throw: a start index of 2^31 or more is an error value too.
+-- and for a start index of 2^31 or more.
 --
 -- The list leaves out an index at which a key has no valid child, and goes
 -- on with the next one, as BIP 32 asks of a wallet. That happens less than
@@ -806,22 +728,22 @@ deriveMSAddrs keys m start = do
   -- Whether an address can be made depends on the keys, on m and on the
   -- range of the index, which are the same for every index of the list:
   -- 'cycleIndex' stays below 2^31. One check therefore covers the whole
-  -- list, which stays lazy and endless, and it comes before 'cycleIndex',
-  -- which throws for a start index it cannot take.
+  -- list, which stays lazy and endless.
   _ <- deriveMSAddr keys m start
+  is <- maybeToEither hardIndexError (cycleIndex start)
   return
     [ (a, rdm, i)
-    | i <- cycleIndex start,
+    | i <- is,
       Right (a, rdm) <- [deriveMSAddr keys m i]
     ]
 
--- | Helper function to go through derivation indices. Throws
--- 'DerivationException' for an index with the hard bit set.
-cycleIndex :: KeyIndex -> [KeyIndex]
+-- | Helper function to go through derivation indices: every index below
+-- 2^31, from the given one on, around and around. 'Nothing' for an index
+-- with the hard bit set, where version 3.0.0 threw 'DerivationException'.
+cycleIndex :: KeyIndex -> Maybe [KeyIndex]
 cycleIndex i
-  | i == 0 = cycle [0 .. 0x7fffffff]
-  | i < 0x80000000 = cycle $ [i .. 0x7fffffff] ++ [0 .. (i - 1)]
-  | otherwise = throw $ DerivationException $ "cycleIndex: invalid index " ++ show i
+  | i < 0x80000000 = Just . NE.toList . NE.cycle $ i NE.:| ([i + 1 .. 0x7fffffff] ++ [0 .. i - 1])
+  | otherwise = Nothing
 
 {- Derivation Paths -}
 
@@ -1050,39 +972,26 @@ toGeneric p = case p of
       | hard = p :| i
       | otherwise = p :/ i
 
--- | Derive a private key from a derivation path. Throws
--- 'DerivationException' when the path cannot be followed, for example when it
--- leads below depth 255. Use 'tryDerivePath' for a path that comes from
--- outside, such as the path of a PSBT record.
-derivePath :: DerivPathI t -> XPrvKey -> XPrvKey
-derivePath path = orThrow . tryDerivePath path
-
--- | Derive a public key from a soft derivation path. Throws
--- 'DerivationException' when the path cannot be followed. Use
--- 'tryDerivePubPath' for a path that comes from outside.
-derivePubPath :: SoftPath -> XPubKey -> XPubKey
-derivePubPath path = orThrow . tryDerivePubPath path
-
 -- | Derive a private key from a derivation path, with an error value when the
 -- path cannot be followed. BIP32 stores the depth of a key in one byte, so a
 -- path that leads below depth 255 has no key. That is checked before any key
 -- is derived, so a path that is far too long costs nothing.
-tryDerivePath :: DerivPathI t -> XPrvKey -> Either String XPrvKey
-tryDerivePath path key = do
+derivePath :: DerivPathI t -> XPrvKey -> Either String XPrvKey
+derivePath path key = do
   checkPathDepth key.depth steps
   foldM step key steps
   where
     steps = pathSteps path
     step k (hard, i)
-      | hard = tryHardSubKey k i
-      | otherwise = tryPrvSubKey k i
+      | hard = hardSubKey k i
+      | otherwise = prvSubKey k i
 
 -- | Derive a public key from a soft derivation path, with an error value when
--- the path cannot be followed. See 'tryDerivePath'.
-tryDerivePubPath :: SoftPath -> XPubKey -> Either String XPubKey
-tryDerivePubPath path key = do
+-- the path cannot be followed. See 'derivePath'.
+derivePubPath :: SoftPath -> XPubKey -> Either String XPubKey
+derivePubPath path key = do
   checkPathDepth key.depth steps
-  foldM tryPubSubKey key (map snd steps)
+  foldM pubSubKey key (map snd steps)
   where
     steps = pathSteps path
 
@@ -1255,7 +1164,7 @@ parseBip32PathIndex segment =
   where
     hardMarkers = "'hH" :: String
     parseIndex digits = do
-      let n = read digits :: Integer
+      let n = foldl' (\acc c -> acc * 10 + toInteger (fromEnum c - fromEnum '0')) 0 digits :: Integer
       guard (is31Bit n)
       return (fromInteger n)
 
@@ -1335,33 +1244,31 @@ applyPath path key =
       (ParsedEmpty _, XPrv k n) -> (`XPrv` n) <$> derivePrv k
       (ParsedEmpty _, XPub k n) -> (`XPub` n) <$> derivePub k
   where
-    derivePrv = tryDerivePath path.get
+    derivePrv = derivePath path.get
     derivePub k = do
       soft <- maybeToEither "Invalid hard derivation" (toSoft path.get)
-      tryDerivePubPath soft k
+      derivePubPath soft k
 
 {- Helpers for derivation paths and addresses -}
 
--- | Derive an address from a given parent path. Throws 'DerivationException'
--- as 'derivePubPath' and 'deriveAddr' do: the key of the address is one step
--- below the end of the path, so the path must end at depth 254 at most. For
--- a key or a path that the program was given, 'tryDerivePubPath' follows the
--- path and the index as one path, with an error value.
-derivePathAddr :: XPubKey -> SoftPath -> KeyIndex -> (Address, PubKey)
-derivePathAddr key path = deriveAddr (derivePubPath path key)
+-- | Derive an address from a given parent path. 'Left' as 'derivePubPath' and
+-- 'deriveAddr' give it: the key of the address is one step below the end of
+-- the path, so the path must end at depth 254 at most.
+derivePathAddr :: XPubKey -> SoftPath -> KeyIndex -> Either String (Address, PubKey)
+derivePathAddr key path i = derivePubPath path key >>= (`deriveAddr` i)
 
 -- | Cyclic list of all addresses derived from a given parent path and starting
--- from the given offset index. Throws 'DerivationException' as
--- 'derivePathAddr' and 'deriveAddrs' do.
+-- from the given offset index. Fails as 'derivePathAddr' does, and lists as
+-- 'deriveAddrs' does.
 derivePathAddrs ::
-  XPubKey -> SoftPath -> KeyIndex -> [(Address, PubKey, KeyIndex)]
-derivePathAddrs key path = deriveAddrs (derivePubPath path key)
+  XPubKey -> SoftPath -> KeyIndex -> Either String [(Address, PubKey, KeyIndex)]
+derivePathAddrs key path i = derivePubPath path key >>= (`deriveAddrs` i)
 
 -- | Derive a multisig address from a given parent path. The number of required
 -- signatures (m in m of n) is also needed. Fails as 'deriveMSAddr' does, and
--- when a key cannot follow the path, as 'tryDerivePubPath' does. The key of an
+-- when a key cannot follow the path, as 'derivePubPath' does. The key of an
 -- address is one step below the end of the path, so the path must end at
--- depth 254 at most. The function does not throw.
+-- depth 254 at most.
 derivePathMSAddr ::
   [XPubKey] ->
   SoftPath ->
@@ -1369,7 +1276,7 @@ derivePathMSAddr ::
   KeyIndex ->
   Either String (Address, RedeemScript)
 derivePathMSAddr keys path m i = do
-  parents <- mapM (tryDerivePubPath path) keys
+  parents <- mapM (derivePubPath path) keys
   deriveMSAddr parents m i
 
 -- | Cyclic list of all multisig addresses derived from a given parent path and
@@ -1384,7 +1291,7 @@ derivePathMSAddrs ::
   KeyIndex ->
   Either String [(Address, RedeemScript, KeyIndex)]
 derivePathMSAddrs keys path m start = do
-  parents <- mapM (tryDerivePubPath path) keys
+  parents <- mapM (derivePubPath path) keys
   deriveMSAddrs parents m start
 
 {- Utilities for extended keys -}

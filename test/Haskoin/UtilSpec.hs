@@ -405,7 +405,7 @@ spec =
     describe "Marshalling" $ do
       let key = fromJust (secKey (B.replicate 32 1))
           public = PublicKey (derivePubKey key) True
-          xprv = makeXPrvKey (B.replicate 32 1)
+          xprv = either error id (makeXPrvKey (B.replicate 32 1))
       it "marshal and unmarshal round trip, strict and lazy" $ do
         unmarshal btc (marshal btc xprv) `shouldBe` Right xprv
         unmarshalLazy btc (marshalLazy btc xprv) `shouldBe` Right xprv
