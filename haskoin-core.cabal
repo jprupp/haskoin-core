@@ -327,6 +327,7 @@ test-suite spec
       Haskoin.Crypto.KeysSpec
       Haskoin.Crypto.MultisetHashSpec
       Haskoin.Crypto.SignatureSpec
+      Haskoin.Network.AddrMan.AddressSpec
       Haskoin.Network.AddrManSpec
       Haskoin.Network.Bloom.RollingSpec
       Haskoin.Network.Protocol.BitcoinCashNodeSpec
