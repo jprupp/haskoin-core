@@ -1875,6 +1875,9 @@ modules you need, or to import it qualified.
 | `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)         |
 | `Haskoin.Validation`                   | Validation of transactions and blocks (separate import)               |
 | `Haskoin.Validation.UtxoMap`           | A set of coins in memory, for tests and tools (separate import)       |
+| `Haskoin.Validation.Common`            | `UtxoView`, `ChainContext` and the shared types (separate import)     |
+| `Haskoin.Validation.UtxoHash`          | The running hash of the coin set of a network (separate import)       |
+| `Haskoin.Validation.Anchor`            | The anchor of validation of a network (separate import)               |
 | `Haskoin.Validation.Snapshot`          | `dumptxoutset` snapshots of the coin set, read and written (separate) |
 | `Haskoin.Validation.NodeFiles.*`       | The block and undo files of a node, and the map of its chain          |
 | `Haskoin.Validation.BitcoinCore.*`     | Rules, interpreter and mempool of Bitcoin Core (separate imports)     |
