@@ -146,7 +146,7 @@ spec = describe "Haskoin.Validation, pinned commitments to the coin set" $ do
         `shouldBe` Left (SnapshotMismatch 0 (utxoCommitment (emptyUtxoHash btcRegTest)) (utxoCommitment one))
       fmap chainStateUtxoHash (anchorStateFromSnapshot bchRegTest (emptyUtxoHash bchRegTest))
         `shouldBe` Right (Just (emptyUtxoHash bchRegTest))
-    it "the built-in networks pin nothing yet" $
+    it "the regtest networks pin nothing" $
       map (.utxoCommitments) [btcRegTest, bchRegTest] `shouldBe` [[], []]
 
 pinnedSpec :: Network -> Spec

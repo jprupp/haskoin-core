@@ -174,9 +174,9 @@ instances besides `Serial`.
   `utxoCommitments`, of the new type `UtxoCommitment`, so that a set of
   coins loaded from elsewhere can be checked (`anchorStateFromSnapshot`,
   `verifySnapshot`), and so that `processBlock` checks the set of a caller
-  that carries its hash (`withUtxoHash`). No value is pinned yet: the list
-  is empty on the eight networks of the library, and the values come in a
-  later release. `scripts/utxo-commitments.sh` reads them from a node.
+  that carries its hash (`withUtxoHash`). Values are pinned on the two testnet4
+  networks, read from one node of each chain; the lists of the other
+  networks are still empty, and their values come later. `scripts/utxo-commitments.sh` reads them from a node.
 - **The flag `liquid` checks Liquid Haskell refinements.** It is off by
   default, so users and Stackage build as before. Built with it, the modules
   that ask for the plugin under `#ifdef LIQUID` are checked by Liquid Haskell

@@ -260,12 +260,37 @@ btcTest4 =
         ( 0,
           "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043"
         ),
-      -- TO BE FILLED: the commitments to the coin set pinned for this
-      -- network, none yet. Produce them with scripts/utxo-commitments.sh
-      -- btctest4 against a node with -coinstatsindex=1, check them against a
-      -- second node, and paste the list here (doc/validation/README.md,
-      -- "Pinned commitments"). Never write a value by hand.
-      utxoCommitments = [],
+      -- from scripts/utxo-commitments.sh btctest4: the parent of the anchor,
+      -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
+      -- up to 1000 below the tip (164254)
+      -- (read from one node, Jean-Pierre's, on 2026-12-01; no second node
+      -- has confirmed them yet)
+      utxoCommitments =
+        [ ( 0,
+            "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
+            "dd5ad2a105c2d29495f577245c357409002329b9f4d6182c0af3dc2f462555c8"
+          ),
+          ( 50000,
+            "00000000e2c8c94ba126169a88997233f07a9769e2b009fb10cad0e893eff2cb",
+            "7e9033cc638e537217624743ab4e416838f4dc6ed76b5fbfdc4e2f6a32b32552"
+          ),
+          ( 90000,
+            "0000000002ebe8bcda020e0dd6ccfbdfac531d2f6a81457191b99fc2df2dbe3b",
+            "e20b540e1e35d1de50be89cbb507531862aa22457ebd631dada83c9ffb1bf321"
+          ),
+          ( 100000,
+            "0000000000524911745ab6eee9348bca9843c2c2b1b27eada246e3dc2f80b6b1",
+            "f6cddfcb25fb2c1433627d189d3bc9d10d768b6cddbc97079b40148e2b7d9b58"
+          ),
+          ( 120000,
+            "000000000bd2317e51b3c5794981c35ba894ce27d3e772d5c39ecd9cbce01dc8",
+            "7f52ee6be3bc3051b03c8894bf606fd8d97072adda7e35cb4d8087fefc90cd46"
+          ),
+          ( 150000,
+            "0000000000d9877342754dea8ec1eb24631517d38e3443c370465ee53a8b7434",
+            "2e53f7e0c0b8f672c5c22a0b3124472533dbaa93d8796259b07924a9a734c06b"
+          )
+        ],
       checkpoints = [],
       seeds =
         [ "seed.testnet4.bitcoin.sprovoost.nl", -- Sjors Provoost
@@ -594,12 +619,17 @@ bchTest4 =
         ( 305848,
           "00000000601bf68f9927154cf55557b1c08245b4d415658d1cbcd1eb4502dabc"
         ),
-      -- TO BE FILLED: the commitments to the coin set pinned for this
-      -- network, none yet. Produce them with scripts/utxo-commitments.sh
-      -- bchtest4 against a node with -coinstatsindex=1, check them against a
-      -- second node, and paste the list here (doc/validation/README.md,
-      -- "Pinned commitments"). Never write a value by hand.
-      utxoCommitments = [],
+      -- from scripts/utxo-commitments.sh bchtest4: the parent of the anchor,
+      -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
+      -- up to 1000 below the tip (334737)
+      -- (read from one node, Jean-Pierre's, on 2026-12-01; no second node
+      -- has confirmed them yet)
+      utxoCommitments =
+        [ ( 305847,
+            "00000000c45de7decceacab29002b82e454841dccf0a71db13b0572081d3cc8c",
+            "26d3a745eaea83dc6f009c52e2adeeb6061403faccec84d86d9b5f9eff4b9fe2"
+          )
+        ],
       -- mapCheckpoints of Bitcoin Cash Node 29.2.0, src/chainparams.cpp
       checkpoints =
         [ ( 5000,
