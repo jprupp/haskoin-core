@@ -77,7 +77,7 @@ import Data.List (intercalate)
 import Data.List qualified as SnapList
 import Data.Map.Strict qualified as BchnMap
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Serialize qualified as Cereal
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -797,13 +797,13 @@ snapshotFile net = header <> L.toStrict (toLazyByteString (body <> end))
 -- MB as the node counts its memory: adding 1,000 more, removing 1,000 for a
 -- block, evicting a tenth of the memory by fee rate, and building a block
 -- template. Each transaction spends one coin and pays two; one in ten
--- spends the one before it. The pool is built once, outside the timings;
--- its usage is the name of the group.
+-- spends the one before it. The pool is built once, outside the timings,
+-- and its memory as the node counts it is printed.
 mempoolBenchmarks :: [Benchmark]
 mempoolBenchmarks =
-  [ env (return (mempoolOf 250000)) $ \p ->
+  [ env built $ \p ->
       bgroup
-        ("250,000 transactions, " <> show (Mempool.dynamicMemoryUsage p `div` 1000000) <> " MB")
+        "250,000 transactions"
         [ bench "add 1,000" $ nf (Mempool.poolSize . flip (foldl (flip addOne)) extra) p,
           bench "remove 1,000 in a block" $ nf (Mempool.poolSize . snd . Mempool.removeForBlock 1 block) p,
           bench "trim a tenth" $ nf trimTenth p,
@@ -811,6 +811,10 @@ mempoolBenchmarks =
         ]
   ]
   where
+    built = do
+      let p = mempoolOf 250000
+      putStrLn ("bchn-mempool: the pool uses " <> show (Mempool.dynamicMemoryUsage p) <> " bytes as the node counts")
+      return p
     extra = map mempoolTx [300000 .. 300999]
     block = map mempoolTx [1000 .. 1999]
     addOne t = snd . Mempool.addUnchecked (mempoolEntry t)
@@ -825,19 +829,22 @@ mempoolOf n = foldl step (Mempool.emptyPool 0 0) [0 .. n - 1]
     step p i = snd (Mempool.addUnchecked (mempoolEntry (mempoolTx i)) p)
 
 mempoolEntry :: Tx -> Mempool.Entry
-mempoolEntry t = Mempool.newEntry 50 t (fromIntegral (B.length (runPutS (serialize t)))) 0 False 1 Mempool.noLockPoints
+mempoolEntry t = Mempool.newEntry 50 t fee 0 False 1 Mempool.noLockPoints
+  where
+    size = B.length (runPutS (serialize t))
+    -- one to two satoshis a byte, by the value of the first output
+    fee = fromIntegral size + maybe 0 (\o -> fromIntegral o.value `mod` 997) (listToMaybe t.outputs)
 
 -- | Transaction number i: it spends a coin of its own, or, one time in
 -- ten, the first output of the one before.
 mempoolTx :: Int -> Tx
 mempoolTx i =
   Tx
-    { version = 2,
-      inputs = [TxIn prev (B.replicate 107 (fromIntegral i)) 0xffffffff],
-      outputs = [TxOut (fromIntegral (1000 + i `mod` 997)) p2pkh, TxOut 5000 p2pkh],
-      witness = [],
-      locktime = 0
-    }
+    2
+    [TxIn prev (B.replicate 107 (fromIntegral i)) 0xffffffff]
+    [TxOut (fromIntegral (1000 + i `mod` 997)) p2pkh, TxOut 5000 p2pkh]
+    []
+    0
   where
     prev
       | i `mod` 10 == 9 = OutPoint (txHash (mempoolTx (i - 1))) 0
