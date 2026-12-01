@@ -691,10 +691,68 @@ cashSchnorrVectors =
 
 cashSchnorrSpec :: Spec
 cashSchnorrSpec =
-  describe "Schnorr signatures of Bitcoin Cash" $
+  describe "Schnorr signatures of Bitcoin Cash" $ do
     forM_ cashSchnorrVectors $ \(name, pk, digest, sig, valid) ->
       it ("vector " <> name) $ do
         let bytes = fromJust . decodeHex
             pub = fromJust (importPubKey (bytes pk))
             h = either error id (S.decode (bytes digest)) :: Hash256
         verifyCashSchnorr pub (bytes sig) h `shouldBe` valid
+    -- A Schnorr signature of Bitcoin Cash is 64 bytes: r, then s
+    -- (IsSchnorrSig of Bitcoin Cash Node). The signature below is one of the
+    -- key 1 on the zero digest. It was made outside the library by the rules
+    -- of the specification, with a nonce picked so that s starts with a zero
+    -- byte.
+    it "verifies a signature whose s starts with a zero byte" $
+      verifyCashSchnorr
+        pubKeyOf1
+        ( hex
+            "101eb5d3b5e5aaffe39bbafdf13b5ffa33db68ae1fb09b0b1cae25e616c43eee\
+            \00caf859c513de12aea9efb36880e37b1f243f6f0c76c1c506d4ffa45633ba2a"
+        )
+        zeroDigest
+        `shouldBe` True
+    it "refuses a signature of 63 bytes, even when its numbers are those of a valid signature" $ do
+      -- r, then the s of the signature above without its zero byte
+      verifyCashSchnorr
+        pubKeyOf1
+        ( hex
+            "101eb5d3b5e5aaffe39bbafdf13b5ffa33db68ae1fb09b0b1cae25e616c43eee\
+            \caf859c513de12aea9efb36880e37b1f243f6f0c76c1c506d4ffa45633ba2a"
+        )
+        zeroDigest
+        `shouldBe` False
+      -- vector 1 without its last byte
+      verifyCashSchnorr
+        pubKeyOf1
+        ( hex
+            "787a848e71043d280c50470e8e1532b2dd5d20ee912a45dbdd2bd1dfbf187ef6\
+            \7031a98831859dc34dffeedda86831842ccd0079e1f92af177f7f22cc1dced"
+        )
+        zeroDigest
+        `shouldBe` False
+    it "refuses a signature of 65 bytes, even when its numbers are those of a valid signature" $ do
+      -- vector 1 with a zero byte between r and s
+      verifyCashSchnorr
+        pubKeyOf1
+        ( hex
+            "787a848e71043d280c50470e8e1532b2dd5d20ee912a45dbdd2bd1dfbf187ef6\
+            \00\
+            \7031a98831859dc34dffeedda86831842ccd0079e1f92af177f7f22cc1dced05"
+        )
+        zeroDigest
+        `shouldBe` False
+      -- vector 1 with a zero byte at the end
+      verifyCashSchnorr
+        pubKeyOf1
+        ( hex
+            "787a848e71043d280c50470e8e1532b2dd5d20ee912a45dbdd2bd1dfbf187ef6\
+            \7031a98831859dc34dffeedda86831842ccd0079e1f92af177f7f22cc1dced05\
+            \00"
+        )
+        zeroDigest
+        `shouldBe` False
+  where
+    -- the public key and the digest of vector 1
+    pubKeyOf1 = fromJust (importPubKey (hex "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"))
+    zeroDigest = "0000000000000000000000000000000000000000000000000000000000000000" :: Hash256

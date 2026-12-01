@@ -174,7 +174,8 @@ isCashSchnorrLength :: Sig -> Bool
 isCashSchnorrLength = (== 64) . BS.length . exportSig
 
 -- | Verify a Schnorr signature of Bitcoin Cash: 64 bytes, @r@ then @s@,
--- of a public key over a 32-byte digest.
+-- of a public key over a 32-byte digest. Any other length is 'False', also
+-- when the bytes hold the numbers of a valid signature.
 --
 -- Bitcoin Cash has had these in @OP_CHECKSIG@ since May 2019, where a
 -- signature of 64 bytes and the hash type byte is one, and most of its

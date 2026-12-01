@@ -147,6 +147,14 @@ spec = do
       forM_ [btcTest, btcTest4, btcRegTest, bchTest3, bchTest4, bchRegTest] $ \net -> do
         xPrvExport net xprv1 `shouldBe` tprv1Text
         xPubExport net xpub1 `shouldBe` tpub1Text
+    it "refuses an extended key with white space before or after it" $ do
+      -- Bitcoin Core skips white space at both ends, and this library asks
+      -- the caller to trim. An extended key is 111 characters, so with one
+      -- more it is still within the bound of 112.
+      xPrvImport btc (" " <> xprv1Text) `shouldBe` Nothing
+      xPrvImport btc (xprv1Text <> "\n") `shouldBe` Nothing
+      xPubImport btc (" " <> xpub1Text) `shouldBe` Nothing
+      xPubImport btc (xpub1Text <> "\n") `shouldBe` Nothing
     it "refuses an xpub given to the private key importer, and the reverse" $ do
       xPrvImport btc xpub1Text `shouldBe` Nothing
       xPubImport btc xprv1Text `shouldBe` Nothing

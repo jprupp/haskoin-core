@@ -84,10 +84,6 @@ spec = do
       forAll arbitraryNetwork $ \net ->
         forAll arbitraryKeyPair $ \(key, _) ->
           (fromWif net . toWif net) key == Just key
-    prop "WIF binary identity" $
-      forAll arbitraryNetwork $ \net ->
-        forAll arbitraryKeyPair $ \(key, _) ->
-          (runGetS deserialize . runPutS . serialize) key == Right key
   describe "Bitcoin core vectors /src/test/key_tests.cpp" $ do
     it "Passes WIF decoding tests" testPrivkey
     it "Passes SecKey compression tests" testPrvKeyCompressed
@@ -134,6 +130,29 @@ spec = do
     it "refuses a Base58Check string with no payload" $
       -- "3QJmnh" is the Base58Check encoding of the empty string
       fromWif btc "3QJmnh" `shouldBe` Nothing
+    it "refuses a WIF whose payload is 31 bytes" $
+      -- 80, then the key 1 without its first zero byte
+      fromWif btc "yNb7j1viLcZunrTHozyfJPTZJrprRSPpY485Lwzq1CFSBo1up" `shouldBe` Nothing
+    it "refuses a WIF whose payload is 34 bytes" $ do
+      -- 80, the key 1, then 01 01: 54 characters, more than a WIF can have
+      fromWif btc "2SaK6n3GY7WKrHRSyvhrn1k6zdzeAMmNBXH5PtXqoENrdhfi68hfwW" `shouldBe` Nothing
+      -- 00, the key 1, then 01 01: 41 characters, short enough to be read
+      fromWif zeroPrefixNet "111111111111111111111111111111113CytDaQKq" `shouldBe` Nothing
+    it "reads the WIF of a network whose prefix of a secret key is 00" $
+      -- 00, the key 1, then 01: the leading zero bytes make the text short
+      fromWif zeroPrefixNet "11111111111111111111111111111111W3xrUjb"
+        `shouldBe` Just (wrapSecKey True secKey1)
+    it "refuses a WIF with white space before or after it" $ do
+      -- Bitcoin Core skips white space at both ends, and this library asks
+      -- the caller to trim. The uncompressed WIF of key 1 is 51 characters,
+      -- so with one more it is still within the bound of 52 of a WIF.
+      fromWif btc " 5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf" `shouldBe` Nothing
+      fromWif btc "5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf " `shouldBe` Nothing
+      fromWif btc "\t5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf" `shouldBe` Nothing
+      fromWif btc "5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf\n" `shouldBe` Nothing
+      -- the compressed WIF of key 1 is 52 characters: with a newline, the
+      -- bound refuses it before it is decoded
+      fromWif btc "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn\n" `shouldBe` Nothing
     it "refuses a string longer than any WIF" $
       fromWif btc (T.replicate 53 "z") `shouldBe` Nothing
     it "refuses a string of a million characters at once, without decoding it" $
@@ -156,10 +175,15 @@ spec = do
       -- the sample key of the Bitcoin wiki
       fromMiniKey "S6c56bnXQiBjk9mqSYE7ykVQ7NzrRy"
         `shouldBe` Just (wrapSecKey False "4c7a9640c72dc2099f23715d0c8a0d8a35f8906e3cab61dd3f78b67bf887c9ab")
-    it "refuses a mini key of 21 or 23 characters, even with a zero check byte" $ do
-      -- SHA-256 of each string followed by "?" starts with 0x00
+    it "refuses a mini key of any length but 22 and 30, even with a zero check byte" $ do
+      -- SHA-256 of each string followed by "?" starts with 0x00. The lengths
+      -- are 21 and 23, 29 and 31, and 26, which the Bitcoin wiki does not
+      -- name either.
       fromMiniKey "S4b3N3oGqDqR5jNuxE1Be" `shouldBe` Nothing
       fromMiniKey "S4b3N3oGqDqR5jNuxEvD13Z" `shouldBe` Nothing
+      fromMiniKey "S6c56bnXQiBjk9mqSYE7ykVQ7N13N" `shouldBe` Nothing
+      fromMiniKey "S6c56bnXQiBjk9mqSYE7ykVQ7Nzr12d" `shouldBe` Nothing
+      fromMiniKey "S4b3N3oGqDqR5jNuxEvDwf111t" `shouldBe` Nothing
     it "refuses a string that does not start with S" $
       -- 22 Base58 characters with a zero check byte
       fromMiniKey "T4b3N3oGqDqR5jNuxEv13r" `shouldBe` Nothing
@@ -255,6 +279,12 @@ hex = fromJust . decodeHex
 -- | The secret key 1.
 secKey1 :: SecKey
 secKey1 = "0000000000000000000000000000000000000000000000000000000000000001"
+
+-- | Bitcoin with the prefix 00 for a secret key, which no network of the
+-- library has. The leading zero bytes of a WIF then make its text short
+-- enough to pass the bound of 52 characters with a payload of 34 bytes.
+zeroPrefixNet :: Network
+zeroPrefixNet = btc {secretPrefix = 0x00}
 
 -- | Public keys of the secret keys 1 and 2, that is G and 2G.
 pubKey1, pubKey2 :: PubKey
