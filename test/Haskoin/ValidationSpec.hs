@@ -216,7 +216,12 @@ regtestSpec net = describe ("a regtest chain of " <> net.name) $ do
     case connectAll net atTop [b101, b102] of
       Left e -> expectationFailure e
       Right (n, (_, ctx102) : _) -> do
-        let ctx = ChainContext {height = 103, medianTimePast = ctx102.medianTimePast + 1200, medianTimeAt = const Nothing}
+        let ctx =
+              ChainContext
+                { height = 103,
+                  medianTimePast = ctx102.medianTimePast + 1200,
+                  medianTimeAt = const Nothing
+                }
         processBlock net n.state ctx (utxoMapView n.coins) b103 `shouldSatisfy` either (const True) (const False)
       Right _ -> expectationFailure "no block"
   it "gives the same result with the scripts in parallel, in steps, or known" $ do
@@ -334,7 +339,12 @@ anchorSpec = describe "the anchor" $ do
           let v = if k == 0 then sum (map (.value) t.outputs) + 1000 else 0
         ]
       view = (`Map.lookup` Map.fromList given)
-      ctx = ChainContext {height = 100000, medianTimePast = block.header.timestamp - 3600, medianTimeAt = const Nothing}
+      ctx =
+        ChainContext
+          { height = 100000,
+            medianTimePast = block.header.timestamp - 3600,
+            medianTimeAt = const Nothing
+          }
       at net = (net :: Network) {anchor = (100000, headerHash block.header)}
   forM_ [btc, bch] $ \net -> describe net.name $ do
     it "applies block 100000, below the anchor, without its rules" $ do
@@ -371,18 +381,19 @@ p2pkh = B.pack [0x76, 0xa9, 0x14] <> B.replicate 20 7 <> B.pack [0x88, 0xac]
 relaySpec :: Spec
 relaySpec = describe "transactions for relay" $ do
   let ctx = ChainContext {height = 200, medianTimePast = 1700000000, medianTimeAt = const Nothing}
+      input script coin = TxIn (fst (coinWith coin)) script 0xffffffff
       bitcoinTx outs =
-        Tx {version = 2, inputs = [TxIn (fst (coinWith p2wshTrue)) B.empty 0xffffffff], outputs = outs, witness = [[opTrue]], locktime = 0}
+        Tx {version = 2, inputs = [input B.empty p2wshTrue], outputs = outs, witness = [[opTrue]], locktime = 0}
       cashTx outs =
-        Tx {version = 2, inputs = [TxIn (fst (coinWith p2shTrue)) (B.pack [0x01, 0x51]) 0xffffffff], outputs = outs, witness = [], locktime = 0}
+        Tx {version = 2, inputs = [input (B.pack [0x01, 0x51]) p2shTrue], outputs = outs, witness = [], locktime = 0}
       viewOf script op = if op == fst (coinWith script) then Just (snd (coinWith script)) else Nothing
       reason = either (Just . invalidTxReason) (const Nothing)
   it "accepts a standard spend on Bitcoin, with its fee" $ do
     let r = validateTransaction btcRegTest ctx (viewOf p2wshTrue) (bitcoinTx [TxOut 90000 p2wshTrue])
     fmap (.fee) r `shouldBe` Right 10000
   it "refuses dust on Bitcoin" $
-    reason (validateTransaction btcRegTest ctx (viewOf p2wshTrue) (bitcoinTx [TxOut 100 p2wshTrue, TxOut 100 p2wshTrue]))
-      `shouldBe` Just "dust"
+    let dusty = bitcoinTx [TxOut 100 p2wshTrue, TxOut 100 p2wshTrue]
+     in reason (validateTransaction btcRegTest ctx (viewOf p2wshTrue) dusty) `shouldBe` Just "dust"
   it "accepts a standard spend on Bitcoin Cash, with its fee" $ do
     let r = validateTransaction bchRegTest ctx (viewOf p2shTrue) (cashTx [TxOut 90000 p2pkh])
     fmap (.fee) r `shouldBe` Right 10000

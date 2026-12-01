@@ -40,7 +40,7 @@
 -- network ("Haskoin.Validation.Anchor") it checks only the Merkle root and
 -- applies the coins; at the anchor and above it validates the block in full.
 -- The result holds what the caller writes to its set of coins, and keeps to
--- undo the block (t'CoinChanges'), the fees, and the t'ChainState' to hand
+-- undo the block, a t'CoinChanges'; the fees; and the t'ChainState' to hand
 -- to the next block.
 --
 -- The header must have been connected first with
@@ -58,12 +58,19 @@
 -- in the monad of the store, and the t'ChainContext' that comes out is a
 -- plain value.
 --
--- = Exported by "Haskoin"
+-- = Not re-exported by "Haskoin"
 --
--- "Haskoin" re-exports this module: none of its names is taken there. It
--- does not re-export the modules of each chain, whose names repeat from one
--- chain to the other (@BlockError@, @Policy@, @TxError@): import those on
--- purpose, qualified when both are used.
+-- "Haskoin" does not re-export this module, although none of its functions,
+-- types or constructors has a name that "Haskoin" exports. Its records do
+-- share field names with records that "Haskoin" exports: @height@ is a field
+-- of t'ChainContext', of t'Utxo' and of 'Haskoin.Block.Headers.BlockNode'.
+-- A program that imports "Haskoin" alone and writes
+-- @BlockNode {height = ...}@, or updates or matches that field, without the
+-- extension @DuplicateRecordFields@, would no longer compile. Import this
+-- module on purpose, and use @DuplicateRecordFields@ (or qualify) in a module
+-- that builds these records with both in scope. The modules of each chain
+-- name their own types @BlockError@, @Policy@ and @TxError@: import those
+-- qualified when both are used.
 module Haskoin.Validation
   ( -- * The chain of a network
     Chain (..),
@@ -374,7 +381,7 @@ data ProcessedBlock = ProcessedBlock
 -- (its height and the median time past of its parent, from 'blockContext'),
 -- and a view of the coins of earlier blocks that it spends. On Bitcoin the
 -- view must also answer 'Nothing' for the outputs that the block makes,
--- unless they are unspent (BIP 30; a 'Haskoin.Validation.UtxoMap.UtxoMap'
+-- unless they are unspent (BIP 30; a t'Haskoin.Validation.UtxoMap.UtxoMap'
 -- does).
 processBlock :: Network -> ChainState -> ChainContext -> UtxoView -> Block -> Either InvalidBlock ProcessedBlock
 processBlock = processBlockSkipping noKnownScripts
@@ -480,12 +487,14 @@ prepareBlock known net (ChainState parent) ctx view block
       Bitcoin -> do
         coins <- either (Left . InvalidBitcoinBlock) Right (Core.applyBlock view ctx.height block)
         let changes = CoinChanges coins.spent coins.created
-        return (PreparedBlock (ProcessedBlock changes (feesBelowAnchor changes block) (ChainState parent) False) NoScripts)
+            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState parent) False
+        return (PreparedBlock done NoScripts)
       BitcoinCash -> do
         ch <- either (Left . InvalidBitcoinCashBlock) Right (Cash.applyBlockBelowAnchor ctx.height view block)
         let changes = CoinChanges ch.spent ch.created
             next = blockAblaState net ctx.height parent (Cash.blockSize block)
-        return (PreparedBlock (ProcessedBlock changes (feesBelowAnchor changes block) (ChainState next) False) NoScripts)
+            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState next) False
+        return (PreparedBlock done NoScripts)
   | otherwise = case net.chain of
       Bitcoin -> do
         r <- either (Left . InvalidBitcoinBlock) Right (Core.validateBlockWithoutScripts net ctx view block)
@@ -516,8 +525,10 @@ prepareBlock known net (ChainState parent) ctx view block
 finishPreparedBlock :: PreparedBlock -> Either InvalidBlock ProcessedBlock
 finishPreparedBlock p = case p.pending of
   NoScripts -> Right p.processed
-  BitcoinScripts cs -> either (Left . InvalidBitcoinBlock) (const (Right p.processed)) (Core.runScriptChecks cs)
-  BitcoinCashScripts r rs -> either (Left . InvalidBitcoinCashBlock) (const (Right p.processed)) (Cash.finishBlock r rs)
+  BitcoinScripts cs ->
+    either (Left . InvalidBitcoinBlock) (const (Right p.processed)) (Core.runScriptChecks cs)
+  BitcoinCashScripts r rs ->
+    either (Left . InvalidBitcoinCashBlock) (const (Right p.processed)) (Cash.finishBlock r rs)
 
 -- | The fees of a block below the anchor, whose rules are not checked: what
 -- the inputs of its transactions but the coinbase spend, less what their

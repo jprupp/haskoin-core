@@ -51,6 +51,76 @@ buried under years of work.
 The difficulty rules are all kept, from the first block: without them the
 work of a chain cannot be checked.
 
+## The anchors
+
+The anchor of a network is the field `anchor` of its `Network`, a height
+and a hash, so that a network made by hand has its own. Where every rule of
+today applies from block 1 (testnet4 of Bitcoin, both regtests), the anchor
+is the genesis block, height 0: no block is below it, and every block but
+the genesis block, which no node validates, is validated in full.
+
+| Network          | Height    | Hash of the anchor                                                 | Source of the hash |
+|------------------|-----------|--------------------------------------------------------------------|--------------------|
+| Bitcoin          | 709,632   | `0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8244` | mempool.space and blockstream.info, which agree |
+| Bitcoin testnet3 | 2,011,968 | `000000000000eb906ab072652b86b05a1afeb95df53ed5c5a63aa3574e1f1b33` | mempool.space and blockstream.info, which agree |
+| Bitcoin testnet4 | 0         | `00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043` | the genesis block |
+| Bitcoin regtest  | 0         | `0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206` | the genesis block |
+| Bitcoin Cash     | 951,145   | `000000000000000000f64dbed68370486f945097ba90b17e30d7bf5c43df7a60` | a checkpoint of Bitcoin Cash Node 29.2.0 |
+| BCH testnet3     | 1,710,483 | `00000000078fe0c74ffa0c5221081c34774aa7d17a3c14c36f952f829463f120` | a checkpoint of Bitcoin Cash Node 29.2.0 |
+| BCH testnet4     | 305,848   | `00000000601bf68f9927154cf55557b1c08245b4d415658d1cbcd1eb4502dabc` | a checkpoint of Bitcoin Cash Node 29.2.0 |
+| BCH regtest      | 0         | `0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206` | the genesis block |
+
+(A row of a Markdown table cannot be broken over lines, so these rows are
+long.)
+
+The heights come from the nodes. On Bitcoin, the anchor is the first block
+where Taproot was enforced: 709,632 on the main network (the release notes
+of Bitcoin Core 0.21.1), and on testnet3 2,011,968, which is
+`MinBIP9WarningHeight` of Bitcoin Core 32.1 (2,013,984, "taproot activation
+height + miner confirmation window") less the window of 2,016 blocks. On
+Bitcoin Cash, it is the first block under the upgrade of May 2026:
+`upgrade12Height + 1` of `chainparams.cpp` of Bitcoin Cash Node 29.2.0,
+since the upgrade applies to a block whose parent is at that height or
+above (`IsUpgrade12Enabled`).
+
+The header chain holds the anchor as it holds a checkpoint:
+`connectBlocks` of `Haskoin.Block.Headers` refuses a header at the height
+of the anchor with another hash, and a fork below the anchor once the best
+chain has reached it. A block below the anchor is taken without its rules
+only because its chain reaches the anchor, so a chain that does not is
+refused as early as can be.
+
+### The adaptive block size limit at the anchor
+
+On Bitcoin Cash the rules of a block carry one more value from block to
+block: the state of the adaptive block size limit (ABLA), which began below
+the anchor. A caller that starts at the anchor, from a snapshot of the
+coins, needs the state after the parent of the anchor.
+`Haskoin.Validation.Anchor` holds it for the three public networks:
+
+| Network      | After block | Block size | Control size | Elastic buffer |
+|--------------|-------------|------------|--------------|----------------|
+| Bitcoin Cash | 951,144     | 92,287     | 16,000,000   | 16,000,000     |
+| BCH testnet3 | 1,710,482   | 482        | 16,000,000   | 16,000,000     |
+| BCH testnet4 | 305,847     | 464        | 1,000,000    | 1,000,000      |
+
+On the main network the state cannot be assumed: 80 blocks between the
+activation (845,890) and the anchor were larger than 10,666,667 bytes and
+took the state off its floors for a block or two.
+`scripts/abla-anchor-state.py` reads the size of each of those 105,255
+blocks from a public Haskoin Store and replays them; the last large block
+before the anchor is 912,251, so the state after 951,144 is back on its
+floors. The test replays the blocks that matter, with the functions of the
+library, from `data/bchn_abla_anchor_sizes.txt`. A state on its floors
+after a block of at most 10,666,667 bytes leads to a state on its floors
+whatever the size of the next block, so only the blocks that left the
+floors, those until the state was back, and the parent of the anchor need
+their sizes; the header of `Haskoin.Validation.AnchorSpec` gives the
+argument in full. On the two test networks the node fixes the algorithm,
+so the state is on its floors after every block. The size of block
+1,710,482 of testnet3 comes from one explorer only (tbch.loping.net); it
+changes no limit there.
+
 The script interpreter still has the switches of the node (its "script
 flags"), one by one, although most are always on today. The test vectors of
 the nodes need them: they test one rule at a time by turning the others off.
@@ -74,12 +144,20 @@ A node refuses to relay some transactions that it accepts in a block (its
 Haskoin.Validation                          one entry for both chains
 Haskoin.Validation.Common                   coins and chain facts
 Haskoin.Validation.Anchor                   the anchor of each network
+Haskoin.Validation.UtxoMap                  a set of coins in memory, for tests
 Haskoin.Validation.BitcoinCore.Interpreter  the script interpreter
 Haskoin.Validation.BitcoinCore.Transaction  block rules of a transaction
 Haskoin.Validation.BitcoinCore.Policy       relay rules of a transaction
 Haskoin.Validation.BitcoinCore.Block        rules of a block
 Haskoin.Validation.BitcoinCashNode.*        the same four, for Bitcoin Cash
+Haskoin.Validation.BitcoinCashNode.Abla     the adaptive block size limit
 ```
+
+`Haskoin` does not re-export any of these: their records share field names
+(`height`) with records that `Haskoin` exports, which would break a program
+that builds a `BlockNode` by its fields without `DuplicateRecordFields`.
+Import `Haskoin.Validation` on purpose, and the modules of one chain
+qualified, as their names repeat from one chain to the other.
 
 The two chains do not share an interpreter. They began as one program, and
 have since grown apart: Bitcoin added the witness and Taproot; Bitcoin Cash
@@ -88,6 +166,75 @@ the transaction, loops and functions. One interpreter with a switch at every
 difference would match neither node line for line, and matching the node
 line for line is how this code is reviewed. So each interpreter is a port of
 one file, and can be read side by side with it.
+
+## How to use it
+
+`Haskoin.Validation` asks the `chain` of the network which node to follow.
+Three questions cover most programs:
+
+- **A transaction to publish or relay**: `validateTransaction`, with the
+  coins it spends and where the chain stands for the next block
+  (`transactionContext` reads that from the header chain).
+- **A block**: `processBlock`, with the state that the previous block gave
+  (`genesisState` for block 1, `anchorState` for a caller that starts at
+  the anchor), where the chain stands for the block (`blockContext`), and
+  the coins it spends. The result holds the coins to remove and to add
+  (keep them to undo the block), the fees, and the state for the next
+  block. `processBlockSkipping` does not run again the scripts of
+  transactions verified when they entered a mempool, and
+  `processBlockParallel` runs the script checks on every core;
+  `prepareBlock` and `finishPreparedBlock` let a caller run them its own
+  way.
+- **A reorganisation**: undo the blocks of the old branch from the tip down
+  with the changes their results gave, then connect the new branch.
+  `Haskoin.Validation.UtxoMap` does both on a set of coins held in memory,
+  which suits tests and small tools; a program that follows a main network
+  keeps its coins in a database and reads those of a block into a view.
+
+The relative lock times in seconds of BIP 68 count from the median time
+past of older blocks, which depend on the coins spent: `lockTimeHeights`
+names those heights from the view of the coins, `chainContextAt` reads them
+from the header store, and the `ChainContext` that comes out is a plain
+value.
+
+```haskell
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+import Control.Monad.State.Strict (evalState)
+import Haskoin
+import Haskoin.Validation
+import Haskoin.Validation.UtxoMap
+
+-- | Connect a block whose header is already in the header store: read where
+-- the chain stands from the store, validate, and update the coins.
+connectOne ::
+  Network -> HeaderMemory -> UtxoMap -> ChainState -> Block -> Either String (UtxoMap, ChainState)
+connectOne net headers coins st block = do
+  let view = utxoMapView coins
+      context = do
+        parent <- getBlockHeader block.header.prev
+        maybe (return (Left "unknown parent")) (\p -> blockContext p view block) parent
+  ctx <- evalState context headers
+  done <- either (Left . show . invalidBlockReason) Right (processBlock net st ctx view block)
+  return (applyChanges done.changes coins, done.state)
+
+-- | Whether the mempool of a node would take a transaction, given the coins
+-- it spends and where the chain stands for the next block.
+check :: Network -> ChainContext -> UtxoView -> Tx -> String
+check net ctx view tx =
+  either (show . invalidTxReason) (\ok -> "fee " <> show ok.fee) (validateTransaction net ctx view tx)
+
+main :: IO ()
+main = do
+  print (anchorHeight btc, isBelowAnchor bch 100000)
+  -- => (709632,True)
+  let ctx = ChainContext {height = 200, medianTimePast = 1700000000, medianTimeAt = const Nothing}
+      coin = OutPoint "0000000000000000000000000000000000000000000000000000000000000001" 0
+  putStrLn (check btc ctx (const Nothing) (Tx 2 [TxIn coin "" 0] [] [] 0))
+  -- => "bad-txns-vout-empty"
+```
 
 ## Design choices
 
@@ -172,6 +319,7 @@ them on several cores, and hand them to `runScriptChecks`. A caller with a
 mempool passes the witness ids of the transactions whose scripts it has
 verified to `validateBlockSkipping`, which does not run them again, as the
 script cache of the node does.
+
 ## Bitcoin Cash: how a transaction and a block are checked
 
 The steps below are those of the code, in its order, which is the order of
