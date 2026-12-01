@@ -19,7 +19,7 @@ import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
-import Data.Maybe (fromJust, isJust, isNothing)
+import Data.Maybe (fromJust, isJust, isNothing, listToMaybe)
 import Data.Ord (comparing)
 import Data.String (fromString)
 import Data.String.Conversions (cs)
@@ -29,14 +29,13 @@ import Data.Word (Word32, Word8)
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
-import Haskoin.Script
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
-import Test.HUnit
-import Test.Hspec
+import Test.HUnit hiding (path)
+import Test.Hspec hiding (after, before)
 import Test.Hspec.QuickCheck
-import Test.QuickCheck hiding ((.&.))
+import Test.QuickCheck hiding ((.&.), reason)
 import Text.Read (readMaybe)
 
 -- | The order of two paths by their index lists: the shorter list first, then
@@ -445,7 +444,7 @@ spec = do
   describe "Multisig derivation" $ do
     -- 2-of-2 of child 0 of vectors 1 and 2; sorted keys 027c4b09… then 02fc9e5a…
     it "deriveMSAddr gives the P2SH address of the sorted multisig script" $ do
-      let Right (addr, rdm) = deriveMSAddr [xpub2, xpub1] 2 0
+      Right (addr, rdm) <- pure (deriveMSAddr [xpub2, xpub1] 2 0)
       addrToText btc addr `shouldBe` Just "3ARSZ47cqQBb9y6QhTk6UoWHMwpruUryZp"
       encodeHex (encodeSerial rdm)
         `shouldBe` "5221027c4b09ffb985c298afe7e5813266cbfcb7780b480ac294b0b43dc21f2be3d13c\
@@ -541,7 +540,7 @@ spec = do
         `shouldBe` [(Just "1NyMg76BQxDvV6vRsQugNS4ED2hpZCJtwK", 0)]
     it "derivePathMSAddr derives a multisig address below a soft path" $ do
       -- 2-of-2 of m/1/0 of vectors 1 and 2
-      let Right (addr, _) = derivePathMSAddr [xpub1, xpub2] (Deriv :/ 1) 2 0
+      Right (addr, _) <- pure (derivePathMSAddr [xpub1, xpub2] (Deriv :/ 1) 2 0)
       addrToText btc addr `shouldBe` Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4"
     it "derivePathMSAddrs lists multisig addresses below the path with their index" $
       (map addressAndIndex . take 1 <$> derivePathMSAddrs [xpub1, xpub2] (Deriv :/ 1) 2 0)
@@ -1060,7 +1059,8 @@ vectorSpec mTxt vecTxt =
 
 runVector :: XPrvKey -> TestVector -> Assertion
 runVector m v = do
-  assertBool "xPrvID" $ encodeHex ((runPutS . serialize) (xPrvID m)) == head v
+  prvID <- maybe (assertFailure "empty test vector") return (listToMaybe v)
+  assertBool "xPrvID" $ encodeHex ((runPutS . serialize) (xPrvID m)) == prvID
   assertBool "xPrvFP" $ encodeHex ((runPutS . serialize) (xPrvFP m)) == v !! 1
   assertBool "xPrvAddr" $
     addrToText btc (xPubAddr $ deriveXPubKey m) == Just (v !! 2)
@@ -1077,24 +1077,6 @@ runVector m v = do
   assertBool "Hex PrvKey" $ encodeHex (marshal btc m) == v !! 9
   assertBool "Base58 PubKey" $ xPubExport btc (deriveXPubKey m) == v !! 10
   assertBool "Base58 PrvKey" $ xPrvExport btc m == v !! 11
-
--- This function was used to generate addition data for the test vectors
-genVector :: XPrvKey -> [(Text, Text)]
-genVector m =
-  [ ("xPrvID", encodeHex (runPutS . serialize $ xPrvID m)),
-    ("xPrvFP", encodeHex (runPutS . serialize $ xPrvFP m)),
-    ("xPrvAddr", fromJust $ addrToText btc (xPubAddr $ deriveXPubKey m)),
-    ( "bip44Addr",
-      fromJust $
-        addrToText btc (xPubAddr $ deriveXPubKey $ derivePath bip44Addr m)
-    ),
-    ("prvKey", encodeHex m.key.get),
-    ("xPrvWIF", xPrvWif btc m),
-    ("pubKey", encodeHex (exportPubKey True (deriveXPubKey m).key)),
-    ("chain code", encodeHex ((runPutS . serialize) m.chain)),
-    ("Hex PubKey", encodeHex (marshal btc (deriveXPubKey m))),
-    ("Hex PrvKey", encodeHex (marshal btc m))
-  ]
 
 parseVector :: TestKey -> [TestVector] -> [(Text, XPrvKey, TestVector)]
 parseVector mTxt vs =

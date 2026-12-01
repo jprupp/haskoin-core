@@ -319,18 +319,17 @@ testCashAddr (len, typ, addr, hex) = do
   assertBool "Could not decode hex payload from test vector" (isJust mbs)
   let mlow = cash32decode addr
   assertBool "Could not decode low level address" (isJust mlow)
-  let Just (_, lbs) = mlow
+  Just (_, lbs) <- pure mlow
+  Just bs <- pure (decodeHex hex)
   assertEqual "Low-level payload size incorrect" len (Char8.length lbs - 1)
   assertEqual "Low-level payload doesn't match" bs (Char8.tail lbs)
   let mdec = cash32decodeType addr
   assertBool ("Could not decode test address: " <> cs addr) (isJust mdec)
+  Just (_, ver, pay) <- pure mdec
   assertEqual "Length doesn't match" len (Char8.length pay)
   assertEqual "Version doesn't match" typ ver
   assertEqual "Payload doesn't match" bs pay
   assertEqual "Encoding doesn't match" (Just addr) (cash32encodeType (T.takeWhile (/= ':') addr) typ bs)
-  where
-    Just bs = decodeHex hex
-    Just (_, ver, pay) = cash32decodeType addr
 
 -- | A vector of the token types file: the address, its type and its payload.
 tokenVector :: Value -> Parser (Text, CashVersion, Text)

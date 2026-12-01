@@ -34,13 +34,15 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified
 import Data.Word (Word32, Word64, Word8)
-import Haskoin
+import Haskoin hiding (sig)
+import Haskoin.Transaction.Common qualified as C
+import Haskoin.Transaction.Taproot qualified as T
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
 import Test.HUnit (assertBool, (@?=))
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
-import Test.QuickCheck
+import Test.QuickCheck hiding (witness)
 
 spec :: Spec
 spec = do
@@ -103,7 +105,8 @@ spec = do
         encodeHex (runPutS (serialize digest)) `shouldBe` c.sigHash
         -- The signature of the vector was made with 32 zero bytes of
         -- auxiliary randomness, as signSchnorr signs
-        fmap (encodeHex . encodeTaprootSig) (taprootSignature (signSchnorr tweaked (hashToMsg digest)) c.hashType) `shouldBe` Right (head c.witness)
+        sigHex : _ <- return c.witness
+        fmap (encodeHex . encodeTaprootSig) (taprootSignature (signSchnorr tweaked (hashToMsg digest)) c.hashType) `shouldBe` Right sigHex
 
     it "the digest of each input of the vector, from the hashes that its inputs share" $ do
       hashes <- expectRight (taprootTxHashes testKeyPath.unsignedTx testKeyPath.spent)
@@ -128,8 +131,9 @@ spec = do
           sigInputs = [SigInput so v op c.hashType Nothing | c <- noTree, let (so, v, op) = coins !! c.index]
           others = [SigInput so v op sigHashAll Nothing | (i, (so, v, op)) <- zip [0 ..] coins, i `notElem` map (.index) noTree]
       signed <- expectRight (signTx btc tx (sigInputs <> others) (map (.internalSecret) noTree))
-      forM_ noTree $ \c ->
-        (signed.witness !! c.index) `shouldBe` [hexBytes (head c.witness)]
+      forM_ noTree $ \c -> do
+        sigHex : _ <- return c.witness
+        (signed.witness !! c.index) `shouldBe` [hexBytes sigHex]
 
     -- Two signing parameters for one coin of 100,000 satoshi. They differ
     -- by the amount, which the digest commits to: 100,000 and 100,001.
@@ -151,7 +155,8 @@ spec = do
       forM_ testKeyPath.cases $ \c -> do
         let tweaked = fromJust (taprootOutputSecKey c.internalSecret (MASTCommitment <$> c.merkleRoot))
         signed <- expectRight (signTaprootInput testKeyPath.unsignedTx testKeyPath.spent c.index c.hashType tweaked)
-        (signed.witness !! c.index) `shouldBe` [hexBytes (head c.witness)]
+        sigHex : _ <- return c.witness
+        (signed.witness !! c.index) `shouldBe` [hexBytes sigHex]
 
     it "taprootSigHash refuses an index out of range, a hash type a Taproot signature may not use, missing coins and SIGHASH_SINGLE without an output" $ do
       let tx = testKeyPath.unsignedTx
@@ -183,7 +188,7 @@ spec = do
     it "taprootSigHash commits to the annex and to the leaf of a script path spend" $ do
       let tx = testKeyPath.unsignedTx
           spent = testKeyPath.spent
-          digest annex leaf = fmap (encodeHex . runPutS . serialize) (taprootSigHash tx spent 0 sigHashDefault annex leaf)
+          digest annex lf = fmap (encodeHex . runPutS . serialize) (taprootSigHash tx spent 0 sigHashDefault annex lf)
           leaf = leafHash tapscriptLeafVersion (Script [OP_1])
       digest Nothing Nothing `shouldNotBe` digest (Just "\x50") Nothing
       digest Nothing Nothing `shouldNotBe` digest Nothing (Just (leaf, 0xffffffff))
@@ -234,7 +239,8 @@ spec = do
         tree = MASTBranch (MASTLeaf tapscriptLeafVersion leaf) (MASTLeaf tapscriptLeafVersion (Script [OP_1]))
         output = TaprootOutput internalKey (Just tree)
         outputKey = either error id (taprootOutputKey output)
-        [(_, _, proof), _] = getMerkleProofs tree
+        -- empty when the tree has no leaf, which the test would then show
+        proof = concat [p' | (_, _, p') <- take 1 (getMerkleProofs tree)]
         spend = ScriptPathData {annex = Nothing, stack = ["aa", "bbbb"], script = leaf, extIsOdd = odd (keyParity outputKey), leafVersion = tapscriptLeafVersion, internalKey, control = proof, opaqueScript = Nothing}
         control = encodeControlBlock (tapscriptLeafVersion + keyParity outputKey) internalKey proof
         scriptBytes = runPutS (serialize leaf)
@@ -253,7 +259,7 @@ spec = do
       encodeTaprootWitness (ScriptPathSpend spend {annex = Just "\x50"}) `shouldBe` Right ["aa", "bbbb", scriptBytes, control, "\x50"]
       viewTaprootWitness ["aa", "bbbb", scriptBytes, control] `shouldBe` Just (ScriptPathSpend spend)
       viewTaprootWitness ["aa", "bbbb", scriptBytes, control, "\x50"] `shouldBe` Just (ScriptPathSpend spend {annex = Just "\x50"})
-      viewTaprootWitness [scriptBytes, control] `shouldBe` Just (ScriptPathSpend spend {stack = []})
+      viewTaprootWitness [scriptBytes, control] `shouldBe` Just (ScriptPathSpend spend {T.stack = []})
       -- The control block and the script in the other order are not a
       -- spend: the script is not a control block
       viewTaprootWitness [control, scriptBytes] `shouldBe` Nothing
@@ -292,14 +298,14 @@ spec = do
       encodeTaprootWitness (ScriptPathSpend spend {control = replicate 129 node}) `shouldBe` Left "encodeTaprootWitness: a control block holds at most 128 nodes"
 
     it "a witness is not written with a leaf version that a control block cannot carry" $ do
-      encodeTaprootWitness (ScriptPathSpend spend {leafVersion = 0xc1}) `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 193"
-      encodeTaprootWitness (ScriptPathSpend spend {leafVersion = 0x50}) `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 80"
+      encodeTaprootWitness (ScriptPathSpend spend {T.leafVersion = 0xc1}) `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 193"
+      encodeTaprootWitness (ScriptPathSpend spend {T.leafVersion = 0x50}) `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 80"
 
     it "a script path spend verifies against its output key, and not with the other parity or another proof" $ do
       verifyScriptPathData outputKey spend `shouldBe` True
       verifyScriptPathData outputKey spend {extIsOdd = not spend.extIsOdd} `shouldBe` False
       verifyScriptPathData outputKey spend {control = []} `shouldBe` False
-      verifyScriptPathData outputKey spend {script = Script [OP_1]} `shouldBe` False
+      verifyScriptPathData outputKey spend {annex = spend.annex, script = Script [OP_1]} `shouldBe` False
       let keyOnly = either error id (taprootOutputKey (TaprootOutput internalKey Nothing))
       verifyScriptPathData keyOnly spend `shouldBe` False
 
@@ -562,7 +568,7 @@ spec = do
       verifyStdTx btc tx (coinOfTx tx "5120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d21") `shouldBe` False
     it "refuses a Taproot input that has an input script" $ do
       let tx = txOf keyPathAnnexTx
-          withScript = tx {inputs = [i {script = "\x51"} | i <- tx.inputs]} :: Tx
+          withScript = tx {C.inputs = [TxIn i.outpoint "\x51" i.sequence | i <- tx.inputs]} :: Tx
       verifyStdTx btc withScript (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
 
     -- BIP 342 defines the rules of leaf version 0xc0 only. A leaf of another
@@ -837,7 +843,8 @@ scriptOf = either error id . runGetS deserialize . hexBytes
 -- | The coin of 100,000 satoshi that the first input of a transaction
 -- spends, with the output script given in hex
 oneCoin :: Tx -> Text -> [(ScriptOutput, Word64, OutPoint)]
-oneCoin tx script = [(either error id (decodeSerial (hexBytes script)), 100000, (head tx.inputs).outpoint)]
+oneCoin tx script =
+  [(either error id (decodeSerial (hexBytes script)), 100000, input.outpoint) | input <- take 1 tx.inputs]
 
 txOf :: Text -> Tx
 txOf = either error id . S.decode . hexBytes

@@ -33,16 +33,16 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word32)
 import Haskoin.Block
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (msg)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import Test.HUnit hiding (State)
+import Test.HUnit hiding (State, path)
 import Test.Hspec
 import Test.Hspec.QuickCheck
-import Test.QuickCheck
+import Test.QuickCheck hiding (again)
 import Text.Printf (printf)
 
 identityTests :: IdentityTests
@@ -1065,7 +1065,7 @@ asertSpec = describe "asert" $ do
     -- Block 10 is not the anchor: only the check of the hash stops it.
     knownAnchor (const (Just (10, genesisHash))) `shouldBe` Just 15
   it "reads far less of the store with a known anchor" $ do
-    let reads net = flip evalState (initialChain net, 0) . runCounting $ do
+    let readsOf net = flip evalState (initialChain net, 0) . runCounting $ do
           nodes <- Counting (zoomChain (storeChain (evenlySpaced net 600 2000 0x1f400000)))
           Counting (modify (fmap (const 0)))
           a <- asertAnchor net (last nodes)
@@ -1074,8 +1074,8 @@ asertSpec = describe "asert" $ do
         known = withChain asertNet $ do
           nodes <- storeChain (evenlySpaced asertNet 600 15 0x1f400000)
           return (Just (15, headerHash (last nodes).header))
-        (searched, searchReads) = reads asertNet
-        (walked, walkReads) = reads (asertNet :: Network) {asertAnchorBlock = known}
+        (searched, searchReads) = readsOf asertNet
+        (walked, walkReads) = readsOf (asertNet :: Network) {asertAnchorBlock = known}
     (searched, walked) `shouldBe` (Just 15, Just 15)
     -- 36 and 479 reads when this test was written
     walkReads `shouldSatisfy` (< 50)

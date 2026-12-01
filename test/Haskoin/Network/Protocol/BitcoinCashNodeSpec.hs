@@ -10,7 +10,6 @@ module Haskoin.Network.Protocol.BitcoinCashNodeSpec (spec) where
 import Control.Exception (evaluate)
 import Data.ByteString qualified as B
 import Data.Int (Int32, Int64)
-import Data.List (foldl')
 import Data.Maybe (isJust, isNothing)
 import Data.Sequence qualified as S
 import Data.Set qualified as Set
@@ -488,8 +487,8 @@ blockSpec = describe "blocks" $ do
     let (_, es) = feed 2 (Receive (MGetHeaders (GetHeaders 70016 [g] childHash))) (inboundReady bch [])
     sentCommands es `shouldBe` [MCHeaders]
   it "disconnects a getheaders with a locator of more than 101" $ do
-    let gh = GetHeaders 70016 (replicate 102 g) g
-    disconnects (snd (feed 2 (Receive (MGetHeaders gh)) (inboundReady bch []))) `shouldBe` True
+    let getHdrs = GetHeaders 70016 (replicate 102 g) g
+    disconnects (snd (feed 2 (Receive (MGetHeaders getHdrs)) (inboundReady bch []))) `shouldBe` True
   it "announces getblocks results by inv at the next pass" $ do
     let p = inboundReady bch []
         (p1, es1) = feed 2 (Receive (MGetBlocks (GetBlocks 70016 [] g))) p

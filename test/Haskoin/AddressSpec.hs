@@ -119,7 +119,7 @@ spec = do
     it "witnessAddress rejects version 0 with another program length" $
       witnessAddress 0 (B.replicate 21 1) `shouldBe` Nothing
     it "witnessAddress keeps version 1 with 32 bytes as a Taproot address" $ do
-      let Just a = witnessAddress 1 hash32Bytes
+      Just a <- pure (witnessAddress 1 hash32Bytes)
       isWitnessAddress a `shouldBe` True
       addressVersion a `shouldBe` 1
       addressBytes a `shouldBe` hash32Bytes
@@ -136,7 +136,7 @@ spec = do
     it "cashAddress builds a P2SH32 address from type 1 and 32 bytes" $
       cashAddress 1 hash32Bytes `shouldBe` Just (Script32Address hash32)
     it "cashAddress keeps a token-aware address as a generic CashAddr" $ do
-      let Just a = cashAddress 2 hash20Bytes
+      Just a <- pure (cashAddress 2 hash20Bytes)
       isCashAddress a `shouldBe` True
       addressVersion a `shouldBe` 2
       addressBytes a `shouldBe` hash20Bytes

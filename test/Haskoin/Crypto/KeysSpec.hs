@@ -21,8 +21,6 @@ import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe
-import Data.Serialize qualified as S
-import Data.String (fromString)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -30,7 +28,6 @@ import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
 import Haskoin.Network.Data (Network (..))
-import Haskoin.Script
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
@@ -78,12 +75,12 @@ spec = do
       forAll arbitraryKeyPair $ \(_, pub) ->
         (read . show) pub == pub
     prop "Public key binary serialization" $ do
-      forAll arbitraryKeyPair $ \(sec, pub) ->
+      forAll arbitraryKeyPair $ \(_, pub) ->
         (decodeSerial . encodeSerial) pub == Right pub
     prop "fromWif . toWif identity" $
       forAll arbitraryNetwork $ \net ->
-        forAll arbitraryKeyPair $ \(key, _) ->
-          (fromWif net . toWif net) key == Just key
+        forAll arbitraryKeyPair $ \(k, _) ->
+          (fromWif net . toWif net) k == Just k
   describe "Bitcoin core vectors /src/test/key_tests.cpp" $ do
     it "Passes WIF decoding tests" testPrivkey
     it "Passes SecKey compression tests" testPrvKeyCompressed

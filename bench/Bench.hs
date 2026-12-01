@@ -62,7 +62,7 @@ import Data.Bytes.Get (isEmpty, runGetS)
 import Data.Bytes.Put (runPutL, runPutS)
 import Data.Bytes.Serial (Serial (deserialize, serialize))
 import Data.Char (chr)
-import Data.List (foldl', intercalate)
+import Data.List (intercalate)
 import Data.Maybe (fromMaybe)
 import Data.Serialize qualified as Cereal
 import Data.Text (Text)

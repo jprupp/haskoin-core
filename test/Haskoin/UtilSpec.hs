@@ -8,7 +8,7 @@
 -- the marshalling classes.
 module Haskoin.UtilSpec (spec) where
 
-import Control.Exception (ErrorCall, evaluate)
+import Control.Exception (evaluate)
 import Control.Monad.Except (ExceptT, runExceptT)
 import Data.Aeson
 import Data.Aeson.Encoding (encodingToLazyByteString)
@@ -194,8 +194,8 @@ spec =
       prop "eitherToMaybe" testEitherToMaybe
       prop "maybeToEither" testMaybeToEither
       it "liftMaybe and liftEither lift into ExceptT" $ do
-        runExceptT (liftMaybe "none" (Just (1 :: Int))) `shouldReturn` Right 1
-        runExceptT (liftMaybe "none" (Nothing :: Maybe Int)) `shouldReturn` Left "none"
+        runExceptT (liftMaybe ("none" :: String) (Just (1 :: Int))) `shouldReturn` Right 1
+        runExceptT (liftMaybe ("none" :: String) (Nothing :: Maybe Int)) `shouldReturn` Left "none"
         runExceptT (liftEither (Right (2 :: Int)) :: ExceptT' Int) `shouldReturn` Right 2
         runExceptT (liftEither (Left "bad") :: ExceptT' Int) `shouldReturn` Left "bad"
 
@@ -225,9 +225,9 @@ spec =
 
     describe "Triples" $
       it "fst3, snd3 and lst3 take the parts of a triple" $ do
-        fst3 (1 :: Int, "b", 'c') `shouldBe` 1
-        snd3 (1 :: Int, "b", 'c') `shouldBe` "b"
-        lst3 (1 :: Int, "b", 'c') `shouldBe` 'c'
+        fst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 1
+        snd3 (1 :: Int, "b" :: String, 'c') `shouldBe` "b"
+        lst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 'c'
 
     describe "JSON options" $ do
       it "dropFieldLabel drops the prefix of a field and lowers its case" $ do

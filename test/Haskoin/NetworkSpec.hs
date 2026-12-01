@@ -22,15 +22,15 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32)
 import Haskoin.Address
-import Haskoin.Block
-import Haskoin.Crypto
+import Haskoin.Block hiding (hash2)
+import Haskoin.Crypto hiding (msg)
 import Haskoin.Network
 import Haskoin.Script
 import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Network.Socket (SockAddr (..), tupleToHostAddress)
-import Test.Hspec
+import Test.Hspec hiding (after)
 import Test.Hspec.QuickCheck
 import Test.QuickCheck
 
@@ -1788,8 +1788,8 @@ bloomCashSpec = describe "bloom filter matching on Bitcoin Cash, and of a whole 
     it "reads a field whose token prefix is not well formed as a locking script" $
       -- the prefix byte, then a push of 20 bytes: too short for a category
       let pushed = B.replicate 20 0xa1
-          odd = txPaying [hex "ef14" <> pushed]
-       in bloomRelevantUpdate bch (filterOf BloomUpdateNone pushed) odd /= Nothing `shouldBe` True
+          oddOne = txPaying [hex "ef14" <> pushed]
+       in bloomRelevantUpdate bch (filterOf BloomUpdateNone pushed) oddOne /= Nothing `shouldBe` True
 
 -- Boundaries --------------------------------------------------------------------------
 

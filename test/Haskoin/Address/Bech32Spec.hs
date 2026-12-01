@@ -7,14 +7,12 @@ import Control.Monad
 import Data.Bits (testBit, xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.Char (chr, ord, toLower)
+import Data.Char (chr, ord)
 import Data.Maybe
-import Data.String.Conversions
-import Data.Text (Text, append, pack, snoc, uncons)
+import Data.Text (Text, append, snoc, uncons)
 import Data.Text qualified as Text
 import Data.Word (Word8)
 import Haskoin.Address
-import Haskoin.Address.Bech32
 import Haskoin.Util
 import Test.HUnit
 import Test.Hspec
@@ -146,8 +144,8 @@ testValidChecksum enc checksum = case bech32Decode checksum of
     assertEqual (show checksum ++ " encoding incorrect") enc enc'
     -- test that a corrupted checksum fails decoding.
     let (hrp, rest) = Text.breakOnEnd "1" checksum
-        Just (first, rest') = uncons rest
-        checksumCorrupted = (hrp `snoc` chr (ord first `xor` 1)) `append` rest'
+    Just (first, rest') <- pure (uncons rest)
+    let checksumCorrupted = (hrp `snoc` chr (ord first `xor` 1)) `append` rest'
     assertBool (show checksum ++ " corrupted") $
       isNothing (bech32Decode checksumCorrupted)
     -- test that re-encoding the decoded checksum results in the same checksum.

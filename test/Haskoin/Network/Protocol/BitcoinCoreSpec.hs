@@ -14,14 +14,12 @@ import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
 import Data.Int (Int32)
-import Data.List (foldl')
 import Data.Maybe (isJust, isNothing)
 import Data.Sequence qualified as Seq
 import Data.Set qualified as Set
 import Data.String (IsString, fromString)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block
-import Haskoin.Block.Headers (headerWork)
 import Haskoin.Network
 import Haskoin.Network.Protocol.BitcoinCore
 import Haskoin.Network.Protocol.Types

@@ -7,7 +7,6 @@ module Haskoin.ScriptSpec (spec) where
 
 import Control.Exception (evaluate)
 import Control.Monad
-import Crypto.Secp256k1 (Sig)
 import Data.Aeson as A
 import Data.Aeson.Types as A (parseMaybe)
 import Data.ByteString (ByteString)
@@ -25,7 +24,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word
 import Haskoin.Address
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
@@ -35,7 +34,7 @@ import Haskoin.Util.Arbitrary
 import Test.HUnit as HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
-import Test.QuickCheck
+import Test.QuickCheck hiding (label)
 import Text.Read
 
 identityTests :: IdentityTests
@@ -1202,13 +1201,15 @@ scriptSpec net =
       length vectors `shouldBe` 86
       length enabled `shouldBe` 45
       length [() | (_, _, _, _, "OK", _) <- enabled] `shouldBe` 9
-      forM_ enabled $ \([val], siStr, soStr, _, res, desc) -> do
+      forM_ enabled $ \(vals, siStr, soStr, _, res, desc) -> do
+        [val] <- return vals
         let scriptSig = parseScript siStr
             scriptPubKey = parseScript soStr
             out = decodeSerial scriptPubKey
             sat = val * 100000000
             tx = spendTx scriptPubKey sat scriptSig
-            ver o = verifyStdInput net tx [(o, sat, (head tx.inputs).outpoint)] 0
+        input : _ <- return tx.inputs
+        let ver o = verifyStdInput net tx [(o, sat, input.outpoint)] 0
             valid = either (const False) ver out
         assertBool desc $ if res == "OK" then valid else not valid
         -- A vector refused for the form of its input, not for a wrong
@@ -1246,13 +1247,15 @@ forkIdScriptSpec net =
                 )
               ]
       length vectors `shouldBe` 3
-      forM_ vectors $ \([valBTC], siStr, soStr, _, res, _) -> do
+      forM_ vectors $ \(valsBTC, siStr, soStr, _, res, _) -> do
+        [valBTC] <- return valsBTC
         let val = valBTC * 100000000
             scriptSig = parseScript siStr
             scriptPubKey = parseScript soStr
             out = decodeSerial scriptPubKey
             tx = spendTx scriptPubKey val scriptSig
-            ver o = verifyStdInput net tx [(o, val, (head tx.inputs).outpoint)] 0
+        input : _ <- return tx.inputs
+        let ver o = verifyStdInput net tx [(o, val, input.outpoint)] 0
             valid = either (const False) ver out
         case res of
           "OK" -> valid `shouldBe` True

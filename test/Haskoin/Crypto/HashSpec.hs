@@ -14,7 +14,6 @@ import Data.ByteString.Builder
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.ByteString.Short qualified as Short
-import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Default (def)
@@ -24,7 +23,7 @@ import Data.String.Conversions
 import Data.Text (Text)
 import Data.Word
 import Haskoin.Block
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (msg)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Test.HUnit

@@ -641,7 +641,7 @@ spec = do
       draw (1, 2, 3, 4, 5) `shouldNotBe` draw (6, 7, 8, 9, 10)
     it "rebuilds a secret of 16 to 64 bytes from a threshold of the shares of any small scheme" $
       property $
-        forAll splitOfAnyScheme $ \(scheme, ext, passphrase, secret, drawn) ->
+        forAll splitOfAnyScheme $ \(scheme, _, passphrase, secret, drawn) ->
           case drawn of
             Left err -> counterexample err False
             Right groups ->
