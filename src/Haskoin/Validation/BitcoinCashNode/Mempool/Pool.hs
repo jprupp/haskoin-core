@@ -77,6 +77,7 @@ module Haskoin.Validation.BitcoinCashNode.Mempool.Pool
     modifiedFeeRate,
     feeRateOf,
     feeOfRate,
+    compareByFeeRate,
 
     -- * The pool
     Pool,
@@ -92,6 +93,7 @@ module Haskoin.Validation.BitcoinCashNode.Mempool.Pool
     lookupTx,
     spender,
     isSpent,
+    spentCount,
     entriesInOrder,
     entriesByFeeRate,
     parentsOf,
@@ -284,6 +286,11 @@ instance Ord RateKey where
 rateKey :: Entry -> RateKey
 rateKey e = RateKey (modifiedFeeRate e) e.entryId
 
+-- | The order of the fee rate index (@CompareTxMemPoolEntryByModifiedFeeRate@):
+-- 'LT' for an entry that comes first.
+compareByFeeRate :: Entry -> Entry -> Ordering
+compareByFeeRate a b = compare (rateKey a) (rateKey b)
+
 -- | Why an entry left the pool (@MemPoolRemovalReason@).
 data RemovalReason
   = -- | by hand, or for no known reason
@@ -399,6 +406,10 @@ spender op p = Map.lookup op p.spends
 -- | @isSpent@.
 isSpent :: OutPoint -> Pool -> Bool
 isSpent op p = Map.member op p.spends
+
+-- | The number of outpoints the pool spends (@mapNextTx.size()@).
+spentCount :: Pool -> Int
+spentCount p = Map.size p.spends
 
 -- | The entries in the order of their ids, a topological order
 -- (@queryHashes@, @infoAll@, @getrawmempool@).

@@ -318,6 +318,7 @@ test-suite spec
       Haskoin.Crypto.KeysSpec
       Haskoin.Crypto.MultisetHashSpec
       Haskoin.Crypto.SignatureSpec
+      Haskoin.Network.Bloom.RollingSpec
       Haskoin.Network.Protocol.BitcoinCashNodeSpec
       Haskoin.Network.Protocol.BitcoinCoreSpec
       Haskoin.NetworkSpec
@@ -340,6 +341,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.EdgeSpec
       Haskoin.Validation.BitcoinCashNode.InterpreterSpec
       Haskoin.Validation.BitcoinCashNode.MainnetSpec
+      Haskoin.Validation.BitcoinCashNode.MempoolSpec
       Haskoin.Validation.BitcoinCashNode.NodeSpec
       Haskoin.Validation.BitcoinCashNode.NumberSpec
       Haskoin.Validation.BitcoinCashNode.PolicySpec

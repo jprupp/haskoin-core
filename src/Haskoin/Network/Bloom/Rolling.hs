@@ -44,7 +44,7 @@
 -- kept in an 'IM.IntMap' of the non-zero pairs: an insert costs a few
 -- logarithmic updates, and the filter is a value that a pure state machine
 -- can hold. A filter of 120,000 entries at a rate of one in a million (the
--- @recentRejects@ of the nodes) has 80,868 pairs when full.
+-- @recentRejects@ of the nodes) has 80,875 pairs of words.
 module Haskoin.Network.Bloom.Rolling
   ( RollingBloom,
     rollingBloom,
