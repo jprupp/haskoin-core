@@ -48,6 +48,23 @@
 -- 'Haskoin.Block.Headers.connectBlocks', which checks its work and pins the
 -- anchor; nothing here checks the header again.
 --
+-- = The commitment to the coin set
+--
+-- Validation takes the coins from the caller, and the blocks below the
+-- anchor are not validated in full, so a set of coins loaded from elsewhere
+-- needs another proof. A network pins commitments to the coin set
+-- ('Haskoin.Network.Data.utxoCommitments', see 'pinnedCommitment'): at the
+-- parent of the anchor ('anchorParentHeight'), the set a caller starts from
+-- to validate the anchor, and at sparse later heights. A caller checks a
+-- snapshot with 'anchorStateFromSnapshot' or 'verifySnapshot', and, if it
+-- chooses to carry the running hash of its set in the t'ChainState'
+-- ('withUtxoHash'), 'processBlock' refuses a block at a pinned height after
+-- which the set differs ('PinnedCommitmentMismatch'). The hash costs 10 to
+-- 18 µs for each coin, so it is the caller's choice; without it nothing is
+-- checked and nothing is slower. The section "Pinned commitments" of
+-- @doc\/validation\/README.md@ says which heights, how the values are made,
+-- and what a match proves.
+--
 -- = Where the chain stands
 --
 -- Validation is pure: the caller reads its coins and its headers first.
@@ -452,7 +469,7 @@ chainStateUtxoHash (ChainState _ h) = h
 
 -- | Undo a block: the state to hand again to a child of its parent, with
 -- the hash carried back to the set before the block. Takes the height and
--- hash of the block, its t'CoinChanges' (from its 'ProcessedBlock'), the
+-- hash of the block, its t'CoinChanges' (from its t'ProcessedBlock'), the
 -- state kept with its parent, and the state after the block. The state of
 -- the adaptive block size limit cannot be computed backwards, so it comes
 -- from the state of the parent; the hash comes from the state after the

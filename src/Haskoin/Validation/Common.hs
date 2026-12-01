@@ -96,7 +96,8 @@ data ChainContext = ChainContext
 -- Two coinbases of the main networks of both chains (blocks 91842 and 91880)
 -- repeat earlier ones, and their coins replaced the earlier coins, which
 -- the nodes lost for good. Undoing them removes the coin and does not bring
--- back the earlier one, as in the nodes.
+-- back the earlier one, as in the nodes. How the hash of the coin set
+-- treats those blocks is in the header of "Haskoin.Validation.UtxoHash".
 data CoinChanges = CoinChanges
   { -- | the coins of earlier blocks that the block spends, in the order of
     -- the inputs that spend them. A coin that the block makes and spends

@@ -24,9 +24,9 @@
 -- loads a set of coins from elsewhere (a snapshot, another program, a
 -- backup) needs to know that it is the right set, and a caller that
 -- connects blocks wants to check its own set now and then. The library
--- pins the commitment of the set at the anchor and at some later heights;
--- this module computes it, so that a set can be compared with the pinned
--- value.
+-- pins the commitment of the set at the parent of the anchor and at some
+-- later heights ('Haskoin.Network.Data.utxoCommitments'); this module
+-- computes it, and "Haskoin.Validation" compares it with the pinned values.
 --
 -- = Why a multiset hash
 --
@@ -70,7 +70,7 @@
 -- theirs, each outpoint is in the hash once, as in the set of the node,
 -- and undoing 91842 or 91880 removes it and brings nothing back, as
 -- undoing the t'CoinChanges' does. Between 91722 and 91880 a set held by a
--- caller (a 'Haskoin.Validation.UtxoMap.UtxoMap') holds a coin that the
+-- caller (a t'Haskoin.Validation.UtxoMap.UtxoMap') holds a coin that the
 -- hash leaves out, so a hash of that whole set differs from the running
 -- one there; from block 91880 up the two agree, at every height a network
 -- pins.

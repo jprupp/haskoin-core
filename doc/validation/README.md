@@ -90,6 +90,13 @@ chain has reached it. A block below the anchor is taken without its rules
 only because its chain reaches the anchor, so a chain that does not is
 refused as early as can be.
 
+A caller that starts at the anchor from a snapshot of the coins needs the
+set after the parent of the anchor, the block at the height of the anchor
+less one. That is why the commitment to the coin set that a network pins
+for the anchor is pinned at the parent of the anchor
+(`anchorParentHeight`), not at the anchor itself: see
+[Pinned commitments](#pinned-commitments).
+
 ### The adaptive block size limit at the anchor
 
 On Bitcoin Cash the rules of a block carry one more value from block to
@@ -145,6 +152,7 @@ Haskoin.Validation                          one entry for both chains
 Haskoin.Validation.Common                   coins and chain facts
 Haskoin.Validation.Anchor                   the anchor of each network
 Haskoin.Validation.UtxoMap                  a set of coins in memory, for tests
+Haskoin.Validation.UtxoHash                 the running hash of the coin set
 Haskoin.Validation.BitcoinCore.Interpreter  the script interpreter
 Haskoin.Validation.BitcoinCore.Transaction  block rules of a transaction
 Haskoin.Validation.BitcoinCore.Policy       relay rules of a transaction
@@ -190,6 +198,11 @@ Three questions cover most programs:
   `Haskoin.Validation.UtxoMap` does both on a set of coins held in memory,
   which suits tests and small tools; a program that follows a main network
   keeps its coins in a database and reads those of a block into a view.
+- **A snapshot of the coins**: `anchorStateFromSnapshot` checks the hash of
+  a set loaded from elsewhere against the commitment the network pins at
+  the parent of the anchor, and gives the state to validate the anchor
+  from; with `withUtxoHash`, `processBlock` checks the set again at each
+  later pinned height ([Pinned commitments](#pinned-commitments)).
 
 The relative lock times in seconds of BIP 68 count from the median time
 past of older blocks, which depend on the coins spent: `lockTimeHeights`
@@ -448,19 +461,118 @@ the 33 bytes that the library writes for it. The hex is the digest
 reversed, as block hashes are printed (`commitmentToHex`).
 
 `Haskoin.Validation.UtxoHash` keeps the commitment: `emptyUtxoHash`
-chooses the hash of the network, `addCoin` and `removeCoin` change it by
-one coin, `connectBitcoinBlock` and `connectBitcoinCashBlock` (and their
-`disconnect` twins) apply the coins that the block functions of each chain
-report, and `utxoCommitment` gives the 32 bytes. The coins hashed are
+chooses the hash of the `chain` of the network, `addCoin` and `removeCoin`
+change it by one coin, `connectCoins` and `disconnectCoins` apply the
+`CoinChanges` of a block (the same for both chains), `hashCoins` hashes a
+whole set, and `utxoCommitment` gives the 32 bytes. The coins hashed are
 those of the set of the node: no output that can never be spent, nothing
 of the genesis block, and not the coinbases of blocks 91722 and 91812,
-which the repeated coinbases of BIP 30 replaced. The tests compare the
-value at every height of a regtest chain with each node, before and after
-undoing its blocks.
+which the repeated coinbases of BIP 30 replaced (the header of the module
+says how this fits the `CoinChanges` of those blocks). The tests compare
+the value at every height of a regtest chain with each node, before and
+after undoing its blocks.
 
-What the commitment proves: a coin set with the pinned value is the set
-that the value was computed from, at that block, by whoever pinned it,
-unless the hash is broken. It does not prove that the set is the result
-of valid blocks; that rests on whoever pinned it and on the work of the
-chain above it. It is a convention of this library, not a rule of either
-chain.
+### Pinned commitments
+
+A network pins commitments in its field `utxoCommitments`: a list of
+(height, block hash, commitment), where the commitment is that of the set
+after connecting the block of that height, as the node prints it. A network
+made by hand sets its own list. The header chain does not read it: the
+work of the headers is checked as before, and a pinned entry is not a
+checkpoint.
+
+**At the anchor.** The entry that lets a caller start at the anchor is the
+one at the parent of the anchor (`anchorParentHeight`, the height of the
+anchor less one; 0 where the anchor is the genesis block, whose set is
+empty and needs no entry). A caller that loads a snapshot of the coins
+there hashes it (`hashCoins`, a strict fold over the coins in any order,
+so the coins can be streamed from a file or a database; `hashUtxoMap` for a
+set in memory) and asks `anchorStateFromSnapshot`: the snapshot is checked
+against the entry, and the state to validate the anchor is that of
+`anchorState` (with the state of the adaptive block size limit that
+`Haskoin.Validation.Anchor` pins, on Bitcoin Cash) carrying the hash.
+`verifySnapshot` checks a snapshot at any pinned height. The failures are
+distinct: no entry pinned at that height (`NoPinnedCommitment`), a set
+that differs (`SnapshotMismatch`, with the value pinned and the value of
+the set), or no known state of the size limit at the anchor of a network
+of Bitcoin Cash made by hand (`NoAnchorState`; the caller then checks with
+`verifySnapshot` and gives the state itself).
+
+**While connecting blocks.** Carrying the hash is a choice of the caller,
+since it costs 10 to 18 µs for each coin spent or made: `withUtxoHash`
+adds it to a `ChainState`, from `emptyUtxoHash` after the genesis block or
+from a snapshot. `processBlock` and its variants then update it with every
+block, below the anchor too (so that a caller that replays from the
+genesis block checks itself at the parent of the anchor), and at a pinned
+height refuse the block if the block is not the pinned one
+(`PinnedBlockMismatch`) or the set differs (`PinnedCommitmentMismatch`).
+These refusals come after every rule of the node, scripts included, and
+are not reasons of a node: `isNodeBlockReason` is `False` for them, and
+`invalidBlockReason` gives `pinned-block-mismatch` and
+`utxo-commitment-mismatch`. `undoBlockState` carries the hash back when a
+block is undone. Without the hash, nothing is checked and nothing costs
+more.
+
+**Which heights.** The parent of the anchor; every multiple of 50,000
+above the anchor; on the networks of Bitcoin, the heights of the
+assumeutxo snapshots of Bitcoin Core 32.1 (`m_assumeutxo_data` of
+`kernel/chainparams.cpp`); all at least 1,000 blocks below the tip of the
+node they are read from. 50,000 blocks is a little under a year on both
+main networks: a caller that replays meets a check about once a year of
+chain, at the cost of one commitment (under 20 µs) each, and the list
+grows by one entry a year. 1,000 blocks below the tip no reorganisation
+reaches, and the index of the node has long passed. The snapshots of
+Bitcoin Core are there so that a later reader of the snapshot files of
+`dumptxoutset` (whose own hash is `hash_serialized_3`) can check the coin
+set of such a snapshot against a pin of this library too, and carry it
+forward. Bitcoin Cash Node has no such snapshots.
+
+**The values: to be filled.** No value is pinned yet for any real network:
+the values must come from a node with `-coinstatsindex=1`, and none is
+built yet. Nothing here may be written by hand or computed another way.
+
+| Network          | Heights to pin                                         | Values        |
+|------------------|--------------------------------------------------------|---------------|
+| Bitcoin          | 709,631; 750,000, 800,000, ...; the snapshots of Core  | to be filled  |
+| Bitcoin testnet3 | 2,011,967; 2,050,000, 2,100,000, ...; the snapshots    | to be filled  |
+| Bitcoin testnet4 | 50,000, 100,000, ...; the snapshots                    | to be filled  |
+| Bitcoin Cash     | 951,144; 1,000,000, ...                                | to be filled  |
+| BCH testnet3     | 1,710,482; 1,750,000, 1,800,000, ...                   | to be filled  |
+| BCH testnet4     | 305,847; 350,000, 400,000, ...                         | to be filled  |
+| both regtests    | none: each regtest chain is made by its user           | none          |
+
+The snapshots of Bitcoin Core 32.1, with their block hashes in the
+script: 840,000, 880,000, 910,000, 935,000 and 965,000 on the main
+network; 2,500,000, 4,840,000 and 5,125,000 on testnet3; 90,000, 120,000
+and 150,000 on testnet4. The anchor of testnet4 is the genesis block,
+whose set is empty: `verifySnapshot` knows it without an entry.
+
+**How to produce them.** On a node of the network with
+`-coinstatsindex=1`, its index synced:
+
+```
+scripts/utxo-commitments.sh btc bitcoin-cli -datadir=/srv/bitcoin
+```
+
+prints the entries, checked (the chain of the node, the anchor at its
+height, the block hash of each answer, those of the snapshots of Bitcoin
+Core), as the Haskell of the field: paste them in place of
+`utxoCommitments = []` of that network in `Haskoin.Network.Constants`.
+`INTERVAL`, `MARGIN`, `ANCHOR` and `SNAPSHOTS` change the heights, for a
+network made by hand. `scripts/utxo-commitments-test.sh` tests the script
+against recorded answers of a regtest node of each chain.
+
+**How to check them.** Anyone with a node of their own runs the same
+script and compares, or asks `gettxoutsetinfo muhash <height>` (Bitcoin)
+or `gettxoutsetinfo ecmh <height>` (Bitcoin Cash) for each entry. A value
+should be checked against a second node, of another operator, before it
+is pinned.
+
+**What a match proves.** A coin set with the pinned value is the set that
+the value was computed from, at that block, by whoever pinned it (for the
+networks of the library, its maintainers, checkable by anyone against
+their own node with the script), unless the hash is broken. It does not
+prove that the set is the result of valid blocks; that rests on whoever
+pinned it and on the work of the chain above it. It says nothing about a
+set at another height. It is a convention of this library, not a rule of
+either chain.

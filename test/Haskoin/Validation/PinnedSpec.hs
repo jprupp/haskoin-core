@@ -55,7 +55,13 @@ data Step = Step
 -- of the parent (the blocks have no lock time). The first refusal, with its
 -- height.
 replay ::
-  Network -> BlockHeader -> BlockHeight -> ChainState -> UtxoMap -> [Block] -> Either (BlockHeight, InvalidBlock) [Step]
+  Network ->
+  BlockHeader ->
+  BlockHeight ->
+  ChainState ->
+  UtxoMap ->
+  [Block] ->
+  Either (BlockHeight, InvalidBlock) [Step]
 replay net parent0 h0 st0 coins0 = go parent0 h0 st0 coins0
   where
     go :: BlockHeader -> BlockHeight -> ChainState -> UtxoMap -> [Block] -> Either (BlockHeight, InvalidBlock) [Step]
@@ -208,7 +214,9 @@ pinnedSpec net = describe net.name $ do
     it ("refuses a set with " <> name <> " above the anchor, at the next pinned height") $ do
       let (coins, st) = corruptedAt c anchorAt
       fmap (const ()) (replay pinned (headerAt anchorAt) 104 st coins (from anchorAt))
-        `shouldSatisfy` either (\(h, e) -> h == 105 && invalidBlockReason e == "utxo-commitment-mismatch") (const False)
+        `shouldSatisfy` either
+          (\(h, e) -> (h, invalidBlockReason e) == (105, "utxo-commitment-mismatch"))
+          (const False)
     it ("refuses a snapshot with " <> name <> " at the parent of the anchor") $ do
       let (coins, _) = corruptedAt c 102
           h = hashUtxoMap net coins
