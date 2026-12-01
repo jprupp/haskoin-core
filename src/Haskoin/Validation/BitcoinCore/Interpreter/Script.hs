@@ -1,7 +1,11 @@
 {-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
+#ifdef LIQUID
+{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
+#endif
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCore.Interpreter.Script
@@ -43,6 +47,7 @@ module Haskoin.Validation.BitcoinCore.Interpreter.Script
   ( -- * Reading opcodes
     OpResult (..),
     readOp,
+    walkOps,
     opcodeName,
 
     -- * Tests on whole scripts
@@ -243,9 +248,32 @@ data OpResult
     OpNext !Word8 !ByteString !Int
   deriving (Eq, Show)
 
+-- The refinement of the constructors: a push that fails has moved over at
+-- least its opcode, and an opcode takes at least one byte, more than the
+-- data it pushes.
+{-@ data OpResult
+      = OpEnd
+      | OpBad {badUsed :: {v : Int | v > 0}}
+      | OpNext {nextOp :: Word8, nextData :: ByteString, nextUsed :: {v : Int | v > bslen nextData}}
+  @-}
+
+-- How many bytes a result of 'readOp' says it took: none at the end.
+{-@ measure opUsed :: OpResult -> Int
+      opUsed (OpEnd) = 0
+      opUsed (OpBad n) = n
+      opUsed (OpNext o d n) = n
+  @-}
+
 -- | Read the opcode at the start of a string: @GetScriptOp@. An opcode up
 -- to @OP_PUSHDATA4@ is followed by its data; any other byte is an opcode
 -- alone, whether it has a meaning or not.
+--
+-- Checked by Liquid Haskell: the bytes taken, 'OpBad' and 'OpNext' alike,
+-- are at least one and at most the length of the string, and the data of
+-- an 'OpNext' are shorter than what it took. So a reader that moves on by
+-- what 'readOp' took never reads past the end of a script and always
+-- moves forward.
+{-@ readOp :: bs : ByteString -> {r : OpResult | opUsed r <= bslen bs} @-}
 readOp :: ByteString -> OpResult
 readOp bytes = case B.uncons bytes of
   Nothing -> OpEnd
@@ -264,10 +292,46 @@ readOp bytes = case B.uncons bytes of
   where
     -- The size is a 'Word32', as in the node, and an 'Int' of 64 bits
     -- holds it without loss.
+    {-@ withData :: Word8 -> used : {v : Int | v > 0} -> Word32 -> rest : ByteString
+                 -> {r : OpResult | opUsed r <= used + bslen rest} @-}
     withData :: Word8 -> Int -> Word32 -> ByteString -> OpResult
     withData op used size rest
       | B.length rest < fromIntegral size = OpBad used
       | otherwise = OpNext op (B.take (fromIntegral size) rest) (used + fromIntegral size)
+
+-- | Run a script from its first opcode to its end: the loop of
+-- @EvalScript@, which reads the next opcode with @GetScriptOp@ until the
+-- end, or until a step fails.
+--
+-- The step is given the opcode, the data it pushes, the position after
+-- it, and how many opcodes came before it. At the end of the script the
+-- state goes to the first function. A push that the script cuts short
+-- goes to the second, with the position where the reading stopped.
+--
+-- Checked by Liquid Haskell: the loop ends, whatever the step does,
+-- since each round moves forward by at least one byte and never past
+-- the end of the script. The interpreter runs its scripts with it, so
+-- that its loop is the one that is proved to end.
+{-@ walkOps :: (a -> Either e r) -> (Int -> Either e r)
+            -> (Word8 -> ByteString -> Int -> Int -> a -> Either e a)
+            -> ByteString -> a -> Either e r @-}
+walkOps ::
+  (a -> Either e r) ->
+  (Int -> Either e r) ->
+  (Word8 -> ByteString -> Int -> Int -> a -> Either e a) ->
+  ByteString ->
+  a ->
+  Either e r
+walkOps onEnd onBad onOp script = go 0 0
+  where
+    {-@ go :: {pc : Nat | pc <= bslen script} -> Int -> _ -> _ / [bslen script - pc] @-}
+    go pc count acc = case readOp (B.drop pc script) of
+      OpEnd -> onEnd acc
+      OpBad used -> onBad (pc + used)
+      OpNext op pushed used -> case onOp op pushed (pc + used) count acc of
+        Left e -> Left e
+        Right acc' -> go (pc + used) (count + 1) acc'
+{-# INLINE walkOps #-}
 
 -- | A length of one, two or four bytes, little-endian.
 littleEndian :: ByteString -> Word32
@@ -275,6 +339,7 @@ littleEndian = B.foldr' (\b acc -> (acc `shiftL` 8) .|. fromIntegral b) 0
 
 -- | @CScript::IsPushOnly@: whether every opcode of a script reads and is a
 -- push, @OP_RESERVED@ included as in the node.
+{-@ isPushOnly :: bs : ByteString -> Bool / [bslen bs] @-}
 isPushOnly :: ByteString -> Bool
 isPushOnly bytes = case readOp bytes of
   OpEnd -> True
@@ -352,7 +417,14 @@ pushData bytes = header <> bytes
       | size < fromIntegral OP_PUSHDATA1 = B.singleton (fromIntegral size)
       | size <= 0xff = B.pack [OP_PUSHDATA1, fromIntegral size]
       | size <= 0xffff = B.pack [OP_PUSHDATA2, fromIntegral size, fromIntegral (size `div` 0x100)]
-      | otherwise = B.cons OP_PUSHDATA4 (B.pack [fromIntegral (size `div` (0x100 ^ k)) | k <- [0 .. 3 :: Int]])
+      | otherwise =
+          B.pack
+            [ OP_PUSHDATA4,
+              fromIntegral size,
+              fromIntegral (size `div` 0x100),
+              fromIntegral (size `div` 0x10000),
+              fromIntegral (size `div` 0x1000000)
+            ]
 
 -- | @FindAndDelete@ of @interpreter.cpp@: take every copy of a string out
 -- of a script, where it starts at the boundary of an opcode, and give how
@@ -365,23 +437,37 @@ pushData bytes = header <> bytes
 findAndDelete :: ByteString -> ByteString -> (Int, ByteString)
 findAndDelete script needle
   | B.null needle = (0, script)
-  | otherwise = go 0 0 0 []
+  | otherwise = deleteAll script needle
+
+-- | 'findAndDelete' of a string that is not empty.
+{-@ deleteAll :: script : ByteString -> {needle : ByteString | bslen needle > 0} -> (Int, ByteString) @-}
+deleteAll :: ByteString -> ByteString -> (Int, ByteString)
+deleteAll script needle = go 0 0 0 []
   where
     needleSize = B.length needle
-    -- pc2 is where the bytes not yet kept start, pc where reading is
+    -- pc2 is where the bytes not yet kept start, pc where reading is. The
+    -- reading moves forward on each round, as 'readOp' takes at least one
+    -- byte, and stays inside the script: Liquid Haskell checks both, with
+    -- what is left of the script as the measure that decreases.
+    {-@ go :: Int -> Int -> {pc : Nat | pc <= bslen script} -> [ByteString] -> (Int, ByteString)
+            / [bslen script - pc] @-}
     go :: Int -> Int -> Int -> [ByteString] -> (Int, ByteString)
     go found pc2 pc kept =
       let kept' = slice pc2 pc : kept
-          (pc', found') = skip pc found
-       in case readOp (B.drop pc' script) of
-            OpNext _ _ used -> go found' pc' (pc' + used) kept'
-            _
-              | found' > 0 -> (found', B.concat (reverse (B.drop pc' script : kept')))
-              | otherwise -> (0, script)
+       in case skip pc found of
+            (pc', found') -> case readOp (B.drop pc' script) of
+              OpNext _ _ used -> go found' pc' (pc' + used) kept'
+              _
+                | found' > 0 -> (found', B.concat (reverse (B.drop pc' script : kept')))
+                | otherwise -> (0, script)
     -- Every copy that starts here, one after the other; each is at least
-    -- one byte, so pc grows
+    -- one byte, so pc grows. A copy fits in what is left of the script.
+    {-@ skip :: {pc : Nat | pc <= bslen script} -> Int
+             -> ({pc' : Nat | pc <= pc' && pc' <= bslen script}, Int) / [bslen script - pc] @-}
+    skip :: Int -> Int -> (Int, Int)
     skip pc found
-      | needle `B.isPrefixOf` B.drop pc script = skip (pc + needleSize) (found + 1)
+      | B.length script - pc >= needleSize && needle `B.isPrefixOf` B.drop pc script =
+          skip (pc + needleSize) (found + 1)
       | otherwise = (pc, found)
     slice from to = B.take (to - from) (B.drop from script)
 

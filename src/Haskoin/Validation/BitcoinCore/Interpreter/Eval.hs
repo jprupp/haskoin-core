@@ -220,7 +220,7 @@ evalScriptSeq ::
 evalScriptSeq flags checker sigVersion execData initial script
   | sigVersion == SigTaproot = Left ErrUnknownError
   | preTapscript && B.length script > maxScriptSize = Left ErrScriptSize
-  | otherwise = run start 0 0
+  | otherwise = walkOps finish (const (Left ErrBadOpcode)) next script start
   where
     preTapscript = sigVersion == SigBase || sigVersion == SigWitnessV0
     requireMinimal = hasFlag VerifyMinimalData flags
@@ -233,20 +233,21 @@ evalScriptSeq flags checker sigVersion execData initial script
           codeStart = 0,
           exec = execData {codeSeparatorPos = 0xffffffff}
         }
-    -- pc is the position in the script, opPos the number of opcodes read.
-    -- Every opcode read takes at least one byte, so pc grows on each step.
-    run :: St -> Int -> Word32 -> Either ScriptError (Stack, ExecData)
-    run st pc opPos = case readOp (B.drop pc script) of
-      OpEnd
-        | st.cond.size /= 0 -> Left ErrUnbalancedConditional
-        | otherwise -> Right (st.stack, st.exec)
-      OpBad _ -> Left ErrBadOpcode
-      OpNext op pushed used -> do
-        let pc' = pc + used
-        st' <- stepOp st op pushed pc' opPos
-        if Seq.length st'.stack + length st'.alt > maxStackSize
-          then Left ErrStackSize
-          else run st' pc' (opPos + 1)
+    -- The loop over the opcodes is 'walkOps', which Liquid Haskell proves
+    -- to end. At the end of the script:
+    finish :: St -> Either ScriptError (Stack, ExecData)
+    finish st
+      | st.cond.size /= 0 = Left ErrUnbalancedConditional
+      | otherwise = Right (st.stack, st.exec)
+    -- One opcode, with pc' the position after it and opPos the number of
+    -- opcodes read before it, then the size of the stacks. A script is
+    -- shorter than 2^32 bytes, and so is the count of its opcodes.
+    next :: Word8 -> ByteString -> Int -> Int -> St -> Either ScriptError St
+    next op pushed pc' opPos st = do
+      st' <- stepOp st op pushed pc' (fromIntegral opPos)
+      if Seq.length st'.stack + length st'.alt > maxStackSize
+        then Left ErrStackSize
+        else Right st'
 
     -- One opcode, up to the check of the size of the stacks
     stepOp :: St -> Word8 -> ByteString -> Int -> Word32 -> Either ScriptError St
