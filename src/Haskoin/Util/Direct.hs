@@ -67,6 +67,7 @@ module Haskoin.Util.Direct
     sizeDirect,
     putDirect,
     putShortBytes,
+    encodeShortDirect,
 
     -- * Reading
     decodeDirect,
@@ -317,16 +318,23 @@ instance MonadPut Poke where
 -- @'Data.Bytes.Serial.serialize' x@ for a type that is known where this is
 -- called. See the notes of this module.
 encodeDirect :: (forall m. (MonadPut m) => m ()) -> ByteString
-encodeDirect p =
-  case p of
+encodeDirect p = encodeWith p p
+{-# INLINE encodeDirect #-}
+
+-- | Measure with the first program, then write with the second into a
+-- buffer of the length measured. Both must be the same serializer: t'Poke'
+-- checks nothing as it writes, and the length is compared only after it.
+encodeWith :: Size () -> Poke () -> ByteString
+encodeWith size poke =
+  case size of
     Size measure -> case measure 0# of
       (# n, _ #) -> unsafeCreate (I# n) $ \(Ptr start) ->
-        IO $ \s -> case p of
+        IO $ \s -> case poke of
           Poke write -> case write start s of
             (# s1, end, _ #)
               | isTrue# (minusAddr# end start ==# n) -> (# s1, () #)
               | otherwise -> errorWithoutStackTrace "encodeDirect: the serializer wrote a different length"
-{-# INLINE encodeDirect #-}
+{-# INLINE encodeWith #-}
 
 -- | The number of bytes that a serializer writes, without writing them:
 -- the same as the length of @'Data.Bytes.Put.runPutS' p@. Use it for the
@@ -356,6 +364,11 @@ putDirect p = Cereal.putByteString (encodeDirect p)
 -- know, and writes the bytes straight from where they are in the monads of
 -- this module, of cereal and of binary, through the rewrite rules below.
 -- The hashes of this library are short byte strings.
+--
+-- GHC applies rewrite rules only where it optimises. A build without
+-- optimisation, such as that of a development loop, copies the bytes in
+-- every monad, and never runs the code that the rules give the monads of
+-- this module: the tests reach that code through 'encodeShortDirect'.
 putShortBytes :: (MonadPut m) => ShortByteString -> m ()
 putShortBytes s = putByteString (fromShort s)
 {-# INLINE [1] putShortBytes #-}
@@ -376,6 +389,15 @@ storeShort s = store n (\p -> Short.copyToPtr s 0 p n)
   where
     n = Short.length s
 {-# INLINE storeShort #-}
+
+-- | The bytes of a short byte string, written by the code that the rewrite
+-- rules of 'putShortBytes' give t'Size' and t'Poke'. It gives what
+-- @'encodeDirect' ('putShortBytes' s)@ and 'fromShort' give. It is there
+-- for the tests: the rules fire only where GHC optimises, so in a build
+-- without optimisation 'encodeDirect' never runs that code, which writes
+-- every hash of an optimised build. Use 'fromShort' for anything else.
+encodeShortDirect :: ShortByteString -> ByteString
+encodeShortDirect s = encodeWith (countShort s) (storeShort s)
 
 -- Peek
 
