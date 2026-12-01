@@ -170,7 +170,11 @@ loops n = B.concat (replicate n "BEGIN ") <> B.concat (replicate n "0x51 UNTIL "
 
 -- | A call of an empty function from inside so many conditions.
 callIn :: Int -> ByteString
-callIn n = "0x00 0x00 DEFINE " <> B.concat (replicate n "0x51 IF ") <> "0x00 INVOKE " <> B.concat (replicate n "ENDIF ")
+callIn n =
+  "0x00 0x00 DEFINE "
+    <> B.concat (replicate n "0x51 IF ")
+    <> "0x00 INVOKE "
+    <> B.concat (replicate n "ENDIF ")
 
 -- | So many compressed keys of the generator.
 keys :: Int -> ByteString
@@ -243,10 +247,20 @@ errorCases =
       ErrInputSigChecks
     ),
     ("ands strings of two sizes", blockFlags, "", "0x51 0x02 0x0000 AND", ErrInvalidOperandSize),
-    ("reads a lock time of 6 bytes", blockFlags, "", "0x06 0x010000000000 CHECKLOCKTIMEVERIFY", ErrInvalidNumberRange32Bit),
+    ( "reads a lock time of 6 bytes",
+      blockFlags,
+      "",
+      "0x06 0x010000000000 CHECKLOCKTIMEVERIFY",
+      ErrInvalidNumberRange32Bit
+    ),
     ("cannot encode a number in one byte", blockFlags, "", "0x02 0xff00 0x51 NUM2BIN", ErrImpossibleEncoding),
     ("splits past the end", blockFlags, "", "0x00 0x51 SPLIT", ErrInvalidSplitRange),
-    ("sets a bit for no signature", blockFlags, "", "0x51 0x00 " <> generator <> " 0x51 CHECKMULTISIG", ErrInvalidBitCount),
+    ( "sets a bit for no signature",
+      blockFlags,
+      "",
+      "0x51 0x00 " <> generator <> " 0x51 CHECKMULTISIG",
+      ErrInvalidBitCount
+    ),
     ("fails a verify", blockFlags, "", "0x00 VERIFY", ErrVerify),
     ("fails an equal verify", blockFlags, "", "0x51 0x52 EQUALVERIFY", ErrEqualVerify),
     ( "fails a multisig verify",
@@ -256,7 +270,12 @@ errorCases =
       ErrCheckMultiSigVerify
     ),
     ("fails a checksig verify", blockFlags, "", "0x00 " <> generator <> " CHECKSIGVERIFY", ErrCheckSigVerify),
-    ("fails a datasig verify", blockFlags, "", "0x00 0x00 " <> generator <> " CHECKDATASIGVERIFY", ErrCheckDataSigVerify),
+    ( "fails a datasig verify",
+      blockFlags,
+      "",
+      "0x00 0x00 " <> generator <> " CHECKDATASIGVERIFY",
+      ErrCheckDataSigVerify
+    ),
     ("fails a numequal verify", blockFlags, "", "0x51 0x52 NUMEQUALVERIFY", ErrNumEqualVerify),
     ("runs OP_VER", blockFlags, "", "0x51 VER", ErrBadOpcode),
     ("inverts before upgrade 12", may2025, "", "0x51 INVERT", ErrDisabledOpcode),
@@ -266,8 +285,18 @@ errorCases =
     ("ends a loop never begun", blockFlags, "", "0x51 UNTIL", ErrUnbalancedControlFlow),
     ("divides by zero", blockFlags, "", "0x51 0x00 DIV", ErrDivByZero),
     ("takes a remainder by zero", blockFlags, "", "0x51 0x00 MOD", ErrModByZero),
-    ("has a field of bits of 2 bytes", blockFlags, "", "0x02 0x0100 0x00 " <> generator <> " 0x51 CHECKMULTISIG", ErrInvalidBitfieldSize),
-    ("sets a bit past the keys", blockFlags, "", "0x52 0x00 " <> generator <> " 0x51 CHECKMULTISIG", ErrInvalidBitRange),
+    ( "has a field of bits of 2 bytes",
+      blockFlags,
+      "",
+      "0x02 0x0100 0x00 " <> generator <> " 0x51 CHECKMULTISIG",
+      ErrInvalidBitfieldSize
+    ),
+    ( "sets a bit past the keys",
+      blockFlags,
+      "",
+      "0x52 0x00 " <> generator <> " 0x51 CHECKMULTISIG",
+      ErrInvalidBitRange
+    ),
     ("locks to a negative time", blockFlags, "", "0x4f CHECKLOCKTIMEVERIFY", ErrNegativeLocktime),
     ("locks to a later block", blockFlags, "", "0x51 CHECKLOCKTIMEVERIFY", ErrUnsatisfiedLocktime),
     ("signs with hash type 0", blockFlags, "", lowSig 0x00 <> " " <> generator <> " CHECKSIG", ErrSigHashtype),
@@ -278,12 +307,21 @@ errorCases =
     ("gives a key of 5 bytes", blockFlags, "", "0x00 0x05 0x0102030405 CHECKSIG", ErrPubkeyType),
     ("leaves two items", blockFlags, "", "0x51 0x51", ErrCleanStack),
     ("branches on 2", blockFlags .|. verifyMinimalIf, "", "0x52 IF 0x51 ENDIF", ErrMinimalIf),
-    ("fails a signature that is not empty", blockFlags, "", hexWord (pushDataScript (B.replicate 64 0 <> "\x41")) <> " " <> generator <> " CHECKSIG", ErrSigNullFail),
+    ( "fails a signature that is not empty",
+      blockFlags,
+      "",
+      hexWord (pushDataScript (B.replicate 64 0 <> "\x41")) <> " " <> generator <> " CHECKSIG",
+      ErrSigNullFail
+    ),
     ("reads 1 in two bytes", blockFlags, "", "0x02 0x0100 1ADD", ErrMinimalNum),
     ( "gives a Schnorr signature to a legacy multisig",
       blockFlags,
       "",
-      "0x00 " <> hexWord (pushDataScript (B.replicate 64 0 <> "\x41")) <> " 0x51 " <> generator <> " 0x51 CHECKMULTISIG",
+      "0x00 "
+        <> hexWord (pushDataScript (B.replicate 64 0 <> "\x41"))
+        <> " 0x51 "
+        <> generator
+        <> " 0x51 CHECKMULTISIG",
       ErrSigBadLength
     ),
     ( "gives ECDSA to a Schnorr multisig",
@@ -293,17 +331,32 @@ errorCases =
       ErrSigNonSchnorr
     ),
     ("runs OP_NOP1 in relay", standardFlags, "", "NOP1 0x51", ErrDiscourageUpgradableNops),
-    ("signs with FORKID where it is not on", verifyStrictEnc, "", lowSig 0x41 <> " " <> generator <> " CHECKSIG", ErrIllegalForkId),
+    ( "signs with FORKID where it is not on",
+      verifyStrictEnc,
+      "",
+      lowSig 0x41 <> " " <> generator <> " CHECKSIG",
+      ErrIllegalForkId
+    ),
     ("signs without FORKID", blockFlags, "", lowSig 0x01 <> " " <> generator <> " CHECKSIG", ErrMustUseForkId),
     ("adds 1 to 2^63 - 1 before upgrade 11", legacy, "", "0x08 0xffffffffffffff7f 1ADD", ErrInvalidNumberRange64Bit),
     ("reads the coin of input 1", blockFlags, "", "0x51 UTXOVALUE", ErrInvalidTxInputIndex),
     ("reads output 5", blockFlags, "", "0x55 OUTPUTVALUE", ErrInvalidTxOutputIndex),
     ("loops for ever", blockFlags, "", "BEGIN 0x00 UNTIL", ErrOpCost),
-    ("hashes too much in relay", standardFlags, "", pushBytes 32 <> B.concat (replicate 21 " SHA256"), ErrTooManyHashIters),
+    ( "hashes too much in relay",
+      standardFlags,
+      "",
+      pushBytes 32 <> B.concat (replicate 21 " SHA256"),
+      ErrTooManyHashIters
+    ),
     ("nests 101 conditions in upgrade 11", may2025, "", nested 101, ErrConditionalStackDepth),
     ("shifts 1 out of range", blockFlags, "", "0x51 0x03 0x7f3801 LSHIFTNUM", ErrInvalidNumberRangeBigInt),
     ("nests 101 conditions in upgrade 12", blockFlags, "", nested 101, ErrControlStackDepth),
-    ("names a function with 8 bytes", blockFlags, "", "0x51 0x08 0x0102030405060708 DEFINE", ErrInvalidFunctionIdentifier),
+    ( "names a function with 8 bytes",
+      blockFlags,
+      "",
+      "0x51 0x08 0x0102030405060708 DEFINE",
+      ErrInvalidFunctionIdentifier
+    ),
     ("defines a function twice", blockFlags, "", "0x51 0x51 DEFINE 0x51 0x51 DEFINE", ErrFunctionOverwriteDisallowed),
     ("calls no function", blockFlags, "", "0x51 INVOKE", ErrInvokedUndefinedFunction),
     ("shifts by -1", blockFlags, "", "0x51 0x4f LSHIFTBIN", ErrInvalidBitShift)
