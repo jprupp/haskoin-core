@@ -168,7 +168,7 @@ import Text.Read as Read
 import Text.Read.Lex (numberToInteger)
 
 -- | The exception of the steps of a derivation path built with '(:|)' or
--- '(:/)' from an index of 2^31 or more, which no path can hold. The
+-- '(:\/)' from an index of 2^31 or more, which no path can hold. The
 -- derivation functions themselves never throw: they give every failure as
 -- an error value. These are the failures of a derivation:
 --
@@ -508,7 +508,7 @@ xPubFP :: XPubKey -> Fingerprint
 xPubFP = fingerprintOf . xPubID
 
 -- | The fingerprint of a key identifier: its first four bytes, read big
--- endian as the binary form of a 'Fingerprint' is.
+-- endian as the binary form of a t'Fingerprint' is.
 fingerprintOf :: Hash160 -> Fingerprint
 fingerprintOf =
   Fingerprint

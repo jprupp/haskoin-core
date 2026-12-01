@@ -223,7 +223,8 @@ spec = do
     it "shows the depth, parent and index but not the chain code or the key" $ do
       let m = makeXPrvKey' (fromJust (decodeHex m1))
       show m `shouldBe` "XPrvKey {depth = 0, parent = \"00000000\", index = 0, chain = <redacted>, key = <redacted>}"
-      show (hardSubKey' m 7) `shouldBe` "XPrvKey {depth = 1, parent = \"3442193e\", index = 2147483655, chain = <redacted>, key = <redacted>}"
+      show (hardSubKey' m 7)
+        `shouldBe` "XPrvKey {depth = 1, parent = \"3442193e\", index = 2147483655, chain = <redacted>, key = <redacted>}"
       show (Just m) `shouldBe` "Just (XPrvKey {depth = 0, parent = \"00000000\", index = 0, chain = <redacted>, key = <redacted>})"
   describe "Derivation depth" $ do
     let m = makeXPrvKey' (fromJust (decodeHex m1))

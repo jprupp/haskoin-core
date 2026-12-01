@@ -51,7 +51,7 @@ import Haskoin.Crypto.Hash
 import Haskoin.Util.Helpers
 import Numeric (showHex)
 
--- | Convert 256-bit hash into a 'Msg' for signing or verification. A
+-- | Convert 256-bit hash into a t'Msg' for signing or verification. A
 -- 'Hash256' always has the 32 bytes of a message: its constructor is not
 -- exported, and every function that makes one makes 32 bytes.
 hashToMsg :: Hash256 -> Msg

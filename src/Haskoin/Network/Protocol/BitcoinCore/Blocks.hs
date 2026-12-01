@@ -918,8 +918,9 @@ handleGetBlockTxn req = do
             let c = netProcessing 2849 "getblocktxn with out-of-bounds tx indices"
             misbehaving c
             ignore c
-          else
-            send (MBlockTxn (BlockTxn req.hash [tx | i <- req.indexes, tx <- take 1 (drop (fromIntegral i) blk.txs)])) $
+          else do
+            let txs = [tx | i <- req.indexes, tx <- take 1 (drop (fromIntegral i) blk.txs)]
+            send (MBlockTxn (BlockTxn req.hash txs)) $
               netProcessing 2860 "blocktxn"
     else getBlockData (InvVector InvWitnessBlock req.hash.get)
 

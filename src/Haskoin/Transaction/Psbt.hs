@@ -518,7 +518,8 @@ setInputSequence :: Int -> Word32 -> Psbt -> Either String Psbt
 setInputSequence i sequence' psbt = do
   unless (psbt.version == Version2) $ Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
   unless (i >= 0 && i < length psbt.inputs) $ Left ("The PSBT has no input " <> show i)
-  when (any hasSignatures (take 1 (drop i psbt.inputs))) $ Left ("Input " <> show i <> " is signed already: its sequence may not change")
+  when (any hasSignatures (take 1 (drop i psbt.inputs))) $
+    Left ("Input " <> show i <> " is signed already: its sequence may not change")
   let inputs = [if j == i then insertPlainField sequenceType (word32le sequence') m else m | (j, m) <- zip [0 ..] psbt.inputs]
   tx <- transactionOf psbt.globals inputs psbt.outputs
   return $ Psbt Version2 tx psbt.globals inputs psbt.outputs
@@ -1230,8 +1231,9 @@ inputFields =
     -- id flag is let through here, since the decoder knows no network; the
     -- signer and the finalizer check it.
     partialSigValue value =
-      unless (isSignatureEncoding value && maybe False (not . isSigHashUnknown . fromIntegral . snd) (B.unsnoc value)) $
-        Left "is not a signature in the encoding of BIP 66 with a defined sighash byte"
+      let definedSigHash = maybe False (not . isSigHashUnknown . fromIntegral . snd) (B.unsnoc value)
+       in unless (isSignatureEncoding value && definedSigHash) $
+            Left "is not a signature in the encoding of BIP 66 with a defined sighash byte"
     txOutValue value = () <$ (decodeTxOut value :: Either String TxOut)
     witnessValue value = () <$ decodeWitness value
     txHashValue value = () <$ decodeTxHash value
@@ -1581,7 +1583,8 @@ tapLeafScriptEntries :: PsbtMap -> [Either String TapLeafScript]
 tapLeafScriptEntries m =
   [ do
       _ <- first (const ("The key " <> showKey key <> " is not a control block")) (decodeControlBlock key.keyData)
-      (body, version) <- maybe (Left ("The value of the key " <> showKey key <> " has no leaf version")) Right (B.unsnoc value)
+      (body, version) <-
+        maybe (Left ("The value of the key " <> showKey key <> " has no leaf version")) Right (B.unsnoc value)
       script <- first (("The value of the key " <> showKey key <> " ") <>) (decodeScript body)
       return (TapLeafScript key.keyData script version)
   | (key, value) <- Map.toAscList m,

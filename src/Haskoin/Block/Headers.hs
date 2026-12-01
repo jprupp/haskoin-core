@@ -1097,7 +1097,7 @@ getSuitableBlock par
 -- coresponds to bitcoind function GetNextWorkRequired in main.cpp.
 --
 -- 'Left' when the store lacks a block that the rule reads, or when the
--- target has no compact form ('targetBits').
+-- target has no compact form (@targetBits@).
 nextPowWorkRequired ::
   (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
 nextPowWorkRequired net par bh
