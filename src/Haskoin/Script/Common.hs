@@ -432,7 +432,7 @@ opName net op = case op of
         (OP_RSHIFTBIN, "OP_RSHIFTBIN")
       ]
     -- The opcodes from 0xbb on, which Bitcoin Core does not define.
-    bitcoinCashOnly = B.head (runPutS (serialize op)) >= 0xbb
+    bitcoinCashOnly = maybe False ((>= 0xbb) . fst) (B.uncons (runPutS (serialize op)))
     -- A byte without a constructor. One built by hand for a byte that has
     -- a constructor is named as that constructor.
     invalid b
@@ -830,7 +830,7 @@ isMinimalPush op = maybe False (\bs -> opPushData bs == op) (pushOpData op)
 opPushData :: ByteString -> ScriptOp
 opPushData bs
   | len == 0 = OP_0
-  | len == 1, Right op <- intToScriptOp (fromIntegral (B.head bs)) = op
+  | len == 1, Just (b, _) <- B.uncons bs, Right op <- intToScriptOp (fromIntegral b) = op
   | bs == B.singleton 0x81 = OP_1NEGATE
   | len <= 0x4b = OP_PUSHDATA bs OPCODE
   | len <= 0xff = OP_PUSHDATA bs OPDATA1

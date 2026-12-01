@@ -488,7 +488,8 @@ decodeControlBlock bytes
   | otherwise = do
       internalKey <- maybe (Left "decodeControlBlock: the internal key is not an x-only public key") Right $ importXOnlyPubKey (BS.take 32 (BS.drop 1 bytes))
       proof <- traverse node (chunks (BS.drop 33 bytes))
-      return (BS.head bytes, internalKey, proof)
+      (version, _) <- maybe (Left "decodeControlBlock: no leaf version") Right (BS.uncons bytes)
+      return (version, internalKey, proof)
   where
     len = BS.length bytes
     nodeCount = (len - 33) `div` 32
@@ -680,11 +681,11 @@ encodeTaprootSig (MkTaprootSignature s h)
 decodeTaprootSig :: ByteString -> Either String TaprootSignature
 decodeTaprootSig bytes
   | BS.length bytes == 64 = (`MkTaprootSignature` sigHashDefault) <$> sigOf bytes
-  | BS.length bytes == 65 = do
-      let sh = fromIntegral (BS.last bytes)
+  | BS.length bytes == 65, Just (body, byte) <- BS.unsnoc bytes = do
+      let sh = fromIntegral byte
       unless (isTaprootSigHash sh && sh /= sigHashDefault) $
-        Left ("decodeTaprootSig: invalid hash type byte " <> show (BS.last bytes))
-      (`MkTaprootSignature` sh) <$> sigOf (BS.init bytes)
+        Left ("decodeTaprootSig: invalid hash type byte " <> show byte)
+      (`MkTaprootSignature` sh) <$> sigOf body
   | otherwise = Left ("decodeTaprootSig: a signature is 64 or 65 bytes, not " <> show (BS.length bytes))
   where
     sigOf = maybe (Left "decodeTaprootSig: not a Schnorr signature") Right . schnorrSig

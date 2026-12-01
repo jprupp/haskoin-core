@@ -107,9 +107,6 @@ ln2Squared = 0.4804530139182014246671025263266649717305529515945455
 ln2 :: Double
 ln2 = 0.6931471805599453094172321214581765680755001343602552
 
-bitMask :: [Word8]
-bitMask = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]
-
 -- | The bloom flags are used to tell the remote peer how to auto-update
 -- the provided bloom filter.
 data BloomFlags
@@ -310,7 +307,7 @@ bloomInsert b bs
   where
     setBit' s i =
       S.adjust
-        (.|. bitMask !! fromIntegral (7 .&. i))
+        (.|. bit (fromIntegral (7 .&. i)))
         (fromIntegral $ i `shiftR` 3)
         s
 
@@ -330,10 +327,11 @@ bloomContains b bs
   | S.null b.array = True
   | otherwise = all isSet (bloomBits b bs)
   where
+    -- 'bloomBits' gives bits below the size of the filter, so each byte is
+    -- there; 'S.lookup' only keeps the function total
     isSet i =
-      S.index b.array (fromIntegral $ i `shiftR` 3)
-        .&. (bitMask !! fromIntegral (7 .&. i))
-        /= 0
+      maybe False (\byte -> byte .&. bit (fromIntegral (7 .&. i)) /= 0) $
+        S.lookup (fromIntegral $ i `shiftR` 3) b.array
 
 -- | Data elements pushed by a script, in order, without the empty ones. The
 -- scan stops at the first byte sequence that is not a valid operation, as
@@ -529,8 +527,8 @@ paysToKeys net script = payToPubkey || multisig
     payToPubkey =
       or
         [ BS.length script == size + 2
-            && BS.head script == fromIntegral size
-            && BS.last script == opCheckSig
+            && BS.take 1 script == BS.singleton (fromIntegral size)
+            && BS.takeEnd 1 script == BS.singleton opCheckSig
             && validKeySize (BS.take size (BS.drop 1 script))
         | size <- [65, 33]
         ]
@@ -571,15 +569,15 @@ scriptNumber :: ScriptOp -> Maybe Int
 scriptNumber op =
   case op of
     OP_PUSHDATA bs OPCODE
-      | BS.length bs == 1 && BS.head bs > 16 && BS.head bs < 0x80 ->
-          Just (fromIntegral (BS.head bs))
+      | [b] <- BS.unpack bs, b > 16 && b < 0x80 -> Just (fromIntegral b)
     OP_PUSHDATA {} -> Nothing
     OP_0 -> Nothing
     OP_1NEGATE -> Nothing
     _ -> do
       bs <- pushOpData op
-      guard (BS.length bs == 1)
-      return (fromIntegral (BS.head bs))
+      case BS.unpack bs of
+        [b] -> return (fromIntegral b)
+        _ -> Nothing
 
 -- | Returns True if no bit of the filter is set (all bytes are 0x00). Such a
 -- filter matches nothing, with two exceptions that match everything: a

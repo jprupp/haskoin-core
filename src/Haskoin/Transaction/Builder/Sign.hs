@@ -183,7 +183,8 @@ signTx net otx sigis allKeys
           (spent, hashes) <- taprootCoins
           let digest = taprootSigHashWith hashes i sh Nothing Nothing
               sign (script, _) k = do
-                stack <- digest >>= taprootKeyWitness sh k.key (spent V.! i)
+                coin <- maybe (Left "signTx: no coin spent by the input") Right (spent V.!? i)
+                stack <- digest >>= taprootKeyWitness sh k.key coin
                 when wrongStackCount $ Left "signTaprootInput: Invalid number of witness stacks"
                 return (script, stack)
           signedSpend <- foldM sign spend keys
@@ -278,7 +279,10 @@ signTaprootInput ::
 signTaprootInput tx spent i sh secret = do
   -- The digest checks the index and the number of spent outputs
   h <- taprootSigHash tx spent i sh Nothing Nothing
-  stack <- taprootKeyWitness sh secret (spent !! i) h
+  coin <- case drop i spent of
+    c : _ -> Right c
+    [] -> Left "signTaprootInput: no coin spent by the input"
+  stack <- taprootKeyWitness sh secret coin h
   stacks <- withStack "signTaprootInput: Invalid number of witness stacks" tx i stack
   return tx {witness = stacks}
 

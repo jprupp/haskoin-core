@@ -927,28 +927,18 @@ sigHashTypeSpec = do
   it "ignores a fork id above the hash type byte" $
     isSigHashUnknown 0x00aa0041 `shouldBe` False
   it "gives the flags their values" $ do
-    fromEnum SIGHASH_ALL `shouldBe` 0x01
-    fromEnum SIGHASH_NONE `shouldBe` 0x02
-    fromEnum SIGHASH_SINGLE `shouldBe` 0x03
-    fromEnum SIGHASH_FORKID `shouldBe` 0x40
-    fromEnum SIGHASH_ANYONECANPAY `shouldBe` 0x80
-  prop "has toEnum . fromEnum identity on flags" $
+    sigHashFlagValue SIGHASH_ALL `shouldBe` 0x01
+    sigHashFlagValue SIGHASH_NONE `shouldBe` 0x02
+    sigHashFlagValue SIGHASH_SINGLE `shouldBe` 0x03
+    sigHashFlagValue SIGHASH_FORKID `shouldBe` 0x40
+    sigHashFlagValue SIGHASH_ANYONECANPAY `shouldBe` 0x80
+  prop "reads the value of each flag back" $
     forAll arbitrarySigHashFlag $
-      \f -> toEnum (fromEnum f) `shouldBe` f
+      \f -> sigHashFlagOfValue (sigHashFlagValue f) `shouldBe` Just f
   it "has no flag for other values" $
-    evaluate (toEnum 0x05 :: SigHashFlag) `shouldThrow` anyErrorCall
-  it "lists the flags in the order of their constructors" $ do
-    [minBound .. maxBound] `shouldBe` [SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID, SIGHASH_ANYONECANPAY]
-    [SIGHASH_ALL ..] `shouldBe` [SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID, SIGHASH_ANYONECANPAY]
-    [SIGHASH_NONE .. SIGHASH_FORKID] `shouldBe` [SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID]
-    [SIGHASH_ALL, SIGHASH_SINGLE ..] `shouldBe` [SIGHASH_ALL, SIGHASH_SINGLE, SIGHASH_ANYONECANPAY]
-    [SIGHASH_ANYONECANPAY, SIGHASH_FORKID ..] `shouldBe` [SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_SINGLE, SIGHASH_NONE, SIGHASH_ALL]
-  it "steps from a flag to the next and the previous one" $ do
-    -- The values of SIGHASH_SINGLE and SIGHASH_FORKID are 0x03 and 0x40
-    succ SIGHASH_SINGLE `shouldBe` SIGHASH_FORKID
-    pred SIGHASH_FORKID `shouldBe` SIGHASH_SINGLE
-    evaluate (succ SIGHASH_ANYONECANPAY) `shouldThrow` anyErrorCall
-    evaluate (pred SIGHASH_ALL) `shouldThrow` anyErrorCall
+    sigHashFlagOfValue 0x05 `shouldBe` Nothing
+  it "lists the flags in the order of their constructors" $
+    sigHashFlags `shouldBe` [SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID, SIGHASH_ANYONECANPAY]
   it "serializes to JSON as a number and reads only 32-bit values" $ do
     A.encode (0x81 :: SigHash) `shouldBe` "129"
     A.decode "129" `shouldBe` Just (0x81 :: SigHash)

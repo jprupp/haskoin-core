@@ -214,7 +214,9 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Base64 (decodeBase64Untyped, encodeBase64')
 import Data.Char (toUpper)
-import Data.List (find, minimumBy, nubBy, stripPrefix)
+import Data.List (find, nubBy, stripPrefix)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
@@ -224,7 +226,7 @@ import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash (Hash160, addressHash, doubleSHA256, ripemd160, sha256)
 import Haskoin.Crypto.Keys.Common
-import Haskoin.Crypto.Keys.Extended
+import Haskoin.Crypto.Keys.Extended hiding ((:|))
 import Haskoin.Crypto.Signature (hashToMsg, verifyHashSig)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Data
@@ -516,7 +518,7 @@ setInputSequence :: Int -> Word32 -> Psbt -> Either String Psbt
 setInputSequence i sequence' psbt = do
   unless (psbt.version == Version2) $ Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
   unless (i >= 0 && i < length psbt.inputs) $ Left ("The PSBT has no input " <> show i)
-  when (hasSignatures (psbt.inputs !! i)) $ Left ("Input " <> show i <> " is signed already: its sequence may not change")
+  when (any hasSignatures (take 1 (drop i psbt.inputs))) $ Left ("Input " <> show i <> " is signed already: its sequence may not change")
   let inputs = [if j == i then insertPlainField sequenceType (word32le sequence') m else m | (j, m) <- zip [0 ..] psbt.inputs]
   tx <- transactionOf psbt.globals inputs psbt.outputs
   return $ Psbt Version2 tx psbt.globals inputs psbt.outputs
@@ -789,6 +791,11 @@ bytesOf n what = BytesParser $ \bytes ->
     then Left ("The PSBT ends inside " <> what)
     else Right (B.splitAt n bytes)
 
+-- | Read one byte, or fail at the end of the bytes.
+byteOf :: String -> BytesParser Word8
+byteOf what = BytesParser $ \bytes ->
+  maybe (Left ("The PSBT ends inside " <> what)) Right (B.uncons bytes)
+
 -- | All the bytes left
 restOf :: BytesParser ByteString
 restOf = BytesParser $ \bytes -> Right (bytes, B.empty)
@@ -798,7 +805,7 @@ restOf = BytesParser $ \bytes -> Right (bytes, B.empty)
 -- Bitcoin Core reads it
 compactSizeOf :: String -> BytesParser Word64
 compactSizeOf what = do
-  first' <- B.head <$> bytesOf 1 what
+  first' <- byteOf what
   case first' of
     0xfd -> longer 2 0xfd
     0xfe -> longer 4 0x10000
@@ -834,7 +841,7 @@ mapOf what = go Map.empty
           keyBytes <- bytesOf keyLength what
           either refuse return (checkKeyType what keyBytes)
           value <- sizedBytes what
-          let key = Key (B.head keyBytes) (B.tail keyBytes)
+          key <- maybe (refuse (capital what <> " has an empty key")) (return . uncurry Key) (B.uncons keyBytes)
           when (Map.member key m) $
             refuse (capital what <> " has the key " <> showKey key <> " twice")
           go (Map.insert key value m)
@@ -961,8 +968,8 @@ lockTimeOf globals inputs = do
   case () of
     _
       | null asking -> Right fallback
-      | length heights == length asking -> Right (maximum heights)
-      | length times == length asking -> Right (maximum times)
+      | length heights == length asking, h : hs <- heights -> Right (foldl' max h hs)
+      | length times == length asking, t : ts <- times -> Right (foldl' max t ts)
       | otherwise -> Left "No lock time fits every input: some require a height, others a time"
 
 -- | A field a map must have, decoded. Its absence, or a value out of shape,
@@ -1105,7 +1112,7 @@ isCompressedKeyBytes bytes = B.length bytes == 33 && isPublicKeyBytes bytes
 isXpubBytes :: ByteString -> Bool
 isXpubBytes bytes = B.length bytes == 78 && isCompressedKeyBytes (B.drop 45 bytes) && (depth /= 0 || B.all (== 0) parentAndChild)
   where
-    depth = B.index bytes 4
+    depth = fromMaybe 0 (B.indexMaybe bytes 4)
     parentAndChild = B.take 8 (B.drop 5 bytes)
 
 -- | Whether the bytes are a signature as a script holds one: in the
@@ -1138,7 +1145,9 @@ isSignatureEncoding sig =
     && not (lenS > 1 && at (lenR + 6) == 0x00 && at (lenR + 7) .&. 0x80 == 0)
   where
     size = B.length sig
-    at = B.index sig
+    -- the size bounds are checked first, so every index read is in the
+    -- signature; the zero past its end is never read
+    at = fromMaybe 0 . B.indexMaybe sig
     lenR = fromIntegral (at 3) :: Int
     lenS = fromIntegral (at (5 + lenR)) :: Int
 
@@ -1161,7 +1170,7 @@ globalFields =
     -- the fifth byte of the key
     xpubValue keyData value = do
       derivation <- decodeDerivation value
-      unless (length (pathToList derivation.path) == fromIntegral (B.index keyData 4)) $
+      unless (Just (length (pathToList derivation.path)) == (fromIntegral <$> B.indexMaybe keyData 4)) $
         Left "has a path that is not as deep as the key"
     countValue value = () <$ decodeCount value
     flagsValue value = unless (B.length value == 1) $ Left "is not a byte of flags"
@@ -1221,7 +1230,7 @@ inputFields =
     -- id flag is let through here, since the decoder knows no network; the
     -- signer and the finalizer check it.
     partialSigValue value =
-      unless (isSignatureEncoding value && not (isSigHashUnknown (fromIntegral (B.last value)))) $
+      unless (isSignatureEncoding value && maybe False (not . isSigHashUnknown . fromIntegral . snd) (B.unsnoc value)) $
         Left "is not a signature in the encoding of BIP 66 with a defined sighash byte"
     txOutValue value = () <$ (decodeTxOut value :: Either String TxOut)
     witnessValue value = () <$ decodeWitness value
@@ -1572,9 +1581,9 @@ tapLeafScriptEntries :: PsbtMap -> [Either String TapLeafScript]
 tapLeafScriptEntries m =
   [ do
       _ <- first (const ("The key " <> showKey key <> " is not a control block")) (decodeControlBlock key.keyData)
-      when (B.null value) $ Left ("The value of the key " <> showKey key <> " has no leaf version")
-      script <- first (("The value of the key " <> showKey key <> " ") <>) (decodeScript (B.init value))
-      return (TapLeafScript key.keyData script (B.last value))
+      (body, version) <- maybe (Left ("The value of the key " <> showKey key <> " has no leaf version")) Right (B.unsnoc value)
+      script <- first (("The value of the key " <> showKey key <> " ") <>) (decodeScript body)
+      return (TapLeafScript key.keyData script version)
   | (key, value) <- Map.toAscList m,
     key.keyType == tapLeafScriptType
   ]
@@ -1694,8 +1703,8 @@ parseTapTree scriptOf = parseAll leaves "a script tree"
         then return []
         else do
           BytesParser (\_ -> Right ((), rest)) -- put the bytes back
-          depth <- B.head <$> bytesOf 1 "a script tree"
-          version <- B.head <$> bytesOf 1 "a script tree"
+          depth <- byteOf "a script tree"
+          version <- byteOf "a script tree"
           scriptBytes <- sizedBytes "a script tree"
           script <- either refuse return (scriptOf scriptBytes)
           (TapLeaf depth version script :) <$> leaves
@@ -1849,7 +1858,7 @@ acceptsSigHash signer sighash =
   withoutForkId sighash `elem` map withoutForkId signer.acceptedSigHashes
   where
     withoutForkId = (.&. complement forkIdBit)
-    forkIdBit = fromIntegral (fromEnum SIGHASH_FORKID)
+    forkIdBit = fromIntegral (sigHashFlagValue SIGHASH_FORKID)
 
 -- | A signer that holds one private key, for the records of its public
 -- key and for the hash of its public key in either form. It wants the
@@ -2224,18 +2233,19 @@ scriptKeyHashes = \case
 -- of its value, and nothing is asked of the control block, nor of the 32
 -- bytes of the key. BIP 342 gives the script its meaning for the leaf
 -- version 0xc0 only.
-singleKeyLeaves :: PsbtMap -> Map ByteString [ByteString]
+singleKeyLeaves :: PsbtMap -> Map ByteString (NonEmpty ByteString)
 singleKeyLeaves m =
   Map.fromListWith
     (<>)
-    [ (B.init value, [key.keyData])
+    [ (script, key.keyData :| [])
     | (key, value) <- Map.toAscList m,
       key.keyType == tapLeafScriptType,
       -- The push of 32 bytes, OP_CHECKSIG, and the leaf version
       B.length value == 35,
-      B.head value == 0x20,
-      B.index value 33 == 0xac,
-      B.last value == tapscriptLeafVersion
+      Just (script, version) <- [B.unsnoc value],
+      B.take 1 value == B.singleton 0x20,
+      B.indexMaybe value 33 == Just 0xac,
+      version == tapscriptLeafVersion
     ]
 
 -- | The 32 bytes of the key of a script of 'singleKeyLeaves'
@@ -2274,7 +2284,7 @@ signaturesUse sighash m
   where
     valuesOf types = [value | (key, value) <- Map.toAscList m, key.keyType `elem` types]
     taprootSignatures = valuesOf [tapKeySigType, tapScriptSigType]
-    ofType value = not (B.null value) && fromIntegral (B.last value) == sighash
+    ofType value = maybe False ((== sighash) . fromIntegral . snd) (B.unsnoc value)
 
 -- | The error for a sighash type the signer does not accept
 notAcceptedSigHash :: SigHash -> String
@@ -2775,12 +2785,16 @@ finalTaproot hashesM i m coin = do
 -- for each leaf would take time by the product of two numbers that whoever
 -- wrote the PSBT chooses.
 smallestSignedLeaf :: PsbtMap -> Maybe (ByteString, ByteString, ByteString)
-smallestSignedLeaf m
-  | null signed = Nothing
-  | otherwise = Just (minimumBy (comparing (\(_, control, _) -> B.length control)) signed)
+smallestSignedLeaf m =
+  firstSmallest (comparing (\(_, control, _) -> B.length control)) <$> NE.nonEmpty signed
   where
     signed =
-      [ (script, minimumBy (comparing B.length <> compare) controls, signature)
+      [ (script, firstSmallest (comparing B.length <> compare) controls, signature)
       | (script, controls) <- Map.toAscList (singleKeyLeaves m),
         Just signature <- [Map.lookup (tapScriptSigKey (leafKeyBytes script) (leafHashBytes tapscriptLeafVersion script)) m]
       ]
+
+-- | The first of the smallest elements of a list that is not empty, as
+-- 'Data.List.minimumBy' gives it.
+firstSmallest :: (a -> a -> Ordering) -> NonEmpty a -> a
+firstSmallest cmp (x :| xs) = foldl' (\a b -> if cmp a b == GT then b else a) x xs

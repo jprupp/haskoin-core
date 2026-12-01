@@ -553,7 +553,7 @@ sendPing = do
 sanitizeString :: VarString -> ByteString
 sanitizeString (VarString bs) = BS.filter safe bs
   where
-    safe w = C.elem (toEnum (fromIntegral w)) allowed
+    safe w = BS.elem w allowed
     allowed =
       C.pack
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;-_/:?@()"

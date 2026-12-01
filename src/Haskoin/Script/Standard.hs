@@ -468,8 +468,8 @@ matchPayMulSig (Script ops) = case splitAt (length ops - 2) ops of
 opMultisigCount :: ScriptOp -> Maybe Int
 opMultisigCount op = case op of
   OP_PUSHDATA bs OPCODE
-    | B.length bs == 1,
-      let n = fromIntegral (B.head bs),
+    | [b] <- B.unpack bs,
+      let n = fromIntegral b,
       n > 16 && n <= maxMultisigKeys ->
         Just n
   _ -> eitherToMaybe $ scriptOpToInt op

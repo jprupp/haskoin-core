@@ -70,6 +70,7 @@ import Data.Conduit (ConduitT, Void, await, runConduit, (.|))
 import Data.Conduit.List (sourceList)
 import Data.Either (fromRight, rights)
 import Data.List (nub, transpose, zip4)
+import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import Data.String.Conversions (cs)
@@ -716,7 +717,7 @@ mergeTxInput ::
 mergeTxInput net txs tx ((so, val), i) = do
   when (i < 0 || any ((<= i) . length . (.inputs)) (tx : txs)) $
     Left "mergeTxInput: input index out of range"
-  merged <- mergeScripts net (txSigHashes tx) so val i (map ((.script) . (!! i) . (.inputs)) txs)
+  merged <- mergeScripts net (txSigHashes tx) so val i [inp.script | t <- txs, inp <- take 1 (drop i t.inputs)]
   return $ case merged of
     Nothing -> tx
     Just script -> tx {inputs = updateIndex i tx.inputs (withScript script)}
@@ -1268,10 +1269,10 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
           PayScriptHash h
             | forked,
               null ws,
-              Just items@(_ : _ : _) <- pushes,
-              addressHash (last items) == h,
-              Right redeem@(PayMulSig keys asked) <- decodeSerial (last items),
-              bits : sigs <- init items ->
+              Just items <- pushes,
+              Just (bits : sigs, redeemBytes) <- L.unsnoc items,
+              addressHash redeemBytes == h,
+              Right redeem@(PayMulSig keys asked) <- decodeSerial redeemBytes ->
                 cashMultisig redeem keys asked bits sigs
           _ -> InputUndecided
       where
@@ -1309,22 +1310,23 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
         -- Forged is said of the hash type "all" only. With another hash
         -- type a signature that verifies is verified, and one that does
         -- not is left alone.
-        signed sig key digest
-          | B.null sig || not (readable (B.last sig)) = InputUndecided
-          | otherwise = case digest (fromIntegral (B.last sig)) of
-              Left _ -> InputUndecided
-              Right m
-                -- on Bitcoin Cash a signature of 64 bytes is a Schnorr one
-                | forked && B.length body == 64 -> sure (verifyCashSchnorr key body m)
-                | otherwise -> maybe InputUndecided (\s -> sure (verifyHashSig m s key)) (ecdsaSig body)
+        signed sig key digest =
+          case B.unsnoc sig of
+            Just (body, ht)
+              | readable ht -> case digest (fromIntegral ht) of
+                  Left _ -> InputUndecided
+                  Right m
+                    -- on Bitcoin Cash a signature of 64 bytes is a Schnorr one
+                    | forked && B.length body == 64 -> sure ht (verifyCashSchnorr key body m)
+                    | otherwise -> maybe InputUndecided (\s -> sure ht (verifyHashSig m s key)) (ecdsaSig body)
+            _ -> InputUndecided
           where
-            body = B.init sig
             -- Bitcoin takes a high S in a block. On Bitcoin Cash no block
             -- holds one, and 'verifyHashSig' verifies it like a low S.
             ecdsaSig = mfilter (\s -> not forked || isCanonicalHalfOrder s) . decodeStrictSig
-            sure ok
+            sure ht ok
               | ok = InputVerified
-              | B.last sig == (if forked then 0x41 else 0x01) = InputForged
+              | ht == (if forked then 0x41 else 0x01) = InputForged
               | otherwise = InputUndecided
         -- The hash types whose digest is computed here. On Bitcoin Cash:
         -- all, none or single, with the fork id, alone or with "anyone
@@ -1350,13 +1352,15 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
           where
             field = B.foldr (\w acc -> acc * 256 + toInteger w) 0 bits :: Integer
             signers = [k | (n, k) <- zip [0 ..] keys, testBit field n]
-            good (key, sig) =
-              B.length sig == 65
-                && readable (B.last sig)
-                && either
-                  (const False)
-                  (verifyCashSchnorr key.point (B.init sig))
-                  (encodeOutput script >>= \code -> cashDigest code (fromIntegral (B.last sig)))
+            good (key, sig) = case B.unsnoc sig of
+              Just (body, ht) ->
+                B.length sig == 65
+                  && readable ht
+                  && either
+                    (const False)
+                    (verifyCashSchnorr key.point body)
+                    (encodeOutput script >>= \code -> cashDigest code (fromIntegral ht))
+              Nothing -> False
             cashDigest code = txSigHashCashTokenWith net spent.sigHashes prefix code val i
         taproot program sig = fromRight InputUndecided $ do
           key <- maybe (Left "not a key") Right (importXOnlyPubKey program)

@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingStrategies #-}
@@ -24,6 +25,9 @@ module Haskoin.Script.SigHash
   ( -- * Script Signatures
     SigHash (..),
     SigHashFlag (..),
+    sigHashFlagValue,
+    sigHashFlagOfValue,
+    sigHashFlags,
     sigHashAll,
     sigHashNone,
     sigHashSingle,
@@ -102,37 +106,20 @@ instance NFData SigHashFlag
 
 instance Hashable SigHashFlag
 
--- | 'fromEnum' gives the value of the flag in a hash type byte, and 'toEnum'
--- reads it back. The values are not consecutive, so the functions that list
--- flags walk the constructors in their order instead of counting: @[minBound
--- ..]@ is the five flags. 'toEnum' of a number that is no flag, 'succ' of the
--- last flag and 'pred' of the first raise an error, as they do for any
--- enumeration.
-instance Enum SigHashFlag where
-  fromEnum SIGHASH_ALL = 0x01
-  fromEnum SIGHASH_NONE = 0x02
-  fromEnum SIGHASH_SINGLE = 0x03
-  fromEnum SIGHASH_FORKID = 0x40
-  fromEnum SIGHASH_ANYONECANPAY = 0x80
-  toEnum 0x01 = SIGHASH_ALL
-  toEnum 0x02 = SIGHASH_NONE
-  toEnum 0x03 = SIGHASH_SINGLE
-  toEnum 0x40 = SIGHASH_FORKID
-  toEnum 0x80 = SIGHASH_ANYONECANPAY
-  toEnum _ = error "Not a valid sighash flag"
-  succ flag
-    | flag == maxBound = error "succ: SIGHASH_ANYONECANPAY is the last sighash flag"
-    | otherwise = sigHashFlags !! (flagPosition flag + 1)
-  pred flag
-    | flag == minBound = error "pred: SIGHASH_ALL is the first sighash flag"
-    | otherwise = sigHashFlags !! (flagPosition flag - 1)
-  enumFrom flag = enumFromTo flag maxBound
-  enumFromTo from to = map (sigHashFlags !!) [flagPosition from .. flagPosition to]
-  enumFromThen from next
-    | next >= from = enumFromThenTo from next maxBound
-    | otherwise = enumFromThenTo from next minBound
-  enumFromThenTo from next to =
-    map (sigHashFlags !!) [flagPosition from, flagPosition next .. flagPosition to]
+-- | The value of a flag in a hash type byte. The values are not
+-- consecutive, so the flags have no 'Enum' instance: version 3.0.0 had one,
+-- whose 'toEnum', 'succ' and 'pred' raised errors.
+sigHashFlagValue :: SigHashFlag -> Word32
+sigHashFlagValue = \case
+  SIGHASH_ALL -> 0x01
+  SIGHASH_NONE -> 0x02
+  SIGHASH_SINGLE -> 0x03
+  SIGHASH_FORKID -> 0x40
+  SIGHASH_ANYONECANPAY -> 0x80
+
+-- | The flag of a value in a hash type byte, if a flag has that value.
+sigHashFlagOfValue :: Word32 -> Maybe SigHashFlag
+sigHashFlagOfValue v = lookup v [(sigHashFlagValue f, f) | f <- sigHashFlags]
 
 -- | The flags in the order of their constructors.
 sigHashFlags :: [SigHashFlag]
@@ -143,10 +130,6 @@ sigHashFlags =
     SIGHASH_FORKID,
     SIGHASH_ANYONECANPAY
   ]
-
--- | The position of a flag in 'sigHashFlags'.
-flagPosition :: SigHashFlag -> Int
-flagPosition flag = length (takeWhile (/= flag) sigHashFlags)
 
 -- | Data type representing the different ways a transaction can be signed.
 -- When producing a signature, a hash of the transaction is used as the message
@@ -181,23 +164,23 @@ sigHashDefault = 0
 
 -- | SIGHASH_NONE as a byte.
 sigHashNone :: SigHash
-sigHashNone = fromIntegral $ fromEnum SIGHASH_NONE
+sigHashNone = SigHash (sigHashFlagValue SIGHASH_NONE)
 
 -- | SIGHASH_ALL as a byte.
 sigHashAll :: SigHash
-sigHashAll = fromIntegral $ fromEnum SIGHASH_ALL
+sigHashAll = SigHash (sigHashFlagValue SIGHASH_ALL)
 
 -- | SIGHASH_SINGLE as a byte.
 sigHashSingle :: SigHash
-sigHashSingle = fromIntegral $ fromEnum SIGHASH_SINGLE
+sigHashSingle = SigHash (sigHashFlagValue SIGHASH_SINGLE)
 
 -- | SIGHASH_FORKID as a byte.
 sigHashForkId :: SigHash
-sigHashForkId = fromIntegral $ fromEnum SIGHASH_FORKID
+sigHashForkId = SigHash (sigHashFlagValue SIGHASH_FORKID)
 
 -- | SIGHASH_ANYONECANPAY as a byte.
 sigHashAnyoneCanPay :: SigHash
-sigHashAnyoneCanPay = fromIntegral $ fromEnum SIGHASH_ANYONECANPAY
+sigHashAnyoneCanPay = SigHash (sigHashFlagValue SIGHASH_ANYONECANPAY)
 
 -- | Set SIGHASH_FORKID flag.
 setForkIdFlag :: SigHash -> SigHash
@@ -348,7 +331,7 @@ txSigHashWith net hashes out v i sh
 -- as in Bitcoin Core.
 buildInputs :: [TxIn] -> Script -> Int -> SigHash -> [TxIn]
 buildInputs txins out i sh
-  | anyoneCanPay sh = [serialOut (txins !! i)]
+  | anyoneCanPay sh = map serialOut (take 1 (drop i txins))
   | isSigHashNone sh || isSigHashSingle sh = zipWith noSeq single [0 ..]
   | otherwise = single
   where
@@ -366,8 +349,9 @@ buildOutputs :: [TxOut] -> Int -> SigHash -> Maybe [TxOut]
 buildOutputs txos i sh
   | isSigHashNone sh = return []
   | not (isSigHashSingle sh) = return txos
-  | i >= length txos = Nothing
-  | otherwise = return $ buffer ++ [txos !! i]
+  | otherwise = case drop i txos of
+      o : _ -> return $ buffer ++ [o]
+      [] -> Nothing
   where
     buffer = replicate i $ TxOut maxBound B.empty
 
