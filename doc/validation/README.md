@@ -86,10 +86,12 @@ work of a chain cannot be checked.
 ### The anchors
 
 The anchor of a network is the field `anchor` of its `Network`, a height
-and a hash, so that a network made by hand has its own. Where every rule of
-today applies from block 1 (testnet4 of Bitcoin, both regtests), the anchor
+and a hash, so that a network made by hand has its own. Where the rules of
+today apply from block 1 (testnet4 of Bitcoin, both regtests), the anchor
 is the genesis block, height 0: no block is below it, and every block but
-the genesis block, which no node validates, is validated in full.
+the genesis block, which no node validates, is validated in full. On the
+regtest of Bitcoin Cash a few rules start later than block 1, as in the
+node: see [The regtest of Bitcoin Cash](#the-regtest-of-bitcoin-cash-rules-that-start-late).
 
 | Network          | Height    | Hash of the anchor                                                 |
 |------------------|-----------|--------------------------------------------------------------------|
@@ -116,6 +118,49 @@ Bitcoin Cash, it is the first block under the upgrade of May 2026:
 `upgrade12Height + 1` of `chainparams.cpp` of Bitcoin Cash Node 29.2.0,
 since the upgrade applies to a block whose parent is at that height or
 above (`IsUpgrade12Enabled`).
+
+### The regtest of Bitcoin Cash: rules that start late
+
+Only the rules of today are ported, from the anchor up, and no old rule is
+carried with the height where it began. The regtest of Bitcoin Cash is the
+one exception, because the node itself makes it one: Bitcoin Cash Node
+29.2.0 keeps on its regtest the heights of `CRegTestParams` in
+`chainparams.cpp`, far above its anchor (the genesis block), so a regtest
+node takes at low heights blocks that the rules of today refuse. A test
+that hands such a node blocks, or compares its verdicts with the
+library's, needs the library to answer as the node does at every height.
+The field `lateRules` of the `Network` holds those heights; it is
+`Nothing` on every other network, whose old heights are below their
+anchors and stay unported.
+
+| Rule of the node on regtest                                       | From height | Below it                       |
+|-------------------------------------------------------------------|-------------|--------------------------------|
+| BIP 68 relative lock times in a block (`CSVHeight`)               | 576         | not checked                    |
+| lock times against the median time past of the parent (BIP 113)   | 576         | against the time of the block  |
+| `OP_CHECKSEQUENCEVERIFY` (BIP 112)                                 | 576         | a no-op                        |
+| `OP_CHECKLOCKTIMEVERIFY` (BIP 65, `BIP65Height`)                   | 1,351       | a no-op                        |
+| the script flag of strict DER signatures (`BIP66Height`)           | 1,251       | off, which changes no verdict  |
+| the height in the coinbase (BIP 34, `BIP34Height`)                 | 100,000,000 | not asked                      |
+| BIP 30: no output that is already an unspent coin                  | every block |                                |
+
+The flag of strict DER changes nothing because the flags of strict
+encoding and of low S, on from block 1, ask for the same encoding. BIP 30
+is checked on every block because the node skips it only above its BIP 34
+block when that block has the hash `BIP34Hash`, zero on regtest; without
+the height in the coinbase two blocks can have the same coinbase, and the
+second is refused (`bad-txns-BIP30`) while the first is unspent. The
+version of the header (`bad-version`, below 3 from 1,251 and below 4 from
+1,351) was already a rule of `Haskoin.Block.Headers`, from the fields
+`bip65Height` and `bip66Height`. The mempool of the node applies every rule
+at every height, and so does the library. The other upgrades are at height
+0 there, and the adaptive block size limit starts at the genesis block.
+
+Bitcoin Core 32.1 starts every rule at height 0 or 1 on its regtest (BIP
+34, 65, 66 and CSV at 1, segwit at 0, Taproot always, BIP 94 off, BIP 30 on
+every block as in the library), so its networks have no `lateRules`.
+`BitcoinCashNode/RegtestHeightsSpec` checks each rule of the table against
+a node just below, at and above its height; `BitcoinCore/CoreSpec` checks
+that Bitcoin Core applies them from block 1.
 
 ### The header chain holds the anchor
 
@@ -993,14 +1038,12 @@ reorganisation, against the node's best chain and its replay.
 the port of Bitcoin Cash Node 29.2.0: every check of the node set beside the
 Haskell that makes it, and 1,541 transactions and blocks at the edges of the
 rules, each with the verdict that a real node gave for it. It found three
-differences, of which it fixed two, and it says what it could not settle
+differences, now all fixed, and it says what it could not settle
 against a node. Two specs keep it alive: `BitcoinCashNode.AuditSpec` holds
 the library to the recorded verdicts (`data/bchn_audit_verdicts.json`) and
 runs properties that set two paths against each other, and
 `BitcoinCashNode.AuditNodeSpec` asks the node again, in Podman.
 
-One of the differences is a limit of the library to know of: on the regtest
-of Bitcoin Cash Node, the node starts some rules late (relative lock times
-and the median time past at height 576, `OP_CHECKLOCKTIMEVERIFY` at 1,351,
-and never the height in the coinbase), where the library applies them from
-the first block.
+The third difference, the rules that the regtest of the node starts late,
+is now fixed too: see
+[The regtest of Bitcoin Cash](#the-regtest-of-bitcoin-cash-rules-that-start-late).

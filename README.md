@@ -1247,7 +1247,11 @@ under those rules, whose height and hash are a field of the `Network`
 (`anchor`). A block below the anchor is applied to the coins without its
 scripts, on the strength of the work of the chain that leads from it to the
 anchor, which the header chain holds as a checkpoint; the anchor and every
-block above it are validated in full.
+block above it are validated in full. On the regtest of Bitcoin Cash a few
+rules start at the heights where Bitcoin Cash Node starts them there
+(`lateRules`: relative lock times at 576, `OP_CHECKLOCKTIMEVERIFY` at 1351,
+no height in the coinbase), so that the library and a regtest node agree on
+every block.
 
 This example is a complete program. It mines block 1 of a regtest chain,
 validates it and applies it to an empty set of coins, then asks whether a

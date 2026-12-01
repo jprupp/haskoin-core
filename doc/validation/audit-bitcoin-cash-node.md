@@ -88,7 +88,7 @@ and never lets more out than came in.
 
 ## What was found
 
-Three differences. Two are fixed. All else agreed: but for the ten cases of
+Three differences, all fixed (the third after the audit). All else agreed: but for the ten cases of
 the three findings, every case above gave, in the library, the verdict and
 the reject string of the node the first time it ran.
 
@@ -142,31 +142,30 @@ not punish the peer: the transaction may be valid later.
   `TxUndersize` and `TxVersion`, the class `RejectNonstandard` and no
   punishment. A block still gives the old three.
 
-### 3. Rules that regtest starts late (not fixed, on purpose)
+### 3. Rules that regtest starts late (fixed after the audit)
 
-The library applies the rules of today from the first block of a regtest
+The library applied the rules of today from the first block of a regtest
 chain. The node does not: on regtest it enforces relative lock times in
 blocks, `OP_CHECKSEQUENCEVERIFY` and the median time past for lock times
-only from height 576, `OP_CHECKLOCKTIMEVERIFY` from height 1,351, and it
-never asks for the height in the coinbase.
+only from height 576, `OP_CHECKLOCKTIMEVERIFY` from height 1,351, never
+asks for the height in the coinbase, and checks BIP 30 on every block.
 
 - Input: the cases "a relative lock of 2 blocks" and "a relative lock of
   512 seconds" in a block at height 103, where the cases first ran.
-- The node: accepted. From height 576 it answers `bad-txns-nonfinal`, as
-  the library does at every height.
-- The library: `bad-txns-nonfinal`.
+- The node: accepted. From height 576 it answers `bad-txns-nonfinal`.
+- The library, at the time: `bad-txns-nonfinal` at every height.
 
-This is left as it is. The public networks are past all of these heights by
-hundreds of thousands of blocks, below their anchors, so nothing differs
-there. On regtest the library is the stricter of the two, and the node's
-own mempool and miner follow the stricter rules from the start (relay
-always enforces them, and the miner always writes the height), so a chain
-that a regtest node builds by itself passes. Carrying the four heights of
-regtest would add old rules to the block path for the sake of a test
-network. A test that hands a regtest node blocks that break these rules
-must start above height 1,351, as `AuditNodeSpec` does. The sentence of
-[README.md](README.md) that says every rule of today applies from block 1
-on both regtests is true of the library, and not of this node.
+The audit first left this as it was, the library being the stricter side
+on a test network only. The owner decided otherwise ("Bitcoin Cash
+regtest: do what the node does"): differential tests against a regtest
+node need the node's verdict at every height. The fix: the field
+`lateRules` of `bchRegTest` holds the heights of `CRegTestParams`, and the
+block rules of Bitcoin Cash apply each rule from its height and BIP 30 on
+every block; see "The regtest of Bitcoin Cash" in [README.md](README.md).
+`RegtestHeightsSpec` checks every such rule against the node just below,
+at and above its height. `AuditNodeSpec` still funds its cases at height
+1,402: the audit is of the rules of today, which the node applies on
+regtest only from 1,351.
 
 ## What was not covered
 

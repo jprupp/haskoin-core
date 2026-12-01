@@ -70,10 +70,10 @@ are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
 - A change of the library that moves a result or a cost of a script fails
   `AuditSpec` on the digest of the input scripts, kept as the third field of
   each verdict: record again only once the change is known to be the node's.
-- Regtest of Bitcoin Cash Node starts BIP 68 and the median time past at
-  height 576, `OP_CHECKLOCKTIMEVERIFY` at 1351, and never asks for the
-  height in the coinbase; the library does from block 1. A differential test
-  of a block must be above 1351 (`AuditNodeSpec` mines 1401 blocks first).
+- Regtest of Bitcoin Cash Node starts BIP 68, the median time past and CSV
+  at 576, CLTV at 1351, never asks for the coinbase height, and checks BIP 30:
+  so does the library (`lateRules`). A test of a rule of today on
+  `bchRegTest` goes above 1351, or uses `bchRegTest {lateRules = Nothing}`.
 - A transaction of at most 201 bytes of locking script and under 65 bytes
   in all is refused (`bad-txns-undersize`): pay to a key hash in a test.
 ## The audit against Bitcoin Core (`AuditSpec`, `AuditScriptSpec`)

@@ -1180,6 +1180,13 @@ constantsSpec = describe "network constants" $ do
     bchRegTest.bip34Hash `shouldBe` Nothing
     bchRegTest.bip65Height `shouldBe` 1351
     bchRegTest.bip66Height `shouldBe` 1251
+  it "starts late on bitcoin cash regtest only the rules that Bitcoin Cash Node starts late there" $ do
+    -- src/chainparams.cpp, CRegTestParams: CSVHeight 576, BIP65Height 1351, BIP66Height 1251,
+    -- BIP34Height 100000000, BIP34Hash zero (so BIP 30 on every block)
+    bchRegTest.lateRules
+      `shouldBe` Just
+        LateRules {csvHeight = 576, cltvHeight = 1351, derSigHeight = 1251, coinbaseHeight = 100000000, bip30 = True}
+    map (.lateRules) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4] `shouldBe` replicate 7 Nothing
   it "pins the BIP34 block on mainnet" $ do
     btc.bip34Height `shouldBe` 227931
     btc.bip34Hash `shouldBe` Just "000000000000024b89b42a942fe0d9fea3bb44ab7bd1b19115dd6a759c0808b8"

@@ -1257,6 +1257,32 @@ New tests: `data/bchn_audit_verdicts.json`, the verdicts of the node on
 against them, and properties) and `BitcoinCashNode.AuditNodeSpec` (the node
 against them, in Podman).
 
+### The regtest of Bitcoin Cash: the rules that the node starts late
+
+The block rules of Bitcoin Cash applied every rule of today from block 1 of
+`bchRegTest`, which Bitcoin Cash Node 29.2.0 does not, so a regtest node and
+the library disagreed on low blocks. Now they agree at every height:
+
+- **New `LateRules` and field `lateRules` of `Network`** (in
+  `Haskoin.Network.Data`): the heights at which the node starts a rule of
+  today above the anchor. `Just` on `bchRegTest` only (BIP 68, BIP 113 and
+  `OP_CHECKSEQUENCEVERIFY` from 576, `OP_CHECKLOCKTIMEVERIFY` from 1351,
+  the DER flag from 1251, the coinbase height from 100,000,000, BIP 30 on
+  every block); `Nothing` on every other network, whose rules do not change.
+  A `Network` written out field by field needs the new field.
+- **`Haskoin.Validation.BitcoinCashNode.Block`**: new `blockFlagsAt`,
+  `csvActive`, `cltvActive`, `coinbaseHeightRequired`, `bip30Checked` and
+  the error `BlockBip30` (`bad-txns-BIP30`); `contextualCheckBlock` takes
+  the `Network` first; `BlockResult` has the field `flags`, the flags its
+  scripts run with. On `bchRegTest` the `UtxoView` is asked for the outputs
+  of a block too (BIP 30), as on Bitcoin.
+- Bitcoin Core 32.1 starts every rule at height 0 or 1 on regtest: nothing
+  changes for `btcRegTest`.
+
+New tests: `BitcoinCashNode.RegtestHeightsSpec` (each rule below, at and
+above its height against Bitcoin Cash Node in Podman, 134 examples, about
+10 seconds), cases of `BlockSpec`, `CoreSpec` and `NetworkSpec`.
+
 ## [3.0.1] - 2026-11-30
 
 ### Fixed

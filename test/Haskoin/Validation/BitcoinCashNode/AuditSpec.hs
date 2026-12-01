@@ -206,7 +206,9 @@ caseDigest funding c tx
         | otherwise -> before <> B.replicate 32 0xcc <> replaceAll (B.drop 32 rest) needle
 
 -- The chain: a coinbase coin of key 0 at height 1, the funding transaction
--- in block 102, the case in block 103.
+-- in block 1402, the case in block 1403: above 1351, the last height at
+-- which the regtest of the node starts a rule of today ('lateRules'), so
+-- that every case meets the rules of today.
 
 fundHeight, caseHeight :: BlockHeight
 fundHeight = 1402
