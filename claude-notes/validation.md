@@ -1,0 +1,53 @@
+# Validation
+
+`Haskoin.Validation` and the modules under it (both chains), the multiset
+hashes (`Haskoin.Crypto.MuHash`, `EcMultiset`), their specs under
+`test/Haskoin/Validation/`, and `doc/validation/`. The layout and the design
+are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
+
+## Specs that run a node in Podman
+
+- Six specs start a regtest node through podman-test: `PsbtSpec`,
+  `BitcoinCore.CoreSpec`, `BitcoinCore.CoreScriptSpec`,
+  `BitcoinCashNode.NodeSpec` and the `UtxoHashSpec` of each chain. The
+  helpers are `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs`.
+- Their time, with the images built: Bitcoin Core `UtxoHash` 31 s and
+  `CoreScript` 30 s (its group "Taproot"), `Psbt` 17 s, Bitcoin Cash Node
+  `UtxoHash` 6 s, `Node` 3 s. They are most of the 90 s of `haskell-dev test`.
+- `haskell-dev test BitcoinCore.Core` runs `CoreScript` too: the word
+  matches both module names.
+
+## What the nodes check
+
+- `getblocktemplate` in proposal mode runs every rule of a block but the
+  proof of work: a block built in a spec needs no mining for it. `submitblock`
+  checks the proof of work: mine the header first (`mineBlock`), as
+  `BitcoinCore/UtxoHashSpec.hs` does.
+- `gettxoutsetinfo <hash_type> <height>` needs the node started with
+  `-coinstatsindex=1` and its index synced to the tip: wait on
+  `getindexinfo coinstatsindex` (`waitForIndex` of the `UtxoHashSpec`s).
+
+## Test vectors from outside the tree
+
+- Pending without the variable: `HASKOIN_CORE_SCRIPT_ASSETS` (the file
+  `script_assets_test.json` of qa-assets, read by `BitcoinCore/InterpreterSpec`)
+  and `HASKOIN_BCHN_SOURCE` (a checkout of Bitcoin Cash Node 29.2.0, read by
+  `BitcoinCashNode/VmbSpec` and `NumberSpec` under `src/test/data`).
+- Every file of `data/` is read by a spec; `data/utxo-commitments/` only by
+  `scripts/utxo-commitments-test.sh`, so the package does not ship it.
+
+## Writing a test
+
+- A failing `shouldBe` on a value that holds blocks, a `ChainState` or a coin
+  set prints and diffs all of it: a test process of `PinnedSpec` grew to
+  25 GB. Compare small projections (a height, a commitment, a reason) and
+  run a new test under a memory cap.
+
+## Duplicates to know of
+
+- The two `UtxoHashSpec`s each define `waitForIndex`, `asText` and `hexOf`;
+  `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs` each have `rpc` and
+  `receiveAll`. A fix to one belongs in the other too.
+- `Haskoin.Validation.Merkle` and `Haskoin.Block.Merkle` both compute a
+  Merkle root; validation uses its own, which reports the mutation that the
+  nodes refuse.

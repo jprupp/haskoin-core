@@ -11,6 +11,9 @@ Cash Node), their specs, the report in `doc/protocol/` and
   dispatches. A field of `Env` used by both nodes has one name: look for an
   existing field before adding one (both had added `bestHeader`,
   `inFlightElsewhere` and the address and compact block answers).
+- A constructor of `Types.hs` that only one node has is typed for it (`Core`
+  or `Bchn`, the parameter `n` of the GADTs): a machine cannot be given or
+  give one of the other node. A new verdict or notification picks its node.
 - `uploadTargetReached` is `OutboundTargetReached(false)` and
   `historicalUploadTargetReached` is `OutboundTargetReached(true)`.
 - The citation helpers (`netProcessing`, `netCpp`, ...) are in each node's

@@ -195,6 +195,8 @@ Read a file before any work on what its line names.
 - `claude-notes/test-helpers.md`: `testIdentity` and the five identity tests
   (`Haskoin.Util.Arbitrary.Util`), their spec, and a test of any helper that
   makes a `Spec`.
+- `claude-notes/validation.md`: `Haskoin.Validation` and its modules, the
+  multiset hashes, their specs, the nodes in Podman and the outside vectors.
 
 ## Working notes
 
@@ -213,8 +215,9 @@ Read a file before any work on what its line names.
 - A new refusal of `signTx` or `signInput`: the generators of
   `Util/Arbitrary/Transaction.hs` and `Spelling.hs` sign with them, and the
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
-- `test/BitcoinCore.hs` is the one helper module of the test suite: it needs
-  podman-test, which the library must not. It runs Bitcoin Core for `PsbtSpec`.
+- `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs` are the helper modules
+  of the test suite: they need podman-test, which the library must not. They
+  run the nodes for `PsbtSpec` and the validation specs.
 - Calls to Bitcoin Core in the tests are positional: check the order in the
   RPC `help METHOD`. `walletcreatefundedpsbt` takes a lock time before options.
 - A new module: `stack build --dry-run` writes `haskoin-core.cabal` again in
@@ -223,6 +226,8 @@ Read a file before any work on what its line names.
 - A change of a function that a README example calls: nothing compiles
   the README. Copy the example into a `main` and build it with
   `stack exec -- ghc -O0`, then run it for the `-- =>` lines.
+- "This binding for `idx` shadows the existing binding": a local named `idx`
+  hides the `idx` of path indices that `Haskoin` exports. Rename the local.
 - "Non type-variable argument in the constraint: HasField": a local function
   without a signature uses `x.field` on its argument. Give it a signature, or
   write the expression where it is used.
@@ -245,7 +250,12 @@ Read a file before any work on what its line names.
 - "haskell-dev: not in a git repository", in a copy of the tree made with
   `git archive`: run `git init` in the copy. No commit is needed.
 - A run under a memory limit: a clean `haskell-dev build` needs 1.2 GB for
-  GHC, and each of the eight test processes about 100 MB.
+  GHC, and each of the eight test processes about 100 MB. Run a new test
+  under a cap (`systemd-run --user --scope -p MemoryMax=8G
+  -p MemorySwapMax=0 --`): a failing one can take tens of GB (validation.md).
+- The release build of the benchmarks, apart from `haskell-dev`:
+  `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`.
+  Git ignores that folder; `stack sdist` takes the same `--work-dir`.
 - A refactor that should change no compiled code, such as of an `INLINE`
   writer: in a copy, run `stack build` before and after with `--ghc-options`
   set to `-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file`,
