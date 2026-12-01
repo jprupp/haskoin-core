@@ -2,6 +2,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -15,6 +16,11 @@
 module Haskoin.Validation.BitcoinCore.InterpreterSpec
   ( spec,
     parseCoreScript,
+    orFail,
+    singleLeafTaproot,
+    spendContext,
+    key0XOnly,
+    taggedHash,
   )
 where
 
@@ -24,7 +30,7 @@ import Data.Aeson (Value (..))
 import Data.Aeson qualified as A
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Bits (testBit, (.&.))
+import Data.Bits (testBit)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -32,23 +38,22 @@ import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Short (fromShort)
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Serial (deserialize)
-import Data.Char (isDigit, isHexDigit, isSpace)
+import Data.Char (isDigit, isSpace)
 import Data.Int (Int64)
-import Data.List (foldl')
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
-import Data.Scientific (toBoundedInteger)
+import Data.Scientific (Scientific, toBoundedInteger)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
 import Data.Vector qualified as V
-import Data.Word (Word32, Word64)
+import Data.Word (Word64, Word8)
 import Haskoin.Crypto.Hash (Hash256 (..), sha256)
 import Haskoin.Transaction.Common
 import Haskoin.Transaction.Taproot (keyParity)
 import Haskoin.Util.Helpers (decodeHex, encodeHex, readTestFile)
 import Haskoin.Validation.BitcoinCore.Interpreter
-import Haskoin.Validation.BitcoinCore.Interpreter.Flags (allFlags, complementFlags, unionFlags)
+import Haskoin.Validation.BitcoinCore.Interpreter.Flags (complementFlags, unionFlags)
 import Haskoin.Validation.BitcoinCore.Interpreter.Number (encodeNum)
 import Haskoin.Validation.BitcoinCore.Interpreter.Script (opcodeName, pushData)
 import Haskoin.Validation.BitcoinCore.Interpreter.SigHash (legacySigHash, schnorrSigHash)
@@ -65,6 +70,25 @@ spec = describe "Interpreter of Bitcoin Core" $ do
   bip341Spec
   mainnetSpendsSpec
   scriptAssetsSpec
+
+{- Reading the vectors -}
+
+-- | The value of a 'Just', or a failure of the test that names what is
+-- missing.
+orFail :: String -> Maybe a -> a
+orFail what = fromMaybe (error ("missing " <> what))
+
+arrayOf :: Maybe Value -> V.Vector Value
+arrayOf (Just (Array a)) = a
+arrayOf _ = error "not an array"
+
+numberOf :: Maybe Value -> Scientific
+numberOf (Just (Number n)) = n
+numberOf _ = error "not a number"
+
+textOf :: Maybe Value -> Text
+textOf (Just (String t)) = t
+textOf _ = error "not a string"
 
 {- ParseScript of core_io.cpp -}
 
@@ -139,13 +163,14 @@ taggedHash tag m = h (sha256 (t <> t <> m))
 
 -- | The control block and the output key of a tree of one tapscript leaf
 -- under key0, as @TaprootBuilder@ makes them in @script_tests.cpp@.
-singleLeafTaproot :: ByteString -> Maybe (ByteString, ByteString)
-singleLeafTaproot script = do
+-- The first argument is the leaf version.
+singleLeafTaproot :: Word8 -> ByteString -> Maybe (ByteString, ByteString)
+singleLeafTaproot version script = do
   internal <- secKey (B.replicate 31 0 <> B.singleton 1)
-  let leaf = BA.convert (tapleafHash 0xc0 script) :: ByteString
+  let leaf = BA.convert (tapleafHash version script) :: ByteString
   t <- tweak (taggedHash "TapTweak" (key0XOnly <> leaf))
   out <- tweakAddXOnlyPubKey (derivePubKey internal) t
-  return (B.cons (0xc0 + keyParity out) key0XOnly, exportXOnlyPubKey out)
+  return (B.cons (version + keyParity out) key0XOnly, exportXOnlyPubKey out)
 
 -- | Read one entry of @script_tests.json@. 'Nothing' for a comment.
 parseScriptTest :: Value -> Either String (Maybe ScriptTest)
@@ -169,7 +194,7 @@ parseScriptTest v@(Array arr) = case V.toList arr of
           script <- parseCoreScript src
           buildWitness (script : acc) xs
       | s == "#CONTROLBLOCK#" = case acc of
-          script : _ | Just (control, _) <- singleLeafTaproot script -> buildWitness (control : acc) xs
+          script : _ | Just (control, _) <- singleLeafTaproot 0xc0 script -> buildWitness (control : acc) xs
           _ -> Left "no script for the control block"
       | Just bytes <- decodeHex s = buildWitness (bytes : acc) xs
     buildWitness _ _ = Left "bad witness item"
@@ -179,7 +204,7 @@ parseScriptTest v@(Array arr) = case V.toList arr of
         scriptPubKey <-
           if pkStr == "0x51 0x20 #TAPROOTOUTPUT#"
             then case reverse items of
-              _ : script : _ | Just (_, out) <- singleLeafTaproot script -> Right (B.pack [0x51, 0x20] <> out)
+              _ : script : _ | Just (_, out) <- singleLeafTaproot 0xc0 script -> Right (B.pack [0x51, 0x20] <> out)
               _ -> Left "no tapscript for the output"
             else parseCoreScript pkStr
         fl <- parseFlags flagStr
@@ -381,20 +406,20 @@ bip341Spec :: Spec
 bip341Spec = describe "BIP 341 wallet vectors" $
   it "verifies the key path spends, and gives their digests" $ do
     root <- readTestFile "bip341.json" :: IO Value
-    let Just kps = field "keyPathSpending" root
-        Array vectors = kps
+    let kps = orFail "kps" (field "keyPathSpending" root)
+        vectors = arrayOf (Just kps)
     forM_ (V.toList vectors) $ \v -> do
-      let Just given = field "given" v
-          Just raw = hexField "rawUnsignedTx" given
-          Right unsigned = runGetS deserialize raw :: Either String Tx
-          Just (Array utxos) = field "utxosSpent" given
+      let given = orFail "given" (field "given" v)
+          raw = orFail "raw" (hexField "rawUnsignedTx" given)
+          unsigned = either error id (runGetS deserialize raw :: Either String Tx)
+          utxos = arrayOf (field "utxosSpent" given)
           spent =
             [ TxOut (fromIntegral (fromMaybe 0 (toBoundedInteger n :: Maybe Int64))) spk
             | u <- V.toList utxos,
               Just spk <- [hexField "scriptPubKey" u],
               Just (Number n) <- [field "amountSats" u]
             ]
-          Just (Array spends) = field "inputSpending" v
+          spends = arrayOf (field "inputSpending" v)
           witnessOf s = do
             Array w <- field "witness" =<< field "expected" s
             mapM (\case String x -> decodeHex x; _ -> Nothing) (V.toList w)
@@ -406,12 +431,12 @@ bip341Spec = describe "BIP 341 wallet vectors" $
           signed =
             setWitness unsigned [Map.findWithDefault [] i witnesses | i <- [0 .. length unsigned.inputs - 1]]
       length spent @?= length unsigned.inputs
-      let Just ctx = txContext signed spent
+      let ctx = orFail "ctx" (txContext signed spent)
       forM_ (V.toList spends) $ \s -> do
-        let Just i = indexOf s
-            Just expectedHash = hexField "sigHash" =<< field "intermediary" s
-            Just (Number ht) = field "hashType" =<< field "given" s
-            Just hashType = toBoundedInteger ht
+        let i = orFail "i" (indexOf s)
+            expectedHash = orFail "expectedHash" (hexField "sigHash" =<< field "intermediary" s)
+            ht = numberOf (field "hashType" =<< field "given" s)
+            hashType = orFail "hashType" (toBoundedInteger ht)
         fmap (\h -> fromShort h.get) (schnorrSigHash ctx i hashType Nothing Nothing) @?= Just expectedHash
         verifyScript consensusFlags ctx i `shouldBe` Right ()
         verifyScript standardFlags ctx i `shouldBe` Right ()
@@ -422,13 +447,13 @@ mainnetSpendsSpec :: Spec
 mainnetSpendsSpec = describe "Taproot mainnet spends" $
   it "runs the script path spends to the end, with a checker that takes every signature" $ do
     root <- readTestFile "taproot_mainnet_spends.json" :: IO Value
-    let Just (Array spends) = field "spends" root
+    let spends = arrayOf (field "spends" root)
         accepting = nullChecker {checkSchnorr = \_ _ _ _ -> Right ()}
     V.length spends `shouldSatisfy` (> 0)
     forM_ (V.toList spends) $ \s -> do
-      let Just spk = hexField "spentScript" s
-          Just (Array w) = field "witness" s
-          Just items = mapM (\case String x -> decodeHex x; _ -> Nothing) (V.toList w)
+      let spk = orFail "spk" (hexField "spentScript" s)
+          w = arrayOf (field "witness" s)
+          items = orFail "items" (mapM (\case String x -> decodeHex x; _ -> Nothing) (V.toList w))
       verifyScriptWith standardFlags accepting B.empty spk items `shouldBe` Right ()
       -- With a checker that refuses every signature, the commitment still
       -- holds and the refusal is that of a signature
@@ -476,16 +501,16 @@ scriptAssetsSpec = describe "script_assets_test.json" $
         tests <- either fail return result
         length allConsensusFlags `shouldBe` 64
         forM_ tests $ \t -> do
-          let Just raw = hexField "tx" t
-              Right base = runGetS deserialize raw :: Either String Tx
-              Just (Array pv) = field "prevouts" t
-              Just prevouts = forM (V.toList pv) $ \case
+          let raw = orFail "raw" (hexField "tx" t)
+              base = either error id (runGetS deserialize raw :: Either String Tx)
+              pv = arrayOf (field "prevouts" t)
+              prevouts = orFail "prevouts" $ forM (V.toList pv) $ \case
                 String x -> decodeHex x >>= either (const Nothing) Just . runGetS deserialize
                 _ -> Nothing
-              Just (Number idxN) = field "index" t
-              Just idx = toBoundedInteger idxN :: Maybe Int
-              Just (String flagText) = field "flags" t
-              Right testFlags = parseFlags flagText
+              idxN = numberOf (field "index" t)
+              idx = orFail "idx" (toBoundedInteger idxN :: Maybe Int)
+              flagText = textOf (field "flags" t)
+              testFlags = either error id (parseFlags flagText)
               final = field "final" t == Just (Bool True)
               withInput s = do
                 sig <- hexField "scriptSig" s
@@ -496,12 +521,12 @@ scriptAssetsSpec = describe "script_assets_test.json" $
                     Tx version _ outs _ lockTime = base
                 txContext (Tx version ins outs wit lockTime) prevouts
           forM_ (field "success" t) $ \s -> do
-            let Just ctx = withInput s
+            let ctx = orFail "ctx" (withInput s)
             forM_ allConsensusFlags $ \fl ->
               when (final || fl `isSubsetOf` testFlags) $
                 assertBool ("success " <> show fl) (verifyScript fl ctx idx == Right ())
           forM_ (field "failure" t) $ \s -> do
-            let Just ctx = withInput s
+            let ctx = orFail "ctx" (withInput s)
             forM_ allConsensusFlags $ \fl ->
               when (testFlags `isSubsetOf` fl) $
                 assertBool ("failure " <> show fl) (verifyScript fl ctx idx /= Right ())

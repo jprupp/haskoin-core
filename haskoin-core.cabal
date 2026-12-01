@@ -234,6 +234,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.BlockSpec
       Haskoin.Validation.BitcoinCashNode.PolicySpec
       Haskoin.Validation.BitcoinCashNode.TransactionSpec
+      Haskoin.Validation.BitcoinCore.InterpreterEdgeSpec
       Haskoin.Validation.BitcoinCore.InterpreterSpec
       Paths_haskoin_core
   hs-source-dirs:
