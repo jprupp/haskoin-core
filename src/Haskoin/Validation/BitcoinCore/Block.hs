@@ -668,8 +668,9 @@ validateBlock = validateBlockSkipping HashSet.empty
 -- block (a cache entry is the witness id and the flags).
 --
 -- Only witness ids whose scripts passed with 'consensusFlags' belong in the
--- set; a transaction verified with 'standardFlags' alone passes with
--- 'consensusFlags' as well, since the second are a part of the first.
+-- set. A transaction whose scripts passed with the flags of relay
+-- ('Haskoin.Validation.BitcoinCore.Interpreter.standardFlags') passes with
+-- 'consensusFlags' as well, since the flags of a block are a part of them.
 validateBlockSkipping ::
   -- | witness ids of transactions whose scripts are known to pass
   HashSet TxHash ->
@@ -700,7 +701,7 @@ validateBlockWithoutScripts net ctx view block = do
 -- input of each transaction but the coinbase, in the order of the block,
 -- leaving out the transactions whose witness ids are in the set. Nothing
 -- is computed until a check's result is read, so the list can be
--- evaluated in parallel (t'ScriptCheck').
+-- evaluated in parallel, as t'ScriptCheck' explains.
 blockScriptChecks :: HashSet TxHash -> BlockResult -> [ScriptCheck]
 blockScriptChecks skip result =
   concat

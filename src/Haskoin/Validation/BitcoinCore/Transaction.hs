@@ -37,10 +37,10 @@
 -- second, in the order of the node.
 --
 -- The script checks of a transaction are independent of each other, and a
--- 'ScriptCheck' is one of them, a pure value whose result is computed only
+-- t'ScriptCheck' is one of them, a pure value whose result is computed only
 -- when asked for. A caller can evaluate a list of them in parallel, as the
 -- node hands its @CScriptCheck@ objects to a queue of threads: see
--- 'ScriptCheck'.
+-- t'ScriptCheck'.
 --
 -- = Only the rules of today
 --

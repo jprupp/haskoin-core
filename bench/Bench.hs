@@ -587,11 +587,11 @@ headerBenchmarks =
 -- | One block of @data/core_mainnet_blocks.json@ (see
 -- @scripts/fetch-core-blocks.py@), as it is written.
 data MainnetEntry = MainnetEntry
-  { height :: !Word32,
-    parentMtp :: !Word32,
-    mtps :: !(Map.Map Text Word32),
-    block :: !Text,
-    spent :: ![Maybe (Word64, Text, Word32, Bool)]
+  { entryHeight :: !Word32,
+    entryParentMtp :: !Word32,
+    entryMtps :: !(Map.Map Text Word32),
+    entryBlock :: !Text,
+    entrySpent :: ![Maybe (Word64, Text, Word32, Bool)]
   }
 
 instance FromJSON MainnetEntry where
@@ -617,15 +617,15 @@ validationBenchmarks =
       e <- case drop i entries of
         e : _ -> return e
         [] -> fail "Bench: no such block"
-      blk <- either fail return (maybe (Left "bad hex") Right (decodeHex e.block) >>= runGetS deserialize)
+      blk <- either fail return (maybe (Left "bad hex") Right (decodeHex (entryBlock e)) >>= runGetS deserialize)
       let inputs = [inp.outpoint | t <- drop 1 blk.txs, inp <- t.inputs]
           coins =
             Map.fromList
               [ (o, Utxo (TxOut v (fromMaybe B.empty (decodeHex s))) h cb)
-              | (o, Just (v, s, h, cb)) <- zip inputs e.spent
+              | (o, Just (v, s, h, cb)) <- zip inputs (entrySpent e)
               ]
-          ctx = ChainContext e.height e.parentMtp (\h -> Map.lookup (T.pack (show h)) e.mtps)
+          ctx = ChainContext (entryHeight e) (entryParentMtp e) (\h -> Map.lookup (T.pack (show h)) (entryMtps e))
           validate b = either (const False) (const True) (validateBlock btc ctx (`Map.lookup` coins) b)
-      unless (validate blk) $ fail ("Bench: block " <> show e.height <> " does not pass")
-      putStrLn ("block " <> show i <> ": height " <> show e.height <> ", " <> show (length inputs) <> " inputs")
+      unless (validate blk) $ fail ("Bench: block " <> show (entryHeight e) <> " does not pass")
+      putStrLn ("block " <> show i <> ": height " <> show (entryHeight e) <> ", " <> show (length inputs) <> " inputs")
       return (validate, blk)

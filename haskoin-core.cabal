@@ -33,6 +33,7 @@ extra-source-files:
     data/cashtokens_prefix_invalid.json
     data/cashtokens_prefix_valid.json
     data/complex_psbt.json
+    data/core_mainnet_blocks.json
     data/core_script_tests.json
     data/core_signed_txs.json
     data/core_tx_invalid.json

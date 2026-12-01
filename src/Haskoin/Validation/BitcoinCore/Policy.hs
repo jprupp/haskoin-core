@@ -680,7 +680,7 @@ consensusScriptChecks pending = checkInputScripts consensusFlags pending.tx pend
 -- that the inputs spend, in order: whether an input spends a witness
 -- program, of any version but the pay-to-anchor output, directly or as the
 -- redeem script of P2SH (the top of the stack that the input script leaves,
--- 'scriptSigStack'). False for a coinbase.
+-- @scriptSigStack@). False for a coinbase.
 spendsNonAnchorWitnessProg :: Tx -> [TxOut] -> Bool
 spendsNonAnchorWitnessProg tx spent
   | isCoinBase tx = False

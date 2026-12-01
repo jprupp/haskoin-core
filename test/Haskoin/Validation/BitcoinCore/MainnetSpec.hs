@@ -124,6 +124,7 @@ recommit block = case (block.txs, witnessCommitmentIndex block) of
           _ -> B.replicate 32 0
         root = runPutS (serialize (blockWitnessMerkleRoot block))
         commitment = runPutS (serialize (doubleSHA256 (root <> reserved)))
+        commit :: TxOut -> TxOut
         commit o = TxOut o.value (B.take 6 o.script <> commitment <> B.drop 38 o.script)
         outs' = [if j == pos then commit o else o | (j, o) <- zip [0 ..] outs]
         txs' = Tx v ins outs' ws l : rest
