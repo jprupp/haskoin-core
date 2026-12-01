@@ -14,6 +14,7 @@ module Haskoin.Validation.BitcoinCore.FuzzSpec (spec) where
 
 import BitcoinCore (aroundNodeWith)
 import Haskoin.Validation.BitcoinCore.Fuzz
+import Haskoin.Validation.BitcoinCore.MempoolFuzz
 import Haskoin.Validation.Fuzz
 import Test.Hspec
 
@@ -26,6 +27,14 @@ spec = do
   group' "transactions in the mempool" Relay
   group' "transactions in a block" InBlock
   group' "blocks" WholeBlock
+  -- the mempool, step by step: a case is a scenario of steps
+  describe "Bitcoin Core fuzzer, the mempool step by step" $
+    aroundNodeWith [] startCoreMempoolHarness $
+      it "answers every step as the node does" $ \h -> do
+        -- a scenario costs seconds here: five in the short run
+        cfg <- readConfig 5
+        report <- runTarget cfg {batch = min cfg.batch 20} (coreMempoolTarget h)
+        [(n, d) | (n, d, _) <- report.mismatches] `shouldBe` []
   where
     -- each kind against a node of its own, which checks the scripts of a
     -- block on several threads, as a node with several cores does

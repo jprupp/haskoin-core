@@ -309,7 +309,9 @@ buildTx m wallet p = Just (signed (feeFor (sizeOf (signed (feeFor unsignedSize))
 -- | The outputs of a transaction as coins, at the height of the next block.
 outsOf :: Model -> Tx -> Wallet
 outsOf m tx =
-  [(OutPoint (txId tx) (fromIntegral n), Utxo o (fromIntegral m.tipHeight + 1) False) | (n, o) <- zip [0 :: Int ..] tx.outputs]
+  [ (OutPoint (txId tx) (fromIntegral n), Utxo o (fromIntegral m.tipHeight + 1) False)
+  | (n, o) <- zip [0 :: Int ..] tx.outputs
+  ]
 
 -- | Run a scenario, and give the first step where the two sides differ, as
 -- the answers of both, or the same text for both when none does.
@@ -343,7 +345,9 @@ runScenario ref s = do
     verdictOf results = case [(a, b) | (a, b) <- results, a /= b] of
       (a, b) : _ -> Compared {node = a, library = b, excluded = Nothing, raw = ""}
       [] -> Compared {node = "", library = "", excluded = Nothing, raw = ""}
-    outsOfAt h tx = [(OutPoint (txId tx) (fromIntegral k), Utxo o (fromIntegral h) False) | (k, o) <- zip [0 :: Int ..] tx.outputs]
+    outsOfAt h tx =
+      [ (OutPoint (txId tx) (fromIntegral k), Utxo o (fromIntegral h) False) | (k, o) <- zip [0 :: Int ..] tx.outputs
+      ]
 
 data Coin = Coin {outpoint :: !OutPoint, utxo :: !Utxo}
 
@@ -482,7 +486,9 @@ stepMine ref = do
   blk <- getBlock m.node (String hash)
   (_, _, mtp) <- tipOf m.node
   let h = m.tipHeight + 1
-      spent = [(i.outpoint, u) | t <- blk.txs, not (isCoinbase t), i <- t.inputs, Just u <- [Map.lookup i.outpoint m.chain]]
+      spent =
+        [ (i.outpoint, u) | t <- blk.txs, not (isCoinbase t), i <- t.inputs, Just u <- [Map.lookup i.outpoint m.chain]
+        ]
       inBlock = Map.fromList [(i.outpoint, ()) | t <- blk.txs, i <- t.inputs]
       chain1 = foldl (flip Map.delete) m.chain (map fst spent)
       chain2 =
@@ -495,7 +501,9 @@ stepMine ref = do
             not (Map.member (OutPoint (txId t) (fromIntegral n)) inBlock)
           ]
       (_, pool') = removeForBlock m.now blk.txs m.mpool
-  writeIORef ref m {mpool = pool', chain = chain2, tipHeight = h, tipHash = hash, mtp, blocks = (hash, blk, spent) : m.blocks}
+  writeIORef
+    ref
+    m {mpool = pool', chain = chain2, tipHeight = h, tipHash = hash, mtp, blocks = (hash, blk, spent) : m.blocks}
   stateDiff ref ("mine", "mine")
 
 -- | The node invalidates the last block of the scenario; the model
@@ -567,7 +575,8 @@ compareState ref = do
         ]
   info <- rpc node "getmempoolinfo" []
   let (minRate, pool1) = getMinFee m0.now maxMempoolBytes m0.mpool
-  infoTheirs <- forM ["size", "bytes", "usage"] $ \k -> (\n -> n >>= toBoundedInteger :: Maybe Int) . numberOf <$> at k info
+  let int n = n >>= toBoundedInteger :: Maybe Int
+  infoTheirs <- forM ["size", "bytes", "usage"] $ \k -> int . numberOf <$> at k info
   minfee <- satsOf <$> at "mempoolminfee" info
   list <- rpc node "getdsprooflist" [Number 2, Bool (not m0.jumped)]
   proofsTheirs <- forM (arrayOf list) $ \p -> do
@@ -583,7 +592,16 @@ compareState ref = do
             showPart "getrawmempool" (sortOn fst ours)
           ),
           ( showPart "getmempoolinfo" (infoTheirs, minfee),
-            showPart "getmempoolinfo" (map Just [poolSize pool1, totalTxSize pool1, dynamicMemoryUsage pool1], Just (max minRate 1000))
+            showPart
+              "getmempoolinfo"
+              ( map
+                  Just
+                  [ poolSize pool1,
+                    totalTxSize pool1,
+                    dynamicMemoryUsage pool1
+                  ],
+                Just (max minRate 1000)
+              )
           ),
           (showPart "getdsprooflist" (sort proofsTheirs), showPart "getdsprooflist" (sort proofsOurs))
         ]

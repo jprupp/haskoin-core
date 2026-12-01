@@ -472,6 +472,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
       Haskoin.Validation.BitcoinCore.Mempool.RelaySpec
       Haskoin.Validation.BitcoinCore.Mempool.TxGraphSpec
+      Haskoin.Validation.BitcoinCore.MempoolFuzz
       Haskoin.Validation.BitcoinCore.PolicySpec
       Haskoin.Validation.BitcoinCore.SnapshotSpec
       Haskoin.Validation.BitcoinCore.TransactionSpec

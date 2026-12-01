@@ -28,11 +28,32 @@
 -- Every scenario starts on an empty pool: it mines a block, which takes
 -- what the pool held and matures one more coinbase, the coin it spends.
 -- Every coin is locked by P2SH to @OP_TRUE@, so no script decides a case.
-module Haskoin.Validation.BitcoinCore.Mempool.NodeSpec (spec) where
+module Haskoin.Validation.BitcoinCore.Mempool.NodeSpec
+  ( spec,
+
+    -- * The steps, for the fuzzer of the mempool
+    World (..),
+    TestView (..),
+    PackageView (..),
+    setup,
+    sendStep,
+    testStep,
+    packageStep,
+    mineStep,
+    invalidateStep,
+    waitStep,
+    prioritiseStep,
+    poolViews,
+    sameInfo,
+    spend,
+    spendV,
+    out,
+    op,
+    filler,
+  )
+where
 
 import BitcoinCore
-import PeerWire
-import ProtocolDiff (peerVersion)
 import Control.Exception (try)
 import Control.Lens ((^?))
 import Control.Monad (forM, forM_, when)
@@ -64,7 +85,13 @@ import Haskoin.Util (decodeHex, encodeHex)
 import Haskoin.Validation.BitcoinCore.CoreSpec (anyoneScript, anyoneSig, subsidy)
 import Haskoin.Validation.BitcoinCore.Mempool.Accept
 import Haskoin.Validation.BitcoinCore.Mempool.Feerate
+import Haskoin.Validation.BitcoinCore.Mempool.Interface
 import Haskoin.Validation.BitcoinCore.Mempool.Orphanage (OrphanInfo (..), getOrphanTransactions)
+import Haskoin.Validation.BitcoinCore.Mempool.Packages
+import Haskoin.Validation.BitcoinCore.Mempool.Pool (Entry (..), Pool, PoolOptions (..))
+import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as P
+import Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
+import Haskoin.Validation.BitcoinCore.Mempool.Reorg
 import Haskoin.Validation.BitcoinCore.Mempool.TxDownload
   ( ConnectionInfo (..),
     TxDownloadManager (..),
@@ -77,15 +104,11 @@ import Haskoin.Validation.BitcoinCore.Mempool.TxDownload
     receivedTx,
   )
 import Haskoin.Validation.BitcoinCore.Mempool.TxRequest (GenTxid (..), genTxidHash)
-import Haskoin.Validation.BitcoinCore.Mempool.Interface
-import Haskoin.Validation.BitcoinCore.Mempool.Packages
-import Haskoin.Validation.BitcoinCore.Mempool.Pool (Entry (..), Pool, PoolOptions (..))
-import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as P
 import Haskoin.Validation.BitcoinCore.Policy (FeeRate (..), Policy, defaultPolicy, feeRateFee)
-import Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
-import Haskoin.Validation.BitcoinCore.Mempool.Reorg
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common
+import PeerWire
+import ProtocolDiff (peerVersion)
 import Test.Hspec
 
 -- | The chain as the node has it, the pool of the library and the model.
