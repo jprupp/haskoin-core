@@ -66,6 +66,11 @@ replay net parent0 h0 st0 coins0 = go parent0 h0 st0 coins0
       let coins' = applyChanges p.changes coins
       (Step h b p coins' :) <$> go b.header (h + 1) p.state coins' rest
 
+-- | The refusal of a replay, or the number of blocks it connected: what a
+-- test compares, small enough for a failure to print.
+refusal :: Either (BlockHeight, InvalidBlock) [Step] -> Either (BlockHeight, InvalidBlock) Int
+refusal = fmap length
+
 -- | The block at a height of a chain that starts at height 1.
 blockAt :: [Block] -> BlockHeight -> Block
 blockAt chain h = case drop (fromIntegral h - 1) chain of
@@ -100,17 +105,17 @@ tipAt = 106
 pinnedHeights :: [BlockHeight]
 pinnedHeights = [50, 102, 105]
 
--- | A set with one coin changed: the value of the coinbase of block 70.
+-- | A set with one coin changed: the value of the coinbase of block 30.
 changeOne, dropOne, addOne :: [Block] -> UtxoMap -> UtxoMap
 changeOne chain coins = utxoMapFromList [(op, f op u) | (op, u) <- utxoMapToList coins]
   where
-    target = fst (coinbaseCoin (blockAt chain 70))
+    target = fst (coinbaseCoin (blockAt chain 30))
     f op u
       | op == target = Utxo (TxOut (u.output.value + 1) u.output.script) u.height u.coinbase
       | otherwise = u
 
--- | A set without the coinbase of block 71.
-dropOne chain coins = utxoMapFromList [c | c <- utxoMapToList coins, fst c /= fst (coinbaseCoin (blockAt chain 71))]
+-- | A set without the coinbase of block 31.
+dropOne chain coins = utxoMapFromList [c | c <- utxoMapToList coins, fst c /= fst (coinbaseCoin (blockAt chain 31))]
 
 -- | A set with a coin that no block made.
 addOne chain coins = utxoMapFromList (extra : utxoMapToList coins)
@@ -186,18 +191,20 @@ pinnedSpec net = describe net.name $ do
             withoutUtxoHash s.processed.state,
             s.coins
           )
-    map strip carried `shouldBe` map strip plain
+    (map strip carried == map strip plain) `shouldBe` True
   it "without the hash, gives the same results whether entries are pinned or not" $ do
-    run pinned (genesisState net) `shouldBe` Right plain
+    -- compared with (==): a failure of 'shouldBe' would print and diff
+    -- every step, gigabytes of text
+    (run pinned (genesisState net) == Right plain) `shouldBe` True
     map (chainStateUtxoHash . (.processed.state)) plain `shouldBe` map (const Nothing) plain
   forM_ corruptions $ \(name, c) -> do
     it ("refuses a set with " <> name <> " at the next pinned height") $ do
       let (coins, st) = corruptedAt c 60
           theirs = either (error . show) id (replay anchored (headerAt 60) 61 (withoutUtxoHash st) coins (from 60))
           actual = utxoCommitment (hashUtxoMap net (stepAt theirs 102).coins)
-      replay pinned (headerAt 60) 61 st coins (from 60)
+      refusal (replay pinned (headerAt 60) 61 st coins (from 60))
         `shouldBe` Left (102, PinnedCommitmentMismatch 102 (pinnedValue 102) actual)
-      fmap (const ()) (replay pinned (headerAt 60) 61 st coins (take 41 (from 60))) `shouldBe` Right ()
+      refusal (replay pinned (headerAt 60) 61 st coins (take 41 (from 60))) `shouldBe` Right 41
     it ("refuses a set with " <> name <> " above the anchor, at the next pinned height") $ do
       let (coins, st) = corruptedAt c anchorAt
       fmap (const ()) (replay pinned (headerAt anchorAt) 104 st coins (from anchorAt))
@@ -262,10 +269,10 @@ pinnedSpec net = describe net.name $ do
         cb = coinbaseCoin . blockAt chain
         a101 = blockOn net 2 (headerAt 100) 101 [spendWith 0xfffffffe (cb 1)]
         a102 = blockOn net 2 a101.header 102 [spend (txCoin 0 a101)]
-    replay pinned (headerAt 100) 101 st100 coins100 [a101, a102]
+    refusal (replay pinned (headerAt 100) 101 st100 coins100 [a101, a102])
       `shouldBe` Left (102, PinnedBlockMismatch 102 (hashOf 102) (headerHash a102.header))
-    fmap (map (.processed.state)) (replay pinned (headerAt 100) 101 st100 coins100 (from 100))
-      `shouldBe` Right [stateAt carried h | h <- [101 .. tipAt]]
+    fmap (map (commitmentOf . (.processed.state))) (replay pinned (headerAt 100) 101 st100 coins100 (from 100))
+      `shouldBe` Right [commitmentOf (stateAt carried h) | h <- [101 .. tipAt]]
   where
     fst' (a, _, _) = a
 
