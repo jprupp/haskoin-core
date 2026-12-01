@@ -215,9 +215,11 @@ library
       Haskoin.Validation.BitcoinCore.Mempool.Ephemeral
       Haskoin.Validation.BitcoinCore.Mempool.Feerate
       Haskoin.Validation.BitcoinCore.Mempool.Interface
+      Haskoin.Validation.BitcoinCore.Mempool.Orphanage
       Haskoin.Validation.BitcoinCore.Mempool.Packages
       Haskoin.Validation.BitcoinCore.Mempool.Rbf
       Haskoin.Validation.BitcoinCore.Mempool.Reorg
+      Haskoin.Validation.BitcoinCore.Mempool.RollingBloom
       Haskoin.Validation.BitcoinCore.Mempool.Truc
       Haskoin.Validation.BitcoinCore.Policy
       Haskoin.Validation.BitcoinCore.Transaction
@@ -329,6 +331,8 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.InterpreterEdgeSpec
       Haskoin.Validation.BitcoinCore.InterpreterSpec
       Haskoin.Validation.BitcoinCore.MainnetSpec
+      Haskoin.Validation.BitcoinCore.Mempool.NodeSpec
+      Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
       Haskoin.Validation.BitcoinCore.PolicySpec
       Haskoin.Validation.BitcoinCore.SnapshotSpec
       Haskoin.Validation.BitcoinCore.TransactionSpec
