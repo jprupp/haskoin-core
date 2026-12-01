@@ -97,10 +97,10 @@ import Numeric (showIntAtBase)
 -- The cluster mempool
 import Haskoin.Validation.BitcoinCore.Mempool.Accept qualified as CoreAccept
 import Haskoin.Validation.BitcoinCore.Mempool.BitSet qualified as MempoolSet
-import Haskoin.Validation.BitcoinCore.Mempool.Engine qualified as CoreEngine
 import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac qualified as MempoolFee
 import Haskoin.Validation.BitcoinCore.Mempool.Linearize qualified as MempoolLin
 import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as CorePool
+import Haskoin.Validation.BitcoinCore.Policy qualified as CorePolicy
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -988,7 +988,7 @@ acceptOps ~(MempoolBox p) =
     bench "accept a package of a parent and the child that pays for it" $ whnf package p
   ]
   where
-    opts = CoreAccept.defaultMempoolOptions
+    opts = CorePolicy.defaultPolicy
     single k = acceptTx (9000000 + k) [] 99000
     accepted r = case r of
       CoreAccept.Accepted {} -> 1 :: Int
@@ -1002,12 +1002,11 @@ acceptOps ~(MempoolBox p) =
       let step (n, q) t =
             let (r, q') = CoreAccept.acceptToMemoryPool opts acceptContext False False q t
              in (n + accepted r, q')
-          (count, CoreEngine.EnginePool q1) = foldl step (0, CoreEngine.EnginePool q0) ts
+          (count, q1) = foldl step (0, q0) ts
        in expect (length ts) grown count q0 q1
     (parent, child) = acceptPackage
     package q0 =
-      let (r, CoreEngine.EnginePool q1) =
-            CoreAccept.processNewPackage opts acceptContext False Nothing (CoreEngine.EnginePool q0) [parent, child]
+      let (r, q1) = CoreAccept.processNewPackage opts acceptContext False Nothing q0 [parent, child]
        in expect 2 2 (sum (map accepted (Map.elems r.results))) q0 q1
 
 -- | Pay to script hash of @OP_TRUE@, which the relay rules take as

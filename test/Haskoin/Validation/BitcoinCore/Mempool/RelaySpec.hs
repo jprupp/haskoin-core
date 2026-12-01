@@ -19,11 +19,10 @@ import Haskoin.Crypto (doubleSHA256, sha256)
 import Haskoin.Crypto.Hash (Hash256 (get))
 import Haskoin.Transaction.Common
 import Haskoin.Validation.BitcoinCore.Mempool.Feerate
-import Haskoin.Validation.BitcoinCore.Mempool.Interface (FeeFrac (..))
+import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac (FeeFrac (..), compareChunks)
 import Haskoin.Validation.BitcoinCore.Mempool.Orphanage
 import Haskoin.Validation.BitcoinCore.Mempool.Packages
-import Haskoin.Validation.BitcoinCore.Mempool.Rbf (compareChunks)
-import Haskoin.Validation.BitcoinCore.Mempool.RollingBloom
+import Haskoin.Network.Bloom.Rolling
 import Haskoin.Validation.BitcoinCore.Mempool.TxRequest qualified as R
 import Haskoin.Validation.BitcoinCore.Policy (maxStandardTxWeight)
 import Haskoin.Validation.BitcoinCore.Transaction (transactionWeight)
@@ -153,7 +152,7 @@ spec = describe "Mempool relay without a node" $ do
         item n = fromShort (sha256 (B.pack [fromIntegral n, fromIntegral (n `div` 256), 7])).get
     it "the size and hash functions of the filters of the node" $ do
       rollingHashFuncs (rollingBloom 120000 0.000001 0) `shouldBe` 20
-      length (rollingWords (rollingBloom 100 0.01 0)) `shouldBe` 46
+      rollingWords (rollingBloom 100 0.01 0) `shouldBe` 46
     it "remembers the last 100 of 100" $ do
       let f = foldl (flip rollingInsert) (rollingBloom 100 0.01 1234) (map item [0 .. 398])
       all (\n -> rollingContains (item n) f) [299 .. 398] `shouldBe` True

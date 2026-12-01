@@ -100,7 +100,6 @@ extra-source-files:
     doc/validation/audit-bitcoin-cash-node.md
     doc/validation/liquid-haskell.md
     doc/validation/mempool-bitcoin-cash-node.md
-    doc/validation/mempool-bitcoin-core-policy.md
     doc/validation/mempool-bitcoin-core.md
     doc/validation/README.md
 
@@ -248,7 +247,6 @@ library
       Haskoin.Validation.BitcoinCore.Mempool.Random
       Haskoin.Validation.BitcoinCore.Mempool.Rbf
       Haskoin.Validation.BitcoinCore.Mempool.Reorg
-      Haskoin.Validation.BitcoinCore.Mempool.RollingBloom
       Haskoin.Validation.BitcoinCore.Mempool.Truc
       Haskoin.Validation.BitcoinCore.Mempool.TxDownload
       Haskoin.Validation.BitcoinCore.Mempool.TxGraph
@@ -377,6 +375,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.InterpreterSpec
       Haskoin.Validation.BitcoinCore.MainnetSpec
       Haskoin.Validation.BitcoinCore.Mempool.FeeFracSpec
+      Haskoin.Validation.BitcoinCore.Mempool.InvariantSpec
       Haskoin.Validation.BitcoinCore.Mempool.LinearizeSpec
       Haskoin.Validation.BitcoinCore.Mempool.NodeSpec
       Haskoin.Validation.BitcoinCore.Mempool.PoolCoreSpec

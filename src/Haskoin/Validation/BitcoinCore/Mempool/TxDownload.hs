@@ -17,7 +17,7 @@
 -- Bitcoin Core 32.1, as a value. It holds the tracker of announcements
 -- ("Haskoin.Validation.BitcoinCore.Mempool.TxRequest"), the orphanage
 -- ("Haskoin.Validation.BitcoinCore.Mempool.Orphanage") and three rolling
--- filters ("Haskoin.Validation.BitcoinCore.Mempool.RollingBloom"):
+-- filters ("Haskoin.Network.Bloom.Rolling", the one filter of both nodes):
 --
 -- * the recent rejects: witness ids (and some ids) of transactions the
 --   mempool refused, not fetched again until the tip changes;
@@ -93,7 +93,7 @@ import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..
 import Haskoin.Validation.BitcoinCore.Mempool.Orphanage (NodeId, Orphanage)
 import Haskoin.Validation.BitcoinCore.Mempool.Orphanage qualified as Orphanage
 import Haskoin.Validation.BitcoinCore.Mempool.Packages (packageHash)
-import Haskoin.Validation.BitcoinCore.Mempool.RollingBloom
+import Haskoin.Network.Bloom.Rolling
 import Haskoin.Validation.BitcoinCore.Mempool.TxRequest (GenTxid (..), TxRequestTracker, genTxidHash)
 import Haskoin.Validation.BitcoinCore.Mempool.TxRequest qualified as TxRequest
 import Haskoin.Validation.BitcoinCore.Transaction (TxValidationResult (..))

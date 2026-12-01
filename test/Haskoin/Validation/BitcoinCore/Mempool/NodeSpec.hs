@@ -4,16 +4,26 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | The relay rules that need a mempool, against a regtest node of Bitcoin
--- Core 32.1: scenarios of transactions and packages sent to the node and,
--- in the same order, to the library over the model pool of
--- "Haskoin.Validation.BitcoinCore.Mempool.ReferencePool". After each step
--- the answers are compared (@sendrawtransaction@, @testmempoolaccept@,
+-- | The mempool against a regtest node of Bitcoin Core 32.1: scenarios of
+-- transactions, packages, blocks and reorganisations given to the node
+-- and, in the same order, to the library: the relay rules of
+-- "Haskoin.Validation.BitcoinCore.Mempool.Accept" on the pool of
+-- "Haskoin.Validation.BitcoinCore.Mempool.Pool". After each step the
+-- answers are compared (@sendrawtransaction@, @testmempoolaccept@,
 -- @submitpackage@: verdicts, reject strings and their details, sizes,
 -- fees, fee rates), then the two pools (@getrawmempool@,
 -- @getmempoolentry@).
+--
+-- The same steps run on a second pool, the model of
+-- "Haskoin.Validation.BitcoinCore.Mempool.ReferencePool", which must give
+-- the answers of the first and hold the same transactions after each: a
+-- fault of the pool of the library that the node happens not to show is
+-- still a difference with the model. The model is never full, so the
+-- scenarios of a full pool run without it.
 --
 -- Every scenario starts on an empty pool: it mines a block, which takes
 -- what the pool held and matures one more coinbase, the coin it spends.
@@ -23,7 +33,7 @@ module Haskoin.Validation.BitcoinCore.Mempool.NodeSpec (spec) where
 import BitcoinCore
 import Control.Exception (try)
 import Control.Lens ((^?))
-import Control.Monad (forM, forM_)
+import Control.Monad (forM, forM_, when)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -37,7 +47,7 @@ import Data.IORef
 import Data.Int (Int64)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe)
 import Data.Scientific (Scientific)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -51,23 +61,46 @@ import Haskoin.Validation.BitcoinCore.Mempool.Accept
 import Haskoin.Validation.BitcoinCore.Mempool.Feerate
 import Haskoin.Validation.BitcoinCore.Mempool.Interface
 import Haskoin.Validation.BitcoinCore.Mempool.Packages
+import Haskoin.Validation.BitcoinCore.Mempool.Pool (Entry (..), Pool, PoolOptions (..))
+import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as P
+import Haskoin.Validation.BitcoinCore.Policy (FeeRate (..), Policy, defaultPolicy, feeRateFee)
 import Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
 import Haskoin.Validation.BitcoinCore.Mempool.Reorg
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common
 import Test.Hspec
 
--- | The chain as the node has it, and the model pool.
+-- | The chain as the node has it, the pool of the library and the model.
 data World = World
   { node :: !Node,
     tip :: !Word32,
     hashes :: !(Map.Map Word32 BlockHash),
     mtps :: !(Map.Map Word32 Word32),
     coinbases :: !(Map.Map Word32 TxHash),
-    pool :: !RefPool,
+    pool :: !Pool,
+    model :: !RefPool,
+    -- | whether the model follows (not when the pool can be full)
+    withModel :: !Bool,
+    policy :: !Policy,
     -- | the blocks mined by the tests, for the time of the next
-    mined :: !Integer
+    mined :: !Integer,
+    -- | the time of the node (@setmocktime@), in seconds
+    clock :: !Int64
   }
+
+-- | One step on the pool of the library and on the model: the two must
+-- give the same view of the answer and hold the same transactions after.
+-- The pool is settled after each step, as a regtest node checks its pool
+-- (and so orders every cluster) after each.
+onBoth :: (Eq b, Show b) => IORef World -> (a -> b) -> (forall p. (MempoolEngine p) => p -> (a, p)) -> IO a
+onBoth ref view f = do
+  w <- readIORef ref
+  let (a, p) = f w.pool
+      (m, q) = f w.model
+  when w.withModel $
+    (view m, refTxids q) `shouldBe` (view a, sort (map (\(e :: Entry) -> e.txid) (P.entryAll p)))
+  writeIORef ref w {pool = P.settle p, model = q}
+  return a
 
 -- | Read the blocks above this height again (all after a reorganisation).
 syncChain :: World -> IO World
@@ -135,7 +168,7 @@ contextFor w txs = do
             },
         coins = (`Map.lookup` coins),
         blockHashAt = (`Map.lookup` w.hashes),
-        now = 2000000000
+        now = w.clock
       }
 
 hexTx :: Tx -> Value
@@ -169,7 +202,7 @@ freshCoin w = OutPoint (Map.findWithDefault (TxHash (nullOutPoint.hash).get) (w.
 -- * The steps, on both sides
 
 -- | Mine a block on the node, with what its pool holds, and do the same to
--- the model.
+-- the library. The clock moves ten minutes first.
 mineStep :: IORef World -> IO ()
 mineStep ref = do
   w <- readIORef ref
@@ -177,12 +210,22 @@ mineStep ref = do
   descriptor <- textAt "descriptor" info
   -- a time of its own for each block, so that a block mined again after
   -- another of the same height was invalidated is not that block
-  _ <- rpc w.node "setmocktime" [Number (fromInteger (1900000000 + w.mined * 600))]
+  let clock = w.clock + 600
+  _ <- rpc w.node "setmocktime" [Number (fromIntegral clock)]
   hashes <- rpc w.node "generatetodescriptor" [Number 1, String descriptor]
   txs <- concat <$> mapM (blockTxs w.node) (toList (fromMaybe mempty (hashes ^? _Array)))
   w' <- syncChain w
-  let (_, pool', _) = connectBlock 0 txs (emptyDisconnected maxDisconnectedTxPoolBytes, w'.pool)
-  writeIORef ref w' {pool = pool', mined = w.mined + 1}
+  writeIORef ref w' {mined = w.mined + 1, clock}
+  onBoth ref id $ \p ->
+    let (_, p', _) = connectBlock clock txs (emptyDisconnected maxDisconnectedTxPoolBytes, p) in ((), p')
+
+-- | Move the clock of the node and of the library, without a block.
+waitStep :: IORef World -> Int64 -> IO ()
+waitStep ref seconds = do
+  w <- readIORef ref
+  let clock = w.clock + seconds
+  _ <- rpc w.node "setmocktime" [Number (fromIntegral clock)]
+  writeIORef ref w {clock}
 
 blockTxs :: Node -> Value -> IO [Tx]
 blockTxs node hash = do
@@ -192,38 +235,57 @@ blockTxs node hash = do
     Left e -> fail e
     Right (Block _ txs) -> return txs
 
--- | Take the tip off on the node, and do the same to the model.
-invalidateStep :: IORef World -> IO ()
+-- | Take the tip off on the node, and do the same to the library.
+invalidateStep :: IORef World -> IO BlockHash
 invalidateStep ref = do
   w <- readIORef ref
   let tipHash = Map.findWithDefault (BlockHash (nullOutPoint.hash).get) w.tip w.hashes
   txs <- blockTxs w.node (String (blockHashToHex tipHash))
   _ <- rpc w.node "invalidateblock" [String (blockHashToHex tipHash)]
   w' <- syncChain w
-  ctx <- contextFor w' (txs <> map (.tx) (poolEntries w'.pool))
-  let (d, p) = disconnectBlock txs (emptyDisconnected maxDisconnectedTxPoolBytes, w'.pool)
-      (_, p') = maybeUpdateMempoolForReorg defaultMempoolOptions ctx True d p
-  writeIORef ref w' {pool = p'}
+  ctx <- contextFor w' (txs <> map (\(e :: Entry) -> e.tx) (P.entryAll w'.pool))
+  writeIORef ref w'
+  onBoth ref id $ \p ->
+    let (d, p1) = disconnectBlock txs (emptyDisconnected maxDisconnectedTxPoolBytes, p)
+        (_, p2) = maybeUpdateMempoolForReorg w'.policy ctx True d p1
+     in ((), p2)
+  return tipHash
+
+-- | Put a block taken off back on the node (@reconsiderblock@), and
+-- connect it in the library: the chain must be one block longer.
+reconsiderStep :: IORef World -> BlockHash -> IO ()
+reconsiderStep ref hash = do
+  w <- readIORef ref
+  _ <- rpc w.node "reconsiderblock" [String (blockHashToHex hash)]
+  txs <- blockTxs w.node (String (blockHashToHex hash))
+  w' <- syncChain w
+  w'.tip `shouldBe` w.tip + 1
+  writeIORef ref w'
+  onBoth ref id $ \p ->
+    let (_, p', _) = connectBlock w'.clock txs (emptyDisconnected maxDisconnectedTxPoolBytes, p) in ((), p')
 
 -- | @sendrawtransaction@ with no limit on the fee rate, on both sides; the
 -- error is the message of the node.
 sendStep :: IORef World -> Tx -> IO (Either Text Text, Either Text Text)
-sendStep ref tx = do
+sendStep ref = sendStepMax ref 0
+
+-- | @sendrawtransaction@ with a @maxfeerate@ in satoshi for 1000 virtual
+-- bytes (0 for none).
+sendStepMax :: IORef World -> Int64 -> Tx -> IO (Either Text Text, Either Text Text)
+sendStepMax ref maxRate tx = do
   w <- readIORef ref
-  n <- try (rpc w.node "sendrawtransaction" [hexTx tx, Number 0])
+  n <- try (rpc w.node "sendrawtransaction" [hexTx tx, Number (fromIntegral maxRate / 100000000)])
   let nodeAnswer = case n of
         Left (RpcError _ e) -> Left (fromMaybe "?" (e ^? key "message" . _String))
         Right v -> Right (fromMaybe "?" (v ^? _String))
   ctx <- contextFor w [tx]
-  let txid = txHash tx
-      inChain = any (\k -> isJust (ctx.coins (OutPoint txid k))) [0 .. fromIntegral (length tx.outputs) - 1]
-      (libAnswer, pool')
-        | inChain = (Left "Transaction outputs already in utxo set", w.pool)
-        | entryExists w.pool txid = (Right (txHashToHex txid), w.pool)
-        | otherwise = case acceptToMemoryPool defaultMempoolOptions ctx False False w.pool tx of
-            (Accepted {}, p) -> (Right (txHashToHex txid), p)
-            (r, p) -> (Left (maybe "?" (txStateString tx) (resultError r)), p)
-  writeIORef ref w {pool = pool'}
+  -- the fee of the rate for the virtual size, as the call computes it
+  let maxFee = feeRateFee (FeeRate maxRate) (fromIntegral ((transactionWeight tx + 3) `div` 4))
+  libAnswer <- onBoth ref id $ \p -> case broadcastTransaction w.policy ctx maxFee p tx of
+    (Right _, p') -> (Right (txHashToHex (txHash tx)), p')
+    (Left AlreadyInUtxoSet, p') -> (Left "Transaction outputs already in utxo set", p')
+    (Left MaxFeeExceeded, p') -> (Left "Fee exceeds maximum configured by user (e.g. -maxtxfee, maxfeerate)", p')
+    (Left (BroadcastRejected e), p') -> (Left (txStateString tx e), p')
   return (nodeAnswer, libAnswer)
 
 -- | What @testmempoolaccept@ shows of one transaction.
@@ -259,8 +321,8 @@ testStep ref txs = do
         | o <- toList (fromMaybe mempty (r ^? _Array))
         ]
   ctx <- contextFor w txs
-  let result = testMempoolAccept defaultMempoolOptions ctx w.pool txs
-      pkgErr = case result.packageError of
+  result <- onBoth ref id (\p -> testMempoolAccept w.policy ctx p txs)
+  let pkgErr = case result.packageError of
         Just e | packageResult e == PackagePolicy -> Just (packageStateString e)
         _ -> Nothing
       libViews = [view t pkgErr (Map.lookup (txWitnessHash t) result.results) | t <- txs]
@@ -309,9 +371,16 @@ data PackageView = PackageView
 -- message of the package, the view of each transaction, and the ids of
 -- what it replaced. An error of the call itself is the message.
 packageStep :: IORef World -> [Tx] -> IO (Either Text PackageAnswer, Either Text PackageAnswer)
-packageStep ref txs = do
+packageStep ref = packageStepMax ref 0
+
+-- | @submitpackage@ with a @maxfeerate@ in satoshi for 1000 virtual bytes
+-- (0 for none).
+packageStepMax :: IORef World -> Int64 -> [Tx] -> IO (Either Text PackageAnswer, Either Text PackageAnswer)
+packageStepMax ref maxRate txs = do
   w <- readIORef ref
-  r <- try (rpc w.node "submitpackage" [Array (fmap hexTx (fromListV txs)), Number 0])
+  r <-
+    try $
+      rpc w.node "submitpackage" [Array (fmap hexTx (fromListV txs)), Number (fromIntegral maxRate / 100000000)]
   let nodeAnswer = case r of
         Left (RpcError _ e) -> Left (fromMaybe "?" (e ^? key "message" . _String))
         Right v ->
@@ -331,17 +400,17 @@ packageStep ref txs = do
               replaced = maybe [] textList (v ^? key "replaced-transactions")
            in Right (fromMaybe "" (v ^? key "package_msg" . _String), sortViews views, sort replaced)
   ctx <- contextFor w txs
-  let (result, pool') = processNewPackage defaultMempoolOptions ctx False Nothing w.pool txs
-      msg = maybe "success" packageStateString result.packageError
-      views = [view t (Map.lookup (txWitnessHash t) result.results) | t <- txs]
-      replaced = sort [txHashToHex (txHash x) | Accepted {replaced = rs} <- Map.elems result.results, x <- rs]
-      libAnswer
-        | length txs > 1 && not (isChildWithParentsTree txs) =
-            Left "package topology disallowed. not child-with-parents or parents depend on each other."
-        | otherwise = Right (msg, sortViews views, replaced)
-  case libAnswer of
-    Right _ -> writeIORef ref w {pool = pool'}
-    Left _ -> return ()
+  let limit = if maxRate == 0 then Nothing else Just (feerate maxRate 1000)
+      answer :: PackageMempoolAcceptResult -> PackageAnswer
+      answer result =
+        let msg = maybe "success" packageStateString result.packageError
+            views = [view t (Map.lookup (txWitnessHash t) result.results) | t <- txs]
+            replaced = sort [txHashToHex (txHash x) | Accepted {replaced = rs} <- Map.elems result.results, x <- rs]
+         in (msg, sortViews views, replaced)
+  libAnswer <-
+    if length txs > 1 && not (isChildWithParentsTree txs)
+      then return (Left "package topology disallowed. not child-with-parents or parents depend on each other.")
+      else Right . answer <$> onBoth ref answer (\p -> processNewPackage w.policy ctx False limit p txs)
   return (nodeAnswer, libAnswer)
   where
     sortViews = sortOn' (.pWtxid)
@@ -376,10 +445,11 @@ prioritiseStep :: IORef World -> TxHash -> Int64 -> IO ()
 prioritiseStep ref h d = do
   w <- readIORef ref
   _ <- rpc w.node "prioritisetransaction" [String (txHashToHex h), Number 0, Number (fromIntegral d)]
-  writeIORef ref w {pool = prioritise h d w.pool}
+  writeIORef ref w {pool = P.settle (P.prioritiseTransaction h d w.pool), model = prioritise h d w.model}
 
--- | Each entry of the pool: its id, virtual size, fee and modified fee.
-type PoolView = [(Text, Integer, Int64, Int64)]
+-- | Each entry of the pool: its id, virtual size, fee, modified fee, and
+-- how many ancestors and descendants it has in the pool, itself counted.
+type PoolView = [(Text, Integer, Int64, Int64, Integer, Integer)]
 
 poolViews :: IORef World -> IO (PoolView, PoolView)
 poolViews ref = do
@@ -391,13 +461,49 @@ poolViews ref = do
             [ ( Key.toText k,
                 fromMaybe 0 (e ^? key "vsize" . _Integer),
                 maybe 0 sats (e ^? key "fees" . key "base" . _Number),
-                maybe 0 sats (e ^? key "fees" . key "modified" . _Number)
+                maybe 0 sats (e ^? key "fees" . key "modified" . _Number),
+                fromMaybe 0 (e ^? key "ancestorcount" . _Integer),
+                fromMaybe 0 (e ^? key "descendantcount" . _Integer)
               )
             | (k, e) <- KeyMap.toList o
             ]
         _ -> []
-      libView = sort [(txHashToHex e.txid, toInteger e.vsize, e.fee, e.modifiedFee) | e <- poolEntries w.pool]
+      count (n, _, _) = toInteger n
+      libView =
+        sort
+          [ ( txHashToHex e.txid,
+              toInteger e.vsize,
+              e.fee,
+              e.modifiedFee,
+              count (P.ancestorData e w.pool),
+              count (P.descendantData e w.pool)
+            )
+          | (e :: Entry) <- P.entryAll w.pool
+          ]
   return (nodeView, libView)
+
+-- | What @getmempoolinfo@ shows that depends on the whole pool: the
+-- number of transactions, the memory, and the fee rate under which
+-- nothing enters, in satoshi for 1000 virtual bytes. Reading the rate
+-- decays it, on both sides.
+sameInfo :: IORef World -> IO (Integer, Integer, Int64)
+sameInfo ref = do
+  w <- readIORef ref
+  info <- rpc w.node "getmempoolinfo" []
+  let (FeeRate rate, p) = P.getMinFee w.clock w.pool
+      lib =
+        ( toInteger (P.poolSize p),
+          toInteger (P.dynamicMemoryUsage p),
+          max rate (P.poolOptions p).minRelayFeerate.satsPerKvB
+        )
+      nodeInfo =
+        ( fromMaybe 0 (info ^? key "size" . _Integer),
+          fromMaybe 0 (info ^? key "usage" . _Integer),
+          maybe 0 sats (info ^? key "mempoolminfee" . _Number)
+        )
+  writeIORef ref w {pool = p}
+  lib `shouldBe` nodeInfo
+  return lib
 
 -- | The two pools hold the same.
 samePools :: IORef World -> IO ()
@@ -451,17 +557,129 @@ packages ref txs expected = do
 fanOut :: OutPoint -> [Word64] -> Tx
 fanOut c vs = spend [c] (map out vs)
 
--- | The node, with 110 blocks, and the model of its pool, empty.
+-- | The node, with 110 blocks, and the two pools, empty.
 setup :: Node -> IO (IORef World)
-setup node = do
+setup = setupWith True (poolOptionsFor defaultPolicy)
+
+-- | The same with other settings of the pool, with or without the model.
+setupWith :: Bool -> PoolOptions -> Node -> IO (IORef World)
+setupWith withModel options node = do
   info <- rpc node "getdescriptorinfo" [String ("raw(" <> encodeHex anyoneScript <> ")")]
   descriptor <- textAt "descriptor" info
+  let clock = 1900000000
+  _ <- rpc node "setmocktime" [Number (fromIntegral clock)]
   _ <- rpc node "generatetodescriptor" [Number 110, String descriptor]
-  w <- syncChain (World node 0 Map.empty Map.empty Map.empty emptyRefPool 0)
+  pool <- either (fail . show) return (P.newPool options)
+  w <-
+    syncChain
+      World
+        { node,
+          tip = 0,
+          hashes = Map.empty,
+          mtps = Map.empty,
+          coinbases = Map.empty,
+          pool,
+          model = emptyRefPool options,
+          withModel,
+          policy = defaultPolicy,
+          mined = 0,
+          clock
+        }
   newIORef w
 
+-- | A transaction of about 65,600 virtual bytes that spends one coin of
+-- 10,000,000 satoshi and pays this fee.
+big :: OutPoint -> Word64 -> Tx
+big c fee = spend [c] [out (10000000 - fee), filler 65000]
+
+-- | A node whose pool holds 5 MB, and the same pool here: sends until it
+-- is full and past it, then lets the minimum fee decay.
+fullSpec :: Spec
+fullSpec =
+  describe "Mempool of 5 MB against Bitcoin Core" $
+    aroundNodeWith ["-maxmempool=5"] (setupWith False (poolOptionsFor defaultPolicy) {maxSizeBytes = 5000000}) $
+      it "fills, refuses, evicts, and lets its minimum fee decay" $ \ref -> do
+        c <- fresh ref
+        let f = fanOut c (replicate 100 10000000)
+            coin k = op f k
+            exact tx = do
+              (n, l) <- sendStep ref tx
+              l `shouldBe` n
+              samePools ref
+              _ <- sameInfo ref
+              return (either (T.takeWhile (/= ',')) (const "") n)
+        sends ref f (Right ())
+        mineStep ref
+        -- fee rates that fall: the first that does not fit is the worst
+        -- of the pool, and leaves at once
+        answers <- forM [0 .. 89] $ \k -> exact (big (coin k) (3000000 - fromIntegral k * 20000))
+        filter (/= "") answers `shouldSatisfy` elem "mempool full"
+        filter (/= "") answers `shouldSatisfy` elem "mempool min fee not met"
+        (_, _, raised) <- sameInfo ref
+        raised > 1000 `shouldBe` True
+        -- the same refusal as a test, and of a package
+        (n1, l1) <- testStep ref [big (coin 90) 1000000]
+        l1 `shouldBe` n1
+        map (\v -> v.reason) n1 `shouldBe` [Just "mempool min fee not met"]
+        let low = big (coin 91) 1000000
+        (n2, l2) <- packageStep ref [low, spend [op low 0] [out (9000000 - 1000)]]
+        l2 `shouldBe` n2
+        samePools ref
+        -- a transaction that pays more than all evicts the worst
+        paid <- exact (big (coin 92) 6000000)
+        paid `shouldBe` ""
+        -- a parent that pays too little enters with the child that pays for it
+        let parent = big (coin 93) 100000
+        (n3, l3) <- packageStep ref [parent, spend [op parent 0] [out (9900000 - 8000000)]]
+        l3 `shouldBe` n3
+        samePools ref
+        _ <- sameInfo ref
+        -- blocks take the pool down; the minimum fee decays from then on,
+        -- faster in a pool that is nearly empty, down to nothing
+        forM_ [1 .. 6 :: Int] $ \_ -> mineStep ref >> samePools ref >> sameInfo ref
+        rates <- forM [1 .. 60 :: Int] $ \_ -> do
+          waitStep ref 3600
+          (_, _, rate) <- sameInfo ref
+          return rate
+        (raised : rates) `shouldBe` reverse (sort (raised : rates))
+        drop 59 rates `shouldBe` [100]
+        cheap <- exact (big (coin 94) 10000)
+        cheap `shouldBe` ""
+
+-- | A node that keeps a transaction for one hour, and the same pool here.
+expirySpec :: Spec
+expirySpec =
+  describe "Mempool that expires after an hour against Bitcoin Core" $
+    aroundNodeWith ["-mempoolexpiry=1"] (setupWith True (poolOptionsFor defaultPolicy) {expiry = 3600}) $
+      it "drops an old transaction and its descendants when the next enters" $ \ref -> do
+        c <- fresh ref
+        let f = fanOut c [10000000, 10000000, 10000000]
+        sends ref f (Right ())
+        mineStep ref
+        let old = spend [op f 0] [out (10000000 - 1000)]
+        sends ref old (Right ())
+        waitStep ref 3000
+        sends ref (spend [op old 0] [out (10000000 - 2000)]) (Right ())
+        let young = spend [op f 1] [out (10000000 - 1000)]
+        sends ref young (Right ())
+        waitStep ref 599
+        -- one second short of the hour: nothing leaves
+        sends ref (spend [op young 0] [out (10000000 - 2000)]) (Right ())
+        (n1, _) <- poolViews ref
+        length n1 `shouldBe` 4
+        waitStep ref 2
+        sends ref (spend [op f 2] [out (10000000 - 1000)]) (Right ())
+        (n2, _) <- poolViews ref
+        length n2 `shouldBe` 3
+
 spec :: Spec
-spec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
+spec = do
+  mainSpec
+  fullSpec
+  expirySpec
+
+mainSpec :: Spec
+mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
   describe "single transactions" $ do
     it "a transaction, the same again, and the same with another witness" $ \ref -> do
       c <- fresh ref
@@ -658,7 +876,7 @@ spec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       sends ref (spend [c] [out (subsidy - 1000)]) (Right ())
       mineStep ref
       samePools ref
-      invalidateStep ref
+      _ <- invalidateStep ref
       samePools ref
       (n, _) <- poolViews ref
       length n `shouldBe` 1
@@ -668,10 +886,10 @@ spec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       sends ref t (Right ())
       -- the block taken off may hold transactions that come back; the
       -- spend of the coinbase must not
-      invalidateStep ref
+      _ <- invalidateStep ref
       samePools ref
       (n, _) <- poolViews ref
-      [i | (i, _, _, _) <- n, i == txHashToHex (txHash t)] `shouldBe` []
+      [i | (i, _, _, _, _, _) <- n, i == txHashToHex (txHash t)] `shouldBe` []
     it "a lock time that the reorganisation makes non-final" $ \ref -> do
       _ <- fresh ref
       _ <- fresh ref
@@ -680,7 +898,90 @@ spec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
           Tx v _ o wit _ = spend [c] [out (subsidy - 1000)]
           t = Tx v [TxIn c anyoneSig 0] o wit w.tip
       sends ref t (Right ())
-      invalidateStep ref
+      _ <- invalidateStep ref
       samePools ref
       (n, _) <- poolViews ref
-      [i | (i, _, _, _) <- n, i == txHashToHex (txHash t)] `shouldBe` []
+      [i | (i, _, _, _, _, _) <- n, i == txHashToHex (txHash t)] `shouldBe` []
+    it "a block taken off and put back" $ \ref -> do
+      c <- fresh ref
+      sends ref (spend [c] [out (subsidy - 1000)]) (Right ())
+      mineStep ref
+      samePools ref
+      hash <- invalidateStep ref
+      samePools ref
+      (n1, _) <- poolViews ref
+      length n1 `shouldBe` 1
+      reconsiderStep ref hash
+      samePools ref
+      (n2, _) <- poolViews ref
+      n2 `shouldBe` []
+    it "a transaction that comes back is the parent of one in the pool" $ \ref -> do
+      c <- fresh ref
+      let f = fanOut c [subsidy `div` 2, subsidy `div` 2 - 1000]
+          k = spend [op f 0] [out (subsidy `div` 2 - 1000)]
+      sends ref f (Right ())
+      mineStep ref
+      sends ref k (Right ())
+      sends ref (spend [op k 0] [out (subsidy `div` 2 - 2000)]) (Right ())
+      _ <- invalidateStep ref
+      -- the counts of ancestors and descendants show the links
+      samePools ref
+      (n, _) <- poolViews ref
+      sort [a | (_, _, _, _, a, _) <- n] `shouldBe` [1, 2, 3]
+    it "a relative lock time that the reorganisation leaves unmet" $ \ref -> do
+      c <- fresh ref
+      let f = fanOut c [subsidy - 1000]
+      sends ref f (Right ())
+      mineStep ref
+      -- two blocks after the one of its coin, and the next is only the first
+      let locked = Tx 2 [TxIn (op f 0) anyoneSig 2] [out (subsidy - 2000)] [] 0
+      refused ref locked "non-BIP68-final"
+      mineStep ref
+      sends ref locked (Right ())
+      _ <- invalidateStep ref
+      samePools ref
+      (n, _) <- poolViews ref
+      n `shouldBe` []
+  describe "the highest fee rate that the caller allows" $ do
+    it "sendrawtransaction, one satoshi over and at it" $ \ref -> do
+      c <- fresh ref
+      -- 85 virtual bytes: 20,000 satoshi for 1000 allow 1700
+      let pays fee = spend [c] [out (subsidy - fee)]
+      (n1, l1) <- sendStepMax ref 20000 (pays 1701)
+      l1 `shouldBe` n1
+      n1 `shouldBe` Left "Fee exceeds maximum configured by user (e.g. -maxtxfee, maxfeerate)"
+      samePools ref
+      (n2, l2) <- sendStepMax ref 20000 (pays 1700)
+      l2 `shouldBe` n2
+      either (const False) (const True) n2 `shouldBe` True
+      samePools ref
+    it "submitpackage, with a child over it" $ \ref -> do
+      c <- fresh ref
+      let p = spend [c] [out (subsidy - 1000)]
+          k = spend [op p 0] [out (subsidy - 11000)]
+      (n, l) <- packageStepMax ref 50000 [p, k]
+      l `shouldBe` n
+      samePools ref
+      (n2, l2) <- packageStepMax ref 200000 [p, k]
+      l2 `shouldBe` n2
+      samePools ref
+  describe "package replacement of a whole cluster" $ do
+    let chain c = scanl (\t k -> spend [op t 0] [out (subsidy - 1000 * k)]) (spend [c] [out (subsidy - 1000)]) [2 .. 8]
+    it "a parent and child replace a chain of eight" $ \ref -> do
+      c <- fresh ref
+      forM_ (chain c) $ \t -> sends ref t (Right ())
+      let p = spend [c] [out subsidy]
+      packages ref [p, spend [op p 0] [out (subsidy - 7000)]] "package RBF failed: insufficient anti-DoS fees"
+      packages ref [p, spend [op p 0] [out (subsidy - 40000)]] "success"
+      (n, _) <- poolViews ref
+      length n `shouldBe` 2
+    it "a package that pays more in all, and less at the top of the diagram" $ \ref -> do
+      c <- fresh ref
+      let f = fanOut c [subsidy `div` 2, subsidy `div` 2 - 1000]
+      sends ref f (Right ())
+      mineStep ref
+      -- a small transaction of a high rate, replaced by a large package
+      sends ref (spend [op f 0] [out (subsidy `div` 2 - 20000)]) (Right ())
+      let p = spend [op f 0] [out (subsidy `div` 2), filler 3000]
+      packages ref [p, spend [op p 0] [out (subsidy `div` 2 - 30000), filler 3000]] "package RBF failed"
+

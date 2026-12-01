@@ -2,26 +2,29 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | A mempool of a few lines that answers the questions of
--- 'MempoolEngine' by brute force: the model that the relay rules are
--- tested with, apart from the engine of the library.
+-- | A mempool of a few lines that is a 'MempoolEngine' by brute force: the
+-- model that the relay rules run on beside the pool of the library, so
+-- that the two can be compared step by step.
 --
--- Clusters are found by walking the graph of spends; the chunks of a
--- cluster are found by taking, again and again, the set of the highest fee
--- rate that holds the parents of each of its transactions, among every
--- such set (exponential: for the small clusters of the tests, at most 16
--- transactions). That gives the diagram of an optimal order, which is the
--- one the node computes for clusters this small. The pool is never full: its
--- minimum fee rate is a field that a test sets, and trimming removes
--- nothing.
+-- It is a map of entries. Clusters are found by walking the graph of
+-- spends; the chunks of a cluster are found by taking, again and again,
+-- the set of the highest fee rate that holds the parents of each of its
+-- transactions, among every such set (exponential: for the small clusters
+-- of the tests, at most 16 transactions). That gives the diagram of an
+-- optimal order, which is the one the node computes for clusters this
+-- small. A change set is the pool it was opened on, a list of additions
+-- and a set of removals: every question about it builds the pool after
+-- it. The pool is never full: its minimum fee rate is a field that a test
+-- sets, and trimming removes nothing.
 module Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
   ( RefPool (..),
+    RefStaged,
     emptyRefPool,
     refTxids,
     prioritise,
-    addEntryUnchecked,
   )
 where
 
@@ -30,20 +33,35 @@ import Data.Int (Int64)
 import Data.List (maximumBy, sortBy)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
 import Data.Ord (comparing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Word (Word64)
 import Haskoin.Transaction.Common
+import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac (FeeFrac (..))
 import Haskoin.Validation.BitcoinCore.Mempool.Interface
+import Haskoin.Validation.BitcoinCore.Mempool.Pool
+  ( Entry (..),
+    NewEntry (..),
+    PoolError (..),
+    PoolOptions (..),
+    RemovalReason (..),
+    Removed (..),
+    ReorgVerdict (..),
+    makeEntry,
+    withLockPoints,
+    withModifiedFee,
+  )
+import Haskoin.Validation.BitcoinCore.Mempool.TxGraph (Ref (..))
+import Haskoin.Validation.BitcoinCore.Policy (FeeRate (..))
 
 data RefPool = RefPool
-  { entries :: !(Map TxHash PoolEntry),
+  { options :: !PoolOptions,
+    entries :: !(Map TxHash Entry),
     spenders :: !(Map OutPoint TxHash),
     deltas :: !(Map TxHash Int64),
     seqNo :: !Word64,
-    -- | what 'minFeeRate' answers
+    -- | what 'getMinFee' answers
     minFee :: !Int64,
     -- | @-limitclustercount@
     clusterCountLimit :: !Int,
@@ -51,8 +69,16 @@ data RefPool = RefPool
     clusterWeightLimit :: !Int64
   }
 
-emptyRefPool :: RefPool
-emptyRefPool = RefPool Map.empty Map.empty Map.empty 1 0 64 (101000 * 4)
+-- | A change under evaluation: the pool, what it adds in order, and what
+-- it removes.
+data RefStaged = RefStaged
+  { base :: !RefPool,
+    additions :: ![Entry],
+    removals :: !(Map TxHash Entry)
+  }
+
+emptyRefPool :: PoolOptions -> RefPool
+emptyRefPool o = RefPool o Map.empty Map.empty Map.empty 1 0 64 (101000 * 4)
 
 refTxids :: RefPool -> [TxHash]
 refTxids p = Map.keys p.entries
@@ -62,39 +88,40 @@ prioritise :: TxHash -> Int64 -> RefPool -> RefPool
 prioritise h d p =
   p
     { deltas = Map.insertWith (+) h d p.deltas,
-      entries = Map.adjust (\e -> e {modifiedFee = e.modifiedFee + d}) h p.entries
+      entries = Map.adjust (\e -> withModifiedFee (e.modifiedFee + d) e) h p.entries
     }
 
--- | Add an entry, as the change set does.
-addEntryUnchecked :: PoolEntry -> RefPool -> RefPool
+addEntryUnchecked :: Entry -> RefPool -> RefPool
 addEntryUnchecked e p =
   p
     { entries = Map.insert e.txid e p.entries,
       spenders = foldl' (\m i -> Map.insert i.outpoint e.txid m) p.spenders e.tx.inputs
     }
 
-removeOne :: TxHash -> RefPool -> RefPool
-removeOne h p = case Map.lookup h p.entries of
-  Nothing -> p
-  Just e ->
-    p
-      { entries = Map.delete h p.entries,
-        spenders = foldl' (\m i -> Map.delete i.outpoint m) p.spenders e.tx.inputs,
-        seqNo = p.seqNo + 1
-      }
-
-removeAll :: Set TxHash -> RefPool -> RefPool
-removeAll hs p = foldl' (flip removeOne) p (Set.toList hs)
+-- | Remove these, by id; each takes a sequence number.
+removeAll :: RemovalReason -> Set TxHash -> RefPool -> (RefPool, [Removed])
+removeAll why hs p0 = foldl' one (p0, []) (Set.toAscList hs)
+  where
+    one (p, out) h = case Map.lookup h p.entries of
+      Nothing -> (p, out)
+      Just e ->
+        ( p
+            { entries = Map.delete h p.entries,
+              spenders = foldl' (\m i -> Map.delete i.outpoint m) p.spenders e.tx.inputs,
+              seqNo = p.seqNo + 1
+            },
+          out <> [Removed e why p.seqNo]
+        )
 
 -- | The graph of a set of entries: the parents and children of each, by
 -- id, among them.
 data Graph = Graph
-  { nodes :: !(Map TxHash PoolEntry),
+  { nodes :: !(Map TxHash Entry),
     parentsOf :: !(Map TxHash (Set TxHash)),
     childrenOf :: !(Map TxHash (Set TxHash))
   }
 
-graphOf :: Map TxHash PoolEntry -> Graph
+graphOf :: Map TxHash Entry -> Graph
 graphOf nodes = Graph nodes parentsOf childrenOf
   where
     parentsOf =
@@ -151,84 +178,107 @@ compareRate :: FeeFrac -> FeeFrac -> Ordering
 compareRate a b = compare (toInteger a.fee * toInteger b.size) (toInteger b.fee * toInteger a.size)
 
 -- | The pool after a change, as a map of entries.
-staged :: RefPool -> ChangeSet -> Map TxHash PoolEntry
-staged p cs =
+after :: RefStaged -> Map TxHash Entry
+after c =
   Map.union
-    (Map.fromList [(e.txid, e) | e <- cs.additions])
-    (Map.withoutKeys p.entries cs.removals)
+    (Map.fromList [(e.txid, e) | e <- c.additions])
+    (Map.withoutKeys c.base.entries (Map.keysSet c.removals))
+
+entriesOf :: RefPool -> Set TxHash -> [Entry]
+entriesOf p hs = [e | h <- Set.toAscList hs, Just e <- [Map.lookup h p.entries]]
+
+descendantIds :: RefPool -> [TxHash] -> Set TxHash
+descendantIds p = reach (look (graphOf p.entries).childrenOf)
+
+withinLimits :: RefStaged -> Bool
+withinLimits c = all ok [clusterIn g e.txid | e <- c.additions]
+  where
+    pool = after c
+    g = graphOf pool
+    ok cl =
+      Set.size cl <= c.base.clusterCountLimit
+        && sum [fromIntegral e.adjustedWeight | h <- Set.toList cl, Just e <- [Map.lookup h pool]]
+          <= c.base.clusterWeightLimit
 
 instance MempoolEngine RefPool where
-  entryByTxid p h = Map.lookup h p.entries
-  entryByWtxid p w = case [e | e <- Map.elems p.entries, e.wtxid == w] of
+  type Staged RefPool = RefStaged
+  poolOptions p = p.options
+  lookupTxid h p = Map.lookup h p.entries
+  lookupWtxid w p = case [e | e <- Map.elems p.entries, e.wtxid == w] of
     e : _ -> Just e
     [] -> Nothing
-  spenderOf p o = Map.lookup o p.spenders
-  feeDelta p h = Map.findWithDefault 0 h p.deltas
-  minFeeRate _ p = (p.minFee, p)
-  currentSequence p = p.seqNo
-  bumpSequence p = p {seqNo = p.seqNo + 1}
-  ancestorsOf p h = let g = graphOf p.entries in reach (look g.parentsOf) [h]
-  descendantsOf p h = let g = graphOf p.entries in reach (look g.childrenOf) [h]
-  distinctClusters p hs =
+  spender o p = Map.lookup o p.spenders >>= (`Map.lookup` p.entries)
+  applyDelta h p = Map.findWithDefault 0 h p.deltas
+  getMinFee _ p = (FeeRate p.minFee, p)
+  sequenceNumber p = p.seqNo
+  nextSequence p = (p.seqNo, p {seqNo = p.seqNo + 1})
+  ancestors e p =
+    entriesOf p (Set.delete e.txid (reach (look (graphOf (Map.insert e.txid e p.entries)).parentsOf) [e.txid]))
+  descendants e p = entriesOf p (descendantIds p [e.txid])
+  uniqueClusterCount es p =
     let g = graphOf p.entries
-     in Set.size (Set.fromList [Set.lookupMin (clusterIn g h) | h <- hs, Map.member h p.entries])
-  poolEntries p = Map.elems p.entries
-  withinClusterLimits p cs =
-    let g = graphOf (staged p cs)
-        touched = [clusterIn g e.txid | e <- cs.additions]
-     in all ok touched
+     in Set.size (Set.fromList [Set.lookupMin (clusterIn g e.txid) | e <- es, Map.member e.txid p.entries])
+  entryAll p = Map.elems p.entries
+  openChangeSet p = RefStaged p [] Map.empty
+  basePool c = c.base
+  stageAddition n c
+    | Map.member h c.base.entries || any (\a -> a.txid == h) c.additions = Left (DuplicateTransaction h)
+    | otherwise = Right (e, c {additions = c.additions <> [e]})
     where
-      ok c =
-        Set.size c <= p.clusterCountLimit
-          && sum [e.adjustedWeight | h <- Set.toList c, Just e <- [Map.lookup h (staged p cs)]] <= p.clusterWeightLimit
-  changeDiagrams p cs
-    | not (withinClusterLimits p cs) = Left "cluster size limit exceeded"
+      h = txHash n.tx
+      e = makeEntry c.base.options.bytesPerSigOp (Map.findWithDefault 0 h c.base.deltas) (Ref 0) n
+  stageRemoval e c = c {removals = Map.insert e.txid e c.removals}
+  checkLimits c = (withinLimits c, c)
+  stagedAncestors e c = ancestors e c.base
+  chunksForRbf c
+    | not (withinLimits c) = (Left ClusterLimitExceeded, c)
     | otherwise =
-        let main = graphOf p.entries
-            new = graphOf (staged p cs)
+        let p = c.base
+            main = graphOf p.entries
+            new = graphOf (after c)
+            gone = Map.keysSet c.removals
             parentsOfAdded =
-              [i.outpoint.hash | e <- cs.additions, i <- e.tx.inputs, Map.member i.outpoint.hash p.entries]
-            oldClusters = Set.toList (Set.fromList [clusterIn main h | h <- Set.toList cs.removals <> parentsOfAdded])
+              [i.outpoint.hash | e <- c.additions, i <- e.tx.inputs, Map.member i.outpoint.hash p.entries]
+            oldClusters = Set.toList (Set.fromList [clusterIn main h | h <- Set.toList gone <> parentsOfAdded])
             oldTxs = Set.unions oldClusters
-            newSeeds = Set.toList (Set.difference oldTxs cs.removals) <> map (.txid) cs.additions
+            newSeeds = Set.toList (Set.difference oldTxs gone) <> map (.txid) c.additions
             newClusters = Set.toList (Set.fromList [clusterIn new h | h <- newSeeds])
             sortChunks = sortBy (flip compareRate)
-         in Right
-              ( sortChunks (concatMap (chunksOf main) oldClusters),
-                sortChunks (concatMap (chunksOf new) newClusters)
-              )
-  applyChangeSet cs p = foldl' (flip addEntryUnchecked) (removeAll cs.removals p) cs.additions
-  removeRecursive _ tx p
-    | Map.member (txHash tx) p.entries = removeAll (descendantsOf p (txHash tx)) p
-    | otherwise =
-        let h = txHash tx
-            children = [c | (o, c) <- Map.toList p.spenders, o.hash == h]
-         in removeAll (Set.unions (map (descendantsOf p) children)) p
+         in ( Right
+                ( sortChunks (concatMap (chunksOf main) oldClusters),
+                  sortChunks (concatMap (chunksOf new) newClusters)
+                ),
+              c
+            )
+  getMinFeeStaged now c = let (r, p) = getMinFee now c.base in (r, c {base = p})
+  applyChangeSet c =
+    let (p, out) = removeAll Replaced (Map.keysSet c.removals) c.base
+     in (foldl' (flip addEntryUnchecked) p c.additions, out)
+  removeRecursive tx why p
+    | Map.member h p.entries = removeAll why (descendantIds p [h]) p
+    | otherwise = removeAll why (descendantIds p [c | (o, c) <- Map.toList p.spenders, o.hash == h]) p
+    where
+      h = txHash tx
   removeForBlock _ txs p0 = foldl' step (p0, []) txs
     where
-      step (p, removed) tx =
+      step (p, out) tx =
         let h = txHash tx
-            (p1, removed1) = case Map.lookup h p.entries of
-              Just e -> (removeOne h p, removed <> [e])
-              Nothing -> (p, removed)
-            conflicts = mapMaybe (\i -> Map.lookup i.outpoint p1.spenders) tx.inputs
-            p2 = foldl' (\q c -> removeAll (descendantsOf q c) q) p1 conflicts
-         in (p2 {deltas = Map.delete h p2.deltas}, removed1)
+            (p1, own) = removeAll InBlock (Set.singleton h) p
+            conflicts = [c | i <- tx.inputs, Just c <- [Map.lookup i.outpoint p1.spenders]]
+            (p2, lost) = removeAll Conflict (descendantIds p1 conflicts) p1
+         in (p2 {deltas = Map.delete h p2.deltas}, out <> own <> lost)
   removeForReorg f p =
     let verdicts = [(e, f e) | e <- Map.elems p.entries]
-        gone = Set.unions [descendantsOf p e.txid | (e, RemoveEntry) <- verdicts]
+        gone = descendantIds p [e.txid | (e, ReorgRemove) <- verdicts]
         updated =
           foldl'
             ( \q (e, v) -> case v of
-                KeepWithLockPoints lp -> q {entries = Map.adjust (\x -> x {lockPoints = lp}) e.txid q.entries}
+                ReorgUpdate lp -> q {entries = Map.adjust (withLockPoints lp) e.txid q.entries}
                 _ -> q
             )
             p
             verdicts
-     in removeAll gone updated
-  updateTransactionsFromBlock _ p = p
-  expire cutoff p =
-    let old = [e.txid | e <- Map.elems p.entries, e.time < cutoff]
-        gone = Set.unions (map (descendantsOf p) old)
-     in (removeAll gone p, Set.size gone)
-  trimToSize _ p = (p, [])
+     in removeAll Reorg gone updated
+  updateTransactionsFromBlock _ p = (p, [])
+  expire cutoff p = removeAll Expiry (descendantIds p [e.txid | e <- Map.elems p.entries, e.time < cutoff]) p
+  trimToSize _ p = (p, [], [])

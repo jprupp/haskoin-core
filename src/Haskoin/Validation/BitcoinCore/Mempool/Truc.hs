@@ -55,6 +55,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), txHash, txHashToHex, txWitnessHash)
 import Haskoin.Validation.BitcoinCore.Mempool.Interface
+import Haskoin.Validation.BitcoinCore.Mempool.Pool (Entry (..))
 import Haskoin.Validation.BitcoinCore.Policy (trucMaxVSize, trucVersion)
 
 -- | @TRUC_DESCENDANT_LIMIT@
@@ -140,7 +141,7 @@ trucMessage e = case e of
 
 -- | @SingleTRUCChecks@: the TRUC rules for one transaction, given its
 -- parents in the pool (in the order of their ids, as
--- 'parentsInPool' gives them), the ids of the transactions of the pool it
+-- 'txParents' gives them), the ids of the transactions of the pool it
 -- spends the outputs of (its direct conflicts) and its virtual size.
 --
 -- With the error comes the sibling that the transaction may replace, when
@@ -151,7 +152,7 @@ singleTrucChecks ::
   (MempoolEngine p) =>
   p ->
   Tx ->
-  [PoolEntry] ->
+  [Entry] ->
   Set TxHash ->
   Int64 ->
   Maybe (TrucError, Maybe Tx)
@@ -165,21 +166,21 @@ singleTrucChecks pool tx parents conflicts vsize =
       | otherwise -> case parents of
           [] -> Nothing
           parent : _
-            | Set.size (ancestorsOf pool parent.txid) + 1 > trucAncestorLimit ->
+            | length (ancestors parent pool) + 1 + 1 > trucAncestorLimit ->
                 Just (TrucTooManyAncestors txid wtxid, Nothing)
             | vsize > trucChildMaxVSize -> Just (TrucChildTooBig txid wtxid vsize, Nothing)
             | otherwise -> descendantRule parent
   where
     txid = txHash tx
     wtxid = txWitnessHash tx
-    inheritance :: PoolEntry -> Maybe TrucError
+    inheritance :: Entry -> Maybe TrucError
     inheritance p
       | tx.version /= trucVersion && p.tx.version == trucVersion = Just (NonTrucSpendsTruc txid wtxid p.txid p.wtxid)
       | tx.version == trucVersion && p.tx.version /= trucVersion = Just (TrucSpendsNonTruc txid wtxid p.txid p.wtxid)
       | otherwise = Nothing
-    descendantRule :: PoolEntry -> Maybe (TrucError, Maybe Tx)
+    descendantRule :: Entry -> Maybe (TrucError, Maybe Tx)
     descendantRule parent =
-      let all' = descendantsOf pool parent.txid
+      let all' = Set.fromList (map (.txid) (descendants parent pool))
           others = Set.delete parent.txid all'
           childReplaced = any (`Set.member` conflicts) (Set.toList others)
           count = Set.size all'
@@ -187,7 +188,7 @@ singleTrucChecks pool tx parents conflicts vsize =
             then
               let sibling = case Set.toAscList others of
                     first : _
-                      | count == 2 && Set.size (ancestorsOf pool first) == 2 -> (.tx) <$> entryByTxid pool first
+                      | count == 2, Just e <- lookupTxid first pool, length (ancestors e pool) == 1 -> Just e.tx
                     _ -> Nothing
                in Just (TrucDescendantLimit parent.txid parent.wtxid, sibling)
             else Nothing
@@ -202,7 +203,7 @@ packageTrucChecks ::
   [Tx] ->
   Int ->
   Int64 ->
-  [PoolEntry] ->
+  [Entry] ->
   Maybe TrucError
 packageTrucChecks pool package index vsize parents = case drop index package of
   [] -> Nothing
@@ -225,7 +226,7 @@ packageTrucChecks pool package index vsize parents = case drop index package of
       | vsize > trucMaxVSize = Just (TrucTooBig txid wtxid vsize)
       | length parents + length packageParents + 1 > trucAncestorLimit = Just (TrucTooManyAncestors txid wtxid)
       | (p : _) <- parents,
-        Set.size (ancestorsOf pool p.txid) + length packageParents + 1 > trucAncestorLimit =
+        length (ancestors p pool) + 1 + length packageParents + 1 > trucAncestorLimit =
           Just (TrucTooManyAncestors txid wtxid)
       | null parents && null packageParents = Nothing
       | vsize > trucChildMaxVSize = Just (TrucChildTooBig txid wtxid vsize)
@@ -243,7 +244,7 @@ packageTrucChecks pool package index vsize parents = case drop index package of
         wtxid = txWitnessHash tx
         packageParents = inPackageParents tx
         parentInfo = case (parents, packageParents) of
-          (p : _, _) -> Just (p.txid, p.wtxid, p.tx.version, Set.size (descendantsOf pool p.txid) > 1)
+          (p : _, _) -> Just (p.txid, p.wtxid, p.tx.version, length (descendants p pool) > 1)
           ([], p : _) -> Just (txHash p, txWitnessHash p, p.version, False)
           ([], []) -> Nothing
         -- another transaction of the package with the same parent, or a

@@ -85,8 +85,12 @@ module Haskoin.Validation.BitcoinCore.Mempool.Pool
     -- * Entries
     Ref,
     LockPoints (..),
+    BlockRef (..),
     NewEntry (..),
     Entry (..),
+    makeEntry,
+    withModifiedFee,
+    withLockPoints,
     entryFeerate,
     txMemoryUsage,
     RemovalReason (..),
@@ -145,6 +149,7 @@ module Haskoin.Validation.BitcoinCore.Mempool.Pool
     trimToSize,
     getMinFee,
     getMinFeeFor,
+    getMinFeeStaged,
     doWork,
 
     -- * Priorities
@@ -206,7 +211,7 @@ import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as S
 import Data.Word (Word32, Word64)
-import Haskoin.Block.Common (BlockHash)
+import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Transaction.Common
   ( OutPoint (..),
     Tx (..),
@@ -315,12 +320,29 @@ data PoolError
     Inconsistent !String
   deriving (Eq, Show)
 
--- | @LockPoints@: the height and time from which the relative lock times
--- of a transaction are met, and the block they were computed on.
+-- | A block of the chain as the node points to it (@CBlockIndex*@): its
+-- height and its hash. To know whether it is still in the chain, compare
+-- the hash with that of the chain at the height.
+data BlockRef = BlockRef
+  { height :: !BlockHeight,
+    hash :: !BlockHash
+  }
+  deriving (Eq, Show)
+
+-- | @LockPoints@ of @kernel\/mempool_entry.h@: what the relative lock times
+-- of a transaction ask of the chain, computed once when it enters, and the
+-- block they were computed against. They hold for as long as that block
+-- is in the chain (@TestLockPointValidity@); after a reorganisation that
+-- takes it out they are computed again.
 data LockPoints = LockPoints
-  { height :: !Int32,
+  { -- | the last height at which the transaction may not be mined yet
+    height :: !Int32,
+    -- | the last median time past at which it may not be mined yet
     time :: !Int64,
-    maxInputBlock :: !(Maybe BlockHash)
+    -- | the block of the highest coin that a lock counts from, a coin of
+    -- the pool excepted (@maxInputBlock@); 'Nothing' if the caller did not
+    -- know it, and then the lock points never hold after a reorganisation
+    maxInputBlock :: !(Maybe BlockRef)
   }
   deriving (Eq, Show)
 
@@ -371,6 +393,34 @@ data Entry = Entry
     ref :: !Ref
   }
   deriving (Eq, Show)
+
+-- | The entry that @StageAddition@ makes (the constructor of
+-- @CTxMemPoolEntry@, then @UpdateModifiedFee@): given @-bytespersigop@, the
+-- priority of the transaction (@mapDeltas@) and its handle in the graph.
+-- 'stageAddition' calls it; it is exported for a pool that is not this
+-- one, such as the model of the tests.
+makeEntry :: Int -> Int64 -> Ref -> NewEntry -> Entry
+makeEntry bytesPerSigOp delta r n =
+  Entry
+    { tx = n.tx,
+      txid = txHash n.tx,
+      wtxid = txWitnessHash n.tx,
+      fee = n.fee,
+      modifiedFee = if delta /= 0 then saturatingAdd n.fee delta else n.fee,
+      weight = fromIntegral w,
+      adjustedWeight = fromIntegral (sigOpsAdjustedWeight w n.sigOpCost bytesPerSigOp),
+      vsize = fromIntegral (virtualTransactionSize w n.sigOpCost bytesPerSigOp),
+      usage = txMemoryUsage n.tx,
+      time = n.time,
+      height = n.height,
+      sequence = n.sequence,
+      spendsCoinbase = n.spendsCoinbase,
+      sigOpCost = n.sigOpCost,
+      lockPoints = n.lockPoints,
+      ref = r
+    }
+  where
+    w = fromIntegral (txWeight n.tx) :: Int64
 
 -- | The modified fee over the adjusted weight: the fee rate of the entry
 -- in the graph.
@@ -1083,8 +1133,6 @@ isUnbroadcast h p = S.member h p.unbroadcastSet
 data ChangeSet = ChangeSet
   { -- | the pool with the staging graph open
     staged :: !Pool,
-    -- | the pool without it
-    base :: !Pool,
     added :: !(HashMap TxHash Entry),
     -- | the additions, the last first
     addedOrder :: ![TxHash],
@@ -1093,24 +1141,30 @@ data ChangeSet = ChangeSet
   }
 
 -- | @GetChangeSet@. Opening the staging graph applies what the main graph
--- had queued; the base pool keeps that work.
+-- had queued; 'basePool' keeps that work.
 openChangeSet :: Pool -> ChangeSet
 openChangeSet p =
   ChangeSet
-    { staged = p {graph = open},
-      base = p {graph = G.abortStaging open},
+    { staged = p {graph = G.startStaging p.graph},
       added = HM.empty,
       addedOrder = [],
       removing = M.empty,
       dependenciesProcessed = False
     }
-  where
-    open = G.startStaging p.graph
 
--- | The pool the change set was opened on, for every question about the
--- pool as it is without the change.
+-- | The pool without the change (@ChangeSet::~ChangeSet@, which aborts the
+-- staging graph): what is left when a change set is given up. It is the
+-- pool the change set was opened on, with the work that opening it made
+-- the main graph do and the minimum fee as 'getMinFeeStaged' left it,
+-- which the node keeps too when it refuses a transaction.
 basePool :: ChangeSet -> Pool
-basePool c = c.base
+basePool c = c.staged {graph = G.abortStaging c.staged.graph}
+
+-- | @GetMinFee@ of the pool while a change set is open on it, as
+-- @MemPoolAccept::CheckFeeRate@ calls it after @StageAddition@: the change
+-- set keeps the decay, whether it is applied or given up.
+getMinFeeStaged :: Int64 -> ChangeSet -> (FeeRate, ChangeSet)
+getMinFeeStaged now c = let (rate, p) = getMinFee now c.staged in (rate, c {staged = p})
 
 -- | @StageAddition@. Additions of a package come parents first, and all
 -- come before the first call of 'checkLimits', 'chunksForRbf' or
@@ -1123,32 +1177,11 @@ stageAddition n c
   where
     h = txHash n.tx
     p = c.staged
-    w = fromIntegral (txWeight n.tx) :: Int64
-    adjusted = sigOpsAdjustedWeight w n.sigOpCost p.options.bytesPerSigOp
     d = applyDelta h p
-    modified = if d /= 0 then saturatingAdd n.fee d else n.fee
-    (r, g1) = G.addTransaction h (FeeFrac n.fee (fromIntegral adjusted)) p.graph
-    g2 = if d /= 0 then G.setTransactionFee r modified g1 else g1
+    (r, g1) = G.addTransaction h (FeeFrac n.fee e.adjustedWeight) p.graph
+    g2 = if d /= 0 then G.setTransactionFee r e.modifiedFee g1 else g1
     p2 = p {graph = g2}
-    e =
-      Entry
-        { tx = n.tx,
-          txid = h,
-          wtxid = txWitnessHash n.tx,
-          fee = n.fee,
-          modifiedFee = modified,
-          weight = fromIntegral w,
-          adjustedWeight = fromIntegral adjusted,
-          vsize = fromIntegral (virtualTransactionSize w n.sigOpCost p.options.bytesPerSigOp),
-          usage = txMemoryUsage n.tx,
-          time = n.time,
-          height = n.height,
-          sequence = n.sequence,
-          spendsCoinbase = n.spendsCoinbase,
-          sigOpCost = n.sigOpCost,
-          lockPoints = n.lockPoints,
-          ref = r
-        }
+    e = makeEntry p.options.bytesPerSigOp d r n
 
 -- | @StageRemoval@ of an entry of the pool.
 stageRemoval :: Entry -> ChangeSet -> ChangeSet

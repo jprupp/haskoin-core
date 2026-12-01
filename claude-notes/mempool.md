@@ -1,7 +1,9 @@
 # The mempool of Bitcoin Core
 
-`Haskoin.Validation.BitcoinCore.Mempool.*` (FeeFrac, BitSet, Random,
-Linearize, TxGraph, Pool), their specs under
+`Haskoin.Validation.BitcoinCore.Mempool.*`: the pool (FeeFrac, BitSet,
+Random, Linearize, TxGraph, Pool), the relay rules on it (Accept, Rbf,
+Packages, Truc, Ephemeral, Reorg), the download state (Orphanage,
+TxRequest, TxDownload), their specs under
 `test/Haskoin/Validation/BitcoinCore/Mempool/`, the group `mempool` of
 `bench/Bench.hs` and `doc/validation/mempool-bitcoin-core.md`. The design,
 and what is exact, are in that page: read it first.
@@ -70,3 +72,30 @@ and what is exact, are in that page: read it first.
 - Mutation checks that were seen to fail: the `Missing` case of
   `clearLocator` dropped (`TxGraphSpec`, the property), and `memoryUsage`
   of `Pool.hs` made to `settle` first (`PoolFullSpec`, on `usage`).
+
+## The relay rules and the model (`Accept`, `Interface`, `ReferencePool`)
+
+- The rules call the pool through the class `MempoolEngine` only so that
+  `NodeSpec` can run them on the model too. A new function of `Pool` that
+  the rules need is a method of the class, an entry of the instance of
+  `Pool` and one of `RefPool` (test suite), with the same name and type.
+- `Staged p` is an injective type family: a function that takes only a
+  `Staged p` needs no type application.
+- A step of `NodeSpec` goes through `onBoth`, which runs it on both pools,
+  compares and settles. A step that reads the `IORef` before `onBoth` and
+  writes it after undoes the step.
+- The model never fills and its `updateTransactionsFromBlock` does nothing:
+  `fullSpec` runs with `withModel = False`.
+- A block mined after `invalidateblock` of one with the same transactions
+  and time is that block, and `generatetodescriptor` fails: `mineStep`
+  moves `setmocktime` by ten minutes first. The library takes its time from
+  the same clock (`World.clock`), which expiry and the fee decay need.
+- The block that `invalidateblock` takes off holds what the pool held when
+  it was mined: a scenario that counts the pool after it starts with
+  `fresh` and mines only its own transactions.
+- Run one group: `--match "/Haskoin.Validation.BitcoinCore.Mempool.Node/Mempool
+  rules against Bitcoin Core/<group>/"`.
+- A benchmark of acceptance: entries of `corePoolOf` have times 0 to
+  200,000, so a context time far later expires the whole pool at the first
+  acceptance; and a coin set that holds an output of the transaction under
+  test makes it `txn-already-known`.

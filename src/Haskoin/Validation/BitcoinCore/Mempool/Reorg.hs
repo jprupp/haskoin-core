@@ -52,7 +52,6 @@ module Haskoin.Validation.BitcoinCore.Mempool.Reorg
     disconnectedUsage,
     addTransactionsFromBlock,
     removeDisconnectedForBlock,
-    txRecursiveUsage,
 
     -- * Blocks and the pool
     disconnectBlock,
@@ -68,11 +67,20 @@ import Data.HashSet qualified as HashSet
 import Data.Int (Int64)
 import Data.Sequence (Seq)
 import Data.Sequence qualified as Seq
-import Data.ByteString qualified as B
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..), txHash)
+import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), txHash)
 import Haskoin.Validation.BitcoinCore.Mempool.Accept
 import Haskoin.Validation.BitcoinCore.Mempool.Interface
-import Haskoin.Validation.BitcoinCore.Transaction (coinbaseMaturity, inputWitnesses, isCoinBase, isFinalTx)
+import Haskoin.Validation.BitcoinCore.Mempool.Pool
+  ( BlockRef (..),
+    Entry (..),
+    LockPoints (..),
+    RemovalReason (..),
+    Removed,
+    ReorgVerdict (..),
+    txMemoryUsage,
+  )
+import Haskoin.Validation.BitcoinCore.Policy (Policy)
+import Haskoin.Validation.BitcoinCore.Transaction (coinbaseMaturity, isCoinBase, isFinalTx)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
 
 -- | @MAX_DISCONNECTED_TX_POOL_BYTES@: the memory that the transactions of
@@ -118,26 +126,10 @@ mallocUsage :: Int64 -> Int64
 mallocUsage 0 = 0
 mallocUsage a = ((a + 31) `div` 16) * 16
 
--- | @RecursiveDynamicUsage(CTransactionRef)@ of @core_memusage.h@ on a
--- 64-bit system: the shared pointer and the transaction (128 bytes and a
--- counter of 24), its vectors of inputs (104 bytes each) and outputs (40
--- each), the scripts longer than the 28 bytes a script holds in place,
--- and the witness stacks and their items.
+-- | @RecursiveDynamicUsage(CTransactionRef)@: the count of the pool,
+-- which is checked against a node of this release.
 txRecursiveUsage :: Tx -> Int64
-txRecursiveUsage tx =
-  mallocUsage (128 + 24)
-    + mallocUsage (104 * fromIntegral (length tx.inputs))
-    + mallocUsage (40 * fromIntegral (length tx.outputs))
-    + sum (map (\i -> script i.script) tx.inputs)
-    + sum (map witness (inputWitnesses tx))
-    + sum (map (\o -> script o.script) tx.outputs)
-  where
-    script s
-      | B.length s > 28 = mallocUsage (fromIntegral (B.length s))
-      | otherwise = 0
-    witness stack =
-      mallocUsage (24 * fromIntegral (length stack))
-        + sum (map (mallocUsage . fromIntegral . B.length) stack)
+txRecursiveUsage = fromIntegral . txMemoryUsage
 
 -- | @AddTransactionsFromBlock@: put the transactions of a disconnected
 -- block in the set, the last first, then drop the most recent while the
@@ -180,18 +172,18 @@ removeDisconnectedForBlock txs d
 disconnectBlock :: (MempoolEngine p) => [Tx] -> (DisconnectedTransactions, p) -> (DisconnectedTransactions, p)
 disconnectBlock txs (d, pool) =
   let (d', evicted) = addTransactionsFromBlock txs d
-   in (d', foldl (\p t -> removeRecursive RemovedReorg t p) pool evicted)
+   in (d', foldl (\p t -> fst (removeRecursive t Reorg p)) pool evicted)
 
 -- | The part of @ConnectTip@ that touches the pool, at a time in seconds:
 -- the transactions of the block and their conflicts leave the pool, and
--- the disconnected set. Gives the entries that left for being in the
--- block.
+-- the disconnected set. Gives what left the pool, each with its reason
+-- ('InBlock' or 'Conflict').
 connectBlock ::
   (MempoolEngine p) =>
   Int64 ->
   [Tx] ->
   (DisconnectedTransactions, p) ->
-  (DisconnectedTransactions, p, [PoolEntry])
+  (DisconnectedTransactions, p, [Removed])
 connectBlock now txs (d, pool) =
   let (pool', removed) = removeForBlock now txs pool
    in (removeDisconnectedForBlock txs d, pool', removed)
@@ -200,7 +192,7 @@ connectBlock now txs (d, pool) =
 -- against is still in the chain.
 testLockPointValidity :: AcceptContext -> LockPoints -> Bool
 testLockPointValidity ctx lp = case lp.maxInputBlock of
-  Just h -> ctx.blockHashAt lp.maxInputHeight == Just h
+  Just block -> ctx.blockHashAt block.height == Just block.hash
   Nothing -> False
 
 -- | The filter of @MaybeUpdateMempoolForReorg@ (@filter_final_and_mature@)
@@ -208,27 +200,27 @@ testLockPointValidity ctx lp = case lp.maxInputBlock of
 -- its relative lock times have passed (with lock points computed again
 -- when the old ones no longer hold), and the coinbase outputs it spends
 -- outside the pool are mature.
-filterFinalAndMature :: (MempoolEngine p) => AcceptContext -> p -> PoolEntry -> ReorgVerdict
+filterFinalAndMature :: (MempoolEngine p) => AcceptContext -> p -> Entry -> ReorgVerdict
 filterFinalAndMature ctx pool entry
-  | not (isFinalTx next.height (fromIntegral next.medianTimePast) entry.tx) = RemoveEntry
+  | not (isFinalTx next.height (fromIntegral next.medianTimePast) entry.tx) = ReorgRemove
   | otherwise = case lockVerdict of
-      RemoveEntry -> RemoveEntry
+      ReorgRemove -> ReorgRemove
       v
-        | entry.spendsCoinbase && any immature entry.tx.inputs -> RemoveEntry
+        | entry.spendsCoinbase && any immature entry.tx.inputs -> ReorgRemove
         | otherwise -> v
   where
     next = ctx.chain
     lockVerdict
       | testLockPointValidity ctx entry.lockPoints =
-          if checkSequenceLocksAtTip next entry.lockPoints then KeepEntry else RemoveEntry
+          if checkSequenceLocksAtTip next entry.lockPoints then ReorgKeep else ReorgRemove
       | otherwise =
           let view = mempoolView pool next.height mempty ctx.coins
            in case mapM (\i -> view i.outpoint) entry.tx.inputs >>= calculateLockPoints ctx entry.tx of
-                Just lp | checkSequenceLocksAtTip next lp -> KeepWithLockPoints lp
-                _ -> RemoveEntry
+                Just lp | checkSequenceLocksAtTip next lp -> ReorgUpdate lp
+                _ -> ReorgRemove
     immature :: TxIn -> Bool
     immature i
-      | entryExists pool i.outpoint.hash = False
+      | existsTxid i.outpoint.hash pool = False
       | otherwise = case ctx.coins i.outpoint of
           Just coin -> coin.coinbase && toInteger next.height - toInteger coin.height < coinbaseMaturity
           Nothing -> False
@@ -241,23 +233,24 @@ filterFinalAndMature ctx pool entry
 -- context is the new tip, and its time is that of the new entries.
 maybeUpdateMempoolForReorg ::
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   Bool ->
   DisconnectedTransactions ->
   p ->
   (DisconnectedTransactions, p)
-maybeUpdateMempoolForReorg opts ctx addToMempool d pool0 =
+maybeUpdateMempoolForReorg policy ctx addToMempool d pool0 =
   let (pool1, updated) = foldl readd (pool0, []) (reverse (toList d.queue))
-      pool2 = updateTransactionsFromBlock (reverse updated) pool1
-      pool3 = removeForReorg (filterFinalAndMature ctx pool2) pool2
-      pool4 = limitMempoolSize opts ctx.now pool3
+      (pool2, _) = updateTransactionsFromBlock (reverse updated) pool1
+      (pool3, _) = removeForReorg (filterFinalAndMature ctx pool2) pool2
+      pool4 = limitMempoolSize ctx.now pool3
    in (emptyDisconnected d.maxUsage, pool4)
   where
+    dropped tx pool = fst (removeRecursive tx Reorg pool)
     readd (pool, updated) tx
-      | not addToMempool || isCoinBase tx = (removeRecursive RemovedReorg tx pool, updated)
-      | otherwise = case acceptToMemoryPool opts ctx True False pool tx of
+      | not addToMempool || isCoinBase tx = (dropped tx pool, updated)
+      | otherwise = case acceptToMemoryPool policy ctx True False pool tx of
           (Accepted {}, pool')
-            | entryExists pool' (txHash tx) -> (pool', txHash tx : updated)
+            | existsTxid (txHash tx) pool' -> (pool', txHash tx : updated)
             | otherwise -> (pool', updated)
-          (_, pool') -> (removeRecursive RemovedReorg tx pool', updated)
+          (_, pool') -> (dropped tx pool', updated)

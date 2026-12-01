@@ -42,7 +42,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), txHash, txHashToHex, txWitnessHash)
-import Haskoin.Validation.BitcoinCore.Mempool.Interface (MempoolEngine, poolGet)
+import Haskoin.Validation.BitcoinCore.Mempool.Interface (MempoolEngine, getTx)
 import Haskoin.Validation.BitcoinCore.Policy (FeeRate, getDust, isDust)
 import Haskoin.Validation.BitcoinCore.Transaction (TxError (DustWithFee))
 
@@ -71,7 +71,7 @@ checkEphemeralSpends rate pool package = mapM_ check package
   where
     byId = HashMap.fromList [(txHash t, t) | t <- package]
     parent :: TxHash -> Maybe Tx
-    parent h = maybe (poolGet pool h) Just (HashMap.lookup h byId)
+    parent h = maybe (getTx h pool) Just (HashMap.lookup h byId)
     check :: Tx -> Either EphemeralError ()
     check tx = do
       let parentIds = Set.toList (Set.fromList [i.outpoint.hash | i <- tx.inputs])

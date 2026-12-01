@@ -1,8 +1,9 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
-{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE TypeFamilyDependencies #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -13,280 +14,198 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- What the relay rules of Bitcoin Core 32.1 ask of a mempool, and nothing
--- more: the class 'MempoolEngine'.
+-- The functions of the pool that the relay rules call, as a class:
+-- 'MempoolEngine'. It is a seam for tests, and nothing else.
 --
--- The node keeps its mempool in two layers. The lower one, @CTxMemPool@ with
--- its cluster graph (@txgraph.cpp@), stores transactions, knows which
--- spends which, groups them in clusters, orders each cluster, trims the pool
--- to its size and computes the fee rate that a full pool asks for. The upper
--- one, @MemPoolAccept@ of @validation.cpp@ and the files of @policy\/@,
--- decides what may enter and what a new transaction replaces. The rules
--- live in the upper layer: "Haskoin.Validation.BitcoinCore.Mempool.Accept"
--- and its neighbours. They need only the questions of this class from the
--- lower one, so any pool that answers them can run them: the engine of this
--- library, or a model of a few lines in a test.
+-- The node keeps its mempool in two layers. The lower one, @CTxMemPool@
+-- with its cluster graph, is "Haskoin.Validation.BitcoinCore.Mempool.Pool".
+-- The upper one, @MemPoolAccept@ of @validation.cpp@ and the files of
+-- @policy\/@, decides what may enter and what a new transaction replaces:
+-- "Haskoin.Validation.BitcoinCore.Mempool.Accept" and its neighbours. The
+-- upper layer is written against this class and not against the pool, so
+-- that the same rules can run on a second pool that is too simple to be
+-- wrong (a map of entries, with clusters and chunks found by brute force),
+-- and the two be compared step by step. That second pool is in the test
+-- suite. A program uses the one instance of the library, @Pool@, and need
+-- not know that the class exists: every function of the rules takes a
+-- @Pool@.
 --
--- = A change set, not a mutation
+-- = One set of types and names
 --
--- The node stages what a transaction would add and remove in a
--- @CTxMemPool::ChangeSet@, asks the graph about the staged result (the
--- limits on clusters, the feerate diagram before and after) and applies it
--- only if every rule passes. Here a t'ChangeSet' is a plain value that the
--- rules build, and the pool answers about it without changing:
--- 'withinClusterLimits' and 'changeDiagrams'. 'applyChangeSet' gives the
--- pool after it.
+-- The class adds nothing of its own: every method is the function of
+-- "Haskoin.Validation.BitcoinCore.Mempool.Pool" of the same name, with its
+-- types (@Entry@, @NewEntry@, @LockPoints@, @Removed@, @PoolError@) and its
+-- meaning, and each names the function of the node it ports. Import the
+-- pool qualified beside this module: the names are the same on purpose.
 --
--- = Main and staged levels
+-- = Change sets
 --
--- Every question but those on a t'ChangeSet' is about the pool as it is
--- (the main level of the graph), as the node asks them: the parents of a
--- new transaction are those already in the pool, and its ancestors are
--- theirs.
+-- A change under evaluation is the associated type 'Staged': for the pool
+-- of the library it is @Pool.ChangeSet@, the staging level of the cluster
+-- graph, as @CTxMemPool::ChangeSet@ is in the node. The rules stage each
+-- addition and removal once, ask their questions of the staged result, and
+-- end with 'applyChangeSet' or 'basePool'.
 module Haskoin.Validation.BitcoinCore.Mempool.Interface
-  ( -- * The entries of a pool
-    PoolEntry (..),
-    LockPoints (..),
-    RemovalReason (..),
-    removalReasonString,
+  ( MempoolEngine (..),
 
-    -- * Changes to a pool
-    ChangeSet (..),
-    emptyChangeSet,
-    FeeFrac (..),
-    ReorgVerdict (..),
-
-    -- * The questions the rules ask
-    MempoolEngine (..),
-    parentsInPool,
-    ancestorsInPool,
-    entryExists,
-    poolGet,
+    -- * Questions made of the methods
+    existsTxid,
+    getTx,
+    txParents,
   )
 where
 
 import Data.Int (Int64)
-import Data.Maybe (mapMaybe)
-import Data.Set (Set)
+import Data.Kind (Type)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Set qualified as Set
-import Data.Text (Text)
 import Data.Word (Word64)
-import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..))
+import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac (FeeFrac)
+import Haskoin.Validation.BitcoinCore.Mempool.Pool
+  ( Entry (..),
+    NewEntry,
+    Pool,
+    PoolError,
+    PoolOptions,
+    RemovalReason,
+    Removed,
+    ReorgVerdict,
+  )
+import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as P
+import Haskoin.Validation.BitcoinCore.Policy (FeeRate)
 
--- | @LockPoints@ of @kernel\/mempool_entry.h@: what the relative lock times
--- of a transaction ask of the chain, computed once when it enters, and the
--- block it was computed against. The node keeps them until a
--- reorganisation takes that block out of the chain
--- (@TestLockPointValidity@).
-data LockPoints = LockPoints
-  { -- | the last height at which the transaction may not be mined yet
-    height :: !Int64,
-    -- | the last median time past at which it may not be mined yet
-    time :: !Int64,
-    -- | the height of the block of the highest coin that a lock counts
-    -- from, a coin of the pool excepted (@maxInputBlock@)
-    maxInputHeight :: !BlockHeight,
-    -- | that block, which must stay in the chain for the lock points to
-    -- hold; 'Nothing' if the caller did not know it, and then the lock
-    -- points are computed again after any reorganisation
-    maxInputBlock :: !(Maybe BlockHash)
-  }
-  deriving (Eq, Show)
-
--- | One transaction of the pool: @CTxMemPoolEntry@ of
--- @kernel\/mempool_entry.h@, with what the rules read of it.
-data PoolEntry = PoolEntry
-  { tx :: !Tx,
-    txid :: !TxHash,
-    wtxid :: !TxHash,
-    -- | the fee it pays (@GetFee@)
-    fee :: !Int64,
-    -- | the fee with the delta of @prioritisetransaction@
-    -- (@GetModifiedFee@), which every rule on fees reads
-    modifiedFee :: !Int64,
-    -- | the virtual size adjusted for signature operations (@GetTxSize@)
-    vsize :: !Int64,
-    -- | the weight adjusted for signature operations, which the cluster
-    -- graph counts (@GetSigOpsAdjustedWeight@)
-    adjustedWeight :: !Int64,
-    -- | the time it entered, in seconds (@GetTime@), which expiry reads
-    time :: !Int64,
-    -- | the height of the best block when it entered (@GetHeight@)
-    entryHeight :: !BlockHeight,
-    -- | its place in the order of entry (@GetSequence@); 0 for a
-    -- transaction that came back from a block
-    sequence :: !Word64,
-    -- | whether it spends the output of a coinbase (@GetSpendsCoinbase@)
-    spendsCoinbase :: !Bool,
-    -- | its signature operation cost (@GetSigOpCost@)
-    sigOpCost :: !Int64,
-    lockPoints :: !LockPoints
-  }
-  deriving (Eq, Show)
-
--- | Why a transaction left the pool (@MemPoolRemovalReason@ of
--- @kernel\/mempool_removal_reason.h@).
-data RemovalReason
-  = -- | too old (@EXPIRY@)
-    RemovedExpiry
-  | -- | the pool was trimmed to its size (@SIZELIMIT@)
-    RemovedSizeLimit
-  | -- | a reorganisation made it invalid (@REORG@)
-    RemovedReorg
-  | -- | a block holds it (@BLOCK@)
-    RemovedBlock
-  | -- | a block holds a transaction that spends the same coin
-    -- (@CONFLICT@)
-    RemovedConflict
-  | -- | a transaction of the pool replaced it (@REPLACED@)
-    RemovedReplaced
-  deriving (Eq, Show, Enum, Bounded)
-
--- | @RemovalReasonToString@.
-removalReasonString :: RemovalReason -> Text
-removalReasonString r = case r of
-  RemovedExpiry -> "expiry"
-  RemovedSizeLimit -> "sizelimit"
-  RemovedReorg -> "reorg"
-  RemovedBlock -> "block"
-  RemovedConflict -> "conflict"
-  RemovedReplaced -> "replaced"
-
--- | A fee and a size: @FeeFrac@ of @util\/feefrac.h@, a chunk of a
--- feerate diagram. The sizes of the diagrams of the cluster graph are in
--- weight adjusted for signature operations.
-data FeeFrac = FeeFrac {fee :: !Int64, size :: !Int64}
-  deriving (Eq, Show)
-
--- | What a transaction or package would do to the pool:
--- @CTxMemPool::ChangeSet@. The additions are in the order they were
--- staged, which is the order of the package; the removals are by id.
-data ChangeSet = ChangeSet
-  { additions :: ![PoolEntry],
-    removals :: !(Set TxHash)
-  }
-  deriving (Eq, Show)
-
--- | A change set that changes nothing.
-emptyChangeSet :: ChangeSet
-emptyChangeSet = ChangeSet [] Set.empty
-
--- | The verdict of the filter of @removeForReorg@ on one entry of the pool
--- after a reorganisation.
-data ReorgVerdict
-  = -- | it stays, as it is
-    KeepEntry
-  | -- | it stays, with lock points computed again against the new chain
-    KeepWithLockPoints !LockPoints
-  | -- | it goes, and every descendant with it
-    RemoveEntry
-  deriving (Eq, Show)
-
--- | The questions that the relay rules ask of a pool, and the changes they
--- make to it. Each method names the function of the node it stands for.
--- A pool is a value: the changes give a new pool.
+-- | What the relay rules ask of a pool. A pool is a value: the changes
+-- give a new pool. See the function of the same name in
+-- "Haskoin.Validation.BitcoinCore.Mempool.Pool" for each.
 class MempoolEngine p where
-  -- | @GetEntry@ by id (@mapTx@)
-  entryByTxid :: p -> TxHash -> Maybe PoolEntry
+  -- | A change under evaluation on a pool (@CTxMemPool::ChangeSet@).
+  type Staged p = (r :: Type) | r -> p
 
-  -- | @GetIter(const Wtxid&)@: the entry of this witness id
-  entryByWtxid :: p -> TxHash -> Maybe PoolEntry
+  -- | the settings the pool was made with (@m_opts@)
+  poolOptions :: p -> PoolOptions
 
-  -- | @GetConflictTx@: the id of the transaction of the pool that spends
-  -- an output (@mapNextTx@)
-  spenderOf :: p -> OutPoint -> Maybe TxHash
+  -- | @GetIter@, @GetEntry@ by transaction id
+  lookupTxid :: TxHash -> p -> Maybe Entry
 
-  -- | @ApplyDelta@: the fee delta of @prioritisetransaction@ for an id,
-  -- known whether the transaction is in the pool or not (@mapDeltas@)
-  feeDelta :: p -> TxHash -> Int64
+  -- | @GetIter@ by witness transaction id
+  lookupWtxid :: TxHash -> p -> Maybe Entry
 
-  -- | @GetMinFee()@ at a time in seconds: the fee rate in satoshi per
-  -- thousand virtual bytes that a full pool asks for, 0 when it is not
-  -- full, and the pool with the rate decayed to that time (the node keeps
-  -- the decay in @mutable@ fields, so that even a refused transaction
-  -- moves it)
-  minFeeRate :: Int64 -> p -> (Int64, p)
+  -- | @GetConflictTx@: the entry that spends an output
+  spender :: OutPoint -> p -> Maybe Entry
 
-  -- | @GetSequence@: the place in the order of entry of the next
-  -- transaction
-  currentSequence :: p -> Word64
+  -- | @ApplyDelta@: the priority of an id, in the pool or not
+  applyDelta :: TxHash -> p -> Int64
 
-  -- | @GetAndIncrementSequence@, as the notice of a new transaction
-  -- (@TransactionAddedToMempool@) takes a number
-  bumpSequence :: p -> p
+  -- | @GetMinFee@ at a time in seconds, and the pool with the rate decayed
+  getMinFee :: Int64 -> p -> (FeeRate, p)
 
-  -- | @GetAncestors@ at the main level: the ids of the entries the entry
-  -- of this id descends from, itself included
-  ancestorsOf :: p -> TxHash -> Set TxHash
+  -- | @GetSequence@
+  sequenceNumber :: p -> Word64
 
-  -- | @GetDescendants@ at the main level: the ids of the entries that
-  -- descend from the entry of this id, itself included
-  descendantsOf :: p -> TxHash -> Set TxHash
+  -- | @GetAndIncrementSequence@
+  nextSequence :: p -> (Word64, p)
 
-  -- | @CountDistinctClusters@: how many clusters the entries of these ids
-  -- belong to
-  distinctClusters :: p -> [TxHash] -> Int
+  -- | @CalculateMemPoolAncestors@: the ancestors in the pool, without the
+  -- entry
+  ancestors :: Entry -> p -> [Entry]
 
-  -- | every entry
-  poolEntries :: p -> [PoolEntry]
+  -- | @CalculateDescendants@: the descendants in the pool, with the entry
+  descendants :: Entry -> p -> [Entry]
 
-  -- | @ChangeSet::CheckMemPoolPolicyLimits@: whether no cluster of the
-  -- pool after the change is over the limits of count and size
-  withinClusterLimits :: p -> ChangeSet -> Bool
+  -- | @GetUniqueClusterCount@: how many clusters the entries are in
+  uniqueClusterCount :: [Entry] -> p -> Int
 
-  -- | @ChangeSet::CalculateChunksForRBF@: the chunks of the clusters that
-  -- the change touches, before and after it, or why they cannot be
-  -- computed
-  changeDiagrams :: p -> ChangeSet -> Either Text ([FeeFrac], [FeeFrac])
+  -- | @entryAll@: every entry
+  entryAll :: p -> [Entry]
 
-  -- | @ChangeSet::Apply@: remove the removals (reason 'RemovedReplaced'),
-  -- then add the additions in order
-  applyChangeSet :: ChangeSet -> p -> p
+  -- | @GetChangeSet@
+  openChangeSet :: p -> Staged p
 
-  -- | @removeRecursive@: remove a transaction and its descendants; for a
-  -- transaction that is not in the pool, the descendants of its outputs
-  removeRecursive :: RemovalReason -> Tx -> p -> p
+  -- | @~ChangeSet@: the pool without the change
+  basePool :: Staged p -> p
 
-  -- | @removeForBlock@ at a time in seconds: remove the transactions of a
-  -- block, and the transactions that spend what they spend (reason
-  -- 'RemovedConflict'); gives the entries removed for being in the block
-  removeForBlock :: Int64 -> [Tx] -> p -> (p, [PoolEntry])
+  -- | @StageAddition@
+  stageAddition :: NewEntry -> Staged p -> Either PoolError (Entry, Staged p)
 
-  -- | @removeForReorg@: run the filter on every entry; remove those it
-  -- refuses and their descendants, and update the lock points it computed
-  removeForReorg :: (PoolEntry -> ReorgVerdict) -> p -> p
+  -- | @StageRemoval@
+  stageRemoval :: Entry -> Staged p -> Staged p
 
-  -- | @UpdateTransactionsFromBlock@: link the transactions of these ids,
-  -- back from blocks, with their children in the pool, then trim the
-  -- clusters that this makes too large
-  updateTransactionsFromBlock :: [TxHash] -> p -> p
+  -- | @CheckMemPoolPolicyLimits@
+  checkLimits :: Staged p -> (Bool, Staged p)
 
-  -- | @Expire@: remove the transactions that entered before this time,
-  -- with their descendants; gives how many went
-  expire :: Int64 -> p -> (p, Int)
+  -- | @ChangeSet::CalculateMemPoolAncestors@ of a staged addition: its
+  -- ancestors in the pool
+  stagedAncestors :: Entry -> Staged p -> [Entry]
 
-  -- | @TrimToSize@: remove the worst chunks until the pool fits this many
-  -- bytes; gives the outpoints that no transaction left in the pool spends
-  -- any more
-  trimToSize :: Int64 -> p -> (p, [OutPoint])
+  -- | @CalculateChunksForRBF@
+  chunksForRbf :: Staged p -> (Either PoolError ([FeeFrac], [FeeFrac]), Staged p)
 
--- | Whether a transaction of this id is in the pool.
-entryExists :: (MempoolEngine p) => p -> TxHash -> Bool
-entryExists p h = maybe False (const True) (entryByTxid p h)
+  -- | @GetMinFee@ of the pool under an open change set
+  getMinFeeStaged :: Int64 -> Staged p -> (FeeRate, Staged p)
+
+  -- | @ChangeSet::Apply@
+  applyChangeSet :: Staged p -> (p, [Removed])
+
+  -- | @removeRecursive@
+  removeRecursive :: Tx -> RemovalReason -> p -> (p, [Removed])
+
+  -- | @removeForBlock@ at a time in seconds
+  removeForBlock :: Int64 -> [Tx] -> p -> (p, [Removed])
+
+  -- | @removeForReorg@
+  removeForReorg :: (Entry -> ReorgVerdict) -> p -> (p, [Removed])
+
+  -- | @UpdateTransactionsFromBlock@
+  updateTransactionsFromBlock :: [TxHash] -> p -> (p, [Removed])
+
+  -- | @Expire@
+  expire :: Int64 -> p -> (p, [Removed])
+
+  -- | @TrimToSize@
+  trimToSize :: Int64 -> p -> (p, [Removed], [OutPoint])
+
+-- | The pool of the library.
+instance MempoolEngine Pool where
+  type Staged Pool = P.ChangeSet
+  poolOptions = P.poolOptions
+  lookupTxid = P.lookupTxid
+  lookupWtxid = P.lookupWtxid
+  spender = P.spender
+  applyDelta = P.applyDelta
+  getMinFee = P.getMinFee
+  sequenceNumber = P.sequenceNumber
+  nextSequence = P.nextSequence
+  ancestors = P.ancestors
+  descendants = P.descendants
+  uniqueClusterCount = P.uniqueClusterCount
+  entryAll = P.entryAll
+  openChangeSet = P.openChangeSet
+  basePool = P.basePool
+  stageAddition = P.stageAddition
+  stageRemoval = P.stageRemoval
+  checkLimits = P.checkLimits
+  stagedAncestors = P.stagedAncestors
+  chunksForRbf = P.chunksForRbf
+  getMinFeeStaged = P.getMinFeeStaged
+  applyChangeSet = P.applyChangeSet
+  removeRecursive = P.removeRecursive
+  removeForBlock = P.removeForBlock
+  removeForReorg = P.removeForReorg
+  updateTransactionsFromBlock = P.updateTransactionsFromBlock
+  expire = P.expire
+  trimToSize = P.trimToSize
+
+-- | @exists@ by transaction id.
+existsTxid :: (MempoolEngine p) => TxHash -> p -> Bool
+existsTxid h p = isJust (lookupTxid h p)
 
 -- | @CTxMemPool::get@: the transaction of this id.
-poolGet :: (MempoolEngine p) => p -> TxHash -> Maybe Tx
-poolGet p h = (.tx) <$> entryByTxid p h
+getTx :: (MempoolEngine p) => TxHash -> p -> Maybe Tx
+getTx h p = (\(e :: Entry) -> e.tx) <$> lookupTxid h p
 
--- | @CTxMemPool::GetParents@ for a transaction that is not in the pool
--- yet: the entries of the pool whose outputs it spends, each once, in the
--- order of their ids.
-parentsInPool :: (MempoolEngine p) => p -> Tx -> [PoolEntry]
-parentsInPool p tx = mapMaybe (entryByTxid p) (Set.toAscList (Set.fromList [i.outpoint.hash | i <- tx.inputs]))
-
--- | @CTxMemPool::CalculateMemPoolAncestors@ for a transaction that is not
--- in the pool yet: the ancestors of its parents in the pool, the parents
--- included.
-ancestorsInPool :: (MempoolEngine p) => p -> Tx -> Set TxHash
-ancestorsInPool p tx = Set.unions [ancestorsOf p e.txid | e <- parentsInPool p tx]
+-- | @GetParents@: the entries of the pool whose outputs a transaction
+-- spends, each once, in the order of their ids. The transaction need not
+-- be in the pool.
+txParents :: (MempoolEngine p) => Tx -> p -> [Entry]
+txParents tx p = mapMaybe (`lookupTxid` p) (Set.toAscList (Set.fromList [i.outpoint.hash | i <- tx.inputs]))

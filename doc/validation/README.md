@@ -9,8 +9,8 @@ who knows Bitcoin but has not read this code. Its pages:
 - [liquid-haskell.md](liquid-haskell.md): which facts about the code a
   machine has proved, and which it has not;
 - [mempool-bitcoin-core.md](mempool-bitcoin-core.md): the mempool of
-  Bitcoin Core, which keeps the transactions that passed the relay rules
-  in the order they would be mined.
+  Bitcoin Core: the pool, which keeps transactions in the order they would
+  be mined, the rules of acceptance, and how a program drives them.
 
 ## What it does
 

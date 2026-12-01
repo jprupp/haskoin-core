@@ -136,19 +136,6 @@ instances besides `Serial`.
 
 ### Added
 
-- **The relay rules of a mempool, `Haskoin.Validation.BitcoinCore.Mempool.*`.**
-  What Bitcoin Core 32.1 lets into its mempool and what it relays, as pure
-  state machines over any pool that answers the class `MempoolEngine`:
-  `acceptToMemoryPool`, `processNewPackage` and `testMempoolAccept`
-  (`MemPoolAccept`: conflicts, full replacement with the feerate diagram,
-  TRUC transactions and sibling eviction, ephemeral dust, packages and
-  package replacement), what blocks do to the pool (`connectBlock`,
-  `disconnectBlock`, `maybeUpdateMempoolForReorg`), and the download state of
-  relay: the orphanage, the tracker of announcements, the download manager
-  with its filters of recent rejects, and `CRollingBloomFilter`. `TxError`
-  has the refusals that need a mempool, and `rejectDetails` and
-  `txStateString` give the debug message of the node. Compared with the node
-  in 33 scenarios; see `doc/validation/mempool-bitcoin-core-policy.md`.
 - **The mempool of Bitcoin Cash Node, `Haskoin.Validation.BitcoinCashNode.Mempool.*`.**
   A pure port of the mempool of Bitcoin Cash Node 29.2.0 and of its relay
   state, as values: the pool (`Pool`: entries, the index by fee rate,
@@ -168,24 +155,33 @@ instances besides `Serial`.
 - **The rolling Bloom filter, `Haskoin.Network.Bloom.Rolling`.** The
   `CRollingBloomFilter` of both nodes, bit for bit, as a value.
 - **The mempool of Bitcoin Core 32.1,
-  `Haskoin.Validation.BitcoinCore.Mempool.Pool`.** The cluster mempool as a
-  value: entries with their indexes, removals with their reasons, the
-  transaction graph in mining order, the block template (`assembleBlock`),
-  eviction (`trimToSize`) and expiry, the minimum fee with its decay
-  (`getMinFee`), cluster limits, and change sets that are evaluated before
-  they are applied or dropped (`openChangeSet`, `chunksForRbf`,
-  `applyChangeSet`). It is a port of `txmempool.cpp`, `txgraph.cpp`,
-  `cluster_linearize.h` and `util/feefrac.h`, in the modules `Pool`,
-  `TxGraph`, `Linearize`, `FeeFrac`, `BitSet` and `Random` of
-  `Haskoin.Validation.BitcoinCore.Mempool`, all separate imports. The
-  order of mining and of eviction, the chunk fee rates, the diagrams that
-  replacement by fee compares, the memory the node counts and the minimum
-  fee are those of the node; the order of a cluster that the node cannot
-  prove best within its budget is a valid one that may differ, as it does
-  between two nodes. The acceptance policy (`MemPoolAccept`) is not part of
-  it. `doc/validation/mempool-bitcoin-core.md` describes the design and
-  what is exact. Tested with the unit tests of the node, its fuzz targets
-  as properties, and against a regtest node in Podman.
+  `Haskoin.Validation.BitcoinCore.Mempool.*`.** The cluster mempool and its
+  relay rules, as values and separate imports. The pool (`Pool`, with
+  `TxGraph`, `Linearize`, `FeeFrac`, `BitSet`, `Random`: ports of
+  `txmempool.cpp`, `txgraph.cpp`, `cluster_linearize.h`, `util/feefrac.h`):
+  entries with their indexes, removals with their reasons, the transaction
+  graph in mining order, the block template (`assembleBlock`), eviction
+  (`trimToSize`) and expiry, the minimum fee with its decay (`getMinFee`),
+  cluster limits, and change sets that are evaluated before they are
+  applied or dropped (`openChangeSet`, `chunksForRbf`, `applyChangeSet`).
+  The relay rules (`Accept`, `Rbf`, `Packages`, `Truc`, `Ephemeral`,
+  `Reorg`: ports of `MemPoolAccept` and the files of `policy/`):
+  `acceptToMemoryPool`, `processNewPackage`, `testMempoolAccept` and
+  `broadcastTransaction` judge a transaction or a package on a change set
+  of the pool (conflicts, full replacement with the feerate diagram, TRUC
+  transactions and sibling eviction, ephemeral dust, packages and package
+  replacement), and `connectBlock`, `disconnectBlock` and
+  `maybeUpdateMempoolForReorg` do what blocks do to the pool. The download
+  state of relay: the orphanage, the tracker of announcements and the
+  download manager with its filters of recent rejects (`Orphanage`,
+  `TxRequest`, `TxDownload`). `TxError` has the refusals that need a
+  mempool, and `rejectDetails` and `txStateString` give the debug message
+  of the node. The verdicts, the pool after each step, the memory the node
+  counts, eviction, the minimum fee and its decay, expiry and
+  reorganisations are those of the node, compared with a regtest node in
+  Podman; the order of a cluster that the node cannot prove best within
+  its budget is a valid one that may differ, as it does between two nodes.
+  `doc/validation/mempool-bitcoin-core.md` describes it.
 - **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
   a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
   constant memory. A snapshot is verified against the hashes that the node

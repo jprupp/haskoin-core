@@ -56,11 +56,13 @@ storage.
   [haskoin-node](https://github.com/jprupp/haskoin-node).
 - **Address and transaction indexing.** Use
   [haskoin-store](https://github.com/jprupp/haskoin-store).
-- **A mempool of its own.** The relay rules that need a mempool
-  (conflicts, replacement, packages, TRUC, the orphanage and the download
-  state) are in `Haskoin.Validation.BitcoinCore.Mempool.*` for Bitcoin, over
-  any pool that answers the class `MempoolEngine`: see
-  [Mempool relay rules](#mempool-relay-rules).
+- **A node around the mempool.** The mempools of Bitcoin Core and of
+  Bitcoin Cash Node are here as values, with their relay rules, orphans
+  and download state: see
+  [The mempool of Bitcoin Core](#the-mempool-of-bitcoin-core) and
+  [The mempool of Bitcoin Cash Node](#the-mempool-of-bitcoin-cash-node).
+  The program that feeds them from peers and blocks, the file a node saves
+  its mempool to and fee estimation are not.
 - **Signet, output descriptors, Miniscript and MuSig2.**
 - **Signing with Schnorr signatures, `SIGHASH_UTXOS` and token outputs of
   Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature, of one key
@@ -1350,20 +1352,7 @@ anchors and where their hashes come from, the order of the checks of each
 node, the commitments to the coin set, the tests, and what Liquid Haskell
 proves about the code.
 
-### Mempool relay rules
-
-`Haskoin.Validation.BitcoinCore.Mempool.Accept` answers what the mempool of
-Bitcoin Core 32.1 answers, with its reject strings and their details:
-`acceptToMemoryPool` for a transaction (with a test, `testmempoolaccept`),
-`processNewPackage` for a package (`submitpackage`). It is pure: it takes the
-pool, which is any instance of `MempoolEngine`, the coins of the chain at the
-tip, where the chain stands and the time, and gives the verdict and the pool
-after it. `Mempool.Reorg` does what blocks do to the pool, and
-`Mempool.TxDownload` with `Mempool.Orphanage` and `Mempool.TxRequest` decides
-which transactions to fetch from peers and which orphans to keep.
-[`doc/validation/mempool-bitcoin-core-policy.md`](doc/validation/mempool-bitcoin-core-policy.md)
-describes the order of the checks, the choices and the tests.
-#### The mempool of Bitcoin Cash Node
+### The mempool of Bitcoin Cash Node
 
 `Haskoin.Validation.BitcoinCashNode.Mempool.*` keeps a mempool as Bitcoin
 Cash Node 29.2.0 keeps it, to relay transactions exactly as the node does:
@@ -1411,14 +1400,33 @@ no package mining; on a reorganisation it takes every transaction again.
 says what it is, what is ported, and how exact each part is.
 ### The mempool of Bitcoin Core
 
-`Haskoin.Validation.BitcoinCore.Mempool.Pool`, a separate import, is the
-mempool of Bitcoin Core 32.1 as a value: the cluster mempool, which keeps
-the transactions that could be mined in the order a miner would take them.
+`Haskoin.Validation.BitcoinCore.Mempool.*`, separate imports, are the
+mempool of Bitcoin Core 32.1 as values, in two layers as in the node.
+
+`Mempool.Pool` is the pool: the cluster mempool, which keeps the
+transactions that could be mined in the order a miner would take them.
 From that one order come the block template, what a full mempool evicts,
 the fee rate under which nothing enters, and the comparison that decides a
-replacement by fee. It is the pool only. Whether a transaction may enter
-(the relay rules of [Validation](#validation), conflicts, packages) is for
-the caller to decide before it adds it.
+replacement by fee.
+
+`Mempool.Accept` is what decides whether a transaction may enter, and
+answers what the node answers, with its reject strings and their details:
+`acceptToMemoryPool` for a transaction, `processNewPackage` for a package
+(`submitpackage`), `testMempoolAccept` (`testmempoolaccept`) and
+`broadcastTransaction` (`sendrawtransaction`). Each takes the relay rules
+(a `Policy`), the pool, the coins of the chain at the tip, where the chain
+stands and the time, and gives the verdict and the pool after it:
+conflicts and replacement by fee, packages and package replacement, TRUC
+transactions, ephemeral dust, the fee rate of a full pool, expiry and
+eviction. Make the pool with `newPool (poolOptionsFor policy)`, so that the
+two layers have the same settings. `Mempool.Reorg` does what blocks do to
+the pool (`connectBlock`, `disconnectBlock`, `maybeUpdateMempoolForReorg`),
+and `Mempool.TxDownload` with `Mempool.Orphanage` and `Mempool.TxRequest`
+decides which transactions to fetch from peers and which orphans to keep.
+
+The example below uses the pool alone, which takes whatever it is given
+(`addUnchecked`): a program that follows a network adds through
+`acceptToMemoryPool`.
 
 The pool does not change in place: every operation returns a new pool, and
 a change under evaluation (`openChangeSet`) leaves the pool it was opened on
@@ -1491,8 +1499,9 @@ tested against one. The one exception is a cluster so tangled that the node
 cannot prove its order best within its budget: its order is then a valid
 one that depends on a random seed, in the node and here.
 [`doc/validation/mempool-bitcoin-core.md`](doc/validation/mempool-bitcoin-core.md)
-says what a cluster mempool is, what is exact and what is not, and how it is
-tested.
+says what a cluster mempool is, the rules of acceptance, the calls a
+program makes when a transaction or a block arrives, what is exact and
+what is not, and how it is tested.
 
 ### Peer-to-peer messages
 

@@ -1,5 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -47,14 +48,23 @@
 --
 -- = What the caller gives
 --
--- The pool is any 'MempoolEngine'. The rest is an t'AcceptContext': where
+-- The pool is "Haskoin.Validation.BitcoinCore.Mempool.Pool" (through the
+-- class of "Haskoin.Validation.BitcoinCore.Mempool.Interface", which the
+-- tests use to run the same rules on a second, naive pool). Its settings
+-- are read from it ('poolOptions'): make it with 'poolOptionsFor' so that
+-- the pool and the rules agree on the fees and the cost of signature
+-- operations, as the node has one set of options for both. A transaction
+-- or a package is staged in a change set of the pool
+-- (@CTxMemPool::ChangeSet@), judged there, and applied or given up.
+--
+-- The rest is an t'AcceptContext': where
 -- the chain stands for the next block, the coins of the chain (the coin
 -- set at the tip, @CoinsTip@), the blocks of the chain by height (for the
 -- lock points of relative lock times) and the time. The coins of the pool
 -- are read from the pool, as the node reads them (@CCoinsViewMemPool@):
 -- every output of a transaction of the pool, spent or not, with the height
 -- of the next block. That a coin is spent by the pool is found by
--- 'spenderOf', which makes a conflict, not a missing input.
+-- 'spender', which makes a conflict, not a missing input.
 --
 -- The node answers @txn-already-known@ for a transaction whose input is
 -- missing when one of its outputs is in its cache of coins, which is a
@@ -62,11 +72,7 @@
 -- is in the coin set that the caller gives.
 module Haskoin.Validation.BitcoinCore.Mempool.Accept
   ( -- * Settings
-    MempoolOptions (..),
-    defaultMempoolOptions,
-    defaultIncrementalRelayFee,
-    defaultMaxMempoolSize,
-    defaultMempoolExpiry,
+    poolOptionsFor,
 
     -- * Context
     AcceptContext (..),
@@ -78,6 +84,8 @@ module Haskoin.Validation.BitcoinCore.Mempool.Accept
 
     -- * Entries
     acceptToMemoryPool,
+    BroadcastError (..),
+    broadcastTransaction,
     testMempoolAccept,
     processNewPackage,
 
@@ -96,6 +104,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Haskoin.Block.Common (BlockHash, BlockHeight)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut, hasWitness, txHash, txWitnessHash)
 import Haskoin.Validation.BitcoinCore.Mempool.Ephemeral
@@ -107,50 +116,42 @@ import Haskoin.Validation.BitcoinCore.Mempool.Ephemeral
 import Haskoin.Validation.BitcoinCore.Mempool.Feerate
 import Haskoin.Validation.BitcoinCore.Mempool.Interface
 import Haskoin.Validation.BitcoinCore.Mempool.Packages
+import Haskoin.Validation.BitcoinCore.Mempool.Pool
+  ( BlockRef (..),
+    Entry (..),
+    LockPoints (..),
+    NewEntry (..),
+    PoolOptions (..),
+    Removed (..),
+    defaultPoolOptions,
+  )
 import Haskoin.Validation.BitcoinCore.Mempool.Rbf
 import Haskoin.Validation.BitcoinCore.Mempool.Truc (packageTrucChecks, singleTrucChecks, trucMessage)
 import Haskoin.Validation.BitcoinCore.Policy hiding (checkFeeRate, preChecks)
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
--- | The settings of a mempool that the rules read (@CTxMemPool::Options@
--- of @kernel\/mempool_options.h@), beside the relay rules of one
--- transaction.
-data MempoolOptions = MempoolOptions
-  { -- | the relay rules of one transaction
-    policy :: !Policy,
-    -- | @-incrementalrelayfee@: the fee rate a replacement pays on top of
-    -- what it replaces
-    incrementalRelayFee :: !FeeRate,
-    -- | @-maxmempool@, in bytes
-    maxSizeBytes :: !Int64,
-    -- | @-mempoolexpiry@, in seconds
-    expirySeconds :: !Int64
-  }
-  deriving (Eq, Show)
-
--- | @DEFAULT_INCREMENTAL_RELAY_FEE@: 100 satoshi for each thousand virtual
--- bytes.
-defaultIncrementalRelayFee :: FeeRate
-defaultIncrementalRelayFee = FeeRate 100
-
--- | @DEFAULT_MAX_MEMPOOL_SIZE_MB@, in bytes.
-defaultMaxMempoolSize :: Int64
-defaultMaxMempoolSize = 300 * 1000000
-
--- | @DEFAULT_MEMPOOL_EXPIRY_HOURS@, in seconds.
-defaultMempoolExpiry :: Int64
-defaultMempoolExpiry = 336 * 3600
-
--- | The defaults of Bitcoin Core 32.1.
-defaultMempoolOptions :: MempoolOptions
-defaultMempoolOptions =
-  MempoolOptions
-    { policy = defaultPolicy,
-      incrementalRelayFee = defaultIncrementalRelayFee,
-      maxSizeBytes = defaultMaxMempoolSize,
-      expirySeconds = defaultMempoolExpiry
+-- | The settings of a pool for these relay rules, with the defaults of
+-- Bitcoin Core 32.1 for the rest: the minimum relay fee and the cost of a
+-- signature operation are those of the rules. The node keeps all of them
+-- in one place (@CTxMemPool::Options@); here the relay rules of one
+-- transaction are a t'Policy' and the rest is in the pool, and this
+-- function keeps the two from disagreeing.
+poolOptionsFor :: Policy -> PoolOptions
+poolOptionsFor policy =
+  PoolOptions
+    { maxSizeBytes = d.maxSizeBytes,
+      expiry = d.expiry,
+      incrementalRelayFeerate = d.incrementalRelayFeerate,
+      minRelayFeerate = policy.minRelayTxFee,
+      bytesPerSigOp = policy.bytesPerSigOp,
+      limits = d.limits,
+      linearizeCost = d.linearizeCost,
+      workCost = d.workCost,
+      seed = d.seed
     }
+  where
+    d = defaultPoolOptions
 
 -- | Where the chain stands, and the time.
 data AcceptContext = AcceptContext
@@ -254,11 +255,11 @@ data Workspace = Workspace
     txid :: !TxHash,
     wtxid :: !TxHash,
     -- | the entry it would be in the pool
-    entry :: !PoolEntry,
+    entry :: !Entry,
     -- | the transactions of the pool it conflicts with, or may replace as
     -- a sibling
     conflicts :: !(Set TxHash),
-    parents :: ![PoolEntry],
+    parents :: ![Entry],
     siblingEviction :: !Bool,
     vsize :: !Int64,
     baseFee :: !Int64,
@@ -267,20 +268,26 @@ data Workspace = Workspace
   }
 
 -- | @SubPackageState@: what the transactions judged together share.
-data SubState = SubState
+data SubState p = SubState
   { totalModifiedFees :: !Int64,
     totalVSize :: !Int64,
     rbf :: !Bool,
-    changes :: !ChangeSet,
-    conflictingFees :: !Int64,
-    conflictingSize :: !Int64,
+    -- | the change set of the pool, opened by the first addition
+    -- (@m_changeset@)
+    changes :: !(Maybe (Staged p)),
     -- | the outputs of the transactions of the package judged before, which
     -- the next may spend (@PackageAddTransaction@)
     tempCoins :: !(Map OutPoint TxOut)
   }
 
-emptySubState :: SubState
-emptySubState = SubState 0 0 False emptyChangeSet 0 0 Map.empty
+emptySubState :: SubState p
+emptySubState = SubState 0 0 False Nothing Map.empty
+
+-- | The pool when the transactions judged together are given up
+-- (@ClearSubPackageState@, which drops the change set): the pool they
+-- were judged on, or what the change set leaves of it.
+abandoned :: (MempoolEngine p) => p -> SubState p -> p
+abandoned pool sub = maybe pool basePool sub.changes
 
 -- | A refusal by @PreChecks@, with the modified fee and virtual size when
 -- they were known.
@@ -294,7 +301,7 @@ data PreCheckFailure = PreCheckFailure !TxError !(Maybe (Int64, Int64))
 mempoolView :: (MempoolEngine p) => p -> BlockHeight -> Map OutPoint TxOut -> UtxoView -> UtxoView
 mempoolView pool nextHeight temp chainCoins op = case Map.lookup op temp of
   Just o -> Just (Utxo o nextHeight False)
-  Nothing -> case poolGet pool op.hash of
+  Nothing -> case getTx op.hash pool of
     Just t -> case drop (fromIntegral op.index) t.outputs of
       o : _ -> Just (Utxo o nextHeight False)
       [] -> Nothing
@@ -312,68 +319,75 @@ calculateLockPoints ctx tx found = do
   let maxInput = foldl' max 0 [h | h <- heights, h /= next]
   return
     LockPoints
-      { height,
+      { height = fromIntegral height,
         time,
-        maxInputHeight = maxInput,
-        maxInputBlock = ctx.blockHashAt maxInput
+        maxInputBlock = BlockRef maxInput <$> ctx.blockHashAt maxInput
       }
 
 -- | @CheckSequenceLocksAtTip@: whether lock points have passed for the
 -- next block.
 checkSequenceLocksAtTip :: ChainContext -> LockPoints -> Bool
-checkSequenceLocksAtTip next lp = evaluateSequenceLocks next (SequenceLock lp.height lp.time)
+checkSequenceLocksAtTip next lp = evaluateSequenceLocks next (SequenceLock (fromIntegral lp.height) lp.time)
 
 -- | @CheckFeeRate@ of @MemPoolAccept@: a fee for a size against the rate
--- of a full pool at this time, then the minimum relay fee. Gives the pool
--- with its rate decayed to the time, as the node keeps it.
-checkFeeRate :: (MempoolEngine p) => MempoolOptions -> Int64 -> p -> Int64 -> Int64 -> (Either TxError (), p)
-checkFeeRate opts now pool size fee = (check, pool')
+-- of a full pool at this time, then the minimum relay fee. Gives the
+-- change set with the rate of the pool decayed to the time, as the node
+-- keeps it.
+checkFeeRate ::
+  forall p.
+  (MempoolEngine p) =>
+  Policy ->
+  Int64 ->
+  Staged p ->
+  Int64 ->
+  Int64 ->
+  (Either TxError (), Staged p)
+checkFeeRate policy now staged size fee = (check, staged')
   where
-    (rate, pool') = minFeeRate now pool
+    (rate, staged') = getMinFeeStaged @p now staged
     check = do
-      let rejectFee = feeRateFee (FeeRate rate) size
+      let rejectFee = feeRateFee rate size
       when (rejectFee > 0 && fee < rejectFee) $ Left (MempoolMinFeeNotMet fee rejectFee)
-      let relayFee = feeRateFee opts.policy.minRelayTxFee size
+      let relayFee = feeRateFee policy.minRelayTxFee size
       when (fee < relayFee) $ Left (MinRelayFeeNotMet fee relayFee)
 
 -- | @MemPoolAccept::PreChecks@: the checks of one transaction that run no
--- script, in the order of the node. Gives the pool back, with the rate of
--- a full pool decayed if the check of the fee rate was reached.
+-- script, in the order of the node. The state comes back in every case:
+-- once the transaction is staged it holds the change set, with the rate
+-- of a full pool decayed if the check of the fee rate was reached.
 preChecks ::
+  forall p.
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   Args ->
   p ->
-  SubState ->
+  SubState p ->
   Tx ->
-  (Either PreCheckFailure (Workspace, SubState), p)
-preChecks opts ctx args pool sub tx = case beforeFee of
-  Left f -> (Left f, pool)
-  Right (ws0, sub1)
-    | not args.bypassLimits && not args.packageFeerates ->
-        let (feeCheck, pool') = checkFeeRate opts args.acceptTime pool ws0.vsize ws0.modifiedFee
-         in case feeCheck of
-              Left e -> (Left (PreCheckFailure e (Just (ws0.modifiedFee, ws0.vsize))), pool')
-              Right () -> (afterFee ws0 sub1, pool')
-    | otherwise -> (afterFee ws0 sub1, pool)
+  (Either PreCheckFailure Workspace, SubState p)
+preChecks policy ctx args pool sub tx = case beforeStage of
+  Left f -> (Left f, sub)
+  Right (new, spent, conflicts0) ->
+    case stageAddition @p new (fromMaybe (openChangeSet pool) sub.changes) of
+      -- the checks above leave no way to stage an id twice
+      Left _ -> (Left (PreCheckFailure TxnSameNonwitnessDataInMempool Nothing), sub)
+      Right (entry, staged) -> afterStage entry spent conflicts0 sub {changes = Just staged} staged
   where
-    policy = opts.policy
     txid = txHash tx
     wtxid = txWitnessHash tx
     next = ctx.chain
     fail' :: TxError -> Either PreCheckFailure a
     fail' e = Left (PreCheckFailure e Nothing)
-    -- every check before that of the fee rate
-    beforeFee :: Either PreCheckFailure (Workspace, SubState)
-    beforeFee = do
+    -- every check before the transaction is staged
+    beforeStage :: Either PreCheckFailure (NewEntry, [TxOut], Set TxHash)
+    beforeStage = do
       either fail' Right (checkTransaction tx)
       when (isCoinBase tx) $ fail' LooseCoinbase
       when policy.requireStandard $ either fail' Right (isStandardTx policy tx)
       when (txStrippedSize tx < minStandardTxNonWitnessSize) $ fail' TxSizeSmall
       unless (isFinalTx next.height (fromIntegral next.medianTimePast) tx) $ fail' NonFinal
-      when (isJust (entryByWtxid pool wtxid)) $ fail' TxnAlreadyInMempool
-      when (entryExists pool txid) $ fail' TxnSameNonwitnessDataInMempool
+      when (isJust (lookupWtxid wtxid pool)) $ fail' TxnAlreadyInMempool
+      when (existsTxid txid pool) $ fail' TxnSameNonwitnessDataInMempool
       conflicts0 <- foldM conflict Set.empty tx.inputs
       let view = mempoolView pool next.height sub.tempCoins ctx.coins
       found <- case mapM (\i -> view i.outpoint) tx.inputs of
@@ -389,89 +403,117 @@ preChecks opts ctx args pool sub tx = case beforeFee of
       let spent = map (.output) checked.coins
       when policy.requireStandard $ either fail' Right (validateInputsStandardness tx spent)
       when (hasWitness tx && policy.requireStandard && not (isWitnessStandard tx spent)) $ fail' WitnessNonStandard
-      let sigOpCost = fromIntegral (transactionSigOpCost tx spent) :: Int64
-          baseFee = fromIntegral checked.fee :: Int64
-          modifiedFee = baseFee + feeDelta pool txid
-          weight = fromIntegral (transactionWeight tx)
-          vsize = virtualTransactionSize weight sigOpCost policy.bytesPerSigOp
-          entry =
-            PoolEntry
+      let new =
+            NewEntry
               { tx,
-                txid,
-                wtxid,
-                fee = baseFee,
-                modifiedFee,
-                vsize,
-                adjustedWeight = sigOpsAdjustedWeight weight sigOpCost policy.bytesPerSigOp,
+                fee = fromIntegral checked.fee,
                 time = args.acceptTime,
-                entryHeight = next.height - 1,
-                sequence = if args.bypassLimits then 0 else currentSequence pool,
+                height = next.height - 1,
+                sequence = if args.bypassLimits then 0 else sequenceNumber pool,
                 spendsCoinbase = any (.coinbase) checked.coins,
-                sigOpCost,
+                sigOpCost = fromIntegral (transactionSigOpCost tx spent),
                 lockPoints
               }
-          failFee e = Left (PreCheckFailure e (Just (modifiedFee, vsize)))
-          ws =
-            Workspace
-              { tx,
-                txid,
-                wtxid,
-                entry,
-                conflicts = conflicts0,
-                parents = parentsInPool pool tx,
-                siblingEviction = False,
-                vsize,
-                baseFee,
-                modifiedFee,
-                spent
-              }
-      when policy.requireStandard $
-        either failFee Right (preCheckEphemeralTx policy.dustRelayFee tx baseFee modifiedFee)
-      when (sigOpCost > fromIntegral maxStandardTxSigOpsCost) $ failFee (TooManySigOps (fromIntegral sigOpCost))
-      return (ws, sub {changes = sub.changes {additions = sub.changes.additions <> [entry]}})
-    -- the TRUC rules, after the fee rate
-    afterFee :: Workspace -> SubState -> Either PreCheckFailure (Workspace, SubState)
-    afterFee ws0 sub1 = do
-      ws <-
-        if args.bypassLimits
-          then Right ws0
-          else case singleTrucChecks pool tx ws0.parents ws0.conflicts ws0.vsize of
-            Nothing -> Right ws0
-            Just (_, Just sibling)
-              | args.allowSiblingEviction ->
-                  Right ws0 {conflicts = Set.insert (txHash sibling) ws0.conflicts, siblingEviction = True}
-            Just (err, _) ->
-              Left (PreCheckFailure (MempoolTrucViolation (trucMessage err)) (Just (ws0.modifiedFee, ws0.vsize)))
-      return (ws, sub1 {rbf = sub1.rbf || not (Set.null ws.conflicts)})
+      return (new, spent, conflicts0)
+    -- the checks after @StageAddition@: the entry gives the modified fee
+    -- and the virtual size
+    afterStage ::
+      Entry ->
+      [TxOut] ->
+      Set TxHash ->
+      SubState p ->
+      Staged p ->
+      (Either PreCheckFailure Workspace, SubState p)
+    afterStage entry spent conflicts0 sub1 staged = case beforeFee of
+      Left f -> (Left f, sub1)
+      Right ()
+        | not args.bypassLimits && not args.packageFeerates ->
+            let (feeCheck, staged2) = checkFeeRate @p policy args.acceptTime staged vsize modifiedFee
+                sub2 = sub1 {changes = Just staged2}
+             in case feeCheck of
+                  Left e -> (Left (failFee e), sub2)
+                  Right () -> afterFee sub2
+        | otherwise -> afterFee sub1
+      where
+        vsize = fromIntegral entry.vsize :: Int64
+        modifiedFee = entry.modifiedFee
+        failFee e = PreCheckFailure e (Just (modifiedFee, vsize))
+        ws0 =
+          Workspace
+            { tx,
+              txid,
+              wtxid,
+              entry,
+              conflicts = conflicts0,
+              parents = txParents tx pool,
+              siblingEviction = False,
+              vsize,
+              baseFee = entry.fee,
+              modifiedFee,
+              spent
+            }
+        beforeFee :: Either PreCheckFailure ()
+        beforeFee = do
+          when policy.requireStandard $
+            either (Left . failFee) Right (preCheckEphemeralTx policy.dustRelayFee tx entry.fee modifiedFee)
+          when (entry.sigOpCost > fromIntegral maxStandardTxSigOpsCost) $
+            Left (failFee (TooManySigOps (fromIntegral entry.sigOpCost)))
+        -- the TRUC rules, after the fee rate
+        afterFee :: SubState p -> (Either PreCheckFailure Workspace, SubState p)
+        afterFee sub2 =
+          let truc
+                | args.bypassLimits = Right ws0
+                | otherwise = case singleTrucChecks pool tx ws0.parents ws0.conflicts vsize of
+                    Nothing -> Right ws0
+                    Just (_, Just sibling)
+                      | args.allowSiblingEviction ->
+                          Right ws0 {conflicts = Set.insert (txHash sibling) ws0.conflicts, siblingEviction = True}
+                    Just (err, _) -> Left (failFee (MempoolTrucViolation (trucMessage err)))
+           in case truc of
+                Left f -> (Left f, sub2)
+                Right ws -> (Right ws, sub2 {rbf = sub2.rbf || not (Set.null ws.conflicts)})
     conflict :: Set TxHash -> TxIn -> Either PreCheckFailure (Set TxHash)
-    conflict acc i = case spenderOf pool i.outpoint of
+    conflict acc i = case spender i.outpoint pool of
       Nothing -> Right acc
       Just c
         | not args.allowReplacement -> fail' Bip125ReplacementDisallowed
-        | otherwise -> Right (Set.insert c acc)
+        | otherwise -> Right (Set.insert c.txid acc)
+
+-- | Stage the removal of what a replacement takes out, then the checks
+-- that the node makes of the staged result: the limits of clusters, then
+-- the feerate diagram. The errors are for each of the two.
+stageReplacement ::
+  forall p e.
+  (MempoolEngine p) =>
+  e ->
+  (Text -> e) ->
+  [Entry] ->
+  Staged p ->
+  Either e (Staged p)
+stageReplacement tooLarge notBetter allConflicts staged0 = do
+  let (ok, staged1) = checkLimits @p (foldl (flip (stageRemoval @p)) staged0 allConflicts)
+  unless ok $ Left tooLarge
+  let (better, staged2) = improvesFeerateDiagram @p staged1
+  either (Left . notBetter) Right better
+  return staged2
 
 -- | @MemPoolAccept::ReplacementChecks@: the rules of replacement for one
--- transaction.
+-- transaction, on the change set that holds it.
 replacementChecks ::
+  forall p.
   (MempoolEngine p) =>
-  MempoolOptions ->
   p ->
-  SubState ->
+  Staged p ->
   Workspace ->
-  Either TxError SubState
-replacementChecks opts pool sub ws = do
+  Either TxError (Staged p)
+replacementChecks pool staged ws = do
+  let direct = [e | h <- Set.toList ws.conflicts, Just e <- [lookupTxid h pool]]
   allConflicts <- either (Left . TooManyPotentialReplacements ws.siblingEviction) Right $
-    getEntriesForConflicts pool ws.txid ws.conflicts
-  let entries = [e | h <- Set.toList allConflicts, Just e <- [entryByTxid pool h]]
-      fees = sub.conflictingFees + sum (map (.modifiedFee) entries)
-      size = sub.conflictingSize + sum (map (.vsize) entries)
+    getEntriesForConflicts pool ws.txid direct
+  let fees = sum [e.modifiedFee | e <- allConflicts]
   either (Left . InsufficientFee ws.siblingEviction) Right $
-    paysForRbf fees ws.modifiedFee ws.vsize opts.incrementalRelayFee ws.txid
-  let changes = sub.changes {removals = Set.union sub.changes.removals allConflicts}
-      sub' = sub {conflictingFees = fees, conflictingSize = size, changes}
-  unless (withinClusterLimits pool changes) $ Left TooLargeCluster
-  either (Left . ReplacementFailed) Right (improvesFeerateDiagram pool changes)
-  return sub'
+    paysForRbf fees ws.modifiedFee ws.vsize (poolOptions pool).incrementalRelayFeerate ws.txid
+  stageReplacement @p TooLargeCluster ReplacementFailed allConflicts staged
 
 -- | The scripts of a transaction with the flags of relay
 -- (@PolicyScriptChecks@).
@@ -482,35 +524,38 @@ policyScripts ws = policyScriptChecks PendingScripts {tx = ws.tx, spent = ws.spe
 consensusScripts :: Workspace -> Either TxError ()
 consensusScripts ws = consensusScriptChecks PendingScripts {tx = ws.tx, spent = ws.spent}
 
--- | @FinalizeSubpackage@: apply the change, and give the transactions it
--- replaced, in the order of their ids.
-finalize :: (MempoolEngine p) => p -> SubState -> ([Tx], p)
-finalize pool sub =
-  let replaced = [e.tx | h <- Set.toAscList sub.changes.removals, Just e <- [entryByTxid pool h]]
-   in (replaced, applyChangeSet sub.changes pool)
+-- | @FinalizeSubpackage@: apply the change set, and give the transactions
+-- it replaced, in the order of their ids.
+finalize :: forall p. (MempoolEngine p) => Staged p -> ([Tx], p)
+finalize staged =
+  let (pool, removed) = applyChangeSet @p staged
+   in ([r.entry.tx | r <- removed], pool)
 
--- | @LimitMempoolSize@: expire what is older than the expiry, then trim the
--- pool to its size.
-limitMempoolSize :: (MempoolEngine p) => MempoolOptions -> Int64 -> p -> p
-limitMempoolSize opts now pool =
-  let (expired, _) = expire (now - opts.expirySeconds) pool
-   in fst (trimToSize opts.maxSizeBytes expired)
+-- | @LimitMempoolSize@: expire what is older than the expiry of the pool,
+-- then trim the pool to its size.
+limitMempoolSize :: (MempoolEngine p) => Int64 -> p -> p
+limitMempoolSize now pool =
+  let opts = poolOptions pool
+      (expired, _) = expire (now - opts.expiry) pool
+      (trimmed, _, _) = trimToSize opts.maxSizeBytes expired
+   in trimmed
 
 -- | @AcceptSingleTransactionInternal@.
 acceptSingle ::
   forall p.
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   Args ->
   p ->
   Tx ->
   (MempoolAcceptResult, p)
-acceptSingle opts ctx args pool0 tx = case pre of
-  Left (PreCheckFailure e fees) -> (reject e fees, pool)
-  Right (ws, sub0) -> either (\r -> (r, pool)) id (rest ws sub0)
+acceptSingle policy ctx args pool tx = case (pre, sub0.changes) of
+  (Left (PreCheckFailure e fees), _) -> (reject e fees, abandoned pool sub0)
+  (Right _, Nothing) -> (Rejected InputsMissingOrSpent Nothing, pool)
+  (Right ws, Just staged0) -> either (\r -> (r, abandoned pool sub0)) id (rest ws staged0)
   where
-    (pre, pool) = preChecks opts ctx args pool0 emptySubState tx
+    (pre, sub0) = preChecks policy ctx args pool emptySubState tx
     wtxid = txWitnessHash tx
     reject :: TxError -> Maybe (Int64, Int64) -> MempoolAcceptResult
     reject e fees = case fees of
@@ -519,72 +564,69 @@ acceptSingle opts ctx args pool0 tx = case pre of
       _ -> Rejected e Nothing
     plain :: TxError -> Either MempoolAcceptResult a
     plain e = Left (Rejected e Nothing)
-    rest :: Workspace -> SubState -> Either MempoolAcceptResult (MempoolAcceptResult, p)
-    rest ws sub0 = do
-      sub1 <-
+    rest :: Workspace -> Staged p -> Either MempoolAcceptResult (MempoolAcceptResult, p)
+    rest ws staged0 = do
+      staged1 <-
         if sub0.rbf
           then
             either (\e -> Left (reject e (Just (ws.modifiedFee, ws.vsize)))) Right $
-              replacementChecks opts pool sub0 ws
-          else Right sub0
-      unless (withinClusterLimits pool sub1.changes) $ plain TooLargeCluster
+              replacementChecks pool staged0 ws
+          else Right staged0
+      let (ok, staged2) = checkLimits @p staged1
+      unless ok $ plain TooLargeCluster
       unless (Set.null ws.conflicts) $
         either (plain . SpendsConflictingTx) Right $
-          entriesAndTxidsDisjoint (ancestorsInPool pool tx) ws.conflicts ws.txid
-      let sub2 = sub1 {totalVSize = ws.vsize, totalModifiedFees = ws.modifiedFee}
-          effective = feerate ws.modifiedFee ws.vsize
+          entriesAndTxidsDisjoint (stagedAncestors @p ws.entry staged2) ws.conflicts ws.txid
+      let effective = feerate ws.modifiedFee ws.vsize
       case args.clientMaxFeerate of
         Just maxRate | effective > maxRate -> plain MaxFeerateExceeded
         _ -> Right ()
-      when (not args.bypassLimits && opts.policy.requireStandard) $
+      when (not args.bypassLimits && policy.requireStandard) $
         either (plain . EphemeralSpendsMissing . ephemeralMessage) Right $
-          checkEphemeralSpends opts.policy.dustRelayFee pool [tx]
+          checkEphemeralSpends policy.dustRelayFee pool [tx]
       either plain Right (policyScripts ws)
       either plain Right (consensusScripts ws)
       let accepted rs = Accepted rs ws.vsize ws.baseFee effective [wtxid]
+          numbered = snd . nextSequence
       if args.testAccept
-        then Right (accepted [], pool)
+        then Right (accepted [], basePool @p staged2)
         else do
-          let (replaced, pool1) = finalize pool sub2
+          let (replaced, pool1) = finalize @p staged2
           if not args.packageSubmission && not args.bypassLimits
             then do
-              let pool2 = limitMempoolSize opts args.acceptTime pool1
-              if entryExists pool2 ws.txid
-                then Right (accepted replaced, bumpSequence pool2)
+              let pool2 = limitMempoolSize args.acceptTime pool1
+              if existsTxid ws.txid pool2
+                then Right (accepted replaced, numbered pool2)
                 else Right (Rejected MempoolFullReconsiderable (Just (effective, [wtxid])), pool2)
-            else Right (accepted replaced, bumpSequence pool1)
+            else Right (accepted replaced, numbered pool1)
 
 -- | @MemPoolAccept::PackageRBFChecks@: the rules of replacement for a
--- package of a parent and a child.
+-- package of a parent and a child, on the change set that holds them.
 packageRbfChecks ::
+  forall p.
   (MempoolEngine p) =>
-  MempoolOptions ->
   p ->
   [Tx] ->
   [Workspace] ->
-  SubState ->
-  Either PackageError SubState
-packageRbfChecks opts pool txns workspaces sub = case workspaces of
+  SubState p ->
+  Staged p ->
+  Either PackageError (Staged p)
+packageRbfChecks pool txns workspaces sub staged = case workspaces of
   [parentWs, childWs] | isChildWithParents txns -> do
     when (any (not . null . (.parents)) workspaces) $ Left PackageRbfMempoolAncestors
-    let direct = Set.unions (map (.conflicts) workspaces)
+    let direct =
+          [e | h <- Set.toList (Set.unions (map (.conflicts) workspaces)), Just e <- [lookupTxid h pool]]
     allConflicts <- either (Left . PackageRbfTooManyReplacements) Right $
       getEntriesForConflicts pool childWs.txid direct
-    let entries = [e | h <- Set.toList allConflicts, Just e <- [entryByTxid pool h]]
-        fees = sub.conflictingFees + sum (map (.modifiedFee) entries)
-        size = sub.conflictingSize + sum (map (.vsize) entries)
-        changes = sub.changes {removals = Set.union sub.changes.removals allConflicts}
-        sub' = sub {conflictingFees = fees, conflictingSize = size, changes}
+    let fees = sum [e.modifiedFee | e <- allConflicts]
     either (Left . PackageRbfInsufficientFees) Right $
-      paysForRbf fees sub.totalModifiedFees sub.totalVSize opts.incrementalRelayFee childWs.txid
+      paysForRbf fees sub.totalModifiedFees sub.totalVSize (poolOptions pool).incrementalRelayFeerate childWs.txid
     let parentRate = feerate parentWs.modifiedFee parentWs.vsize
         packageRate = feerate sub.totalModifiedFees sub.totalVSize
     when (packageRate <= parentRate) $
       Left . PackageRbfFeerateNotAboveParent $
         "package feerate " <> feerateString packageRate <> " <= parent feerate is " <> feerateString parentRate
-    unless (withinClusterLimits pool changes) $ Left PackageTooLargeCluster
-    either (Left . PackageRbfDiagram) Right (improvesFeerateDiagram pool changes)
-    return sub'
+    stageReplacement @p PackageTooLargeCluster PackageRbfDiagram allConflicts staged
   _ -> Left PackageRbfNotOneParentOneChild
 
 -- | @AcceptMultipleTransactionsInternal@: transactions judged together,
@@ -592,62 +634,66 @@ packageRbfChecks opts pool txns workspaces sub = case workspaces of
 acceptMultiple ::
   forall p.
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   Args ->
   p ->
   [Tx] ->
   (PackageMempoolAcceptResult, p)
-acceptMultiple opts ctx args pool0 txns = case isWellFormedPackage txns of
-  Left e -> (PackageMempoolAcceptResult (Just e) Map.empty, pool0)
-  Right () -> case prechecksAll [] emptySubState pool0 txns of
-    Left (r, pool) -> (r, pool)
-    Right (workspaces, sub0, pool) -> either (\r -> (r, pool)) id (rest workspaces sub0 pool)
+acceptMultiple policy ctx args pool txns = case isWellFormedPackage txns of
+  Left e -> (PackageMempoolAcceptResult (Just e) Map.empty, pool)
+  Right () -> case prechecksAll [] emptySubState txns of
+    Left (r, sub) -> (r, abandoned pool sub)
+    Right (workspaces, sub0) -> case sub0.changes of
+      -- no transaction was staged: the package is empty
+      Nothing -> (PackageMempoolAcceptResult Nothing Map.empty, pool)
+      Just staged0 -> rest workspaces sub0 staged0
   where
     done :: PackageError -> Map TxHash MempoolAcceptResult -> Either PackageMempoolAcceptResult a
     done e rs = Left (PackageMempoolAcceptResult (Just e) rs)
-    rest ::
-      [Workspace] ->
-      SubState ->
-      p ->
-      Either PackageMempoolAcceptResult (PackageMempoolAcceptResult, p)
-    rest workspaces sub0 poolA = do
-      sequence_
-        [ maybe (Right ()) (\e -> done (PackageTrucViolation (trucMessage e)) Map.empty) $
-            packageTrucChecks poolA txns i ws.vsize ws.parents
-        | (i, ws) <- zip [0 ..] workspaces
-        ]
-      let totalVSize = sum (map (.vsize) workspaces)
-          totalFees = sum (map (.modifiedFee) workspaces)
-          packageRate = feerate totalFees totalVSize
-          allWtxids = map (.wtxid) workspaces
-          sub1 = sub0 {totalVSize, totalModifiedFees = totalFees}
-          (feeCheck, poolB)
-            | args.packageFeerates = checkFeeRate opts args.acceptTime poolA totalVSize totalFees
-            | otherwise = (Right (), poolA)
-      case feeCheck of
+    -- the rules of the package before its fee rate, the fee rate, which
+    -- moves the rate of the pool, and what follows it
+    rest :: [Workspace] -> SubState p -> Staged p -> (PackageMempoolAcceptResult, p)
+    rest workspaces sub0 staged0 = case truc of
+      Left r -> (r, basePool @p staged0)
+      Right () -> case feeCheck of
         Left e ->
-          Right
-            ( PackageMempoolAcceptResult
-                (Just PackageTransactionFailed)
-                (Map.fromList [(w.wtxid, Rejected e (Just (packageRate, allWtxids))) | w <- lastOf workspaces]),
-              poolB
-            )
-        Right () -> either (\r -> Right (r, poolB)) Right (afterFee workspaces sub1 poolB packageRate allWtxids)
+          ( PackageMempoolAcceptResult
+              (Just PackageTransactionFailed)
+              (Map.fromList [(w.wtxid, Rejected e (Just (packageRate, allWtxids))) | w <- lastOf workspaces]),
+            basePool @p staged1
+          )
+        Right () -> either (\r -> (r, basePool @p staged1)) id (afterFee workspaces sub1 staged1 packageRate allWtxids)
+      where
+        truc =
+          sequence_
+            [ maybe (Right ()) (\e -> done (PackageTrucViolation (trucMessage e)) Map.empty) $
+                packageTrucChecks pool txns i ws.vsize ws.parents
+            | (i, ws) <- zip [0 ..] workspaces
+            ]
+        totalVSize = sum (map (.vsize) workspaces)
+        totalFees = sum (map (.modifiedFee) workspaces)
+        packageRate = feerate totalFees totalVSize
+        allWtxids = map (.wtxid) workspaces
+        sub1 = sub0 {totalVSize, totalModifiedFees = totalFees}
+        (feeCheck, staged1)
+          | args.packageFeerates = checkFeeRate @p policy args.acceptTime staged0 totalVSize totalFees
+          | otherwise = (Right (), staged0)
     afterFee ::
       [Workspace] ->
-      SubState ->
-      p ->
+      SubState p ->
+      Staged p ->
       Feerate ->
       [TxHash] ->
       Either PackageMempoolAcceptResult (PackageMempoolAcceptResult, p)
-    afterFee workspaces sub1 pool packageRate allWtxids = do
-      sub2 <-
+    afterFee workspaces sub1 staged1 packageRate allWtxids = do
+      staged2 <-
         if sub1.rbf
-          then either (`done` Map.empty) Right (packageRbfChecks opts pool txns workspaces sub1)
-          else Right sub1
-      unless (withinClusterLimits pool sub2.changes) $ done PackageTooLargeCluster Map.empty
-      when opts.policy.requireStandard $ case checkEphemeralSpends opts.policy.dustRelayFee pool txns of
+          then either (`done` Map.empty) Right (packageRbfChecks pool txns workspaces sub1 staged1)
+          else Right staged1
+      let (ok, staged3) = checkLimits @p staged2
+      unless ok $ done PackageTooLargeCluster Map.empty
+      when policy.requireStandard $ case checkEphemeralSpends policy.dustRelayFee pool txns of
         Left err@(MissingEphemeralSpends _ childWtxid) ->
           done PackageUnspentDust $
             Map.singleton childWtxid (Rejected (EphemeralSpendsMissing (ephemeralMessage err)) Nothing)
@@ -669,9 +715,9 @@ acceptMultiple opts ctx args pool0 txns = case isWellFormedPackage txns of
           Map.empty
           workspaces
       if args.testAccept
-        then Right (PackageMempoolAcceptResult Nothing tested, pool)
+        then Right (PackageMempoolAcceptResult Nothing tested, basePool @p staged3)
         else do
-          let (replaced, pool1) = finalize pool sub2
+          let (replaced, pool1) = finalize @p staged3
               -- the first result takes the list of what was replaced, as
               -- the node moves it into the first
               results =
@@ -683,24 +729,23 @@ acceptMultiple opts ctx args pool0 txns = case isWellFormedPackage txns of
           -- (@ConsensusScriptChecks@ in @SubmitPackage@), which cannot
           -- refuse what the flags of relay took, and numbers the notice of
           -- each new transaction
-          Right (PackageMempoolAcceptResult Nothing results, foldl' (\p _ -> bumpSequence p) pool1 workspaces)
+          Right (PackageMempoolAcceptResult Nothing results, foldl' (\q _ -> snd (nextSequence q)) pool1 workspaces)
     prechecksAll ::
       [Workspace] ->
-      SubState ->
-      p ->
+      SubState p ->
       [Tx] ->
-      Either (PackageMempoolAcceptResult, p) ([Workspace], SubState, p)
-    prechecksAll acc sub pool [] = Right (reverse acc, sub, pool)
-    prechecksAll acc sub pool (t : ts) = case preChecks opts ctx args pool sub t of
-      (Left (PreCheckFailure e _), pool') ->
-        Left (failed (txWitnessHash t) e, pool')
-      (Right (ws, sub'), pool')
+      Either (PackageMempoolAcceptResult, SubState p) ([Workspace], SubState p)
+    prechecksAll acc sub [] = Right (reverse acc, sub)
+    prechecksAll acc sub (t : ts) = case preChecks policy ctx args pool sub t of
+      (Left (PreCheckFailure e _), sub') ->
+        Left (failed (txWitnessHash t) e, sub')
+      (Right ws, sub')
         | Just maxRate <- args.clientMaxFeerate,
           feerate ws.modifiedFee ws.vsize > maxRate ->
-            Left (failed ws.wtxid MaxFeerateExceeded, pool')
+            Left (failed ws.wtxid MaxFeerateExceeded, sub')
         | otherwise ->
             let temp = foldl' (\m (n, o) -> Map.insert (OutPoint ws.txid n) o m) sub'.tempCoins (zip [0 ..] t.outputs)
-             in prechecksAll (ws : acc) sub' {tempCoins = temp} pool' ts
+             in prechecksAll (ws : acc) sub' {tempCoins = temp} ts
     failed w e = PackageMempoolAcceptResult (Just PackageTransactionFailed) (Map.singleton w (Rejected e Nothing))
     lastOf :: [a] -> [a]
     lastOf xs = drop (length xs - 1) xs
@@ -709,20 +754,20 @@ acceptMultiple opts ctx args pool0 txns = case isWellFormedPackage txns of
 -- several together.
 acceptSubPackage ::
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   Args ->
   p ->
   [Tx] ->
   (PackageMempoolAcceptResult, p)
-acceptSubPackage opts ctx args pool sub = case sub of
+acceptSubPackage policy ctx args pool sub = case sub of
   [tx] ->
-    let (r, pool') = acceptSingle opts ctx (singleInPackageAccept args) pool tx
+    let (r, pool') = acceptSingle policy ctx (singleInPackageAccept args) pool tx
         err = case r of
           Accepted {} -> Nothing
           _ -> Just PackageTransactionFailed
      in (PackageMempoolAcceptResult err (Map.singleton (txWitnessHash tx) r), pool')
-  _ -> acceptMultiple opts ctx args pool sub
+  _ -> acceptMultiple policy ctx args pool sub
 
 -- | @AcceptPackage@: a child and its parents, each judged alone first, and
 -- those that fail only for their fee (or for a parent that did) judged
@@ -730,13 +775,13 @@ acceptSubPackage opts ctx args pool sub = case sub of
 acceptPackage ::
   forall p.
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   Args ->
   p ->
   [Tx] ->
   (PackageMempoolAcceptResult, p)
-acceptPackage opts ctx args pool0 package = case isWellFormedPackage package of
+acceptPackage policy ctx args pool0 package = case isWellFormedPackage package of
   Left e -> (PackageMempoolAcceptResult (Just e) Map.empty, pool0)
   Right ()
     | length package > 1 && not (isChildWithParents package) ->
@@ -747,17 +792,17 @@ acceptPackage opts ctx args pool0 package = case isWellFormedPackage package of
             (multi, pool2) =
               if quitEarly || null toEval
                 then (PackageMempoolAcceptResult quitState Map.empty, pool1)
-                else acceptSubPackage opts ctx args pool1 (reverse toEval)
-            pool3 = limitMempoolSize opts args.acceptTime pool2
+                else acceptSubPackage policy ctx args pool1 (reverse toEval)
+            pool3 = limitMempoolSize args.acceptTime pool2
          in assemble final0 nonfinal multi pool3
   where
     step (final, nonfinal, quit, qstate, toEval, pool) tx
-      | Just e <- entryByWtxid pool wtxid =
-          (Map.insert wtxid (InMempool e.vsize e.fee) final, nonfinal, quit, qstate, toEval, pool)
-      | Just e <- entryByTxid pool txid =
+      | Just e <- lookupWtxid wtxid pool =
+          (Map.insert wtxid (InMempool (fromIntegral e.vsize) e.fee) final, nonfinal, quit, qstate, toEval, pool)
+      | Just e <- lookupTxid txid pool =
           (Map.insert wtxid (DifferentWitness e.wtxid) final, nonfinal, quit, qstate, toEval, pool)
       | otherwise =
-          let (single, pool') = acceptSubPackage opts ctx args pool [tx]
+          let (single, pool') = acceptSubPackage policy ctx args pool [tx]
               r = fromMaybe (Rejected InputsMissingOrSpent Nothing) (Map.lookup wtxid single.results)
            in case r of
                 Accepted {} -> (Map.insert wtxid r final, nonfinal, quit, qstate, toEval, pool')
@@ -788,11 +833,11 @@ acceptPackage opts ctx args pool0 package = case isWellFormedPackage package of
     gather multi pool nonfinal (state, final) tx
       | Just r <- Map.lookup wtxid multi.results = case r of
           Accepted {}
-            | isJust (entryByWtxid pool wtxid) -> (state, Map.insert wtxid r final)
+            | isJust (lookupWtxid wtxid pool) -> (state, Map.insert wtxid r final)
             | otherwise -> (Just PackageTransactionFailed, Map.insert wtxid (Rejected MempoolFull Nothing) final)
           _ -> (state, Map.insert wtxid r final)
       | Map.member wtxid final =
-          if entryExists pool (txHash tx)
+          if existsTxid (txHash tx) pool
             then (state, final)
             else (Just PackageTransactionFailed, Map.insert wtxid (Rejected MempoolFull Nothing) final)
       | Just r <- Map.lookup wtxid nonfinal = (state, Map.insert wtxid r final)
@@ -806,7 +851,7 @@ acceptPackage opts ctx args pool0 package = case isWellFormedPackage package of
 -- of ephemeral dust are not checked, and the pool is not trimmed.
 acceptToMemoryPool ::
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   -- | bypass limits
   Bool ->
@@ -815,23 +860,79 @@ acceptToMemoryPool ::
   p ->
   Tx ->
   (MempoolAcceptResult, p)
-acceptToMemoryPool opts ctx bypass test pool tx = acceptSingle opts ctx (singleAccept ctx.now bypass test) pool tx
+acceptToMemoryPool policy ctx bypass test pool tx = acceptSingle policy ctx (singleAccept ctx.now bypass test) pool tx
+
+-- | Why 'broadcastTransaction' did not put a transaction in the pool
+-- (@TransactionError@ of @node\/types.h@, the cases that the pool decides).
+data BroadcastError
+  = -- | one of its outputs is a coin of the chain: it is in a block
+    -- (@ALREADY_IN_UTXO_SET@, "Transaction outputs already in utxo set")
+    AlreadyInUtxoSet
+  | -- | the pool refused it (@MEMPOOL_REJECTED@, or @MISSING_INPUTS@ for
+    -- a missing input)
+    BroadcastRejected !TxError
+  | -- | its fee is over the most that the caller allows
+    -- (@MAX_FEE_EXCEEDED@, "Fee exceeds maximum configured by user")
+    MaxFeeExceeded
+  deriving (Eq, Show)
+
+-- | @BroadcastTransaction@ of @node\/transaction.cpp@, the part that
+-- decides: what @sendrawtransaction@ and a wallet do with a transaction
+-- of their own. A transaction that is in the pool already is taken as
+-- sent. With a highest fee in satoshi (0 for none; @sendrawtransaction@
+-- gives the fee of its @maxfeerate@ for the virtual size of the
+-- transaction, signature operations not counted), the transaction is
+-- judged as a test first, and refused if it would pay more. Gives the
+-- witness id of the transaction in the pool.
+broadcastTransaction ::
+  (MempoolEngine p) =>
+  Policy ->
+  AcceptContext ->
+  -- | the highest fee, or 0
+  Int64 ->
+  p ->
+  Tx ->
+  (Either BroadcastError TxHash, p)
+broadcastTransaction policy ctx maxFee pool0 tx
+  | any (\n -> isJust (ctx.coins (OutPoint txid n))) [0 .. fromIntegral (length tx.outputs) - 1] =
+      (Left AlreadyInUtxoSet, pool0)
+  | Just e <- lookupTxid txid pool0 = (Right e.wtxid, pool0)
+  | maxFee > 0 = case acceptToMemoryPool policy ctx False True pool0 tx of
+      (Accepted {baseFee}, pool1)
+        | baseFee > maxFee -> (Left MaxFeeExceeded, pool1)
+        | otherwise -> submit pool1
+      (r, pool1) -> (Left (refusal r), pool1)
+  | otherwise = submit pool0
+  where
+    txid = txHash tx
+    refusal r = BroadcastRejected (fromMaybe InputsMissingOrSpent (resultError r))
+    submit pool = case acceptToMemoryPool policy ctx False False pool tx of
+      (Accepted {}, pool') -> (Right (txWitnessHash tx), pool')
+      (r, pool') -> (Left (refusal r), pool')
 
 -- | @testmempoolaccept@: one transaction as 'acceptToMemoryPool' with a
--- test, several as 'processNewPackage' with a test.
-testMempoolAccept :: (MempoolEngine p) => MempoolOptions -> AcceptContext -> p -> [Tx] -> PackageMempoolAcceptResult
-testMempoolAccept opts ctx pool txs = case txs of
+-- test, several as 'processNewPackage' with a test. The pool comes back
+-- because even a test moves the rate that a full pool asks for, as it
+-- does in the node.
+testMempoolAccept ::
+  (MempoolEngine p) =>
+  Policy ->
+  AcceptContext ->
+  p ->
+  [Tx] ->
+  (PackageMempoolAcceptResult, p)
+testMempoolAccept policy ctx pool txs = case txs of
   [tx] ->
-    let (r, _) = acceptToMemoryPool opts ctx False True pool tx
-     in PackageMempoolAcceptResult Nothing (Map.singleton (txWitnessHash tx) r)
-  _ -> fst (processNewPackage opts ctx True Nothing pool txs)
+    let (r, pool') = acceptToMemoryPool policy ctx False True pool tx
+     in (PackageMempoolAcceptResult Nothing (Map.singleton (txWitnessHash tx) r), pool')
+  _ -> processNewPackage policy ctx True Nothing pool txs
 
 -- | @ProcessNewPackage@: a package for a test (@testmempoolaccept@: no
 -- replacement and no package fee rate), or to submit (@submitpackage@: a
 -- child and its parents, with the highest fee rate the caller allows).
 processNewPackage ::
   (MempoolEngine p) =>
-  MempoolOptions ->
+  Policy ->
   AcceptContext ->
   -- | test accept
   Bool ->
@@ -840,6 +941,6 @@ processNewPackage ::
   p ->
   [Tx] ->
   (PackageMempoolAcceptResult, p)
-processNewPackage opts ctx test maxRate pool txs
-  | test = acceptMultiple opts ctx (packageTestAccept ctx.now) pool txs
-  | otherwise = acceptPackage opts ctx (packageChildWithParents ctx.now maxRate) pool txs
+processNewPackage policy ctx test maxRate pool txs
+  | test = acceptMultiple policy ctx (packageTestAccept ctx.now) pool txs
+  | otherwise = acceptPackage policy ctx (packageChildWithParents ctx.now maxRate) pool txs
