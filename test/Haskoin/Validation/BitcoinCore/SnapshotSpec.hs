@@ -164,8 +164,12 @@ snapshotTests = do
     -- hash, and refused by the verification
     let txidFlip = flipAt 60 f
     fmap (const ()) (readIt txidFlip >>= verifyBitcoinSnapshotWith [entry] btcRegTest . snd) `shouldSatisfy` isLeft
-    -- the last byte of the last script: same count, another hash
-    case readIt (flipAt (B.length f - 1) f) of
+    -- one amount changed, the file still well formed: another hash
+    (coins, _) <- either (fail . show) return (readIt f)
+    let changed = case coins of
+          (op, u) : rest -> (op, u {output = u.output {value = u.output.value + 1}}) : rest
+          [] -> []
+    case readIt (writeAll btcRegTest d.height d.hash Nothing changed) of
       Right (_, s) -> case verifyBitcoinSnapshotWith [entry] btcRegTest s of
         Left (HashSerializedMismatch expected _) -> expected `shouldBe` entry.hashSerialized
         other -> expectationFailure ("not a hash mismatch: " <> show (fmap (.height) other))
