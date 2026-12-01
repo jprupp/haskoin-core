@@ -45,6 +45,7 @@ storage.
 | Taproot      | Script trees, output keys, witnesses, control blocks and signature hashes (BIP-341, BIP-342)                         |
 | Blocks       | Header validation, proof of work, the difficulty rules of both chains, Merkle trees and an in-memory header chain    |
 | Validation   | The rules of transactions and blocks of Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, both script interpreters     |
+| Mempool      | The cluster mempool of Bitcoin Core 32.1 as a value: mining and eviction order, staged changes, the minimum fee      |
 | Peer-to-peer | Message encoding, including `addrv2`, compact blocks and compact filter messages, and BIP-37 Bloom filters           |
 | Protocol     | State machines of how Bitcoin Core and Bitcoin Cash Node treat a peer, one per network                               |
 | Testing      | QuickCheck generators for the library's types                                                                        |
@@ -1408,6 +1409,90 @@ Its pool differs from Bitcoin Core's: no ancestor limits, no replacement,
 no package mining; on a reorganisation it takes every transaction again.
 [`doc/validation/mempool-bitcoin-cash-node.md`](doc/validation/mempool-bitcoin-cash-node.md)
 says what it is, what is ported, and how exact each part is.
+### The mempool of Bitcoin Core
+
+`Haskoin.Validation.BitcoinCore.Mempool.Pool`, a separate import, is the
+mempool of Bitcoin Core 32.1 as a value: the cluster mempool, which keeps
+the transactions that could be mined in the order a miner would take them.
+From that one order come the block template, what a full mempool evicts,
+the fee rate under which nothing enters, and the comparison that decides a
+replacement by fee. It is the pool only. Whether a transaction may enter
+(the relay rules of [Validation](#validation), conflicts, packages) is for
+the caller to decide before it adds it.
+
+The pool does not change in place: every operation returns a new pool, and
+a change under evaluation (`openChangeSet`) leaves the pool it was opened on
+as it was, so giving a change up is dropping a value. Import the module
+qualified: its names are those of the node, and some are short.
+
+```haskell
+{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+
+import Data.ByteString qualified as B
+import Haskoin
+import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac (FeeFrac (..), compareChunks)
+import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as Mempool
+
+main :: IO ()
+main = do
+  empty <- either (fail . show) return (Mempool.newPool Mempool.defaultPoolOptions)
+  let coin n = OutPoint (TxHash (sha256 (B.singleton n))) 0
+      spend from value = Tx 2 [TxIn from B.empty 0xffffffff] [TxOut value (B.pack [0x51])] [] 0
+      -- The fee, the time, the height of the chain and the rest of what
+      -- the node keeps with a transaction.
+      entry tx fee = Mempool.NewEntry tx fee 0 800000 0 False 0 (Mempool.LockPoints 0 0 Nothing)
+      add tx fee pool = either (error . show) snd (Mempool.addUnchecked (entry tx fee) pool)
+      -- A parent that pays little, its child that pays for both, and a
+      -- transaction alone.
+      parent = spend (coin 1) 100000
+      child = spend (OutPoint (txHash parent) 0) 90000
+      alone = spend (coin 2) 100000
+      pool = add alone 3000 (add child 10000 (add parent 100 empty))
+
+  -- The order of mining: chunks, with their fee and weight.
+  print [(length chunk, rate.fee, rate.size) | (chunk, rate) <- Mempool.miningChunks pool]
+  -- => [(2,10100,488),(1,3000,244)]
+
+  -- What a full pool evicts first.
+  print (fmap (map (.fee) . fst) (Mempool.worstChunk pool))
+  -- => Just [3000]
+
+  -- A replacement of the parent: stage it with the removal of what it
+  -- conflicts with, compare the diagrams, then apply the change or drop it.
+  old <- maybe (fail "not in the pool") return (Mempool.lookupTxid (txHash parent) pool)
+  let rival = spend (coin 1) 95000
+      judge fee = do
+        (_, staged) <- Mempool.stageAddition (entry rival fee) (Mempool.openChangeSet pool)
+        let change = foldl (flip Mempool.stageRemoval) staged (Mempool.descendants old pool)
+        (before, after) <- fst (Mempool.chunksForRbf change)
+        return (compareChunks after before, Mempool.poolSize (fst (Mempool.applyChangeSet change)))
+  print (judge 5000)
+  -- => Right (Just LT,2)
+  print (judge 11000)
+  -- => Right (Just GT,2)
+
+  -- The pool the changes were staged on is as it was.
+  print (Mempool.poolSize pool)
+  -- => 3
+```
+
+`removeForBlock` takes out what a block confirmed and what conflicts with
+it; `expire` and `trimToSize` are the two halves of the node's
+`LimitMempoolSize`; `getMinFee` is the fee rate that a full pool asks for,
+with its decay; `assembleBlock` is the block template; `removeForReorg` and
+`updateTransactionsFromBlock` put a pool back in order after a
+reorganisation; `check` is the consistency check of the node. Every removal
+comes back with its reason.
+
+The order of mining and of eviction, the chunk fee rates, the diagrams, the
+memory that the node counts and the minimum fee are those of a node, and are
+tested against one. The one exception is a cluster so tangled that the node
+cannot prove its order best within its budget: its order is then a valid
+one that depends on a random seed, in the node and here.
+[`doc/validation/mempool-bitcoin-core.md`](doc/validation/mempool-bitcoin-core.md)
+says what a cluster mempool is, what is exact and what is not, and how it is
+tested.
 
 ### Peer-to-peer messages
 
@@ -1685,6 +1770,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter and ABLA of Bitcoin Cash Node (separate imports) |
 | `Haskoin.Validation.BitcoinCashNode.Mempool.*` | Mempool and relay state of Bitcoin Cash Node (separate imports) |
 | `Haskoin.Network.Bloom.Rolling`        | The rolling Bloom filter of both nodes (separate import)            |
+| `Haskoin.Validation.BitcoinCore.Mempool.*` | The cluster mempool of Bitcoin Core (separate imports)        |
 | `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)     |
 | `Haskoin.Crypto.EcMultiset`            | The EC multiset hash of Bitcoin Cash Node (separate import)         |
 
@@ -1964,6 +2050,28 @@ library. To time an old release itself, check out its tag, copy `bench/` and
 the `benchmarks` section of `package.yaml` into it, and give
 `scriptToAddressBS` and the functions around it the `Ctx` argument that
 releases before 2.0.0 take.
+
+The group `mempool` times the cluster mempool
+([The mempool of Bitcoin Core](#the-mempool-of-bitcoin-core)) on a pool of
+2,000 and on a pool of 200,000 transactions, the scale of a full mempool.
+A change touches the clusters it names and the indexes of
+the pool, so the cost should grow with the logarithm of the size and no
+faster. At `-O1`, on one core of a desktop:
+
+| Operation                                                 | 2,000    | 200,000  |
+| --------------------------------------------------------- | -------- | -------- |
+| Add a transaction alone                                   | 5.8 μs   | 9.2 μs   |
+| Add a transaction to a cluster of 15                      | 82 μs    | 105 μs   |
+| Remove a transaction and its 14 descendants               | 54 μs    | 102 μs   |
+| Replace them: stage, compare the diagrams, apply          | 74 μs    | 131 μs   |
+| The minimum fee, with the memory count                    | 14 ns    | 20 ns    |
+| Remove the 1,000 best transactions for a block            | 19 ms    | 109 ms   |
+| A block template of 4,000,000 weight units                | 0.7 ms   | 63 ms    |
+
+The template of the smaller pool is the whole pool; that of the larger one
+is a full block. Ordering a cluster of 64 transactions from
+nothing takes 71 μs. The benchmark peaks at 635 MB of memory with the
+larger pool, its transactions included.
 
 ### Contributing
 

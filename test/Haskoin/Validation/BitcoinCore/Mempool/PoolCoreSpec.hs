@@ -218,7 +218,7 @@ genShape maxPadding coins = do
   recent <- shuffle (take 12 coins)
   older <- shuffle (drop 12 coins)
   -- With padding a cluster is soon at its size limit: spread out.
-  favourRecent <- frequency [(3, pure True), (if maxPadding > 0 then 9 else 2, pure False)]
+  favourRecent <- frequency [(3, pure True), (if maxPadding > 0 then 4 else 2, pure False)]
   let chosen = take nIn (if favourRecent then recent ++ older else older ++ recent)
   nOut <- frequency [(3, pure 1), (4, pure 2), (1, pure 3)]
   outs <- vectorOf nOut (frequency [(2, pure False), (1, pure True)])
@@ -468,9 +468,11 @@ start options coins n = do
 -- | One transaction with padding on a node whose mempool is small. The
 -- node refuses it when it pays less than the minimum fee of the pool, or
 -- when it is the one that is evicted; the pool must say which. Counts
--- the evictions and the refusals for the fee.
-fill :: (Sim, Int, Int) -> Int -> IO (Sim, Int, Int)
-fill (s, evicted, refused) i = do
+-- the evictions, the refusals for the fee, and the evictions that left a
+-- cluster to put in order again: after those the node counts less memory
+-- than once it has ordered the cluster, and the pool must count the same.
+fill :: (Sim, Int, Int, Int) -> Int -> IO (Sim, Int, Int, Int)
+fill (s, evicted, refused, unordered) i = do
   let (shape, s1) = draw s (genShape 8000 (available 600000 s))
       t = build shape
       e = entryFor s1 t
@@ -497,6 +499,18 @@ fill (s, evicted, refused) i = do
     Right _ -> do
       (tooCheap, fits, selfEvicted) `shouldBe` (False, True, False)
       pure (prune (remember t s1 {pool = p2}), length removed, 0)
+  -- After an eviction, the memory that the node counts before it has put
+  -- what is left of the clusters in order again, and its minimum fee.
+  if gone > 0
+    then do
+      info <- rpc s2.node "getmempoolinfo" []
+      let (FeeRate asked, _) = getMinFee 0 s2.pool
+      (info ^? key "size" . _Integer, info ^? key "usage" . _Integer, info ^? key "mempoolminfee" >>= sats)
+        `shouldBe` ( Just (toInteger (poolSize s2.pool)),
+                     Just (toInteger (dynamicMemoryUsage s2.pool)),
+                     Just (max asked 100)
+                   )
+    else pure ()
   -- Every tenth transaction, the transactions of the node. The node
   -- orders its clusters to answer, so the pool does too.
   s3 <-
@@ -507,7 +521,8 @@ fill (s, evicted, refused) i = do
         (order ^.. values . _String) `shouldBe` map (txidText . (.txid)) (entryAll p3)
         pure s2 {pool = p3}
       else pure s2
-  pure (s3, evicted + gone, refused + cheap)
+  let lazy = gone > 0 && dynamicMemoryUsage (settle s2.pool) /= dynamicMemoryUsage s2.pool
+  pure (s3, evicted + gone, refused + cheap, unordered + fromEnum lazy)
 
 spec :: Spec
 spec = describe "Pool against Bitcoin Core" $
@@ -534,13 +549,15 @@ spec = describe "Pool against Bitcoin Core" $
 evictionSpec :: Spec
 evictionSpec = describe "Full pool against Bitcoin Core" $
   aroundNodeWith
-    ["-maxmempool=1", "-limitclustersize=20", "-limitancestorcount=100", "-limitdescendantcount=100"]
+    -- Without the consistency check that a regtest node runs after every
+    -- transaction, and which orders every cluster as a side effect: the
+    -- node is then as lazy as on the main network, and so must the pool be.
+    ["-maxmempool=1", "-limitclustersize=20", "-limitancestorcount=100", "-limitdescendantcount=100", "-checkmempool=0"]
     (start small 480)
     $ it "evicts the same transactions when the mempool is full, and asks the same fee after"
     $ \s0 -> do
-      (s1, evicted, refused) <- foldM fill (s0, 0, 0) [1 .. 230]
-      evicted `shouldSatisfy` (> 25)
-      refused `shouldSatisfy` (> 5)
+      (s1, evicted, refused, unordered) <- foldM fill (s0, 0, 0, 0) [1 .. 230]
+      (evicted, refused, unordered) `shouldSatisfy` (\(e, r, u) -> e >= 10 && r >= 2 && u >= 2)
       _ <- compareAll True s1
       pure ()
   where

@@ -21,7 +21,7 @@
 -- = What the pool is
 --
 -- The transactions that could be in the next blocks, with for each what
--- the node keeps beside it (t'Entry'), four indexes (by id, by witness id,
+-- the node keeps beside it, in an t'Entry'; four indexes (by id, by witness id,
 -- by time of entry, by spent output), and the transaction graph
 -- ("…Mempool.TxGraph"), which keeps them in the order a miner would take
 -- them. From that order come the block template ('assembleBlock'), the
@@ -32,7 +32,7 @@
 -- = A value
 --
 -- The node changes its pool in place under a lock. Here every change
--- returns a new 'Pool', and the old one stays what it was. A change under
+-- returns a new t'Pool', and the old one stays what it was. A change under
 -- evaluation is a t'ChangeSet' built on a pool that it leaves alone: apply
 -- it for the new pool, or drop it. The node reads the clock in two places;
 -- here the time is an argument ('removeForBlock', 'getMinFee').
@@ -202,7 +202,7 @@ import Data.IntMap.Strict qualified as IM
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as M
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as S
 import Data.Word (Word32, Word64)
@@ -518,9 +518,10 @@ newPool o
 poolOptions :: Pool -> PoolOptions
 poolOptions p = p.options
 
--- | @size@: the number of transactions.
+-- | @size@: the number of transactions. The index by time is counted, which
+-- knows its size.
 poolSize :: Pool -> Int
-poolSize p = HM.size p.entries
+poolSize p = S.size p.byTime
 
 -- | @GetTotalTxSize@: the sum of the virtual sizes.
 totalTxSize :: Pool -> Word64
@@ -570,7 +571,7 @@ memoryUsage = do
   graphUsage <- liftG G.getMainMemoryUsage
   p <- gets id
   pure $
-    mallocUsage (136 + 72) * fromIntegral (HM.size p.entries)
+    mallocUsage (136 + 72) * fromIntegral (poolSize p)
       + mallocUsage 48 * fromIntegral (M.size p.nextTx)
       + mallocUsage 72 * fromIntegral (M.size p.deltas)
       + mallocUsage (40 * p.randomizedCapacity)
@@ -765,20 +766,32 @@ addNewTransaction e = modify' $ \p ->
       totalFees = p.totalFees + e.fee,
       -- A vector that is full doubles.
       randomizedCapacity =
-        if fromIntegral (HM.size p.entries) == p.randomizedCapacity
+        if fromIntegral (poolSize p) == p.randomizedCapacity
           then max 1 (2 * p.randomizedCapacity)
           else p.randomizedCapacity
     }
 
--- | @removeUnchecked@: drops an entry, and its handle with it.
-removeUnchecked :: RemovalReason -> Entry -> P Removed
+-- | @removeUnchecked@ for each entry that is still in the pool.
+removeAll :: RemovalReason -> [Entry] -> P [Removed]
+removeAll why es = concat <$> mapM (removeUnchecked why) es
+
+-- | @removeUnchecked@: drops an entry, and its handle with it. Nothing is
+-- done, and nothing answered, for an entry that is not in the pool.
+removeUnchecked :: RemovalReason -> Entry -> P [Removed]
 removeUnchecked why e0 = do
   current <- gets (HM.lookup e0.txid . (.entries))
-  let e = fromMaybe e0 current
-  sq <- state nextSequence
-  when (isJust current) $ do
+  case current of
+    Nothing -> pure []
+    Just e -> do
+      sq <- state nextSequence
+      removeEntry e
+      pure [Removed e why sq]
+
+-- | The entry out of every index, and its handle out of the graph.
+removeEntry :: Entry -> P ()
+removeEntry e = do
     modify' $ \p ->
-      let size' = fromIntegral (HM.size p.entries) - 1 :: Word64
+      let size' = fromIntegral (poolSize p) - 1 :: Word64
        in p
             { entries = HM.delete e.txid p.entries,
               wtxids = HM.delete e.wtxid p.wtxids,
@@ -796,11 +809,10 @@ removeUnchecked why e0 = do
                 if size' >= 1 && size' * 2 < p.randomizedCapacity then size' else p.randomizedCapacity
             }
     modifyG (G.unlinkRef e.ref)
-  pure (Removed e why sq)
 
 -- | @RemoveStaged@: in the order of the node's set, by transaction id.
 removeStaged :: RemovalReason -> [Entry] -> P [Removed]
-removeStaged why es = mapM (removeUnchecked why) (M.elems (M.fromList [(e.txid, e) | e <- es]))
+removeStaged why es = removeAll why (M.elems (M.fromList [(e.txid, e) | e <- es]))
 
 runP :: P a -> Pool -> (Pool, a)
 runP m p = let (a, p') = runState m p in (p', a)
@@ -826,7 +838,7 @@ removeRecursiveP t why = do
   targets <- case me of
     Just e -> descendantsP [e]
     Nothing -> gets (spendersOf h) >>= descendantsP
-  mapM (removeUnchecked why) targets
+  removeAll why targets
 
 -- | @removeRecursive@: removes a transaction and its descendants, or the
 -- descendants of its outputs when it is not in the pool.
@@ -846,14 +858,14 @@ removeForBlock now txs = runP $ do
       else fmap concat $ forM txs $ \t -> do
         let h = txHash t
         me <- gets (HM.lookup h . (.entries))
-        own <- maybe (pure []) (fmap (: []) . removeUnchecked InBlock) me
+        own <- maybe (pure []) (removeUnchecked InBlock) me
         -- @removeConflicts@
         conflicts <- fmap concat $ forM t.inputs $ \i -> do
           mc <- gets (spender i.outpoint)
           case mc of
             Just c | c.txid /= h -> do
               modify' (\p -> p {deltas = M.delete c.txid p.deltas})
-              descendantsP [c] >>= mapM (removeUnchecked Conflict)
+              descendantsP [c] >>= removeAll Conflict
             _ -> pure []
         modify' (\p -> p {deltas = M.delete h p.deltas})
         pure (own ++ conflicts)
@@ -880,7 +892,7 @@ removeForReorg verdict = runP $ do
     ReorgUpdate lp -> modify' (\p -> p {entries = HM.adjust (withLockPoints lp) e.txid p.entries})
     _ -> pure ()
   targets <- descendantsP [e | (e, ReorgRemove) <- verdicts]
-  out <- mapM (removeUnchecked Reorg) targets
+  out <- removeAll Reorg targets
   graphWork
   pure out
 
@@ -895,7 +907,7 @@ updateTransactionsFromBlock hs = runP $ do
       cs <- gets (spendersOf h)
       forM_ cs $ \c -> modifyG (G.addDependency e.ref c.ref)
   trimmed <- liftG G.trim >>= entriesOfRefs
-  mapM (removeUnchecked SizeLimit) trimmed
+  removeAll SizeLimit trimmed
 
 -- | @Expire@: removes the entries that entered before a time, with their
 -- descendants.
@@ -924,7 +936,7 @@ trimToSize limit p0 = (p1, concat (reverse outs), concat (reverse points))
     sizeLimit = fromIntegral (max 0 limit) :: Word64
     -- Each round removes a chunk: at most as many as transactions.
     loop outs' points' = do
-      n <- gets (HM.size . (.entries))
+      n <- gets poolSize
       used <- memoryUsage
       if n == 0 || used <= sizeLimit
         then pure (outs', points')
@@ -1318,7 +1330,7 @@ check view spendHeight p0 = do
       ordered = entryAll p
       diagram = feerateDiagram p
       pairs = zip ordered (drop 1 ordered)
-  unless (length ordered == HM.size p.entries) $ bad "the order does not hold every entry"
+  unless (length ordered == poolSize p) $ bad "the order does not hold every entry"
   unless (all (\(a, b) -> compareMainOrder a b p == LT) pairs) $ bad "the order is not strict"
   _ <- foldM (step p) M.empty ordered
   forM_ (M.toList p.nextTx) $ \(_, h) -> unless (HM.member h p.entries) $ bad "a spent output names no entry"

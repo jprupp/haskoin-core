@@ -17,7 +17,7 @@
 -- The graph of the transactions of a mempool, with their fees, sizes and
 -- dependencies, cut into clusters that are each kept in mining order: a
 -- port of @txgraph.h@ and @txgraph.cpp@ of Bitcoin Core 32.1. It knows
--- nothing of Bitcoin: a transaction is a handle (t'Ref'), a fee, a size and
+-- nothing of Bitcoin: a transaction is a handle, a t'Ref', with a fee, a size and
 -- a key that orders it among equals.
 --
 -- = What it keeps
@@ -29,9 +29,9 @@
 -- * For each cluster a /linearization/ ("…Mempool.Linearize") and its
 --   /quality/: whether the order is known to be the best, good enough, or
 --   still to compute.
--- * The /chunk index/ of the main graph: every chunk of every cluster,
+-- * The chunk index of the main graph: every chunk of every cluster,
 --   from the one a miner takes first to the one a full mempool evicts
---   first. Mining walks it forwards (t'BlockBuilder') and eviction takes
+--   first. Mining walks it forwards, with a t'BlockBuilder', and eviction takes
 --   its last entry ('getWorstMainChunk').
 -- * Two /levels/: the main graph and, while a change is under evaluation,
 --   a staging graph that is the main graph with that change. Staging

@@ -189,6 +189,9 @@ Read a file before any work on what its line names.
   model pool and the scenarios against Bitcoin Core.
 - `claude-notes/mempool-bchn.md`: the mempool of Bitcoin Cash Node
   (`...BitcoinCashNode.Mempool.*`), its specs and the comparison with the node.
+- `claude-notes/mempool.md`: the cluster mempool of Bitcoin Core
+  (`Haskoin.Validation.BitcoinCore.Mempool.*`): the memory count, the
+  laziness that eviction depends on, and its tests against the node.
 - `claude-notes/protocol.md`: the protocol machines of the reference nodes
   (`Haskoin.Network.Protocol`), their report in `doc/protocol/` and citations.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer

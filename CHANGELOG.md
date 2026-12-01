@@ -167,6 +167,25 @@ instances besides `Serial`.
   See `doc/validation/mempool-bitcoin-cash-node.md`.
 - **The rolling Bloom filter, `Haskoin.Network.Bloom.Rolling`.** The
   `CRollingBloomFilter` of both nodes, bit for bit, as a value.
+- **The mempool of Bitcoin Core 32.1,
+  `Haskoin.Validation.BitcoinCore.Mempool.Pool`.** The cluster mempool as a
+  value: entries with their indexes, removals with their reasons, the
+  transaction graph in mining order, the block template (`assembleBlock`),
+  eviction (`trimToSize`) and expiry, the minimum fee with its decay
+  (`getMinFee`), cluster limits, and change sets that are evaluated before
+  they are applied or dropped (`openChangeSet`, `chunksForRbf`,
+  `applyChangeSet`). It is a port of `txmempool.cpp`, `txgraph.cpp`,
+  `cluster_linearize.h` and `util/feefrac.h`, in the modules `Pool`,
+  `TxGraph`, `Linearize`, `FeeFrac`, `BitSet` and `Random` of
+  `Haskoin.Validation.BitcoinCore.Mempool`, all separate imports. The
+  order of mining and of eviction, the chunk fee rates, the diagrams that
+  replacement by fee compares, the memory the node counts and the minimum
+  fee are those of the node; the order of a cluster that the node cannot
+  prove best within its budget is a valid one that may differ, as it does
+  between two nodes. The acceptance policy (`MemPoolAccept`) is not part of
+  it. `doc/validation/mempool-bitcoin-core.md` describes the design and
+  what is exact. Tested with the unit tests of the node, its fuzz targets
+  as properties, and against a regtest node in Podman.
 - **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
   a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
   constant memory. A snapshot is verified against the hashes that the node

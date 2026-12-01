@@ -1,0 +1,72 @@
+# The mempool of Bitcoin Core
+
+`Haskoin.Validation.BitcoinCore.Mempool.*` (FeeFrac, BitSet, Random,
+Linearize, TxGraph, Pool), their specs under
+`test/Haskoin/Validation/BitcoinCore/Mempool/`, the group `mempool` of
+`bench/Bench.hs` and `doc/validation/mempool-bitcoin-core.md`. The design,
+and what is exact, are in that page: read it first.
+
+## Where the node's code is
+
+- The reference source is the cluster mempool with the spanning forest
+  linearization and its cost model (`SFLDefaultCostModel`), not the older
+  candidate search: `cluster_linearize.h` has no `LinearizationChunking`,
+  `Linearize` returns a cost, and `MakeTxGraph` takes a fallback order.
+- `TxGraph` keeps the laziness of `txgraph.cpp` on purpose: the node counts
+  64 bytes for each chunk of a cluster that was ordered, and `TrimToSize`
+  reads that count. A `Pool` that orders more or less than the node at
+  that point counts another memory: `PoolFullSpec` fails on `usage`.
+
+## The memory count (`dynamicMemoryUsage`)
+
+- The sizes are those of 64-bit Linux with libstdc++: `CTxIn` 112 (its
+  `prevector` is aligned as a pointer), `CTxOut` 48, `CTransaction` 128,
+  `CTxMemPoolEntry` 136, `TxGraphImpl::Entry` 80, clusters 48 and 104.
+- A wrong size shows in `PoolCoreSpec` as a `usage` off by a multiple of 16.
+- `txns_randomized` is counted by its capacity: `randomizedCapacity`
+  doubles when full and shrinks to the size when under half, as the vector
+  does in `removeUnchecked`.
+
+## Tests against the node
+
+- A regtest node runs `CTxMemPool::check` after every transaction
+  (`-checkmempool` is on there), which orders every cluster. `PoolFullSpec`
+  starts its node with `-checkmempool=0`, to compare the lazy state of a
+  node of the main network. With the default, `settle` after each call.
+
+- A query of the node changes its lazy state: `getrawmempool` (either
+  form) orders every cluster. Mirror it with `settle` on the pool before
+  comparing `usage`, as `compareAll` and `fill` of `PoolCoreSpec` do.
+  `getmempoolinfo` needs no mirror.
+- `getblocktemplate` keeps its template for five seconds unless the tip
+  moved: compare it only at the first call or after a block (`compareAll
+  True`).
+- The node enforces 25 ancestors and descendants before the cluster limit
+  of 64: start it with `-limitancestorcount=100 -limitdescendantcount=100`
+  to reach the cluster limits. `-maxmempool` must be at least 40 times
+  `-limitclustersize`, in bytes, or the node does not start.
+- A funding transaction larger than `-limitclustersize` is refused with
+  `too-large-cluster`: 480 outputs fit in 20 kvB.
+
+## Writing code here
+
+- `HM.size`, `IM.size` and `IS.size` walk the whole map: `poolSize` counts
+  the index by time, a `Set`. One `HM.size` in `addNewTransaction` made the
+  pool of 200,000 of the benchmark take minutes to build.
+- The benchmark: `stack bench --work-dir .stack-work-bench
+  --benchmark-arguments '-p mempool'` runs 85 s, after a release build of
+  twenty minutes from nothing. Its figures are in the README.
+
+- Two records of `Pool` share field names (`NewEntry`, `Entry`,
+  `PrioritisedTransaction`): a record update of such a field does not
+  compile. Rebuild the value, as `withModifiedFee` does.
+- A local function that takes a record and uses `x.field` needs a type
+  signature or a pattern signature (`ScopedTypeVariables`); see the
+  working notes of `CLAUDE.md` on `HasField`.
+- `LinearizeSpec` exports its generators and models (`genDepGraph`,
+  `exhaustiveLinearize`); `TxGraphSpec` has the model of the fuzz target
+  (`Sim`, `step`, `finalChecks`). A new operation of `TxGraph` gets a case
+  in `step`.
+- Mutation checks that were seen to fail: the `Missing` case of
+  `clearLocator` dropped (`TxGraphSpec`, the property), and `memoryUsage`
+  of `Pool.hs` made to `settle` first (`PoolFullSpec`, on `usage`).

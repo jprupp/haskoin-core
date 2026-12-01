@@ -413,7 +413,7 @@ chunkLinearization g = reverse . foldl' step []
 
 -- | @SpanningForestState@: the state of the algorithm on one graph, in
 -- 'ST'. Sets are numbered like transactions, from 0 to 63: a set is a
--- chunk, or the part above an active dependency (its /top/).
+-- chunk, or the part above an active dependency (its top).
 data Forest s = Forest
   { graph :: !DepGraph,
     -- | the positions of the graph

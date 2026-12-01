@@ -946,10 +946,10 @@ corePoolTreeTx base k
 -- | A pool of that many transactions, in clusters of 1 to 63: most are of
 -- one transaction, as in the pool of a node.
 corePoolOf :: Int -> CorePool.Pool
-corePoolOf count = go 0 (cycle sizes) pool0
+corePoolOf count = go 0 (cycle clusterSizes) pool0
   where
     pool0 = either (error . show) id (CorePool.newPool CorePool.defaultPoolOptions)
-    sizes = [1, 1, 3, 1, 1, 7, 1, 15, 1, 1, 1, 2, 31, 1, 1, 4, 1, 63, 1, 1, 1, 5, 1, 1]
+    clusterSizes = [1, 1, 3, 1, 1, 7, 1, 15, 1, 1, 1, 2, 31, 1, 1, 4, 1, 63, 1, 1, 1, 5, 1, 1]
     go _ [] p = p
     go n (size : rest) p
       | n >= count = p

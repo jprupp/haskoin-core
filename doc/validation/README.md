@@ -2,12 +2,15 @@
 
 This folder explains how haskoin-core decides whether a transaction or a
 block is valid, and why it is built the way it is. It is written for a reader
-who knows Bitcoin but has not read this code. It has two pages:
+who knows Bitcoin but has not read this code. Its pages:
 
 - this one: what validation does, how to call it, how it is laid out, and how
   it is tested;
 - [liquid-haskell.md](liquid-haskell.md): which facts about the code a
-  machine has proved, and which it has not.
+  machine has proved, and which it has not;
+- [mempool-bitcoin-core.md](mempool-bitcoin-core.md): the mempool of
+  Bitcoin Core, which keeps the transactions that passed the relay rules
+  in the order they would be mined.
 
 ## What it does
 
