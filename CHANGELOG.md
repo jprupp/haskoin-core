@@ -1266,6 +1266,25 @@ instances besides `Serial`.
     from the block, as the node always does: Bitcoin Core sent nothing to a
     high-bandwidth peer then.
 
+  - The machines now pass what spans peers to the rest of the node as a
+    typed effect, `Hand` with a `Handoff`: a transaction announced
+    (`AnnouncedTx`), received (`ReceivedTx`) or not found (`TxsNotFound`),
+    for the transaction download of "Haskoin.Validation", which answers
+    with `RequestTx`; and the addresses of a small `addr` message to relay
+    (`RelayAddresses`), which Bitcoin Core did not hand off at all: it
+    relays recent, routable addresses (`isRoutable`, as
+    `CNetAddr::IsRoutable`) of a message of at most ten. Bitcoin Cash Node
+    keeps its own schedule of requests to each peer unless its option
+    `ownTxDownload` is off, for a program that runs the tracker across
+    peers.
+  - Both machines pick the blocks to fetch from a peer at each pass, as
+    `FindNextBlocksToDownload` does: the blocks of its best chain that the
+    node lacks and nobody fetches, within 1024 blocks of the last block
+    both have. They waited for a `RequestBlock` that nothing sent.
+  - A payload that does not parse gives an explicit `Ignore` on both
+    machines (after the `reject` of Bitcoin Cash Node): both nodes drop it
+    and keep the connection.
+
   Changed for programs that run a machine as their own side of a connection:
   the `Options` of both machines take the services to offer (`services`,
   in place of those the options give), and those of Bitcoin Cash Node a

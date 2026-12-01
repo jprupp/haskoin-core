@@ -882,17 +882,26 @@ block size, which ABLA can raise on main and regtest, comes from
 [cp:444-454]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp#L444-454
 [cp:669-678]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp#L669-678
 [cp:1201-1210]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chainparams.cpp#L1201-1210
+[np:646-750]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/net_processing.cpp#L646-750
 [np:804-806]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/net_processing.cpp#L804-806
 
 ## What the machine simplifies
 
-- Decisions across peers come as notifications: which block to download from
-  whom (`RequestBlock`; the direct fetch after `headers` is modelled), the
-  stalling of the download window (`Stalling`), eviction (`Evict`), the
-  high-bandwidth choice (`HighBandwidth`), the peers an address is relayed
-  to, scores charged from outside (`Penalty`).
+- Decisions across peers come as notifications: the stalling of the
+  download window (`MarkStalling`), eviction (`Evict`), the high-bandwidth
+  choice (`HighBandwidth`), the peers an address is relayed to
+  (`RelayAddress`), scores charged from outside (`Penalty`). The blocks to
+  fetch from the peer are picked at each pass as `FindNextBlocksToDownload`
+  does ([np:646-750], `Blocks.findNextBlocksToDownload`), with the blocks in
+  flight elsewhere from `Env.inFlightElsewhere`; `RequestBlock` still forces
+  a request.
+- What spans peers goes out as `Hand` effects: transactions announced,
+  received and not found, for the global tracker, and the addresses of a
+  small `addr` to relay.
 - The transaction request tracker is global; the machine requests this
-  peer's announcements as if it were the only one, and `RequestTx` forces a
+  peer's announcements as if it were the only one (unless the option
+  `ownTxDownload` is off, for a program that runs the tracker across peers,
+  "Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest"), and `RequestTx` forces a
   request.
 - The rolling Bloom filters of known inventory and addresses are exact sets.
 - Transactions to announce keep their order of arrival, not the order of the

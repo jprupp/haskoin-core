@@ -390,7 +390,8 @@ data Effect (n :: Node) = Effect
 data Action (n :: Node) where
   -- | send this message to the peer
   Send :: !Message -> Action n
-  -- | drop the message without an answer, which is what the peer observes
+  -- | drop the message without an answer, which is what the peer observes;
+  -- the connection stays (a payload that does not parse is dropped so too)
   Ignore :: Action n
   -- | Bitcoin Cash Node only: add to the ban score of the peer
   Misbehave :: !Int -> Action 'Bchn

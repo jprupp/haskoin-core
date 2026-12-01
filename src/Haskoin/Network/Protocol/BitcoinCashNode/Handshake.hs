@@ -460,9 +460,10 @@ unknownCommand = ignore (netProcessing 3766 "Unknown command")
 -- | A payload that throws while its handler reads it: a @reject@ with code
 -- @REJECT_MALFORMED@, no misbehaviour (@src\/net_processing.cpp:3927-3934@).
 parseError :: MessageCommand -> M ()
-parseError cmd =
+parseError cmd = do
   sendReject cmd 0x01 "error parsing message" Nothing $
     netProcessing 3929 "error parsing message"
+  ignore $ netProcessing 3933 "payload that does not parse: dropped, the connection stays"
 
 -- | Run after each message and at each pass of @SendMessages@
 -- (@SendRejectsAndCheckIfShouldDiscourage@, @src\/net_processing.cpp:3771-3810@):

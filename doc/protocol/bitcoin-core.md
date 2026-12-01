@@ -99,6 +99,8 @@ machine the decoded message.
 [net 1140]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1140
 [net 1099]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1099
 [np 5434]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L5434
+[np 1494]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L1494
+[np 6035]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L6035
 [np 2764]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L2764
 [net 1228]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1228
 [np 5492]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L5492
@@ -551,10 +553,19 @@ At each pass after the handshake (Haskell `sendBlockAnnouncements`):
 
 ### Block download
 
-Which block to fetch from which peer (`FindNextBlocksToDownload`, [np 6511]) spans
-peers: the node sends `RequestBlock`, and the machine sends `getdata` with the
-witness flag when the peer offers `NODE_WITNESS` ([np 6534], [np 2835]), at most 16
-in flight. Haskell: `requestBlock`.
+At each pass the machine picks the blocks to fetch from the peer as
+`FindNextBlocksToDownload` does ([np 6511], [np 1494]): the blocks of its best chain
+that the node lacks and that no peer is fetching (`Env.inFlightElsewhere`), oldest
+first, within 1024 blocks of the last block both have, up to 16 in flight, asked with
+the witness flag when the peer offers `NODE_WITNESS` ([np 2835]); a limited peer is
+asked only for the last 286 blocks of its chain. The choice of a staller among the
+other peers comes as `MarkStalling`, and `RequestBlock` still forces a request.
+Haskell: `blockDownload`, `requestBlock`.
+
+Transactions announced, received and not found, and the addresses of a small `addr`
+message (at most ten, recent and routable, [np 6035]), go to the parts of the node
+that span peers as `Hand` effects; the transaction download answers with
+`RequestTx`. Haskell: `handleInv`, `handleTx`, `handleNotFound`, `handleAddrs`.
 
 [np 4160]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L4160
 [np 4172]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L4172
