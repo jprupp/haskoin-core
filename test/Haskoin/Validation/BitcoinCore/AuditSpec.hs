@@ -122,6 +122,8 @@ spec = do
     aroundNodeWith ["-par=4"] return timeSpec
   describe "Audit of the rules of Bitcoin Core, against Bitcoin Core: coins of the mempool" $
     aroundNodeWith ["-par=4"] fund mempoolSpec
+  describe "Audit of the rules of Bitcoin Core, against Bitcoin Core: the height in the coinbase" $
+    aroundNodeWith ["-par=4"] return heightSpec
 
 {- Models, without a node -}
 
@@ -1385,3 +1387,41 @@ mempoolSpec =
     -- in seconds, from the median time past of the tip
     same (child 0x00400000 2) `shouldReturn` Nothing
     same (child 0x00400001 2) `shouldReturn` Just "non-BIP68-final"
+
+{- The height in the coinbase -}
+
+-- | The height at the start of the input script of the coinbase (BIP 34),
+-- where its form changes: an opcode up to 16, then a push of one byte, of
+-- two from 128.
+heightSpec :: SpecWith Node
+heightSpec =
+  it "is the opcode or the shortest push of the number, at 16, 17 and 128" $ \node -> do
+    let verdicts c script = do
+          let coinbase =
+                Tx
+                  2
+                  [TxIn nullOutPoint (script <> B.pack [0, 0]) 0xffffffff]
+                  [TxOut (blockSubsidy btcRegTest (c.tip + 1)) anyoneScript]
+                  []
+                  0
+              block = onTip c [coinbase]
+              library = either (Just . rejectReason) (const Nothing)
+          n <- nodeBlock c block
+          return (n, library (validateBlock btcRegTest (nextBlock c) (const Nothing) block))
+        taken = (Nothing, Nothing)
+        refused = (Just "bad-cb-height", Just "bad-cb-height")
+    c15 <- mineMore node 15
+    c15.tip `shouldBe` 15
+    verdicts c15 (B.singleton 0x60) `shouldReturn` taken
+    verdicts c15 (B.pack [0x01, 0x10]) `shouldReturn` refused
+    verdicts c15 (B.pack [0x02, 0x10, 0x00]) `shouldReturn` refused
+    c16 <- mineMore node 1
+    verdicts c16 (B.pack [0x01, 0x11]) `shouldReturn` taken
+    verdicts c16 (B.pack [0x02, 0x11, 0x00]) `shouldReturn` refused
+    verdicts c16 (B.singleton 0x60) `shouldReturn` refused
+    c127 <- mineMore node 111
+    c127.tip `shouldBe` 127
+    verdicts c127 (B.pack [0x02, 0x80, 0x00]) `shouldReturn` taken
+    verdicts c127 (B.pack [0x01, 0x80]) `shouldReturn` refused
+    verdicts c127 (B.pack [0x03, 0x80, 0x00, 0x00]) `shouldReturn` refused
+    verdicts c127 (coinbaseHeightPrefix 128) `shouldReturn` taken
