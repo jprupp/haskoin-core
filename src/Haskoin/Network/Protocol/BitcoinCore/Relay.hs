@@ -73,6 +73,7 @@ import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.List (sortOn)
+import qualified Data.List as L
 import Data.Maybe (isJust, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
@@ -512,6 +513,10 @@ maybeSendAddr = do
 feeFilterBuckets :: [Double]
 feeFilterBuckets = 0 : takeWhile (<= 1e7) (iterate (* 1.1) 50)
 
+-- | The highest bucket of 'feeFilterBuckets', the last one.
+feeFilterTop :: Double
+feeFilterTop = foldl' (\_ b -> b) 0 feeFilterBuckets
+
 -- | @FeeFilterRounder::round@: the first bucket at or above the fee rate,
 -- or, two times in three, the bucket below it, so that the filter does not
 -- reveal the mempool exactly.
@@ -521,10 +526,10 @@ roundFeeFilter x g =
       above = dropWhile (< fromIntegral x) feeFilterBuckets
       below = takeWhile (< fromIntegral x) feeFilterBuckets
       pick = case above of
-        [] -> last feeFilterBuckets
-        (a : _)
-          | not (null below) && (r .&. 0xffffffff) `mod` 3 /= 0 -> last below
-          | otherwise -> a
+        [] -> feeFilterTop
+        (a : _) -> case L.unsnoc below of
+          Just (_, b) | (r .&. 0xffffffff) `mod` 3 /= 0 -> b
+          _ -> a
    in (truncate pick, g')
 
 -- | @MaybeSendFeefilter@ (line 5838): about every 10 minutes, the minimum
@@ -543,7 +548,7 @@ maybeSendFeeFilter = do
           || hasPermission PermForceRelay s
           || s.connectionType == BlockRelayOnly
   unless skip $ do
-    let maxFilter = truncate (last feeFilterBuckets) :: Word64
+    let maxFilter = truncate feeFilterTop :: Word64
         current = if e.initialBlockDownload then maxMoney else e.mempoolMinFee
     when (not e.initialBlockDownload && s.feeFilterSent == maxFilter) $
       modifyS $

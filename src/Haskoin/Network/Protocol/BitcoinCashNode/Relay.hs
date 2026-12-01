@@ -735,11 +735,12 @@ roundFee :: Word64 -> M Word64
 roundFee fee = do
   w <- randomWord
   let (below, above) = span (< fee) feeSet
-      pick = case (below, above) of
-        ([], x : _) -> x
-        (_, []) -> last below
-        (_, x : _)
-          | w `mod` 3 /= 0 -> last below
+      -- 0 is the first bucket, so it is the bucket below when no other is
+      lastBelow = foldl' (\_ b -> b) 0 below
+      pick = case above of
+        [] -> lastBelow
+        x : _
+          | not (null below) && w `mod` 3 /= 0 -> lastBelow
           | otherwise -> x
   return pick
   where

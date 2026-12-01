@@ -90,6 +90,9 @@ where
 import Control.Monad (forM_, unless, when)
 import Data.Bits ((.&.))
 import Data.List (find)
+import qualified Data.List as L
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NE
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Word (Word32)
 import Haskoin.Block.Common
@@ -358,7 +361,7 @@ handleGetHeaders gh = do
             ignore $ netProcessing 4669 "ignoring request for old block header that isn't in the main chain"
             stop
           return (Just bi)
-      else return (fmap succ (Just (forkHeight e gh.locator)) >>= e.blockAtHeight)
+      else return (e.blockAtHeight (forkHeight e gh.locator + 1))
   let walk _ Nothing = []
       walk n (Just bi)
         | n <= 0 = []
@@ -368,9 +371,7 @@ handleGetHeaders gh = do
         | otherwise = [bi]
       bis = if null gh.locator then maybe [] (: []) start' else walk maxHeadersResults start'
       hdrs = [(h, VarInt 0) | Just h <- map (e.headerOf . (.hash)) bis]
-      lastSent = case bis of
-        [] -> e.tip.hash
-        _ -> (last bis).hash
+      lastSent = maybe e.tip.hash ((.hash) . snd) (L.unsnoc bis)
   modifyBlocks $ \b -> b {bestHeaderSent = Just lastSent}
   send (MHeaders (Headers hdrs)) $ netProcessing 4704 "headers"
 
@@ -408,16 +409,16 @@ processHeaders :: Bool -> [BlockHeader] -> M ()
 processHeaders viaCompact hs = do
   e <- env
   s0 <- getS
-  when (null hs) $ do
-    modifyBlocks $ \b -> b {lowWorkSync = Nothing, lastGetHeaders = Nothing}
-    stop
+  (firstHeader, newest) <- case hs of
+    [] -> do
+      modifyBlocks $ \b -> b {lowWorkSync = Nothing, lastGetHeaders = Nothing}
+      stop
+    x : xs -> return (x, NE.last (x :| xs))
   let verdict = e.checkHeaders hs
       chained = and (zipWith (\a b -> b.prev == headerHash a) hs (drop 1 hs))
       full = length hs == maxHeadersResults
-      lastH = headerHash (last hs)
-      firstPrev = case hs of
-        (x : _) -> x.prev
-        [] -> zeroHash
+      lastH = headerHash newest
+      firstPrev = firstHeader.prev
   when (verdict == HeadersBadPoW) $ do
     let c = netProcessing 2867 "header with invalid proof of work"
     misbehaving c
@@ -500,7 +501,7 @@ processHeaders viaCompact hs = do
               status = HeaderOnly,
               inActiveChain = False,
               work = claimed,
-              time = (last hs).timestamp
+              time = newest.timestamp
             }
           known
       receivedNew = isNothing known
@@ -918,7 +919,7 @@ handleGetBlockTxn req = do
             misbehaving c
             ignore c
           else
-            send (MBlockTxn (BlockTxn req.hash [blk.txs !! fromIntegral i | i <- req.indexes])) $
+            send (MBlockTxn (BlockTxn req.hash [tx | i <- req.indexes, tx <- take 1 (drop (fromIntegral i) blk.txs)])) $
               netProcessing 2860 "blocktxn"
     else getBlockData (InvVector InvWitnessBlock req.hash.get)
 
@@ -1112,8 +1113,7 @@ sendBlockAnnouncements = do
               return False
         _ -> return True
       else return revert
-  when (revert' && not (null queue)) $ do
-    let lastHash = last queue
+  forM_ (if revert' then snd <$> L.unsnoc queue else Nothing) $ \lastHash ->
     case e.lookupBlock lastHash of
       Just bi -> do
         has <- peerHasHeader bi

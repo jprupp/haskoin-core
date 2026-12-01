@@ -15,6 +15,7 @@ module Haskoin.Network.Protocol.BitcoinCoreSpec (spec) where
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
+import Data.Bytes.Serial (serialize)
 import Data.Int (Int32)
 import Data.Maybe (isJust, isNothing)
 import Data.Sequence qualified as Seq
@@ -26,6 +27,7 @@ import Haskoin.Network
 import Haskoin.Network.Protocol.BitcoinCore
 import Haskoin.Network.Protocol.Types
 import Haskoin.Transaction
+import Haskoin.Util (encodeHex)
 import Test.Hspec
 
 -- * Fixtures
@@ -241,6 +243,15 @@ handshakeSpec = describe "handshake" $ do
   it "sends the final alert to an old peer and no BIP 155 or 339 messages" $ do
     let (_, es) = step btcO btcE (start btcO (setup Inbound [])) (Receive (MVersion (ver 70012 fullServices True)))
     commands (sent es) `shouldBe` [MCVersion, MCVerAck, MCAlert]
+    -- the bytes of the final alert of Bitcoin Core (@ProcessMessage@)
+    [encodeHex (runPutS (serialize a)) | MAlert a <- sent es]
+      `shouldBe` [ "60010000000000000000000000ffffff7f00000000ffffff7ffeffff7f01ffffff7f\
+                   \00000000ffffff7f00ffffff7f002f555247454e543a20416c657274206b657920\
+                   \636f6d70726f6d697365642c2075706772616465207265717569726564004630\
+                   \440220653febd6410f470f6bae11cad19c48413becb1ac2c17f908fd0fd53bdc\
+                   \3abd5202206d0e9c96fe88d4a0f01ed9dedae2b6f9e00da94cad0fecaae66ecf\
+                   \689bf71b50"
+                 ]
   it "closes the connection on wtxidrelay or sendaddrv2 after verack" $ do
     let s = inboundReady btcO btcE []
     lines' (snd (step btcO btcE s (Receive MWtxidRelay))) `shouldBe` [4196]

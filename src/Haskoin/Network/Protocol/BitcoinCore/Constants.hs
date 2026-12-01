@@ -90,13 +90,11 @@ module Haskoin.Network.Protocol.BitcoinCore.Constants
 where
 
 import Data.ByteString (ByteString)
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Serial (deserialize)
 import Data.Int (Int32, Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
-import Haskoin.Network.Common (Alert)
+import Haskoin.Network.Common (Alert (..), VarString (..))
 import Haskoin.Network.Protocol.Types
 import Haskoin.Util (decodeHex)
 
@@ -355,10 +353,23 @@ defaultUserAgent = "/Satoshi:32.1.0/"
 -- the retired alert system, which tells old nodes that its key is public.
 finalAlert :: Alert
 finalAlert =
-  either error id . runGetS deserialize . fromMaybe (error "finalAlert: bad hex") . decodeHex $
-    "60010000000000000000000000ffffff7f00000000ffffff7ffeffff7f01ffffff7f\
-    \00000000ffffff7f00ffffff7f002f555247454e543a20416c657274206b657920\
-    \636f6d70726f6d697365642c2075706772616465207265717569726564004630\
-    \440220653febd6410f470f6bae11cad19c48413becb1ac2c17f908fd0fd53bdc\
-    \3abd5202206d0e9c96fe88d4a0f01ed9dedae2b6f9e00da94cad0fecaae66ecf\
-    \689bf71b50"
+  Alert
+    { payload =
+        VarString . literalHex $
+          "010000000000000000000000ffffff7f00000000ffffff7ffeffff7f01ffffff\
+          \7f00000000ffffff7f00ffffff7f002f555247454e543a20416c657274206b65\
+          \7920636f6d70726f6d697365642c2075706772616465207265717569726564\
+          \00",
+      signature =
+        VarString . literalHex $
+          "30440220653febd6410f470f6bae11cad19c48413becb1ac2c17f908fd0fd53b\
+          \dc3abd5202206d0e9c96fe88d4a0f01ed9dedae2b6f9e00da94cad0fecaae66e\
+          \cf689bf71b50"
+    }
+
+-- | The bytes of a hex literal of this module. It is total by construction:
+-- a literal that is not hex would give no bytes, and the spec of the machine
+-- compares the alert it sends with the message of Bitcoin Core byte for
+-- byte, which is the check a constant needs.
+literalHex :: Text -> ByteString
+literalHex = fromMaybe mempty . decodeHex

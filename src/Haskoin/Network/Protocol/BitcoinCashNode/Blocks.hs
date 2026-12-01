@@ -82,6 +82,9 @@ where
 
 import Control.Monad (forM_, unless, when)
 import Control.Monad.RWS.Strict (get, gets, modify')
+import qualified Data.List as L
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NE
 import Data.Bits ((.&.))
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
@@ -371,7 +374,7 @@ receiveGetHeaders gh = do
           sent = blocksFrom
           headers = mapMaybe (e.headerOf . (.hash)) sent
       modifyBlocks $ \x ->
-        x {bestHeaderSent = Just (if null sent then e.tip else last sent)}
+        x {bestHeaderSent = Just (maybe e.tip snd (L.unsnoc sent))}
       send (MHeaders (Headers [(h, VarInt 0) | h <- headers])) $
         netProcessing 2852 "headers in reply to getheaders"
     walk e h n
@@ -398,7 +401,7 @@ processHeaders :: [BlockHeader] -> Bool -> M ()
 processHeaders [] _ = ignore (netProcessing 1615 "empty headers")
 processHeaders hs@(first : rest) punishDuplicateInvalid = do
   e <- env
-  let lastH = last hs
+  let lastH = NE.last (first :| rest)
       lastHash = headerHash lastH
       count = length hs
       continuous = and (zipWith (\a b -> b.prev == headerHash a) hs rest)
@@ -544,7 +547,7 @@ receiveGetBlockTxn g
       | any (\i -> fromIntegral i >= length b.txs) g.indexes =
           misbehaving 100 (netProcessing 1592 "out-of-bound-tx-index")
       | otherwise =
-          send (MBlockTxn (BlockTxn g.hash [b.txs !! fromIntegral i | i <- g.indexes])) $
+          send (MBlockTxn (BlockTxn g.hash [tx | i <- g.indexes, tx <- take 1 (drop (fromIntegral i) b.txs)])) $
             netProcessing 1603 "BLOCKTXN"
 
 -- | One block entry of a @getdata@ (@ProcessGetBlockData@,
@@ -781,8 +784,8 @@ updatedBlockTip :: [BlockHeader] -> M ()
 updatedBlockTip hs = do
   e <- env
   s <- get
-  unless (e.initialBlockDownload || null hs) $ do
-    let newHeight = maybe e.tip.height (.height) (e.lookupBlock (headerHash (last hs)))
+  forM_ (if e.initialBlockDownload then Nothing else L.unsnoc hs) $ \(_, newest) -> do
+    let newHeight = maybe e.tip.height (.height) (e.lookupBlock (headerHash newest))
         floorHeight
           | s.peerStartHeight /= -1 = fromIntegral s.peerStartHeight - 2000
           | otherwise = 0 :: Int64
@@ -901,8 +904,7 @@ blockAnnouncements = do
               return False
           | otherwise -> return True
       else return revert
-  when (revert' && not (null q)) $ do
-    let h = last q
+  forM_ (if revert' then snd <$> L.unsnoc q else Nothing) $ \h ->
     case e.lookupBlock h of
       Just b -> do
         has <- peerHasHeader b
