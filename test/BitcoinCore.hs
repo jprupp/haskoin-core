@@ -39,6 +39,7 @@ module BitcoinCore
     -- * Calls
     RpcError (..),
     rpc,
+    rpcBatch,
     walletRpc,
     at,
     textAt,
@@ -48,6 +49,7 @@ where
 import Control.Exception (Exception, SomeException, bracket, throwIO, try)
 import Control.Lens ((^?))
 import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
+import Data.Foldable (toList)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Lens (key)
 import Data.ByteString (ByteString)
@@ -264,6 +266,44 @@ call (Node addr _) path method params = do
     request =
       mconcat
         [ "POST " <> encodeUtf8 path <> " HTTP/1.0\r\n",
+          -- test:test, the user and password of the node
+          "Authorization: Basic dGVzdDp0ZXN0\r\n",
+          "Content-Type: application/json\r\n",
+          "Content-Length: " <> C.pack (show (B.length payload)) <> "\r\n",
+          "\r\n",
+          payload
+        ]
+
+-- | Many calls in one request (a batch of JSON-RPC): the answer of each, in
+-- the order of the calls, as its result or its error. The node runs them
+-- one after the other, but the cost of a connection and of HTTP is paid
+-- once, which is most of the cost of a quick call such as
+-- @testmempoolaccept@: the differential fuzzer makes hundreds of calls in
+-- one batch.
+rpcBatch :: Node -> [(Text, [Value])] -> IO [Either Value Value]
+rpcBatch _ [] = return []
+rpcBatch (Node addr _) calls = do
+  answer <- bracket (connectTo addr) close $ \s -> do
+    sendAll s request
+    receiveAll s
+  let body = B.drop 4 (snd (B.breakSubstring "\r\n\r\n" answer))
+  case eitherDecodeStrict @Value body of
+    Right (Array items) | length items == length calls -> mapM one (toList items)
+    Right other -> fail ("Bitcoin Core gave no batch answer: " <> take 300 (show other))
+    Left e -> fail ("Bitcoin Core gave no JSON for a batch: " <> e)
+  where
+    one v = case (v ^? key "error", v ^? key "result") of
+      (Just Null, Just r) -> return (Right r)
+      (Just e, _) -> return (Left e)
+      _ -> fail "Bitcoin Core gave an answer of a batch with no result"
+    payload =
+      BL.toStrict . encode $
+        [ object ["jsonrpc" .= ("1.0" :: Text), "id" .= i, "method" .= m, "params" .= ps]
+        | (i, (m, ps)) <- zip [0 :: Int ..] calls
+        ]
+    request =
+      mconcat
+        [ "POST / HTTP/1.0\r\n",
           -- test:test, the user and password of the node
           "Authorization: Basic dGVzdDp0ZXN0\r\n",
           "Content-Type: application/json\r\n",

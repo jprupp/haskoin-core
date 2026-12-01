@@ -374,6 +374,8 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.BlockSpec
       Haskoin.Validation.BitcoinCore.CoreScriptSpec
       Haskoin.Validation.BitcoinCore.CoreSpec
+      Haskoin.Validation.BitcoinCore.Fuzz
+      Haskoin.Validation.BitcoinCore.FuzzSpec
       Haskoin.Validation.BitcoinCore.InterpreterEdgeSpec
       Haskoin.Validation.BitcoinCore.InterpreterSpec
       Haskoin.Validation.BitcoinCore.MainnetSpec
@@ -391,6 +393,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.SnapshotSpec
       Haskoin.Validation.BitcoinCore.TransactionSpec
       Haskoin.Validation.BitcoinCore.UtxoHashSpec
+      Haskoin.Validation.Fuzz
       Haskoin.Validation.HybridSpec
       Haskoin.Validation.NodeFiles.BlockTableSpec
       Haskoin.Validation.NodeFiles.ChainMapSpec
