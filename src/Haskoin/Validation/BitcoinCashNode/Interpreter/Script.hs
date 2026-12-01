@@ -24,7 +24,11 @@
 --
 -- 'getScriptOp' leaves the reader after the position it started from and
 -- not past the end of the script, with the data of the opcode in between,
--- and 'scriptOps' and 'findAndDelete' end on every script.
+-- and 'scriptOps' and 'findAndDelete' end on every script. These are
+-- properties of the tests (@InvariantSpec@), run on arbitrary bytes and
+-- positions. A step holds the position after it, as the node's iterator
+-- does, and not the count it took, so a type cannot carry the bound here
+-- as it does for the reader of Bitcoin Core.
 module Haskoin.Validation.BitcoinCashNode.Interpreter.Script
   ( -- * Reading
     ScriptOp (..),
@@ -198,12 +202,7 @@ isUnspendable s = B.take 1 s == B.singleton OP_RETURN || B.length s > maxScriptS
 findAndDelete :: ByteString -> ByteString -> (Int, ByteString)
 findAndDelete script needle
   | B.null needle = (0, script)
-  | otherwise = deleteAll script needle
-
--- | 'findAndDelete' of a script that is not empty. Each round moves
--- forward, so what is left of the script decreases.
-deleteAll :: ByteString -> ByteString -> (Int, ByteString)
-deleteAll script needle = go 0 0 0 []
+  | otherwise = go 0 0 0 []
   where
     -- pc: the position of the next opcode; kept: where the bytes to keep
     -- start; found: the count so far; acc: the kept pieces, reversed.
