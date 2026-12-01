@@ -1457,6 +1457,16 @@ regenerates the file whenever it builds.
 The tests are in `test/` and use [hspec](https://hspec.github.io/). The test
 vectors from the BIPs, Bitcoin Core and other implementations are in `data/`.
 
+The properties draw their cases from the generators of
+`Haskoin.Util.Arbitrary`, and two specs test those tools themselves.
+`test/Haskoin/Util/Arbitrary/UtilSpec.hs` checks that `testIdentity` fails
+for a type whose written form does not come back as the value.
+`test/Haskoin/Util/ArbitrarySpec.hs` checks that each of the main generators
+makes every kind of value it should, often enough for a property of 100
+cases to meet it: a generator that stops making a kind fails a test there,
+where every property would still pass. When you add a kind of value to a
+generator, add it to the list of its test in that spec.
+
 Some tests check the library against a node of Bitcoin Core 32.1 on regtest:
 the library signs the PSBTs that Bitcoin Core makes, for every kind of coin,
 and Bitcoin Core accepts the transactions; twelve wallets sign a PSBT of nine

@@ -320,7 +320,9 @@ arbitraryP2SHMSParamC = do
   n <- choose (m, maxP2SHMultisigKeysC)
   return (m, n)
 
--- | Arbitrary 'ScriptOutput' (Can by any valid type).
+-- | Arbitrary 'ScriptOutput' of any kind that the network has. On a network
+-- with SegWit, Taproot outputs come from 'arbitraryTaprootOutput', since
+-- 'arbitraryWitOutput' almost never draws one.
 arbitraryScriptOutput :: Network -> Gen ScriptOutput
 arbitraryScriptOutput net =
   oneof $
@@ -334,6 +336,7 @@ arbitraryScriptOutput net =
              then
                [ arbitraryWPKHashOutput,
                  arbitraryWSHOutput,
+                 arbitraryTaprootOutput,
                  arbitraryWitOutput
                ]
              else []
@@ -368,6 +371,14 @@ arbitraryWPKHashOutput = PayWitnessPKHash <$> arbitraryHash160
 arbitraryWSHOutput :: Gen ScriptOutput
 arbitraryWSHOutput = PayWitnessScriptHash <$> arbitraryHash256
 
+-- | Arbitrary Taproot output: a witness program of version 1 with 32
+-- bytes, the one program of version 1 that BIP 341 gives rules to.
+arbitraryTaprootOutput :: Gen ScriptOutput
+arbitraryTaprootOutput = PayWitness 1 <$> arbitraryBSn 32
+
+-- | Arbitrary 'PayWitness' output: a witness program of version 1 to 16,
+-- from 2 to 40 bytes long. One in 624 is a Taproot output (16 versions
+-- times 39 lengths), so use 'arbitraryTaprootOutput' for those.
 arbitraryWitOutput :: Gen ScriptOutput
 arbitraryWitOutput = do
   ver <- choose (1, 16)

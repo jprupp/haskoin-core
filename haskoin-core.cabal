@@ -205,6 +205,7 @@ test-suite spec
       Haskoin.Transaction.VerdictSpec
       Haskoin.TransactionSpec
       Haskoin.Util.Arbitrary.UtilSpec
+      Haskoin.Util.ArbitrarySpec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
       Paths_haskoin_core
