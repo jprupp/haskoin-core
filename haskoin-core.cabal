@@ -365,6 +365,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.NodeSpec
       Haskoin.Validation.BitcoinCashNode.NumberSpec
       Haskoin.Validation.BitcoinCashNode.PolicySpec
+      Haskoin.Validation.BitcoinCashNode.RegtestHeightsSpec
       Haskoin.Validation.BitcoinCashNode.RelaySpec
       Haskoin.Validation.BitcoinCashNode.ScenarioSpec
       Haskoin.Validation.BitcoinCashNode.SnapshotSpec

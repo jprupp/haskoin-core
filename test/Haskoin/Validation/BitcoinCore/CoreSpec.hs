@@ -50,8 +50,12 @@ import Data.ByteString qualified as B
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (serialize)
 import Data.Map.Strict qualified as Map
+import Control.Monad (forM_)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word32, Word64)
+import Haskoin.Block.Headers (validVersion)
+import Numeric (showHex)
 import Haskoin.Block.Common
 import Haskoin.Crypto (addressHash)
 import Haskoin.Network.Constants (btcRegTest)
@@ -304,6 +308,25 @@ spec = describe "Bitcoin Core rules without scripts, against Bitcoin Core" $
             spending [coinbaseOut c 1] [TxOut 1 anyoneScript],
             spending [coinbaseOut c 1] [TxOut 2 anyoneScript]
           ]
+    -- Bitcoin Core 32.1 starts every rule at height 0 or 1 on regtest
+    -- (CRegTestParams): a block at 111 is held to all of them, as on the
+    -- main network, where the regtest of Bitcoin Cash Node is not
+    describe "regtest from block 1" $ do
+      sameBlock "a lock time after the median time past, before the time of the block" (Just "bad-txns-nonfinal") $
+        \c ->
+          let Tx v _ o w _ = good c
+           in onTip c [coinbaseFor c (subsidy + 1000), Tx v [TxIn (coinbaseOut c 1) anyoneSig 0] o w c.tipTime]
+      let versioned v c =
+            let Block (BlockHeader _ p m tm b n) t = onTip c [coinbaseFor c subsidy]
+             in Block (BlockHeader v p m tm b n) t
+          libraryVersioned c block
+            | validVersion btcRegTest (c.tip + 1) block.header.version = libraryBlock c block
+            | otherwise = return (Just (badVersion block.header.version))
+      forM_ [1, 2, 3] $ \v ->
+        it ("refuses a header of version " <> show v) $
+          same (Just (badVersion v)) nodeBlock libraryVersioned (versioned v)
+      it "takes a header of version 4" $ same Nothing nodeBlock libraryVersioned (versioned 4)
   where
     setVersion v (Tx _ i o w l) = Tx v i o w l
+    badVersion v = "bad-version(0x" <> T.pack (replicate (8 - length (showHex v "")) '0' <> showHex v "") <> ")"
 

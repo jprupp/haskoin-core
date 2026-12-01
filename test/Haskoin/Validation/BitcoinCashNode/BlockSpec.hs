@@ -8,6 +8,7 @@
 
 module Haskoin.Validation.BitcoinCashNode.BlockSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.ByteString qualified as B
 import Data.Either (isRight)
 import Data.List (sortOn)
@@ -408,7 +409,8 @@ lateRulesSpec = describe "the rules that regtest starts late" $ do
   describe "BIP34Height (never on regtest): the height in the coinbase" $ do
     let noHeight h = (coinbaseTx h (blockSubsidy reg h)) {inputs = [TxIn nullOutPoint "\x51\x51" 0xffffffff]}
     it "takes a coinbase without the height at every height of regtest" $
-      mapM_ (\h -> ok (checkBlockRules noScriptCache reg (ctxAt h) limit (viewOf []) (blockOf [noHeight h]))) [1, 575, 1352]
+      forM_ [1, 575, 1352] $ \h ->
+        ok (checkBlockRules noScriptCache reg (ctxAt h) limit (viewOf []) (blockOf [noHeight h]))
     it "asks for it from the height of a network that has one" $ do
       let at300 = reg {lateRules = fmap (\r -> r {coinbaseHeight = 300}) reg.lateRules}
           check h = checkBlockRules noScriptCache at300 (ctxAt h) limit (viewOf []) (blockOf [noHeight h])
