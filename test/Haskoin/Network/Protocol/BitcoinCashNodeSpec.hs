@@ -9,6 +9,8 @@
 
 module Haskoin.Network.Protocol.BitcoinCashNodeSpec (spec) where
 
+import Data.String (fromString)
+
 import Control.Exception (evaluate)
 import Data.ByteString qualified as B
 import Data.Int (Int32, Int64)
@@ -487,6 +489,26 @@ blockSpec = describe "blocks" $ do
   it "answers getheaders with headers" $ do
     let (_, es) = feed 2 (Receive (MGetHeaders (GetHeaders 70016 [g] childHash))) (inboundReady bch [])
     sentCommands es `shouldBe` [MCHeaders]
+  it "takes each step of a locator before it doubles, as the node does" $ do
+    -- an active chain of 23 blocks: the locator of the tip has the heights
+    -- 23 to 13, then 12, 10, 6 and 0, as Bitcoin Cash Node 29.2.0 sent it
+    -- in the differential tests
+    let infoAt n = (genesisInfo bch) {hash = hashOfHeight n, height = n} :: BlockInfo
+        hashOfHeight :: BlockHeight -> BlockHash
+        hashOfHeight n = if n == 0 then g else fromString (replicate 62 '0' <> pad2 n)
+        pad2 n = let x = show n in replicate (2 - length x) '0' <> x
+        tip23 = infoAt 23
+        withChain e =
+          e
+            { tip = tip23,
+              bestHeader = tip23,
+              blockAtHeight = \n -> if n <= 23 then Just (infoAt n) else Nothing,
+              lookupBlock = \h -> lookup h [(hashOfHeight n, infoAt n) | n <- [0 .. 23]]
+            }
+        orphan = BlockHeader gh.version (fromString (replicate 62 '0' <> "ff")) gh.merkle 1700000000 gh.bits gh.nonce
+        (_, es) = feedWith withChain 2 (Receive (MHeaders (Headers [(orphan, VarInt 0)]))) (inboundReady bch [])
+    [gh'.locator | MGetHeaders gh' <- sent es]
+      `shouldBe` [map hashOfHeight ([23, 22 .. 13] <> [12, 10, 6, 0])]
   it "disconnects a getheaders with a locator of more than 101" $ do
     let getHdrs = GetHeaders 70016 (replicate 102 g) g
     disconnects (snd (feed 2 (Receive (MGetHeaders getHdrs)) (inboundReady bch []))) `shouldBe` True

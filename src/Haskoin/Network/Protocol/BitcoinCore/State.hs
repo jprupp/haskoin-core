@@ -316,6 +316,12 @@ data State = State
     peerNetwork :: !AddressNetwork,
     -- | the transport of the connection (@m_transport@)
     transport :: !(TransportVersion 'Core),
+    -- | the node offers BIP 324 and the peer opened this inbound connection
+    -- with bytes that are not the start of a v1 @version@: the node took
+    -- them for a v2 key (@V2Transport::ProcessReceivedMaybeV1Bytes@), and
+    -- every later byte goes to a v2 handshake that a v1 peer never
+    -- completes
+    v1PrefixMismatch :: !Bool,
     -- | @addr.IsLocal()@: a local address, or an inbound Tor peer, whose
     -- address is that of the local proxy
     isLocal :: !Bool,
@@ -448,6 +454,7 @@ start o s =
           permissions = perms,
           peerNetwork = s.peerNetwork,
           transport = s.transport,
+          v1PrefixMismatch = False,
           isLocal = s.peerIsLocal || onionInbound,
           connectedAt = s.openedAt,
           rng = g,

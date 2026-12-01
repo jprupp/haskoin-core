@@ -166,8 +166,10 @@ ancestorAt e h b
 isAncestorOf :: Env 'Bchn -> BlockInfo -> BlockInfo -> Bool
 isAncestorOf e a b = ((.hash) <$> ancestorAt e a.height b) == Just a.hash
 
--- | The locator of a block (@CChain::GetLocator@): ten steps back one at a
--- time, then steps that double, and the genesis block.
+-- | The locator of a block (@CChain::GetLocator@, @src\/chain.cpp:24-46@):
+-- each step back is taken before the step doubles, so the first eleven
+-- entries are one apart, then two, four, and so on, and the genesis block
+-- ends it.
 locatorOf :: Env 'Bchn -> BlockInfo -> [BlockHash]
 locatorOf e b = go b.height (1 :: BlockHeight) (0 :: Int)
   where
@@ -177,8 +179,8 @@ locatorOf e b = go b.height (1 :: BlockHeight) (0 :: Int)
         Just x
           | h == 0 -> [x.hash]
           | otherwise ->
-              let stp' = if n + 1 > 10 then stp * 2 else stp
-                  h' = if stp' >= h then 0 else h - stp'
+              let h' = if stp >= h then 0 else h - stp
+                  stp' = if n + 1 > 10 then stp * 2 else stp
                in x.hash : go h' stp' (n + 1)
     genesis = maybe [] (\g -> [g.hash]) (e.blockAtHeight 0)
 

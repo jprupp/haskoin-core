@@ -58,6 +58,7 @@ module ProtocolDiff
   ( -- * Targets
     Target (..),
     NodeOps (..),
+    InfoField (..),
     newTarget,
     mineBlocks,
     chainEnv,
@@ -69,6 +70,7 @@ module ProtocolDiff
     scenario,
     Outcome (..),
     runScenario,
+    selfConnection,
     project,
     peerVersion,
     nowSeconds,
@@ -77,7 +79,7 @@ where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, bracket, try)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (foldM, forM, forM_, unless, when)
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as A
 import Data.Aeson.KeyMap qualified as KM
@@ -143,14 +145,25 @@ data Target n = Target
     -- | the id that the node gives the next connection
     nextPeer :: IORef Int,
     nonces :: IORef Word64,
+    -- | the tips of the chain of the node when it was last read
+    tipsSeen :: IORef (Maybe Value),
     -- | the listener for the connections the node opens, and its address
-    listener :: IORef (Maybe (Address, String))
+    listener :: IORef (Maybe (Address, String)),
+    -- | the fields of @getpeerinfo@ to compare with the machine's state
+    info :: [InfoField n]
+  }
+
+-- | A field of @getpeerinfo@ and its counterpart in the machine.
+data InfoField n = InfoField
+  { key :: Text,
+    fromNode :: KM.KeyMap Value -> Value,
+    fromMachine :: Connection n -> Value
   }
 
 -- | A target for a node that has just started, with no peer: its clock is
 -- set to the time of this machine, rounded to the second.
-newTarget :: String -> Network -> Machine n -> Permissions n -> NodeOps -> Int64 -> IO (Target n)
-newTarget n net m ps o t = do
+newTarget :: String -> Network -> Machine n -> Permissions n -> NodeOps -> [InfoField n] -> Int64 -> IO (Target n)
+newTarget n net m ps o fields t = do
   _ <- o.call "setmocktime" [A.toJSON t]
   let gi = genesisInfo net
       e0 = defaultEnv gi (Block net.genesisHeader [net.genesisTx]) (seconds t)
@@ -160,6 +173,8 @@ newTarget n net m ps o t = do
     <*> newIORef 0
     <*> newIORef 0x7e570000
     <*> newIORef Nothing
+    <*> newIORef Nothing
+    <*> pure fields
 
 -- | The time of this machine, in seconds: where the mock time of a node
 -- starts.
@@ -172,16 +187,26 @@ nowSeconds = floor <$> getPOSIXTime
 mineBlocks :: Target n -> Int -> Text -> IO ()
 mineBlocks tg n addr = do
   _ <- tg.ops.call "generatetoaddress" [A.toJSON n, String addr]
-  e <- readIORef tg.chain
-  e' <- chainEnv tg.network tg.ops e
-  writeIORef tg.chain e'
+  refreshChain tg
 
--- | The environment of a machine for the active chain of a node, read by
--- RPC: every block with its data, the tip, the best header and the
--- locators. The node is out of initial block download once its tip is
--- recent.
-chainEnv :: Network -> NodeOps -> Env n -> IO (Env n)
-chainEnv net o e = do
+-- | Read the chain of the node again ('chainEnv') if its tips changed
+-- since the last time: reading every block takes a call each.
+refreshChain :: Target n -> IO ()
+refreshChain tg = do
+  tips <- tg.ops.call "getchaintips" []
+  seen <- readIORef tg.tipsSeen
+  when (seen /= Just tips) $ do
+    readIORef tg.chain >>= chainEnv tg.ops >>= writeIORef tg.chain
+    writeIORef tg.tipsSeen (Just tips)
+
+-- | The environment of a machine for the chain of a node, read by RPC:
+-- every block of the active chain with its data, the headers of the other
+-- tips that the node knows (such as headers that a test sent, whose blocks
+-- it never got), the tip, the best header (the tip of most work, which
+-- may be a header only) and the locators. The node is out of initial
+-- block download once its tip is recent.
+chainEnv :: NodeOps -> Env n -> IO (Env n)
+chainEnv o e = do
   height <- intOf <$> o.call "getblockcount" []
   blocks <- forM [0 .. height] $ \h -> do
     String hash <- o.call "getblockhash" [A.toJSON h]
@@ -200,28 +225,83 @@ chainEnv net o e = do
             work = w,
             time = b.header.timestamp
           }
-      byHash = Map.fromList [(i.hash, (i, b)) | (i, b) <- zip infos blocks]
+      active = Map.fromList [(i.hash, (i, b.header, Just b)) | (i, b) <- zip infos blocks]
+  tips <- o.call "getchaintips" []
+  let others =
+        [ String th
+        | Array v <- [tips],
+          Object t <- V.toList v,
+          Just (String st) <- [KM.lookup "status" t],
+          st `elem` ["headers-only", "valid-headers", "valid-fork"],
+          Just (String th) <- [KM.lookup "hash" t]
+        ]
+  known <- foldM (sideChain o) active others
+  let byHash = known
       byHeight = Map.fromList [(i.height, i) | i <- infos]
       tipInfo = last infos
-      locator h = case Map.lookup h byHash of
-        Nothing -> [h]
-        Just (i, _) -> [x.hash | hh <- locatorHeights (fromIntegral i.height), Just x <- [Map.lookup (fromIntegral hh) byHeight]]
-  _ <- return net
+      best = foldl (\x (i, _, _) -> if i.work > x.work then i else x) tipInfo (Map.elems byHash)
+      ancestors h = case Map.lookup h byHash of
+        Nothing -> []
+        Just (i, hdr, _) -> i : (if i.height == 0 then [] else ancestors hdr.prev)
+      locator h = case ancestors h of
+        [] -> [h]
+        as@(i : _) ->
+          let at' = Map.fromList [(x.height, x.hash) | x <- as]
+           in [x | hh <- locatorHeights (fromIntegral i.height), Just x <- [Map.lookup (fromIntegral hh) at']]
   return
     e
       { tip = tipInfo,
-        bestHeader = tipInfo,
+        bestHeader = best,
         initialBlockDownload = height == 0,
-        lookupBlock = fmap fst . (`Map.lookup` byHash),
+        lookupBlock = fmap (\(i, _, _) -> i) . (`Map.lookup` byHash),
         blockAtHeight = (`Map.lookup` byHeight),
-        headerOf = fmap ((.header) . snd) . (`Map.lookup` byHash),
-        blockData = fmap snd . (`Map.lookup` byHash),
-        locatorFrom = locator
+        headerOf = fmap (\(_, h, _) -> h) . (`Map.lookup` byHash),
+        blockData = \h -> case Map.lookup h byHash of
+          Just (_, _, b) -> b
+          Nothing -> Nothing,
+        locatorFrom = locator,
+        -- the last block the node validated is its tip, as long as the
+        -- tests send no block that it accepts
+        recentBlock = Just (last blocks),
+        -- a compact block with the coinbase only: the tests compare its
+        -- hash, not its short ids
+        compactBlockOf = \h -> case Map.lookup h byHash of
+          Just (_, hdr, Just b) -> Just (CompactBlock hdr 0 [] [PrefilledTx 0 tx | tx <- take 1 b.txs])
+          _ -> Nothing
       }
   where
     intOf = \case
       Number x -> fromMaybe 0 (toBoundedInteger x) :: Int
       _ -> 0
+
+-- | Add the headers of a tip that is not active, back to the first one
+-- already known.
+sideChain ::
+  NodeOps ->
+  Map.Map BlockHash (BlockInfo, BlockHeader, Maybe Block) ->
+  Value ->
+  IO (Map.Map BlockHash (BlockInfo, BlockHeader, Maybe Block))
+sideChain o known hashV = do
+  String hex <- o.call "getblockheader" [hashV, Bool False]
+  case decodeHex hex >>= either (const Nothing) Just . runGetS deserialize of
+    Nothing -> return known
+    Just hdr
+      | Map.member (headerHash hdr) known -> return known
+      | otherwise -> do
+          known' <- sideChain o known (String (blockHashToHex hdr.prev))
+          case Map.lookup hdr.prev known' of
+            Nothing -> return known'
+            Just (p, _, _) ->
+              let i =
+                    BlockInfo
+                      { hash = headerHash hdr,
+                        height = p.height + 1,
+                        status = HeaderOnly,
+                        inActiveChain = False,
+                        work = p.work + headerWork hdr,
+                        time = hdr.timestamp
+                      }
+               in return (Map.insert i.hash (i, hdr, Nothing) known')
 
 -- | The heights of a block locator from a height (@LocatorEntries@ of
 -- Bitcoin Core, @GetLocator@ of Bitcoin Cash Node): ten steps of one, then
@@ -259,16 +339,27 @@ data Direction n
 data Step n
   = -- | send a message
     Msg !Message
-  | -- | send a message made at the mock time of the node, in seconds
-    MsgAt !(Int64 -> Message)
+  | -- | send a message made from the environment of the step: the time
+    -- of the node and its chain
+    MsgE !(Env n -> Message)
+  | -- | send bytes made from the environment of the step
+    RawE !(Env n -> (ByteString, Input n))
+  | -- | send a message; the machine gets it, then these inputs from the
+    -- rest of the node, such as the decision of its transaction download
+    -- to ask the peer for what it announced
+    MsgAnd !Message ![Input n]
   | -- | send bytes; the machine gets the input
     Raw !ByteString !(Input n)
   | -- | add seconds to the mock time
     Advance !Int64
+  | -- | let seconds pass on the wall clock too, and add them to the mock
+    -- time: for the timers of Bitcoin Cash Node that read the wall clock
+    Sleep !Int64
   | -- | answer the last @ping@ of the node with its nonce
     AnswerPing
-  | -- | do something at the node; the machine gets the notification
-    AtNode !(Target n -> IO ()) !(Notification n)
+  | -- | do something at the node, which gives the inputs of the machine
+    -- for it, such as the notification of a new tip
+    AtNode !(Target n -> IO [Input n])
 
 -- | A scenario: what is done, and what of it is compared.
 data Scenario n = Scenario
@@ -291,7 +382,10 @@ scenario t ss = Scenario t In ss [] id
 -- connection, and the scores it gave the peer.
 data Outcome = Outcome
   { transcript :: [[Text]],
-    scores :: [Int]
+    scores :: [Int],
+    -- | the fields of @getpeerinfo@ that the target compares, at the end,
+    -- if the connection is open
+    info :: [(Text, Value)]
   }
   deriving (Eq, Show)
 
@@ -318,10 +412,10 @@ peerVersion svc t =
 runScenario :: Target n -> Scenario n -> IO (Outcome, Outcome)
 runScenario tg sc = do
   t0 <- readIORef tg.clock
-  base <- readIORef tg.chain
+  refreshChain tg
   peerId <- readIORef tg.nextPeer
   writeIORef tg.nextPeer (peerId + 1)
-  let envAt t = sc.envWith base {now = seconds t}
+  let envAt t = (\b -> sc.envWith b {now = seconds t}) <$> readIORef tg.chain
       ct = case sc.direction of
         In -> Inbound
         Out c _ -> c
@@ -341,41 +435,56 @@ runScenario tg sc = do
   bracket (open sc.direction) closeWire $ \w -> do
     -- the first pass of the node over the new connection
     first <- receiveQuiet w 500
-    let (conn1, es1) = step (envAt t0) conn0 Tick
+    e0 <- envAt t0
+    let (conn1, es1) = step e0 conn0 Tick
     lastNodePing <- newIORef (nodePing first)
     lastMachinePing <- newIORef (machinePing es1)
     machineConn <- newIORef conn1
     nodeRows <- newIORef [describeAll first]
     machineRows <- newIORef [machineRow es1]
-    machineScores <- newIORef (scoresOf es1)
+    machineScores <- newIORef (scoresOf tg.machine es1)
     forM_ sc.steps $ \s -> do
       c <- readIORef machineConn
       unless (closedConn c) $ do
         t <- readIORef tg.clock
-        -- the machine
-        input <- case s of
-          Msg m -> return [Receive m]
-          MsgAt f -> return [Receive (f t)]
-          Raw _ i -> return [i]
-          Advance _ -> return []
-          AnswerPing -> maybe [] (\n -> [Receive (MPong (Pong n))]) <$> readIORef lastMachinePing
-          AtNode _ n -> return [Notify n]
         t' <- case s of
           Advance n -> do
             writeIORef tg.clock (t + n)
             _ <- tg.ops.call "setmocktime" [A.toJSON (t + n)]
             return (t + n)
+          Sleep n -> do
+            threadDelay (fromIntegral n * 1000000)
+            writeIORef tg.clock (t + n)
+            _ <- tg.ops.call "setmocktime" [A.toJSON (t + n)]
+            return (t + n)
           _ -> return t
-        let e = envAt t'
-            (c1, es) = feed e c (input <> [Tick])
+        e <- envAt t'
+        -- the machine
+        input <- case s of
+          Msg m -> return [Receive m]
+          MsgE f -> return [Receive (f e)]
+          MsgAnd m is -> return (Receive m : is)
+          Raw _ i -> return [i]
+          RawE f -> return [snd (f e)]
+          Advance _ -> return []
+          Sleep _ -> return []
+          AnswerPing -> maybe [] (\n -> [Receive (MPong (Pong n))]) <$> readIORef lastMachinePing
+          AtNode act -> act tg
+        -- an action at the node can change the chain
+        e' <- envAt t'
+        let (c1, es) = feed e' c (input <> [Tick])
         -- the node
         case s of
           Msg m -> sendMessage w m
-          MsgAt f -> sendMessage w (f t)
+          MsgE f -> sendMessage w (f e)
+          MsgAnd m _ -> sendMessage w m
+          RawE f -> sendBytes w (fst (f e))
           Raw bs _ -> sendBytes w bs
           AnswerPing -> readIORef lastNodePing >>= mapM_ (sendMessage w . MPong . Pong)
-          AtNode act _ -> act tg
+          -- the node acts on what the RPC changed in its next loop
+          AtNode _ -> threadDelay 300000
           Advance _ -> threadDelay 300000
+          Sleep _ -> threadDelay 300000
         -- the barrier, once the machine has finished the handshake
         (c2, esB, got) <-
           if handshakeDone c1 && not (closedConn c1)
@@ -383,10 +492,16 @@ runScenario tg sc = do
               k <- readIORef tg.nonces
               writeIORef tg.nonces (k + 1)
               sendMessage w (MPing (Ping k))
-              (got, _) <- receiveUntil w 5000 (== Got (MPong (Pong k)))
-              let (c2, esB) = feed e c1 [Receive (MPing (Ping k)), Tick]
-                  strip = filter (/= Got (MPong (Pong k)))
-              return (c2, filter (not . isPong k) esB, strip got)
+              let (c2, esB) = feed e' c1 [Receive (MPing (Ping k)), Tick]
+              if any (isPong k) esB
+                then do
+                  (got, _) <- receiveUntil w 5000 (== Got (MPong (Pong k)))
+                  return (c2, filter (not . isPong k) esB, filter (/= Got (MPong (Pong k))) got)
+                else do
+                  -- the machine does not answer the ping (a peer of
+                  -- version 60000 or less): a pong of the node shows
+                  got <- receiveQuiet w 400
+                  return (c2, esB, got)
             else do
               got <- receiveQuiet w 400
               return (c1, [], got)
@@ -396,35 +511,97 @@ runScenario tg sc = do
         forM_ (machinePing allEs) (writeIORef lastMachinePing . Just)
         modifyIORef' nodeRows (describeAll got :)
         modifyIORef' machineRows (machineRow allEs :)
-        modifyIORef' machineScores (<> scoresOf allEs)
+        modifyIORef' machineScores (<> scoresOf tg.machine allEs)
     nodeT <- reverse <$> readIORef nodeRows
     machineT <- reverse <$> readIORef machineRows
     ms <- readIORef machineScores
     ns <- nodeScores tg peerId
-    let keep = filter (`notElem` sc.ignored) . map T.strip
+    cEnd <- readIORef machineConn
+    nodeClosed <- (== Just Closed) <$> receive w 0
+    (ni, mi) <-
+      if closedConn cEnd || nodeClosed
+        then return ([], [])
+        else do
+          o <- peerObject tg peerId
+          return
+            ( [(f.key, f.fromNode o) | f <- tg.info],
+              [(f.key, f.fromMachine cEnd) | f <- tg.info]
+            )
+    -- the fee filter goes out again at random times, with a value rounded
+    -- at random: once the clock moves it is not compared
+    let moved = not (null ([() | Advance _ <- sc.steps] <> [() | Sleep _ <- sc.steps]))
+        ignoredAll = sc.ignored <> ["feefilter" | moved]
+        keep = filter (`notElem` ignoredAll) . map T.strip
         cut = filter (not . T.null)
         projectRows = map (cut . keep)
-    return (Outcome (projectRows nodeT) ns, Outcome (projectRows machineT) ms)
+    return (Outcome (projectRows nodeT) ns ni, Outcome (projectRows machineT) ms mi)
   where
     open In = connectWire tg.network tg.ops.peerAt
-    open (Out _ kind) = do
-      (meet, addr) <- listenerOf tg
-      waitGone tg addr
-      tg.ops.connectOut addr kind
-      r <- timeout 10000000 (meetAt meet)
-      case r of
-        Just w -> return w
-        Nothing -> do
-          ls <- tg.ops.logWith addr
-          fail (unlines (("The node did not connect to " <> addr) : ls))
+    open (Out _ kind) = openOut tg kind
+    feed e c = foldl (\(c', acc) i -> let (c'', es) = step e c' i in (c'', acc <> es)) (c, [])
+    isPong k (Effect (Send (MPong (Pong n))) _) = n == k
+    isPong _ _ = False
+
+-- | Make the node open a connection of a kind to the test, and meet it.
+openOut :: Target n -> Text -> IO Wire
+openOut tg kind = do
+  (meet, addr) <- listenerOf tg
+  waitGone tg addr
+  tg.ops.connectOut addr kind
+  r <- timeout 10000000 (meetAt meet)
+  case r of
+    Just w -> return w
+    Nothing -> do
+      ls <- tg.ops.logWith addr
+      fail (unlines (("The node did not connect to " <> addr) : ls))
+  where
     -- the socket of the meeting is there once the node has connected
     meetAt a =
       try @IOException (connectWire tg.network a) >>= \case
         Right w -> return w
         Left _ -> threadDelay 50000 >> meetAt a
-    feed e c = foldl (\(c', acc) i -> let (c'', es) = step e c' i in (c'', acc <> es)) (c, [])
-    isPong k (Effect (Send (MPong (Pong n))) _) = n == k
-    isPong _ _ = False
+
+-- | The node connected to itself: it opens a connection of a kind to the
+-- test, and the test sends the nonce of that connection's @version@ in
+-- the @version@ of a connection into the node, as the node would if the
+-- address it connected to were its own. Whether the node, and the machine
+-- (whose 'ownNonce' knows the nonce), close the inbound connection.
+selfConnection :: Target n -> Word64 -> Text -> IO (Bool, Bool)
+selfConnection tg svc kind = do
+  t <- readIORef tg.clock
+  modifyIORef' tg.nextPeer (+ 2)
+  bracket (openOut tg kind) closeWire $ \out -> do
+    first <- receiveQuiet out 500
+    case [v.nonce | Got (MVersion v) <- first] of
+      [] -> fail "The node sent no version"
+      n : _ -> bracket (connectWire tg.network tg.ops.peerAt) closeWire $ \w -> do
+        let v = case peerVersion svc t of Version a b c d e' _ g h i -> Version a b c d e' n g h i
+        sendMessage w (MVersion v)
+        got <- receiveQuiet w 1000
+        base <- readIORef tg.chain
+        let e = base {now = seconds t, ownNonce = (== n)}
+            setup =
+              Setup
+                { connectionType = Inbound,
+                  permissions = tg.permissions,
+                  peerNetwork = AddrIPv4,
+                  peerIsLocal = True,
+                  transport = TransportV1,
+                  openedAt = seconds t,
+                  seed = 5
+                }
+            (c, _) = step e (start tg.machine setup) (Receive (MVersion v))
+        return (Closed `elem` got, closedConn c)
+
+-- | The object of @getpeerinfo@ of a peer, by its id: a failure if the
+-- node has no such peer, which means that the count of peers of the test
+-- went wrong.
+peerObject :: Target n -> Int -> IO (KM.KeyMap Value)
+peerObject tg peerId = do
+  peers <- tg.ops.call "getpeerinfo" []
+  case [o | Array v <- [peers], Object o <- V.toList v, KM.lookup "id" o == Just (A.toJSON peerId)] of
+    o : _ -> return o
+    [] -> fail ("The node has no peer " <> show peerId <> ": " <> show peers)
 
 -- | The listener of a target, made once.
 listenerOf :: Target n -> IO (Address, String)
@@ -483,17 +660,18 @@ machineSent :: [Effect n] -> [Message]
 machineSent es = [m | Effect (Send m) _ <- es]
 
 -- | The scores in the effects: each 'Misbehave' of Bitcoin Cash Node, and
--- 1 for a disconnection for misbehaviour by Bitcoin Core.
-scoresOf :: [Effect n] -> [Int]
-scoresOf = mapMaybe $ \case
+-- 1 for a disconnection for misbehaviour by Bitcoin Core, which has no
+-- score.
+scoresOf :: Machine n -> [Effect n] -> [Int]
+scoresOf m = mapMaybe $ \case
   Effect (Misbehave n) _ -> Just n
-  Effect (Disconnect Misbehaviour) _ -> Just 1
+  Effect (Disconnect Misbehaviour) _ | BitcoinCore _ <- m -> Just 1
   _ -> Nothing
 
 describeAll :: [Incoming] -> [Text]
 describeAll = map $ \case
   Got m -> project m
-  Unparsed c p -> T.pack (show c) <> "? " <> T.pack (show (B.length p))
+  Unparsed c p -> T.strip (T.pack (show c) <> " " <> encodeHex (B.take 16 p))
   Closed -> "CLOSE"
 
 -- | The nonce of the last @ping@ that the node sent, if any.
@@ -555,7 +733,7 @@ project = \case
   MAddr a -> "addr " <> tshow (length a.list)
   MAddrV2 a -> "addrv2 " <> tshow (length a.list)
   MReject r -> "reject " <> tshow r.message <> " " <> tshow r.code <> " " <> T.pack (show r.reason.get)
-  MOther c p -> T.pack (show c) <> " " <> encodeHex (B.take 16 p)
+  MOther c p -> T.strip (T.pack (show c) <> " " <> encodeHex (B.take 16 p))
   m -> T.pack (show (msgType m))
   where
     short h = T.take 8 (blockHashToHex h)

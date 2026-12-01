@@ -190,6 +190,27 @@ handshakeSpec = describe "handshake" $ do
     let (s2, es2) = step btcO btcE s1 (Receive MVerAck)
     commands (sent es2) `shouldBe` [MCSendCmpct]
     handshakeComplete s2 `shouldBe` True
+  it "takes a first message other than version for a v2 key" $ do
+    -- Bitcoin Core 32.1 offers BIP 324: an inbound peer whose first bytes
+    -- are not a v1 version is answered with a v2 key, and nothing after is
+    -- a message (seen in the differential tests)
+    let s0 = start btcO (setup Inbound [])
+        (s1, es1) = step btcO btcE s0 (Receive MVerAck)
+        (s2, es2) = step btcO btcE s1 (Receive (MVersion peerVer))
+    actions es1 `shouldBe` [Ignore]
+    lines' es1 `shouldBe` [1101]
+    sent es2 `shouldBe` []
+    versionReceived s2 `shouldBe` False
+  it "takes a first frame of another magic for a peer of another network" $ do
+    let s0 = start btcO (setup Inbound [])
+        (_, es) = step btcO btcE s0 (BadFrame (WrongMagic 0xf9beb4d9))
+    lines' es `shouldBe` [1144]
+  it "speaks v1 to an inbound peer when it does not offer BIP 324" $ do
+    let o = btcO {v2Transport = False}
+        s0 = start o (setup Inbound [])
+        (s1, _) = step o btcE s0 (Receive MVerAck)
+        (_, es) = step o btcE s1 (Receive (MVersion peerVer))
+    commands (sent es) `shouldBe` [MCVersion, MCWtxidRelay, MCSendAddrV2, MCVerAck]
   it "sends its version first on an outbound connection" $ do
     let s0 = start btcO (setup OutboundFullRelay [])
         (s1, es) = step btcO btcE s0 Tick
@@ -200,8 +221,9 @@ handshakeSpec = describe "handshake" $ do
     let s0 = start btcO (setup OutboundFullRelay [])
         (_, es) = step btcO btcE s0 (Receive (MVersion peerVer))
     take 1 (commands (sent es)) `shouldBe` [MCVersion]
-  it "drops any message before version" $ do
-    let (_, es) = step btcO btcE (start btcO (setup Inbound [])) (Receive (MPing (Ping 1)))
+  it "drops any message before version, without BIP 324" $ do
+    let o = btcO {v2Transport = False}
+        (_, es) = step o btcE (start o (setup Inbound [])) (Receive (MPing (Ping 1)))
     actions es `shouldBe` [Ignore]
     lines' es `shouldBe` [4076]
   it "drops a ping between version and verack" $ do
@@ -396,7 +418,8 @@ misbehaviourSpec = describe "misbehaviour" $ do
     input `shouldBe` BadFrame (BadPayload "sendcmpct" announceTwo)
     actions (snd (step btcO btcE s1 input)) `shouldBe` [Ignore, Discourage, Disconnect Misbehaviour]
   it "drops a sendcmpct with an announce byte above 1 before version, as any message" $ do
-    let (_, es) = step btcO btcE (start btcO (setup Inbound [])) (BadFrame (BadPayload "sendcmpct" announceTwo))
+    let o = btcO {v2Transport = False}
+        (_, es) = step o btcE (start o (setup Inbound [])) (BadFrame (BadPayload "sendcmpct" announceTwo))
     actions es `shouldBe` [Ignore]
     -- "non-version message before version handshake"
     lines' es `shouldBe` [4076]

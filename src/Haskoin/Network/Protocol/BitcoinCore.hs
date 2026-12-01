@@ -3,6 +3,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -157,6 +158,7 @@ import Haskoin.Network.Protocol.Types
 step :: Options -> Env 'Core -> State -> Input 'Core -> (State, [Effect 'Core])
 step o e s input
   | s.disconnected = (s, [])
+  | v2Detection = runM o e s (detectV2 input)
   | otherwise = runM o e s $ case input of
       Receive m -> message (processMessage m)
       -- The one payload that the parser refuses and upstream reads to the
@@ -172,6 +174,22 @@ step o e s input
         when alive sendMessages
       Notify n -> notify n
   where
+    -- An inbound connection to a node that offers BIP 324 is v1 only if
+    -- its first 16 bytes are those of a v1 @version@ with the magic of the
+    -- network: a v1 peer must open with @version@.
+    v2Detection =
+      s.connectionType == Inbound
+        && o.v2Transport
+        && s.transport == TransportV1
+        && (s.v1PrefixMismatch || (s.lastRecv == Nothing && opensOtherwise input))
+    opensOtherwise = \case
+      Receive (MVersion _) -> False
+      BadFrame (BadPayload "version" _) -> False
+      BadFrame (BadChecksum "version") -> False
+      BadFrame (Oversized "version" _) -> False
+      Receive _ -> True
+      BadFrame _ -> True
+      _ -> False
     message handler = do
       received
       outboundVersionFirst
@@ -186,6 +204,39 @@ step o e s input
       when (st.connectionType /= Inbound && not st.versionSent) $ do
         pushNodeVersion
         modifyS $ \x -> x {versionSent = True}
+
+-- | An inbound connection whose first bytes were not those of a v1
+-- @version@, on a node that offers BIP 324
+-- (@V2Transport::ProcessReceivedMaybeV1Bytes@, @src\/net.cpp@ line 1099):
+-- the node takes the bytes for the key of a v2 handshake, answers with its
+-- own key and garbage, which a v1 peer reads as no message, and treats
+-- every later byte as part of that handshake. Nothing the peer sends is a
+-- message any more; the connection ends when the handshake times out.
+--
+-- The one exception is the first frame: bytes 4 to 16 that spell
+-- @version@ after another magic are a v1 peer of another network, which
+-- the node disconnects (line 1140). A t'WrongMagic' carries no command, so
+-- the machine takes it for a @version@, the message a v1 peer opens with.
+detectV2 :: Input 'Core -> M ()
+detectV2 input = do
+  s <- getS
+  t <- now
+  let first = not s.v1PrefixMismatch
+  case input of
+    Tick -> scoped inactivityCheck
+    Notify n -> notify n
+    BadFrame (WrongMagic _)
+      | first ->
+          disconnect ProtocolViolation $
+            netCpp 1144 "V2 transport error: V1 peer with wrong MessageStart"
+    _
+      | first -> do
+          -- the node's key and garbage go out at once
+          modifyS $ \x -> x {v1PrefixMismatch = True, lastRecv = Just t, lastSend = Just t}
+          ignore $ netCpp 1101 "Mismatch with v1 prefix, so we can assume a v2 connection"
+      | otherwise -> do
+          modifyS $ \x -> x {lastRecv = Just t}
+          ignore $ netCpp 1101 "part of a v2 handshake"
 
 -- | @ProcessMessage@ (@src\/net_processing.cpp@, line 3828): the gates in
 -- upstream order, then the handler of the command.

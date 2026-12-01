@@ -191,20 +191,25 @@ handleGetData (GetData ivs) = do
     stop
   serve ivs
   where
+    -- One pass of @ProcessGetData@ (line 2764): the transactions at the
+    -- front of the queue, then one more item, served if it is a block,
+    -- and only then the @notfound@ of the pass. The next pass takes the
+    -- rest of the queue.
     serve [] = return ()
     serve items = do
       let (txs, rest) = span (isTxInv . (.invType)) items
       missing <- concat <$> mapM serveTx txs
-      unless (null missing) $
-        send (MNotFound (NotFound missing)) $
-          netProcessing 2831 "notfound"
-      case rest of
-        [] -> return ()
+      more <- case rest of
+        [] -> return []
         (iv : more) -> do
           when (iv.invType `elem` [InvBlock, InvWitnessBlock, InvMerkleBlock, InvCompactBlock]) $
             scoped (getBlockData iv)
-          s <- getS
-          unless s.disconnected (serve more)
+          return more
+      s <- getS
+      unless (null missing || s.disconnected) $
+        send (MNotFound (NotFound missing)) $
+          netProcessing 2831 "notfound"
+      unless s.disconnected (serve more)
     serveTx iv = do
       s <- getS
       e <- env
