@@ -344,8 +344,11 @@ straight in. The serialized bytes keep the internal order.
 The examples below are fragments of `main` in this program. Paste one in place of
 the comment to run it. If an example starts with `import` lines, add them to the
 top of the file. A `-- =>` comment shows what the line above it prints.
+`DuplicateRecordFields` lets an example build a record by its fields when
+another record with a field of the same name is in scope.
 
 ```haskell
+{-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -1391,6 +1394,8 @@ A node that serves such a client tests a transaction that it relays with
 filter as the block left it, which the node keeps for the peer.
 
 ```haskell
+import Data.Maybe (fromJust)
+
 -- The key that the first block of Bitcoin pays to.
 let key =
       fromJust . decodeHex $
