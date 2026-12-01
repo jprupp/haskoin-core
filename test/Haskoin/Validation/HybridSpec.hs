@@ -81,10 +81,17 @@ connectAll :: Network -> [Block] -> Either String (UtxoMap, ChainState, BlockHea
 connectAll net = connectFrom net emptyUtxoMap (genesisState net) net.genesisHeader 0
 
 connectFrom ::
-  Network -> UtxoMap -> ChainState -> BlockHeader -> BlockHeight -> [Block] -> Either String (UtxoMap, ChainState, BlockHeader)
+  Network ->
+  UtxoMap ->
+  ChainState ->
+  BlockHeader ->
+  BlockHeight ->
+  [Block] ->
+  Either String (UtxoMap, ChainState, BlockHeader)
 connectFrom _ coins st top _ [] = Right (coins, st, top)
 connectFrom net coins st top h (b : rest) = do
-  p <- either (Left . T.unpack . invalidBlockReason) Right (processBlock net st (contextAfter top (h + 1)) (utxoMapView coins) b)
+  let r = processBlock net st (contextAfter top (h + 1)) (utxoMapView coins) b
+  p <- either (Left . T.unpack . invalidBlockReason) Right r
   connectFrom net (applyChanges p.changes coins) p.state b.header (h + 1) rest
 
 -- | The context of a block at a height on this parent: no relative lock
@@ -132,7 +139,8 @@ chainSpec net = describe ("processBlockHybrid on " <> net.name) $ do
         fmap (const ()) (run tip missing) `shouldSatisfy` either (not . null) (const False)
     it "refuses a block whose transactions are not those of its header, at every depth" $
       forM_ [102, 202, 203, 100000] $ \tip ->
-        either id (const "accepted") (run tip badRoot) `shouldSatisfy` (`elem` ["bad-txnmrklroot", "bad-txns-duplicate"])
+        either id (const "accepted") (run tip badRoot)
+          `shouldSatisfy` (`elem` ["bad-txnmrklroot", "bad-txns-duplicate"])
     it "refuses a coinbase that claims too much, at every depth" $
       forM_ [102, 202, 203, 100000] $ \tip ->
         either id (const "accepted") (run tip greedy) `shouldBe` "bad-cb-amount"

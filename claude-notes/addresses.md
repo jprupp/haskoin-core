@@ -46,10 +46,10 @@ P2SH redeem script, and their tests.
   `bitcoin-tx` of Bitcoin Core or Bitcoin Cash Node, `-json -create
   "outscript=0.001:HASH256 0x20 0x<hash> EQUAL"`, and `outaddr=0.001:<text>`
   to read one back. `-usecashaddr=0` gives the legacy form.
-- A test of a function that gives an endless list: compare `isNothing` or
-  `take n` of it. `shouldBe` on the list prints it without end when it
-  fails.
-- A list that filters its indices (`deriveMSAddrs`) has no element and no
-  end when no index passes, as for keys at depth 255. A test of its `Left`
-  compares `anyList result` (`ExtendedSpec.hs`): `length . take 1` of the
-  list never ends when the test fails, and neither does the printed failure.
+- A test of a list of children or addresses (2^31 - i elements, to the
+  last index): compare `isNothing` or `take n` of it. `shouldBe` on the
+  list prints it all when it fails.
+- A list that filters its indices (`deriveMSAddrs`) has no element when no
+  index passes, as for keys at depth 255, and ends only after 2^31 tries. A
+  test of its `Left` compares `anyList result` (`ExtendedSpec.hs`):
+  `length . take 1` of the list does not end in practice when it fails.

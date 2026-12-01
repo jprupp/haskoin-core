@@ -53,7 +53,7 @@
 -- where @walk@ is 'Haskoin.Validation.NodeFiles.blockRecords' over the
 -- file, @walkUndo@ is 'Haskoin.Validation.NodeFiles.undoRecords', and
 -- @withBytes@ pairs each undo record with its bytes (undo data and
--- checksum, unmasked). Force the pairing of each file ('deepseq') before
+-- checksum, unmasked). Force the pairing of each file (@deepseq@) before
 -- the next: it is lazy, and would keep the bytes of its file.
 --
 -- = A million blocks in a few arrays
@@ -460,7 +460,8 @@ rowWork :: BlockTable -> Int -> Integer
 rowWork table row = compactWork bits
   where
     bits :: Word32
-    bits = B.foldr' (\byte acc -> acc `shiftL` 8 .|. fromIntegral byte) 0 (B.take 4 (B.drop 72 (headerBytesAt table row)))
+    bits = B.foldr' (\byte acc -> acc `shiftL` 8 .|. fromIntegral byte) 0 field
+    field = B.take 4 (B.drop 72 (headerBytesAt table row))
 
 -- | Whether each row is on the chain with the most work among all the
 -- linked blocks.
@@ -845,7 +846,9 @@ pairByChecksum blocks records =
           key <- Map.lookup bytes coinbaseOnly
           (,) key <$> (Map.lookup key search.ready <|> Map.lookup key search.blocked)
       | otherwise =
-          find (accepts bytes . snd) (concatMap (Map.toAscList . withEntries record.txCount) [search.ready, search.blocked])
+          find
+            (accepts bytes . snd)
+            (concatMap (Map.toAscList . withEntries record.txCount) [search.ready, search.blocked])
     accepts bytes family = isRight (checkUndo family.parent bytes)
 
     -- Puts back a family that has one more record. Its first record makes

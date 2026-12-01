@@ -199,7 +199,7 @@ data HeaderMemory = HeaderMemory
 -- | Typeclass for block header chain storage monad.
 --
 -- The store itself is 'StateT' over a t'HeaderMemory', or a database of
--- the caller. 'ExceptT', 'MaybeT' and 'ReaderT' over a store are stores
+-- the caller. t'ExceptT', t'MaybeT' and t'ReaderT' over a store are stores
 -- too, with the methods of the store below, so that a walk such as
 -- 'firstGreaterOrEqual' can stop on an error or read an environment.
 class (Monad m) => BlockHeaders m where
@@ -251,7 +251,7 @@ instance (BlockHeaders m) => BlockHeaders (MaybeT m) where
 --
 -- There is no such instance for 'StateT' of another state: it would
 -- overlap with the instance of 'StateT' over a t'HeaderMemory', which is
--- the store itself. Put such a state under the store, or in a 'ReaderT' of
+-- the store itself. Put such a state under the store, or in a t'ReaderT' of
 -- an 'Data.IORef.IORef'.
 instance (BlockHeaders m) => BlockHeaders (ReaderT r m) where
   addBlockHeader = lift . addBlockHeader
@@ -883,7 +883,7 @@ daaFirstParent net = max (diffInterval net) 147
 -- 'GT', found by halves: the comparison must be monotonic along the chain
 -- ('LT' up to a height, then not). 'Nothing' when it is 'LT' at the best
 -- block, or when the store lacks a block of the chain. The comparison runs
--- in the monad of the store, so it can read it; in 'ExceptT' over the store
+-- in the monad of the store, so it can read it; in t'ExceptT' over the store
 -- it can stop the search with an error.
 firstGreaterOrEqual ::
   (BlockHeaders m) =>

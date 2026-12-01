@@ -157,6 +157,60 @@ so the state is on its floors after every block. The size of block
 1,710,482 of testnet3 comes from one explorer only (tbch.loping.net); it
 changes no limit there.
 
+## Hybrid validation: no script deep in the chain
+
+The owner of the library set a rule for programs that import a long chain
+(Haskoin Store from the files of a node): **no validation of the scripts
+of a block under more than 100 blocks of valid proof of work**. It is an
+explicit part of the API, beside full validation, never the default:
+
+- `hybridDepth` is the depth, 100.
+- `validationLevel net height tip` says which checks a block at `height`
+  gets, given the height `tip` of the tip of the best valid header chain:
+  `CoinsOnly` below the anchor (as `processBlock` does today);
+  `AllButScripts` at or above the anchor when more than 100 blocks are on
+  top of the block, that is `tip - height > 100`; `AllRules` otherwise,
+  and for a tip below the block. With the tip exactly 100 above, the block
+  gets every rule; with 101, no script. Of the two readings of "buried by
+  more than 100 blocks" this is the one that checks more.
+- `processBlockHybrid net tip` takes the arguments of `processBlock` after
+  the tip, and gives the same `ProcessedBlock`, whose `level` says which
+  checks were made (`validated` is `True` only for `AllRules`).
+
+What a buried block keeps: its header chain and proof of work (checked by
+`connectBlocks` before the block), its Merkle root, every rule of the
+block and of its transactions that runs no script (`checkBlock`,
+`contextualCheckBlock` and the connect pass of each node: sizes, coinbase,
+BIP 34, lock times, amounts and fees, BIP 30, the order of transactions
+and the tokens on Bitcoin Cash, the signature operations that Bitcoin
+counts from the scripts without running them), the coin flow (each input
+spends a coin that exists and is unspent), and the check of a pinned
+commitment to the coin set for a caller that carries its hash. What it
+loses: the scripts, and on Bitcoin Cash the limits on signature checks of
+a transaction and of a block, which the node counts while the scripts run
+(no count is taken from the caller's cache of scripts either, so that the
+verdict does not depend on it).
+
+**What a node that follows the rule accepts that a fully validating node
+would not:** a block, under more than 100 blocks of the best valid header
+chain, whose scripts fail, such as a spend without a valid signature. To
+make one, miners with most of the work must build 100 blocks on a block
+that every fully validating node refuses, losing the rewards of all of
+them to those nodes. A node that follows the rule sees such a chain as
+valid until a valid chain with more work comes.
+
+**How it compares with assumevalid.** Bitcoin Core (and Bitcoin Cash Node,
+with the same option) skips the scripts of the blocks that are ancestors
+of a block named in its source (`-assumevalid`), when that block is in
+the best header chain, the best header has the minimum chain work of the
+network, and it is two weeks of work past the block being connected; all
+else is checked, as here. Assumevalid trusts the reviewers of the source
+and stops at a fixed block; the hybrid rule names no block and follows the
+chain however long, and trusts only the work on top of a block: 100
+blocks, the maturity of a coinbase (about 17 hours on Bitcoin), against
+two weeks there. It is weaker against a majority of the work, and needs no
+release to move.
+
 ## How to use it
 
 `Haskoin.Validation` is the one module a program needs. It asks the `chain`
@@ -263,6 +317,9 @@ Haskoin.Validation.Merkle                   the Merkle root of a block, as both 
 Haskoin.Validation.Snapshot                 snapshots of the coin set: read, write, verify
 Haskoin.Validation.Snapshot.Compress        the compressed coins of the nodes' files
 Haskoin.Validation.NodeFiles                the block and undo files of a node: read and write
+Haskoin.Validation.NodeFiles.ChainMap       the main chain of the files, each block with its undo record
+Haskoin.Validation.NodeFiles.BlockTable     the records of the block files in packed arrays
+Haskoin.Validation.NodeFiles.HashIndex      the row of a hash, for a million hashes
 
 Haskoin.Validation.BitcoinCore.Interpreter  the script interpreter of Bitcoin Core
 Haskoin.Validation.BitcoinCore.Interpreter.*    its flags, errors, numbers, opcode reader,
@@ -792,6 +849,24 @@ connects it, and connects it after its parent). A record being written may
 be partial; its checksum or the hash of its header then fails, and it is
 read again later. Stopping the node first is the simple safe way.
 
+**The map of the chain.** `Haskoin.Validation.NodeFiles.ChainMap` turns
+the walks into the main chain, on both chains: `linkBlocks` links the
+blocks from the first block of the network (a table of the block files
+joined with `mconcat`), `pairByOrder` pairs the records of an undo file
+with the blocks of its block file by order when all those blocks are on
+one chain, and `pairByChecksum` by the checksum otherwise (two rival
+blocks with the same parent and count of transactions whose records
+differ are a `Doubt`, which the reader settles by the undo data);
+`bestChain` takes the chain with the most work whose blocks all have an
+undo record, and `chainTo` the chain of the node's best block, which is
+right also during a reorganisation or after `invalidateblock`. Every block
+is a row of packed arrays: a made-up chain of a million blocks in 5,883
+files holds 260 bytes a block once mapped (live after a collection) and is
+built in under 4 seconds with a heap of 512 MB
+(`scripts/chainmap-memory.sh`, release build). The module header gives
+the facts about the node that the pairing rests on, and what it cannot
+tell. It is a port of haskoin-indexer.
+
 **What the files prove.** The multiset hashes ignore order and combine
 (`UtxoDelta`), so the hash of the coins created by a range of blocks less
 the coins their undo records say they spent is the change of the coin set
@@ -813,7 +888,8 @@ node's `gettxoutsetinfo`, and by checking each coin of each undo record
 against the output that it spends.
 
 How Haskoin Store would use it: walk the undo files and then the block
-files of the node; choose the main chain with its header chain; read the
+files of the node; map the main chain (`chainTo` with the node's best
+block, checked against its own header chain); read the
 blocks of that chain with their undo records, on every core, writing each
 transaction with its spent coins and no lookup; keep the coins not spent;
 hash that set at the last height and compare it with a pinned commitment
@@ -869,7 +945,18 @@ run them, and how to leave them out.
 written at each limit (`EdgeSpec`, `InterpreterEdgeSpec`), and of the
 entry, the anchor, the pinned commitments and the multiset hashes
 (`ValidationSpec`, `AnchorSpec`, `PinnedSpec`, `UtxoHashSpec`,
-`Haskoin.Crypto.MultisetHashSpec`).
+`Haskoin.Crypto.MultisetHashSpec`), and of hybrid validation on both
+chains (`HybridSpec`: a bad script refused with the tip 100 blocks above,
+accepted with 101; a block that breaks a rule of no script refused at
+every depth).
+
+**The files of a node.** `NodeFiles/ChainMapSpec` maps the chain of the
+block and undo files of a regtest node of Bitcoin Core 32.1, with its
+reorganisations and stale blocks, kept in `data/regtest` (from
+haskoin-indexer; its README says what each file holds and where each case
+is), against the node's own description of its chain. The `SnapshotSpec`
+of each chain maps the files of the node it runs in Podman, after a
+reorganisation, against the node's best chain and its replay.
 
 **Liquid Haskell** proofs, which are not tests but are checked by
 `scripts/liquid.sh`: see [liquid-haskell.md](liquid-haskell.md).

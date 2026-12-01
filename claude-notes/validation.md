@@ -43,6 +43,15 @@ are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
   25 GB. Compare small projections (a height, a commitment, a reason) and
   run a new test under a memory cap.
 
+## The map of the chain (`NodeFiles.ChainMap`)
+
+- Regtest files of Bitcoin Core with reorganisations: `data/regtest` (its
+  README lists each case by height). `ChainMapSpec` loads them and exports
+  `mapMatchesNode`, which both `SnapshotSpec`s run on their node's files.
+- Memory: `scripts/chainmap-memory.sh` on the release build. With `+RTS -s`
+  do not add `-T`: it silences the report. 260 bytes a block, a peak of
+  472 MB for a million blocks (the tables of the files and their `mconcat`).
+
 ## Duplicates to know of
 
 - The two `UtxoHashSpec`s each define `waitForIndex`, `asText` and `hexOf`;

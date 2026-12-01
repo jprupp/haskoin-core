@@ -99,7 +99,19 @@ difficulty rules on a network made by hand, give an error value:
 `utxoCommitments`, and has lost `replaceByFee`. Code that builds a `Network`
 field by field, or with its constructor, sets the three and drops the
 fourth; code that updates a copy of a network of the library compiles as
-before.
+before. The type of `chain` is `ChainFamily` (`Bitcoin` or `BitcoinCash`):
+a program that defines a `Chain` of its own imports `Haskoin` without
+`hiding (Chain)`.
+
+**Lists of children and addresses end at the last index.** `prvSubKeys`,
+`pubSubKeys`, `hardSubKeys`, `deriveAddrs`, `deriveWitnessAddrs`,
+`deriveCompatWitnessAddrs`, `deriveMSAddrs`, `derivePathAddrs` and
+`derivePathMSAddrs` list the indices from the one given to 2^31 - 1, and
+end there: they went on from index 0, giving again the keys of the first
+indices. A caller that took a prefix of the list (`take`) sees no change.
+
+**`ProcessedBlock` has a field `level`** (`CoinsOnly`, `AllButScripts`,
+`AllRules`): code that matches it with its constructor adds the field.
 
 **Peer-to-peer messages.** `bloomRelevantUpdate` takes the network first.
 `RejectCode` is a byte: the eight codes of BIP 61 are patterns, and a match on
@@ -123,6 +135,57 @@ returns `Maybe ByteString`. `SerialBox` asks for `Serialize` and `Binary`
 instances besides `Serial`.
 
 ### Added
+
+- **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
+  a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
+  constant memory. A snapshot is verified against the hashes that the node
+  itself trusts (`m_assumeutxo_data`, now in
+  `Haskoin.Validation.BitcoinCore.Assumeutxo`, with `hash_serialized_3`
+  computed in the same pass) and against the pins of the library, and gives
+  the `ChainState` to go on from. Bitcoin Cash Node has no snapshots, so the
+  library has a format of its own for Bitcoin Cash, which carries the state
+  of the adaptive block size limit; it is verified against the pins, or
+  against values that the caller read from its own node, and the result
+  says which.
+- **The block and undo files of a node, `Haskoin.Validation.NodeFiles`.**
+  Readers and writers of the records of `blk*.dat` and `rev*.dat` of both
+  nodes, with the key of `xor.dat` of Bitcoin Core. With its undo record a
+  block needs no set of coins: `blockUndoChanges` gives the coins it spends
+  and makes, and `undoView` lets `processBlock` validate it, so blocks can
+  be read in any order and on every core. The walk of the files and the
+  reading of undo data derive from
+  [haskoin-indexer](https://github.com/tzwierzbicki/haskoin-indexer).
+- **The map of the chain from the files of a node,
+  `Haskoin.Validation.NodeFiles.ChainMap`.** Links the blocks of the block
+  files from the first block of the network (`linkBlocks`), pairs the undo
+  records with the blocks by their order or by their checksum
+  (`pairByOrder`, `pairByChecksum`, with a `Doubt` for two rival blocks
+  whose records the files cannot tell apart), and chooses the main chain,
+  by work (`bestChain`) or from the node's best block (`chainTo`), on both
+  chains. A block is a row of packed arrays
+  (`Haskoin.Validation.NodeFiles.BlockTable`,
+  `Haskoin.Validation.NodeFiles.HashIndex`): a made-up chain of a million
+  blocks in 5,883 files holds 260 bytes a block once mapped, and is mapped
+  in under 4 seconds with a heap of 512 MB (`scripts/chainmap-memory.sh`).
+  Ported from haskoin-indexer, with its regtest files of Bitcoin Core in
+  `data/regtest`, and checked against the files of a regtest node of each
+  chain with a reorganisation.
+- **Hybrid validation, `processBlockHybrid`.** No script is run for a
+  block buried under more than `hybridDepth` (100) blocks of the best
+  valid header chain; every other check stays (the header chain, the
+  Merkle root, every rule that runs no script, the coin flow, a pinned
+  commitment). `validationLevel` says which checks a block gets, and
+  `ProcessedBlock` says which it got. The trade-off, and how it compares
+  with assumevalid, are in `doc/validation/README.md`.
+- **`BlockHeaders` through `ExceptT`, `MaybeT` and `ReaderT`,** so that a
+  walk of the headers such as `firstGreaterOrEqual` stops on an error of
+  the caller. **`compactWork`** gives the work of a header from its bits.
+- **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
+  addresses of an extended key and of a public key hold, and
+  **`indicesFrom`**, the indices of the lists of children.
+- **`UtxoDelta` combines the changes of blocks to the commitment in any
+  order,** in `Haskoin.Validation.UtxoHash`, with `unionUtxoHash`, and
+  `addRawCoin` and `removeRawCoin`, which hash a coin from its raw parts.
 
 - **Validation of transactions and blocks, scripts included, on both
   chains.** `Haskoin.Validation`, a separate import, answers whether the

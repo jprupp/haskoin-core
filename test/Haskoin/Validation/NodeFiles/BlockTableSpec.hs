@@ -33,7 +33,11 @@ spec = do
       case drop 131 records of
         r : _ ->
           (placeAt table 131, txCountAt table 131, headerBytesAt table 131, hashBytesAt table 131)
-            `shouldBe` (Just r.place, Just r.txCount, runPutS (serialize r.header), runPutS (serialize (headerHash r.header)))
+            `shouldBe` ( Just r.place,
+                         Just r.txCount,
+                         runPutS (serialize r.header),
+                         runPutS (serialize (headerHash r.header))
+                       )
         [] -> expectationFailure "no row 131"
     it "gives nothing for a row out of the table" $ do
       table <- blockTable <$> loadBlockRecords 0

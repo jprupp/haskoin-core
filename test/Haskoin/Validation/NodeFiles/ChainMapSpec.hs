@@ -84,8 +84,9 @@ instance FromJSON Placed where
   parseJSON = withObject "files" $ \o -> do
     blockFiles <- o .: "block_files"
     undoFiles <- o .: "undo_files"
-    blocks <- forM blockFiles $ \f -> f .: "blocks" >>= mapM (\b -> (,,) <$> b .: "offset" <*> b .: "size" <*> b .: "hash")
-    undos <- forM undoFiles $ \f -> f .: "records" >>= mapM (\r -> (,,) <$> r .: "offset" <*> r .: "size" <*> r .: "block")
+    let entry name x = (,,) <$> x .: "offset" <*> x .: "size" <*> x .: name
+    blocks <- forM blockFiles $ \f -> f .: "blocks" >>= mapM (entry "hash")
+    undos <- forM undoFiles $ \f -> f .: "records" >>= mapM (entry "block")
     key <- fromMaybe "" <$> o .:? "xor_key"
     pure (Placed [(key, b, u) | (b, u) <- zip blocks (undos <> repeat [])])
 
@@ -234,7 +235,8 @@ chainOfFiles net key files = do
 -- 'chainTo', no doubt and no record without a block, and for each block
 -- but the first an undo record at the place the map gives that reads,
 -- checks against the parent, and gives the changes of the replay.
-mapMatchesNode :: Network -> XorKey -> Map String ByteString -> [(Word32, Block)] -> Map Word32 CoinChanges -> Expectation
+mapMatchesNode ::
+  Network -> XorKey -> Map String ByteString -> [(Word32, Block)] -> Map Word32 CoinChanges -> Expectation
 mapMatchesNode net key files blocks changes = do
   (tree, pairing, chainMap) <- chainOfFiles net key files
   let ours = [(fromIntegral b.block.height, b.block.hash) | b <- chainBlocks chainMap]
@@ -468,14 +470,19 @@ bestSpec = describe "bestChain" $ do
   it "gives the 241 blocks of chain.json, in height order, with their hash, header and count of transactions" $ do
     chainMap <- loadChainMap
     chain <- loadChain
-    [ (fromIntegral b.block.height, blockHashToHex b.block.hash, encodeHex (runPutS (serialize b.block.header)), b.block.txCount)
+    [ ( fromIntegral b.block.height,
+        blockHashToHex b.block.hash,
+        encodeHex (runPutS (serialize b.block.header)),
+        b.block.txCount
+      )
       | b <- chainBlocks chainMap
       ]
       `shouldBe` [(b.height, b.hash, b.header, b.txCount) | b <- chain]
   it "gives each block of the main chain the place that files.json has for it" $ do
     chainMap <- loadChainMap
     placed <- loadPlacedBlocks
-    [Just b.block.place | b <- chainBlocks chainMap] `shouldBe` [placed Map.!? b.block.hash | b <- chainBlocks chainMap]
+    [Just b.block.place | b <- chainBlocks chainMap]
+      `shouldBe` [placed Map.!? b.block.hash | b <- chainBlocks chainMap]
   it "gives each block of the main chain but the first the undo record that files.json has for it" $ do
     chainMap <- loadChainMap
     placed <- loadPlacedUndo
@@ -545,7 +552,8 @@ bestSpec = describe "bestChain" $ do
         heavy = take 2 (tail' (iterate (\h -> mk h 0x203fffff (2 :: Int)) genesis))
         records = zipWith (\k h -> BlockRecord (Place 0 (8 + 100 * k) 90) h 1) [0 ..] (genesis : light <> heavy)
     tree <- either (fail . show) pure (linkBlocks btcRegTest (blockTable records))
-    let undo = pairByChecksum (blocksOfFile tree 0) [(UndoRecord (Place 0 (1000 + k) 1) 0, emptyRecord h.prev) | (k, h) <- zip [0 ..] (light <> heavy)]
+    let records' = [(UndoRecord (Place 0 (1000 + k) 1) 0, emptyRecord h.prev) | (k, h) <- zip [0 ..] (light <> heavy)]
+        undo = pairByChecksum (blocksOfFile tree 0) records'
         chainMap = bestChain tree undo
     fmap (\b -> (b.block.height, b.block.hash)) (chainTip chainMap)
       `shouldBe` fmap (\h -> (2, headerHash h)) (lastOf heavy)
@@ -574,7 +582,8 @@ chainToSpec = describe "chainTo" $ do
     fmap (const ()) (chainTo unknown tree pairing) `shouldBe` Left (UnknownTip unknown)
   it "describes a best block that is not in the files by its hash" $
     describeMapError (UnknownTip (hashOf block240))
-      `shouldBe` "Block " <> T.unpack block240 <> " is not in the node's block files, or does not link to the first block."
+      `shouldBe` unwords
+        ["Block", T.unpack block240, "is not in the node's block files, or does not link to the first block."]
   it "refuses stale blocks 51 and 212 as best block, as the node never connected them" $ do
     tree <- loadTree
     pairing <- loadPairing

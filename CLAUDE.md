@@ -195,8 +195,9 @@ Read a file before any work on what its line names.
 - `claude-notes/test-helpers.md`: `testIdentity` and the five identity tests
   (`Haskoin.Util.Arbitrary.Util`), their spec, and a test of any helper that
   makes a `Spec`.
-- `claude-notes/validation.md`: `Haskoin.Validation` and its modules, the
-  multiset hashes, their specs, the nodes in Podman and the outside vectors.
+- `claude-notes/validation.md`: `Haskoin.Validation` and its modules (the
+  node files and the map of the chain too), the multiset hashes, their
+  specs, the nodes in Podman and the outside vectors.
 
 ## Working notes
 

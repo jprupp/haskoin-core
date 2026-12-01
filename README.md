@@ -456,12 +456,16 @@ print (map (addrToText btc) (take 2 addresses))
 
 Pick the address function that matches the wallet standard:
 
-| Standard | Address type        | Path          | One address               | Endless list               |
+| Standard | Address type        | Path          | One address               | List of addresses          |
 | -------- | ------------------- | ------------- | ------------------------- | -------------------------- |
 | BIP-44   | P2PKH               | `m/44'/0'/0'` | `deriveAddr`              | `deriveAddrs`              |
 | BIP-49   | P2WPKH nested in P2SH | `m/49'/0'/0'` | `deriveCompatWitnessAddr` | `deriveCompatWitnessAddrs` |
 | BIP-84   | P2WPKH              | `m/84'/0'/0'` | `deriveWitnessAddr`       | `deriveWitnessAddrs`       |
 | BIP-86   | Taproot             | `m/86'/0'/0'` | See [Taproot](#taproot)   |                            |
+
+A list of addresses runs from the index given to the last, 2^31 - 1, and
+ends there: take the prefix you need. The hash that the three kinds of
+address of a key hold is `xPubKeyHash` (`pubKeyHash` for a `PublicKey`).
 
 The two functions of BIP-49 take the network first, and return `Left` on a
 network without SegWit: `deriveCompatWitnessAddr btc account (idx 0)`. A nested
@@ -1319,6 +1323,20 @@ your mempool has checked. The modules of each chain, such as
 `Haskoin.Validation.BitcoinCore.Policy`, have every option of their node.
 Import them qualified, as their names repeat from one chain to the other.
 
+`processBlockHybrid` takes, besides, the height of the tip of your best
+valid header chain, and runs no script for a block buried under more than
+`hybridDepth` (100) blocks of it; every other rule, the coins and the
+Merkle root are checked at every depth, and the result says which checks
+the block got (`level`). That is faster than full validation and weaker
+against miners with most of the work: see
+[`doc/validation`](doc/validation/README.md) before you choose it.
+
+`Haskoin.Validation.NodeFiles` reads the block and undo files of a node of
+either chain, and `Haskoin.Validation.NodeFiles.ChainMap` maps its main
+chain from them: where each block and its undo record is, in about 260
+bytes a block, so that a program can import a chain from the files of a
+node without replaying it.
+
 A network also pins commitments to its set of coins (`utxoCommitments`),
 with which a set loaded from elsewhere can be checked
 (`anchorStateFromSnapshot`, `verifySnapshot`). In this release the list is
@@ -1535,6 +1553,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)       |
 | `Haskoin.Validation`                   | Validation of transactions and blocks (separate import)             |
 | `Haskoin.Validation.UtxoMap`           | A set of coins in memory, for tests and tools (separate import)     |
+| `Haskoin.Validation.NodeFiles.*`       | The block and undo files of a node, and the map of its chain        |
 | `Haskoin.Validation.BitcoinCore.*`     | Rules and script interpreter of Bitcoin Core (separate imports)     |
 | `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter and ABLA of Bitcoin Cash Node (separate imports) |
 | `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)     |

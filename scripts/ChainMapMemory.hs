@@ -57,11 +57,12 @@ main = do
     maybe (fail ("file " <> show f <> " not paired by order")) (evaluate . force) (pairByOrder tree blocks records)
   let chainMap = bestChain tree (mconcat pairings)
   len <- evaluate (chainLength chainMap)
+  let tip = show (fmap (.block.height) (chainTip chainMap))
   chosen <- getCurrentTime
   performMajorGC
   enabled <- getRTSStatsEnabled
   live <- if enabled then (\s -> fromIntegral (gcdetails_live_bytes (gc s))) <$> getRTSStats else pure (0 :: Int)
-  printf "%d blocks in %d files; chain of %d blocks, tip at %s\n" n files len (show (fmap (.block.height) (chainTip chainMap)))
+  printf "%d blocks in %d files; chain of %d blocks, tip at %s\n" n files len tip
   printf "tables %.1f s, link %.1f s, pair and choose %.1f s\n"
     (secs start walked) (secs walked linked) (secs linked chosen)
   when enabled $
