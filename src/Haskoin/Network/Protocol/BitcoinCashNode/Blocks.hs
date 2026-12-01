@@ -80,8 +80,10 @@ module Haskoin.Network.Protocol.BitcoinCashNode.Blocks
   )
 where
 
+import Control.Applicative ((<|>))
 import Control.Monad (forM_, unless, when)
-import Control.Monad.RWS.Strict (get, gets, modify')
+import Control.Monad.RWS.Strict (get, gets, local, modify')
+import Data.Map.Strict qualified as Map
 import qualified Data.List as L
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as NE
@@ -98,6 +100,7 @@ import Haskoin.Block.Common
     Headers (..),
     headerHash,
   )
+import Haskoin.Block.Headers (headerWork)
 import Haskoin.Block.Merkle (MerkleBlock (..), buildPartialMerkle)
 import Haskoin.Network.Bloom (bloomRelevantBlock)
 import Haskoin.Network.Common
@@ -142,6 +145,42 @@ blockInfoOf e h height =
           time = h.timestamp
         }
 
+-- | The headers of a @headers@ message that validation accepted, added to
+-- the block index of the t'Env' for the rest of the step: the last at the
+-- height that validation gave, each with the work of its parent and its
+-- own. What the t'Env' already knows comes first.
+learnHeaders :: Env 'Bchn -> BlockHeight -> [BlockHeader] -> Env 'Bchn
+learnHeaders e lastHeight hs =
+  e
+    { lookupBlock = \h -> e.lookupBlock h <|> (snd <$> Map.lookup h known),
+      headerOf = \h -> e.headerOf h <|> (fst <$> Map.lookup h known)
+    }
+  where
+    firstHeight = lastHeight + 1 - fromIntegral (length hs)
+    parentWork = case hs of
+      h : _ -> maybe (e.tip.work + fromIntegral firstHeight - 1 - fromIntegral e.tip.height) (.work) (e.lookupBlock h.prev)
+      [] -> 0
+    known =
+      Map.fromList
+        [ ( headerHash h,
+            ( h,
+              BlockInfo
+                { hash = headerHash h,
+                  height = firstHeight + i,
+                  status = HeaderOnly,
+                  inActiveChain = False,
+                  work = parentWork + w,
+                  time = h.timestamp
+                }
+            )
+          )
+        | (i, h, w) <- zip3 [0 ..] hs (scanl1 (+) (map headerWork hs))
+        ]
+
+-- | A block and its ancestors, newest first, as far as the node knows them.
+chainBack :: Env 'Bchn -> BlockInfo -> [BlockInfo]
+chainBack e b = b : maybe [] (chainBack e) (parentOf e b)
+
 -- | The parent of a block, if the node knows it.
 parentOf :: Env 'Bchn -> BlockInfo -> Maybe BlockInfo
 parentOf e b
@@ -166,7 +205,7 @@ ancestorAt e h b
 isAncestorOf :: Env 'Bchn -> BlockInfo -> BlockInfo -> Bool
 isAncestorOf e a b = ((.hash) <$> ancestorAt e a.height b) == Just a.hash
 
--- | The locator of a block (@CChain::GetLocator@, @src\/chain.cpp:24-46@):
+-- | The locator of a block (@CChain::GetLocator@, @src\/chain.cpp:25-54@):
 -- each step back is taken before the step doubles, so the first eleven
 -- entries are one apart, then two, four, and so on, and the genesis block
 -- ends it.
@@ -425,7 +464,12 @@ processHeaders hs@(first : rest) punishDuplicateInvalid = do
             HeadersInvalid r -> invalid e 100 r
             HeadersUnconnected -> invalid e 10 "prev-blk-not-found"
             HeadersNonContinuous -> misbehaving 20 (netProcessing 1665 "disconnected-header")
-            HeadersAccepted height -> accepted e receivedNew count (blockInfoOf e lastH height)
+            HeadersAccepted height ->
+              -- the headers join the block index before the rest of the
+              -- handler looks at them (@ProcessNewBlockHeaders@)
+              let e' = learnHeaders e height hs
+               in local (\(o, _) -> (o, e')) $
+                    accepted e' receivedNew count (blockInfoOf e' lastH height)
   where
     invalid e dos r = do
       misbehaving dos (netProcessing 1686 r)
@@ -446,24 +490,28 @@ processHeaders hs@(first : rest) punishDuplicateInvalid = do
       directFetch e lastInfo
       ibdCheck e count
       protectCheck e
+    -- The walk of upstream from the last header back toward the active
+    -- chain: it stops at the active chain, or once it holds 17 blocks to
+    -- fetch, and a walk that did not reach the active chain is a large
+    -- reorganisation that fetches nothing.
     directFetch e lastInfo =
       when (canDirectFetch e && lastInfo.status /= Invalid && e.tip.work <= lastInfo.work) $ do
         bs <- gets (.blocks)
-        let candidates = reverse hs
-            inActive h = maybe False (.inActiveChain) (e.lookupBlock (headerHash h))
-            outside = takeWhile (not . inActive) candidates
-            reachesChain = length outside < length candidates || parentInChain
-            parentInChain = maybe False (.inActiveChain) (e.lookupBlock first.prev)
-            wanted h =
-              let hh = headerHash h
-               in maybe True ((/= HaveData) . (.status)) (e.lookupBlock hh)
-                    && e.inFlightElsewhere hh == 0
-                    && not (any ((== hh) . (.inFlightHash)) bs.inFlight)
-            toFetch = take (maxBlocksInTransitPerPeer + 1) (filter wanted outside)
+        let wanted b =
+              b.status /= HaveData
+                && e.inFlightElsewhere b.hash == 0
+                && not (any ((== b.hash) . (.inFlightHash)) bs.inFlight)
+            walk acc _ [] = (acc, False)
+            walk acc n (b : more)
+              | b.inActiveChain = (acc, True)
+              | n > maxBlocksInTransitPerPeer = (acc, False)
+              | wanted b = walk (b.hash : acc) (n + 1) more
+              | otherwise = walk acc n more
+            (toFetch, reachesChain) = walk [] (0 :: Int) (chainBack e lastInfo)
         if not reachesChain
           then ignore (netProcessing 1789 "Large reorg, won't direct fetch")
           else do
-            requested <- fetchEarliestFirst (map headerHash (reverse toFetch))
+            requested <- fetchEarliestFirst toFetch
             unless (null requested) $ do
               nInFlight <- gets (length . (.blocks.inFlight))
               let compact =

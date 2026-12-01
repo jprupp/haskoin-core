@@ -93,6 +93,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
+import Data.Maybe (fromMaybe)
 import Data.Word (Word16, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Block.Common (BlockHash)
@@ -347,7 +348,7 @@ initialState o s =
   State
     { conn = s,
       perms = ps,
-      ourServices = localServices o ps,
+      ourServices = fromMaybe (localServices o ps) o.services,
       rng = g1,
       closing = False,
       versionSent = False,

@@ -164,9 +164,8 @@ frameError = \case
 -- version 70011 or later, else a plain disconnect. Returns whether it acted.
 bloomPrologue :: M Bool
 bloomPrologue = do
-  o <- options
   s <- get
-  if offersBloom o s.perms
+  if s.ourServices .&. nodeBloom /= 0
     then return False
     else do
       if s.peerVersion >= noBloomVersion

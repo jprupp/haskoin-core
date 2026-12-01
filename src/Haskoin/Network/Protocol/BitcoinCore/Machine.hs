@@ -43,6 +43,7 @@ module Haskoin.Network.Protocol.BitcoinCore.Machine
     scoped,
     opts,
     env,
+    learnHeaders,
     now,
     getS,
     putS,
@@ -64,10 +65,14 @@ module Haskoin.Network.Protocol.BitcoinCore.Machine
   )
 where
 
+import Control.Applicative ((<|>))
 import Control.Monad (unless, when)
 import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
 import Control.Monad.State.Strict qualified as S
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Maybe (mapMaybe)
+import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
 import Haskoin.Network.Message (Message (..))
 import Haskoin.Network.Protocol.BitcoinCore.State
 import Haskoin.Network.Protocol.Types
@@ -106,6 +111,50 @@ opts = S.gets (.options)
 -- | The environment of this step.
 env :: M (Env 'Core)
 env = S.gets (.environment)
+
+-- | Headers that validation has just accepted join the block index for the
+-- rest of the step, as @ProcessNewBlockHeaders@ adds them upstream before
+-- the handler goes on: the peer's best block, @sendheaders@ and the direct
+-- fetch look them up. What the t'Env' already knows comes first.
+--
+-- The locator of a new header (@GetLocator@) is built here, by walking its
+-- ancestors: the t'Env' cannot know it yet.
+learnHeaders :: [(BlockHeader, BlockInfo)] -> M ()
+learnHeaders xs = S.modify' $ \r ->
+  let e = r.environment
+      known = Map.fromList [(i.hash, (h, i)) | (h, i) <- xs]
+      lookup' h = e.lookupBlock h <|> (snd <$> Map.lookup h known)
+      header' h = e.headerOf h <|> (fst <$> Map.lookup h known)
+      -- the ancestor of a block at a height, on the active chain by height
+      ancestor target b
+        | b.height == target = Just b.hash
+        | b.height < target = Nothing
+        | b.inActiveChain = (.hash) <$> e.blockAtHeight target
+        | otherwise = header' b.hash >>= lookup' . (.prev) >>= ancestor target
+      locator h = case Map.lookup h known of
+        Nothing -> e.locatorFrom h
+        Just (_, i) -> mapMaybe (`ancestor` i) (locatorHeights i.height)
+   in r
+        { environment =
+            e
+              { lookupBlock = lookup',
+                headerOf = header',
+                locatorFrom = locator
+              }
+        }
+
+-- | The heights of a block locator from a height (@LocatorEntries@,
+-- @src\/chain.cpp@): eleven one apart, then steps that double, each taken
+-- before it doubles, and the genesis block.
+locatorHeights :: BlockHeight -> [BlockHeight]
+locatorHeights = go 1 (0 :: Int)
+  where
+    go stride count h
+      | h == 0 = [0]
+      | otherwise =
+          let next = if stride >= h then 0 else h - stride
+              stride' = if count + 1 > 10 then stride * 2 else stride
+           in h : go stride' (count + 1) next
 
 -- | The time of this step.
 now :: M Micros

@@ -130,7 +130,16 @@ groups =
       10
       ( concatMap
           ($ peer)
-          [handshakeScenarios, beforeVersion, framing, getHeaders, headersScenarios, getData, blockTxn, inventory, addresses]
+          [ handshakeScenarios,
+            beforeVersion,
+            framing,
+            getHeaders,
+            headersScenarios,
+            getData,
+            blockTxn,
+            inventory,
+            addresses
+          ]
       ),
     Group
       "no Bloom filters (-peerbloomfilters=0)"
@@ -153,13 +162,19 @@ groups =
       []
       10
       (concatMap ($ peer) [handshakeScenarios, beforeVerAck]),
+    Group "a chain of 200 blocks" [] id [] 200 (lowWork peer),
     Group
       "initial block download"
       []
       id
       []
       0
-      (concatMap ($ peer) [handshakeScenarios, getHeaders, headersScenarios, getData, inventory])
+      ( concatMap ($ peer) [handshakeScenarios, getHeaders, getData, inventory]
+          -- in initial block download the blocks of new headers are asked
+          -- by the download of the whole node, across peers, which the
+          -- machine leaves to 'RequestBlock'
+          <> map (\sc -> sc {ignored = ["getdata"]}) (headersScenarios peer)
+      )
   ]
 
 -- | The scenarios of Bitcoin Cash Node alone: its manual connections, and
@@ -173,7 +188,9 @@ bchnScenarios =
         ("version only", [hello peer]),
         ("getaddr", handshake peer <> [Msg MGetAddr]),
         ("two addresses", handshake peer <> [MsgE (\e -> MAddr (Addr [ipv4 full (secs e) i | i <- [1, 2]]))]),
-        ("1001 addresses", handshake peer <> [MsgE (\e -> MAddr (Addr [ipv4 full (secs e) (i `mod` 250) | i <- [1 .. 1001]]))]),
+        ( "1001 addresses",
+          handshake peer <> [MsgE (\e -> MAddr (Addr [ipv4 full (secs e) (i `mod` 250) | i <- [1 .. 1001]]))]
+        ),
         ("ten messages before verack", [hello peer] <> replicate 10 (Msg (MPing (Ping 3))) <> [verack])
       ]
   ]

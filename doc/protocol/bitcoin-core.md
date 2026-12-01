@@ -74,13 +74,20 @@ close a connection (`fDisconnect`), nothing more is processed for it
 | A wrong checksum drops the message; the connection stays. | [net 830] | `badFrame` |
 | A command that is not printable ASCII padded with zeros drops the message. | [net 837] | `badFrame` |
 | A V2 responder that sees `version` after another magic disconnects. | [net 1140] | `badFrame` |
+| With `-v2transport` (the default), an inbound connection whose first 16 bytes are not the magic and `version` is a v2 handshake: the node sends its key and garbage, and nothing after is a message. | [net 1099] | `detectV2` |
 | A V2 packet over the size limit closes the socket. | [net 1228] | `badFrame` |
 | A payload that does not parse throws; `ProcessMessages` catches it and drops the message. | [np 5492] | `badFrame` |
 
 What changed before the parse failed stays changed upstream; the machine sees only
 whole messages, so a `BadPayload` is a plain drop. The one exception is a
 `sendcmpct`, which the machine reads from the bytes that `BadPayload` carries: see
-"Announcements the peer makes". Some library parsers fail where
+"Announcements the peer makes". A v1 peer of Bitcoin Core must therefore open with `version`: a `verack` or
+any other message first is taken for the start of a BIP 324 key, and the
+`version` that follows is never read. A `WrongMagic` frame carries no
+command, so the machine takes a first frame of another magic for a
+`version`, the message a v1 peer opens with, and disconnects; a first frame
+of another magic and another command would instead start a v2 handshake.
+Some library parsers fail where
 Bitcoin Core would parse and then punish (a locator over 101 entries, more than
 2,000 headers, an inventory over 50,000 entries): to see the punishment, hand the
 machine the decoded message.
@@ -90,6 +97,8 @@ machine the decoded message.
 [net 830]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L830
 [net 837]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L837
 [net 1140]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1140
+[net 1099]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1099
+[np 2764]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L2764
 [net 1228]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net.cpp#L1228
 [np 5492]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L5492
 
@@ -430,6 +439,12 @@ In order (Haskell `handleHeaders`, `processHeaders`):
     large reorganisation and fetches nothing ([np 3122]). Haskell:
     `headersDirectFetch`.
 
+Headers that validation accepts join the block index at once upstream, and the
+rest of the handler looks them up: the peer's best block, the direct fetch, and
+the `sendheaders` of the next pass. The machine adds them to its `Env` for the
+rest of the step (`learnHeaders`); from the next step on, the caller's `Env`
+must know them, as the node's block index does.
+
 The machine does not keep the commitments of the low-work sync
 (`HeadersSyncState`): it follows the sync while `checkHeaders` says the headers have
 too little work, and treats any other verdict as its end.
@@ -665,6 +680,9 @@ in flight. Haskell: `requestBlock`.
 - Transactions are served from the mempool, without witnesses for `MSG_TX`; a peer
   without transaction relay gets nothing; missing ones get one `notfound`. Upstream:
   [np 2784], [np 2790], [np 2816]; Haskell: `handleGetData`.
+- `ProcessGetData` works in passes ([np 2764]): the transactions at the front of the
+  queue, then one more item, served if it is a block, and only then the `notfound` of
+  the pass. A `getdata` of a missing transaction and a block gets the block first.
 - `tx` from a peer told not to send transactions disconnects. Upstream: [np 4709];
   Haskell: `handleTx`.
 - `tx` in initial block download is dropped. Upstream: [np 4718]; Haskell: `handleTx`.

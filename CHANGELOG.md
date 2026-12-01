@@ -1222,6 +1222,33 @@ instances besides `Serial`.
   that leaves the real one below the fork. The Haddocks of `edaHeight` and
   `nextWorkRequired` and the README say so, and say that `edaHeight = Just 1`
   on a network of your own gives the rule of the node at every height.
+- **The protocol machines are checked against running nodes, and four of
+  their rules were wrong.** The test suite drives regtest nodes of Bitcoin
+  Core 32.1 and Bitcoin Cash Node 29.2.0 in Podman over raw v1 connections,
+  in both directions, and compares what each node sends, whether it closes
+  the connection, the scores it logs and fields of `getpeerinfo` with what
+  its machine does for the same inputs (`doc/protocol/README.md`, section
+  "Checked against running nodes"). What they showed, now fixed:
+  - Bitcoin Core offers BIP 324 by default, so an inbound connection whose
+    first bytes are not a v1 `version` is taken for an encrypted handshake:
+    nothing the peer sends after is a message, and the `version` that
+    follows an early `verack` is never answered. The machine answered it.
+    It now does what the node does (`v1PrefixMismatch` of the state), and
+    takes a first frame of another magic for a peer of another network.
+  - Bitcoin Core sends the `notfound` of a `getdata` after the block of
+    the same pass: a request for a missing transaction and a block gets the
+    block first. The machine sent the `notfound` first.
+  - Bitcoin Cash Node takes each step back of a block locator before the
+    step doubles. The machine doubled the step first, so the locators of
+    its `getheaders` skipped blocks past the eleventh entry.
+  - Bitcoin Core looks up the headers it has just accepted for the rest of
+    the message: it asks at once for their blocks on a recent tip. The
+    machine looked them up in the `Env` of the step, which does not have
+    them yet, and asked for nothing; it now adds them for the rest of the
+    step (`learnHeaders`).
+  - The Bitcoin Core machine now gives the warning of the node for a
+    misbehaving peer that it does not punish (`noban`, manual) as an
+    `Ignore` effect, so that a caller sees that the peer misbehaved.
 - **The documentation says that a WIF or an extended key with white space
   around it is refused.** Bitcoin Core skips white space before and after a
   WIF, an address or an extended key in Base58. The library refuses it, as

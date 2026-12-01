@@ -381,12 +381,15 @@ misbehaviourSpec = describe "misbehaviour" $ do
   it "never punishes a noban peer" $ do
     let s = inboundReady btcO btcE [PermNoBan]
         (s1, es) = step btcO btcE s (Receive hugeInv)
-    actions es `shouldBe` [Ignore]
+    actions es `shouldBe` [Ignore, Ignore]
+    -- the warning "Not punishing noban peer"
+    lines' es `shouldBe` [4352, 5377]
     isDisconnected s1 `shouldBe` False
   it "never punishes a manual connection" $ do
     let s0 = start btcO (setup Manual [])
         (s, _) = run btcO btcE s0 [Tick, Receive (MVersion peerVer), Receive MVerAck]
-        (s1, _) = step btcO btcE s (Receive hugeInv)
+        (s1, es) = step btcO btcE s (Receive hugeInv)
+    lines' es `shouldBe` [4352, 5383]
     isDisconnected s1 `shouldBe` False
   it "disconnects a local or inbound Tor peer without discouraging it" $ do
     let local = (setup Inbound []) {peerIsLocal = True}
@@ -526,6 +529,25 @@ messageSpec = describe "messages" $ do
         hdr = headerAfter btcRegTest (hashN 9) 1
         (_, es) = step reg regE r (Receive (MHeaders (Headers [(hdr, VarInt 0)])))
     lines' es `shouldBe` [2903]
+  it "fetches the block of a header it just accepted on a recent tip" $ do
+    -- the header is not in the environment of the step: the machine takes
+    -- it into its block index as validation accepts it, as Bitcoin Core
+    -- 32.1 did in the differential tests
+    let g0 = genesisInfo btcRegTest
+        gi :: BlockInfo
+        gi = BlockInfo g0.hash 0 HaveData True g0.work 1700000000
+        e =
+          regE
+            { tip = gi,
+              bestHeader = gi,
+              initialBlockDownload = False,
+              lookupBlock = \h -> if h == gi.hash then Just gi else Nothing,
+              checkHeaders = const (HeadersAccepted 1)
+            }
+        r = inboundReady reg e []
+        hdr = headerAfter btcRegTest gi.hash 1
+        (_, es) = step reg e r (Receive (MHeaders (Headers [(hdr, VarInt 0)])))
+    [map (.invType) g.list | MGetData g <- sent es] `shouldBe` [[InvWitnessBlock]]
   it "takes an empty headers message silently" $
     snd (step btcO btcE s (Receive (MHeaders (Headers [])))) `shouldBe` []
   it "answers getblocks with an inv at the next pass" $ do

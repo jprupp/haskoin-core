@@ -67,7 +67,7 @@ import Control.DeepSeq (NFData)
 import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
 import Data.Int (Int32)
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Word (Word16, Word64, Word8)
@@ -138,7 +138,14 @@ data Options = Options
     -- floor of the fee filter that the node sends
     minRelayTxFee :: !Word64,
     -- | the user agent, @\/Satoshi:32.1.0\/@ unless @-uacomment@ adds to it
-    userAgent :: !ByteString
+    userAgent :: !ByteString,
+    -- | the services the node offers to every peer, in place of those that
+    -- the options give ('localServices'): for a program that runs the
+    -- machine as its own side of a connection, and offers what it serves.
+    -- 'Nothing' by default. The node still adds @NODE_BLOOM@ for a peer
+    -- with 'PermBloomFilter', and the rules that read the services (Bloom
+    -- filters, the encrypted transport) follow what is offered.
+    services :: !(Maybe Word64)
   }
   deriving (Eq, Show, Generic, NFData)
 
@@ -162,7 +169,8 @@ defaultOptions net =
       peerTimeout = defaultPeerConnectTimeout,
       minimumChainWork = net.minimumChainWork,
       minRelayTxFee = defaultMinRelayTxFee,
-      userAgent = defaultUserAgent
+      userAgent = defaultUserAgent,
+      services = Nothing
     }
 
 -- | The services that the node offers to every peer (@g_local_services@):
@@ -446,8 +454,9 @@ start o s =
   let perms = expandPermissions o s.permissions
       (nonce, g) = nextWord64 (Rng s.seed)
       ours
-        | PermBloomFilter `Set.member` perms = localServices o .|. nodeBloom
-        | otherwise = localServices o
+        | PermBloomFilter `Set.member` perms = offered .|. nodeBloom
+        | otherwise = offered
+      offered = fromMaybe (localServices o) o.services
       onionInbound = s.connectionType == Inbound && s.peerNetwork `elem` [AddrTorV2, AddrTorV3]
    in State
         { connectionType = s.connectionType,

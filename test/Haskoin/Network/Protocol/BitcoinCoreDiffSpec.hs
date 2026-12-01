@@ -92,7 +92,10 @@ coreInfo =
   [ InfoField "relaytxes" (field "relaytxes") (core (Bool . Core.txRelayEnabled)),
     InfoField "addr_relay_enabled" (field "addr_relay_enabled") (core (Bool . Core.addrRelayEnabled)),
     InfoField "minfeefilter" (field "minfeefilter") (core (coins . fromMaybe 0 . Core.feeFilterOf)),
-    InfoField "bip152_hb_from" (field "bip152_hb_from") (core (\s -> let (_, hb, _) = Core.compactBlocksOf s in Bool hb)),
+    InfoField
+      "bip152_hb_from"
+      (field "bip152_hb_from")
+      (core (\s -> let (_, hb, _) = Core.compactBlocksOf s in Bool hb)),
     InfoField "services" (field "services") (core (String . hex16 . Core.peerServicesOf))
   ]
   where
@@ -147,7 +150,10 @@ groups =
       id
       [PermImplicit]
       10
-      (concatMap ($ peer) [handshakeScenarios, framing, getHeaders, headersScenarios, getData, blockTxn, inventory, addresses]),
+      ( concatMap
+          ($ peer)
+          [handshakeScenarios, framing, getHeaders, headersScenarios, getData, blockTxn, inventory, addresses]
+      ),
     Group
       "Bloom filters (-peerbloomfilters=1)"
       ["-peerbloomfilters=1"]
@@ -162,13 +168,19 @@ groups =
       []
       10
       (concatMap ($ peer) [handshakeScenarios, inventory, announcements]),
+    Group "a chain of 200 blocks" [] id [] 200 (lowWork peer),
     Group
       "initial block download"
       []
       id
       []
       0
-      (concatMap ($ peer) [handshakeScenarios, getHeaders, headersScenarios, getData, inventory])
+      ( concatMap ($ peer) [handshakeScenarios, getHeaders, getData, inventory]
+          -- in initial block download the blocks of new headers are asked
+          -- by the download of the whole node, across peers, which the
+          -- machine leaves to 'RequestBlock'
+          <> map (\sc -> sc {ignored = ["getdata"]}) (headersScenarios peer)
+      )
   ]
 
 -- | The scenarios of Bitcoin Core alone: the connection types it opens, and
@@ -188,8 +200,11 @@ coreScenarios =
         ("network only", [helloWith peer nodeNetwork 70016, verack]),
         ("limited and witness", [helloWith peer (nodeNetworkLimited + nodeWitness) 70016, verack]),
         ("version only", [hello peer]),
+        -- the download of transactions asks a full relay peer for what it
+        -- announced, and never an address fetch peer
         ( "an inv of a transaction",
-          handshake peer <> [MsgAnd (MInv (Inv [InvVector InvTx zeroH])) [Notify (RequestTx (TxHash zeroH))]]
+          handshake peer
+            <> [MsgAnd (MInv (Inv [InvVector InvTx zeroH])) [Notify (RequestTx (TxHash zeroH)) | fetches ct]]
         ),
         ("a transaction", handshake peer <> [Msg (MTx bogusTx)]),
         ("one address", handshake peer <> [MsgE (\e -> MAddr (Addr [ipv4 full (secs e) 1]))]),
@@ -205,14 +220,17 @@ coreScenarios =
              ("getcfcheckpt", \e -> MGetCFCheckpt (GetCFCheckpt 0 (tipHash e)))
            ]
        ]
-    <> [ scenario "sendcmpct: announce byte 2" (handshake peer <> [rawFrame peer "sendcmpct" announceTwo (BadFrame (BadPayload "sendcmpct" announceTwo))]),
-         scenario "sendcmpct: announce byte 2 before verack" [hello peer, rawFrame peer "sendcmpct" announceTwo (BadFrame (BadPayload "sendcmpct" announceTwo)), verack]
+    <> [ scenario "sendcmpct: announce byte 2" (handshake peer <> [announce2]),
+         scenario "sendcmpct: announce byte 2 before verack" [hello peer, announce2, verack]
        ]
   where
+    fetches OutboundFullRelay = True
+    fetches _ = False
     zeroH = fromString (replicate 64 '0')
     secs :: Env 'Core -> Word32
     secs e = fromIntegral (e.now `div` 1000000)
     announceTwo = B.pack [2, 2, 0, 0, 0, 0, 0, 0, 0]
+    announce2 = rawFrame peer "sendcmpct" announceTwo (BadFrame (BadPayload "sendcmpct" announceTwo))
 
 -- | The verdicts of Bitcoin Core on headers and blocks, as far as the tests
 -- need them, from the chain of the environment: headers whose first parent

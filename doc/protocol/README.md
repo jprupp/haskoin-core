@@ -155,9 +155,89 @@ scripts/protocol-cites.sh core ../bitcoin
 scripts/protocol-cites.sh bchn ../bitcoin-cash-node
 ```
 
-## What is not here yet
+## Checked against running nodes
 
-The reports are read from the source. They have not yet been checked against
-running nodes. The next steps are to drive regtest nodes of both releases
-with raw peers that check each rule, and to record what the nodes send on the
-wire, so that each rule can be marked as confirmed on a release.
+The test suite checks the machines against regtest nodes of both releases
+(`test/Haskoin/Network/Protocol/BitcoinCoreDiffSpec.hs` and
+`BitcoinCashNodeDiffSpec.hs`). Each scenario is a list of steps: a message,
+raw bytes, mock time, an answer to the node's `ping`, or something done at
+the node by RPC, such as mining a block. The same steps go to the machine
+and, over a raw connection of the original framing (v1), to the node, and
+the test compares, step by step:
+
+- what each sends back: the command and the fields that are not random
+  (the version, services, height and relay flag of a `version`, the hashes
+  of `headers`, `inv`, `getdata` and `notfound`, the locator of a
+  `getheaders`, the nonce of a `pong`), in order;
+- whether each closes the connection, and at which step;
+- the scores: each `Misbehaving` call that Bitcoin Core logs, and each score
+  that Bitcoin Cash Node logs with its old and new total;
+- fields of `getpeerinfo` at the end: whether the node relays transactions
+  (and, on Bitcoin Core, addresses) to the peer, the fee filter it got,
+  whether the peer asked for high-bandwidth compact blocks, the peer's
+  services or version, and on Bitcoin Cash Node the ban score.
+
+After the handshake, each step ends with a `ping` of the test, and the node's
+`pong` marks the end of what it sent for the step: the node handles a peer's
+messages in order and runs `SendMessages` after each. Before the handshake
+the test waits for the connection to fall quiet. The node runs on mock time
+(`setmocktime`), which the machine gets as its clock.
+
+The scenarios run in both directions where the direction matters: the test
+connects to the node, and the node connects to the test (`addconnection` of
+Bitcoin Core for its four automatic outbound types, `addnode onetry` of
+Bitcoin Cash Node, which opens only manual connections). They cover the
+handshake in every order and at every protocol version from -1 to 80000,
+the messages of all kinds before `version` and before `verack`, the
+optional handshake messages before and after `verack`, the framing
+(another magic, a bad checksum, a bad command, an oversized length, short
+and garbled payloads), `ping` and `pong`, `getheaders` and `getblocks`
+with locators of every shape, `headers` that connect, do not connect, do
+not chain, lack their proof of work or are too many, low-work headers on a
+chain of 200 blocks, `getdata` and `getblocktxn` of blocks, compact blocks
+and transactions, block announcements after `sendheaders` and each
+`sendcmpct`, `inv`, `tx`, `mempool`, `feefilter`, the BIP 37 messages,
+addresses, BIP 157 and the connection to itself. Each node runs them with
+its defaults, with the test whitelisted, with Bloom filters on (Bitcoin
+Core) or off (Bitcoin Cash Node), in blocks-only mode, in initial block
+download, and on Bitcoin Cash Node with `extversion`.
+
+The nodes showed four rules that the machines had wrong, now fixed:
+Bitcoin Core takes an inbound connection that does not open with a v1
+`version` for a BIP 324 handshake; it sends the `notfound` of a `getdata`
+pass after the block of the pass; it asks for the blocks of headers it has
+just accepted, which the machine looked for in an `Env` that did not have
+them yet; and Bitcoin Cash Node takes each step of a block locator before
+the step doubles. The reports give each rule with its upstream lines.
+
+## What is not checked against the nodes
+
+- **Timers of Bitcoin Cash Node that read the wall clock.** Its ping, ping
+  timeout and inactivity timers use `GetSystemTimeInSeconds` and
+  `GetTimeMicros`, which mock time does not move. The test checks the
+  handshake timeout by waiting 61 seconds; the ping interval and the
+  20-minute timeouts are not checked on this node. Bitcoin Core's are.
+- **Random timers.** The trickle of transactions and addresses, the fee
+  filter and the self-announcement fire at random times, with values rounded
+  at random: the test compares that the first `feefilter` goes out, not its
+  value, and leaves the fee filter out once the clock moves.
+- **Decisions across peers.** Address relay to other peers, the
+  transaction download (which asks for an announced transaction after a
+  delay that depends on the other peers), block download from several
+  peers, stalling, eviction and the choice of high-bandwidth peers: one
+  test peer cannot see them. The machines take them as notifications.
+- **What needs a mempool or valid blocks.** Transactions that the node
+  accepts and relays, compact blocks rebuilt from a mempool, `blocktxn`,
+  blocks that the node accepts, double-spend proofs that validate: the
+  tests send only what the node refuses, and give the machine the verdict
+  of the node.
+- **Other options.** Pruning, `-maxuploadtarget`, `-txreconciliation`,
+  `-peerblockfilters`, private broadcast and the encrypted transport of
+  Bitcoin Core; permissions other than a bare `-whitelist`.
+- **Discouragement.** Every test peer comes from `127.0.0.1`, a local
+  address, which both nodes disconnect without discouraging. That the
+  machines discourage other addresses is read from the source only.
+- **A first frame of another magic on Bitcoin Core** whose command is not
+  `version`: the node takes it for the start of a v2 handshake, but a
+  `WrongMagic` carries no command, so the machine takes it for a `version`
+  of another network and disconnects.

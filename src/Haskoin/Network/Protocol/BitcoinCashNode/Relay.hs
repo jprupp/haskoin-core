@@ -351,13 +351,12 @@ receiveDsProof mp = do
 -- transactions.
 receiveMempool :: M ()
 receiveMempool = do
-  o <- options
   e <- env
   s <- get
   mempoolPerm <- hasPerm PermMempool
   noban <- hasPerm PermNoBan
   if
-    | not (offersBloom o s.perms) && not mempoolPerm ->
+    | s.ourServices .&. nodeBloom == 0 && not mempoolPerm ->
         if noban
           then ignore (netProcessing 3510 "mempool request with bloom filters disabled")
           else disconnect Unsuitable (netProcessing 3508 "mempool request with bloom filters disabled")
@@ -398,11 +397,10 @@ receiveFilterAdd (FilterAdd bs)
 -- and the relay of transactions turns on in any case.
 receiveFilterClear :: M ()
 receiveFilterClear = do
-  o <- options
   s <- get
   modifyRelay $ \r ->
     r
-      { bloom = if offersBloom o s.perms then BloomFilter mempty 0 0 r.bloom.flags else r.bloom,
+      { bloom = if s.ourServices .&. nodeBloom /= 0 then BloomFilter mempty 0 0 r.bloom.flags else r.bloom,
         relayTxes = True
       }
 

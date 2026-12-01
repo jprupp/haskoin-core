@@ -36,3 +36,22 @@ Cash Node), their specs, the report in `doc/protocol/` and
   `sendcmpct` announce byte above 1 on Bitcoin, a short `version`): the specs
   send them as `MOther` or `BadFrame (BadPayload cmd payload)`. Only the
   Bitcoin Core machine reads that payload, for `sendcmpct` (`refusedSendCmpct`).
+
+## Differential tests against the nodes
+
+- `*DiffSpec.hs` run the scenarios of `test/ProtocolScenarios.hs` on a node
+  (`aroundPeerNode`) and its machine (`test/ProtocolDiff.hs`). In a failure,
+  `expected` is the node's outcome, `but got` the machine's.
+- `--times` and `--match "/Haskoin.Network.Protocol.BitcoinCoreDiff/"` on the
+  built `spec`: about 1.5 s a scenario. The node's state carries over between
+  the scenarios of a group (headers sent, blocks mined); `refreshChain` reads
+  the chain again when `getchaintips` changes.
+- Bitcoin Core offers BIP 324: an inbound test must open with `version`, or
+  the node takes the bytes for a v2 key and answers nothing more.
+- A header the test sends needs a time after the tip's (`validHeaders`):
+  "time-too-old" costs no score, so the node just ignores it.
+- Bitcoin Cash Node's ping and inactivity timers read the wall clock;
+  `setmocktime` moves only Bitcoin Core's. `pingwait` of `getpeerinfo` is 0
+  while the mock clock stands still.
+- The containers cannot connect to a socket of the host: `listenForNode`
+  has socat listen on both sides, and the test connects in to meet the node.

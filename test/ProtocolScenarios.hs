@@ -32,6 +32,7 @@ module ProtocolScenarios
     announcements,
     inventory,
     addresses,
+    lowWork,
 
     -- * Steps
     hello,
@@ -267,9 +268,9 @@ early p =
 framing :: Peer -> [Scenario n]
 framing p =
   concat
-    [ [ scenario ("framing " <> when' <> ": wrong magic") (pre <> [Raw (wrongMagic pre) (BadFrame (WrongMagic 0xdeadbeef))]),
-        scenario ("framing " <> when' <> ": bad checksum") (pre <> [Raw badChecksum (BadFrame (BadChecksum "ping"))]),
-        scenario ("framing " <> when' <> ": bad command") (pre <> [Raw badCommand (BadFrame (BadCommand "pi\1ng"))]),
+    [ [ scenario (title "wrong magic") (pre <> [Raw (wrongMagic pre) (BadFrame (WrongMagic 0xdeadbeef))]),
+        scenario (title "bad checksum") (pre <> [Raw badChecksum (BadFrame (BadChecksum "ping"))]),
+        scenario (title "bad command") (pre <> [Raw badCommand (BadFrame (BadCommand "pi\1ng"))]),
         scenario
           ("framing " <> when' <> ": oversized payload")
           (pre <> [Raw oversized (BadFrame (Oversized "ping" 4000001))]),
@@ -280,12 +281,15 @@ framing p =
           ("framing " <> when' <> ": garbage getheaders")
           (pre <> [rawFrame p "getheaders" (B.pack [1, 2]) (BadFrame (BadPayload "getheaders" (B.pack [1, 2])))])
       ]
-    | (when', pre) <- [("before version", []), ("after the handshake", handshake p)]
+    | (when', pre) <- [("before version", []), ("after the handshake", handshake p)],
+      let title what = "framing " <> when' <> ": " <> what
     ]
     <> [ scenario
            "framing: garbage version"
            [rawFrame p "version" (B.pack [1, 2, 3]) (BadFrame (BadPayload "version" (B.pack [1, 2, 3])))],
-         scenario "framing: a message after a bad checksum" (handshake p <> [Raw badChecksum (BadFrame (BadChecksum "ping")), Msg (MPing (Ping 9))])
+         scenario
+           "framing: a message after a bad checksum"
+           (handshake p <> [Raw badChecksum (BadFrame (BadChecksum "ping")), Msg (MPing (Ping 9))])
        ]
   where
     pingPayload = B.pack [1, 2, 3, 4, 5, 6, 7, 8]
@@ -346,7 +350,9 @@ getHeaders p =
         ("102 entries", \e -> replicate 102 (hashAt 0 e), const zero)
       ]
   ]
-    <> [ scenario "getheaders: twice" (handshake p <> replicate 2 (MsgE (\e -> MGetHeaders (GetHeaders 70016 [hashAt 8 e] zero)))),
+    <> [ scenario
+           "getheaders: twice"
+           (handshake p <> replicate 2 (MsgE (\e -> MGetHeaders (GetHeaders 70016 [hashAt 8 e] zero)))),
          scenario
            "getblocks: from genesis"
            (handshake p <> [MsgE (\e -> MGetBlocks (GetBlocks 70016 [hashAt 0 e] zero))]),
@@ -380,7 +386,9 @@ headersScenarios p =
     hdrs hs = MHeaders (Headers [(h, VarInt 0) | h <- hs])
     tipHeader :: Env n -> BlockHeader
     tipHeader e = fromMaybe (error "no tip") (e.headerOf e.tip.hash)
-    orphan i = grind $ BlockHeader 0x20000000 (fromString (replicate 62 '0' <> show (10 + i :: Int))) zeroHash 1 0x207fffff 0
+    orphan i =
+      grind $
+        BlockHeader 0x20000000 (fromString (replicate 62 '0' <> show (10 + i :: Int))) zeroHash 1 0x207fffff 0
     zeroHash = fromString (replicate 64 '0')
     notContinuous e = case validHeaders 2 e of
       [a, b] -> [a, b {prev = unknownHash}]
@@ -442,10 +450,12 @@ announcements p =
         ("after sendcmpct 0 1", [Msg (MSendCompact (SendCompact False 1))]),
         ("after sendcmpct 1 2", [Msg (MSendCompact (SendCompact True 2))]),
         ("after sendcmpct 0 2", [Msg (MSendCompact (SendCompact False 2))]),
-        ("after sendheaders and getheaders", [Msg MSendHeaders, MsgE (\e -> MGetHeaders (GetHeaders 70016 [hashAt 0 e] zero))]),
-        ("after headers of the tip", [Msg MSendHeaders, MsgE (\e -> MHeaders (Headers [(tipHdr e, VarInt 0)]))]),
-        ("after sendcmpct 1 2 and headers of the tip", [Msg (MSendCompact (SendCompact True 2)), MsgE (\e -> MHeaders (Headers [(tipHdr e, VarInt 0)]))]),
-        ("after sendcmpct 1 1 and headers of the tip", [Msg (MSendCompact (SendCompact True 1)), MsgE (\e -> MHeaders (Headers [(tipHdr e, VarInt 0)]))])
+        ( "after sendheaders and getheaders",
+          [Msg MSendHeaders, MsgE (\e -> MGetHeaders (GetHeaders 70016 [hashAt 0 e] zero))]
+        ),
+        ("after headers of the tip", [Msg MSendHeaders, tipHeaders]),
+        ("after sendcmpct 1 2 and headers of the tip", [Msg (MSendCompact (SendCompact True 2)), tipHeaders]),
+        ("after sendcmpct 1 1 and headers of the tip", [Msg (MSendCompact (SendCompact True 1)), tipHeaders])
       ]
   ]
     <> [scenario "announce two new blocks after sendheaders" (handshake p <> [Msg MSendHeaders, mine p, mine p])]
@@ -453,6 +463,7 @@ announcements p =
     zero = fromString (replicate 64 '0')
     tipHdr :: Env n -> BlockHeader
     tipHdr e = fromMaybe (error "no tip") (e.headerOf e.tip.hash)
+    tipHeaders = MsgE (\e -> MHeaders (Headers [(tipHdr e, VarInt 0)]))
 
 inventory :: Peer -> [Scenario n]
 inventory p =
@@ -466,9 +477,9 @@ inventory p =
         ("mempool", [Msg MMempool]),
         ("feefilter", [Msg (MFeeFilter (FeeFilter 5000))]),
         ("feefilter of more than the coins", [Msg (MFeeFilter (FeeFilter (21000001 * 100000000)))]),
-        ("filterload", [Msg (MFilterLoad (FilterLoad (BloomFilter (Seq.replicate 10 0) 5 0 BloomUpdateNone)))]),
-        ("filterload too large", [Msg (MFilterLoad (FilterLoad (BloomFilter (Seq.replicate 36001 0) 5 0 BloomUpdateNone)))]),
-        ("filterload with 51 functions", [Msg (MFilterLoad (FilterLoad (BloomFilter (Seq.replicate 10 0) 51 0 BloomUpdateNone)))]),
+        ("filterload", [Msg (filterLoad 10 5)]),
+        ("filterload too large", [Msg (filterLoad 36001 5)]),
+        ("filterload with 51 functions", [Msg (filterLoad 10 51)]),
         ("filteradd", [Msg (MFilterAdd (FilterAdd (B.replicate 20 1)))]),
         ("filteradd too large", [Msg (MFilterAdd (FilterAdd (B.replicate 521 1)))]),
         ("filterclear", [Msg MFilterClear])
@@ -476,6 +487,8 @@ inventory p =
   ]
   where
     zeroH = hashOf (fromString (replicate 64 '0'))
+    filterLoad size functions =
+      MFilterLoad (FilterLoad (BloomFilter (Seq.replicate size 0) functions 0 BloomUpdateNone))
 
 addresses :: Peer -> [Scenario n]
 addresses p =
@@ -501,3 +514,25 @@ addresses p =
           address = B.pack [1, 2, 3, 4],
           port = 8333
         }
+
+-- | Headers of a chain that forks at the genesis block, on a node of 200
+-- blocks: one or 100 headers have less work than the anti-DoS threshold of
+-- Bitcoin Core (the tip less 144 blocks), which ignores them, while Bitcoin
+-- Cash Node stores them once they are valid; 2000 headers outweigh the
+-- tip, and a direct fetch that far back is a large reorganisation. The
+-- blocks of a heavier fork are then asked by the download of the whole
+-- node, across peers, which is not compared.
+lowWork :: Peer -> [Scenario n]
+lowWork p =
+  [ (scenario name (handshake p <> ss)) {ignored = ["getdata"]}
+  | (name, ss) <-
+      [ ("low work: one header from genesis", [MsgE (hdrs . fromGenesis 1)]),
+        ("low work: 100 headers from genesis", [MsgE (hdrs . fromGenesis 100)]),
+        ("heavier fork: 2000 headers from genesis", [MsgE (hdrs . fromGenesis 2000)]),
+        ("heavier fork: 1999 headers from genesis", [MsgE (hdrs . fromGenesis 1999)])
+      ]
+  ]
+  where
+    hdrs hs = MHeaders (Headers [(h, VarInt 0) | h <- hs])
+    fromGenesis :: Int -> Env n -> [BlockHeader]
+    fromGenesis n e = validHeaders n e {tip = fromMaybe e.tip (e.blockAtHeight 0)}

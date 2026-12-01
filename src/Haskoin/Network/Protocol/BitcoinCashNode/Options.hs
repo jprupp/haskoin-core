@@ -120,7 +120,16 @@ data Options = Options
     -- | the default block size of the chain in bytes
     -- (@nDefaultConsensusBlockSize@, @src\/chainparams.cpp@), the size
     -- limit of the next block when the t'Env' gives none
-    defaultBlockSize :: !Word64
+    defaultBlockSize :: !Word64,
+    -- | the user agent of our @version@ in place of the one that
+    -- 'subVersion' builds: for a program that runs the machine as its own
+    -- side of a connection. 'Nothing' by default.
+    userAgent :: !(Maybe ByteString),
+    -- | the services offered to every peer in place of those that the
+    -- options give ('localServices'), for the same use. 'Nothing' by
+    -- default. The rules that read the services, such as Bloom filters,
+    -- follow what is offered, as upstream reads @GetLocalServices@.
+    services :: !(Maybe Word64)
   }
   deriving (Eq, Show, Generic, NFData)
 
@@ -149,7 +158,9 @@ defaultOptions net =
       txBroadcastRate = 7,
       doubleSpendProof = True,
       prune = False,
-      defaultBlockSize = fromIntegral net.maxBlockSize
+      defaultBlockSize = fromIntegral net.maxBlockSize,
+      userAgent = Nothing,
+      services = Nothing
     }
 
 -- | The value of @-whitelistrelay@ after the soft settings of
@@ -217,11 +228,12 @@ localServices o perms =
 offersBloom :: Options -> Permissions 'Bchn -> Bool
 offersBloom o perms = o.peerBloomFilters || PermBloomFilter `Set.member` perms
 
--- | The sub-version string that the node puts in its @version@, built as
--- @FormatSubVersion@ does (@src\/clientversion.cpp:103-118@): the client
+-- | The sub-version string that the node puts in its @version@: 'userAgent'
+-- if the options give one, otherwise built as @FormatSubVersion@ does (@src\/clientversion.cpp:103-118@): the client
 -- name and release between slashes, with the @-uacomment@ values in
 -- parentheses.
 subVersion :: Options -> ByteString
+subVersion Options {userAgent = Just ua} = ua
 subVersion o =
   mconcat
     [ "/Bitcoin Cash Node:29.2.0",

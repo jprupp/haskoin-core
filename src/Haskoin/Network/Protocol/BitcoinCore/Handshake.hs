@@ -531,7 +531,8 @@ maybeSendPing = do
 
 -- | @MaybeDiscourageAndDisconnect@ (from line 5364), run first in every
 -- @SendMessages@. A peer with 'PermNoBan' and a manual connection are never
--- punished. A private broadcast peer, and a local one (which includes an
+-- punished: the node only logs a warning, which the machine gives as an
+-- 'Ignore' effect. A private broadcast peer, and a local one (which includes an
 -- inbound Tor peer), are disconnected without discouragement: discouraging
 -- the address of the local Tor proxy would discourage every Tor peer. Any
 -- other peer is discouraged, which disconnects every connection from its
@@ -544,8 +545,12 @@ maybeDiscourageAndDisconnect = do
     Just why -> do
       putS s {shouldDiscourage = Nothing}
       if
-        | hasPermission PermNoBan s -> return False
-        | s.connectionType == Manual -> return False
+        | hasPermission PermNoBan s -> do
+            ignore $ netProcessing 5377 "Not punishing noban peer"
+            return False
+        | s.connectionType == Manual -> do
+            ignore $ netProcessing 5383 "Not punishing manually connected peer"
+            return False
         | s.connectionType == PrivateBroadcast -> do
             disconnect Misbehaviour $
               netProcessing 5389 "Disconnecting misbehaving private broadcast peer"

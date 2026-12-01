@@ -490,6 +490,19 @@ processHeaders viaCompact hs = do
       stop
     _ -> return ()
   process "headers" $ netProcessing 3339 "ProcessNewBlockHeaders"
+  learnHeaders
+    [ ( h,
+        BlockInfo
+          { hash = headerHash h,
+            height = parent.height + i,
+            status = HeaderOnly,
+            inActiveChain = False,
+            work = parent.work + w,
+            time = h.timestamp
+          }
+      )
+    | (i, h, w) <- zip3 [1 ..] hs (scanl1 (+) (map headerWork hs))
+    ]
   let lastHeight = case verdict of
         HeadersAccepted h -> h
         _ -> parent.height + fromIntegral (length hs)
@@ -505,9 +518,10 @@ processHeaders viaCompact hs = do
             }
           known
       receivedNew = isNothing known
+  e' <- env
   when (full && not haveSync) $ do
     _ <-
-      maybeSendGetHeaders (lastH : e.locatorFrom firstPrev) $
+      maybeSendGetHeaders (e'.locatorFrom lastH) $
         netProcessing 3364 "more getheaders"
     return ()
   -- UpdatePeerStateForReceivedHeaders
@@ -557,17 +571,18 @@ headersDirectFetch lastInfo _ = do
   direct <- canDirectFetch
   when (direct && lastInfo.status /= Invalid && e.tip.work <= lastInfo.work) $ do
     s <- getS
-    let walk acc h n
-          | n > maxBlocksInTransitPerPeer = (acc, False)
-          | otherwise = case e.lookupBlock h of
-              Just bi | bi.inActiveChain -> (acc, True)
-              mbi ->
+    -- the walk stops at the active chain, or with 17 blocks to fetch; one
+    -- that does not reach the active chain is a large reorganisation
+    let walk acc h n = case e.lookupBlock h of
+          Just bi | bi.inActiveChain -> (acc, True)
+          _ | n > maxBlocksInTransitPerPeer -> (acc, False)
+          mbi ->
                 let have = maybe False ((== HaveData) . (.status)) mbi
                     requested =
                       any ((== h) . (.block)) s.blocks.inFlight || e.inFlightElsewhere h > 0
                     acc' = if have || requested then acc else h : acc
                  in case e.headerOf h of
-                      Just hd -> walk acc' hd.prev (length acc' + if have || requested then n else n)
+                      Just hd -> walk acc' hd.prev (length acc')
                       Nothing -> (acc', False)
         (toFetch, reached) = walk [] lastInfo.hash (0 :: Int)
     if not reached

@@ -590,6 +590,14 @@ empty.
 Bitcoin Cash Node has no anti-DoS headers pre-sync: low-work headers are
 stored once they validate.
 
+The locator of every `getheaders` the node sends (`CChain::GetLocator`,
+[chain:25-54], `Blocks.locatorOf`) has the block and the ten before it,
+then steps back of 2, 4, 8 and so on, each taken before the step doubles,
+and the genesis block: from height 23, the heights 23 to 13, 12, 10, 6 and
+0.
+
+[chain:25-54]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chain.cpp#L25-54
+
 ### `getblocks`
 
 `Blocks.receiveGetBlocks` ([np:2649-2727]): a locator of more than 101 is a

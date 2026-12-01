@@ -95,7 +95,8 @@ aroundNodeWith options setup tests = do
   usable <- runIO podmanUsable
   case usable of
     Left why -> around (\_ -> pendingWith ("Bitcoin Cash Node needs Podman: " <> why)) tests
-    Right () -> aroundAll (\test -> withPod (nodePod [] options) $ \p -> setup (Node (address p "rpc") p) >>= test) tests
+    Right () ->
+      aroundAll (\test -> withPod (nodePod [] options) $ \p -> setup (Node (address p "rpc") p) >>= test) tests
 
 -- | 'aroundNodeWith' for a node that takes peers: it listens on its
 -- port of regtest, 18444, which is bridged to a socket of its pod as the

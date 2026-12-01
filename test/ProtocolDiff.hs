@@ -147,6 +147,8 @@ data Target n = Target
     nonces :: IORef Word64,
     -- | the tips of the chain of the node when it was last read
     tipsSeen :: IORef (Maybe Value),
+    -- | the blocks and headers read so far, by the call that read them
+    answers :: IORef (Map.Map (Text, String) Value),
     -- | the listener for the connections the node opens, and its address
     listener :: IORef (Maybe (Address, String)),
     -- | the fields of @getpeerinfo@ to compare with the machine's state
@@ -173,6 +175,7 @@ newTarget n net m ps o fields t = do
     <*> newIORef 0
     <*> newIORef 0x7e570000
     <*> newIORef Nothing
+    <*> newIORef Map.empty
     <*> newIORef Nothing
     <*> pure fields
 
@@ -196,8 +199,19 @@ refreshChain tg = do
   tips <- tg.ops.call "getchaintips" []
   seen <- readIORef tg.tipsSeen
   when (seen /= Just tips) $ do
-    readIORef tg.chain >>= chainEnv tg.ops >>= writeIORef tg.chain
+    readIORef tg.chain >>= chainEnv tg.ops cached >>= writeIORef tg.chain
     writeIORef tg.tipsSeen (Just tips)
+  where
+    -- blocks and headers do not change: each is read once
+    cached method params = do
+      let k = (method, show params)
+      m <- readIORef tg.answers
+      case Map.lookup k m of
+        Just v -> return v
+        Nothing -> do
+          v <- tg.ops.call method params
+          modifyIORef' tg.answers (Map.insert k v)
+          return v
 
 -- | The environment of a machine for the chain of a node, read by RPC:
 -- every block of the active chain with its data, the headers of the other
@@ -205,12 +219,12 @@ refreshChain tg = do
 -- it never got), the tip, the best header (the tip of most work, which
 -- may be a header only) and the locators. The node is out of initial
 -- block download once its tip is recent.
-chainEnv :: NodeOps -> Env n -> IO (Env n)
-chainEnv o e = do
+chainEnv :: NodeOps -> (Text -> [Value] -> IO Value) -> Env n -> IO (Env n)
+chainEnv o cached e = do
   height <- intOf <$> o.call "getblockcount" []
   blocks <- forM [0 .. height] $ \h -> do
     String hash <- o.call "getblockhash" [A.toJSON h]
-    String hex <- o.call "getblock" [String hash, A.toJSON (0 :: Int)]
+    String hex <- cached "getblock" [String hash, A.toJSON (0 :: Int)]
     case decodeHex hex >>= either (const Nothing) Just . runGetS deserialize of
       Just b -> return (b :: Block)
       Nothing -> fail ("No block at height " <> show h)
@@ -235,11 +249,16 @@ chainEnv o e = do
           st `elem` ["headers-only", "valid-headers", "valid-fork"],
           Just (String th) <- [KM.lookup "hash" t]
         ]
-  known <- foldM (sideChain o) active others
+  known <- foldM (sideChain cached) active others
   let byHash = known
       byHeight = Map.fromList [(i.height, i) | i <- infos]
       tipInfo = last infos
-      best = foldl (\x (i, _, _) -> if i.work > x.work then i else x) tipInfo (Map.elems byHash)
+      -- on a tie of work the node keeps the header it saw first, and the
+      -- tests send their headers before the node mines blocks of the same
+      -- height: a header off the active chain wins a tie
+      better :: BlockInfo -> BlockInfo -> Bool
+      better i x = i.work > x.work || (i.work == x.work && not i.inActiveChain)
+      best = foldl (\x (i, _, _) -> if better i x then i else x) tipInfo (Map.elems byHash)
       ancestors h = case Map.lookup h byHash of
         Nothing -> []
         Just (i, hdr, _) -> i : (if i.height == 0 then [] else ancestors hdr.prev)
@@ -277,18 +296,18 @@ chainEnv o e = do
 -- | Add the headers of a tip that is not active, back to the first one
 -- already known.
 sideChain ::
-  NodeOps ->
+  (Text -> [Value] -> IO Value) ->
   Map.Map BlockHash (BlockInfo, BlockHeader, Maybe Block) ->
   Value ->
   IO (Map.Map BlockHash (BlockInfo, BlockHeader, Maybe Block))
-sideChain o known hashV = do
-  String hex <- o.call "getblockheader" [hashV, Bool False]
+sideChain cached known hashV = do
+  String hex <- cached "getblockheader" [hashV, Bool False]
   case decodeHex hex >>= either (const Nothing) Just . runGetS deserialize of
     Nothing -> return known
     Just hdr
       | Map.member (headerHash hdr) known -> return known
       | otherwise -> do
-          known' <- sideChain o known (String (blockHashToHex hdr.prev))
+          known' <- sideChain cached known (String (blockHashToHex hdr.prev))
           case Map.lookup hdr.prev known' of
             Nothing -> return known'
             Just (p, _, _) ->
@@ -458,6 +477,7 @@ runScenario tg sc = do
             _ <- tg.ops.call "setmocktime" [A.toJSON (t + n)]
             return (t + n)
           _ -> return t
+        refreshChain tg
         e <- envAt t'
         -- the machine
         input <- case s of
@@ -471,8 +491,9 @@ runScenario tg sc = do
           AnswerPing -> maybe [] (\n -> [Receive (MPong (Pong n))]) <$> readIORef lastMachinePing
           AtNode act -> act tg
         -- an action at the node can change the chain
+        refreshChain tg
         e' <- envAt t'
-        let (c1, es) = feed e' c (input <> [Tick])
+        let (c1, esIn) = feed e' c input
         -- the node
         case s of
           Msg m -> sendMessage w m
@@ -485,28 +506,34 @@ runScenario tg sc = do
           AtNode _ -> threadDelay 300000
           Advance _ -> threadDelay 300000
           Sleep _ -> threadDelay 300000
-        -- the barrier, once the machine has finished the handshake
-        (c2, esB, got) <-
-          if handshakeDone c1 && not (closedConn c1)
+        -- the barrier, once the machine has finished the handshake. The
+        -- pass of SendMessages that follows the message (the 'Tick') sees
+        -- the chain as the node left it after the message, such as headers
+        -- it accepted: the machine runs it once the node is done.
+        let barrier = handshakeDone c1 && not (closedConn c1)
+        k <- readIORef tg.nonces
+        writeIORef tg.nonces (k + 1)
+        let answers = any (isPong k) (snd (feed e' c1 [Tick, Receive (MPing (Ping k))]))
+        got <-
+          if barrier && answers
             then do
-              k <- readIORef tg.nonces
-              writeIORef tg.nonces (k + 1)
               sendMessage w (MPing (Ping k))
-              let (c2, esB) = feed e' c1 [Receive (MPing (Ping k)), Tick]
-              if any (isPong k) esB
-                then do
-                  (got, _) <- receiveUntil w 5000 (== Got (MPong (Pong k)))
-                  return (c2, filter (not . isPong k) esB, filter (/= Got (MPong (Pong k))) got)
-                else do
-                  -- the machine does not answer the ping (a peer of
-                  -- version 60000 or less): a pong of the node shows
-                  got <- receiveQuiet w 400
-                  return (c2, esB, got)
+              filter (/= Got (MPong (Pong k))) . fst <$> receiveUntil w 5000 (== Got (MPong (Pong k)))
             else do
-              got <- receiveQuiet w 400
-              return (c1, [], got)
+              -- before the handshake, or for a peer of version 60000 or
+              -- less, which gets no pong: wait until the node is quiet,
+              -- and a pong of the node shows
+              when barrier $ sendMessage w (MPing (Ping k))
+              receiveQuiet w 400
+        refreshChain tg
+        e'' <- envAt t'
+        let (c1', esT) = feed e'' c1 [Tick]
+            (c2, esB)
+              | barrier = feed e'' c1' [Receive (MPing (Ping k)), Tick]
+              | otherwise = (c1', [])
+            es = esIn <> esT
         writeIORef machineConn c2
-        let allEs = es <> esB
+        let allEs = es <> filter (not . isPong k) esB
         forM_ (nodePing got) (writeIORef lastNodePing . Just)
         forM_ (machinePing allEs) (writeIORef lastMachinePing . Just)
         modifyIORef' nodeRows (describeAll got :)
@@ -531,7 +558,7 @@ runScenario tg sc = do
     -- at random: once the clock moves it is not compared
     let moved = not (null ([() | Advance _ <- sc.steps] <> [() | Sleep _ <- sc.steps]))
         ignoredAll = sc.ignored <> ["feefilter" | moved]
-        keep = filter (`notElem` ignoredAll) . map T.strip
+        keep = filter (\x -> take 1 (T.words x) `notElem` map pure ignoredAll) . map T.strip
         cut = filter (not . T.null)
         projectRows = map (cut . keep)
     return (Outcome (projectRows nodeT) ns ni, Outcome (projectRows machineT) ms mi)
@@ -661,11 +688,12 @@ machineSent es = [m | Effect (Send m) _ <- es]
 
 -- | The scores in the effects: each 'Misbehave' of Bitcoin Cash Node, and
 -- 1 for a disconnection for misbehaviour by Bitcoin Core, which has no
--- score.
+-- score, or for its warning that it does not punish a peer.
 scoresOf :: Machine n -> [Effect n] -> [Int]
 scoresOf m = mapMaybe $ \case
   Effect (Misbehave n) _ -> Just n
   Effect (Disconnect Misbehaviour) _ | BitcoinCore _ <- m -> Just 1
+  Effect Ignore c | BitcoinCore _ <- m, "Not punishing" `T.isPrefixOf` c.reason -> Just 1
   _ -> Nothing
 
 describeAll :: [Incoming] -> [Text]
