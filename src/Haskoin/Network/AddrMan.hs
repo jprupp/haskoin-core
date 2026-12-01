@@ -122,6 +122,7 @@ module Haskoin.Network.AddrMan
     size,
     AddressPosition (..),
     findAddressEntry,
+    findInfo,
     getEntries,
     checkAddrMan,
     collisionCount,

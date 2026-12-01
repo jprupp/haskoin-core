@@ -53,6 +53,7 @@ module Haskoin.Network.AddrMan.Internal
     size,
     AddressPosition (..),
     findAddressEntry,
+    findInfo,
     getEntries,
     checkAddrMan,
     collisionCount,
@@ -80,6 +81,7 @@ module Haskoin.Network.AddrMan.Internal
     testWindow,
 
     -- * The state machine
+    lookupId,
     empty,
     check,
     create,
@@ -453,6 +455,10 @@ draw f m = let (a, g) = f m.gen in (a, m {gen = g})
 
 info :: AddrMan -> Int -> Maybe AddrInfo
 info m i = IntMap.lookup i m.infos
+
+-- | The entry of an identifier.
+lookupId :: Int -> AddrMan -> Maybe AddrInfo
+lookupId i m = info m i
 
 modifyInfo :: Int -> (AddrInfo -> AddrInfo) -> AddrMan -> AddrMan
 modifyInfo i f m = m {infos = IntMap.adjust f i m.infos}
@@ -1054,6 +1060,12 @@ size net inNew = checked $ \m -> case net of
       Just True -> (c1, m)
       Just False -> (c2, m)
       Nothing -> (c1 + c2, m)
+
+-- | What the manager knows of an address (@Find@), without the checks of
+-- a public operation: for Bitcoin Core the entry of the address and port,
+-- for Bitcoin Cash Node the entry of the address, whatever its port.
+findInfo :: Service -> AddrMan -> Maybe AddrInfo
+findInfo s m = snd <$> find m s
 
 -- | Where an address is (@AddrMan::FindAddressEntry@, for tests): for a new
 -- address, the bucket and place of its first source.
