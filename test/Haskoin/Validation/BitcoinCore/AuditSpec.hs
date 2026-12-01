@@ -1152,6 +1152,29 @@ bytesSpec = do
     it "reads the forms made by hand as the node" $ \f -> do
       found <- forM (handBytes f) $ \(name, raw) -> fmap ((name <> ": ") <>) <$> sameBytes f raw
       [x | Just x <- found] `shouldBe` []
+    it "reads the bytes of a block as the node" $ \f -> do
+      let block = build f (plan f 0 [])
+          header = runPutS (serialize block.header)
+          coinbase = B.concat (map (runPutS . serialize) block.txs)
+          empty = runPutS (serialize block.header {merkle = (nullOutPoint.hash).get})
+          library bytes = case runGetS deserialize bytes :: Either String Block of
+            Left _ -> Left ()
+            Right b -> Right (libraryBlockVerdict f b)
+          cases =
+            [ ("a block", header <> B.singleton 1 <> coinbase, Right Nothing),
+              ("a block and bytes after it", header <> B.singleton 1 <> coinbase <> B.pack [1, 2, 3], Right Nothing),
+              ("a count of transactions in three bytes", header <> B.pack [0xfd, 1, 0] <> coinbase, Left ()),
+              ("a count of two for one transaction", header <> B.singleton 2 <> coinbase, Left ()),
+              ("a count of none, before a transaction", header <> B.singleton 0 <> coinbase, Right (Just "bad-txnmrklroot")),
+              ("no transaction, and the root of none", empty <> B.singleton 0, Right (Just "bad-blk-length")),
+              ("a header alone", header, Left ()),
+              ("a header cut short", B.take 79 header, Left ())
+            ]
+      found <- forM cases $ \(name, bytes, expected) -> do
+        n <- nodeBytes f bytes
+        let n' = either (const (Left ())) Right n
+        return [name <> ": node " <> show n <> ", library " <> show (library bytes) | n' /= expected || library bytes /= expected]
+      concat found `shouldBe` []
     it "reads transactions changed at random as the node" $ \f -> do
       let cases =
             [ foldr mutate (runPutS (serialize tx)) ms
@@ -1226,12 +1249,17 @@ genNearStandard = do
         ]
     genCount = oneof [B.singleton . (0x50 +) <$> choose (0, 16), pushData . encodeNum <$> choose (0, 22), pure (B.pack [1, 1])]
     genMultisigScript = do
-      m <- genCount
       n <- chooseInt (0, 4)
-      keys <- vectorOf n genKey
-      encoded <- forM keys $ \k -> elements [pushData k, B.pack [0x4c, fromIntegral (B.length k)] <> k]
-      count <- frequency [(4, pure (B.singleton (0x50 + fromIntegral n))), (1, genCount), (1, pure (pushData (encodeNum (fromIntegral n))))]
-      end <- elements [B.singleton 0xae, B.singleton 0xae, B.pack [0xae, 0xae], B.singleton 0xaf]
+      m <- frequency [(5, B.singleton . (0x50 +) <$> choose (1, fromIntegral (max 1 n))), (1, genCount)]
+      keys <- vectorOf n (frequency [(8, elements [pubOf 1, pubUOf 1, B.cons 6 (B.drop 1 (pubUOf 1))]), (1, genKey)])
+      encoded <- forM keys $ \k -> elements [pushData k, pushData k, B.pack [0x4c, fromIntegral (B.length k)] <> k]
+      count <-
+        frequency
+          [ (6, pure (B.singleton (0x50 + fromIntegral n))),
+            (1, genCount),
+            (1, pure (pushData (encodeNum (fromIntegral n))))
+          ]
+      end <- elements [B.singleton 0xae, B.singleton 0xae, B.pack [0xae, 0xae], B.singleton 0xaf, B.pack [0x61, 0xae]]
       return (m <> B.concat encoded <> count <> end)
 
 {- Time -}
