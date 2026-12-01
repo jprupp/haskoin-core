@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
@@ -66,9 +67,7 @@ module Haskoin.Network.Protocol.BitcoinCore.Machine
 where
 
 import Control.Applicative ((<|>))
-import Control.Monad (unless, when)
-import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
-import Control.Monad.State.Strict qualified as S
+import Control.Monad (ap, liftM, unless, when)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Maybe (mapMaybe)
@@ -86,31 +85,58 @@ data Run = Run
     effects :: ![Effect 'Core]
   }
 
--- | The monad of the handlers: a state, and an early exit.
-type M = ExceptT () (S.State Run)
+-- | The monad of the handlers: a function from the 'Run' before to a
+-- result and the 'Run' after, with an early exit: 'Nothing' is a handler
+-- that called 'stop', and keeps what it did up to there. It does what a
+-- state monad with an exception would, written out so that the library
+-- needs no monad transformer.
+newtype M a = M (Run -> (Maybe a, Run))
+
+instance Functor M where
+  fmap = liftM
+
+instance Applicative M where
+  pure a = M (\r -> (Just a, r))
+  (<*>) = ap
+
+instance Monad M where
+  M f >>= k = M $ \r -> case f r of
+    (Just a, r') -> case k a of
+      M g -> g r'
+    (Nothing, r') -> (Nothing, r')
 
 -- | Run a handler: the new state and the effects in the order they
 -- happened.
 runM :: Options -> Env 'Core -> State -> M () -> (State, [Effect 'Core])
 runM o e s m =
-  let r = S.execState (runExceptT (scoped m)) (Run o e s [])
+  let r = execM (scoped m) (Run o e s [])
    in (r.state, reverse r.effects)
+  where
+    execM (M f) r0 = snd (f r0)
 
 -- | Return from the handler now, keeping what it did so far.
 stop :: M a
-stop = throwError ()
+stop = M (\r -> (Nothing, r))
 
 -- | Run a sub-handler; its 'stop' returns to here.
 scoped :: M () -> M ()
-scoped m = catchError m (\() -> return ())
+scoped (M f) = M (\r -> case f r of (_, r') -> (Just (), r'))
+
+-- | A part of the 'Run'.
+gets :: (Run -> a) -> M a
+gets g = M (\r -> (Just (g r), r))
+
+-- | Change the 'Run', forcing the new one.
+modify' :: (Run -> Run) -> M ()
+modify' g = M (\r -> let !r' = g r in (Just (), r'))
 
 -- | The options of the node.
 opts :: M Options
-opts = S.gets (.options)
+opts = gets (.options)
 
 -- | The environment of this step.
 env :: M (Env 'Core)
-env = S.gets (.environment)
+env = gets (.environment)
 
 -- | Headers that validation has just accepted join the block index for the
 -- rest of the step, as @ProcessNewBlockHeaders@ adds them upstream before
@@ -120,7 +146,7 @@ env = S.gets (.environment)
 -- The locator of a new header (@GetLocator@) is built here, by walking its
 -- ancestors: the t'Env' cannot know it yet.
 learnHeaders :: [(BlockHeader, BlockInfo)] -> M ()
-learnHeaders xs = S.modify' $ \r ->
+learnHeaders xs = modify' $ \r ->
   let e = r.environment
       known = Map.fromList [(i.hash, (h, i)) | (h, i) <- xs]
       lookup' h = e.lookupBlock h <|> (snd <$> Map.lookup h known)
@@ -158,19 +184,19 @@ locatorHeights = go 1 (0 :: Int)
 
 -- | The time of this step.
 now :: M Micros
-now = S.gets (.environment.now)
+now = gets (.environment.now)
 
 -- | The state of the peer.
 getS :: M State
-getS = S.gets (.state)
+getS = gets (.state)
 
 -- | Replace the state of the peer.
 putS :: State -> M ()
-putS s = S.modify' $ \r -> r {state = s}
+putS s = modify' $ \r -> r {state = s}
 
 -- | Change the state of the peer.
 modifyS :: (State -> State) -> M ()
-modifyS f = S.modify' $ \r -> r {state = f r.state}
+modifyS f = modify' $ \r -> r {state = f r.state}
 
 -- | Change the block download state.
 modifyBlocks :: (BlockState -> BlockState) -> M ()
@@ -182,7 +208,7 @@ modifyTxRelay f = modifyS $ \s -> s {txRelay = f <$> s.txRelay}
 
 -- | Record an effect.
 emit :: Action 'Core -> Cite -> M ()
-emit a c = S.modify' $ \r -> r {effects = Effect a c : r.effects}
+emit a c = modify' $ \r -> r {effects = Effect a c : r.effects}
 
 -- | Send a message, and note the time of the last send for the inactivity
 -- checks. On a private broadcast connection, only the messages that
