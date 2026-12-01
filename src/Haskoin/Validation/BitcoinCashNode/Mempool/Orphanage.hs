@@ -23,7 +23,7 @@
 -- it go to the work set of the peer that sent them, to be tried again.
 --
 -- The order is the node's: orphans by transaction id as a number
--- ('txIdKey'), a list for random eviction kept as the node keeps its
+-- ('Haskoin.Validation.BitcoinCashNode.Transaction.txIdKey'), a list for random eviction kept as the node keeps its
 -- vector (the last moves into the hole of the one erased), work sets in
 -- the order of the ids. The node draws the random position from its own
 -- generator; here the caller passes the function that draws it, so that a

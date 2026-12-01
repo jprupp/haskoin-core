@@ -72,7 +72,7 @@
 --
 -- The clock, the coins of the chain, the context of the next block, the
 -- settings of the node and the tweak of a new filter of rejected proofs
--- are arguments (t'AcceptEnv'); the result is a new pool, with what left
+-- are arguments (the type @AcceptEnv@); the result is a new pool, with what left
 -- it and what the node signals ('AcceptEvent').
 module Haskoin.Validation.BitcoinCashNode.Mempool.Accept
   ( -- * Settings

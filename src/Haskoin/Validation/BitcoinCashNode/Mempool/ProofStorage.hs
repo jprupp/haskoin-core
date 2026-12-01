@@ -216,7 +216,7 @@ add p s
 -- | @addOrphan@: store a proof as an orphan, sent by this peer, at this
 -- time. A proof already stored becomes an orphan, unless the flag asks
 -- to leave existing proofs alone, and keeps its first peer and its first
--- time stamp. May drop the oldest orphans ('checkOrphanLimit').
+-- time stamp. May drop the oldest orphans (@checkOrphanLimit@).
 addOrphan :: Int64 -> DoubleSpendProof -> NodeId -> Bool -> ProofStorage -> (Bool, ProofStorage)
 addOrphan now p peer onlyIfNotExists s0
   | onlyIfNotExists && HM.member p.dspId s0.proofs = (False, s0)

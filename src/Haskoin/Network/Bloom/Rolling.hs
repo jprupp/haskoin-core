@@ -21,7 +21,7 @@
 -- inventory a peer already knows.
 --
 -- A rolling filter remembers at least the last @n@ entries inserted, and
--- forgets older ones in batches: it keeps three generations of @n / 2@
+-- forgets older ones in batches: it keeps three generations of half of @n@
 -- entries each, two bits per position telling which generation set it,
 -- and wipes the oldest generation when a new one starts. An answer of
 -- 'False' from 'rollingContains' is certain; 'True' may be a false positive
@@ -41,7 +41,7 @@
 --
 -- The node keeps an array of 64-bit words, two words for each 64 positions.
 -- A persistent array would copy all of it at each insert, so the words are
--- kept in an 'IM.IntMap' of the non-zero pairs: an insert costs a few
+-- kept in an 'Data.IntMap.Strict.IntMap' of the non-zero pairs: an insert costs a few
 -- logarithmic updates, and the filter is a value that a pure state machine
 -- can hold. A filter of 120,000 entries at a rate of one in a million (the
 -- @recentRejects@ of the nodes) has 80,875 pairs of words.

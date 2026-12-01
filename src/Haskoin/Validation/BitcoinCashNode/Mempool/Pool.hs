@@ -23,7 +23,7 @@
 -- Bitcoin Cash Node took Bitcoin Core's mempool and removed most of it in
 -- May 2021. What is left:
 --
--- * Each entry has an /entry id/, given in the order the entries came, and
+-- * Each entry has an entry id, given in the order the entries came, and
 --   a transaction always comes after the transactions it spends: the order
 --   of the ids is a topological order. It is the only order the pool keeps
 --   besides the fee rate.
@@ -47,7 +47,7 @@
 -- ("Haskoin.Validation.BitcoinCashNode.Mempool.Accept"). It has what
 -- Bitcoin Core does not: double-spend proofs attached to entries, and
 -- virtual sizes from the signature checks of a transaction
--- ('virtualTransactionSize').
+-- ('Haskoin.Validation.BitcoinCashNode.Policy.virtualTransactionSize').
 --
 -- = The operations
 --
@@ -209,7 +209,7 @@ data Entry = Entry
     time :: !Int64,
     spendsCoinbase :: !Bool,
     sigChecks :: !Int,
-    -- | 'virtualTransactionSize' of the size and the signature checks
+    -- | 'Haskoin.Validation.BitcoinCashNode.Policy.virtualTransactionSize' of the size and the signature checks
     virtualSize :: !Int,
     -- | the delta of @prioritisetransaction@
     feeDelta :: !Int64,
@@ -974,7 +974,7 @@ defaultTemplateOptions =
 -- @ContextualCheckTransaction@ at the height and median time past of the
 -- block), and gives up after 1,000 failures in a row when the block is
 -- within 1,000 bytes of full. The block holds them in the order of their
--- ids ('txIdKey'), after the coinbase.
+-- ids ('Haskoin.Validation.BitcoinCashNode.Transaction.txIdKey'), after the coinbase.
 blockTemplate :: TemplateOptions -> (Tx -> Bool) -> Pool -> [Entry]
 blockTemplate opts final p = reverse (go (Map.elems p.byRate) Seq.empty IM.empty IS.empty 1000 100 0 [])
   where
