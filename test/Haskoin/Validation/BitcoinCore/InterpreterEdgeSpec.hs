@@ -29,6 +29,7 @@ import Haskoin.Validation.BitcoinCore.Interpreter
 import Haskoin.Validation.BitcoinCore.Interpreter.Number
 import Haskoin.Validation.BitcoinCore.Interpreter.Script (findAndDelete, pushData)
 import Haskoin.Validation.BitcoinCore.Interpreter.SigHash (schnorrSigHash)
+import Haskoin.Validation.BitcoinCore.Interpreter.Signature (checkLowS, isValidSignatureEncoding, parseDerLax)
 import Haskoin.Validation.BitcoinCore.Interpreter.Verify (tapleafHash, witnessSerializedSize)
 import Haskoin.Validation.BitcoinCore.InterpreterSpec
   ( key0XOnly,
@@ -44,6 +45,7 @@ import Test.QuickCheck (choose, forAll)
 spec :: Spec
 spec = describe "Interpreter of Bitcoin Core, edges" $ do
   numberSpec
+  signatureSpec
   findAndDeleteSpec
   limitSpec
   constScriptCodeSpec
@@ -111,6 +113,41 @@ numberSpec = describe "script numbers" $ do
       `shouldBe` Left ErrScriptNum
     spendWith cltv B.empty (script "0x05 0xffffffff80 CHECKLOCKTIMEVERIFY") []
       `shouldBe` Left ErrNegativeLockTime
+
+{- Signatures -}
+
+-- | A DER signature, without its hash type, of R 1 and an S of 32 bytes.
+derWithS :: ByteString -> ByteString
+derWithS sValue = B.pack [0x30, 0x25, 0x02, 0x01, 0x01, 0x02, 0x20] <> sValue
+
+signatureSpec :: Spec
+signatureSpec = describe "signatures" $ do
+  it "takes an S of half the order as low, and one more as high" $ do
+    let half =
+          mconcat
+            [ hex "7fffffffffffffffffffffffffffffff",
+              hex "5d576e7357a4501ddfe92f46681b20a0"
+            ]
+        halfPlusOne =
+          mconcat
+            [ hex "7fffffffffffffffffffffffffffffff",
+              hex "5d576e7357a4501ddfe92f46681b20a1"
+            ]
+    checkLowS (derWithS half) `shouldBe` True
+    checkLowS (derWithS halfPlusOne) `shouldBe` False
+  it "reads a value not below the order as zero, which is low" $ do
+    let order =
+          mconcat
+            [ hex "00ffffffffffffffffffffffffffffff",
+              hex "febaaedce6af48a03bbfd25e8cd0364141"
+            ]
+        sig = B.pack [0x30, 0x26, 0x02, 0x01, 0x01, 0x02, 0x21] <> order
+    parseDerLax sig `shouldBe` Just (B.replicate 32 0, B.replicate 32 0)
+    checkLowS sig `shouldBe` True
+  it "reads lengths of several bytes, as the lax parser of the node does" $ do
+    let sig = B.pack [0x30, 0x84, 0, 0, 0, 0, 0x02, 0x81, 0x01, 0x01, 0x02, 0x01, 0x02]
+    parseDerLax sig `shouldBe` Just (B.replicate 31 0 <> B.singleton 1, B.replicate 31 0 <> B.singleton 2)
+    isValidSignatureEncoding (sig <> B.singleton 1) `shouldBe` False
 
 {- FindAndDelete -}
 
