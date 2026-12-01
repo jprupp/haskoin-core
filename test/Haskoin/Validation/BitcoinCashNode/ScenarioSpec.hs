@@ -64,7 +64,7 @@ import Haskoin.Validation.BitcoinCashNode.Block
 import Haskoin.Validation.BitcoinCashNode.Interpreter (ScriptError (..), blockFlags, signatureHash, txContext)
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Opcode
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Script (pushDataScript)
-import Haskoin.Validation.BitcoinCashNode.Policy (acceptToMemoryPool, defaultPolicy)
+import Haskoin.Validation.BitcoinCashNode.Policy (Accepted (..), Policy (..), acceptToMemoryPool, defaultPolicy)
 import Haskoin.Validation.BitcoinCashNode.Transaction
 import Haskoin.Validation.BitcoinCashNode.TransactionSpec (ctxAt)
 import Haskoin.Validation.Common (Utxo (..), UtxoView)
@@ -586,6 +586,11 @@ mempool coins tx = either (Just . rejectReason) (const Nothing) (acceptToMemoryP
 parentState :: AblaState
 parentState = initialState (ablaConfig net) 1000
 
+-- | The mempool with another policy.
+mempoolWith :: Policy -> [(OutPoint, Utxo)] -> Tx -> Verdict
+mempoolWith policy coins tx =
+  either (Just . rejectReason) (const Nothing) (acceptToMemoryPool policy net (ctxAt height) (viewWith coins) tx)
+
 -- | Block 200 of these transactions, as the node checks it.
 inBlock :: [(OutPoint, Utxo)] -> [Tx] -> Either BlockError BlockValid
 inBlock coins txs =
@@ -626,6 +631,36 @@ spec = describe "BCHN scenarios on regtest" $ do
     fmap (.sigChecks) r `shouldBe` Right 12
     fmap (.abla) r `shouldBe` fmap (\v -> Just (nextBlockState (ablaConfig net) v.size parentState)) r
     fmap (.limit) r `shouldBe` Right 32000000
+  it "refuses a transaction over 3000 signature checks, in the mempool and in a block" $ do
+    -- 13 inputs of 233 checks each, the most that the rule of density of
+    -- relay lets an input script of 10,000 bytes make: the 13th crosses
+    -- the limit. Relay refuses the size of such a transaction first, so
+    -- the mempool here does not require standard transactions.
+    let datasig = exportSig (signHash (keyOf 21) (sha256 B.empty))
+        lock =
+          ops [OP_DROP]
+            <> push (B.pack [0xe9, 0x00])
+            <> ops [OP_BEGIN]
+            <> push datasig
+            <> ops [OP_0]
+            <> push (pubOf 21)
+            <> ops [OP_CHECKDATASIGVERIFY, OP_1SUB, OP_DUP, OP_NOT, OP_UNTIL, OP_DROP, OP_1]
+        coins =
+          [ (OutPoint (TxHash (sha256 (B.pack [fromIntegral k]))) 0, Utxo (TxOut fund lock) fundingHeight False)
+          | k <- [1 .. 13 :: Int]
+          ]
+        blob = pushDataScript (B.replicate 9990 0x5a)
+        tx = (payOn coins [TxOut 1000000 (p2pkhOf 99)]) {inputs = [TxIn op blob 0xffffffff | (op, _) <- coins]}
+        relaxed = defaultPolicy {requireStandard = False}
+    mempoolWith relaxed coins tx
+      `shouldBe` Just "non-mandatory-script-verify-flag (Validation resources exceeded (SigChecks))"
+    fmap (const ()) (acceptToMemoryPool relaxed net (ctxAt height) (viewWith coins) tx)
+      `shouldBe` Left (TxScriptNonMandatory 12 ErrSigChecksLimitExceeded)
+    -- twelve inputs pass, with 233 checks each
+    let twelve = tx {inputs = take 12 tx.inputs, outputs = [TxOut 900000 (p2pkhOf 99)]}
+    fmap (.sigChecks) (acceptToMemoryPool relaxed net (ctxAt height) (viewWith coins) twelve) `shouldBe` Right 2796
+    fmap (const ()) (inBlock coins [tx]) `shouldBe` Left (BlockTxSigChecks 1)
+    fmap (.sigChecks) (inBlock coins [twelve]) `shouldBe` Right 2796
   it "trusts the script cache as the node does" $ do
     let s = scenarioAt 1
         c = coinsFor !! 1
