@@ -62,7 +62,6 @@ module Haskoin.Network.Protocol.BitcoinCashNode.Handshake
 where
 
 import Control.Monad (forM_, replicateM, unless, when)
-import Control.Monad.RWS.Strict (get, gets, modify')
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS

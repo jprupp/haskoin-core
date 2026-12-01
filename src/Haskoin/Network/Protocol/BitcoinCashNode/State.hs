@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE MonoLocalBinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
@@ -56,6 +57,9 @@ module Haskoin.Network.Protocol.BitcoinCashNode.State
     -- * Handlers
     M,
     runM,
+    get,
+    gets,
+    modify',
     options,
     env,
     nowM,
@@ -80,8 +84,7 @@ module Haskoin.Network.Protocol.BitcoinCashNode.State
 where
 
 import Control.DeepSeq (NFData)
-import Control.Monad (when)
-import Control.Monad.RWS.Strict (RWS, asks, get, gets, modify', runRWS, tell)
+import Control.Monad (ap, liftM, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Int (Int32, Int64)
@@ -450,29 +453,58 @@ type AddrKey = (Word8, ByteString, Word16)
 addrKey :: NetworkAddressV2 -> AddrKey
 addrKey a = (addressNetworkId a.network, a.address, a.port)
 
--- | The language of the handlers: a reader of the options and the
--- environment, a writer of effects, and the state.
-type M = RWS (Options, Env 'Bchn) [Effect 'Bchn] State
+-- | The language of the handlers: a function of the options and the
+-- environment, the state before and the effects so far (last first), to a
+-- result, the state after and the effects. It does what a reader, writer
+-- and state monad would, written out so that the library needs no monad
+-- transformer, and it keeps the effects in a list built from its head, so
+-- that a handler that emits many costs no repeated append.
+newtype M a = M ((Options, Env 'Bchn) -> State -> [Effect 'Bchn] -> (a, State, [Effect 'Bchn]))
+
+instance Functor M where
+  fmap = liftM
+
+instance Applicative M where
+  pure a = M (\_ s es -> (a, s, es))
+  (<*>) = ap
+
+instance Monad M where
+  M f >>= k = M $ \r s es -> case f r s es of
+    (a, s', es') -> case k a of
+      M g -> g r s' es'
 
 -- | Run a handler.
 runM :: Options -> Env 'Bchn -> State -> M () -> (State, [Effect 'Bchn])
-runM o e s m = let ((), s', es) = runRWS m (o, e) s in (s', es)
+runM o e s (M f) = case f (o, e) s [] of
+  ((), s', es) -> (s', reverse es)
+
+-- | The state.
+get :: M State
+get = M (\_ s es -> (s, s, es))
+
+-- | A part of the state.
+gets :: (State -> a) -> M a
+gets f = M (\_ s es -> (f s, s, es))
+
+-- | Change the state, forcing the new one.
+modify' :: (State -> State) -> M ()
+modify' f = M (\_ s es -> let !s' = f s in ((), s', es))
 
 -- | The options.
 options :: M Options
-options = asks fst
+options = M (\(o, _) s es -> (o, s, es))
 
 -- | The environment.
 env :: M (Env 'Bchn)
-env = asks snd
+env = M (\(_, e) s es -> (e, s, es))
 
 -- | The current time.
 nowM :: M Micros
-nowM = asks (\(_, e) -> e.now)
+nowM = (.now) <$> env
 
 -- | Produce an effect.
 emit :: Action 'Bchn -> Cite -> M ()
-emit a c = tell [Effect a c]
+emit a c = M (\_ s es -> ((), s, Effect a c : es))
 
 -- | Send a message, and note the time for the inactivity check.
 send :: Message -> Cite -> M ()

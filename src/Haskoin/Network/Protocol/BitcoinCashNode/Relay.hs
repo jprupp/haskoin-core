@@ -77,7 +77,6 @@ module Haskoin.Network.Protocol.BitcoinCashNode.Relay
 where
 
 import Control.Monad (foldM, forM_, unless, when)
-import Control.Monad.RWS.Strict (get, gets, modify')
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS

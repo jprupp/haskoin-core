@@ -166,7 +166,6 @@ module Haskoin.Network.Protocol.BitcoinCashNode
 where
 
 import Control.Monad (forM_, unless, void, when)
-import Control.Monad.RWS.Strict (get, gets, modify')
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Bytes.Get (getWord64le, runGetS)
