@@ -88,8 +88,9 @@ data LockPoints = LockPoints
     -- from, a coin of the pool excepted (@maxInputBlock@)
     maxInputHeight :: !BlockHeight,
     -- | that block, which must stay in the chain for the lock points to
-    -- hold
-    maxInputBlock :: !BlockHash
+    -- hold; 'Nothing' if the caller did not know it, and then the lock
+    -- points are computed again after any reorganisation
+    maxInputBlock :: !(Maybe BlockHash)
   }
   deriving (Eq, Show)
 
@@ -200,13 +201,20 @@ class MempoolEngine p where
   -- known whether the transaction is in the pool or not (@mapDeltas@)
   feeDelta :: p -> TxHash -> Int64
 
-  -- | @GetMinFee()@: the fee rate in satoshi per thousand virtual bytes
-  -- that a full pool asks for, 0 when it is not full
-  minFeeRate :: p -> Int64
+  -- | @GetMinFee()@ at a time in seconds: the fee rate in satoshi per
+  -- thousand virtual bytes that a full pool asks for, 0 when it is not
+  -- full, and the pool with the rate decayed to that time (the node keeps
+  -- the decay in @mutable@ fields, so that even a refused transaction
+  -- moves it)
+  minFeeRate :: Int64 -> p -> (Int64, p)
 
   -- | @GetSequence@: the place in the order of entry of the next
   -- transaction
-  nextSequence :: p -> Word64
+  currentSequence :: p -> Word64
+
+  -- | @GetAndIncrementSequence@, as the notice of a new transaction
+  -- (@TransactionAddedToMempool@) takes a number
+  bumpSequence :: p -> p
 
   -- | @GetAncestors@ at the main level: the ids of the entries the entry
   -- of this id descends from, itself included
@@ -240,10 +248,10 @@ class MempoolEngine p where
   -- transaction that is not in the pool, the descendants of its outputs
   removeRecursive :: RemovalReason -> Tx -> p -> p
 
-  -- | @removeForBlock@: remove the transactions of a block, and the
-  -- transactions that spend what they spend (reason 'RemovedConflict');
-  -- gives the entries removed for being in the block
-  removeForBlock :: [Tx] -> p -> (p, [PoolEntry])
+  -- | @removeForBlock@ at a time in seconds: remove the transactions of a
+  -- block, and the transactions that spend what they spend (reason
+  -- 'RemovedConflict'); gives the entries removed for being in the block
+  removeForBlock :: Int64 -> [Tx] -> p -> (p, [PoolEntry])
 
   -- | @removeForReorg@: run the filter on every entry; remove those it
   -- refuses and their descendants, and update the lock points it computed

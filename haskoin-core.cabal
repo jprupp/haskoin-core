@@ -211,6 +211,7 @@ library
       Haskoin.Validation.BitcoinCore.Interpreter.SigHash
       Haskoin.Validation.BitcoinCore.Interpreter.Signature
       Haskoin.Validation.BitcoinCore.Interpreter.Verify
+      Haskoin.Validation.BitcoinCore.Mempool.Accept
       Haskoin.Validation.BitcoinCore.Mempool.Ephemeral
       Haskoin.Validation.BitcoinCore.Mempool.Feerate
       Haskoin.Validation.BitcoinCore.Mempool.Interface
