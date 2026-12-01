@@ -48,9 +48,9 @@ import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Either (isRight)
 import Data.Hashable
-import Data.Maybe (listToMaybe)
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NE
 import Data.Serialize (Serialize (..))
-import qualified Data.Vector as V
 import Data.Word (Word32, Word8)
 import GHC.Generics
 import Haskoin.Block.Common
@@ -203,26 +203,59 @@ calcTreeWidth ::
   Int
 calcTreeWidth ntx h = (ntx + (1 `shiftL` h) - 1) `shiftR` h
 
--- | Every level of a Merkle tree, leaves first and root last. Each level
--- lists its nodes from left to right. A level with an odd number of nodes
--- pairs its last node with itself to build the level above.
-type MerkleLevels = [V.Vector Hash256]
+-- | A node of a Merkle tree: its hash, whether some leaf below it (or the
+-- node itself, for a leaf) is a matching transaction, and its children. A
+-- node on the right edge of an odd level has a left child only, and pairs its
+-- hash with itself. Every leaf is at the same depth, as in Bitcoin Core.
+--
+-- The tree is built as a structure rather than as a list of levels indexed
+-- by height and position: walking it can never ask for a node that is not
+-- there, so the walks need no bounds to be right.
+data MerkleNode = MerkleNode
+  { hash :: !Hash256,
+    match :: !Bool,
+    children :: !(Maybe (MerkleNode, Maybe MerkleNode))
+  }
 
--- | Build all levels of the Merkle tree over the given leaves, in linear
--- time. Also report whether some node combines two identical hashes, which
--- Bitcoin Core calls a mutated tree (CVE-2012-2459). The last node of an odd
--- level pairing with itself does not count as a duplicate.
-merkleLevels :: [Hash256] -> (MerkleLevels, Bool)
-merkleLevels leaves = go (V.fromList leaves) False []
+-- | Build the Merkle tree over the given leaves, with whether each one
+-- matches, in linear time. Also report whether some node combines two
+-- identical hashes, which Bitcoin Core calls a mutated tree (CVE-2012-2459).
+-- The last node of an odd level pairing with itself does not count as a
+-- duplicate.
+merkleTree :: NonEmpty (Hash256, Bool) -> (MerkleNode, Bool)
+merkleTree leaves = go (NE.map leaf leaves) False
   where
-    go level mutated above
-      | V.length level <= 1 = (reverse (level : above), mutated)
-      | otherwise = go (V.fromList parents) (mutated || duplicated) (level : above)
-      where
-        count = V.length level
-        pairs = [(level V.! i, level V.! min (i + 1) (count - 1)) | i <- [0, 2 .. count - 1]]
-        parents = [hash2 l r | (l, r) <- pairs]
-        duplicated = or [level V.! i == level V.! (i + 1) | i <- [0, 2 .. count - 2]]
+    leaf (h, m) = MerkleNode h m Nothing
+    go (n :| []) mutated = (n, mutated)
+    go level mutated = let (level', dup) = combine level in go level' (mutated || dup)
+    -- the level above, and whether two siblings were identical
+    combine (a :| []) = (parent a Nothing :| [], False)
+    combine (a :| [b]) = (parent a (Just b) :| [], a.hash == b.hash)
+    combine (a :| (b : c : rest)) =
+      let (above, dup) = combine (c :| rest)
+       in (parent a (Just b) NE.<| above, dup || a.hash == b.hash)
+    parent l r =
+      MerkleNode
+        { hash = hash2 l.hash (maybe l.hash (.hash) r),
+          match = l.match || maybe False (.match) r,
+          children = Just (l, r)
+        }
+
+-- | Height of a tree: the number of levels below its root.
+treeHeight :: MerkleNode -> Int
+treeHeight n = maybe 0 ((+ 1) . treeHeight . fst) n.children
+
+-- | The node at a position of the level the given number of levels below a
+-- node, counting from 0 on the left.
+nodeAt :: Int -> Int -> MerkleNode -> Maybe MerkleNode
+nodeAt depth pos n
+  | depth <= 0 = if pos == 0 then Just n else Nothing
+  | otherwise = do
+      (l, r) <- n.children
+      let half = 1 `shiftL` (depth - 1)
+      if pos < half
+        then nodeAt (depth - 1) pos l
+        else r >>= nodeAt (depth - 1) (pos - half)
 
 -- | Computes the root of a Merkle tree from a list of leaf node hashes. Fails
 -- for an empty list, since a block has at least its coinbase, and for a
@@ -235,11 +268,11 @@ buildMerkleRoot ::
   -- | root of the Merkle tree
   Either String MerkleRoot
 buildMerkleRoot [] = Left "buildMerkleRoot: a block needs at least one transaction"
-buildMerkleRoot txs
+buildMerkleRoot (t : ts)
   | mutated = Left "buildMerkleRoot: duplicate transaction hashes (mutated tree)"
-  | otherwise = Right (V.head (last levels))
+  | otherwise = Right root.hash
   where
-    (levels, mutated) = merkleLevels (map (.get) txs)
+    (root, mutated) = merkleTree (NE.map (\x -> (x.get, False)) (t :| ts))
 
 -- | Concatenate and compute double SHA256.
 hash2 :: Hash256 -> Hash256 -> Hash256
@@ -257,11 +290,12 @@ calcHash ::
   [TxHash] ->
   -- | hash of the node at the specified position
   Maybe Hash256
-calcHash height pos txs
-  | height < 0 || pos < 0 || null txs = Nothing
-  | otherwise = listToMaybe (drop height levels) >>= (V.!? pos)
+calcHash _ _ [] = Nothing
+calcHash height pos (t : ts)
+  | height < 0 || pos < 0 || height > treeHeight root = Nothing
+  | otherwise = (.hash) <$> nodeAt (treeHeight root - height) pos root
   where
-    (levels, _) = merkleLevels (map (.get) txs)
+    (root, _) = merkleTree (NE.map (\x -> (x.get, False)) (t :| ts))
 
 -- | Build a partial Merkle tree. Provide a list of tuples with all transaction
 -- hashes in the block, and whether the transaction is to be included in the
@@ -273,39 +307,22 @@ buildPartialMerkle ::
   -- | flag bits and partial Merkle tree
   (FlagBits, PartialMerkleTree)
 buildPartialMerkle [] = ([], [])
-buildPartialMerkle txs = traverseAndBuild levels matches (length levels - 1) 0
+buildPartialMerkle (t : ts) = traverseAndBuild root
   where
-    (levels, _) = merkleLevels (map ((.get) . fst) txs)
-    matches = matchLevels (map snd txs)
-
--- | For every level of the tree, whether each node has a matching transaction
--- somewhere below it. Shaped like the levels of 'merkleLevels'.
-matchLevels :: [Bool] -> [V.Vector Bool]
-matchLevels leafMatches = go (V.fromList leafMatches) []
-  where
-    go level above
-      | V.length level <= 1 = reverse (level : above)
-      | otherwise = go (V.fromList parents) (level : above)
-      where
-        count = V.length level
-        parents = [level V.! i || level V.! min (i + 1) (count - 1) | i <- [0, 2 .. count - 1]]
+    (root, _) = merkleTree (NE.map (\(x, m) -> (x.get, m)) (t :| ts))
 
 -- | Depth-first walk that records the partial Merkle tree, like
 -- @CPartialMerkleTree::TraverseAndBuild@ in Bitcoin Core. A node with no match
 -- below it is stored as a single hash. A node with a match is descended into.
-traverseAndBuild ::
-  MerkleLevels -> [V.Vector Bool] -> Int -> Int -> (FlagBits, PartialMerkleTree)
-traverseAndBuild levels matches height pos
-  | height == 0 || not match = ([match], [node])
-  | otherwise = (match : leftBits ++ rightBits, leftHashes ++ rightHashes)
-  where
-    match = (matches !! height) V.! pos
-    node = (levels !! height) V.! pos
-    (leftBits, leftHashes) = traverseAndBuild levels matches (height - 1) (pos * 2)
-    (rightBits, rightHashes)
-      | pos * 2 + 1 < V.length (levels !! (height - 1)) =
-          traverseAndBuild levels matches (height - 1) (pos * 2 + 1)
-      | otherwise = ([], [])
+traverseAndBuild :: MerkleNode -> (FlagBits, PartialMerkleTree)
+traverseAndBuild n =
+  case n.children of
+    Just (l, r)
+      | n.match ->
+          let (leftBits, leftHashes) = traverseAndBuild l
+              (rightBits, rightHashes) = maybe ([], []) traverseAndBuild r
+           in (True : leftBits ++ rightBits, leftHashes ++ rightHashes)
+    _ -> ([n.match], [n.hash])
 
 -- | Depth-first walk that rebuilds a node of the partial Merkle tree, like
 -- @CPartialMerkleTree::TraverseAndExtract@ in Bitcoin Core. Returns the hash
