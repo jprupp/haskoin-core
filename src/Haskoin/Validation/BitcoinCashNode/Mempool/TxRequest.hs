@@ -58,6 +58,7 @@ module Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest
     trackerSize,
     computePriority,
     sanityCheck,
+    postRequestableCheck,
   )
 where
 
@@ -416,3 +417,15 @@ sanityCheck t = do
         _ -> Right ()
       let ps = map (.peer) as
       if length ps /= Map.size (Map.fromList [(p, ()) | p <- ps]) then Left "duplicate peer" else Right ()
+
+-- | @PostGetRequestableSanityCheck@: after 'getRequestable' at this time,
+-- requested and delayed announcements are in the future, ready and best
+-- ones are not.
+postRequestableCheck :: Micros -> TxRequestTracker -> Either String ()
+postRequestableCheck now t = mapM_ checkOne (IM.elems t.anns)
+  where
+    checkOne :: Ann -> Either String ()
+    checkOne a
+      | (a.state == Requested || a.state == CandidateDelayed) && a.time <= now = Left "waiting in the past"
+      | (a.state == CandidateReady || a.state == CandidateBest) && a.time > now = Left "selectable in the future"
+      | otherwise = Right ()
