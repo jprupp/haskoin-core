@@ -120,6 +120,8 @@ spec = do
     aroundNodeWith ["-par=4"] fund bytesSpec
   describe "Audit of the rules of Bitcoin Core, against Bitcoin Core: time" $
     aroundNodeWith ["-par=4"] return timeSpec
+  describe "Audit of the rules of Bitcoin Core, against Bitcoin Core: coins of the mempool" $
+    aroundNodeWith ["-par=4"] fund mempoolSpec
 
 {- Models, without a node -}
 
@@ -642,6 +644,9 @@ transactionSpec = do
       Tx 2 [TxIn nullOutPoint (B.pack [1, 2, 3]) 0xffffffff] [TxOut 1000 anyoneScript] [] 0
     sameTx "a coinbase with an input script of one byte" (Refused "bad-cb-length") $ \_ ->
       Tx 2 [TxIn nullOutPoint (B.pack [1]) 0xffffffff] [TxOut 1000 anyoneScript] [] 0
+    sameTx "a size of 1000001 bytes without witness" (Refused "bad-txns-oversize") $ \f ->
+      let with n = Tx 2 [anyoneIn (matureCoin f 2)] [TxOut 0 (B.replicate n 0x61)] [] 0
+       in with (1000001 - txStrippedSize (with 100000) + 100000)
     sameTx "no output" (Refused "bad-txns-vout-empty") $ \f -> Tx 2 [anyoneIn (matureCoin f 2)] [] [] 0
     forM_ [(0, Refused "version"), (1, Taken), (3, Taken), (4, Refused "version"), (0xffffffff, Refused "version")] $
       \(v, expect) ->
@@ -914,6 +919,15 @@ blockSpec = do
     let counted n f = build f (plan f 0 []) {extraOutputs = [TxOut 0 (B.replicate n 0xac)]}
     sameBlock "20000 signature operations in the output scripts" Taken (counted 20000)
     sameBlock "20001 signature operations in the output scripts" (Refused "bad-blk-sigops") (counted 20001)
+    let countedBoth n f =
+          let Block h ts = build f (plan f 0 []) {extraOutputs = [TxOut 0 (B.replicate n 0xac)]}
+           in case ts of
+                (Tx v [TxIn o script q] outs w l : rest) ->
+                  rooted (Block h (Tx v [TxIn o (B.take 10 script <> B.replicate 90 0xac) q] outs w l : rest))
+                _ -> Block h ts
+    sameBlock "20000 signature operations, 90 of them in the input script of the coinbase" Taken (countedBoth 19910)
+    sameBlock "20001 signature operations, 90 of them in the input script of the coinbase" (Refused "bad-blk-sigops") $
+      countedBoth 19911
     sameBlock "a transaction of 64 bytes" Taken $ \f ->
       build f (plan f 0 [Tx 2 [anyoneIn (matureCoin f 2)] [TxOut 0 (B.pack [0x6a, 0x00])] [] 0])
   describe "the coins of the block itself" $ do
@@ -928,6 +942,12 @@ blockSpec = do
       build f (plan f 10000 [first f, second 1 f])
     sameBlock "a coin of the block spent with a relative lock in time of no second" Taken $ \f ->
       build f (plan f 10000 [first f, second 0x00400000 f])
+    sameBlock "the coinbase of the block spent in it" (Refused "bad-txns-premature-spend-of-coinbase") $ \f ->
+      let block = build f (plan f 0 [])
+          spender = case block.txs of
+            (cb : _) -> Tx 2 [anyoneIn (OutPoint (txHash cb) 0)] [TxOut 1000 anyoneScript] [] 0
+            [] -> error "no coinbase"
+       in build f (plan f 0 [spender])
     sameBlock "an output that cannot be spent is no coin" (Refused "bad-txns-inputs-missingorspent") $ \f ->
       let maker = paying f 10000 [TxOut 1000 (B.pack [0x6a, 0x51])]
           spender = Tx 2 [TxIn (OutPoint (txHash maker) 1) B.empty 0xffffffff] [TxOut 500 anyoneScript] [] 0
@@ -1257,3 +1277,36 @@ timeSpec =
     chain2 <- mineMore node 6
     moved chain2 `shouldBe` 512
     verdicts chain2 `shouldReturn` ((Nothing, Nothing), (Nothing, Nothing))
+
+{- Coins of the mempool -}
+
+-- | A transaction that spends the output of one in the mempool of the
+-- node: the library is given that output as a coin of the next block.
+mempoolSpec :: SpecWith Funded
+mempoolSpec =
+  it "takes the coin of a transaction in the mempool as one of the next block" $ \f -> do
+    let parent = paying f 10000 [TxOut 50000 anyoneScript, TxOut 50000 anyoneScript]
+        child sequence' version =
+          Tx version [TxIn (OutPoint (txHash parent) 1) anyoneSig sequence'] [TxOut 40000 anyoneScript] [] 0
+        view o
+          | o.hash == txHash parent, Just out <- lookup o.index (zip [0 ..] parent.outputs) =
+              Just (Utxo out (f.chain.tip + 1) False)
+          | otherwise = viewOf f o
+        library t = case acceptTransaction defaultPolicy (nextBlock f.chain) view t of
+          Right r -> (Nothing, Just (r.vsize, r.fee))
+          Left InputsMissingOrSpent -> (Just "missing-inputs", Nothing)
+          Left e -> (Just (rejectReason e), Nothing)
+        same t = do
+          n <- nodeVerdict f t
+          library t `shouldBe` n
+          return (fst n)
+    _ <- rpc f.chain.node "sendrawtransaction" [String (encodeHex (runPutS (serialize parent)))]
+    same (child 0xfffffffe 2) `shouldReturn` Nothing
+    -- the coin is in the next block at the earliest: a relative lock of
+    -- one block asks for the block after
+    same (child 0 2) `shouldReturn` Nothing
+    same (child 1 2) `shouldReturn` Just "non-BIP68-final"
+    same (child 1 1) `shouldReturn` Nothing
+    -- in seconds, from the median time past of the tip
+    same (child 0x00400000 2) `shouldReturn` Nothing
+    same (child 0x00400001 2) `shouldReturn` Just "non-BIP68-final"
