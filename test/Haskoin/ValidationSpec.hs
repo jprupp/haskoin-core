@@ -36,7 +36,15 @@ import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight, headerHash)
-import Haskoin.Block.Headers (BlockHeaders (..), HeaderMemory, HeaderState, runHeaderMemory, computeSubsidy, initialChain, mineBlock)
+import Haskoin.Block.Headers
+  ( BlockHeaders (..),
+    HeaderMemory,
+    HeaderState,
+    computeSubsidy,
+    initialChain,
+    mineBlock,
+    runHeaderMemory,
+  )
 import Haskoin.Block.Headers qualified as Headers
 import Haskoin.Crypto (addressHash, sha256)
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)

@@ -605,7 +605,8 @@ spec = do
     it "asks its source for 2, 32 and 28 bytes to split 32 bytes 3-of-5" $
       -- 2 for the identifier, 32 for the one random share, and 32 - 4 = 28
       -- for the random part of the digest share
-      snd (runSource (generateSharesFrom recordedZeros (Scheme 1 [(3, 5)]) True 0 "" "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345") [])
+      snd
+        (runSource (generateSharesFrom recordedZeros (Scheme 1 [(3, 5)]) True 0 "" "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345") [])
         `shouldBe` [2, 32, 28]
     it "refuses a source that gives fewer bytes than asked" $
       fst (runSource (generateSharesFrom (\_ -> return "x") (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") ())
