@@ -86,6 +86,8 @@ import Data.Map.Strict qualified as BchnMap
 import Haskoin.Validation.BitcoinCashNode.Abla qualified as BchnAbla
 import Haskoin.Validation.BitcoinCashNode.Block qualified as BchnBlock
 import Haskoin.Validation.Common qualified as Validation
+-- The commitment to the coins: see utxoHashBenchmarks at the end
+import Haskoin.Validation.UtxoHash qualified as UtxoHash
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -98,7 +100,8 @@ main =
       bgroup "serial" serialBenchmarks,
       bgroup "headers" headerBenchmarks,
       bgroup "validation" validationBenchmarks,
-      bgroup "bchn-validation" bchnValidationBenchmarks
+      bgroup "bchn-validation" bchnValidationBenchmarks,
+      bgroup "utxo-hash" utxoHashBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -702,3 +705,28 @@ bchnMainnetBlock want = do
       return (op, Validation.Utxo output h cb)
     fromHex :: (Serial a) => Text -> BchnJson.Parser a
     fromHex x = either fail return (runGetS deserialize (fromMaybe B.empty (decodeHex x)))
+
+-- The commitment to the coins
+
+-- | The cost of the commitment to a set of coins: adding 100 coins to an
+-- empty state, for each hash (divide by 100 for the cost of a coin, which
+-- is also that of removing one), and the commitment of a state, which for
+-- MuHash3072 costs a modular inverse.
+utxoHashBenchmarks :: [Benchmark]
+utxoHashBenchmarks =
+  [ bench "MuHash3072, 100 coins" $ nf (addAll UtxoHash.UtxoMuHash) utxoHashCoins,
+    bench "EC multiset hash, 100 coins" $ nf (addAll UtxoHash.UtxoEcmh) utxoHashCoins,
+    bench "MuHash3072, commitment" $ nf (UtxoHash.utxoCommitment . addAll UtxoHash.UtxoMuHash) (take 1 utxoHashCoins),
+    bench "EC multiset hash, commitment" $ nf (UtxoHash.utxoCommitment . addAll UtxoHash.UtxoEcmh) (take 1 utxoHashCoins)
+  ]
+  where
+    addAll kind = foldl (\h (op, c) -> UtxoHash.addCoin op c h) (UtxoHash.emptyUtxoHashOf kind)
+
+-- | 100 coins of pay to public key hash, each of its own transaction.
+utxoHashCoins :: [(OutPoint, Utxo)]
+utxoHashCoins =
+  [ (OutPoint (TxHash (sha256 (B.pack [i]))) (fromIntegral i), Utxo (TxOut 100000 script) 800000 False)
+  | i <- [0 .. 99]
+  ]
+  where
+    script = B.pack ([0x76, 0xa9, 0x14] <> replicate 20 0xab <> [0x88, 0xac])
