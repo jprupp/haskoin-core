@@ -12,8 +12,8 @@
 -- Portability : POSIX
 --
 -- Scripts as the interpreter of Bitcoin Core sees them: a string of bytes,
--- read one opcode at a time (@CScript::GetOp@ of @script/script.h@ and
--- @GetScriptOp@ of @script/script.cpp@), and the tests on whole scripts that
+-- read one opcode at a time (@CScript::GetOp@ of @script\/script.h@ and
+-- @GetScriptOp@ of @script\/script.cpp@), and the tests on whole scripts that
 -- the interpreter makes (@IsPushOnly@, @IsWitnessProgram@,
 -- @IsPayToScriptHash@, @FindAndDelete@, @CheckMinimalPush@, @IsOpSuccess@).
 --
@@ -34,7 +34,7 @@
 -- For the same reason the opcodes are bytes here: each @OP_@ name below is
 -- a pattern of type 'Word8'. They have the names of the node, so that the
 -- interpreter reads like @interpreter.cpp@, and clash with the
--- constructors of 'Haskoin.Script.Common.ScriptOp': import this module
+-- constructors of t'Haskoin.Script.Common.ScriptOp': import this module
 -- qualified, or only the names you need.
 --
 -- The counter of signature operations of the transaction rules reads
@@ -504,342 +504,455 @@ opcodeName op = case op of
   0xff -> Just "OP_INVALIDOPCODE"
   _ -> Nothing
 
+-- | The byte @0x00@ of the opcode @OP_0@.
 pattern OP_0 :: Word8
 pattern OP_0 = 0x00
 
+-- | The byte @0x4c@ of the opcode @OP_PUSHDATA1@.
 pattern OP_PUSHDATA1 :: Word8
 pattern OP_PUSHDATA1 = 0x4c
 
+-- | The byte @0x4d@ of the opcode @OP_PUSHDATA2@.
 pattern OP_PUSHDATA2 :: Word8
 pattern OP_PUSHDATA2 = 0x4d
 
+-- | The byte @0x4e@ of the opcode @OP_PUSHDATA4@.
 pattern OP_PUSHDATA4 :: Word8
 pattern OP_PUSHDATA4 = 0x4e
 
+-- | The byte @0x4f@ of the opcode @OP_1NEGATE@.
 pattern OP_1NEGATE :: Word8
 pattern OP_1NEGATE = 0x4f
 
+-- | The byte @0x50@ of the opcode @OP_RESERVED@.
 pattern OP_RESERVED :: Word8
 pattern OP_RESERVED = 0x50
 
+-- | The byte @0x51@ of the opcode @OP_1@.
 pattern OP_1 :: Word8
 pattern OP_1 = 0x51
 
+-- | The byte @0x52@ of the opcode @OP_2@.
 pattern OP_2 :: Word8
 pattern OP_2 = 0x52
 
+-- | The byte @0x53@ of the opcode @OP_3@.
 pattern OP_3 :: Word8
 pattern OP_3 = 0x53
 
+-- | The byte @0x54@ of the opcode @OP_4@.
 pattern OP_4 :: Word8
 pattern OP_4 = 0x54
 
+-- | The byte @0x55@ of the opcode @OP_5@.
 pattern OP_5 :: Word8
 pattern OP_5 = 0x55
 
+-- | The byte @0x56@ of the opcode @OP_6@.
 pattern OP_6 :: Word8
 pattern OP_6 = 0x56
 
+-- | The byte @0x57@ of the opcode @OP_7@.
 pattern OP_7 :: Word8
 pattern OP_7 = 0x57
 
+-- | The byte @0x58@ of the opcode @OP_8@.
 pattern OP_8 :: Word8
 pattern OP_8 = 0x58
 
+-- | The byte @0x59@ of the opcode @OP_9@.
 pattern OP_9 :: Word8
 pattern OP_9 = 0x59
 
+-- | The byte @0x5a@ of the opcode @OP_10@.
 pattern OP_10 :: Word8
 pattern OP_10 = 0x5a
 
+-- | The byte @0x5b@ of the opcode @OP_11@.
 pattern OP_11 :: Word8
 pattern OP_11 = 0x5b
 
+-- | The byte @0x5c@ of the opcode @OP_12@.
 pattern OP_12 :: Word8
 pattern OP_12 = 0x5c
 
+-- | The byte @0x5d@ of the opcode @OP_13@.
 pattern OP_13 :: Word8
 pattern OP_13 = 0x5d
 
+-- | The byte @0x5e@ of the opcode @OP_14@.
 pattern OP_14 :: Word8
 pattern OP_14 = 0x5e
 
+-- | The byte @0x5f@ of the opcode @OP_15@.
 pattern OP_15 :: Word8
 pattern OP_15 = 0x5f
 
+-- | The byte @0x60@ of the opcode @OP_16@.
 pattern OP_16 :: Word8
 pattern OP_16 = 0x60
 
+-- | The byte @0x61@ of the opcode @OP_NOP@.
 pattern OP_NOP :: Word8
 pattern OP_NOP = 0x61
 
+-- | The byte @0x62@ of the opcode @OP_VER@.
 pattern OP_VER :: Word8
 pattern OP_VER = 0x62
 
+-- | The byte @0x63@ of the opcode @OP_IF@.
 pattern OP_IF :: Word8
 pattern OP_IF = 0x63
 
+-- | The byte @0x64@ of the opcode @OP_NOTIF@.
 pattern OP_NOTIF :: Word8
 pattern OP_NOTIF = 0x64
 
+-- | The byte @0x65@ of the opcode @OP_VERIF@.
 pattern OP_VERIF :: Word8
 pattern OP_VERIF = 0x65
 
+-- | The byte @0x66@ of the opcode @OP_VERNOTIF@.
 pattern OP_VERNOTIF :: Word8
 pattern OP_VERNOTIF = 0x66
 
+-- | The byte @0x67@ of the opcode @OP_ELSE@.
 pattern OP_ELSE :: Word8
 pattern OP_ELSE = 0x67
 
+-- | The byte @0x68@ of the opcode @OP_ENDIF@.
 pattern OP_ENDIF :: Word8
 pattern OP_ENDIF = 0x68
 
+-- | The byte @0x69@ of the opcode @OP_VERIFY@.
 pattern OP_VERIFY :: Word8
 pattern OP_VERIFY = 0x69
 
+-- | The byte @0x6a@ of the opcode @OP_RETURN@.
 pattern OP_RETURN :: Word8
 pattern OP_RETURN = 0x6a
 
+-- | The byte @0x6b@ of the opcode @OP_TOALTSTACK@.
 pattern OP_TOALTSTACK :: Word8
 pattern OP_TOALTSTACK = 0x6b
 
+-- | The byte @0x6c@ of the opcode @OP_FROMALTSTACK@.
 pattern OP_FROMALTSTACK :: Word8
 pattern OP_FROMALTSTACK = 0x6c
 
+-- | The byte @0x6d@ of the opcode @OP_2DROP@.
 pattern OP_2DROP :: Word8
 pattern OP_2DROP = 0x6d
 
+-- | The byte @0x6e@ of the opcode @OP_2DUP@.
 pattern OP_2DUP :: Word8
 pattern OP_2DUP = 0x6e
 
+-- | The byte @0x6f@ of the opcode @OP_3DUP@.
 pattern OP_3DUP :: Word8
 pattern OP_3DUP = 0x6f
 
+-- | The byte @0x70@ of the opcode @OP_2OVER@.
 pattern OP_2OVER :: Word8
 pattern OP_2OVER = 0x70
 
+-- | The byte @0x71@ of the opcode @OP_2ROT@.
 pattern OP_2ROT :: Word8
 pattern OP_2ROT = 0x71
 
+-- | The byte @0x72@ of the opcode @OP_2SWAP@.
 pattern OP_2SWAP :: Word8
 pattern OP_2SWAP = 0x72
 
+-- | The byte @0x73@ of the opcode @OP_IFDUP@.
 pattern OP_IFDUP :: Word8
 pattern OP_IFDUP = 0x73
 
+-- | The byte @0x74@ of the opcode @OP_DEPTH@.
 pattern OP_DEPTH :: Word8
 pattern OP_DEPTH = 0x74
 
+-- | The byte @0x75@ of the opcode @OP_DROP@.
 pattern OP_DROP :: Word8
 pattern OP_DROP = 0x75
 
+-- | The byte @0x76@ of the opcode @OP_DUP@.
 pattern OP_DUP :: Word8
 pattern OP_DUP = 0x76
 
+-- | The byte @0x77@ of the opcode @OP_NIP@.
 pattern OP_NIP :: Word8
 pattern OP_NIP = 0x77
 
+-- | The byte @0x78@ of the opcode @OP_OVER@.
 pattern OP_OVER :: Word8
 pattern OP_OVER = 0x78
 
+-- | The byte @0x79@ of the opcode @OP_PICK@.
 pattern OP_PICK :: Word8
 pattern OP_PICK = 0x79
 
+-- | The byte @0x7a@ of the opcode @OP_ROLL@.
 pattern OP_ROLL :: Word8
 pattern OP_ROLL = 0x7a
 
+-- | The byte @0x7b@ of the opcode @OP_ROT@.
 pattern OP_ROT :: Word8
 pattern OP_ROT = 0x7b
 
+-- | The byte @0x7c@ of the opcode @OP_SWAP@.
 pattern OP_SWAP :: Word8
 pattern OP_SWAP = 0x7c
 
+-- | The byte @0x7d@ of the opcode @OP_TUCK@.
 pattern OP_TUCK :: Word8
 pattern OP_TUCK = 0x7d
 
+-- | The byte @0x7e@ of the opcode @OP_CAT@.
 pattern OP_CAT :: Word8
 pattern OP_CAT = 0x7e
 
+-- | The byte @0x7f@ of the opcode @OP_SUBSTR@.
 pattern OP_SUBSTR :: Word8
 pattern OP_SUBSTR = 0x7f
 
+-- | The byte @0x80@ of the opcode @OP_LEFT@.
 pattern OP_LEFT :: Word8
 pattern OP_LEFT = 0x80
 
+-- | The byte @0x81@ of the opcode @OP_RIGHT@.
 pattern OP_RIGHT :: Word8
 pattern OP_RIGHT = 0x81
 
+-- | The byte @0x82@ of the opcode @OP_SIZE@.
 pattern OP_SIZE :: Word8
 pattern OP_SIZE = 0x82
 
+-- | The byte @0x83@ of the opcode @OP_INVERT@.
 pattern OP_INVERT :: Word8
 pattern OP_INVERT = 0x83
 
+-- | The byte @0x84@ of the opcode @OP_AND@.
 pattern OP_AND :: Word8
 pattern OP_AND = 0x84
 
+-- | The byte @0x85@ of the opcode @OP_OR@.
 pattern OP_OR :: Word8
 pattern OP_OR = 0x85
 
+-- | The byte @0x86@ of the opcode @OP_XOR@.
 pattern OP_XOR :: Word8
 pattern OP_XOR = 0x86
 
+-- | The byte @0x87@ of the opcode @OP_EQUAL@.
 pattern OP_EQUAL :: Word8
 pattern OP_EQUAL = 0x87
 
+-- | The byte @0x88@ of the opcode @OP_EQUALVERIFY@.
 pattern OP_EQUALVERIFY :: Word8
 pattern OP_EQUALVERIFY = 0x88
 
+-- | The byte @0x89@ of the opcode @OP_RESERVED1@.
 pattern OP_RESERVED1 :: Word8
 pattern OP_RESERVED1 = 0x89
 
+-- | The byte @0x8a@ of the opcode @OP_RESERVED2@.
 pattern OP_RESERVED2 :: Word8
 pattern OP_RESERVED2 = 0x8a
 
+-- | The byte @0x8b@ of the opcode @OP_1ADD@.
 pattern OP_1ADD :: Word8
 pattern OP_1ADD = 0x8b
 
+-- | The byte @0x8c@ of the opcode @OP_1SUB@.
 pattern OP_1SUB :: Word8
 pattern OP_1SUB = 0x8c
 
+-- | The byte @0x8d@ of the opcode @OP_2MUL@.
 pattern OP_2MUL :: Word8
 pattern OP_2MUL = 0x8d
 
+-- | The byte @0x8e@ of the opcode @OP_2DIV@.
 pattern OP_2DIV :: Word8
 pattern OP_2DIV = 0x8e
 
+-- | The byte @0x8f@ of the opcode @OP_NEGATE@.
 pattern OP_NEGATE :: Word8
 pattern OP_NEGATE = 0x8f
 
+-- | The byte @0x90@ of the opcode @OP_ABS@.
 pattern OP_ABS :: Word8
 pattern OP_ABS = 0x90
 
+-- | The byte @0x91@ of the opcode @OP_NOT@.
 pattern OP_NOT :: Word8
 pattern OP_NOT = 0x91
 
+-- | The byte @0x92@ of the opcode @OP_0NOTEQUAL@.
 pattern OP_0NOTEQUAL :: Word8
 pattern OP_0NOTEQUAL = 0x92
 
+-- | The byte @0x93@ of the opcode @OP_ADD@.
 pattern OP_ADD :: Word8
 pattern OP_ADD = 0x93
 
+-- | The byte @0x94@ of the opcode @OP_SUB@.
 pattern OP_SUB :: Word8
 pattern OP_SUB = 0x94
 
+-- | The byte @0x95@ of the opcode @OP_MUL@.
 pattern OP_MUL :: Word8
 pattern OP_MUL = 0x95
 
+-- | The byte @0x96@ of the opcode @OP_DIV@.
 pattern OP_DIV :: Word8
 pattern OP_DIV = 0x96
 
+-- | The byte @0x97@ of the opcode @OP_MOD@.
 pattern OP_MOD :: Word8
 pattern OP_MOD = 0x97
 
+-- | The byte @0x98@ of the opcode @OP_LSHIFT@.
 pattern OP_LSHIFT :: Word8
 pattern OP_LSHIFT = 0x98
 
+-- | The byte @0x99@ of the opcode @OP_RSHIFT@.
 pattern OP_RSHIFT :: Word8
 pattern OP_RSHIFT = 0x99
 
+-- | The byte @0x9a@ of the opcode @OP_BOOLAND@.
 pattern OP_BOOLAND :: Word8
 pattern OP_BOOLAND = 0x9a
 
+-- | The byte @0x9b@ of the opcode @OP_BOOLOR@.
 pattern OP_BOOLOR :: Word8
 pattern OP_BOOLOR = 0x9b
 
+-- | The byte @0x9c@ of the opcode @OP_NUMEQUAL@.
 pattern OP_NUMEQUAL :: Word8
 pattern OP_NUMEQUAL = 0x9c
 
+-- | The byte @0x9d@ of the opcode @OP_NUMEQUALVERIFY@.
 pattern OP_NUMEQUALVERIFY :: Word8
 pattern OP_NUMEQUALVERIFY = 0x9d
 
+-- | The byte @0x9e@ of the opcode @OP_NUMNOTEQUAL@.
 pattern OP_NUMNOTEQUAL :: Word8
 pattern OP_NUMNOTEQUAL = 0x9e
 
+-- | The byte @0x9f@ of the opcode @OP_LESSTHAN@.
 pattern OP_LESSTHAN :: Word8
 pattern OP_LESSTHAN = 0x9f
 
+-- | The byte @0xa0@ of the opcode @OP_GREATERTHAN@.
 pattern OP_GREATERTHAN :: Word8
 pattern OP_GREATERTHAN = 0xa0
 
+-- | The byte @0xa1@ of the opcode @OP_LESSTHANOREQUAL@.
 pattern OP_LESSTHANOREQUAL :: Word8
 pattern OP_LESSTHANOREQUAL = 0xa1
 
+-- | The byte @0xa2@ of the opcode @OP_GREATERTHANOREQUAL@.
 pattern OP_GREATERTHANOREQUAL :: Word8
 pattern OP_GREATERTHANOREQUAL = 0xa2
 
+-- | The byte @0xa3@ of the opcode @OP_MIN@.
 pattern OP_MIN :: Word8
 pattern OP_MIN = 0xa3
 
+-- | The byte @0xa4@ of the opcode @OP_MAX@.
 pattern OP_MAX :: Word8
 pattern OP_MAX = 0xa4
 
+-- | The byte @0xa5@ of the opcode @OP_WITHIN@.
 pattern OP_WITHIN :: Word8
 pattern OP_WITHIN = 0xa5
 
+-- | The byte @0xa6@ of the opcode @OP_RIPEMD160@.
 pattern OP_RIPEMD160 :: Word8
 pattern OP_RIPEMD160 = 0xa6
 
+-- | The byte @0xa7@ of the opcode @OP_SHA1@.
 pattern OP_SHA1 :: Word8
 pattern OP_SHA1 = 0xa7
 
+-- | The byte @0xa8@ of the opcode @OP_SHA256@.
 pattern OP_SHA256 :: Word8
 pattern OP_SHA256 = 0xa8
 
+-- | The byte @0xa9@ of the opcode @OP_HASH160@.
 pattern OP_HASH160 :: Word8
 pattern OP_HASH160 = 0xa9
 
+-- | The byte @0xaa@ of the opcode @OP_HASH256@.
 pattern OP_HASH256 :: Word8
 pattern OP_HASH256 = 0xaa
 
+-- | The byte @0xab@ of the opcode @OP_CODESEPARATOR@.
 pattern OP_CODESEPARATOR :: Word8
 pattern OP_CODESEPARATOR = 0xab
 
+-- | The byte @0xac@ of the opcode @OP_CHECKSIG@.
 pattern OP_CHECKSIG :: Word8
 pattern OP_CHECKSIG = 0xac
 
+-- | The byte @0xad@ of the opcode @OP_CHECKSIGVERIFY@.
 pattern OP_CHECKSIGVERIFY :: Word8
 pattern OP_CHECKSIGVERIFY = 0xad
 
+-- | The byte @0xae@ of the opcode @OP_CHECKMULTISIG@.
 pattern OP_CHECKMULTISIG :: Word8
 pattern OP_CHECKMULTISIG = 0xae
 
+-- | The byte @0xaf@ of the opcode @OP_CHECKMULTISIGVERIFY@.
 pattern OP_CHECKMULTISIGVERIFY :: Word8
 pattern OP_CHECKMULTISIGVERIFY = 0xaf
 
+-- | The byte @0xb0@ of the opcode @OP_NOP1@.
 pattern OP_NOP1 :: Word8
 pattern OP_NOP1 = 0xb0
 
+-- | The byte @0xb1@ of the opcode @OP_CHECKLOCKTIMEVERIFY@.
 pattern OP_CHECKLOCKTIMEVERIFY :: Word8
 pattern OP_CHECKLOCKTIMEVERIFY = 0xb1
 
+-- | The byte @0xb2@ of the opcode @OP_CHECKSEQUENCEVERIFY@.
 pattern OP_CHECKSEQUENCEVERIFY :: Word8
 pattern OP_CHECKSEQUENCEVERIFY = 0xb2
 
+-- | The byte @0xb3@ of the opcode @OP_NOP4@.
 pattern OP_NOP4 :: Word8
 pattern OP_NOP4 = 0xb3
 
+-- | The byte @0xb4@ of the opcode @OP_NOP5@.
 pattern OP_NOP5 :: Word8
 pattern OP_NOP5 = 0xb4
 
+-- | The byte @0xb5@ of the opcode @OP_NOP6@.
 pattern OP_NOP6 :: Word8
 pattern OP_NOP6 = 0xb5
 
+-- | The byte @0xb6@ of the opcode @OP_NOP7@.
 pattern OP_NOP7 :: Word8
 pattern OP_NOP7 = 0xb6
 
+-- | The byte @0xb7@ of the opcode @OP_NOP8@.
 pattern OP_NOP8 :: Word8
 pattern OP_NOP8 = 0xb7
 
+-- | The byte @0xb8@ of the opcode @OP_NOP9@.
 pattern OP_NOP9 :: Word8
 pattern OP_NOP9 = 0xb8
 
+-- | The byte @0xb9@ of the opcode @OP_NOP10@.
 pattern OP_NOP10 :: Word8
 pattern OP_NOP10 = 0xb9
 
+-- | The byte @0xba@ of the opcode @OP_CHECKSIGADD@.
 pattern OP_CHECKSIGADD :: Word8
 pattern OP_CHECKSIGADD = 0xba
 
+-- | The byte @0xff@ of the opcode @OP_INVALIDOPCODE@.
 pattern OP_INVALIDOPCODE :: Word8
 pattern OP_INVALIDOPCODE = 0xff
 

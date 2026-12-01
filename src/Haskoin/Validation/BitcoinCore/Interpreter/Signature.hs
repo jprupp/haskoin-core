@@ -13,7 +13,7 @@
 -- Core: the rules on their encoding (@IsValidSignatureEncoding@,
 -- @IsLowDERSignature@, @IsDefinedHashtypeSignature@,
 -- @CheckSignatureEncoding@, @CheckPubKeyEncoding@ of
--- @script/interpreter.cpp@), and the verification of an ECDSA signature
+-- @script\/interpreter.cpp@), and the verification of an ECDSA signature
 -- as @CPubKey::Verify@ of @pubkey.cpp@ does it.
 --
 -- = Why a parser of its own
@@ -65,7 +65,7 @@ import Haskoin.Validation.BitcoinCore.Interpreter.Error (ScriptError (..))
 import Haskoin.Validation.BitcoinCore.Interpreter.Flags
 
 -- | Which rules a signature is checked and hashed under: @SigVersion@ of
--- @script/interpreter.h@.
+-- @script\/interpreter.h@.
 data SigVersion
   = -- | bare scripts and the redeem scripts of P2SH
     SigBase

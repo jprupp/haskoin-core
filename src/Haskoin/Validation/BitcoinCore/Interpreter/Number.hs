@@ -9,8 +9,8 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The numbers of scripts: @CScriptNum@ of @script/script.h@ in Bitcoin
--- Core, and @CastToBool@ of @script/interpreter.cpp@.
+-- The numbers of scripts: @CScriptNum@ of @script\/script.h@ in Bitcoin
+-- Core, and @CastToBool@ of @script\/interpreter.cpp@.
 --
 -- A number on the stack is a byte string, little-endian, with the sign in
 -- the top bit of its last byte. An arithmetic opcode reads at most four

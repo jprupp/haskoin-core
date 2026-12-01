@@ -10,7 +10,7 @@
 -- Portability : POSIX
 --
 -- Why the interpreter refuses a spend: one constructor for each
--- @SCRIPT_ERR_*@ of @script/script_error.h@ of Bitcoin Core, but
+-- @SCRIPT_ERR_*@ of @script\/script_error.h@ of Bitcoin Core, but
 -- @SCRIPT_ERR_OK@, which is 'Right' here, and @SCRIPT_ERR_ERROR_COUNT@,
 -- which is no error.
 --
@@ -141,7 +141,7 @@ data ScriptError
   deriving (Eq, Ord, Show, Read, Enum, Bounded)
 
 -- | The message of the node for an error: @ScriptErrorString@ of
--- @script/script_error.cpp@, word for word.
+-- @script\/script_error.cpp@, word for word.
 scriptErrorString :: ScriptError -> Text
 scriptErrorString e = case e of
   ErrUnknownError -> "unknown error"

@@ -16,7 +16,7 @@
 -- Portability : POSIX
 --
 -- The verification of one input: @VerifyScript@, @VerifyWitnessProgram@
--- and @ExecuteWitnessScript@ of @script/interpreter.cpp@ in Bitcoin Core,
+-- and @ExecuteWitnessScript@ of @script\/interpreter.cpp@ in Bitcoin Core,
 -- and the signature checker of a transaction
 -- (@GenericTransactionSignatureChecker@).
 --
@@ -26,7 +26,7 @@
 -- it left, then, as the output asks, the redeem script of P2SH, the
 -- witness program of version 0 (P2WPKH, P2WSH) or the Taproot output (key
 -- path, or script path with a tapscript), nested in P2SH where allowed.
--- 'verifyScriptWith' is the same with a 'Checker' of your own, for tests.
+-- 'verifyScriptWith' is the same with a t'Checker' of your own, for tests.
 module Haskoin.Validation.BitcoinCore.Interpreter.Verify
   ( verifyScript,
     verifyScriptWith,

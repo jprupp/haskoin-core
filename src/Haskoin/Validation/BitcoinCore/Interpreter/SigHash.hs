@@ -16,7 +16,7 @@
 --
 -- The transaction a script runs in, and the digests its signatures sign:
 -- @PrecomputedTransactionData@, @SignatureHash@ and @SignatureHashSchnorr@
--- of @script/interpreter.cpp@ in Bitcoin Core.
+-- of @script\/interpreter.cpp@ in Bitcoin Core.
 --
 -- = What is reused and what is not
 --

@@ -12,7 +12,7 @@
 -- Portability : POSIX
 --
 -- The switches of the script interpreter of Bitcoin Core: its script
--- verification flags (@script_verify_flag_name@ in @script/interpreter.h@).
+-- verification flags (@script_verify_flag_name@ in @script\/interpreter.h@).
 --
 -- = Two sets for callers, the rest for tests
 --
@@ -200,7 +200,7 @@ allFlags = flagSet [minBound .. maxBound]
 
 -- | The flags a node applies to the inputs of a block of today:
 -- @GetBlockScriptFlags@ of @validation.cpp@ with every deployment active,
--- which is also @MANDATORY_SCRIPT_VERIFY_FLAGS@ of @policy/policy.h@: P2SH,
+-- which is also @MANDATORY_SCRIPT_VERIFY_FLAGS@ of @policy\/policy.h@: P2SH,
 -- DERSIG, NULLDUMMY, CHECKLOCKTIMEVERIFY, CHECKSEQUENCEVERIFY, WITNESS and
 -- TAPROOT.
 --
@@ -221,7 +221,7 @@ consensusFlags =
     ]
 
 -- | The flags a node applies to a transaction it is asked to relay:
--- @STANDARD_SCRIPT_VERIFY_FLAGS@ of @policy/policy.h@. They are
+-- @STANDARD_SCRIPT_VERIFY_FLAGS@ of @policy\/policy.h@. They are
 -- 'consensusFlags' and every relay rule of the interpreter. A transaction
 -- to publish should pass with these: a node with default settings refuses
 -- one that does not, although a block may hold it.

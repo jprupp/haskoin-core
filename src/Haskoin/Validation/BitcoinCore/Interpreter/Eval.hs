@@ -15,7 +15,7 @@
 -- Portability : POSIX
 --
 -- The machine that runs one script: @EvalScript@ of
--- @script/interpreter.cpp@ in Bitcoin Core, with @EvalChecksig@ and the
+-- @script\/interpreter.cpp@ in Bitcoin Core, with @EvalChecksig@ and the
 -- condition stack (@ConditionStack@).
 --
 -- = How it follows the node
@@ -36,7 +36,7 @@
 --
 -- = The signature checker
 --
--- What the machine knows of the transaction is in a 'Checker', as the node
+-- What the machine knows of the transaction is in a t'Checker', as the node
 -- has a @BaseSignatureChecker@: verify a signature, compare a lock time.
 -- "Haskoin.Validation.BitcoinCore.Interpreter.Verify" gives the checker of
 -- an input of a transaction; 'nullChecker' is the one of the node's tests

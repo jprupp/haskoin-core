@@ -9,7 +9,7 @@
 -- Portability : POSIX
 --
 -- The script interpreter of Bitcoin Core 32.1: a port of
--- @script/interpreter.cpp@, function by function and check by check, so
+-- @script\/interpreter.cpp@, function by function and check by check, so
 -- that an input passes here exactly when it passes in the node, and fails
 -- with the error the node sets.
 --
@@ -25,7 +25,7 @@
 -- that a node relays it ('standardFlags').
 --
 -- __Only 'consensusFlags' and 'standardFlags' are meant for callers.__
--- Every flag of the node is there one by one ("ScriptFlag"), because the
+-- Every flag of the node is there one by one ('ScriptFlag'), because the
 -- test vectors of the node need them, but a spend that passes with fewer
 -- flags than 'consensusFlags' can still be invalid in every block.
 --
@@ -33,7 +33,7 @@
 --
 -- The rules of a transaction that are not scripts (the counts of
 -- signature operations, amounts, lock times of the transaction itself) are
--- in "Haskoin.Validation.BitcoinCore.Transaction". This module verifies
+-- in @Haskoin.Validation.BitcoinCore.Transaction@. This module verifies
 -- scripts only, and trusts the outputs it is given as the ones spent.
 --
 -- = Layout
