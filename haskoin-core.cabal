@@ -139,6 +139,7 @@ library
       Haskoin.Network.AddrMan.Asmap
       Haskoin.Network.AddrMan.Internal
       Haskoin.Network.AddrMan.NetGroup
+      Haskoin.Network.AddrMan.Outbound
       Haskoin.Network.AddrMan.PeersDat
       Haskoin.Network.AddrMan.Random
       Haskoin.Network.AddrMan.Serial
@@ -328,6 +329,8 @@ test-suite spec
       Haskoin.Crypto.MultisetHashSpec
       Haskoin.Crypto.SignatureSpec
       Haskoin.Network.AddrMan.AddressSpec
+      Haskoin.Network.AddrMan.OutboundSpec
+      Haskoin.Network.AddrMan.PropertySpec
       Haskoin.Network.AddrManSpec
       Haskoin.Network.Bloom.RollingSpec
       Haskoin.Network.Protocol.BitcoinCashNodeSpec
