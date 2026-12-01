@@ -100,14 +100,15 @@ import Data.HashMap.Strict (HashMap)
 import Data.HashMap.Strict qualified as HashMap
 import Data.Hashable
 import Data.Int (Int32)
-import Data.List (sort)
-import Data.Maybe (fromMaybe, isJust)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
+import Data.Maybe (isJust)
 import Data.Ord (comparing)
 import Data.Serialize (Serialize (..))
 import Data.Word (Word32, Word64)
 import GHC.Generics (Generic)
 import Haskoin.Block.Common
-import Haskoin.Crypto
+import Haskoin.Crypto hiding ((:|))
 import Haskoin.Network.Data
 import Haskoin.Util
 import Numeric (showHex)
@@ -185,8 +186,8 @@ instance Ord BlockNode where
 -- block. It is the store of the 'BlockHeaders' instance of 'StateT', for
 -- tests and for programs that keep no database. Start from 'initialChain'
 -- and add headers with 'connectBlocks'. A store made by hand must hold the
--- genesis block and the parent of every other block it holds, or the
--- functions that walk down a chain throw.
+-- genesis block and the parent of every other block it holds. The functions
+-- that walk down a chain give 'Left' or 'Nothing' on a store that does not.
 data HeaderMemory = HeaderMemory
   { blocks :: !BlockMap,
     best :: !BlockNode
@@ -254,7 +255,8 @@ addBlockToMap node =
     (toShort $ runPutS $ serialize node)
 
 -- | Get the ancestor of the provided 'BlockNode' at the specified
--- 'BlockHeight'.
+-- 'BlockHeight'. 'Nothing' when the height is above the block, or when the
+-- store lacks a block on the way down, which a consistent store never does.
 getAncestor ::
   (BlockHeaders m) =>
   BlockHeight ->
@@ -264,8 +266,6 @@ getAncestor height node
   | height > node.height = return Nothing
   | otherwise = go node
   where
-    e1 = error "Could not get current walk skip"
-    e2 = error "Could not get previous walk skip"
     go walk
       | walk.height > height =
           let height_b = skipHeight (walk.height)
@@ -278,12 +278,8 @@ getAncestor height node
               recurse_b = below_b && not far_enough
               cond = not_genesis && (is_b || recurse_b)
            in if cond
-                then do
-                  walk' <- fromMaybe e1 <$> getBlockHeader walk.skip
-                  go walk'
-                else do
-                  walk' <- fromMaybe e2 <$> getBlockHeader walk.header.prev
-                  go walk'
+                then getBlockHeader walk.skip >>= maybe (return Nothing) go
+                else getBlockHeader walk.header.prev >>= maybe (return Nothing) go
       | otherwise = return $ Just walk
 
 -- | Is the provided 'BlockNode' the Genesis block?
@@ -397,16 +393,17 @@ cachedAnchor ::
   Network ->
   AnchorCache ->
   BlockNode ->
-  m (Maybe BlockNode, AnchorCache)
+  m (Either String (Maybe BlockNode, AnchorCache))
 cachedAnchor net cache par =
   case cache of
     Just (k, anchor)
       | k == parHash || k == par.header.prev ->
-          return (Just anchor, Just (parHash, anchor))
+          return $ Right (Just anchor, Just (parHash, anchor))
     _ ->
       asertAnchor net par >>= \case
-        Just anchor -> return (Just anchor, Just (parHash, anchor))
-        Nothing -> return (Nothing, Nothing)
+        Right (Just anchor) -> return $ Right (Just anchor, Just (parHash, anchor))
+        Right Nothing -> return $ Right (Nothing, Nothing)
+        Left e -> return $ Left e
   where
     parHash = headerHash par.header
 
@@ -440,7 +437,7 @@ connectNewHeader net t cache best bh =
       maybeToExceptT
         "Could not get parent block"
         (MaybeT (parentBlock bh))
-    pars <- lift $ getParents 10 par
+    pars <- ExceptT $ getParents 10 par
     skipNode <-
       lift (getAncestor (skipHeight (par.height + 1)) par) >>= \case
         Just sk -> return sk
@@ -450,7 +447,7 @@ connectNewHeader net t cache best bh =
               ++ show (headerHash par.header)
     (anchor, cache') <-
       if needsAnchor net
-        then lift $ cachedAnchor net cache par
+        then ExceptT $ cachedAnchor net cache par
         else return (Nothing, cache)
     requiredBits <- ExceptT $ nextWorkRequiredWith net anchor par bh
     node <- ExceptT . return $ validBlock net t best par pars bh skipNode requiredBits
@@ -477,7 +474,7 @@ validBlock ::
   Word32 ->
   Either String BlockNode
 validBlock net t bb par pars bh sk requiredBits = do
-  let mt = medianTime . map (.header.timestamp) $ par : pars
+  let mt = medianTime . NE.map (.header.timestamp) $ par :| pars
       nt = bh.timestamp
       hh = headerHash bh
       nv = bh.version
@@ -528,19 +525,28 @@ validBlock net t bb par pars bh sk requiredBits = do
 
 -- | Return the median of all provided timestamps. Can be unsorted. For an
 -- even count the upper of the two middle values is taken, as Bitcoin Core
--- does. Error on empty list.
-medianTime :: [Timestamp] -> Timestamp
-medianTime ts
-  | null ts = error "Cannot compute median time of empty header list"
-  | otherwise = sort ts !! (length ts `div` 2)
+-- does. The list is not empty, which the type says: version 3.0.0 took any
+-- list and raised an error on an empty one.
+medianTime :: NonEmpty Timestamp -> Timestamp
+medianTime ts =
+  case NE.sort ts of
+    x :| xs -> nth (length ts `div` 2) x xs
+  where
+    -- the element at an index of a list that starts with the given one; the
+    -- index is below the length, so the last clause is never reached early
+    nth :: Int -> Timestamp -> [Timestamp] -> Timestamp
+    nth 0 x _ = x
+    nth k _ (y : ys) = nth (k - 1) y ys
+    nth _ x [] = x
 
 -- | Median time past of a block: the median of the timestamps of the block and
 -- its ten closest ancestors, or fewer near genesis. This is
--- @GetMedianTimePast@ in Bitcoin Core.
-mtp :: (BlockHeaders m) => BlockNode -> m Timestamp
-mtp bn = do
-  pars <- getParents 10 bn
-  return $ medianTime $ map (.header.timestamp) (bn : pars)
+-- @GetMedianTimePast@ in Bitcoin Core. 'Left' when the store lacks one of
+-- those ancestors.
+mtp :: (BlockHeaders m) => BlockNode -> m (Either String Timestamp)
+mtp bn =
+  fmap (\pars -> medianTime (NE.map (.header.timestamp) (bn :| pars)))
+    <$> getParents 10 bn
 
 -- | Calculate the height of the skip (magic) block that corresponds to the
 -- given height. The block hash of the ancestor at that height will be placed on
@@ -555,23 +561,25 @@ skipHeight height
 invertLowestOne :: BlockHeight -> BlockHeight
 invertLowestOne height = height .&. (height - 1)
 
--- | Get a number of parents for the provided block.
+-- | Get a number of parents for the provided block, fewer near genesis.
+-- 'Left' when the store lacks the parent of a block that is not genesis,
+-- which a consistent store never does.
 getParents ::
   (BlockHeaders m) =>
   Int ->
   BlockNode ->
   -- | starts from immediate parent
-  m [BlockNode]
+  m (Either String [BlockNode])
 getParents = getpars []
   where
-    getpars acc 0 _ = return $ reverse acc
+    getpars acc 0 _ = return . Right $ reverse acc
     getpars acc n BlockNode {..}
-      | height == 0 = return $ reverse acc
+      | height == 0 = return . Right $ reverse acc
       | otherwise = do
           parM <- getBlockHeader header.prev
           case parM of
             Just bn -> getpars (bn : acc) (n - 1) bn
-            Nothing -> error "BUG: All non-genesis blocks should have a parent"
+            Nothing -> return . Left $ "The store has no parent for block " ++ show (headerHash header)
 
 -- | Verify that checkpoint location is valid.
 validCP ::
@@ -596,9 +604,7 @@ afterLastCP ::
   BlockHeight ->
   Bool
 afterLastCP net bestHeight newChildHeight =
-  case [c | (c, _) <- net.checkpoints, c <= bestHeight] of
-    [] -> True
-    reached -> maximum reached < newChildHeight
+  all (< newChildHeight) [c | (c, _) <- net.checkpoints, c <= bestHeight]
 
 -- | This block should be at least version 2 (BIP34). Block height must be
 -- included in the coinbase transaction to prevent non-unique transaction
@@ -654,22 +660,20 @@ validTimeWarp net height parent child
   | otherwise = True
 
 -- | Find last block with normal, as opposed to minimum difficulty (for test
--- networks).
-lastNoMinDiff :: (BlockHeaders m) => Network -> BlockNode -> m BlockNode
-lastNoMinDiff _ bn@BlockNode {height = 0} = return bn
+-- networks). 'Left' when the store lacks a parent on the way.
+lastNoMinDiff :: (BlockHeaders m) => Network -> BlockNode -> m (Either String BlockNode)
+lastNoMinDiff _ bn@BlockNode {height = 0} = return (Right bn)
 lastNoMinDiff net bn = do
   let i = bn.height `mod` diffInterval net /= 0
-      c = encodeCompact net.powLimit
-      l = bn.header.bits == c
-      e1 =
-        error $
-          "Could not get block header for parent of "
-            ++ show (headerHash bn.header)
+      l = Just bn.header.bits == encodeCompact net.powLimit
   if i && l
-    then do
-      bn' <- fromMaybe e1 <$> getBlockHeader (bn.header.prev)
-      lastNoMinDiff net bn'
-    else return bn
+    then
+      getBlockHeader bn.header.prev >>= \case
+        Just bn' -> lastNoMinDiff net bn'
+        Nothing ->
+          return . Left $
+            "Could not get block header for parent of " ++ show (headerHash bn.header)
+    else return (Right bn)
 
 -- | Test network rule: a block more than twice the target spacing after its
 -- parent may be mined at the minimum difficulty.
@@ -698,7 +702,8 @@ nextWorkRequired ::
   BlockHeader ->
   m (Either String Word32)
 nextWorkRequired net par bh
-  | needsAnchor net = asertAnchor net par >>= \a -> nextWorkRequiredWith net a par bh
+  | needsAnchor net =
+      asertAnchor net par >>= either (return . Left) (\a -> nextWorkRequiredWith net a par bh)
   | otherwise = nextWorkRequiredWith net Nothing par bh
 
 -- | Does the network need the aserti3-2d anchor to work out the difficulty?
@@ -725,11 +730,11 @@ nextWorkRequiredWith net anchor par bh
   | usesCashRules net && net.powNoRetarget = return $ Right par.header.bits
   | otherwise =
       case anchor of
-        Just a -> Right <$> nextAsertWorkRequired net a par bh
+        Just a -> nextAsertWorkRequired net a par bh
         Nothing
           | activeAt net.daaHeight -> nextDaaWorkRequired net par bh
           | activeAt net.edaHeight -> nextEdaWorkRequired net par bh
-          | otherwise -> Right <$> nextPowWorkRequired net par bh
+          | otherwise -> nextPowWorkRequired net par bh
   where
     activeAt = maybe False (\h -> par.height + 1 >= h)
 
@@ -745,19 +750,19 @@ nextEdaWorkRequired ::
   (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
 nextEdaWorkRequired net par bh
   | (par.height + 1) `mod` diffInterval net == 0 =
-      Right <$> nextPowWorkRequired net par bh
+      nextPowWorkRequired net par bh
   | net.minDiffBlocks =
       if minDiffGap net par bh
-        then return $ Right powLimitBits
-        else Right . (.header.bits) <$> lastNoMinDiff net par
-  | par.header.bits == powLimitBits =
-      return $ Right powLimitBits
+        then return $ powLimitBits net
+        else fmap (.header.bits) <$> lastNoMinDiff net par
+  | Right par.header.bits == powLimitBits net =
+      return $ powLimitBits net
   | par.height < 6 =
       return . Left $ "The EDA cannot look six blocks below a parent at height " ++ show par.height
   | otherwise = runExceptT $ do
       par6 <- ancestorOr "Could not get seventh ancestor of block" (par.height - 6) par
-      parMtp <- lift $ mtp par
-      par6Mtp <- lift $ mtp par6
+      parMtp <- ExceptT $ mtp par
+      par6Mtp <- ExceptT $ mtp par6
       -- If producing the last six blocks took less than twelve hours the
       -- difficulty stays. Otherwise the target grows by a quarter.
       if toInteger parMtp - toInteger par6Mtp < 12 * 3600
@@ -765,9 +770,17 @@ nextEdaWorkRequired net par bh
         else do
           let (target, _) = decodeCompact par.header.bits
               target' = target + (target `shiftR` 2)
-          return $ encodeCompact (min net.powLimit target')
-  where
-    powLimitBits = encodeCompact net.powLimit
+          liftEither $ targetBits net (min net.powLimit target')
+
+-- | The compact form of a target of a block. 'Left' for a target with none,
+-- which needs a proof-of-work limit of more than 255 bytes: only a
+-- 'Network' made by hand can have one.
+targetBits :: Network -> Integer -> Either String Word32
+targetBits net = targetResult net . encodeCompact
+
+-- | The compact form of the proof-of-work limit of the network.
+powLimitBits :: Network -> Either String Word32
+powLimitBits net = targetBits net net.powLimit
 
 -- | The ancestor of a block at a height, or the given reason when the store
 -- has none.
@@ -792,7 +805,7 @@ ancestorOr reason height = maybeToExceptT reason . MaybeT . getAncestor height
 nextDaaWorkRequired ::
   (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
 nextDaaWorkRequired net par bh
-  | net.minDiffBlocks && minDiffGap net par bh = return . Right $ encodeCompact net.powLimit
+  | net.minDiffBlocks && minDiffGap net par bh = return $ powLimitBits net
   | par.height < daaFirstParent net =
       return . Left . unwords $
         [ "The DAA needs a parent at height",
@@ -805,9 +818,7 @@ nextDaaWorkRequired net par bh
       par144 <- ancestorOr "Cannot get ancestor at parent - 144 height" (par.height - 144) par
       f <- ExceptT $ getSuitableBlock par144
       nextTarget <- liftEither $ computeTarget net f l
-      if nextTarget > net.powLimit
-        then return $ encodeCompact net.powLimit
-        else return $ encodeCompact nextTarget
+      liftEither $ targetBits net (min net.powLimit nextTarget)
 
 -- | Lowest height of a parent for which the DAA has an answer. Bitcoin Cash
 -- Node asserts that the parent is at or above the retarget interval. The rule
@@ -842,7 +853,7 @@ binSearch top net f = runMaybeT $ do
   go a b
   where
     go a b = do
-      m <- lift $ middleBlock a b
+      m <- MaybeT $ middleBlock a b
       a' <- lift $ f a
       b' <- lift $ f b
       m' <- lift $ f m
@@ -875,11 +886,11 @@ extremes net = do
   b <- getBestBlockHeader
   return (genesisNode net, b)
 
-middleBlock :: (BlockHeaders m) => BlockNode -> BlockNode -> m BlockNode
+-- | The block halfway between two blocks of a chain, the second above the
+-- first. 'Nothing' when the store lacks it.
+middleBlock :: (BlockHeaders m) => BlockNode -> BlockNode -> m (Maybe BlockNode)
 middleBlock a b =
-  getAncestor h b >>= \case
-    Nothing -> error "You fell into a pit full of mud and snakes"
-    Just x -> return x
+  getAncestor h b
   where
     h = middleOf a.height b.height
 
@@ -900,15 +911,17 @@ middleOf a b = a + ((b - a) `div` 2)
 -- store at height 100,000, against about 80 for the walk. The constant is checked against
 -- the chain rather than trusted, so a fork from below the anchor still gets
 -- the anchor of its own chain.
-asertAnchor :: (BlockHeaders m) => Network -> BlockNode -> m (Maybe BlockNode)
+--
+-- 'Left' when the store lacks a block that the search reads.
+asertAnchor :: (BlockHeaders m) => Network -> BlockNode -> m (Either String (Maybe BlockNode))
 asertAnchor net tip =
   case net.asertActivationTime of
-    Nothing -> return Nothing
+    Nothing -> return (Right Nothing)
     Just activation ->
       known >>= \case
-        Just anchor -> return (Just anchor)
-        Nothing -> do
-          tipMtp <- mtp tip
+        Just anchor -> return (Right (Just anchor))
+        Nothing -> runExceptT $ do
+          tipMtp <- ExceptT $ mtp tip
           if tipMtp < activation
             then return Nothing
             else Just <$> search activation 0 tip.height
@@ -930,12 +943,11 @@ asertAnchor net tip =
       | lo >= hi = ancestorAt lo
       | otherwise = do
           let mid = lo + (hi - lo) `div` 2
-          midMtp <- mtp =<< ancestorAt mid
+          midMtp <- ExceptT . mtp =<< ancestorAt mid
           if midMtp >= activation
             then search activation lo mid
             else search activation (mid + 1) hi
-    ancestorAt h = fromMaybe e <$> getAncestor h tip
-    e = error "asertAnchor: could not get ancestor"
+    ancestorAt h = ancestorOr "asertAnchor: could not get ancestor" h tip
 
 -- | Find the next amount of work required according to the aserti3-2d
 -- algorithm. This corresponds to @GetNextASERTWorkRequired@ in Bitcoin Cash
@@ -949,26 +961,34 @@ nextAsertWorkRequired ::
   BlockNode ->
   -- | new block header
   BlockHeader ->
-  m Word32
+  m (Either String Word32)
 nextAsertWorkRequired net anchor par bh
-  | net.minDiffBlocks && minDiffGap net par bh = return (encodeCompact net.powLimit)
-  | otherwise = do
+  | net.minDiffBlocks && minDiffGap net par bh = return (powLimitBits net)
+  | otherwise = runExceptT $ do
       -- The clock starts at the anchor's parent. A genesis anchor has no
       -- parent, so its own timestamp is used, as Bitcoin Cash Node does.
       anchorParentTime <-
         if isGenesis anchor
           then return anchor.header.timestamp
-          else (.header.timestamp) . fromMaybe e <$> getBlockHeader anchor.header.prev
+          else
+            (.header.timestamp)
+              <$> maybeToExceptT
+                "Could not get parent of ASERT anchor block"
+                (MaybeT (getBlockHeader anchor.header.prev))
       -- The formula is evaluated at the parent, as GetNextASERTWorkRequired
       -- does: the time and the height are the parent's. A block's own
       -- timestamp never changes its own difficulty. The minimum-difficulty
       -- rule above is the only use of the new header.
       let timeDiff = toInteger par.header.timestamp - toInteger anchorParentTime
           heightDiff = toInteger par.height - toInteger anchor.height
-      return $
+      liftEither . targetResult net $
         computeAsertBits net.powLimit net.asertHalfLife anchor.header.bits timeDiff heightDiff
-  where
-    e = error "Could not get parent of ASERT anchor block"
+
+-- | A compact target from 'calcNextWork' or 'computeAsertBits', or the reason
+-- that it has none.
+targetResult :: Network -> Maybe Word32 -> Either String Word32
+targetResult net =
+  maybe (Left ("The target has no compact form on network " ++ net.name)) Right
 
 idealBlockTime :: Integer
 idealBlockTime = 10 * 60
@@ -994,7 +1014,9 @@ computeAsertBits ::
   Integer ->
   -- | blocks from the anchor to the parent of the new block
   Integer ->
-  Word32
+  -- | 'Nothing' when the target has no compact form ('encodeCompact'), which
+  -- needs a proof-of-work limit of more than 255 bytes
+  Maybe Word32
 computeAsertBits powLimit halflife anchorBits timeDiff heightDiff
   | target == 0 = encodeCompact 1
   | target > powLimit = encodeCompact powLimit
@@ -1060,7 +1082,7 @@ getSuitableBlock par
   | otherwise = do
       parents <- getParents 2 par
       return $ case parents of
-        [parent, grandparent] -> Right $ medianOfThree grandparent parent par
+        Right [parent, grandparent] -> Right $ medianOfThree grandparent parent par
         _ -> Left "Could not get the two parents of the block"
   where
     later x y = x.header.timestamp > y.header.timestamp
@@ -1073,29 +1095,32 @@ getSuitableBlock par
 
 -- | Returns the work required on a block header given the previous block. This
 -- coresponds to bitcoind function GetNextWorkRequired in main.cpp.
+--
+-- 'Left' when the store lacks a block that the rule reads, or when the
+-- target has no compact form ('targetBits').
 nextPowWorkRequired ::
-  (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m Word32
+  (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
 nextPowWorkRequired net par bh
   | (par.height + 1) `mod` diffInterval net /= 0 =
       if net.minDiffBlocks
         then
           if minDiffGap net par bh
-            then return $ encodeCompact net.powLimit
-            else do
-              d <- lastNoMinDiff net par
-              return d.header.bits
-        else return par.header.bits
-  | otherwise = do
+            then return $ powLimitBits net
+            else fmap (.header.bits) <$> lastNoMinDiff net par
+        else return $ Right par.header.bits
+  | otherwise = runExceptT $ do
       -- First block of the retarget period that ends with the parent.
-      f <- fromMaybe e1 <$> getAncestor (par.height - (diffInterval net - 1)) par
+      f <-
+        ancestorOr
+          "Could not get ancestor for block header"
+          (par.height - (diffInterval net - 1))
+          par
       -- BIP94 bases the retarget on the first block of the period, which
       -- cannot use the min-difficulty exception, instead of the last one.
       let h
             | net.bip94 = (par.header :: BlockHeader) {bits = f.header.bits}
             | otherwise = par.header
-      return $ calcNextWork net h f.header.timestamp
-  where
-    e1 = error "Could not get ancestor for block header"
+      liftEither . targetResult net $ calcNextWork net h f.header.timestamp
 
 -- | Computes the work required for the first block in a new retarget period.
 -- The actual timespan is limited to a quarter and four times the target
@@ -1107,11 +1132,12 @@ calcNextWork ::
   BlockHeader ->
   -- | timestamp of first block in previous retarget
   Timestamp ->
-  Word32
+  -- | 'Nothing' when the target has no compact form ('encodeCompact'), which
+  -- needs a proof-of-work limit of more than 255 bytes
+  Maybe Word32
 calcNextWork net header firstTime
-  | net.powNoRetarget = header.bits
-  | new > net.powLimit = encodeCompact net.powLimit
-  | otherwise = encodeCompact new
+  | net.powNoRetarget = Just header.bits
+  | otherwise = encodeCompact (min net.powLimit new)
   where
     timespan = toInteger net.targetTimespan
     actual = toInteger header.timestamp - toInteger firstTime
@@ -1161,12 +1187,12 @@ chooseBest b1 b2
 
 -- | Get list of blocks for a block locator: the ten blocks below the best, then
 -- blocks at exponentially growing distances, then genesis. This is
--- @LocatorEntries@ in Bitcoin Core.
-blockLocatorNodes :: (BlockHeaders m) => BlockNode -> m [BlockNode]
+-- @LocatorEntries@ in Bitcoin Core. 'Left' when the store lacks one of
+-- those blocks.
+blockLocatorNodes :: (BlockHeaders m) => BlockNode -> m (Either String [BlockNode])
 blockLocatorNodes best =
-  reverse <$> go [] (0 :: Int) best 1
+  runExceptT $ reverse <$> go [] (0 :: Int) best 1
   where
-    e1 = error "Could not get ancestor"
     go acc count node step
       | isGenesis node = return (node : acc)
       | otherwise = do
@@ -1174,35 +1200,40 @@ blockLocatorNodes best =
               count' = count + 1
               height = if node.height > step then node.height - step else 0
               step' = if count' > 10 then step * 2 else step
-          ancestor <- fromMaybe e1 <$> getAncestor height node
+          ancestor <- ancestorOr "Could not get ancestor" height node
           go acc' count' ancestor step'
 
--- | Get block locator.
-blockLocator :: (BlockHeaders m) => BlockNode -> m BlockLocator
-blockLocator bn = map (headerHash . (.header)) <$> blockLocatorNodes bn
+-- | Get block locator. 'Left' when the store lacks one of its blocks.
+blockLocator :: (BlockHeaders m) => BlockNode -> m (Either String BlockLocator)
+blockLocator bn = fmap (map (headerHash . (.header))) <$> blockLocatorNodes bn
 
--- | Become rich beyond your wildest dreams.
-mineBlock :: Network -> Word32 -> BlockHeader -> BlockHeader
+-- | Become rich beyond your wildest dreams: the header with the first nonce,
+-- counting from the seed, that meets its target. 'Nothing' when none of the
+-- 2^32 nonces does, which on regtest is as good as impossible.
+mineBlock :: Network -> Word32 -> BlockHeader -> Maybe BlockHeader
 mineBlock net seed h =
   case filter (isValidPOW net) [h {nonce = i} | i <- (+ seed) <$> [0 .. maxBound]] of
-    (mined : _) -> mined
-    [] -> error "mineBlock: no nonce satisfies the target"
+    (mined : _) -> Just mined
+    [] -> Nothing
 
 -- | Generate and append new blocks (mining). Only practical in regtest network.
 -- Every block is dated one target spacing after its parent, so the chain
--- passes the median time past rule.
+-- passes the median time past rule. 'Nothing' when 'mineBlock' finds no
+-- nonce for one of them.
 appendBlocks ::
   Network ->
   -- | random seed
   Word32 ->
   BlockHeader ->
   Int ->
-  [BlockHeader]
-appendBlocks _ _ _ 0 = []
-appendBlocks net seed bh i =
-  bh' : appendBlocks net seed bh' (i - 1)
+  Maybe [BlockHeader]
+appendBlocks net seed bh i
+  | i <= 0 = Just []
+  | otherwise = do
+      bh' <- mined
+      (bh' :) <$> appendBlocks net seed bh' (i - 1)
   where
-    bh' =
+    mined =
       mineBlock
         net
         seed
@@ -1217,21 +1248,22 @@ appendBlocks net seed bh i =
           }
 
 -- | Find the last common block ancestor between provided block headers.
-splitPoint :: (BlockHeaders m) => BlockNode -> BlockNode -> m BlockNode
-splitPoint l r = do
+-- 'Nothing' when the store lacks a block on the way down, or when the two
+-- chains share no block, which two chains of one store never do.
+splitPoint :: (BlockHeaders m) => BlockNode -> BlockNode -> m (Maybe BlockNode)
+splitPoint l r = runMaybeT $ do
   let h = min l.height r.height
-  ll <- fromMaybe e <$> getAncestor h l
-  lr <- fromMaybe e <$> getAncestor h r
+  ll <- MaybeT $ getAncestor h l
+  lr <- MaybeT $ getAncestor h r
   f ll lr
   where
-    e = error "BUG: Could not get ancestor at lowest height"
-    f ll lr =
-      if ll == lr
-        then return lr
-        else do
+    f ll lr
+      | ll == lr = return lr
+      | ll.height == 0 = mzero
+      | otherwise = do
           let h = ll.height - 1
-          pl <- fromMaybe e <$> getAncestor h ll
-          pr <- fromMaybe e <$> getAncestor h lr
+          pl <- MaybeT $ getAncestor h ll
+          pr <- MaybeT $ getAncestor h lr
           f pl pr
 
 -- | Generate the entire Genesis block for 'Network'.

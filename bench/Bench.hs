@@ -547,7 +547,9 @@ headerBenchmarks =
   ]
   where
     base = 100000
-    (old, batch) = splitAt base (appendBlocks net 0 net.genesisHeader (base + 2000))
+    (old, batch) =
+      splitAt base . fromMaybe (error "Bench: no nonce") $
+        appendBlocks net 0 net.genesisHeader (base + 2000)
     next = case batch of
       h : _ -> h
       [] -> error "Bench: no header to connect"
@@ -563,7 +565,9 @@ headerBenchmarks =
         }
     -- The same network with the anchor of this chain set, as on mainnet.
     anchorNet = (net :: Network) {asertAnchorBlock = Just (anchor.height, headerHash anchor.header)}
-    anchor = fromMaybe (error "Bench: no anchor") (fst (runState (asertAnchor net chain.best) chain))
+    anchor =
+      either error (fromMaybe (error "Bench: no anchor")) $
+        fst (runState (asertAnchor net chain.best) chain)
     -- The store and the batch, once the given connection gave the number of
     -- headers expected.
     checked :: State HeaderMemory (Either String [BlockNode]) -> Int -> IO (HeaderMemory, [BlockHeader])

@@ -1162,8 +1162,8 @@ import Control.Monad.State.Strict (runStateT)
 
 -- Mine three regtest headers on top of the genesis block.
 let net = btcRegTest
-    headers = appendBlocks net 7 net.genesisHeader 3
     now = net.genesisHeader.timestamp + 3600
+headers <- maybe (fail "no nonce meets the target") pure (appendBlocks net 7 net.genesisHeader 3)
 
 (result, chain) <- runStateT (connectBlocks net now headers) (initialChain net)
 nodes <- either fail pure result

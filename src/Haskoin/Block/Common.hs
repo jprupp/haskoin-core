@@ -429,13 +429,15 @@ decodeCompact nCompact = (if neg then res * (-1) else res, over)
            )
 
 -- | Encode an 'Integer' to the compact number format used in the difficulty
--- target of a block. The exponent is a single byte, so numbers that need more
--- than 255 bytes cannot be encoded and raise an error, as the assertion in
--- Bitcoin Core does.
-encodeCompact :: Integer -> Word32
+-- target of a block. The exponent is a single byte, so a number that needs
+-- more than 255 bytes has no compact form: the result is then 'Nothing',
+-- where Bitcoin Core has an assertion. Its numbers have 256 bits, and every
+-- target of a block, which is at most the proof-of-work limit of the network,
+-- has a compact form. Version 3.0.0 raised an error.
+encodeCompact :: Integer -> Maybe Word32
 encodeCompact i
-  | nSize > 255 = error "encodeCompact: number too large for the compact format"
-  | otherwise = nCompact
+  | nSize > 255 = Nothing
+  | otherwise = Just nCompact
   where
     i' = abs i
     neg = i < 0

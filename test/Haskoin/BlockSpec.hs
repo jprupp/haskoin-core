@@ -10,7 +10,6 @@ module Haskoin.BlockSpec
   )
 where
 
-import Control.Exception (evaluate)
 import Control.Monad
 import Control.Monad.State.Strict
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
@@ -25,7 +24,8 @@ import Data.Either (isLeft)
 import qualified Data.HashMap.Strict as HashMap
 import Data.Hashable (hash)
 import Data.List (isInfixOf, isPrefixOf)
-import Data.Maybe (fromJust)
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.Maybe (fromJust, fromMaybe)
 import qualified Data.Serialize as Cereal
 import Data.String (fromString)
 import Data.String.Conversions (cs)
@@ -33,7 +33,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word32)
 import Haskoin.Block
-import Haskoin.Crypto hiding (msg)
+import Haskoin.Crypto hiding (msg, (:|))
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Transaction
@@ -90,7 +90,12 @@ chain net bh i = do
   bnsE <- connectBlocks net myTime bhs
   either error (const $ return ()) bnsE
   where
-    bhs = appendBlocks net 6 bh i
+    bhs = mined (appendBlocks net 6 bh i)
+
+-- | The headers that 'mineBlock' or 'appendBlocks' found: on regtest a nonce
+-- is always found.
+mined :: Maybe a -> a
+mined = fromMaybe (error "no nonce meets the target")
 
 -- | Regtest with a retarget every ten blocks and no min-difficulty rule, so
 -- that retargets can be tested on short chains.
@@ -158,7 +163,7 @@ headerOn parent time bits =
 
 -- | Mine a header on top of the parent with the given timestamp and bits.
 mineOn :: Network -> BlockHeader -> Timestamp -> Word32 -> BlockHeader
-mineOn net parent time bits = mineBlock net 0 (headerOn parent time bits)
+mineOn net parent time bits = mined (mineBlock net 0 (headerOn parent time bits))
 
 -- | The same header with another version number.
 headerWithVersion :: Word32 -> BlockHeader -> BlockHeader
@@ -271,6 +276,7 @@ spec = do
   proofOfWorkSpec
   genesisSpec
   headerStoreSpec
+  gappedStoreSpec
   validationSpec
   medianTimeSpec
   bitcoinDifficultySpec
@@ -350,12 +356,12 @@ compactSpec = describe "compact number" $ do
   it "compact number local vectors" testCompact
   it "compact number imported vectors" testCompactBitcoinCore
   it "refuses a number wider than 255 bytes" $
-    evaluate (encodeCompact (2 ^ (2048 :: Int))) `shouldThrow` anyErrorCall
+    encodeCompact (2 ^ (2048 :: Int)) `shouldBe` Nothing
   it "refuses the largest 255-byte number" $
     -- 255 bytes of 0xff: the top byte has the sign bit set, so the mantissa
     -- shifts down one byte and the exponent becomes 256, which cannot be
     -- represented either
-    evaluate (encodeCompact (2 ^ (2040 :: Int) - 1)) `shouldThrow` anyErrorCall
+    encodeCompact (2 ^ (2040 :: Int) - 1) `shouldBe` Nothing
   it "flags a number of 2^256, written with a size of 33, 34 or 35 bytes" $
     -- 0x010000 * 2^240, 0x000100 * 2^248 and 0x000001 * 2^256 are all 2^256,
     -- one more than 256 bits can hold
@@ -433,12 +439,12 @@ proofOfWorkSpec = describe "proof of work" $ do
     headerWork (btc.genesisHeader :: BlockHeader) {bits = 0} `shouldBe` 0
   it "mines a regtest header by changing only the nonce" $ do
     let hdr = headerOn btcRegTest.genesisHeader (btcRegTest.genesisHeader.timestamp + 600) 0x207fffff
-        mined = mineBlock btcRegTest 7 hdr
-    isValidPOW btcRegTest mined `shouldBe` True
-    (mined :: BlockHeader) {nonce = 0} `shouldBe` hdr
-    mined.nonce `shouldSatisfy` (>= 7)
+        found = mined (mineBlock btcRegTest 7 hdr)
+    isValidPOW btcRegTest found `shouldBe` True
+    (found :: BlockHeader) {nonce = 0} `shouldBe` hdr
+    found.nonce `shouldSatisfy` (>= 7)
   it "appends mined blocks one target spacing apart" $ do
-    let hs = appendBlocks btcRegTest 1 btcRegTest.genesisHeader 3
+    let hs = mined (appendBlocks btcRegTest 1 btcRegTest.genesisHeader 3)
     map (.timestamp) hs `shouldBe` [1296689202, 1296689802, 1296690402]
     map (.prev) hs `shouldBe` headerHash btcRegTest.genesisHeader : map headerHash (take 2 hs)
     all (isValidPOW btcRegTest) hs `shouldBe` True
@@ -571,27 +577,27 @@ headerStoreSpec = describe "header store" $ do
     let heights = withChain btcRegTest $ do
           chain btcRegTest btcRegTest.genesisHeader 5
           bb <- getBestBlockHeader
-          map (.height) <$> getParents 10 bb
-     in heights `shouldBe` [4, 3, 2, 1, 0]
+          fmap (map (.height)) <$> getParents 10 bb
+     in heights `shouldBe` Right [4, 3, 2, 1, 0]
   it "lists the requested number of parents" $
     let heights = withChain btcRegTest $ do
           chain btcRegTest btcRegTest.genesisHeader 20
           bb <- getBestBlockHeader
-          map (.height) <$> getParents 3 bb
-     in heights `shouldBe` [19, 18, 17]
+          fmap (map (.height)) <$> getParents 3 bb
+     in heights `shouldBe` Right [19, 18, 17]
   it "builds a block locator like Bitcoin Core" $
     -- ten single steps below the tip, then steps of 2, 4, 8, ... and genesis
-    locatorHeights 100 `shouldBe` [100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90, 89, 87, 83, 75, 59, 27, 0]
+    locatorHeights 100 `shouldBe` Right [100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90, 89, 87, 83, 75, 59, 27, 0]
   it "ends the block locator at genesis once" $
-    locatorHeights 12 `shouldBe` [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+    locatorHeights 12 `shouldBe` Right [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
   it "builds a block locator of a short chain" $
-    locatorHeights 3 `shouldBe` [3, 2, 1, 0]
+    locatorHeights 3 `shouldBe` Right [3, 2, 1, 0]
   it "builds a block locator of hashes" $
     let (hashes, nodes) = withChain btcRegTest $ do
           chain btcRegTest btcRegTest.genesisHeader 20
           bb <- getBestBlockHeader
           (,) <$> blockLocator bb <*> blockLocatorNodes bb
-     in hashes `shouldBe` map (headerHash . (.header)) nodes
+     in hashes `shouldBe` map (headerHash . (.header)) <$> nodes
   it "follows split chains on bchRegTest" $
     let net = bchRegTest
         bb = withChain net $ splitChain net >> getBestBlockHeader
@@ -626,7 +632,7 @@ headerStoreSpec = describe "header store" $ do
     locatorHeights n = withChain btcRegTest $ do
       chain btcRegTest btcRegTest.genesisHeader n
       bb <- getBestBlockHeader
-      map (.height) <$> blockLocatorNodes bb
+      fmap (map (.height)) <$> blockLocatorNodes bb
     searchHeights = withChain btcRegTest $ do
       _ <- storeChain (evenlySpaced btcRegTest 600 20 0x207fffff)
       let byHeight :: BlockHeight -> BlockNode -> State HeaderMemory Ordering
@@ -727,19 +733,19 @@ validationSpec = describe "header validation" $ do
           `shouldBe` Right 2
   it "rejects version 1 once BIP34 is active" $
     let bipNet = (net :: Network) {bip34Height = 0, bip34Hash = Nothing}
-        hdr = mineBlock net 0 (headerWithVersion 1 (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
+        hdr = mined $ mineBlock net 0 (headerWithVersion 1 (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
      in withChain bipNet (connectHeight bipNet myTime hdr) `shouldBe` Left "Invalid block version: 1"
   it "rejects a negative version once BIP34 is active" $
     let bipNet = (net :: Network) {bip34Height = 0, bip34Hash = Nothing}
-        hdr = mineBlock net 0 (headerWithVersion 0xffffffff (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
+        hdr = mined $ mineBlock net 0 (headerWithVersion 0xffffffff (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
      in withChain bipNet (connectHeight bipNet myTime hdr) `shouldBe` Left "Invalid block version: 4294967295"
   it "rejects version 2 once BIP66 is active" $
     let bipNet = (net :: Network) {bip34Height = 0, bip34Hash = Nothing, bip66Height = 1}
-        hdr = mineBlock net 0 (headerWithVersion 2 (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
+        hdr = mined $ mineBlock net 0 (headerWithVersion 2 (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
      in withChain bipNet (connectHeight bipNet myTime hdr) `shouldBe` Left "Invalid block version: 2"
   it "accepts version 4 everywhere" $
     let bipNet = (net :: Network) {bip34Height = 0, bip34Hash = Nothing, bip66Height = 1, bip65Height = 1}
-        hdr = mineBlock net 0 (headerWithVersion 4 (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
+        hdr = mined $ mineBlock net 0 (headerWithVersion 4 (headerOn net.genesisHeader (t0 + 600) 0x207fffff))
      in withChain bipNet (connectHeight bipNet myTime hdr) `shouldBe` Right 1
   it "keeps the first block seen on equal work and height" $
     let c1 = mineOn net net.genesisHeader (t0 + 601) 0x207fffff
@@ -792,23 +798,60 @@ validationSpec = describe "header validation" $ do
       validTimeWarp bip94Net 11 10000 0 `shouldBe` True
       validTimeWarp noBip94Net 10 10000 0 `shouldBe` True
 
+-- | A store made by hand that lacks block 3 of a chain of 5, and another
+-- that holds the genesis blocks of two networks: the functions that walk down
+-- a chain give Left or Nothing, where version 3.0.0 raised an error.
+gappedStoreSpec :: Spec
+gappedStoreSpec = describe "a store that lacks a block" $ do
+  let (parents, past, locator, ancestor, minDiff) = withChain btcRegTest $ do
+        chain btcRegTest btcRegTest.genesisHeader 5
+        tip <- getBestBlockHeader
+        three <- getAncestor 3 tip
+        forM_ three $ \n ->
+          modify (\m -> m {blocks = HashMap.delete (headerHash n.header) m.blocks})
+        (,,,,)
+          <$> getParents 10 tip
+          <*> mtp tip
+          <*> blockLocator tip
+          <*> getAncestor 3 tip
+          <*> lastNoMinDiff btcTest tip
+  it "gives Left for the parents" $
+    parents `shouldSatisfy` isLeft
+  it "gives Left for the median time past" $
+    past `shouldSatisfy` isLeft
+  it "gives Left for the block locator" $
+    locator `shouldSatisfy` isLeft
+  it "gives no ancestor at the height of the missing block" $
+    ancestor `shouldBe` Nothing
+  it "gives the block itself as the last block without minimum difficulty" $
+    -- block 5 of regtest is at the regtest limit, which is not the limit of
+    -- testnet3, so the walk stops at once
+    (.height) <$> minDiff `shouldBe` Right 5
+  it "gives no split point to two chains with no common block" $
+    let other = genesisNode btcTest
+        split = withChain btcRegTest $ do
+          addBlockHeader other
+          tip <- chain btcRegTest btcRegTest.genesisHeader 2 >> getBestBlockHeader
+          splitPoint tip other
+     in split `shouldBe` Nothing
+
 medianTimeSpec :: Spec
 medianTimeSpec = describe "median time past" $ do
   it "takes the middle of an odd count" $
-    medianTime [5, 1, 3] `shouldBe` 3
+    medianTime (5 :| [1, 3]) `shouldBe` 3
   it "takes the upper middle of an even count" $
-    medianTime [4, 1, 3, 2] `shouldBe` 3
+    medianTime (4 :| [1, 3, 2]) `shouldBe` 3
   it "takes the only element" $
-    medianTime [7] `shouldBe` 7
+    medianTime (7 :| []) `shouldBe` 7
   it "is the genesis timestamp for genesis" $
-    withChain btcRegTest (getBestBlockHeader >>= mtp) `shouldBe` 1296688602
+    withChain btcRegTest (getBestBlockHeader >>= mtpOf) `shouldBe` 1296688602
   it "covers the block and its ten ancestors" $
     -- blocks 10 to 20 are 600 seconds apart, the median is block 15
-    withChain btcRegTest (storeChain (evenlySpaced btcRegTest 600 20 0x207fffff) >>= mtp . last)
+    withChain btcRegTest (storeChain (evenlySpaced btcRegTest 600 20 0x207fffff) >>= mtpOf . last)
       `shouldBe` 1296688602 + 600 * 15
   it "covers fewer blocks near genesis" $
     -- genesis and blocks 1 to 3: the upper middle of four is block 2
-    withChain btcRegTest (storeChain (evenlySpaced btcRegTest 600 3 0x207fffff) >>= mtp . last)
+    withChain btcRegTest (storeChain (evenlySpaced btcRegTest 600 3 0x207fffff) >>= mtpOf . last)
       `shouldBe` 1296688602 + 600 * 2
 
 bitcoinDifficultySpec :: Spec
@@ -820,19 +863,20 @@ bitcoinDifficultySpec = describe "bitcoin difficulty" $ do
     diffInterval retargetNet `shouldBe` 10
   it "keeps the target when the period took the target timespan" $
     -- 1209600 seconds is two weeks
-    calcNextWork btc mainnetHeader (20000000 - 1209600) `shouldBe` 0x1703a30c
+    calcNextWork btc mainnetHeader (20000000 - 1209600) `shouldBe` Just 0x1703a30c
   it "raises the target at most four times" $
     -- 0x03a30c * 4 = 0x0e8c30
-    calcNextWork btc mainnetHeader (20000000 - 10 * 1209600) `shouldBe` 0x170e8c30
+    calcNextWork btc mainnetHeader (20000000 - 10 * 1209600) `shouldBe` Just 0x170e8c30
   it "lowers the target at most to a quarter" $
     -- 0x03a30c / 4 = 0x00e8c3
-    calcNextWork btc mainnetHeader (20000000 - 1) `shouldBe` 0x1700e8c3
+    calcNextWork btc mainnetHeader (20000000 - 1) `shouldBe` Just 0x1700e8c3
   it "treats a period that ends before it starts as a short one" $
-    calcNextWork btc mainnetHeader (20000000 + 1) `shouldBe` 0x1700e8c3
+    calcNextWork btc mainnetHeader (20000000 + 1) `shouldBe` Just 0x1700e8c3
   it "does not raise the target above the limit" $
-    calcNextWork btc (btc.genesisHeader :: BlockHeader) {timestamp = 20000000} (20000000 - 2 * 1209600) `shouldBe` 0x1d00ffff
+    calcNextWork btc (btc.genesisHeader :: BlockHeader) {timestamp = 20000000} (20000000 - 2 * 1209600)
+      `shouldBe` Just 0x1d00ffff
   it "keeps the bits when the network does not retarget" $
-    calcNextWork btcRegTest mainnetHeader (20000000 - 10 * 1209600) `shouldBe` 0x1703a30c
+    calcNextWork btcRegTest mainnetHeader (20000000 - 10 * 1209600) `shouldBe` Just 0x1703a30c
   it "requires the parent's bits inside a period" $
     requiredOn retargetNet (evenlySpaced retargetNet 600 5 0x1f400000) (t0 + 600 * 6) `shouldBe` 0x1f400000
   it "keeps the target when the first period took the target timespan" $
@@ -869,14 +913,16 @@ bitcoinDifficultySpec = describe "bitcoin difficulty" $ do
     it "finds the last block without minimum difficulty" $
       let heights = withChain minNet $ do
             nodes <- storeChain withMinDiffBlock
-            forM [nodes !! 5, nodes !! 4, nodes !! 0] $ fmap (.height) . lastNoMinDiff minNet
+            forM [nodes !! 5, nodes !! 4, nodes !! 0] $ fmap (.height) . lastNoMinDiffOf minNet
        in heights `shouldBe` [5, 5, 1]
     it "stops at the first block of a period" $
       -- block 10 starts a period, so it is never a special block
-      withChain minNet (storeChain (evenlySpaced minNet 600 10 0x207fffff) >>= fmap (.height) . lastNoMinDiff minNet . last)
+      withChain
+        minNet
+        (storeChain (evenlySpaced minNet 600 10 0x207fffff) >>= fmap (.height) . lastNoMinDiffOf minNet . last)
         `shouldBe` 10
     it "stops at genesis" $
-      withChain minNet (getBestBlockHeader >>= fmap (.height) . lastNoMinDiff minNet) `shouldBe` 0
+      withChain minNet (getBestBlockHeader >>= fmap (.height) . lastNoMinDiffOf minNet) `shouldBe` 0
   describe "BIP94 retarget" $ do
     let bip94MinNet = (retargetNet :: Network) {bip94 = True, minDiffBlocks = True}
         noBip94MinNet = (retargetNet :: Network) {minDiffBlocks = True}
@@ -1068,7 +1114,7 @@ asertSpec = describe "asert" $ do
     let readsOf net = flip evalState (initialChain net, 0) . runCounting $ do
           nodes <- Counting (zoomChain (storeChain (evenlySpaced net 600 2000 0x1f400000)))
           Counting (modify (fmap (const 0)))
-          a <- asertAnchor net (last nodes)
+          a <- anchorOf net (last nodes)
           n <- Counting (gets snd)
           return (fmap (.height) a, n)
         known = withChain asertNet $ do
@@ -1081,7 +1127,7 @@ asertSpec = describe "asert" $ do
     walkReads `shouldSatisfy` (< 50)
     searchReads `shouldSatisfy` (> 10 * walkReads)
   it "has no anchor without an activation time" $
-    withChain cashNet (storeChain steady >>= asertAnchor cashNet . last) `shouldBe` Nothing
+    withChain cashNet (storeChain steady >>= anchorOf cashNet . last) `shouldBe` Nothing
   it "keeps the target when the chain is on schedule" $
     requiredOn asertNet (take 15 steady) (t0 + 600 * 16) `shouldBe` 0x1f400000
   it "keeps the target later on the schedule" $
@@ -1119,20 +1165,20 @@ asertSpec = describe "asert" $ do
   it "computes the formula on the anchor" $ do
     -- one block and 1200 seconds after the anchor's parent is on schedule;
     -- the half-life is 172800 seconds
-    computeAsertBits regtestLimit 172800 0x1f400000 1200 1 `shouldBe` 0x1f400000
-    computeAsertBits regtestLimit 172800 0x1f400000 (1200 + 172800) 1 `shouldBe` 0x20008000
-    computeAsertBits regtestLimit 172800 0x1f400000 (1200 - 172800) 1 `shouldBe` 0x1f200000
+    computeAsertBits regtestLimit 172800 0x1f400000 1200 1 `shouldBe` Just 0x1f400000
+    computeAsertBits regtestLimit 172800 0x1f400000 (1200 + 172800) 1 `shouldBe` Just 0x20008000
+    computeAsertBits regtestLimit 172800 0x1f400000 (1200 - 172800) 1 `shouldBe` Just 0x1f200000
   it "does not raise the target above the limit" $
-    computeAsertBits (2 ^ (246 :: Int)) 172800 0x1f400000 (1200 + 172800) 1 `shouldBe` 0x1f400000
+    computeAsertBits (2 ^ (246 :: Int)) 172800 0x1f400000 (1200 + 172800) 1 `shouldBe` Just 0x1f400000
   it "does not lower the target below one" $
     -- a target of one halved ten times
-    computeAsertBits regtestLimit 172800 0x01010000 (1200 - 10 * 172800) 1 `shouldBe` 0x01010000
+    computeAsertBits regtestLimit 172800 0x01010000 (1200 - 10 * 172800) 1 `shouldBe` Just 0x01010000
   it "computes the bits of Bitcoin Cash mainnet block 975899" $
     -- The anchor is block 661647 with bits 0x1804dafe and its parent is dated
     -- 1605447844. Block 975898, the parent of 975899, is dated 1793800487:
     -- 1793800487 - 1605447844 = 188352643 seconds and 975898 - 661647 =
     -- 314251 blocks after the anchor.
-    computeAsertBits mainnetLimit 172800 0x1804dafe 188352643 314251 `shouldBe` 0x1802308e
+    computeAsertBits mainnetLimit 172800 0x1804dafe 188352643 314251 `shouldBe` Just 0x1802308e
   it "connects a run of headers that crosses the activation as one batch" $
     -- 'connectBlocks' finds the anchor once for a run of headers. The run
     -- starts before the activation and comes faster than the schedule, so
@@ -1176,11 +1222,11 @@ asertSpec = describe "asert" $ do
     knownAnchor known = withChain asertNet $ do
       nodes <- storeChain (evenlySpaced asertNet 600 30 0x1f400000)
       let net = (asertNet :: Network) {asertAnchorBlock = known nodes}
-      fmap (.height) <$> asertAnchor net (last nodes)
+      fmap (.height) <$> anchorOf net (last nodes)
     anchorHeights = withChain asertNet $ do
       nodes <- storeChain (evenlySpaced asertNet 600 30 0x1f400000)
       forM [nodes !! 13, nodes !! 14, nodes !! 19, last nodes] $ \n ->
-        fmap (.height) <$> asertAnchor asertNet n
+        fmap (.height) <$> anchorOf asertNet n
 
 -- | The memory store, with a count of the blocks read from it.
 newtype Counting a = Counting {runCounting :: State (HeaderMemory, Int) a}
@@ -1414,12 +1460,12 @@ splitChain net = do
   e 4035 tail3
   tail4 <- go 5 tail2.header 150
   e 2185 tail4
-  sp1 <- splitPoint tail1 tail3
+  sp1 <- fromJust <$> splitPoint tail1 tail3
   unless (sp1 == start) $
     error $
       "Split point wrong between blocks 4031 and 4035: "
         ++ show sp1.height
-  sp2 <- splitPoint tail4 tail3
+  sp2 <- fromJust <$> splitPoint tail4 tail3
   unless (sp2 == tail2) $
     error $
       "Split point wrong between blocks 2185 and 4035: "
@@ -1434,7 +1480,7 @@ splitChain net = do
             ++ show n
     -- mine and connect n blocks on top of the start header, returning the tip
     go seed start n = do
-      let bhs = appendBlocks net seed start n
+      let bhs = mined (appendBlocks net seed start n)
       bnE <- connectBlocks net myTime bhs
       case bnE of
         Right (tip : _) -> return tip
@@ -1460,11 +1506,11 @@ buildExtractTree net txs =
 
 testCompact :: Assertion
 testCompact = do
-  assertEqual "vector 1" 0x05123456 (encodeCompact 0x1234560000)
+  assertEqual "vector 1" (Just 0x05123456) (encodeCompact 0x1234560000)
   assertEqual "vector 2" (0x1234560000, False) (decodeCompact 0x05123456)
-  assertEqual "vector 3" 0x0600c0de (encodeCompact 0xc0de000000)
+  assertEqual "vector 3" (Just 0x0600c0de) (encodeCompact 0xc0de000000)
   assertEqual "vector 4" (0xc0de000000, False) (decodeCompact 0x0600c0de)
-  assertEqual "vector 5" 0x05c0de00 (encodeCompact (-0x40de000000))
+  assertEqual "vector 5" (Just 0x05c0de00) (encodeCompact (-0x40de000000))
   assertEqual "vector 6" (-0x40de000000, False) (decodeCompact 0x05c0de00)
 
 testCompactBitcoinCore :: Assertion
@@ -1472,7 +1518,7 @@ testCompactBitcoinCore = do
   assertEqual "zero" (0, False) (decodeCompact 0x00000000)
   assertEqual
     "zero (encode · decode)"
-    0x00000000
+    (Just 0x00000000)
     (encodeCompact . fst $ decodeCompact 0x00000000)
   assertEqual "rounds to zero" (0, False) (decodeCompact 0x00123456)
   assertEqual "rounds to zero" (0, False) (decodeCompact 0x01003456)
@@ -1487,26 +1533,26 @@ testCompactBitcoinCore = do
   assertEqual "vector 1 (decode)" (0x12, False) (decodeCompact 0x01123456)
   assertEqual
     "vector 1 (encode · decode)"
-    0x01120000
+    (Just 0x01120000)
     (encodeCompact . fst $ decodeCompact 0x01123456)
-  assertEqual "0x80 bit set" 0x02008000 (encodeCompact 0x80)
+  assertEqual "0x80 bit set" (Just 0x02008000) (encodeCompact 0x80)
   assertEqual
     "vector 2 (negative) (decode)"
     (-0x7e, False)
     (decodeCompact 0x01fedcba)
   assertEqual
     "vector 2 (negative) (encode · decode)"
-    0x01fe0000
+    (Just 0x01fe0000)
     (encodeCompact . fst $ decodeCompact 0x01fedcba)
   assertEqual "vector 3 (decode)" (0x1234, False) (decodeCompact 0x02123456)
   assertEqual
     "vector 3 (encode · decode)"
-    0x02123400
+    (Just 0x02123400)
     (encodeCompact . fst $ decodeCompact 0x02123456)
   assertEqual "vector 4 (decode)" (0x123456, False) (decodeCompact 0x03123456)
   assertEqual
     "vector 4 (encode · decode)"
-    0x03123456
+    (Just 0x03123456)
     (encodeCompact . fst $ decodeCompact 0x03123456)
   assertEqual
     "vector 5 (decode)"
@@ -1514,7 +1560,7 @@ testCompactBitcoinCore = do
     (decodeCompact 0x04123456)
   assertEqual
     "vector 5 (encode · decode)"
-    0x04123456
+    (Just 0x04123456)
     (encodeCompact . fst $ decodeCompact 0x04123456)
   assertEqual
     "vector 6 (decode)"
@@ -1522,7 +1568,7 @@ testCompactBitcoinCore = do
     (decodeCompact 0x04923456)
   assertEqual
     "vector 6 (encode · decode)"
-    0x04923456
+    (Just 0x04923456)
     (encodeCompact . fst $ decodeCompact 0x04923456)
   assertEqual
     "vector 7 (decode)"
@@ -1530,7 +1576,7 @@ testCompactBitcoinCore = do
     (decodeCompact 0x05009234)
   assertEqual
     "vector 7 (encode · decode)"
-    0x05009234
+    (Just 0x05009234)
     (encodeCompact . fst $ decodeCompact 0x05009234)
   assertEqual
     "vector 8 (decode)"
@@ -1540,7 +1586,7 @@ testCompactBitcoinCore = do
     (decodeCompact 0x20123456)
   assertEqual
     "vector 8 (encode · decode)"
-    0x20123456
+    (Just 0x20123456)
     (encodeCompact . fst $ decodeCompact 0x20123456)
   assertBool "vector 9 (decode) (overflow)" (snd $ decodeCompact 0xff123456)
   assertBool
@@ -1691,7 +1737,7 @@ testAsertBits (AsertVector _ anchor_height anchor_parent_time anchor_bits blocks
       anchor_bits
       (t - anchor_parent_time)
       (h - anchor_height)
-      `shouldBe` g
+      `shouldBe` Just g
 
 -- | The result must be a failure whose message holds the given words.
 leftWith :: Either String a -> String -> Expectation
@@ -1731,7 +1777,9 @@ versionRuleSpec = describe "block version rule, three independent conditions" $ 
         result = withChain net $ do
           chain net net.genesisHeader 1251
           best <- getBestBlockHeader
-          let hdr = mineBlock net 0 (headerWithVersion 1 (headerOn best.header (best.header.timestamp + 600) 0x207fffff))
+          let hdr =
+                mined . mineBlock net 0 $
+                  headerWithVersion 1 (headerOn best.header (best.header.timestamp + 600) 0x207fffff)
           connectHeight net (best.header.timestamp + 1200) hdr
      in result `shouldBe` Left "Invalid block version: 1"
 
@@ -1756,7 +1804,7 @@ knownHeaderSpec = describe "headers that are already in the store" $ do
           return (fmap (map (.height)) r, bb.height)
      in (heights, best) `shouldBe` (Right [2, 1], 3)
   it "still refuses another header at the height of a checkpoint that was reached" $
-    let other = mineBlock base 1 (headerOn b1 (t0 + 1260) 0x207fffff)
+    let other = mined $ mineBlock base 1 (headerOn b1 (t0 + 1260) 0x207fffff)
      in withChain net (connectAll net [b1, b2, b3] >> connectHeight net myTime other)
           `shouldBe` Left "Rewriting pre-checkpoint chain: 2"
 
@@ -1900,19 +1948,19 @@ chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
     let next lastTime lastBits firstTime =
           calcNextWork btc (btc.genesisHeader :: BlockHeader) {timestamp = lastTime, bits = lastBits} firstTime
     -- blocks 30240 to 32255, the first difficulty change
-    next 1262152739 0x1d00ffff 1261130161 `shouldBe` 0x1d00d86a
+    next 1262152739 0x1d00ffff 1261130161 `shouldBe` Just 0x1d00d86a
     -- blocks 0 to 2015, capped at the proof-of-work limit
-    next 1233061996 0x1d00ffff 1231006505 `shouldBe` 0x1d00ffff
+    next 1233061996 0x1d00ffff 1231006505 `shouldBe` Just 0x1d00ffff
     -- blocks 66528 to 68543, limited to a quarter of the timespan
-    next 1279297671 0x1c05a3f4 1279008237 `shouldBe` 0x1c0168fd
+    next 1279297671 0x1c05a3f4 1279008237 `shouldBe` Just 0x1c0168fd
     -- limited to four times the timespan
-    next 1269211443 0x1c387f6f 1263163443 `shouldBe` 0x1d00e1fd
+    next 1269211443 0x1c387f6f 1263163443 `shouldBe` Just 0x1d00e1fd
   it "computes the retarget of bitcoin testnet4 block 157248" $
     -- first block of the period: bits 0x19037e43, time 1791203299. Last
     -- block: time 1792638187. 1434888 s of 1209600 s is a factor of 1.18625,
     -- and 0x037e43 * 1.18625 = 0x0424d1.
     calcNextWork btcTest4 (btcTest4.genesisHeader :: BlockHeader) {timestamp = 1792638187, bits = 0x19037e43} 1791203299
-      `shouldBe` 0x190424d1
+      `shouldBe` Just 0x190424d1
   it "counts 2^255 hashes of work for a target of one" $
     -- 2^256 / (1 + 1)
     headerWork (btc.genesisHeader :: BlockHeader) {bits = 0x01010000}
@@ -1957,9 +2005,9 @@ minimumWorkSpec = describe "minimum chain work" $ do
       b3 = mineOn base b2 (t0 + 1800) 0x207fffff
       b4 = mineOn base b3 (t0 + 2400) 0x207fffff
       -- other blocks on top of genesis, block 1 and block 2
-      fork0 = mineBlock base 1 (headerOn base.genesisHeader (t0 + 660) 0x207fffff)
-      fork1 = mineBlock base 1 (headerOn b1 (t0 + 1260) 0x207fffff)
-      fork2 = mineBlock base 1 (headerOn b2 (t0 + 1860) 0x207fffff)
+      fork0 = mined $ mineBlock base 1 (headerOn base.genesisHeader (t0 + 660) 0x207fffff)
+      fork1 = mined $ mineBlock base 1 (headerOn b1 (t0 + 1260) 0x207fffff)
+      fork2 = mined $ mineBlock base 1 (headerOn b2 (t0 + 1860) 0x207fffff)
       -- the chain is known to have a work of 8, which block 3 reaches
       net = (base :: Network) {minimumChainWork = 8}
   it "has the work the test assumes" $
@@ -2010,3 +2058,15 @@ coreProofSpec = describe "merkle proofs made by Bitcoin Core 32.1" $ do
   it "writes both proofs back to the same bytes" $ do
     fmap (runPutS . serialize) (parseMerkle proofOfOne) `shouldBe` Right proofOfOne
     fmap (runPutS . serialize) (parseMerkle proofOfTwo) `shouldBe` Right proofOfTwo
+
+-- | The anchor of aserti3-2d for a block of a consistent store.
+anchorOf :: (BlockHeaders m) => Network -> BlockNode -> m (Maybe BlockNode)
+anchorOf net n = either error id <$> asertAnchor net n
+
+-- | The median time past of a block of a consistent store.
+mtpOf :: (BlockHeaders m) => BlockNode -> m Timestamp
+mtpOf n = either error id <$> mtp n
+
+-- | The last block without minimum difficulty in a consistent store.
+lastNoMinDiffOf :: (BlockHeaders m) => Network -> BlockNode -> m BlockNode
+lastNoMinDiffOf net n = either error id <$> lastNoMinDiff net n
