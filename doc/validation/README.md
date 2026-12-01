@@ -106,3 +106,69 @@ one file, and can be read side by side with it.
 - **Errors name the rule.** Each refusal is a constructor of a sum type,
   and each has the reject string of the node (`bad-txns-vin-empty`), so that
   a caller can log what a node would log.
+
+## Bitcoin: how a transaction and a block are checked
+
+The checks run in the order of Bitcoin Core 32.1, so that the first that
+fails is the one the node reports, with its reject string.
+
+### A transaction for the mempool
+
+`acceptTransaction` of `Haskoin.Validation.BitcoinCore.Policy` answers what
+`testmempoolaccept` answers for a transaction whose inputs are all in the
+chain. It takes the settings of relay, where the chain stands for the next
+block, and the coins that the transaction spends.
+
+1. The transaction on its own: at least one input and one output, not too
+   large, amounts in range, no input twice, and the coinbase rules.
+2. It is not a coinbase.
+3. Its form is standard: version, weight, input scripts that only push and
+   are not too long, outputs of known forms, the `OP_RETURN` data, at most
+   one dust output.
+4. It is at least 65 bytes without its witness.
+5. Its lock time has passed for the next block.
+6. Every coin it spends exists, and its relative lock times (BIP 68) have
+   passed.
+7. Coinbase coins are 100 blocks deep, amounts are in range, and the inputs
+   are worth at least the outputs.
+8. Every coin it spends is of a known form, a P2SH redeem script has at most
+   15 signature operations, and the witnesses are within the limits of
+   relay. The input scripts that these rules look into are run by the
+   interpreter.
+9. A transaction with dust pays no fee; its signature operations are within
+   the limit of relay.
+10. Its fee meets the minimum relay fee; a version 3 transaction is small.
+11. The script of every input, with the flags of relay. A failure here is
+    `mempool-script-verify-flag-failed (...)`, with the message of the
+    script error: the transaction may still be valid in a block.
+12. The script of every input again, with the flags of a block, as the node
+    does to fill its cache. It cannot fail where step 11 passed.
+
+What needs a mempool (conflicts, replacement, packages, the fee rate of a
+full mempool) is left to the caller.
+
+### A block
+
+`validateBlock` of `Haskoin.Validation.BitcoinCore.Block` takes the network,
+where the chain stands for the block, and the coins that it spends. The
+header must have been validated already.
+
+1. The block on its own: the Merkle root, no repeated tail in the tree, the
+   size, one coinbase and first, each transaction on its own (step 1
+   above), the legacy signature operations.
+2. The block in its place: every transaction final, the height in the
+   coinbase (BIP 34), the witness commitment, the weight.
+3. The coins, transaction by transaction: no output already unspent where
+   BIP 30 applies, coins that exist and are mature, amounts and fees in
+   range, relative lock times, the signature operation cost; then what the
+   coinbase may claim.
+4. The script of every input, with the flags of a block. A failure is
+   `block-script-verify-flag-failed (...)`, reported after every other
+   refusal of the block, as a node with several cores reports it.
+
+The checks of step 4 do not depend on each other. A caller can take them as
+a list (`validateBlockWithoutScripts`, then `blockScriptChecks`), evaluate
+them on several cores, and hand them to `runScriptChecks`. A caller with a
+mempool passes the witness ids of the transactions whose scripts it has
+verified to `validateBlockSkipping`, which does not run them again, as the
+script cache of the node does.

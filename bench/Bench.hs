@@ -41,13 +41,18 @@
 -- > stack bench
 -- > stack bench --ghc-options -O2
 --
+-- The group @validation@ validates whole blocks of the main network with
+-- every script, as a node does when it connects a block: the time per block,
+-- and, divided by the number of inputs that the suite prints for it, per
+-- input.
+--
 -- The README says how to run a part of it and how to compare two runs.
 module Main (main) where
 
 import Control.DeepSeq (NFData)
 import Control.Monad (unless, (<=<))
 import Control.Monad.State.Strict (State, runState)
-import Data.Aeson (ToJSON (toEncoding))
+import Data.Aeson (FromJSON (..), ToJSON (toEncoding), withObject, (.:))
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, unsafeToEncoding)
 import Data.Base16.Types (extractBase16)
 import Data.Binary qualified as Binary
@@ -68,8 +73,12 @@ import Data.Serialize qualified as Cereal
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as LT
+import Data.Map.Strict qualified as Map
 import Data.Word (Word32, Word64)
 import Haskoin
+import Haskoin.Util.Helpers (readTestFile)
+import Haskoin.Validation.BitcoinCore.Block (validateBlock)
+import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
 import Numeric (showIntAtBase)
 import Test.Tasty.Bench
 
@@ -81,7 +90,8 @@ main =
       bgroup "json" jsonBenchmarks,
       bgroup "base58" base58Benchmarks,
       bgroup "serial" serialBenchmarks,
-      bgroup "headers" headerBenchmarks
+      bgroup "headers" headerBenchmarks,
+      bgroup "validation" validationBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -573,3 +583,49 @@ headerBenchmarks =
           sk = fromMaybe (error "no skip") (fst (runState (getAncestor (skipHeight h) par) mem))
           node = BlockNode bh h (par.work + headerWork bh) (headerHash sk.header)
        in snd (runState (addBlockHeader node >> setBestBlockHeader node) mem)
+
+-- | One block of @data/core_mainnet_blocks.json@ (see
+-- @scripts/fetch-core-blocks.py@), as it is written.
+data MainnetEntry = MainnetEntry
+  { height :: !Word32,
+    parentMtp :: !Word32,
+    mtps :: !(Map.Map Text Word32),
+    block :: !Text,
+    spent :: ![Maybe (Word64, Text, Word32, Bool)]
+  }
+
+instance FromJSON MainnetEntry where
+  parseJSON = withObject "block" $ \o ->
+    MainnetEntry <$> o .: "height" <*> o .: "parentMtp" <*> o .: "mtps" <*> o .: "block" <*> o .: "spent"
+
+-- | Validating each block of the file in full, with the scripts of every
+-- input ('validateBlock'), one after the other on one core. The suite
+-- prints the number of inputs of each block when it loads it. The block is
+-- checked once before it is timed, and the suite stops if it does not
+-- pass.
+validationBenchmarks :: [Benchmark]
+validationBenchmarks =
+  [ env (load i) $ \ ~(validate, blk) -> bench ("validateBlock, mainnet block " <> show i) (whnf validate blk)
+  | i <- [0 .. 3 :: Int]
+  ]
+  where
+    -- the validation as a function of the block, so that each run of the
+    -- benchmark validates it again
+    load :: Int -> IO (Block -> Bool, Block)
+    load i = do
+      entries <- readTestFile "core_mainnet_blocks.json" :: IO [MainnetEntry]
+      e <- case drop i entries of
+        e : _ -> return e
+        [] -> fail "Bench: no such block"
+      blk <- either fail return (maybe (Left "bad hex") Right (decodeHex e.block) >>= runGetS deserialize)
+      let inputs = [inp.outpoint | t <- drop 1 blk.txs, inp <- t.inputs]
+          coins =
+            Map.fromList
+              [ (o, Utxo (TxOut v (fromMaybe B.empty (decodeHex s))) h cb)
+              | (o, Just (v, s, h, cb)) <- zip inputs e.spent
+              ]
+          ctx = ChainContext e.height e.parentMtp (\h -> Map.lookup (T.pack (show h)) e.mtps)
+          validate b = either (const False) (const True) (validateBlock btc ctx (`Map.lookup` coins) b)
+      unless (validate blk) $ fail ("Bench: block " <> show e.height <> " does not pass")
+      putStrLn ("block " <> show i <> ": height " <> show e.height <> ", " <> show (length inputs) <> " inputs")
+      return (validate, blk)
