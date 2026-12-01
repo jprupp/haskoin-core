@@ -12,6 +12,7 @@ github: jprupp/haskoin-core.git
 bug-reports: http://github.com/jprupp/haskoin-core/issues
 extra-source-files:
   - data/*.hex
+  - data/*.csv
   - data/*.json
   - data/*.txt
   - data/regtest/*.json

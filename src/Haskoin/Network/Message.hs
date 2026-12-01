@@ -22,6 +22,8 @@ module Haskoin.Network.Message
     putMessage,
     getMessage,
     maxPayloadSize,
+    messagePayload,
+    decodePayload,
   )
 where
 
@@ -224,6 +226,18 @@ getMessage net = do
         | otherwise = runGetS (getPayload net cmd len)
   either fail return (parse payload)
 
+-- | Read a message from its command and its payload, without a header: what
+-- 'getMessage' does after it has read and checked the header. The encrypted
+-- transport of BIP 324 carries messages this way ("Haskoin.Network.Transport").
+-- Bytes left over after the message are ignored, as in 'getMessage'. The
+-- limit of 'maxPayloadSize' is not checked here: the transport has its own.
+decodePayload :: Network -> MessageCommand -> ByteString -> Either String Message
+decodePayload net cmd payload
+  | cmd == MCBlock || cmd == MCTx = decodeDirect (getPayload net cmd len) payload
+  | otherwise = runGetS (getPayload net cmd len) payload
+  where
+    len = fromIntegral (B.length payload)
+
 getPayload :: (MonadGet m) => Network -> MessageCommand -> Word32 -> m Message
 getPayload net cmd len =
   case cmd of
@@ -300,48 +314,55 @@ carried net msg
 -- nobody sent. The transaction keeps its id, which leaves the witness out.
 putMessage :: (MonadPut m) => Network -> Message -> m ()
 putMessage net msg = do
-  let (cmd, payload) =
-        case carried net msg of
-          MVersion m -> (MCVersion, runPutS $ serialize m)
-          MVerAck -> (MCVerAck, B.empty)
-          MAddr m -> (MCAddr, runPutS $ serialize m)
-          MAddrV2 m -> (MCAddrV2, runPutS $ serialize m)
-          MSendAddrV2 -> (MCSendAddrV2, B.empty)
-          MInv m -> (MCInv, runPutS $ serialize m)
-          MGetData m -> (MCGetData, runPutS $ serialize m)
-          MNotFound m -> (MCNotFound, runPutS $ serialize m)
-          MGetBlocks m -> (MCGetBlocks, runPutS $ serialize m)
-          MGetHeaders m -> (MCGetHeaders, runPutS $ serialize m)
-          MTx m -> (MCTx, encodeDirect (serialize m))
-          MBlock m -> (MCBlock, encodeDirect (serialize m))
-          MMerkleBlock m -> (MCMerkleBlock, runPutS $ serialize m)
-          MHeaders m -> (MCHeaders, runPutS $ serialize m)
-          MGetAddr -> (MCGetAddr, B.empty)
-          MFilterLoad m -> (MCFilterLoad, runPutS $ serialize m)
-          MFilterAdd m -> (MCFilterAdd, runPutS $ serialize m)
-          MFilterClear -> (MCFilterClear, B.empty)
-          MPing m -> (MCPing, runPutS $ serialize m)
-          MPong m -> (MCPong, runPutS $ serialize m)
-          MAlert m -> (MCAlert, runPutS $ serialize m)
-          MMempool -> (MCMempool, B.empty)
-          MReject m -> (MCReject, runPutS $ serialize m)
-          MSendHeaders -> (MCSendHeaders, B.empty)
-          MFeeFilter m -> (MCFeeFilter, runPutS $ serialize m)
-          MSendCompact m -> (MCSendCmpct, runPutS $ serialize m)
-          MCompactBlock m -> (MCCmpctBlock, runPutS $ serialize m)
-          MGetBlockTxn m -> (MCGetBlockTxn, runPutS $ serialize m)
-          MBlockTxn m -> (MCBlockTxn, runPutS $ serialize m)
-          MGetCFilters m -> (MCGetCFilters, runPutS $ serialize m)
-          MCFilter m -> (MCCFilter, runPutS $ serialize m)
-          MGetCFHeaders m -> (MCGetCFHeaders, runPutS $ serialize m)
-          MCFHeaders m -> (MCCFHeaders, runPutS $ serialize m)
-          MGetCFCheckpt m -> (MCGetCFCheckpt, runPutS $ serialize m)
-          MCFCheckpt m -> (MCCFCheckpt, runPutS $ serialize m)
-          MWtxidRelay -> (MCWtxidRelay, B.empty)
-          MSendTxRcncl m -> (MCSendTxRcncl, runPutS $ serialize m)
-          MOther c p -> (MCOther c, p)
+  let (cmd, payload) = messagePayload net msg
       chk = checkSum32 payload
       len = fromIntegral $ B.length payload
       header = MessageHeader net.magic cmd len chk
   serialize header
   putByteString payload
+
+-- | The command and the payload of a message, without the header of the
+-- first transport: what 'putMessage' writes after the header. The encrypted
+-- transport of BIP 324 sends these two in a packet of its own
+-- ("Haskoin.Network.Transport").
+messagePayload :: Network -> Message -> (MessageCommand, ByteString)
+messagePayload net msg =
+  case carried net msg of
+    MVersion m -> (MCVersion, runPutS $ serialize m)
+    MVerAck -> (MCVerAck, B.empty)
+    MAddr m -> (MCAddr, runPutS $ serialize m)
+    MAddrV2 m -> (MCAddrV2, runPutS $ serialize m)
+    MSendAddrV2 -> (MCSendAddrV2, B.empty)
+    MInv m -> (MCInv, runPutS $ serialize m)
+    MGetData m -> (MCGetData, runPutS $ serialize m)
+    MNotFound m -> (MCNotFound, runPutS $ serialize m)
+    MGetBlocks m -> (MCGetBlocks, runPutS $ serialize m)
+    MGetHeaders m -> (MCGetHeaders, runPutS $ serialize m)
+    MTx m -> (MCTx, encodeDirect (serialize m))
+    MBlock m -> (MCBlock, encodeDirect (serialize m))
+    MMerkleBlock m -> (MCMerkleBlock, runPutS $ serialize m)
+    MHeaders m -> (MCHeaders, runPutS $ serialize m)
+    MGetAddr -> (MCGetAddr, B.empty)
+    MFilterLoad m -> (MCFilterLoad, runPutS $ serialize m)
+    MFilterAdd m -> (MCFilterAdd, runPutS $ serialize m)
+    MFilterClear -> (MCFilterClear, B.empty)
+    MPing m -> (MCPing, runPutS $ serialize m)
+    MPong m -> (MCPong, runPutS $ serialize m)
+    MAlert m -> (MCAlert, runPutS $ serialize m)
+    MMempool -> (MCMempool, B.empty)
+    MReject m -> (MCReject, runPutS $ serialize m)
+    MSendHeaders -> (MCSendHeaders, B.empty)
+    MFeeFilter m -> (MCFeeFilter, runPutS $ serialize m)
+    MSendCompact m -> (MCSendCmpct, runPutS $ serialize m)
+    MCompactBlock m -> (MCCmpctBlock, runPutS $ serialize m)
+    MGetBlockTxn m -> (MCGetBlockTxn, runPutS $ serialize m)
+    MBlockTxn m -> (MCBlockTxn, runPutS $ serialize m)
+    MGetCFilters m -> (MCGetCFilters, runPutS $ serialize m)
+    MCFilter m -> (MCCFilter, runPutS $ serialize m)
+    MGetCFHeaders m -> (MCGetCFHeaders, runPutS $ serialize m)
+    MCFHeaders m -> (MCCFHeaders, runPutS $ serialize m)
+    MGetCFCheckpt m -> (MCGetCFCheckpt, runPutS $ serialize m)
+    MCFCheckpt m -> (MCCFCheckpt, runPutS $ serialize m)
+    MWtxidRelay -> (MCWtxidRelay, B.empty)
+    MSendTxRcncl m -> (MCSendTxRcncl, runPutS $ serialize m)
+    MOther c p -> (MCOther c, p)

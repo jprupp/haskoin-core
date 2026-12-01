@@ -35,6 +35,7 @@ extra-source-files:
     data/cashtokens_prefix_invalid.json
     data/cashtokens_prefix_valid.json
     data/complex_psbt.json
+    data/core_chacha20poly1305_vectors.json
     data/core_mainnet_blocks.json
     data/core_script_tests.json
     data/core_signed_txs.json
@@ -131,6 +132,7 @@ library
       Haskoin.Block.Headers
       Haskoin.Block.Merkle
       Haskoin.Crypto
+      Haskoin.Crypto.ChaCha20Poly1305
       Haskoin.Crypto.EcMultiset
       Haskoin.Crypto.Hash
       Haskoin.Crypto.Keys
@@ -174,6 +176,8 @@ library
       Haskoin.Network.Protocol.BitcoinCore.Relay
       Haskoin.Network.Protocol.BitcoinCore.State
       Haskoin.Network.Protocol.Types
+      Haskoin.Network.Transport
+      Haskoin.Network.Transport.Cipher
       Haskoin.Script
       Haskoin.Script.CashToken
       Haskoin.Script.Common
@@ -377,6 +381,7 @@ test-suite spec
       Haskoin.Address.CashAddrSpec
       Haskoin.AddressSpec
       Haskoin.BlockSpec
+      Haskoin.Crypto.ChaCha20Poly1305Spec
       Haskoin.Crypto.HashSpec
       Haskoin.Crypto.Keys.ExtendedSpec
       Haskoin.Crypto.Keys.MnemonicSpec
