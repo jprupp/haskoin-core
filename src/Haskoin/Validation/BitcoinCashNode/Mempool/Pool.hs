@@ -151,6 +151,7 @@ module Haskoin.Validation.BitcoinCashNode.Mempool.Pool
   )
 where
 
+import Control.DeepSeq (NFData (..))
 import Control.Monad (forM_, unless, when)
 import Data.HashMap.Strict qualified as HM
 import Data.Int (Int64)
@@ -329,6 +330,10 @@ data Pool = Pool
     rollingMinimumFeeRate :: !Double,
     proofs :: !ProofStorage
   }
+
+-- | The spines of the indexes; the entries have strict fields.
+instance NFData Pool where
+  rnf p = rnf (HM.size p.entries, IM.size p.byId, Map.size p.byRate, Map.size p.spends)
 
 instance Show Pool where
   show p = "Pool {size = " <> show (HM.size p.entries) <> "}"

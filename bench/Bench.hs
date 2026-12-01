@@ -91,6 +91,8 @@ import Haskoin.Validation.UtxoHash qualified as UtxoHash
 -- Snapshots of the coin set: see snapshotBenchmarks at the end
 import Data.List qualified as SnapList
 import Haskoin.Validation.Snapshot qualified as Snapshot
+-- The mempool of Bitcoin Cash Node: see mempoolBenchmarks at the end
+import Haskoin.Validation.BitcoinCashNode.Mempool.Pool qualified as Mempool
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -105,7 +107,8 @@ main =
       bgroup "validation" validationBenchmarks,
       bgroup "bchn-validation" bchnValidationBenchmarks,
       bgroup "utxo-hash" utxoHashBenchmarks,
-      bgroup "snapshot" snapshotBenchmarks
+      bgroup "snapshot" snapshotBenchmarks,
+      bgroup "bchn-mempool" mempoolBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -785,3 +788,49 @@ snapshotFile net = header <> L.toStrict (toLazyByteString (body <> end))
     (w0, header) = Snapshot.newSnapshotWriter net 800000 meta
     step (w, acc) c = either (error . show) (\(w', b) -> (w', acc <> b)) (Snapshot.writeSnapshotCoin w c)
     (w1, body) = foldl step (w0, mempty) coins
+
+-- | The mempool of Bitcoin Cash Node with 250,000 transactions, about 220
+-- MB as the node counts its memory: adding 1,000 more, removing 1,000 for a
+-- block, evicting a tenth of the memory by fee rate, and building a block
+-- template. Each transaction spends one coin and pays two; one in ten
+-- spends the one before it. The pool is built once, outside the timings;
+-- its usage is the name of the group.
+mempoolBenchmarks :: [Benchmark]
+mempoolBenchmarks =
+  [ env (return (mempoolOf 250000)) $ \p ->
+      bgroup
+        ("250,000 transactions, " <> show (Mempool.dynamicMemoryUsage p `div` 1000000) <> " MB")
+        [ bench "add 1,000" $ nf (Mempool.poolSize . flip (foldl (flip addOne)) extra) p,
+          bench "remove 1,000 in a block" $ nf (Mempool.poolSize . snd . Mempool.removeForBlock 1 block) p,
+          bench "trim a tenth" $ nf (\x -> let (_, _, y) = Mempool.trimToSize 1 (Mempool.dynamicMemoryUsage x * 9 `div` 10) x in Mempool.poolSize y) p,
+          bench "block template" $ nf (length . Mempool.blockTemplate Mempool.defaultTemplateOptions (const True)) p
+        ]
+  ]
+  where
+    extra = map mempoolTx [300000 .. 300999]
+    block = map mempoolTx [1000 .. 1999]
+    addOne t = snd . Mempool.addUnchecked (mempoolEntry t)
+
+-- | A pool of the first n transactions of 'mempoolTx'.
+mempoolOf :: Int -> Mempool.Pool
+mempoolOf n = foldl (\p i -> snd (Mempool.addUnchecked (mempoolEntry (mempoolTx i)) p)) (Mempool.emptyPool 0 0) [0 .. n - 1]
+
+mempoolEntry :: Tx -> Mempool.Entry
+mempoolEntry t = Mempool.newEntry 50 t (fromIntegral (B.length (runPutS (serialize t)))) 0 False 1 Mempool.noLockPoints
+
+-- | Transaction number i: it spends a coin of its own, or, one time in
+-- ten, the first output of the one before.
+mempoolTx :: Int -> Tx
+mempoolTx i =
+  Tx
+    { version = 2,
+      inputs = [TxIn prev (B.replicate 107 (fromIntegral i)) 0xffffffff],
+      outputs = [TxOut (fromIntegral (1000 + i `mod` 997)) p2pkh, TxOut 5000 p2pkh],
+      witness = [],
+      locktime = 0
+    }
+  where
+    prev
+      | i `mod` 10 == 9 = OutPoint (txHash (mempoolTx (i - 1))) 0
+      | otherwise = OutPoint (TxHash (sha256 (runPutS (serialize (fromIntegral i :: Word32))))) 7
+    p2pkh = B.pack [0x76, 0xa9, 0x14] <> B.replicate 20 (fromIntegral (i `mod` 251)) <> B.pack [0x88, 0xac]
