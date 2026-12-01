@@ -398,6 +398,7 @@ test-suite spec
       Haskoin.Network.AddrManSpec
       Haskoin.Network.Bloom.RollingSpec
       Haskoin.Network.Protocol.BitcoinCashNodeSpec
+      Haskoin.Network.Protocol.BitcoinCoreDiffSpec
       Haskoin.Network.Protocol.BitcoinCoreSpec
       Haskoin.Network.TransportCoreSpec
       Haskoin.Network.TransportSpec
@@ -472,6 +473,8 @@ test-suite spec
       Haskoin.Validation.SnapshotSpec
       Haskoin.Validation.UtxoHashSpec
       Haskoin.ValidationSpec
+      PeerWire
+      ProtocolDiff
       NodeFilesTool
       Paths_haskoin_core
   hs-source-dirs:
