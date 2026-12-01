@@ -221,6 +221,8 @@ library
       Haskoin.Validation.BitcoinCore.Mempool.Reorg
       Haskoin.Validation.BitcoinCore.Mempool.RollingBloom
       Haskoin.Validation.BitcoinCore.Mempool.Truc
+      Haskoin.Validation.BitcoinCore.Mempool.TxDownload
+      Haskoin.Validation.BitcoinCore.Mempool.TxRequest
       Haskoin.Validation.BitcoinCore.Policy
       Haskoin.Validation.BitcoinCore.Transaction
       Haskoin.Validation.Common
