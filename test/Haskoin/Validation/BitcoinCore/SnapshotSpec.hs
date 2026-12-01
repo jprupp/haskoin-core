@@ -63,6 +63,7 @@ import Haskoin.Validation.BitcoinCore.Assumeutxo
 import Haskoin.Validation.BitcoinCore.Block (blockSubsidy)
 import Haskoin.Validation.BitcoinCore.CoreSpec (Chain (..), anyoneScript, anyoneSig, coinbaseFor, onTip, readChain)
 import Haskoin.Validation.NodeFiles
+import Haskoin.Validation.NodeFiles.ChainMapSpec (mapMatchesNode)
 import Haskoin.Validation.Snapshot
 import Haskoin.Validation.SnapshotSpec (readAll, writeAll)
 import Haskoin.Validation.UtxoHash (deltaUtxoHash, utxoDelta)
@@ -209,6 +210,10 @@ fileTests = do
     blocks <- fileBlocks run
     let chosen = longestChain [b.header | b <- blocks]
     (length chosen, chosen == [headerHash b.header | (_, b) <- run.blocks]) `shouldBe` (length run.blocks, True)
+  it "maps the chain of the files: the node's best chain, past the stale block, each block with its undo record" $
+    \run -> do
+      mask <- either fail return (xorKey (fromMaybe B.empty (Map.lookup "xor.dat" run.files)))
+      mapMatchesNode btcRegTest mask run.files run.blocks run.changes
   it "matches each block of the main chain with an undo record, and gives the changes of the replay" $ \run -> do
     undos <- fileUndos run
     forM_ [(h, b) | (h, b) <- run.blocks, h > 0] $ \(h, b) -> do

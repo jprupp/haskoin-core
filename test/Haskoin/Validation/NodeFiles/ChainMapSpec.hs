@@ -15,6 +15,10 @@ module Haskoin.Validation.NodeFiles.ChainMapSpec
     -- * The regtest data, for the other specs of the node files
     loadBlockRecords,
     loadAllUndoRecords,
+
+    -- * The files of a node in Podman, for the @SnapshotSpec@ of each chain
+    chainOfFiles,
+    mapMatchesNode,
   )
 where
 
@@ -36,10 +40,11 @@ import Data.Text qualified as T
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word32)
 import Haskoin.Crypto.Hash (Hash256)
-import Haskoin.Block.Common (BlockHash, BlockHeader (..), blockHashToHex, headerHash, hexToBlockHash)
+import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..), blockHashToHex, headerHash, hexToBlockHash)
 import Haskoin.Network.Constants (btc, btcRegTest)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Util (encodeHex)
+import Haskoin.Validation.Common (CoinChanges)
 import Haskoin.Validation.NodeFiles
 import Haskoin.Validation.NodeFiles.BlockTable (blockTable)
 import Haskoin.Validation.NodeFiles.ChainMap
@@ -189,6 +194,71 @@ stale210 = "3ae79920d50f053cf17d50f470c19766566c2c727a8e5387c90b5a575693add1"
 stale212 = "764f4ff621139d46e848709e36aa5b57330904d2cdc659ebf3f29f36cc3b96ef"
 block240 = "612cbab6a6daba43b63cd2e85eedb12afb4521941ea8a4131f6308b7136ffeb0"
 block131 = "2ebc434c515e8ca944f1366fc3d2380724f63d2a396bfaaf96a7668a36ecd9c2"
+
+-------------------------------------------------------------------------------
+-- The files of a node in Podman
+-------------------------------------------------------------------------------
+
+-- | The number of a block or undo file from its name: 12 for
+-- @blk00012.dat@ with the prefix @blk@.
+numberOf :: String -> String -> Maybe Int
+numberOf prefix name = case (take 3 name, reads (take 5 (drop 3 name)), drop 8 name) of
+  (p, [(n, "")], ".dat") | p == prefix -> Just n
+  _ -> Nothing
+
+-- | The map of the chain of the files of a node, by name (@blk00000.dat@,
+-- @rev00000.dat@, ...), as a program builds it: the tables of the block
+-- files, then each undo file paired by order, or by checksum when the
+-- order does not decide. Then 'bestChain', which needs nothing from the
+-- node.
+chainOfFiles :: Network -> XorKey -> Map String ByteString -> IO (BlockTree, Pairing, ChainMap)
+chainOfFiles net key files = do
+  m <- maybe (fail "no disk magic") pure (diskMagic net)
+  tables <- forM [(n, b) | (name, b) <- Map.toList files, Just n <- [numberOf "blk" name]] $ \(n, bytes) ->
+    either (fail . show) (pure . blockTable . (.records)) (runIdentity (blockRecords m key n 0 (bytesFile bytes)))
+  tree <- either (fail . describeMapError) pure (linkBlocks net (mconcat tables))
+  pairings <- forM [(n, b) | (name, b) <- Map.toList files, Just n <- [numberOf "rev" name]] $ \(n, bytes) -> do
+    walk <- either (fail . show) pure (runIdentity (undoRecords m key n 0 (bytesFile bytes)))
+    let stored :: UndoRecord -> ByteString
+        stored r = unmask key r.place.offset (B.take (r.place.size + 32) (B.drop r.place.offset bytes))
+    pure $ case pairByOrder tree (blocksOfFile tree n) walk.records of
+      Just p -> p
+      Nothing -> pairByChecksum (blocksOfFile tree n) [(r, stored r) | r <- walk.records]
+  let pairing = mconcat pairings
+  pure (tree, pairing, bestChain tree pairing)
+
+-- | The map of the files of a node against the node's own chain (its
+-- blocks by height, from @getblock@, and the t'CoinChanges' of the replay
+-- of each by 'Haskoin.Validation.processBlock'): the same blocks, at
+-- least one stale block, the same chain from the node's best block with
+-- 'chainTo', no doubt and no record without a block, and for each block
+-- but the first an undo record at the place the map gives that reads,
+-- checks against the parent, and gives the changes of the replay.
+mapMatchesNode :: Network -> XorKey -> Map String ByteString -> [(Word32, Block)] -> Map Word32 CoinChanges -> Expectation
+mapMatchesNode net key files blocks changes = do
+  (tree, pairing, chainMap) <- chainOfFiles net key files
+  let ours = [(fromIntegral b.block.height, b.block.hash) | b <- chainBlocks chainMap]
+      theirs = [(h, headerHash b.header) | (h, b) <- blocks]
+  (length ours, ours == theirs) `shouldBe` (length theirs, True)
+  null (staleBlocks chainMap) `shouldBe` False
+  (pairing.doubts, pairing.unmatched) `shouldBe` ([], [])
+  case reverse theirs of
+    (_, tip) : _ -> do
+      let hashes c = [b.block.hash | b <- chainBlocks c]
+      fmap hashes (chainTo tip tree pairing) `shouldBe` Right (hashes chainMap)
+    [] -> expectationFailure "no block"
+  forM_ (zip (drop 1 (chainBlocks chainMap)) (drop 1 blocks)) $ \(cb, (h, b)) -> do
+    let name = printf "rev%05d.dat" cb.block.place.file
+        file = bytesFile (fromMaybe B.empty (Map.lookup name files))
+    found <- case cb.undo of
+      Nothing -> pure (Left "no undo record")
+      Just place -> do
+        checked <- readUndo key file place b.header.prev
+        pure $ do
+          undo <- checked
+          coins <- either (Left . show) Right (decodeUndo net undo)
+          either (Left . show) Right (blockUndoChanges net h b coins)
+    (h, fmap (Just . (== Map.lookup h changes) . Just) found) `shouldBe` (h, Right (Just True))
 
 -------------------------------------------------------------------------------
 -- Tests

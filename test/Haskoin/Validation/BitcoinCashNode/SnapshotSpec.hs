@@ -62,6 +62,7 @@ import Haskoin.Validation.BitcoinCashNode.ScenarioSpec
   )
 import Haskoin.Validation.BitcoinCashNode.Transaction (outputTokens, txId)
 import Haskoin.Validation.NodeFiles
+import Haskoin.Validation.NodeFiles.ChainMapSpec (mapMatchesNode)
 import Haskoin.Validation.Snapshot
 import Haskoin.Validation.SnapshotSpec (readAll, writeAll)
 import Haskoin.Validation.UtxoHash (deltaUtxoHash, utxoDelta)
@@ -131,6 +132,8 @@ spec = describe "snapshots and node files, against Bitcoin Cash Node" $
       all (\(_, b) -> Map.member (headerHash b.header) hashes) run.blocks `shouldBe` True
       (Map.size hashes > length run.blocks) `shouldBe` True
       Map.member "xor.dat" run.files `shouldBe` False
+    it "maps the chain of the files: the node's best chain, past the stale block, each block with its undo record" $
+      \run -> mapMatchesNode bchRegTest noXorKey run.files run.blocks run.changes
     it "gives the changes of the replay from each block and its undo record" $ \run -> do
       undos <- fileUndos run
       forM_ [(h, b) | (h, b) <- run.blocks, h > 0] $ \(h, b) ->
