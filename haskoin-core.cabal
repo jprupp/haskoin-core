@@ -457,6 +457,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.UtxoHashSpec
       Haskoin.Validation.Fuzz
       Haskoin.Validation.HybridSpec
+      Haskoin.Validation.InvariantSpec
       Haskoin.Validation.NodeFiles.BlockTableSpec
       Haskoin.Validation.NodeFiles.ChainMapSpec
       Haskoin.Validation.NodeFiles.HashIndexSpec
