@@ -219,6 +219,7 @@ test-suite spec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
       Haskoin.Validation.BitcoinCashNode.AblaSpec
+      Haskoin.Validation.BitcoinCashNode.TransactionSpec
       Paths_haskoin_core
   hs-source-dirs:
       test
