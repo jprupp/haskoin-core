@@ -23,6 +23,7 @@ extra-source-files:
     data/bchn_sighash.json
     data/bchn_tx_invalid.json
     data/bchn_tx_valid.json
+    data/bchn_vmb_sample.json
     data/bip341.json
     data/bip39_vectors.json
     data/cashaddr_token_types.json
@@ -247,6 +248,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.InterpreterSpec
       Haskoin.Validation.BitcoinCashNode.PolicySpec
       Haskoin.Validation.BitcoinCashNode.TransactionSpec
+      Haskoin.Validation.BitcoinCashNode.VmbSpec
       Haskoin.Validation.BitcoinCore.InterpreterEdgeSpec
       Haskoin.Validation.BitcoinCore.InterpreterSpec
       Paths_haskoin_core
