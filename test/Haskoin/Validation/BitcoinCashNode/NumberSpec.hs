@@ -256,7 +256,8 @@ nodeVectorsSpec = describe "bigint_test_vectors.json (HASKOIN_BCHN_SOURCE)" $ do
             (B.length bytes <= 10000) `shouldBe` True
             decodeNumber True NumberSizeBigInt bytes `shouldBe` Right n
             let in64 = abs n <= 2 ^ (63 :: Int) - 1
-            decodeNumber True NumberSizeLegacy bytes `shouldBe` (if in64 then Right n else Left ErrInvalidNumberRange64Bit)
+            decodeNumber True NumberSizeLegacy bytes
+              `shouldBe` (if in64 then Right n else Left ErrInvalidNumberRange64Bit)
           else do
             (B.length bytes > 10000) `shouldBe` True
             decodeNumber True NumberSizeBigInt bytes `shouldBe` Left ErrInvalidNumberRangeBigInt
