@@ -85,19 +85,21 @@ today applies from block 1 (testnet4 of Bitcoin, both regtests), the anchor
 is the genesis block, height 0: no block is below it, and every block but
 the genesis block, which no node validates, is validated in full.
 
-| Network          | Height    | Hash of the anchor                                                 | Source of the hash |
-|------------------|-----------|--------------------------------------------------------------------|--------------------|
-| Bitcoin          | 709,632   | `0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8244` | mempool.space and blockstream.info, which agree |
-| Bitcoin testnet3 | 2,011,968 | `000000000000eb906ab072652b86b05a1afeb95df53ed5c5a63aa3574e1f1b33` | mempool.space and blockstream.info, which agree |
-| Bitcoin testnet4 | 0         | `00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043` | the genesis block |
-| Bitcoin regtest  | 0         | `0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206` | the genesis block |
-| Bitcoin Cash     | 951,145   | `000000000000000000f64dbed68370486f945097ba90b17e30d7bf5c43df7a60` | a checkpoint of Bitcoin Cash Node 29.2.0 |
-| BCH testnet3     | 1,710,483 | `00000000078fe0c74ffa0c5221081c34774aa7d17a3c14c36f952f829463f120` | a checkpoint of Bitcoin Cash Node 29.2.0 |
-| BCH testnet4     | 305,848   | `00000000601bf68f9927154cf55557b1c08245b4d415658d1cbcd1eb4502dabc` | a checkpoint of Bitcoin Cash Node 29.2.0 |
-| BCH regtest      | 0         | `0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206` | the genesis block |
+| Network          | Height    | Hash of the anchor                                                 |
+|------------------|-----------|--------------------------------------------------------------------|
+| Bitcoin          | 709,632   | `0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8244` |
+| Bitcoin testnet3 | 2,011,968 | `000000000000eb906ab072652b86b05a1afeb95df53ed5c5a63aa3574e1f1b33` |
+| Bitcoin testnet4 | 0         | `00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043` |
+| Bitcoin regtest  | 0         | `0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206` |
+| Bitcoin Cash     | 951,145   | `000000000000000000f64dbed68370486f945097ba90b17e30d7bf5c43df7a60` |
+| BCH testnet3     | 1,710,483 | `00000000078fe0c74ffa0c5221081c34774aa7d17a3c14c36f952f829463f120` |
+| BCH testnet4     | 305,848   | `00000000601bf68f9927154cf55557b1c08245b4d415658d1cbcd1eb4502dabc` |
+| BCH regtest      | 0         | `0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206` |
 
-(A row of a Markdown table cannot be broken over lines, so these rows are
-long.)
+The hashes of Bitcoin and its testnet3 are those that mempool.space and
+blockstream.info show, which agree. Those of the three public networks of
+Bitcoin Cash are checkpoints of Bitcoin Cash Node 29.2.0. The others are
+genesis blocks.
 
 The heights come from the nodes. On Bitcoin, the anchor is the first block
 where Taproot was enforced: 709,632 on the main network (the release notes
@@ -632,18 +634,19 @@ each chain, and run with the rest (`haskell-dev test Validation`, or
 
 **The test vectors of the nodes**, in `data/`, run whole:
 
-| Chain        | Files | What they hold |
-|--------------|-------|----------------|
-| Bitcoin      | `core_script_tests.json`                        | scripts with their flags and expected errors |
-| Bitcoin      | `core_tx_valid.json`, `core_tx_invalid.json`    | transactions, rules and scripts |
-| Bitcoin      | `sighash.json`, `bip341.json`                   | signature digests, Taproot |
-| Bitcoin      | `taproot_mainnet_spends.json`                   | Taproot spends of the main network |
-| Bitcoin Cash | `bchn_script_tests.json`, `bchn_sighash.json`   | scripts and digests of the node |
-| Bitcoin Cash | `bchn_tx_valid.json`, `bchn_tx_invalid.json`    | transactions, rules and scripts |
-| Bitcoin Cash | `bchn_vmb_sample.json`                          | a sample of the VMB vectors of libauth (2026) |
-| Bitcoin Cash | `bchn_bigint_*_tests.json`                      | the arithmetic of large numbers |
-| Bitcoin Cash | `bchn_abla_test_vectors.json`                   | the adaptive block size limit |
-| both         | `core_mainnet_blocks.json`, `bchn_mainnet_blocks.json` | blocks of the main networks, with every coin they spend |
+| Chain        | Files                                         | What they hold                                |
+|--------------|-----------------------------------------------|-----------------------------------------------|
+| Bitcoin      | `core_script_tests.json`                      | scripts with their flags and expected errors  |
+| Bitcoin      | `core_tx_valid.json`, `core_tx_invalid.json`  | transactions, rules and scripts               |
+| Bitcoin      | `sighash.json`, `bip341.json`                 | signature digests, Taproot                    |
+| Bitcoin      | `taproot_mainnet_spends.json`                 | Taproot spends of the main network            |
+| Bitcoin Cash | `bchn_script_tests.json`, `bchn_sighash.json` | scripts and digests of the node               |
+| Bitcoin Cash | `bchn_tx_valid.json`, `bchn_tx_invalid.json`  | transactions, rules and scripts               |
+| Bitcoin Cash | `bchn_vmb_sample.json`                        | a sample of the VMB vectors of libauth (2026) |
+| Bitcoin Cash | `bchn_bigint_*_tests.json`                    | the arithmetic of large numbers               |
+| Bitcoin Cash | `bchn_abla_test_vectors.json`                 | the adaptive block size limit                 |
+| Bitcoin      | `core_mainnet_blocks.json`                    | mainnet blocks, with every coin they spend    |
+| Bitcoin Cash | `bchn_mainnet_blocks.json`                    | mainnet blocks, with every coin they spend    |
 
 Three sets are too large to ship, and run only when the environment names
 where they are; without it their tests are pending and say why:

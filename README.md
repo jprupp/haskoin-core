@@ -715,9 +715,10 @@ transaction for each of them, by its design.
 A full node checks a transaction by running the script of every coin that
 it spends, and so does [Validation](#validation). But most of what makes a
 transaction bad needs no script. `Haskoin.Transaction.Judge`, a separate
-import, checks that, from the transaction and the outputs it spends: a coin that is not there, more paid than is held, a
-lock time that has not passed, tokens of Bitcoin Cash made from nothing,
-and the signature of a coin locked to one key, which is most coins.
+import, checks that, from the transaction and the outputs it spends: a
+coin that is not there, more paid than is held, a lock time that has not
+passed, tokens of Bitcoin Cash made from nothing, and the signature of a
+coin locked to one key, which is most coins.
 
 It answers two questions:
 

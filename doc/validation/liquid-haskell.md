@@ -61,21 +61,63 @@ one module at a time and a limit of ten minutes.
 
 ## What is proved
 
-| Invariant | Module | What it means for Bitcoin |
-|-----------|--------|---------------------------|
-| `readOp` takes at least one byte of a script and never more than what is left; the data of a push fit in what it took | `BitcoinCore.Interpreter.Script` | The reader of opcodes of the Bitcoin interpreter (`GetScriptOp`) never reads past the end of a script, whatever its bytes, and always moves forward. |
-| `walkOps` terminates, whatever the step it runs | `BitcoinCore.Interpreter.Script` | The main loop of the Bitcoin interpreter (`EvalScript`), which `evalScript` runs through `walkOps`, ends on every script. |
-| `findAndDelete` and `isPushOnly` terminate and stay inside the script | `BitcoinCore.Interpreter.Script` | `FindAndDelete` of the legacy signature digest and `IsPushOnly` end on any script. |
-| `getScriptOp` leaves the reader strictly after where it started and not past the end; the data fit in between | `BitcoinCashNode.Interpreter.Script` | The same for the reader of the Bitcoin Cash interpreter: no read outside the script, always forward. |
-| `scriptOps` and `findAndDelete` terminate | `BitcoinCashNode.Interpreter.Script` | The list of opcodes of a script (used by the signature digest and the policy) and `FindAndDelete` end. The run-time check that a step moves forward, which `findAndDelete` had, is now proved and was removed. |
-| The depth of a stack is the number of its items, after every operation | `BitcoinCashNode.Interpreter.Stack` | The count that the Bitcoin Cash interpreter keeps next to its stack and alternate stack, for the 1000-item limit, `OP_DEPTH`, `OP_PICK`, `OP_ROLL` and `OP_CHECKMULTISIG`, never drifts from the stack. The type is abstract, so this holds for every stack the interpreter can hold. |
-| Pops on the Bitcoin Cash stacks return `Nothing` on a stack too shallow, and change the depth by exactly what they take | `BitcoinCashNode.Interpreter.Stack` | No pop or pick can fail at run time; the interpreter turns `Nothing` into the error of the node. |
-| `numToInt` returns a value in [-2^31, 2^31 - 1] | `BitcoinCore.Interpreter.Number` | `CScriptNum::getint` clamps as the node does; the operands of `OP_PICK`, `OP_ROLL` and the multisig counts are in the range of `int32_t`. |
-| `decodeNum` succeeds only on bytes no longer than its limit | `BitcoinCore.Interpreter.Number` | No number longer than 4 bytes (5 for the lock-time opcodes) is ever read. |
-| `clampInt32` and `toInt64Clamped` return values in the range of `int32_t` and `int64_t` | `BitcoinCashNode.Interpreter.Number` | `getint32` and `getint64` of the node; the conversion from `Integer` never wraps around. |
-| `decodeNumber` and `checkNumberEncoding` succeed only on bytes no longer than the size given | `BitcoinCashNode.Interpreter.Number` | No script number longer than its limit (4, 5, 8 or 10,000 bytes) is read. |
-| Each level of the merkle tree is not empty and at most half the level below, rounded up; the climb to the root ends | `Merkle` | `ComputeMerkleRoot` of both nodes, used for the merkle root of every block and the witness root of Bitcoin, ends on every list of transactions, the empty list included (zero root). |
-| `toMoney` returns a `Word64` equal to its argument and in [0, MAX_MONEY] | `Amount` | The fee of a transaction (`checkTxInputs`) and the fees of a block (`connectBlock` on both chains) are converted to `Word64` only when in `MoneyRange`, so they never wrap around. |
+Each line gives the fact proved, the module (under `Haskoin.Validation`),
+and what it means for Bitcoin.
+
+- **`readOp` takes at least one byte of a script and never more than what is
+  left; the data of a push fit in what it took**
+  (`BitcoinCore.Interpreter.Script`). The reader of opcodes of the Bitcoin
+  interpreter (`GetScriptOp`) never reads past the end of a script, whatever
+  its bytes, and always moves forward.
+- **`walkOps` terminates, whatever the step it runs**
+  (`BitcoinCore.Interpreter.Script`). The main loop of the Bitcoin
+  interpreter (`EvalScript`), which `evalScript` runs through `walkOps`,
+  ends on every script.
+- **`findAndDelete` and `isPushOnly` terminate and stay inside the script**
+  (`BitcoinCore.Interpreter.Script`). `FindAndDelete` of the legacy
+  signature digest and `IsPushOnly` end on any script.
+- **`getScriptOp` leaves the reader strictly after where it started and not
+  past the end; the data fit in between**
+  (`BitcoinCashNode.Interpreter.Script`). The same for the reader of the
+  Bitcoin Cash interpreter: no read outside the script, always forward.
+- **`scriptOps` and `findAndDelete` terminate**
+  (`BitcoinCashNode.Interpreter.Script`). The list of opcodes of a script
+  (used by the signature digest and the policy) and `FindAndDelete` end. The
+  run-time check that a step moves forward, which `findAndDelete` had, is
+  now proved and was removed.
+- **The depth of a stack is the number of its items, after every operation**
+  (`BitcoinCashNode.Interpreter.Stack`). The count that the Bitcoin Cash
+  interpreter keeps next to its stack and alternate stack, for the 1000-item
+  limit, `OP_DEPTH`, `OP_PICK`, `OP_ROLL` and `OP_CHECKMULTISIG`, never
+  drifts from the stack. The type is abstract, so this holds for every stack
+  the interpreter can hold.
+- **Pops on the Bitcoin Cash stacks return `Nothing` on a stack too shallow,
+  and change the depth by exactly what they take**
+  (`BitcoinCashNode.Interpreter.Stack`). No pop or pick can fail at run
+  time; the interpreter turns `Nothing` into the error of the node.
+- **`numToInt` returns a value in [-2^31, 2^31 - 1]**
+  (`BitcoinCore.Interpreter.Number`). `CScriptNum::getint` clamps as the
+  node does; the operands of `OP_PICK`, `OP_ROLL` and the multisig counts
+  are in the range of `int32_t`.
+- **`decodeNum` succeeds only on bytes no longer than its limit**
+  (`BitcoinCore.Interpreter.Number`). No number longer than 4 bytes (5 for
+  the lock-time opcodes) is ever read.
+- **`clampInt32` and `toInt64Clamped` return values in the range of
+  `int32_t` and `int64_t`** (`BitcoinCashNode.Interpreter.Number`).
+  `getint32` and `getint64` of the node; the conversion from `Integer` never
+  wraps around.
+- **`decodeNumber` and `checkNumberEncoding` succeed only on bytes no longer
+  than the size given** (`BitcoinCashNode.Interpreter.Number`). No script
+  number longer than its limit (4, 5, 8 or 10,000 bytes) is read.
+- **Each level of the merkle tree is not empty and at most half the level
+  below, rounded up; the climb to the root ends** (`Merkle`).
+  `ComputeMerkleRoot` of both nodes, used for the merkle root of every block
+  and the witness root of Bitcoin, ends on every list of transactions, the
+  empty list included (zero root).
+- **`toMoney` returns a `Word64` equal to its argument and in [0,
+  MAX_MONEY]** (`Amount`). The fee of a transaction (`checkTxInputs`) and
+  the fees of a block (`connectBlock` on both chains) are converted to
+  `Word64` only when in `MoneyRange`, so they never wrap around.
 
 `Haskoin.Util.Liquid` holds a few small examples of the syntax, used by
 nothing in the validation code.
@@ -114,7 +156,7 @@ purpose, and the check had to reject it:
 | `numToInt` clamping at 2^31 instead of 2^31 - 1 | UNSAFE |
 | `getScriptOp` of Bitcoin Cash not moving past a one-byte opcode | UNSAFE |
 | `Stack.push` forgetting to count the item | UNSAFE |
-| `Stack.dropN` with the formula the interpreter had before, `max 0 (depth - n)`, which counts wrong for a negative `n` | UNSAFE |
+| `Stack.dropN` with the old formula `max 0 (depth - n)`, wrong for a negative `n` | UNSAFE |
 | `toMoney` without the upper bound | UNSAFE |
 | `clampInt32` with a refinement one too tight | UNSAFE |
 | `checkNumberEncoding` accepting one byte too many | UNSAFE |
