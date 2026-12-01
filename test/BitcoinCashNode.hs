@@ -22,6 +22,7 @@ module BitcoinCashNode
   ( -- * Running a node
     Node,
     aroundNode,
+    aroundNodeWith,
     bchnVersion,
 
     -- * Calls
@@ -65,16 +66,21 @@ bchnVersion = "29.2.0"
 -- Bitcoin Cash Node and takes a minute or two; later runs start a node in
 -- a few seconds.
 aroundNode :: (Node -> IO a) -> SpecWith a -> Spec
-aroundNode setup tests = do
+aroundNode = aroundNodeWith []
+
+-- | 'aroundNode' with options of the node that come after the defaults,
+-- such as @-coinstatsindex=1@.
+aroundNodeWith :: [String] -> (Node -> IO a) -> SpecWith a -> Spec
+aroundNodeWith options setup tests = do
   usable <- runIO podmanUsable
   case usable of
     Left why -> around (\_ -> pendingWith ("Bitcoin Cash Node needs Podman: " <> why)) tests
-    Right () -> aroundAll (\test -> withPod nodePod $ \p -> setup (Node (address p "rpc")) >>= test) tests
+    Right () -> aroundAll (\test -> withPod (nodePod options) $ \p -> setup (Node (address p "rpc")) >>= test) tests
 
 -- | The pod of a node: ready once the RPC answers.
-nodePod :: PodSpec
-nodePod =
-  (pod "bitcoin-cash-node" [nodeContainer])
+nodePod :: [String] -> PodSpec
+nodePod options =
+  (pod "bitcoin-cash-node" [nodeContainer options])
     { ready = [Accepts "rpc", Probe "Bitcoin Cash Node answers RPC calls" answers],
       readyWithin = 120
     }
@@ -87,8 +93,8 @@ nodePod =
 -- relay rules of the main network (@-acceptnonstdtxn=0@), which the
 -- library's 'Haskoin.Validation.BitcoinCashNode.Policy.defaultPolicy'
 -- holds.
-nodeContainer :: ContainerSpec
-nodeContainer =
+nodeContainer :: [String] -> ContainerSpec
+nodeContainer options =
   (container "bchnd" image)
     { entrypoint = Just "/opt/bchn/bin/bitcoind",
       memory = Just "1g",
@@ -109,7 +115,8 @@ nodeContainer =
           "-maxmempool=5",
           "-par=1",
           "-rpcthreads=2"
-        ],
+        ]
+          <> options,
       endpoints = [Bridged "rpc" 18443]
     }
 
