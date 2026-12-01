@@ -260,6 +260,9 @@ Haskoin.Validation.UtxoMap                  a set of coins in memory, for tests 
 Haskoin.Validation.UtxoHash                 the running hash of the coin set
 Haskoin.Validation.Amount                   amounts and MAX_MONEY, shared by both chains
 Haskoin.Validation.Merkle                   the Merkle root of a block, as both nodes compute it
+Haskoin.Validation.Snapshot                 snapshots of the coin set: read, write, verify
+Haskoin.Validation.Snapshot.Compress        the compressed coins of the nodes' files
+Haskoin.Validation.NodeFiles                the block and undo files of a node: read and write
 
 Haskoin.Validation.BitcoinCore.Interpreter  the script interpreter of Bitcoin Core
 Haskoin.Validation.BitcoinCore.Interpreter.*    its flags, errors, numbers, opcode reader,
@@ -267,6 +270,7 @@ Haskoin.Validation.BitcoinCore.Interpreter.*    its flags, errors, numbers, opco
 Haskoin.Validation.BitcoinCore.Transaction  block rules of a transaction, and its script checks
 Haskoin.Validation.BitcoinCore.Policy       relay rules of a transaction (testmempoolaccept)
 Haskoin.Validation.BitcoinCore.Block        rules of a block
+Haskoin.Validation.BitcoinCore.Assumeutxo   the snapshot hashes that Bitcoin Core trusts
 
 Haskoin.Validation.BitcoinCashNode.Interpreter  the script interpreter of Bitcoin Cash Node
 Haskoin.Validation.BitcoinCashNode.Interpreter.*    its flags, errors, numbers, opcodes, reader,
