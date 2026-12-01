@@ -1,0 +1,180 @@
+{-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
+{-# LANGUAGE ImportQualifiedPost #-}
+
+-- |
+-- Module      : Haskoin.Validation.BitcoinCashNode.Interpreter.Number
+-- Copyright   : No rights reserved
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- The numbers of scripts of Bitcoin Cash: a port of @CScriptNum@,
+-- @ScriptBigInt@ and @FastBigNum@ (@script.h@, @script.cpp@,
+-- @bigint.cpp@) and of @script_num_encoding.cpp@.
+--
+-- A number on the stack is a byte string, little endian, with the sign in
+-- the top bit of the last byte (sign and magnitude, not two's complement).
+-- Since upgrade 11 (May 2025) a number can take up to 10,000 bytes, so it
+-- lies in [-2^79999 + 1, 2^79999 - 1]; before it, 8 bytes and
+-- [-2^63 + 1, 2^63 - 1].
+--
+-- The node keeps a number in an @int64_t@ while it fits and switches to a
+-- big integer of GMP when it does not (@FastBigNum@). That is a speed-up
+-- with no effect on results, as long as every result is checked against the
+-- range. Here a number is an 'Integer', which GHC already keeps small when
+-- it can, and the range is checked after each operation as the node checks
+-- it. Division and remainder truncate toward zero, as in C++ ('quot' and
+-- 'rem'); shifts to the right round toward minus infinity, as in C++20.
+module Haskoin.Validation.BitcoinCashNode.Interpreter.Number
+  ( -- * Limits
+    maxIntegerSizeLegacy,
+    maxIntegerSizeBigInt,
+    inNumberRange,
+
+    -- * Encoding
+    decodeNumber,
+    encodeNumber,
+    isMinimallyEncoded,
+    minimallyEncode,
+    checkNumberEncoding,
+
+    -- * Conversions of the node
+    clampInt32,
+    toInt64Clamped,
+  )
+where
+
+import Data.Bits (shiftL, (.&.), (.|.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.Int (Int32, Int64)
+import Haskoin.Util.Helpers (bsToInteger, integerToBS)
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Error
+
+-- | The largest number in bytes before upgrade 11, and the size of the
+-- numbers that index the stack, a string or a transaction even after it
+-- (@CScriptNum::MAXIMUM_ELEMENT_SIZE_64_BIT@).
+maxIntegerSizeLegacy :: Int
+maxIntegerSizeLegacy = 8
+
+-- | The largest number in bytes since upgrade 11
+-- (@MAXIMUM_ELEMENT_SIZE_BIG_INT@).
+maxIntegerSizeBigInt :: Int
+maxIntegerSizeBigInt = 10000
+
+-- | Is the number in the range of the node (@validRange@)? With 'True', the
+-- range of big integers, [-2^79999 + 1, 2^79999 - 1]; with 'False', that of
+-- @int64_t@ without its smallest value, [-2^63 + 1, 2^63 - 1].
+inNumberRange :: Bool -> Integer -> Bool
+inNumberRange bigInt n = abs n <= limit
+  where
+    limit
+      | bigInt = bigIntMax
+      | otherwise = 2 ^ (63 :: Int) - 1
+
+-- | 2^79999 - 1, computed once.
+bigIntMax :: Integer
+bigIntMax = 1 `shiftL` (maxIntegerSizeBigInt * 8 - 1) - 1
+
+-- | Check that bytes are a number of at most the given size, and minimally
+-- encoded when asked (@throwIfInvalidScriptNumEncoding@). A string too long
+-- fails with the error of the range of that size: big integer above 8
+-- bytes, 64 bits at 8, 32 bits below (5 bytes is the size of the operand of
+-- @OP_CHECKLOCKTIMEVERIFY@).
+checkNumberEncoding :: Bool -> Int -> ByteString -> Either ScriptError ()
+checkNumberEncoding requireMinimal maxSize bytes
+  | B.length bytes > maxSize = Left rangeError
+  | requireMinimal && not (isMinimallyEncoded maxSize bytes) = Left ErrMinimalNum
+  | otherwise = Right ()
+  where
+    rangeError
+      | maxSize > maxIntegerSizeLegacy = ErrInvalidNumberRangeBigInt
+      | maxSize == maxIntegerSizeLegacy = ErrInvalidNumberRange64Bit
+      | otherwise = ErrInvalidNumberRange32Bit
+
+-- | Read a number off the stack, as the constructor of @CScriptNum@ or
+-- @FastBigNum@ does: the arguments are whether minimal encoding is
+-- required (@MINIMALDATA@) and the largest size in bytes.
+decodeNumber :: Bool -> Int -> ByteString -> Either ScriptError Integer
+decodeNumber requireMinimal maxSize bytes = do
+  checkNumberEncoding requireMinimal maxSize bytes
+  return (fromBytes bytes)
+
+-- | The value of bytes without any check (@set_vch@, @unserialize@): a
+-- negative zero is zero.
+fromBytes :: ByteString -> Integer
+fromBytes bytes = case B.unsnoc bytes of
+  Nothing -> 0
+  Just (body, top) ->
+    let magnitude = bsToInteger (B.reverse (B.snoc body (top .&. 0x7f)))
+     in if top .&. 0x80 /= 0 then negate magnitude else magnitude
+
+-- | The minimal encoding of a number (@getvch@, @serialize@): zero is the
+-- empty string.
+encodeNumber :: Integer -> ByteString
+encodeNumber n
+  | n == 0 = B.empty
+  | otherwise = case B.unsnoc magnitude of
+      Nothing -> B.empty
+      Just (body, top)
+        | top .&. 0x80 /= 0 -> B.snoc magnitude (if n < 0 then 0x80 else 0x00)
+        | n < 0 -> B.snoc body (top .|. 0x80)
+        | otherwise -> magnitude
+  where
+    magnitude = B.reverse (integerToBS (abs n))
+
+-- | Is the number encoded in the fewest bytes, and no longer than the
+-- size given (@ScriptNumEncoding::IsMinimallyEncoded@)? A negative zero is
+-- not minimal.
+isMinimallyEncoded :: Int -> ByteString -> Bool
+isMinimallyEncoded maxSize bytes
+  | B.length bytes > maxSize = False
+  | otherwise = case B.unsnoc bytes of
+      Nothing -> True
+      Just (body, top)
+        | top .&. 0x7f /= 0 -> True
+        | otherwise -> case B.unsnoc body of
+            Nothing -> False
+            Just (_, next) -> next .&. 0x80 /= 0
+
+-- | The minimal encoding of the same number
+-- (@ScriptNumEncoding::MinimallyEncode@), used by @OP_NUM2BIN@ and
+-- @OP_BIN2NUM@. It keeps the sign of a value that is not zero, and makes a
+-- zero of any sign the empty string.
+minimallyEncode :: ByteString -> ByteString
+minimallyEncode bytes = case B.unsnoc bytes of
+  Nothing -> bytes
+  Just (body, lastByte)
+    | lastByte .&. 0x7f /= 0 -> bytes
+    | otherwise -> case B.unsnoc body of
+        Nothing -> B.empty
+        Just (_, next)
+          | next .&. 0x80 /= 0 -> bytes
+          | otherwise ->
+              -- Drop the zero bytes below the sign, then put the sign back
+              -- on the highest byte left, or on a byte of its own when that
+              -- byte has its top bit set.
+              let trimmed = B.dropWhileEnd (== 0) body
+               in case B.unsnoc trimmed of
+                    Nothing -> B.empty
+                    Just (rest, high)
+                      | high .&. 0x80 /= 0 -> B.snoc trimmed lastByte
+                      | otherwise -> B.snoc rest (high .|. lastByte)
+
+-- | @getint32@ of the node: the number clamped to the range of @int32_t@.
+clampInt32 :: Integer -> Int32
+clampInt32 n
+  | n > toInteger (maxBound :: Int32) = maxBound
+  | n < toInteger (minBound :: Int32) = minBound
+  | otherwise = fromInteger n
+
+-- | A number read with the legacy size of 8 bytes as an @int64_t@
+-- (@getint64@). Such a number always fits; the clamp keeps the function
+-- total.
+toInt64Clamped :: Integer -> Int64
+toInt64Clamped n
+  | n > toInteger (maxBound :: Int64) = maxBound
+  | n < toInteger (minBound :: Int64) = minBound
+  | otherwise = fromInteger n
+
