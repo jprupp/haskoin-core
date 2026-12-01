@@ -142,6 +142,8 @@ library
       Haskoin.Util.Direct
       Haskoin.Util.Helpers
       Haskoin.Util.Marshal
+      Haskoin.Validation.BitcoinCashNode.Abla
+      Haskoin.Validation.BitcoinCashNode.Block
       Haskoin.Validation.BitcoinCashNode.Policy
       Haskoin.Validation.BitcoinCashNode.Transaction
       Haskoin.Validation.Common

@@ -1,0 +1,498 @@
+{-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
+{-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
+
+-- |
+-- Module      : Haskoin.Validation.BitcoinCashNode.Block
+-- Copyright   : No rights reserved
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- The rules of a block of Bitcoin Cash that do not run a script, as
+-- Bitcoin Cash Node 29.2.0 enforces them since the upgrade of May 2026.
+--
+-- 'validateBlock' applies, in the order of the node:
+--
+-- 1. 'checkBlock' (@CheckBlock@ of @validation.cpp@): the merkle root and
+--    its mutation (CVE-2012-2459), a coinbase first and only first, the
+--    size against the cap of 2 GB, and the rules of each transaction alone.
+-- 2. 'contextualCheckBlock' (@ContextualCheckBlock@): the canonical order of
+--    transactions (CTOR), each transaction final at the median time past of
+--    the parent and of the minimum size and version, and the height at the
+--    start of the coinbase script (BIP 34).
+-- 3. 'connectBlock' (the parts of @ConnectBlock@ that run no script): the
+--    size against the limit of the block ("Haskoin.Validation.BitcoinCashNode.Abla"),
+--    the coins spent, the CashTokens rules, BIP 68, and the coinbase worth
+--    no more than the subsidy and the fees.
+--
+-- The header is not checked here: proof of work, difficulty, time and
+-- version are the rules of "Haskoin.Block.Headers", which a caller applies
+-- when it connects the header, before the block.
+--
+-- = Coins made and spent in the same block
+--
+-- Since the canonical order, a transaction may spend an output of a
+-- transaction that comes after it in the block. The node handles that by
+-- adding every output of the block to its view of the coins first, and
+-- spending the inputs after, transaction by transaction. This module does
+-- the same, so a block in either order is applied alike. The caller's
+-- 'UtxoView' only needs the coins of earlier blocks; the result gives the
+-- net change: coins of earlier blocks spent, and new coins left unspent.
+-- Outputs that no input can ever spend ('isUnspendable') are not coins, as
+-- in the node.
+--
+-- = BIP 30
+--
+-- The node no longer checks BIP 30 on any public network: past the block
+-- of BIP 34 no transaction can repeat the id of another. Nor does this
+-- module. What remains is the node's refusal to add an output that is
+-- already among the coins it holds in memory (@tx-duplicate@), which in
+-- practice only a transaction repeated in the same block reaches, and the
+-- canonical order refuses that first.
+--
+-- = The script check
+--
+-- 'connectBlock' returns, for each transaction but the coinbase, what the
+-- script check of each of its inputs needs. The caller runs the
+-- interpreter on them, with the flags of a block, and hands the signature
+-- checks of each input to 'checkBlockSigChecks'. A failed script is
+-- @blk-bad-inputs@. The node checks the coinbase amount before it waits for
+-- its script checks, so 'BlockCoinbaseAmount' comes first.
+module Haskoin.Validation.BitcoinCashNode.Block
+  ( -- * Errors
+    BlockError (..),
+    blockRejectReason,
+
+    -- * The block
+    validateBlock,
+    BlockResult (..),
+    checkBlock,
+    contextualCheckBlock,
+    connectBlock,
+    checkBlockSigChecks,
+
+    -- * Blocks below the anchor
+    BlockChanges (..),
+    applyBlockBelowAnchor,
+
+    -- * Parts
+    blockSize,
+    blockMerkleRoot,
+    blockSubsidy,
+    coinbaseHeightPrefix,
+    maxBlockSigChecks,
+    blockMaxBytesMaxSigChecksRatio,
+    minTransactionSize,
+  )
+where
+
+import Control.Monad (forM_, unless, when)
+import Data.Bits (shiftR, (.&.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Word (Word64, Word8)
+import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight)
+import Haskoin.Block.Merkle (hash2)
+import Haskoin.Crypto.Hash (Hash256)
+import Haskoin.Network.Data (Network (..))
+import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..))
+import Haskoin.Validation.BitcoinCashNode.Transaction
+  ( ScriptInput,
+    TxError (..),
+    checkCoinbase,
+    checkRegularTransaction,
+    checkTxInputs,
+    checkTxTokens,
+    contextualCheckTransaction,
+    firstOverLimit,
+    firstTokenHeight,
+    isCoinbase,
+    isUnspendable,
+    lockingScript,
+    maxMoney,
+    maxTxSigChecks,
+    rejectReason,
+    scriptInputs,
+    sequenceLocks,
+    txId,
+    txIdKey,
+    txSize,
+    valueOut,
+  )
+import Haskoin.Validation.BitcoinCashNode.Abla (maxConsensusBlockSize)
+import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
+
+-- | Why the node refuses a block. One constructor for each reject reason;
+-- 'blockRejectReason' gives the string of the node.
+data BlockError
+  = -- | @bad-txnmrklroot@: the merkle root is not that of the header.
+    BlockBadMerkleRoot
+  | -- | @bad-txns-duplicate@: the merkle tree is mutated (CVE-2012-2459).
+    BlockMutated
+  | -- | @bad-cb-missing@: no transaction at all.
+    BlockNoTransactions
+  | -- | @bad-blk-length@: over the limit. Holds the limit.
+    BlockLength !Word64
+  | -- | A transaction breaks a rule: the reason of the transaction. Holds
+    -- the index of the transaction in the block.
+    BlockTx !Int !TxError
+  | -- | @tx-duplicate@: a transaction twice in the block.
+    BlockTxDuplicate !TxHash
+  | -- | @tx-ordering@: transactions not in the canonical order. Holds the
+    -- index of the first out of order.
+    BlockTxOrdering !Int
+  | -- | @bad-cb-height@: the coinbase script does not start with the
+    -- height (BIP 34).
+    BlockCoinbaseHeight
+  | -- | @bad-txns-accumulated-fee-outofrange@
+    BlockAccumulatedFeeOutOfRange
+  | -- | @bad-cb-amount@: the coinbase pays more than the subsidy and the
+    -- fees. Holds what it pays and the most it may.
+    BlockCoinbaseAmount !Integer !Integer
+  | -- | @blk-bad-inputs@: a transaction over 'maxTxSigChecks' signature
+    -- checks. Holds its index in the block.
+    BlockTxSigChecks !Int
+  | -- | @blk-bad-inputs@: the block over 'maxBlockSigChecks'.
+    BlockSigChecks
+  deriving (Eq, Show)
+
+-- | The reject reason of the node.
+blockRejectReason :: BlockError -> Text
+blockRejectReason = \case
+  BlockBadMerkleRoot -> "bad-txnmrklroot"
+  BlockMutated -> "bad-txns-duplicate"
+  BlockNoTransactions -> "bad-cb-missing"
+  BlockLength _ -> "bad-blk-length"
+  BlockTx _ e -> rejectReason e
+  BlockTxDuplicate _ -> "tx-duplicate"
+  BlockTxOrdering _ -> "tx-ordering"
+  BlockCoinbaseHeight -> "bad-cb-height"
+  BlockAccumulatedFeeOutOfRange -> "bad-txns-accumulated-fee-outofrange"
+  BlockCoinbaseAmount _ _ -> "bad-cb-amount"
+  BlockTxSigChecks _ -> "blk-bad-inputs"
+  BlockSigChecks -> "blk-bad-inputs"
+
+-- | @BLOCK_MAXBYTES_MAXSIGCHECKS_RATIO@
+blockMaxBytesMaxSigChecksRatio :: Word64
+blockMaxBytesMaxSigChecksRatio = 141
+
+-- | @GetMaxBlockSigChecksCount@: the signature checks a block may hold,
+-- given its size limit (not its size).
+maxBlockSigChecks :: Word64 -> Word64
+maxBlockSigChecks limit = limit `quot` blockMaxBytesMaxSigChecksRatio
+
+-- | @MIN_TRANSACTION_SIZE@: the size of an empty transaction, 10 bytes,
+-- which the node uses to refuse at once a block of too many transactions.
+minTransactionSize :: Word64
+minTransactionSize = 10
+
+-- | The size of a block as the node writes it.
+blockSize :: Block -> Word64
+blockSize b = 80 + varIntSize (length b.txs) + sum (map (fromIntegral . txSize) b.txs)
+  where
+    varIntSize :: Int -> Word64
+    varIntSize n
+      | n < 0xfd = 1
+      | n <= 0xffff = 3
+      | toInteger n <= 0xffffffff = 5
+      | otherwise = 9
+
+-- | @ComputeMerkleRoot@ of @consensus/merkle.cpp@: the root over the ids of
+-- the transactions, and whether some level pairs two equal hashes
+-- (mutation). The root of no transaction is zero, as in the node.
+blockMerkleRoot :: [Tx] -> (Hash256, Bool)
+blockMerkleRoot txs = go (map ((.get) . txId) txs) False
+  where
+    go :: [Hash256] -> Bool -> (Hash256, Bool)
+    go hashes !mutated = case hashes of
+      [] -> ("0000000000000000000000000000000000000000000000000000000000000000", mutated)
+      [h] -> (h, mutated)
+      _ -> let (up, dup) = level hashes in go up (mutated || dup)
+    -- one level up: pairs, the last of an odd level with itself; a pair
+    -- of equal hashes is a mutation, the last with itself is not
+    level :: [Hash256] -> ([Hash256], Bool)
+    level = \case
+      (a : b : rest) -> let (up, dup) = level rest in (hash2 a b : up, dup || a == b)
+      [a] -> ([hash2 a a], False)
+      [] -> ([], False)
+
+-- | @CheckBlockSize@: at most this many bytes, with the quick refusal of a
+-- block of too many transactions first.
+checkBlockSize :: Word64 -> Block -> Either BlockError Word64
+checkBlockSize limit b = do
+  when (toInteger (length b.txs) * toInteger minTransactionSize > toInteger limit) $
+    Left (BlockLength limit)
+  let size = blockSize b
+  when (size > limit) $ Left (BlockLength limit)
+  return size
+
+-- | @CheckBlock@ of @validation.cpp@, without the proof of work: the
+-- merkle root, then the coinbase and the rules of each transaction alone.
+-- Returns the size of the block.
+checkBlock :: Block -> Either BlockError Word64
+checkBlock b = do
+  let (root, mutated) = blockMerkleRoot b.txs
+  when (root /= b.header.merkle) $ Left BlockBadMerkleRoot
+  when mutated $ Left BlockMutated
+  case b.txs of
+    [] -> Left BlockNoTransactions
+    coinbase : rest -> do
+      size <- checkBlockSize maxConsensusBlockSize b
+      either (Left . BlockTx 0) Right (checkCoinbase coinbase)
+      forM_ (zip [1 ..] rest) $ \(i, tx) ->
+        either (Left . BlockTx i) Right (checkRegularTransaction tx)
+      return size
+
+-- | The start of the coinbase script that BIP 34 asks for: the height,
+-- pushed as @CScript() << height@ pushes it (@OP_1@ to @OP_16@ for small
+-- heights).
+coinbaseHeightPrefix :: BlockHeight -> ByteString
+coinbaseHeightPrefix h
+  | h == 0 = B.singleton 0x00
+  | h <= 16 = B.singleton (0x50 + fromIntegral h)
+  | otherwise = B.cons (fromIntegral (B.length num)) num
+  where
+    num = scriptNum (toInteger h)
+    -- the little-endian magnitude, with a byte for the sign bit if needed
+    scriptNum :: Integer -> ByteString
+    scriptNum n =
+      let byte k
+            | k == 0 = Nothing
+            | otherwise = Just (fromIntegral (k .&. 0xff) :: Word8, k `shiftR` 8)
+          bytes = B.unfoldr byte n
+       in case B.unsnoc bytes of
+            Just (_, l) | l .&. 0x80 /= 0 -> B.snoc bytes 0x00
+            _ -> bytes
+
+-- | @ContextualCheckBlock@ of @validation.cpp@: the canonical order of the
+-- transactions after the coinbase, each transaction against the height and
+-- the median time past of the context, and the height in the coinbase.
+contextualCheckBlock :: ChainContext -> Block -> Either BlockError ()
+contextualCheckBlock ctx b = do
+  go Nothing (zip [0 ..] b.txs)
+  case b.txs of
+    coinbase : _
+      | i : _ <- coinbase.inputs ->
+          unless (coinbaseHeightPrefix ctx.height `B.isPrefixOf` i.script) $
+            Left BlockCoinbaseHeight
+    _ -> Left BlockCoinbaseHeight
+  where
+    go :: Maybe ByteString -> [(Int, Tx)] -> Either BlockError ()
+    go _ [] = Right ()
+    go prev ((i, tx) : rest) = do
+      let key = txIdKey (txId tx)
+      case prev of
+        Just p
+          | key == p -> Left (BlockTxDuplicate (txId tx))
+          | key < p -> Left (BlockTxOrdering i)
+        _ -> Right ()
+      let prev' = case prev of
+            Nothing | isCoinbase tx -> Nothing
+            _ -> Just key
+      either (Left . BlockTx i) Right (contextualCheckTransaction ctx tx)
+      go prev' rest
+
+-- | @GetBlockSubsidy@: 50 coins, halved every 'halvingInterval' blocks.
+blockSubsidy :: Network -> BlockHeight -> Word64
+blockSubsidy net h
+  | net.halvingInterval == 0 = 0
+  | halvings >= 64 = 0
+  | otherwise = (50 * 100000000) `shiftR` fromIntegral halvings
+  where
+    halvings = h `quot` net.halvingInterval
+
+-- | What a block does to the coins: the net change.
+data BlockChanges = BlockChanges
+  { -- | coins of earlier blocks that the block spends, in the order of the
+    -- inputs that spend them: remove them, and keep them to undo the block
+    spent :: ![(OutPoint, Utxo)],
+    -- | new coins that the block leaves unspent: add them, replacing any
+    -- coin of the same outpoint (see 'applyBlockBelowAnchor')
+    created :: ![(OutPoint, Utxo)]
+  }
+  deriving (Eq, Show)
+
+-- | What 'connectBlock' found.
+data BlockResult = BlockResult
+  { -- | the change to the coins
+    changes :: !BlockChanges,
+    -- | the fees of all transactions
+    fees :: !Word64,
+    -- | the size of the block, for the ABLA state of the next block
+    size :: !Word64,
+    -- | for each transaction but the coinbase, in the order of the block,
+    -- what the script check of each of its inputs needs
+    scripts :: ![[ScriptInput]]
+  }
+  deriving (Eq, Show)
+
+-- | The coins of a block as the node holds them while it connects it.
+data Pass = Pass
+  { -- | every output of the block that is a coin
+    made :: !(Map OutPoint Utxo),
+    -- | every outpoint spent so far in the block
+    used :: !(Set OutPoint),
+    -- | coins of earlier blocks spent so far, last first
+    spentRev :: ![(OutPoint, Utxo)]
+  }
+
+-- | @AddCoins@ for every transaction of the block, in order: a non-coinbase
+-- output that is already among the outputs added is @tx-duplicate@; a
+-- coinbase may overwrite, as the node lets it for the two duplicate
+-- coinbases of 2010.
+addOutputs :: BlockHeight -> [Tx] -> Either BlockError (Map OutPoint Utxo)
+addOutputs height = go Map.empty
+  where
+    go :: Map OutPoint Utxo -> [Tx] -> Either BlockError (Map OutPoint Utxo)
+    go !m [] = Right m
+    go !m (tx : rest) = do
+      let h = txId tx
+          cb = isCoinbase tx
+          outs =
+            [ (OutPoint h (fromIntegral i), Utxo {output = o, height, coinbase = cb})
+            | (i, o) <- zip [0 :: Integer ..] tx.outputs,
+              not (isUnspendable (lockingScript o))
+            ]
+      when (not cb && any ((`Map.member` m) . fst) outs) $ Left (BlockTxDuplicate h)
+      go (foldl (\acc (op, u) -> Map.insert op u acc) m outs) rest
+
+-- | The view of the coins in the middle of the block: what is spent is
+-- gone, the outputs of the block come before the coins of earlier blocks.
+passView :: UtxoView -> Pass -> UtxoView
+passView view p op
+  | op `Set.member` p.used = Nothing
+  | otherwise = case Map.lookup op p.made of
+      Just u -> Just u
+      Nothing -> view op
+
+-- | @SpendCoins@: the inputs of a transaction, with the coins they spend.
+spendInputs :: Pass -> Tx -> [Utxo] -> Pass
+spendInputs p tx coins = foldl spend p (zip tx.inputs coins)
+  where
+    spend :: Pass -> (TxIn, Utxo) -> Pass
+    spend acc (i, u) =
+      let op = i.outpoint
+          earlier
+            | op `Map.member` acc.made = acc.spentRev
+            | otherwise = (op, u) : acc.spentRev
+       in acc {used = Set.insert op acc.used, spentRev = earlier}
+
+finish :: Pass -> BlockChanges
+finish p =
+  BlockChanges
+    { spent = reverse p.spentRev,
+      created = [(op, u) | (op, u) <- Map.toList p.made, not (op `Set.member` p.used)]
+    }
+
+-- | The parts of @ConnectBlock@ of @validation.cpp@ that run no script,
+-- after the size against the limit of the block (@CheckBlockSize@). The
+-- view holds the coins of earlier blocks that the block spends. Call it
+-- after 'checkBlock' and 'contextualCheckBlock', as 'validateBlock' does.
+connectBlock :: Network -> ChainContext -> Word64 -> UtxoView -> Block -> Either BlockError BlockResult
+connectBlock net ctx limit view b = do
+  size <- checkBlockSize limit b
+  made <- addOutputs ctx.height b.txs
+  (p, fees, scriptsRev) <- loop (Pass made Set.empty []) 0 [] (zip [0 ..] b.txs)
+  case b.txs of
+    coinbase : _ -> do
+      let paid = valueOut coinbase
+          reward = toInteger fees + toInteger (blockSubsidy net ctx.height)
+      when (paid > reward) $ Left (BlockCoinbaseAmount paid reward)
+    [] -> Left BlockNoTransactions
+  return
+    BlockResult
+      { changes = finish p,
+        fees = fromInteger fees,
+        size,
+        scripts = reverse scriptsRev
+      }
+  where
+    firstHeight = firstTokenHeight net
+    loop ::
+      Pass ->
+      Integer ->
+      [[ScriptInput]] ->
+      [(Int, Tx)] ->
+      Either BlockError (Pass, Integer, [[ScriptInput]])
+    loop p !fees acc [] = Right (p, fees, acc)
+    loop p !fees acc ((i, tx) : rest)
+      | isCoinbase tx = do
+          tag i (checkTxTokens firstHeight tx [])
+          loop p fees acc rest
+      | otherwise = do
+          (coins, fee) <- tag i (checkTxInputs (passView view p) ctx.height tx)
+          let fees' = fees + toInteger fee
+          when (fees' > maxMoney) $ Left BlockAccumulatedFeeOutOfRange
+          tag i (checkTxTokens firstHeight tx coins)
+          tag i (sequenceLocks ctx tx coins)
+          loop (spendInputs p tx coins) fees' (scriptInputs tx coins : acc) rest
+    tag :: Int -> Either TxError a -> Either BlockError a
+    tag i = either (Left . BlockTx i) Right
+
+-- | Every rule of a block that runs no script, in the order of the node:
+-- 'checkBlock', 'contextualCheckBlock', then 'connectBlock'. Takes the
+-- network, the context of the block (its height, the median time past of
+-- its parent), the size limit of the block (from 'Haskoin.Validation.BitcoinCashNode.Abla.nextBlockLimit'),
+-- and the coins of earlier blocks that it spends.
+validateBlock :: Network -> ChainContext -> Word64 -> UtxoView -> Block -> Either BlockError BlockResult
+validateBlock net ctx limit view b = do
+  _ <- checkBlock b
+  contextualCheckBlock ctx b
+  connectBlock net ctx limit view b
+
+-- | The signature checks of a block, after its script checks: each
+-- transaction at most 'maxTxSigChecks', the block at most
+-- 'maxBlockSigChecks' of its limit. Takes the checks of each input of each
+-- transaction but the coinbase, in the order of 'scripts'.
+checkBlockSigChecks :: Word64 -> [[Int]] -> Either BlockError ()
+checkBlockSigChecks limit perTx = do
+  forM_ (zip [1 ..] perTx) $ \(i, counts) ->
+    forM_ (firstOverLimit maxTxSigChecks counts) $ \_ -> Left (BlockTxSigChecks i)
+  let total = sum (map (toInteger . sum) perTx)
+  when (total > toInteger (maxBlockSigChecks limit)) $ Left BlockSigChecks
+
+-- | Apply a block below the anchor, where no rule is checked but the
+-- merkle root (and its mutation): the work of the header and the chain to
+-- the anchor vouch for the rest. The coins are handled as 'connectBlock'
+-- handles them, all outputs first, so a block in the old order (each
+-- transaction after those it spends) and one in the canonical order are
+-- applied alike, without knowing which it is. A coin that is not there is
+-- still an error: the caller's view is missing it.
+--
+-- The two coinbases that repeat an earlier one (blocks 91842 and 91880 of
+-- the main network repeat those of 91812 and 91722) are in 'created' like
+-- any coin, and replace the earlier coin of the same outpoint when the
+-- caller adds them, as they did in the node: the earlier coin is lost.
+-- Undoing such a block removes the coin; the earlier one does not come
+-- back, as it does not in the node.
+applyBlockBelowAnchor :: BlockHeight -> UtxoView -> Block -> Either BlockError BlockChanges
+applyBlockBelowAnchor height view b = do
+  let (root, mutated) = blockMerkleRoot b.txs
+  when (root /= b.header.merkle) $ Left BlockBadMerkleRoot
+  when mutated $ Left BlockMutated
+  made <- addOutputs height b.txs
+  finish <$> go (Pass made Set.empty []) (zip [0 ..] b.txs)
+  where
+    go :: Pass -> [(Int, Tx)] -> Either BlockError Pass
+    go p [] = Right p
+    go p ((i, tx) : rest)
+      | isCoinbase tx = go p rest
+      | otherwise = do
+          coins <- mapM (coin p i) tx.inputs
+          go (spendInputs p tx coins) rest
+    coin :: Pass -> Int -> TxIn -> Either BlockError Utxo
+    coin p i input =
+      maybe (Left (BlockTx i (TxInputsMissingOrSpent input.outpoint))) Right (passView view p input.outpoint)
