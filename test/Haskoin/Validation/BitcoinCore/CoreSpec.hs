@@ -106,7 +106,8 @@ coinOf chain o = do
           confirmations = maybe 0 fromInteger (r ^? key "confirmations" . _Integer)
           coinbase = r ^? key "coinbase" == Just (Bool True)
       script <- maybe (fail "no script") return (r ^? key "scriptPubKey" . key "hex" . _String)
-      return (Just (Utxo (TxOut value (either (const B.empty) id (hexBytes script))) (chain.tip - confirmations + 1) coinbase))
+      let output = TxOut value (either (const B.empty) id (hexBytes script))
+      return (Just (Utxo output (chain.tip - confirmations + 1) coinbase))
   where
     hexBytes t = maybe (Left ()) Right (decodeHexText t)
 
@@ -185,7 +186,12 @@ rooted (Block h txs) = Block h {merkle = fst (blockMerkleRoot (Block h txs))} tx
 
 coinbaseFor :: Chain -> Word64 -> Tx
 coinbaseFor chain claim =
-  Tx 2 [TxIn nullOutPoint (coinbaseHeightPrefix (chain.tip + 1) <> B.pack [0, 0]) sequenceFinal] [TxOut claim anyoneScript] [] 0
+  Tx
+    2
+    [TxIn nullOutPoint (coinbaseHeightPrefix (chain.tip + 1) <> B.pack [0, 0]) sequenceFinal]
+    [TxOut claim anyoneScript]
+    []
+    0
 
 spec :: Spec
 spec = describe "Bitcoin Core rules without scripts, against Bitcoin Core" $
@@ -203,14 +209,18 @@ spec = describe "Bitcoin Core rules without scripts, against Bitcoin Core" $
     describe "transactions" $ do
       sameTx "a good transaction" Nothing good
       sameTx "version 4" (Just "version") (\c -> setVersion 4 (good c))
-      sameTx "a missing input" (Just "missing-inputs") (\_ -> spending [OutPoint (TxHash (nullOutPoint.hash).get) 7] [TxOut 1000 anyoneScript])
-      sameTx "an immature coinbase" (Just "bad-txns-premature-spend-of-coinbase") (\c -> spending [coinbaseOut c 60] [TxOut (subsidy - 1000) anyoneScript])
-      sameTx "more out than in" (Just "bad-txns-in-belowout") (\c -> spending [coinbaseOut c 1] [TxOut (subsidy + 1) anyoneScript])
+      sameTx "a missing input" (Just "missing-inputs") $ \_ ->
+        spending [OutPoint (TxHash (nullOutPoint.hash).get) 7] [TxOut 1000 anyoneScript]
+      sameTx "an immature coinbase" (Just "bad-txns-premature-spend-of-coinbase") $ \c ->
+        spending [coinbaseOut c 60] [TxOut (subsidy - 1000) anyoneScript]
+      sameTx "more out than in" (Just "bad-txns-in-belowout") $ \c ->
+        spending [coinbaseOut c 1] [TxOut (subsidy + 1) anyoneScript]
       sameTx "two dust outputs" (Just "dust") $ \c ->
         spending [coinbaseOut c 1] [TxOut (subsidy - 2000) anyoneScript, TxOut 1 anyoneScript, TxOut 1 anyoneScript]
       sameTx "one dust output with a fee" (Just "dust") $ \c ->
         spending [coinbaseOut c 1] [TxOut (subsidy - 2000) anyoneScript, TxOut 1 anyoneScript]
-      sameTx "an output of no standard form" (Just "scriptpubkey") (\c -> spending [coinbaseOut c 1] [TxOut (subsidy - 1000) (B.singleton 0x51)])
+      sameTx "an output of no standard form" (Just "scriptpubkey") $ \c ->
+        spending [coinbaseOut c 1] [TxOut (subsidy - 1000) (B.singleton 0x51)]
       sameTx "under 65 bytes" (Just "tx-size-small") (\c -> spending [coinbaseOut c 1] [TxOut 0 (B.pack [0x6a, 0x00])])
       sameTx "a lock time of the next block" (Just "non-final") $ \c ->
         let Tx v _ o w _ = good c in Tx v [TxIn (coinbaseOut c 1) anyoneSig 0] o w (c.tip + 1)
@@ -222,11 +232,13 @@ spec = describe "Bitcoin Core rules without scripts, against Bitcoin Core" $
         let Tx v _ o w l = good c in Tx v [TxIn (coinbaseOut c 1) anyoneSig 110] o w l
       sameTx "no fee" (Just "min relay fee not met") (\c -> spending [coinbaseOut c 1] [TxOut subsidy anyoneScript])
       sameTx "an input script that does more than push" (Just "scriptsig-not-pushonly") $ \c ->
-        let Tx v _ o w l = good c in Tx v [TxIn (coinbaseOut c 1) (B.pack [0x51, 0x75, 0x01, 0x51]) sequenceFinal] o w l
+        let Tx v _ o w l = good c
+         in Tx v [TxIn (coinbaseOut c 1) (B.pack [0x51, 0x75, 0x01, 0x51]) sequenceFinal] o w l
     describe "blocks" $ do
       let txs c = [coinbaseFor c (subsidy + 1000), good c]
       sameBlock "a good block" Nothing (\c -> onTip c (txs c))
-      sameBlock "a coinbase that claims one satoshi more" (Just "bad-cb-amount") (\c -> onTip c [coinbaseFor c (subsidy + 1001), good c])
+      sameBlock "a coinbase that claims one satoshi more" (Just "bad-cb-amount") $ \c ->
+        onTip c [coinbaseFor c (subsidy + 1001), good c]
       sameBlock "a wrong Merkle root" (Just "bad-txnmrklroot") $ \c ->
         let Block h t = onTip c (txs c) in Block h (take 1 t)
       -- the third and the fourth pair up in the Merkle tree
@@ -244,13 +256,19 @@ spec = describe "Bitcoin Core rules without scripts, against Bitcoin Core" $
       sameBlock "an immature coinbase" (Just "bad-txns-premature-spend-of-coinbase") $ \c ->
         onTip c [coinbaseFor c subsidy, spending [coinbaseOut c 20] [TxOut 1 anyoneScript]]
       sameBlock "a lock time not passed" (Just "bad-txns-nonfinal") $ \c ->
-        let Tx v _ o w _ = good c in onTip c [coinbaseFor c subsidy, Tx v [TxIn (coinbaseOut c 1) anyoneSig 0] o w (c.tip + 1)]
+        let Tx v _ o w _ = good c
+         in onTip c [coinbaseFor c subsidy, Tx v [TxIn (coinbaseOut c 1) anyoneSig 0] o w (c.tip + 1)]
       sameBlock "a relative lock not passed" (Just "bad-txns-nonfinal") $ \c ->
         let Tx v _ o w l = good c in onTip c [coinbaseFor c subsidy, Tx v [TxIn (coinbaseOut c 1) anyoneSig 111] o w l]
       sameBlock "a witness without a commitment" (Just "unexpected-witness") $ \c ->
         let Tx v i o _ l = good c in onTip c [coinbaseFor c (subsidy + 1000), Tx v i o [[B.singleton 1]] l]
       sameBlock "a coin spent twice in the block" (Just "bad-txns-inputs-missingorspent") $ \c ->
-        onTip c [coinbaseFor c subsidy, spending [coinbaseOut c 1] [TxOut 1 anyoneScript], spending [coinbaseOut c 1] [TxOut 2 anyoneScript]]
+        onTip
+          c
+          [ coinbaseFor c subsidy,
+            spending [coinbaseOut c 1] [TxOut 1 anyoneScript],
+            spending [coinbaseOut c 1] [TxOut 2 anyoneScript]
+          ]
   where
     setVersion v (Tx _ i o w l) = Tx v i o w l
 

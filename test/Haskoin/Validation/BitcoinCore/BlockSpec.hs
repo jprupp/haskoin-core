@@ -84,7 +84,8 @@ coinOf v h = Utxo (TxOut v opTrue) h False
 
 -- | The reject string of a validation at a height with some coins.
 verdict :: Word32 -> [(OutPoint, Utxo)] -> Block -> Either T.Text ()
-verdict h coins block = either (Left . rejectReason) (const (Right ())) (validateBlock net (chainAt h) (viewOf coins) block)
+verdict h coins block =
+  either (Left . rejectReason) (const (Right ())) (validateBlock net (chainAt h) (viewOf coins) block)
 
 subsidy :: Word64
 subsidy = 5000000000
@@ -203,7 +204,8 @@ contextualSpec = describe "contextualCheckBlock" $ do
           [] -> good
     check 5 twice `shouldBe` Right ()
   it "refuses a block over the weight limit" $ do
-    let heavy n = committed (blockOf [cb 5, Tx 2 [TxIn (point 1 0) B.empty sequenceFinal] [TxOut 1 opTrue] [[B.replicate n 0]] 0])
+    let fat n = Tx 2 [TxIn (point 1 0) B.empty sequenceFinal] [TxOut 1 opTrue] [[B.replicate n 0]] 0
+        heavy n = committed (blockOf [cb 5, fat n])
         base = blockWeight (heavy 100000) - 100000
         exact = 4000000 - base
     blockWeight (heavy exact) `shouldBe` 4000000
@@ -261,7 +263,8 @@ connectSpec = describe "connectBlock" $ do
   it "counts the witness signature operations of the block, up to 80000" $ do
     let p2wsh = B.pack [0, 32] <> B.replicate 32 0
         wcoins = [(point 1 0, Utxo (TxOut 1000 p2wsh) 100 False)]
-        heavy n = committed (blockOf [cb subsidy, Tx 2 [TxIn (point 1 0) B.empty sequenceFinal] [TxOut 0 opTrue] [[B.replicate n 0xac]] 0])
+        checks n = Tx 2 [TxIn (point 1 0) B.empty sequenceFinal] [TxOut 0 opTrue] [[B.replicate n 0xac]] 0
+        heavy n = committed (blockOf [cb subsidy, checks n])
     verdict h wcoins (heavy 80000) `shouldBe` Right ()
     verdict h wcoins (heavy 80001) `shouldBe` Left "bad-blk-sigops"
   it "checks BIP 30 on regtest" $ do

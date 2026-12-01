@@ -178,7 +178,12 @@ isStandardTxSpec = describe "isStandardTx (test_IsStandard)" $ do
       [0x61, 0x69, 0x63, 0x7b, 0x6f, 0x82, 0x87, 0x93, 0x94, 0xaa, 0xab, 0xac, 0xb1]
   it "takes a weight of 400000, and refuses 400004" $ do
     let wide n =
-          Tx 1 [TxIn (point 1 i) B.empty sequenceFinal | i <- [0 .. 2437]] [TxOut 0 (B.singleton 0x6a <> push (B.replicate n 0))] [] 0
+          Tx
+            1
+            [TxIn (point 1 i) B.empty sequenceFinal | i <- [0 .. 2437]]
+            [TxOut 0 (B.singleton 0x6a <> push (B.replicate n 0))]
+            []
+            0
     transactionWeight (wide 19) `shouldBe` 400000
     standard (wide 19) `shouldBe` Right ()
     transactionWeight (wide 20) `shouldBe` 400004
@@ -206,7 +211,9 @@ isStandardTxSpec = describe "isStandardTx (test_IsStandard)" $ do
 inputsSpec :: Spec
 inputsSpec = describe "validateInputsStandardness" $ do
   -- max_standard_legacy_sigops: a redeem script of 15 signature operations
-  let redeem = B.concat [B.singleton 0x00, push pubKey, B.concat (replicate 14 (B.pack [0x6e, 0xac, 0x75])), B.pack [0xac, 0x91]]
+  let redeem =
+        B.concat
+          [B.singleton 0x00, push pubKey, B.concat (replicate 14 (B.pack [0x6e, 0xac, 0x75])), B.pack [0xac, 0x91]]
       spendP2sh n = Tx 1 [TxIn (point 1 i) (push redeem) sequenceFinal | i <- [0 .. n - 1]] [TxOut 0 p2pkh] [] 0
       p2pk = push pubKey <> B.singleton 0xac
   it "counts the redeem script of the test as 15" $ scriptSigOpCount True redeem `shouldBe` 15
@@ -217,7 +224,11 @@ inputsSpec = describe "validateInputsStandardness" $ do
   it "takes exactly 2500 with P2PK inputs, and witness inputs do not count, but 2501 not" $ do
     let withP2pk k =
           Tx 1 ((spendP2sh 166).inputs <> [TxIn (point 2 i) B.empty sequenceFinal | i <- [0 .. k + 2]]) [] [] 0
-        segwit = [B.pack [0, 20] <> B.replicate 20 0, B.pack [0, 32] <> B.replicate 32 0, B.pack [0x51, 32] <> B.replicate 32 0]
+        segwit =
+          [ B.pack [0, 20] <> B.replicate 20 0,
+            B.pack [0, 32] <> B.replicate 32 0,
+            B.pack [0x51, 32] <> B.replicate 32 0
+          ]
         spent k = replicate 166 (TxOut 1 p2sh) <> replicate (fromIntegral k) (TxOut 1 p2pk) <> map (TxOut 1) segwit
     validateInputsStandardness (withP2pk 10) (spent (10 :: Int)) `shouldBe` Right ()
     validateInputsStandardness (withP2pk 11) (spent (11 :: Int)) `shouldBe` Left (NonStandardInputs Bip54SigOps)
@@ -309,7 +320,8 @@ preChecksSpec = describe "preChecks" $ do
     run (locked 199) `shouldBe` Right 10000
     run (locked 200) `shouldBe` Left "non-final"
   it "refuses a missing input" $
-    run (withInputs [TxIn (point 2 1) B.empty sequenceFinal] (pay 90000)) `shouldBe` Left "bad-txns-inputs-missingorspent"
+    run (withInputs [TxIn (point 2 1) B.empty sequenceFinal] (pay 90000))
+      `shouldBe` Left "bad-txns-inputs-missingorspent"
   it "refuses a relative lock not passed" $ do
     let rel s = withInputs [TxIn (point 1 1) (push (B.replicate 72 0)) s] (pay 90000)
     run (rel 150) `shouldBe` Right 10000
@@ -331,6 +343,8 @@ preChecksSpec = describe "preChecks" $ do
     fmap (const ()) (preChecks defaultPolicy {requireStandard = False} ctx view heavy)
       `shouldBe` Left (TooManySigOps 16008)
   it "refuses a version 3 transaction over 10000 virtual bytes" $ do
-    let big = versioned 3 (withOutputs [TxOut 1000 p2pkh, TxOut 0 (B.singleton 0x6a <> push (B.replicate 9900 0))] (pay 0))
-    either (Left . rejectReason) (const (Right ())) (preChecks defaultPolicy ctx view big) `shouldBe` Left "TRUC-violation"
-    either (Left . rejectReason) (const (Right ())) (preChecks defaultPolicy ctx view (versioned 2 big)) `shouldBe` Right ()
+    let carrying = TxOut 0 (B.singleton 0x6a <> push (B.replicate 9900 0))
+        big = versioned 3 (withOutputs [TxOut 1000 p2pkh, carrying] (pay 0))
+        verdict = either (Left . rejectReason) (const (Right ())) . preChecks defaultPolicy ctx view
+    verdict big `shouldBe` Left "TRUC-violation"
+    verdict (versioned 2 big) `shouldBe` Right ()
