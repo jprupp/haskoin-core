@@ -186,6 +186,7 @@ import Haskoin.Validation.BitcoinCore.Interpreter.Script
     pattern OP_CHECKSIGVERIFY,
     pattern OP_RETURN,
   )
+import Haskoin.Validation.Amount (maxMoney, moneyRange, signedAmount, toMoney)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a transaction, for every reason that it can tell
@@ -459,17 +460,6 @@ coinbaseMaturity = 100
 witnessScaleFactor :: Int
 witnessScaleFactor = 4
 
--- | @MAX_MONEY@: no amount over this many satoshi is valid. It is a check
--- of sanity, not the supply of coins.
-maxMoney :: Integer
-maxMoney = 21000000 * 100000000
-
--- | @MoneyRange@: from zero to 'maxMoney'. Amounts are compared as
--- 'Integer', after they are read as the signed 64-bit numbers that the
--- node reads.
-moneyRange :: Integer -> Bool
-moneyRange v = v >= 0 && v <= maxMoney
-
 -- | @LOCKTIME_THRESHOLD@: a lock time below it is a height, and from it a
 -- time.
 locktimeThreshold :: Word32
@@ -531,7 +521,7 @@ checkTransaction tx = do
   where
     addOutput :: Integer -> TxOut -> Either TxError Integer
     addOutput total o = do
-      let v = signedValue o.value
+      let v = signedAmount o.value
       when (v < 0) $ Left VoutNegative
       when (v > maxMoney) $ Left VoutTooLarge
       let total' = total + v
@@ -542,10 +532,6 @@ checkTransaction tx = do
     noDuplicate seen (i : is)
       | HashSet.member i.outpoint seen = Left InputsDuplicate
       | otherwise = noDuplicate (HashSet.insert i.outpoint seen) is
-
--- | An amount as the node reads it: a signed 64-bit number.
-signedValue :: Word64 -> Integer
-signedValue w = toInteger (fromIntegral w :: Int64)
 
 -- | What 'checkTxInputs' found: the coin that each input spends, in the
 -- order of the inputs, and the fee.
@@ -685,17 +671,16 @@ checkTxInputs :: UtxoView -> BlockHeight -> Tx -> Either TxError CheckedInputs
 checkTxInputs view spendHeight tx = do
   coins <- maybe (Left InputsMissingOrSpent) Right (mapM (view . (.outpoint)) tx.inputs)
   valueIn <- foldM addCoin 0 coins
-  let valueOut = sum (map (signedValue . (.value)) tx.outputs)
+  let valueOut = sum (map (signedAmount . (.value)) tx.outputs)
   when (valueIn < valueOut) $ Left (InBelowOut valueIn valueOut)
-  let fee = valueIn - valueOut
-  unless (moneyRange fee) $ Left FeeOutOfRange
-  return CheckedInputs {coins, fee = fromInteger fee}
+  fee <- maybe (Left FeeOutOfRange) Right (toMoney (valueIn - valueOut))
+  return CheckedInputs {coins, fee}
   where
     addCoin :: Integer -> Utxo -> Either TxError Integer
     addCoin total coin = do
       let depth = toInteger spendHeight - toInteger coin.height
       when (coin.coinbase && depth < coinbaseMaturity) $ Left (PrematureSpendOfCoinbase depth)
-      let v = signedValue coin.output.value
+      let v = signedAmount coin.output.value
           total' = total + v
       unless (moneyRange v && moneyRange total') $ Left InputValuesOutOfRange
       return total'

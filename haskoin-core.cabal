@@ -163,6 +163,7 @@ library
       Haskoin.Util.Liquid
       Haskoin.Util.Marshal
       Haskoin.Validation
+      Haskoin.Validation.Amount
       Haskoin.Validation.Anchor
       Haskoin.Validation.BitcoinCashNode.Abla
       Haskoin.Validation.BitcoinCashNode.Block
@@ -176,6 +177,7 @@ library
       Haskoin.Validation.BitcoinCashNode.Interpreter.Opcode
       Haskoin.Validation.BitcoinCashNode.Interpreter.Script
       Haskoin.Validation.BitcoinCashNode.Interpreter.Signature
+      Haskoin.Validation.BitcoinCashNode.Interpreter.Stack
       Haskoin.Validation.BitcoinCashNode.Policy
       Haskoin.Validation.BitcoinCashNode.Transaction
       Haskoin.Validation.BitcoinCore.Block

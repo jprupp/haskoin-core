@@ -153,6 +153,7 @@ import Haskoin.Transaction.Common
   )
 import Haskoin.Validation.BitcoinCore.Interpreter (consensusFlags)
 import Haskoin.Validation.BitcoinCore.Transaction
+import Haskoin.Validation.Amount (toMoney)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a block. Each constructor is one reject string of
@@ -570,7 +571,8 @@ ledgerCoins block ledger =
 -- | The state of the loop of 'connectBlock'.
 data Connect = Connect
   { ledger :: !Ledger,
-    fees :: !Integer,
+    -- | in 'moneyRange', which 'toMoney' checks as it makes it
+    fees :: !Word64,
     sigOps :: !Int,
     pending :: ![PendingScripts]
   }
@@ -606,12 +608,12 @@ connectBlock net ctx view block
       let claimed = case block.txs of
             (coinbase : _) -> sum (map (toInteger . (.value)) coinbase.outputs)
             [] -> 0
-          limit = end.fees + toInteger (blockSubsidy net ctx.height)
+          limit = toInteger end.fees + toInteger (blockSubsidy net ctx.height)
       when (claimed > limit) $ Left (BadCbAmount claimed limit)
       return
         BlockResult
           { coins = ledgerCoins block end.ledger,
-            fees = fromInteger end.fees,
+            fees = end.fees,
             sigOpCost = end.sigOps,
             scripts = reverse end.pending
           }
@@ -626,8 +628,9 @@ connectBlock net ctx view block
       | otherwise = do
           let txid = txHash t
           checked <- either (Left . BlockTx txid) Right (checkTxInputs (ledgerView view st.ledger) ctx.height t)
-          let fees = st.fees + toInteger checked.fee
-          unless (moneyRange fees) $ Left BadTxnsAccumulatedFeeOutOfRange
+          fees <-
+            maybe (Left BadTxnsAccumulatedFeeOutOfRange) Right $
+              toMoney (toInteger st.fees + toInteger checked.fee)
           unless (sequenceLocks ctx t (map (.height) checked.coins)) $ Left (BadTxnsNonFinal txid)
           let spent = map (.output) checked.coins
           sigOps <- countSigOps st t spent

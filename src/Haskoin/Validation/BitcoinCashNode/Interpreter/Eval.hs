@@ -85,6 +85,8 @@ import Haskoin.Validation.BitcoinCashNode.Interpreter.Number
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Opcode
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Script
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Signature
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Stack (Stack)
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Stack qualified as Stack
 
 -- | Is a stack item true (@CastToBool@)? False is the empty string and any
 -- string of zero bytes, with or without a sign bit on the last one.
@@ -168,10 +170,9 @@ loopTop frame = case frame.control of
 
 -- | The state that changes.
 data VM = VM
-  { stack :: ![ByteString],
-    depth :: !Int,
-    alt :: ![ByteString],
-    altDepth :: !Int,
+  { -- | the stacks, which know their depth ("Haskoin.Validation.BitcoinCashNode.Interpreter.Stack")
+    stack :: {-# UNPACK #-} !Stack,
+    alt :: {-# UNPACK #-} !Stack,
     functions :: !(Map ByteString ByteString),
     metrics :: !ScriptMetrics,
     opCount :: !Int
@@ -196,7 +197,7 @@ evalScript flags ctx nIn metrics0 stack0 script
   | B.length script > maxScriptSize = Left ErrScriptSize
   | otherwise = do
       vm <- run env fuel 0 (newFrame 0 script) [] vm0
-      return (vm.stack, vm.metrics)
+      return (Stack.toList vm.stack, vm.metrics)
   where
     vmLimitsOn = hasFlag flags enableMay2025
     metrics1
@@ -204,7 +205,7 @@ evalScript flags ctx nIn metrics0 stack0 script
           metrics0 {limits = Just (scriptLimits (hasFlag flags vmLimitsStandard) scriptSigSize)}
       | otherwise = metrics0
     scriptSigSize = maybe 0 (B.length . (.script)) (ctx.inputs V.!? nIn)
-    vm0 = VM stack0 (length stack0) [] 0 Map.empty metrics1 0
+    vm0 = VM (Stack.fromList stack0) Stack.empty Map.empty metrics1 0
     env =
       Env
         { flags = flags,
@@ -238,7 +239,7 @@ run env fuel nParents frame parents vm
       ScriptOp op bytes next -> do
         (frame', pushed, vm') <- step env op bytes frame {pc = next} vm
         -- Size limits
-        when (vm'.depth + vm'.altDepth + Map.size vm'.functions > maxStackSize) $
+        when (Stack.depth vm'.stack + Stack.depth vm'.alt + Map.size vm'.functions > maxStackSize) $
           Left ErrStackSize
         when env.vmLimits $ do
           when (isOverOpCostLimit env.flags vm'.metrics) $ Left ErrOpCost
@@ -297,7 +298,7 @@ tally :: (ScriptMetrics -> ScriptMetrics) -> VM -> VM
 tally f vm = vm {metrics = f vm.metrics}
 
 push :: ByteString -> VM -> VM
-push x vm = vm {stack = x : vm.stack, depth = vm.depth + 1}
+push x vm = vm {stack = Stack.push x vm.stack}
 
 -- | Push and count its size.
 pushTally :: ByteString -> VM -> VM
@@ -305,19 +306,15 @@ pushTally x = tally (tallyPushOp (B.length x)) . push x
 
 -- | Drop items from the top; the caller has checked there are enough.
 dropN :: Int -> VM -> VM
-dropN n vm = vm {stack = drop n vm.stack, depth = max 0 (vm.depth - n)}
+dropN n vm = vm {stack = Stack.dropN n vm.stack}
 
 -- | The top items, top first, or the error when there are fewer.
 peekN :: Int -> VM -> Either ScriptError [ByteString]
-peekN n vm
-  | vm.depth < n = Left ErrInvalidStackOperation
-  | otherwise = Right (take n vm.stack)
+peekN n vm = maybe (Left ErrInvalidStackOperation) Right (Stack.peekN n vm.stack)
 
 -- | The item at a depth, 1 being the top, when it exists.
 itemAt :: Int -> VM -> Either ScriptError ByteString
-itemAt i vm = case drop (i - 1) vm.stack of
-  x : _ | i >= 1 -> Right x
-  _ -> Left ErrInvalidStackOperation
+itemAt i vm = maybe (Left ErrInvalidStackOperation) Right (Stack.itemAt i vm.stack)
 
 boolItem :: Bool -> ByteString
 boolItem b = if b then B.singleton 1 else B.empty
@@ -407,9 +404,9 @@ exec env op fExec frame vm = case op of
     | op == OP_IF || op == OP_NOTIF -> do
         (value, vm') <-
           if fExec
-            then case vm.stack of
-              [] -> Left ErrUnbalancedConditional
-              item : _ -> do
+            then case Stack.top vm.stack of
+              Nothing -> Left ErrUnbalancedConditional
+              Just item -> do
                 when (hasFlag env.flags verifyMinimalIf) $ do
                   when (B.length item > 1) $ Left ErrMinimalIf
                   when (B.length item == 1 && item /= B.singleton 1) $ Left ErrMinimalIf
@@ -429,9 +426,9 @@ exec env op fExec frame vm = case op of
     start <- maybe (Left ErrUnbalancedControlFlow) Right (loopTop frame)
     (value, vm') <-
       if fExec
-        then case vm.stack of
-          [] -> Left ErrInvalidStackOperation
-          item : _ -> return (castToBool item, dropN 1 vm)
+        then case Stack.top vm.stack of
+          Nothing -> Left ErrInvalidStackOperation
+          Just item -> return (castToBool item, dropN 1 vm)
         else return (True, vm)
     if not value
       then Right (frame {pc = start}, Nothing, vm')
@@ -456,10 +453,10 @@ exec env op fExec frame vm = case op of
   -- Stack operations
   OP_TOALTSTACK -> do
     x <- topItem
-    done (dropN 1 vm) {alt = x : vm.alt, altDepth = vm.altDepth + 1}
-  OP_FROMALTSTACK -> case vm.alt of
-    [] -> Left ErrInvalidAltstackOperation
-    x : rest -> done (pushTally x vm {alt = rest, altDepth = vm.altDepth - 1})
+    done (dropN 1 vm) {alt = Stack.push x vm.alt}
+  OP_FROMALTSTACK -> case Stack.pop vm.alt of
+    Nothing -> Left ErrInvalidAltstackOperation
+    Just (x, rest) -> done (pushTally x vm {alt = rest})
   OP_2DROP -> peekN 2 vm >> done (dropN 2 vm)
   OP_2DUP -> do
     items <- peekN 2 vm
@@ -490,7 +487,7 @@ exec env op fExec frame vm = case op of
   OP_IFDUP -> do
     x <- topItem
     done (if castToBool x then pushTally x vm else vm)
-  OP_DEPTH -> done (pushTally (encodeNumber (toInteger vm.depth)) vm)
+  OP_DEPTH -> done (pushTally (encodeNumber (toInteger (Stack.depth vm.stack))) vm)
   OP_DROP -> topItem >> done (dropN 1 vm)
   OP_DUP -> topItem >>= \x -> done (pushTally x vm)
   OP_NIP -> do
@@ -509,15 +506,15 @@ exec env op fExec frame vm = case op of
         x <- topItem
         n <- smallNumber env x
         let vm1 = dropN 1 vm
-        when (n < 0 || toInteger n >= toInteger vm1.depth) $ Left ErrInvalidStackOperation
+        when (n < 0 || toInteger n >= toInteger (Stack.depth vm1.stack)) $ Left ErrInvalidStackOperation
         let i = fromIntegral n
-        case splitAt i vm1.stack of
-          (above, item : below)
-            | op == OP_ROLL ->
-                let vm2 = vm1 {stack = above <> below, depth = vm1.depth - 1}
-                 in done (pushTally item (tally (tallyOp n) vm2))
-            | otherwise -> done (pushTally item vm1)
-          _ -> Left ErrInvalidStackOperation
+        if op == OP_ROLL
+          then case Stack.removeAt i vm1.stack of
+            Just (item, rest) -> done (pushTally item (tally (tallyOp n) vm1 {stack = rest}))
+            Nothing -> Left ErrInvalidStackOperation
+          else case Stack.itemAt (i + 1) vm1.stack of
+            Just item -> done (pushTally item vm1)
+            Nothing -> Left ErrInvalidStackOperation
   OP_ROT -> do
     items <- peekN 3 vm
     case items of
@@ -794,9 +791,7 @@ exec env op fExec frame vm = case op of
   _ -> Left ErrBadOpcode
   where
     done vm' = Right (frame, Nothing, vm')
-    topItem = case vm.stack of
-      x : _ -> Right x
-      [] -> Left ErrInvalidStackOperation
+    topItem = maybe (Left ErrInvalidStackOperation) Right (Stack.top vm.stack)
     scriptCode = B.drop frame.codeStart frame.code
     tallyHashed hashed
       | hashed > 0 = tallyHashOp hashed True
@@ -954,7 +949,7 @@ checkMultisig env scriptCode vm0 = do
       return (success, dropN idxDummy vm'')
   where
     itemAt' i
-      | vm0.depth < i = Left ErrInvalidStackOperation
+      | Stack.depth vm0.stack < i = Left ErrInvalidStackOperation
       | otherwise = itemAt i vm0
     hashTally hashed
       | hashed > 0 = tallyHashOp hashed True

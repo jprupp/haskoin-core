@@ -461,13 +461,12 @@ deleteAll script needle = go 0 0 0 []
                 | found' > 0 -> (found', B.concat (reverse (B.drop pc' script : kept')))
                 | otherwise -> (0, script)
     -- Every copy that starts here, one after the other; each is at least
-    -- one byte, so pc grows. A copy fits in what is left of the script.
+    -- one byte, so pc grows.
     {-@ skip :: {pc : Nat | pc <= bslen script} -> Int
              -> ({pc' : Nat | pc <= pc' && pc' <= bslen script}, Int) / [bslen script - pc] @-}
     skip :: Int -> Int -> (Int, Int)
     skip pc found
-      | B.length script - pc >= needleSize && needle `B.isPrefixOf` B.drop pc script =
-          skip (pc + needleSize) (found + 1)
+      | needle `B.isPrefixOf` B.drop pc script = skip (pc + needleSize) (found + 1)
       | otherwise = (pc, found)
     slice from to = B.take (to - from) (B.drop from script)
 

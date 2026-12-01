@@ -170,6 +170,7 @@ import Haskoin.Validation.BitcoinCashNode.Interpreter
     unwrapScriptPubKey,
     verifyScript,
   )
+import Haskoin.Validation.Amount (maxMoney, signedAmount, toMoney)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a transaction. One constructor for each reject
@@ -418,10 +419,6 @@ maxTxSize = 1000000
 minTxSize :: Int
 minTxSize = 65
 
--- | @MAX_MONEY@: 21 million coins, in satoshis.
-maxMoney :: Integer
-maxMoney = 21000000 * 100000000
-
 -- | @COINBASE_MATURITY@
 coinbaseMaturity :: Int64
 coinbaseMaturity = 100
@@ -471,10 +468,6 @@ txId = txHash
 -- order of the canonical transaction order.
 txIdKey :: TxHash -> ByteString
 txIdKey (TxHash h) = B.reverse (SBS.fromShort h.get)
-
--- | An amount as the node reads it: a signed 64-bit number.
-signedAmount :: Word64 -> Integer
-signedAmount w = toInteger (fromIntegral w :: Int64)
 
 -- | The sum of the outputs (@GetValueOut@), as an unbounded number.
 valueOut :: Tx -> Integer
@@ -619,9 +612,8 @@ checkTxInputs view height tx = do
   (coinsRev, valueIn) <- foldlM' step ([], 0) tx.inputs
   let out = valueOut tx
   when (valueIn < out) $ Left TxInBelowOut
-  let fee = valueIn - out
-  when (fee < 0 || fee > maxMoney) $ Left TxFeeOutOfRange
-  return (reverse coinsRev, fromInteger fee)
+  fee <- maybe (Left TxFeeOutOfRange) Right (toMoney (valueIn - out))
+  return (reverse coinsRev, fee)
   where
     step :: ([Utxo], Integer) -> TxIn -> Either TxError ([Utxo], Integer)
     step (acc, !total) i = do

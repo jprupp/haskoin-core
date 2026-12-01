@@ -161,7 +161,6 @@ import Haskoin.Validation.BitcoinCashNode.Transaction
     isCoinbase,
     isUnspendable,
     lockingScript,
-    maxMoney,
     maxTxSigChecks,
     rejectReason,
     scriptInputs,
@@ -177,6 +176,7 @@ import Haskoin.Validation.BitcoinCashNode.Abla
     maxConsensusBlockSize,
     nextBlockLimit,
   )
+import Haskoin.Validation.Amount (toMoney)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a block. One constructor for each reject reason;
@@ -534,7 +534,7 @@ connectBlock cache net ctx limit view b = do
   return
     BlockResult
       { changes = finish p,
-        fees = fromInteger fees,
+        fees,
         size,
         limit,
         scripts = reverse scriptsRev,
@@ -543,13 +543,15 @@ connectBlock cache net ctx limit view b = do
   where
     firstHeight = firstTokenHeight net
     blockBudget = toInteger (maxBlockSigChecks limit)
+    -- The fees are in 'moneyRange', which 'toMoney' checks as it makes
+    -- them
     loop ::
       Pass ->
-      Integer ->
+      Word64 ->
       [TxScripts] ->
       Integer ->
       [(Int, Tx)] ->
-      Either BlockError (Pass, Integer, [TxScripts], Integer)
+      Either BlockError (Pass, Word64, [TxScripts], Integer)
     loop p !fees acc !cached [] = Right (p, fees, acc, cached)
     loop p !fees acc !cached ((i, tx) : rest)
       | isCoinbase tx = do
@@ -557,8 +559,9 @@ connectBlock cache net ctx limit view b = do
           loop p fees acc cached rest
       | otherwise = do
           (coins, fee) <- tag i (checkTxInputs (passView view p) ctx.height tx)
-          let fees' = fees + toInteger fee
-          when (fees' > maxMoney) $ Left BlockAccumulatedFeeOutOfRange
+          fees' <-
+            maybe (Left BlockAccumulatedFeeOutOfRange) Right $
+              toMoney (toInteger fees + toInteger fee)
           tag i (checkTxTokens firstHeight tx coins)
           tag i (sequenceLocks ctx tx coins)
           let p' = spendInputs p tx coins
