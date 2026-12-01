@@ -1104,3 +1104,32 @@ files, one read of a few bytes for each record); linking and pairing take
 3 s.
 
 ### The commitment to the coin set
+
+Every range so far gave the node's value. Each row is one job (2 threads),
+after the map (about 4 minutes, not counted in the seconds); "Coins" is
+coins created plus coins spent, the operations of the hash.
+
+| Chain | Heights | Transactions | Coins | MB read | Seconds | Blocks/s | MB/s | Coins/s | Peak GB | Commitment | Node |
+|-------|---------|--------------|-------|---------|---------|----------|------|---------|---------|------------|------|
+| btc | 0 to 100,000 | 216,576 | 323,022 | 66 | 9 | 11,127 | 7.3 | 35,942 | 1.5 | `86aa993b32b9df2a…` | EQUAL |
+| bch | 0 to 100,000 | 216,576 | 323,022 | 66 | 13 | 7,932 | 5.2 | 25,623 | 1.3 | `2b9150aca9b9c37f…` | EQUAL |
+| btc | 100,000 to 200,000 | 7,100,119 | 24,439,624 | 3,499 | 207 | 484 | 16.9 | 118,312 | 2.9 | `169c05b5de13ef28…` | EQUAL |
+| btc | 200,000 to 300,000 | 31,147,093 | 133,523,478 | 17,583 | 1,088 | 92 | 16.2 | 122,703 | 2.7 | `fc15451c76ea4c52…` | EQUAL |
+| btc | 300,000 to 350,000 | 25,496,924 | 130,248,277 | 16,919 | 1,074 | 47 | 15.8 | 121,272 | 2.7 | `21a0f0ea2537b491…` | EQUAL |
+| btc | 350,000 to 400,000 | 48,517,053 | 250,138,140 | 31,087 | 2,069 | 24 | 15.0 | 120,900 | 3.1 | `95bce37e94e93fdf…` | EQUAL |
+
+The range to 100,000 holds the two repeated coinbases of BIP 30 (blocks
+91722 and 91812, repeated by 91842 and 91880): the tool met all four on
+both chains, and the commitments match, so the handling of
+`isBip30Unspendable` agrees with both nodes. No undo record of the old
+format (before 0.15) was met. The coins set the throughput, about
+120,000 a second on 2 cores whatever the size of the blocks, so the
+blocks a second fall as blocks grow (11,000 at first, 24 from 350,000 to
+400,000). At that rate the 7.6 billion coin operations of the whole main
+chain of Bitcoin take about 17 hours on 2 cores.
+
+**Not yet checked** (the runs stopped on 1 December 2026, to resume
+later): Bitcoin above 400,000 (the coin statistics index of the node was
+near 600,000 and growing), Bitcoin Cash above 100,000 (index near
+410,000), so neither the fork of 2017, nor SegWit (from 481,824), Taproot
+or tokens.
