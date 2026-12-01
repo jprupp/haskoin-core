@@ -147,6 +147,7 @@ library
       Haskoin.Validation.BitcoinCashNode.Policy
       Haskoin.Validation.BitcoinCashNode.Transaction
       Haskoin.Validation.BitcoinCore.Interpreter.Error
+      Haskoin.Validation.BitcoinCore.Interpreter.Eval
       Haskoin.Validation.BitcoinCore.Interpreter.Flags
       Haskoin.Validation.BitcoinCore.Interpreter.Number
       Haskoin.Validation.BitcoinCore.Interpreter.Script
