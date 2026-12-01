@@ -98,12 +98,14 @@ library
       Haskoin.Block.Headers
       Haskoin.Block.Merkle
       Haskoin.Crypto
+      Haskoin.Crypto.EcMultiset
       Haskoin.Crypto.Hash
       Haskoin.Crypto.Keys
       Haskoin.Crypto.Keys.Common
       Haskoin.Crypto.Keys.Extended
       Haskoin.Crypto.Keys.Mnemonic
       Haskoin.Crypto.Keys.Slip39
+      Haskoin.Crypto.MuHash
       Haskoin.Crypto.Signature
       Haskoin.Network
       Haskoin.Network.BlockFilter
@@ -186,6 +188,7 @@ library
       Haskoin.Validation.BitcoinCore.Policy
       Haskoin.Validation.BitcoinCore.Transaction
       Haskoin.Validation.Common
+      Haskoin.Validation.UtxoHash
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
       Haskoin.Crypto.Keys.Extended.PathIndex
@@ -248,6 +251,7 @@ test-suite spec
       Haskoin.Crypto.Keys.MnemonicSpec
       Haskoin.Crypto.Keys.Slip39Spec
       Haskoin.Crypto.KeysSpec
+      Haskoin.Crypto.MultisetHashSpec
       Haskoin.Crypto.SignatureSpec
       Haskoin.Network.Protocol.BitcoinCashNodeSpec
       Haskoin.Network.Protocol.BitcoinCoreSpec
