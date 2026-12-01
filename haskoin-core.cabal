@@ -150,6 +150,7 @@ library
       Haskoin.Validation.BitcoinCore.Interpreter.Flags
       Haskoin.Validation.BitcoinCore.Interpreter.Number
       Haskoin.Validation.BitcoinCore.Interpreter.Script
+      Haskoin.Validation.BitcoinCore.Interpreter.Signature
       Haskoin.Validation.Common
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
