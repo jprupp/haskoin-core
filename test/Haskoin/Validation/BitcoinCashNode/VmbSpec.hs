@@ -15,14 +15,21 @@
 -- result, the reason of a refusal (@libauth_expected_test_fail_reasons.json@)
 -- and the metrics of each input (@libauth_expected_test_metrics.json@).
 --
--- This interpreter only checks scripts. So the run emulates the part of
--- @AcceptToMemoryPool@ that runs them (@CheckInputs@, with its second run
--- without the flags of policy, and the limit of SigChecks of a
--- transaction), and classifies a vector whose expected reason is one of the
--- checks of a transaction that come before the scripts (its size, its
--- tokens, its standardness, a missing coin) as out of scope: such a vector
--- is counted, and not checked. Every other vector must give the node's
--- result, with the node's reason or the node's metrics.
+-- The pack of 2026 (the rules of today) runs through the functions a caller
+-- uses: 'acceptToMemoryPool' of "Haskoin.Validation.BitcoinCashNode.Policy",
+-- with every rule of the transaction and the scripts, and the script check
+-- of one input of a block ('checkScriptInput' with 'blockFlags') where the
+-- harness of the node runs each input alone. Every run must give the
+-- node's verdict, and its reason or its metrics: nothing is out of scope.
+--
+-- The packs of 2025 and before need the flags of older upgrades, which
+-- those functions do not have. They run at the level of the interpreter:
+-- the run emulates the part of @AcceptToMemoryPool@ that runs scripts
+-- (@CheckInputs@, with its second run without the flags of policy, and the
+-- limit of SigChecks of a transaction), and a vector whose expected reason
+-- is one of the rules of a transaction that come before the scripts (its
+-- size, its tokens, its standardness, a missing coin) is counted as out of
+-- scope, and not checked.
 --
 -- The full vectors (260 MB for the packs of 2025 and 2026) are read from a
 -- checkout of the node named by @HASKOIN_BCHN_SOURCE@, one file at a time;
@@ -47,10 +54,30 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Network.Common (VarInt (..))
+import Haskoin.Network.Constants (bchRegTest)
 import Haskoin.Transaction.Common
 import Haskoin.Util.Helpers (decodeHex)
 import Haskoin.Validation.BitcoinCashNode.Interpreter
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
+import Haskoin.Validation.BitcoinCashNode.Policy
+  ( Accepted (..),
+    Policy (..),
+    acceptToMemoryPool,
+    areInputsStandard,
+    defaultPolicy,
+    isStandardTx,
+    mempoolScriptFlags,
+  )
+import Haskoin.Validation.BitcoinCashNode.Transaction
+  ( ScriptInput (..),
+    TxError (..),
+    checkScriptInput,
+    lockingScript,
+    rejectReason,
+    scriptInputs,
+  )
+import Haskoin.Validation.BitcoinCashNode.TransactionSpec (ctxAt)
+import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -63,7 +90,7 @@ spec = do
     tally <- runSample sample
     report "sample" tally
     tally.mismatches `shouldBe` []
-    (tally.checked, tally.passed, tally.outOfScope) `shouldBe` (887, 807, 80)
+    (tally.checked, tally.passed, tally.outOfScope) `shouldBe` (887, 887, 0)
   describe "the full VMB vectors (HASKOIN_BCHN_SOURCE)" $
     mapM_ fullPack ["2026", "2025", "2023", "2022"]
 
@@ -249,7 +276,66 @@ scriptReason r =
     || "non-mandatory-script-verify-flag (" `T.isPrefixOf` r
     || r `elem` map errText [minBound .. maxBound]
 
--- | One evaluation of a vector, as @RunTestVector@ does it.
+-- | One evaluation of a vector of 2026, as @RunTestVector@ does it, with
+-- the functions of the library. The coins are at height 100 and the
+-- transaction is for block 101, as on the chain of @TestChain100Setup@;
+-- the minimum relay fee is off (@bypass_limits@).
+evaluateJoined :: Case -> Std -> Tx -> [TxOut] -> Int -> Outcome
+evaluateJoined c evalStd tx outs inputNum
+  | c.scriptOnly = scriptOnly
+  | otherwise = case acceptToMemoryPool policy bchRegTest chain view tx of
+      Right accepted
+        | standard -> Pass (zipWith (metricOf (mempoolScriptFlags policy)) [0 ..] accepted.metrics)
+        | otherwise -> eachInputJoined
+      Left (TxMissingInputs _) -> Fail "Missing inputs"
+      Left e
+        | not standard
+            && c.std /= Invalid
+            && "non-mandatory-script-verify-flag" `T.isInfixOf` rejectReason e ->
+            eachInputJoined
+        | otherwise -> Fail (rejectReason e)
+  where
+    standard = evalStd == Standard
+    policy = defaultPolicy {requireStandard = standard, minRelayTxFee = 0}
+    chain = (ctxAt 101) {medianTimePast = 1700000000}
+    coins = [Utxo {output = o, height = 100, coinbase = False} | o <- outs]
+    -- the node does not add a coin that no input can spend
+    view op =
+      lookup
+        op
+        [ (i.outpoint, u)
+        | (i, u) <- zip tx.inputs coins,
+          not (isUnspendable (lockingScript u.output))
+        ]
+    scripts = scriptInputs tx coins
+    metricOf flags i = toMetric flags i (scriptSigSize tx i)
+    -- @RunEachInputAndGrabMetrics@ with the flags of a block
+    eachInputJoined = go [] scripts
+      where
+        go acc [] = Pass (reverse acc)
+        go acc (si : rest) = case checkScriptInput blockFlags si of
+          Left e -> Fail (errText e)
+          Right m -> go (metricOf blockFlags si.index m : acc) rest
+    -- @RunScriptOnlyTest@: the rules of a standard transaction and its
+    -- inputs first; a coin the node did not add reads as an empty output
+    scriptOnly
+      | standard, Left e <- isStandardTx policy tx = Fail (rejectReason e)
+      | standard,
+        Left e <- areInputsStandard [u {output = readable u.output} | u <- coins] =
+          Fail (rejectReason e)
+      | otherwise = case drop inputNum scripts of
+          si : _ ->
+            let flags = if standard then mempoolScriptFlags policy else blockFlags
+             in case checkScriptInput flags si of
+                  Left e -> Fail (errText e)
+                  Right m -> Pass [metricOf flags inputNum m]
+          [] -> Fail "no such input"
+    readable o
+      | isUnspendable (lockingScript o) = TxOut 0 B.empty
+      | otherwise = o
+
+-- | One evaluation of a vector of 2025 or before, as @RunTestVector@ does
+-- it, at the level of the interpreter.
 evaluate :: Case -> Std -> Tx -> TxContext -> Int -> Outcome
 evaluate c evalStd tx ctx inputNum
   | c.scriptOnly = scriptOnlyRun (if standard then stdFlags else block) ctx tx inputNum
@@ -291,14 +377,17 @@ runCase ex t0 c = case decodeVector c.vector of
         Nothing -> t0 {mismatches = ("no context for " <> T.unpack ident) : t0.mismatches}
         Just ctx ->
           let runs = Standard : [NonStandard | c.std /= Standard]
-           in foldl' (one ident tx ctx inputNum) t0 runs
+           in foldl' (one ident tx coins ctx inputNum) t0 runs
   where
-    one ident tx ctx inputNum t evalStd =
+    joined = c.pack == "2026"
+    one ident tx coins ctx inputNum t evalStd =
       let key = (c.pack, ident, c.std, evalStd)
           expectPass
             | evalStd == Standard = c.std == Standard
             | otherwise = c.std /= Invalid
-          outcome = evaluate c evalStd tx ctx inputNum
+          outcome
+            | joined = evaluateJoined c evalStd tx coins inputNum
+            | otherwise = evaluate c evalStd tx ctx inputNum
           t' = t {checked = t.checked + 1}
           wrong msg = t' {mismatches = (show key <> ": " <> msg) : t'.mismatches}
           good = t' {passed = t'.passed + 1}
@@ -312,7 +401,7 @@ runCase ex t0 c = case decodeVector c.vector of
             (False, _) -> case Map.lookup key ex.reasons of
               Nothing -> t' {noExpectation = t'.noExpectation + 1}
               Just r
-                | not (scriptReason r) -> t' {outOfScope = t'.outOfScope + 1}
+                | not joined && not (scriptReason r) -> t' {outOfScope = t'.outOfScope + 1}
                 | outcome == Fail r -> good
                 | otherwise -> wrong ("expected " <> T.unpack r <> ", got " <> show outcome)
 
