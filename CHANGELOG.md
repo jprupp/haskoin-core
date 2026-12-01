@@ -30,6 +30,21 @@ exchange of BIP 324: Ubuntu 24.04 ships libsecp256k1 0.2.0, which is too
 old; Ubuntu 26.04, Fedora, Homebrew and Nixpkgs ship versions with the
 module.
 
+**No monad transformer.** The library no longer depends on `mtl` or
+`transformers`, and no function takes or gives a transformer (conduits stay).
+The in-memory header store is `HeaderState`, a function over a
+`HeaderMemory`: where you wrote `runState`, `evalState` or `execState` of a
+header function over a `HeaderMemory`, write `runHeaderMemory`,
+`evalHeaderMemory` or `execHeaderMemory`; a header function in `StateT
+HeaderMemory IO` runs with `runHeaderMemory` as a pure value first. The
+instance `BlockHeaders (StateT HeaderMemory m)` is gone. A walk that stopped
+on an error through `ExceptT` takes a comparison that returns `Either`
+(`firstGreaterOrEqualEither`, `lastSmallerOrEqualEither`).
+`Haskoin.Util.Helpers` no longer exports `liftMaybe` and `liftEither`: write
+`either throwError return (maybeToEither e x)` in your own monad, or keep
+`Either`. `Haskoin.Network.Protocol` machines and the mempool of Bitcoin
+Core keep their types; their monads inside are plain functions now.
+
 **Derivation paths.** The index of a step is a `PathIndex`, 0 to 2^31 - 1,
 without the hard bit:
 
@@ -249,9 +264,11 @@ instances besides `Serial`.
   commitment). `validationLevel` says which checks a block gets, and
   `ProcessedBlock` says which it got. The trade-off, and how it compares
   with assumevalid, are in `doc/validation/README.md`.
-- **`BlockHeaders` through `ExceptT`, `MaybeT` and `ReaderT`,** so that a
-  walk of the headers such as `firstGreaterOrEqual` stops on an error of
-  the caller. **`compactWork`** gives the work of a header from its bits.
+- **`firstGreaterOrEqualEither` and `lastSmallerOrEqualEither`,** the
+  walks of the headers with a comparison that gives `Either e Ordering`:
+  the first `Left` ends the search with that error, so a comparison of
+  `mtp`, which fails on a store that lacks a block, needs no monad
+  transformer. **`compactWork`** gives the work of a header from its bits.
 - **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
   addresses of an extended key and of a public key hold, and
   **`indicesFrom`**, the indices of the lists of children.
@@ -792,7 +809,7 @@ instances besides `Serial`.
   the lowest height of a parent for which the DAA has an answer.
 - **The memory header store keeps every header: its map is keyed by the
   whole block hash.** `HeaderMemory`, the store behind the `BlockHeaders`
-  instance of `StateT HeaderMemory`, kept its nodes in a map keyed by eight
+  instance over a `HeaderMemory`, kept its nodes in a map keyed by eight
   bytes of the block hash. A header whose hash had the same eight bytes as a
   stored one took its place in the map. The first header was then gone:
   `getBlockHeader` gave `Nothing` for it, and `connectBlock` or `getAncestor`
