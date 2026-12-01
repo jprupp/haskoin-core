@@ -57,6 +57,12 @@ dependencies:
   - unicode-transforms >= 0.4
   - unordered-containers >= 0.2.10.0
   - vector >= 0.12.1.2
+flags:
+  liquid:
+    # Off for users and Stackage. scripts/liquid.sh builds with it.
+    description: Check the Liquid Haskell refinements (needs z3 on the PATH)
+    manual: true
+    default: false
 library:
   source-dirs: src
   other-modules:
@@ -64,6 +70,12 @@ library:
   when:
     - condition: false
       other-modules: Paths_haskoin_core
+    # A module asks for the check with -fplugin=LiquidHaskell in an
+    # OPTIONS_GHC pragma under #ifdef LIQUID, as Haskoin.Util.Liquid does.
+    - condition: flag(liquid)
+      dependencies:
+        - liquidhaskell >= 0.9.12 && < 0.9.13
+      cpp-options: -DLIQUID
 tests:
   spec:
     main: Spec.hs

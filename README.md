@@ -1380,6 +1380,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Transaction.Judge`   | What can be said of a transaction without a node (separate import)   |
 | `Haskoin.Util`                | Hexadecimal helpers, `Marshal` and small utilities                   |
 | `Haskoin.Util.Direct`         | Serializers run straight on a buffer (separate import)               |
+| `Haskoin.Util.Liquid`         | Small functions that Liquid Haskell proves safe (separate import)    |
 | `Haskoin.Util.Arbitrary`      | QuickCheck generators such as `arbitraryTx` (separate import)        |
 
 ## Security notes
@@ -1518,6 +1519,39 @@ with `jq .` as the other files of `data/` are:
 ```sh
 HASKOIN_COMPLEX_PSBT=/tmp/complex.json haskell-dev test --match "sign as the tests run"
 ```
+
+### Liquid Haskell
+
+Some modules state facts about their code that a compiler can prove: that a
+list is never empty where its head is taken, that an index is inside its
+bytes, that a loop ends. They are written as
+[Liquid Haskell](https://ucsd-progsys.github.io/liquidhaskell/) refinements, in
+`{-@ ... @-}` comments that an ordinary build ignores, so users and Stackage
+need neither Liquid Haskell nor an SMT solver. The flag `liquid` (off by
+default) checks them while the library builds:
+
+```sh
+scripts/liquid.sh        # needs z3 on the PATH; uses .stack-work-liquid
+```
+
+The first run builds Liquid Haskell 0.9.12.2.1, from the Stackage nightly, in
+about five minutes. The script keeps its own work folder, so it does not
+disturb the other builds, and runs under a memory cap of 6 GB and a limit of
+ten minutes: Liquid Haskell can take tens of gigabytes on one module.
+
+A module asks for the check itself, as `Haskoin.Util.Liquid` does:
+
+```haskell
+{-# LANGUAGE CPP #-}
+#ifdef LIQUID
+{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
+#endif
+```
+
+The plugin then checks termination and totality too. Most of the older modules
+cannot be checked yet: Liquid Haskell 0.9.12 fails on fields of the same name
+in several records read with `x.field`, and runs out of memory on a large sum
+type with a derived `Generic` instance, such as `ScriptOp`.
 
 ### Benchmarks
 

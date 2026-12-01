@@ -180,6 +180,8 @@ Read a file before any work on what its line names.
   or on Bitcoin Cash (EDA, DAA, aserti3-2d), and the tests of those rules.
 - `claude-notes/keys.md`: `fromWif`, `fromMiniKey`, the Base58 importers of
   extended keys and `verifyCashSchnorr`: what a test needs to reach each check.
+- `claude-notes/liquid.md`: Liquid Haskell (flag `liquid`,
+  `scripts/liquid.sh`): its memory cap, what crashes the plugin, what it sees.
 - `claude-notes/protocol.md`: the protocol machines of the reference nodes
   (`Haskoin.Network.Protocol`), their report in `doc/protocol/` and citations.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer

@@ -79,6 +79,11 @@ source-repository head
   type: git
   location: https://github.com/jprupp/haskoin-core.git
 
+flag liquid
+  description: Check the Liquid Haskell refinements (needs z3 on the PATH)
+  manual: True
+  default: False
+
 library
   exposed-modules:
       Haskoin
@@ -150,6 +155,7 @@ library
       Haskoin.Util.Arbitrary.Util
       Haskoin.Util.Direct
       Haskoin.Util.Helpers
+      Haskoin.Util.Liquid
       Haskoin.Util.Marshal
       Haskoin.Validation.BitcoinCashNode.Abla
       Haskoin.Validation.BitcoinCashNode.Block
@@ -219,6 +225,10 @@ library
     , unordered-containers >=0.2.10.0
     , vector >=0.12.1.2
   default-language: Haskell2010
+  if flag(liquid)
+    cpp-options: -DLIQUID
+    build-depends:
+        liquidhaskell ==0.9.12.*
 
 test-suite spec
   type: exitcode-stdio-1.0

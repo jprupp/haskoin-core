@@ -17,6 +17,13 @@ cereal and binary instances of its type. See "Changed" below.
 
 ### Added
 
+- **The flag `liquid` checks Liquid Haskell refinements.** It is off by
+  default, so users and Stackage build as before. Built with it, the modules
+  that ask for the plugin under `#ifdef LIQUID` are checked by Liquid Haskell
+  0.9.12.2.1, with z3. `scripts/liquid.sh` runs this build in a work folder of
+  its own, under a memory cap. The first such module, `Haskoin.Util.Liquid`,
+  has a `head` of a list proved not empty and an index proved inside its
+  bytes. See "Liquid Haskell" in the README.
 - **`getSendCompact` reads a `sendcmpct` message as the node of a network
   does.** It is in `Haskoin.Network.CompactBlock`, beside `getCompactBlock`
   and `getGetBlockTxn`, and `getMessage` uses it. See "Fixed" below.
