@@ -23,7 +23,7 @@ module Haskoin.ValidationSpec
 where
 
 import Control.Monad (forM_)
-import Control.Monad.State.Strict (State, runState)
+
 import Data.Bits (xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -36,7 +36,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight, headerHash)
-import Haskoin.Block.Headers (BlockHeaders (..), HeaderMemory, computeSubsidy, initialChain, mineBlock)
+import Haskoin.Block.Headers (BlockHeaders (..), HeaderMemory, HeaderState, runHeaderMemory, computeSubsidy, initialChain, mineBlock)
 import Haskoin.Block.Headers qualified as Headers
 import Haskoin.Crypto (addressHash, sha256)
 import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
@@ -55,7 +55,9 @@ import Test.Hspec
 spec :: Spec
 spec = do
   regtestSpec btcRegTest
-  regtestSpec bchRegTest
+  -- the rules of today from block 1: the chain is below the heights where
+  -- the regtest of the node starts some of them (lateRules)
+  regtestSpec bchRegTest {lateRules = Nothing}
   mainnetSpec
   anchorSpec
   relaySpec
@@ -132,12 +134,12 @@ startNode net = Node (initialChain net) emptyUtxoMap (genesisState net)
 -- the block to the coins.
 connect :: Network -> Node -> Block -> Either String (Node, ProcessedBlock, ChainContext)
 connect net n b = do
-  let (found, headers') = runState (contextOf b) n.headers
+  let (found, headers') = runHeaderMemory (contextOf b) n.headers
   ctx <- found
   p <- either (Left . T.unpack . invalidBlockReason) Right (processBlock net n.state ctx (utxoMapView n.coins) b)
   return (Node headers' (applyChanges p.changes n.coins) p.state, p, ctx)
   where
-    contextOf :: Block -> State HeaderMemory (Either String ChainContext)
+    contextOf :: Block -> HeaderState (Either String ChainContext)
     contextOf blk = do
       r <- Headers.connectBlock net now blk.header
       case r of

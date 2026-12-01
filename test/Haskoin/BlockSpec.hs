@@ -11,10 +11,6 @@ module Haskoin.BlockSpec
 where
 
 import Control.Monad
-import Control.Monad.Except (ExceptT, runExceptT, throwError)
-import Control.Monad.Reader (ReaderT, asks, runReaderT)
-import Control.Monad.State.Strict
-import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.Binary as Binary
 import qualified Data.ByteString as B
@@ -85,8 +81,8 @@ identityTests =
 myTime :: Timestamp
 myTime = 1499083075
 
-withChain :: Network -> State HeaderMemory a -> a
-withChain net f = evalState f (initialChain net)
+withChain :: Network -> HeaderState a -> a
+withChain net f = evalHeaderMemory f (initialChain net)
 
 chain :: (BlockHeaders m) => Network -> BlockHeader -> Int -> m ()
 chain net bh i = do
@@ -203,7 +199,7 @@ twinB =
 -- in the way 'connectBlocks' does, but there is no proof of work and no rule
 -- check, so difficulty tests can use any bits without mining. Returns the new
 -- nodes, oldest first, and leaves the last one as the best block.
-storeChain :: [(Timestamp, Word32)] -> State HeaderMemory [BlockNode]
+storeChain :: [(Timestamp, Word32)] -> HeaderState [BlockNode]
 storeChain specs = do
   start <- getBestBlockHeader
   go start specs
@@ -231,20 +227,20 @@ evenlySpaced net spacing n bits =
 
 -- | The work required for a block with the given timestamp on top of the
 -- stored chain.
-requiredAfter :: Network -> Timestamp -> State HeaderMemory Word32
+requiredAfter :: Network -> Timestamp -> HeaderState Word32
 requiredAfter net time = either error id <$> requiredOrRefusal net time
 
 -- | The same, or the reason why the chain gives no required work: a rule of
 -- Bitcoin Cash that needs more blocks below the new one than the chain has.
-requiredOrRefusal :: Network -> Timestamp -> State HeaderMemory (Either String Word32)
+requiredOrRefusal :: Network -> Timestamp -> HeaderState (Either String Word32)
 requiredOrRefusal net time = do
   par <- getBestBlockHeader
   nextWorkRequired net par (headerOn par.header time par.header.bits)
 
-connectHeight :: Network -> Timestamp -> BlockHeader -> State HeaderMemory (Either String BlockHeight)
+connectHeight :: Network -> Timestamp -> BlockHeader -> HeaderState (Either String BlockHeight)
 connectHeight net t h = fmap (.height) <$> connectBlock net t h
 
-connectAll :: Network -> [BlockHeader] -> State HeaderMemory ()
+connectAll :: Network -> [BlockHeader] -> HeaderState ()
 connectAll net hs = connectBlocks net myTime hs >>= either error (const (return ()))
 
 genesisHash :: BlockHash
@@ -497,7 +493,7 @@ headerStoreSpec = describe "header store" $ do
     let other = "0000000000000000000000000000000000000000000000000000000000000001"
         moved = HashMap.fromList [(other, node) | node <- HashMap.elems (genesisMap btc)]
         byHand = HeaderMemory {blocks = moved, best = genesisNode btc}
-     in evalState (getBlockHeader other) byHand `shouldBe` Nothing
+     in evalHeaderMemory (getBlockHeader other) byHand `shouldBe` Nothing
   it "replaces a node that is added again" $
     let again = (genesisNode btc :: BlockNode) {work = 7}
         stored = withChain btc (addBlockHeader again >> getBlockHeader genesisHash)
@@ -631,27 +627,23 @@ headerStoreSpec = describe "header store" $ do
     compare a a `shouldBe` EQ
   it "searches the chain for the first block at or above a height" $
     searchHeights `shouldBe` (Just 7, Just 7, Nothing, Just 20, Just 0, Nothing)
-  it "searches the chain through ExceptT, MaybeT and ReaderT, which stop on an error or read an environment" $
-    transformerSearches `shouldBe` (Left "stop at 10", Right (Just 7), Nothing, Just (Just 7), Just 7)
+  it "searches the chain with a comparison that can fail, which stops on its first error" $
+    eitherSearches `shouldBe` (Left "stop at 10", Right (Just 7), Left "stop at 10", Right (Just 7), Right Nothing)
   where
-    transformerSearches = withChain btcRegTest $ do
+    eitherSearches = withChain btcRegTest $ do
       _ <- storeChain (evenlySpaced btcRegTest 600 20 0x207fffff)
       -- the search compares the middle block, height 10, first
-      let failing :: BlockNode -> ExceptT String (State HeaderMemory) Ordering
-          failing bn = if bn.height == 10 then throwError "stop at 10" else return (compare bn.height 7)
-          plain :: BlockNode -> ExceptT String (State HeaderMemory) Ordering
-          plain bn = return (compare bn.height 7)
-          empty' :: BlockNode -> MaybeT (State HeaderMemory) Ordering
-          empty' bn = if bn.height == 10 then MaybeT (return Nothing) else return (compare bn.height 7)
-          plain' :: BlockNode -> MaybeT (State HeaderMemory) Ordering
-          plain' bn = return (compare bn.height 7)
-          reading :: BlockNode -> ReaderT BlockHeight (State HeaderMemory) Ordering
-          reading bn = asks (compare bn.height)
-      a <- runExceptT (fmap (.height) <$> firstGreaterOrEqual btcRegTest failing)
-      b <- runExceptT (fmap (.height) <$> firstGreaterOrEqual btcRegTest plain)
-      c <- runMaybeT (fmap (.height) <$> firstGreaterOrEqual btcRegTest empty')
-      d <- runMaybeT (fmap (.height) <$> firstGreaterOrEqual btcRegTest plain')
-      e <- runReaderT (fmap (.height) <$> firstGreaterOrEqual btcRegTest reading) 7
+      let failing :: BlockNode -> HeaderState (Either String Ordering)
+          failing bn = return (if bn.height == 10 then Left "stop at 10" else Right (compare bn.height 7))
+          plain :: BlockNode -> HeaderState (Either String Ordering)
+          plain bn = return (Right (compare bn.height 7))
+          below :: BlockNode -> HeaderState (Either String Ordering)
+          below bn = return (Right (compare bn.height 100))
+      a <- fmap (fmap (.height)) <$> firstGreaterOrEqualEither btcRegTest failing
+      b <- fmap (fmap (.height)) <$> firstGreaterOrEqualEither btcRegTest plain
+      c <- fmap (fmap (.height)) <$> lastSmallerOrEqualEither btcRegTest failing
+      d <- fmap (fmap (.height)) <$> lastSmallerOrEqualEither btcRegTest plain
+      e <- fmap (fmap (.height)) <$> firstGreaterOrEqualEither btcRegTest below
       return (a, b, c, d, e)
     locatorHeights n = withChain btcRegTest $ do
       chain btcRegTest btcRegTest.genesisHeader n
@@ -659,9 +651,9 @@ headerStoreSpec = describe "header store" $ do
       fmap (map (.height)) <$> blockLocatorNodes bb
     searchHeights = withChain btcRegTest $ do
       _ <- storeChain (evenlySpaced btcRegTest 600 20 0x207fffff)
-      let byHeight :: BlockHeight -> BlockNode -> State HeaderMemory Ordering
+      let byHeight :: BlockHeight -> BlockNode -> HeaderState Ordering
           byHeight h bn = return (compare bn.height h)
-          allBelow, allAbove :: BlockNode -> State HeaderMemory Ordering
+          allBelow, allAbove :: BlockNode -> HeaderState Ordering
           allBelow bn = return (compare bn.height 100)
           allAbove bn = return (compare (bn.height + 100) 50)
       a <- fmap (.height) <$> firstGreaterOrEqual btcRegTest (byHeight 7)
@@ -845,18 +837,18 @@ validationSpec = describe "header validation" $ do
 -- a chain give Left or Nothing, where version 3.0.0 raised an error.
 gappedStoreSpec :: Spec
 gappedStoreSpec = describe "a store that lacks a block" $ do
-  let (parents, past, locator, ancestor, minDiff) = withChain btcRegTest $ do
-        chain btcRegTest btcRegTest.genesisHeader 5
-        tip <- getBestBlockHeader
-        three <- getAncestor 3 tip
-        forM_ three $ \n ->
-          modify (\m -> m {blocks = HashMap.delete (headerHash n.header) m.blocks})
+  let full = execHeaderMemory (chain btcRegTest btcRegTest.genesisHeader 5) (initialChain btcRegTest)
+      fullTip = full.best
+      gapped = case evalHeaderMemory (getAncestor 3 fullTip) full of
+        Just n -> full {blocks = HashMap.delete (headerHash n.header) full.blocks}
+        Nothing -> full
+      (parents, past, locator, ancestor, minDiff) = flip evalHeaderMemory gapped $
         (,,,,)
-          <$> getParents 10 tip
-          <*> mtp tip
-          <*> blockLocator tip
-          <*> getAncestor 3 tip
-          <*> lastNoMinDiff btcTest tip
+          <$> getParents 10 fullTip
+          <*> mtp fullTip
+          <*> blockLocator fullTip
+          <*> getAncestor 3 fullTip
+          <*> lastNoMinDiff btcTest fullTip
   it "gives Left for the parents" $
     parents `shouldSatisfy` isLeft
   it "gives Left for the median time past" $
@@ -1153,11 +1145,11 @@ asertSpec = describe "asert" $ do
     -- Block 10 is not the anchor: only the check of the hash stops it.
     knownAnchor (const (Just (10, genesisHash))) `shouldBe` Just 15
   it "reads far less of the store with a known anchor" $ do
-    let readsOf net = flip evalState (initialChain net, 0) . runCounting $ do
-          nodes <- Counting (zoomChain (storeChain (evenlySpaced net 600 2000 0x1f400000)))
-          Counting (modify (fmap (const 0)))
+    let readsOf net = fst . flip runCounting (initialChain net, 0) $ do
+          nodes <- zoomChain (storeChain (evenlySpaced net 600 2000 0x1f400000))
+          Counting (\(m, _) -> ((), (m, 0)))
           a <- anchorOf net (last nodes)
-          n <- Counting (gets snd)
+          n <- Counting (\c -> (snd c, c))
           return (fmap (.height) a, n)
         known = withChain asertNet $ do
           nodes <- storeChain (evenlySpaced asertNet 600 15 0x1f400000)
@@ -1242,7 +1234,7 @@ asertSpec = describe "asert" $ do
   where
     -- Mine block 31 with the chain's bits 428 seconds after block 30 and
     -- connect it with every rule checked.
-    connectLate :: [BlockNode] -> State HeaderMemory (Either String BlockHeight)
+    connectLate :: [BlockNode] -> HeaderState (Either String BlockHeight)
     connectLate nodes =
       let parent = (last nodes).header
           t0 = asertNet.genesisHeader.timestamp
@@ -1271,18 +1263,27 @@ asertSpec = describe "asert" $ do
         fmap (.height) <$> anchorOf asertNet n
 
 -- | The memory store, with a count of the blocks read from it.
-newtype Counting a = Counting {runCounting :: State (HeaderMemory, Int) a}
-  deriving (Functor, Applicative, Monad)
+newtype Counting a = Counting {runCounting :: (HeaderMemory, Int) -> (a, (HeaderMemory, Int))}
+
+instance Functor Counting where
+  fmap f (Counting g) = Counting (\c -> let (a, c') = g c in (f a, c'))
+
+instance Applicative Counting where
+  pure a = Counting (\c -> (a, c))
+  Counting f <*> Counting g = Counting (\c -> let (h, c') = f c; (a, c'') = g c' in (h a, c''))
+
+instance Monad Counting where
+  Counting g >>= k = Counting (\c -> let (a, c') = g c in runCounting (k a) c')
 
 instance BlockHeaders Counting where
-  addBlockHeader n = Counting (zoomChain (addBlockHeader n))
-  getBlockHeader h = Counting (modify (fmap (+ 1)) >> zoomChain (getBlockHeader h))
-  getBestBlockHeader = Counting (zoomChain getBestBlockHeader)
-  setBestBlockHeader n = Counting (zoomChain (setBestBlockHeader n))
+  addBlockHeader n = zoomChain (addBlockHeader n)
+  getBlockHeader h = Counting (\(m, n) -> ((), (m, n + 1))) >> zoomChain (getBlockHeader h)
+  getBestBlockHeader = zoomChain getBestBlockHeader
+  setBestBlockHeader n = zoomChain (setBestBlockHeader n)
 
 -- | Run an action on the store alone.
-zoomChain :: State HeaderMemory a -> State (HeaderMemory, Int) a
-zoomChain act = state $ \(mem, n) -> let (a, mem') = runState act mem in (a, (mem', n))
+zoomChain :: HeaderState a -> Counting a
+zoomChain act = Counting $ \(mem, n) -> let (a, mem') = runHeaderMemory act mem in (a, (mem', n))
 
 checkpointSpec :: Spec
 checkpointSpec = describe "checkpoints and versions" $ do
@@ -1490,7 +1491,7 @@ merkleSpec = describe "merkle trees" $ do
 --       → → 2035 → → → → → → 4035*
 --           ↓
 --           → → 2185
-splitChain :: Network -> State HeaderMemory ()
+splitChain :: Network -> HeaderState ()
 splitChain net = do
   start <- go 1 net.genesisHeader 2015
   e 2015 start

@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
@@ -39,6 +40,10 @@ module Haskoin.Block.Headers
 
     -- ** Header Memory Store
     HeaderMemory (..),
+    HeaderState,
+    runHeaderMemory,
+    evalHeaderMemory,
+    execHeaderMemory,
     BlockMap,
     initialChain,
     genesisMap,
@@ -81,15 +86,13 @@ module Haskoin.Block.Headers
     computeSubsidy,
     firstGreaterOrEqual,
     lastSmallerOrEqual,
+    firstGreaterOrEqualEither,
+    lastSmallerOrEqualEither,
   )
 where
 
 import Control.DeepSeq
-import Control.Monad (guard, mzero, unless, when)
-import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
-import Control.Monad.Reader (ReaderT)
-import Control.Monad.State.Strict as State (StateT, get, gets, lift, modify)
-import Control.Monad.Trans.Maybe
+import Control.Monad (ap, guard, liftM, unless, when)
 import Data.Binary (Binary (..))
 import Data.Bits (shiftL, shiftR, (.&.))
 import Data.ByteString qualified as B
@@ -98,6 +101,7 @@ import Data.Bytes.Get hiding (skip)
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Function (on)
+import Data.Void (Void, absurd)
 import Data.HashMap.Strict (HashMap)
 import Data.HashMap.Strict qualified as HashMap
 import Data.Hashable
@@ -185,8 +189,8 @@ instance Ord BlockNode where
   compare = comparing (\bn -> (bn.height, bn.header))
 
 -- | Memory-based header tree: every header that was added, and the best
--- block. It is the store of the 'BlockHeaders' instance of 'StateT', for
--- tests and for programs that keep no database. Start from 'initialChain'
+-- block. It is the store of t'HeaderState', for tests and for programs that
+-- keep no database. Start from 'initialChain'
 -- and add headers with 'connectBlocks'. A store made by hand must hold the
 -- genesis block and the parent of every other block it holds. The functions
 -- that walk down a chain give 'Left' or 'Nothing' on a store that does not.
@@ -198,10 +202,11 @@ data HeaderMemory = HeaderMemory
 
 -- | Typeclass for block header chain storage monad.
 --
--- The store itself is 'StateT' over a t'HeaderMemory', or a database of
--- the caller. t'ExceptT', t'MaybeT' and t'ReaderT' over a store are stores
--- too, with the methods of the store below, so that a walk such as
--- 'firstGreaterOrEqual' can stop on an error or read an environment.
+-- The store is a database of the caller, in a monad over 'IO' of its own,
+-- or a t'HeaderMemory' run with t'HeaderState'. The class has no instance
+-- for a monad transformer: a walk that must stop on an error takes a
+-- comparison that gives 'Either' ('firstGreaterOrEqualEither'), and an
+-- environment is an argument of the caller's own monad.
 class (Monad m) => BlockHeaders m where
   -- | Add a new 'BlockNode' to the chain. Does not validate.
   addBlockHeader :: BlockNode -> m ()
@@ -219,46 +224,61 @@ class (Monad m) => BlockHeaders m where
   addBlockHeaders :: [BlockNode] -> m ()
   addBlockHeaders = mapM_ addBlockHeader
 
-instance (Monad m) => BlockHeaders (StateT HeaderMemory m) where
-  addBlockHeader = modify . addBlockHeaderMemory
-  getBlockHeader bh = getBlockHeaderMemory bh <$> State.get
-  getBestBlockHeader = gets (.best)
-  setBestBlockHeader bn = modify $ \s -> s {best = bn}
+-- | The functions of this module run over a t'HeaderMemory': a function
+-- from the store before to a result and the store after, with the
+-- 'BlockHeaders' instance that reads and writes it. It is a plain function
+-- in a newtype, written here so that the library needs no monad
+-- transformer: run it with 'runHeaderMemory', 'evalHeaderMemory' or
+-- 'execHeaderMemory'. The store is forced when a header is added, as the
+-- strict state monad it replaces did.
+newtype HeaderState a = HeaderState (HeaderMemory -> (a, HeaderMemory))
 
--- | The store of the monad below, so that a walk of the headers can stop on
--- an error of the caller: a comparison of 'firstGreaterOrEqual' that
--- throws ends the search with that error. Each method is the one of the
--- monad below, lifted.
-instance (BlockHeaders m) => BlockHeaders (ExceptT e m) where
-  addBlockHeader = lift . addBlockHeader
-  getBlockHeader = lift . getBlockHeader
-  getBestBlockHeader = lift getBestBlockHeader
-  setBestBlockHeader = lift . setBestBlockHeader
-  addBlockHeaders = lift . addBlockHeaders
+-- | Run over a store: the result and the store after.
+runHeaderMemory :: HeaderState a -> HeaderMemory -> (a, HeaderMemory)
+runHeaderMemory (HeaderState f) = f
 
--- | The store of the monad below; 'Control.Applicative.empty' stops a walk
--- with 'Nothing'. Each method is the one of the monad below, lifted.
-instance (BlockHeaders m) => BlockHeaders (MaybeT m) where
-  addBlockHeader = lift . addBlockHeader
-  getBlockHeader = lift . getBlockHeader
-  getBestBlockHeader = lift getBestBlockHeader
-  setBestBlockHeader = lift . setBestBlockHeader
-  addBlockHeaders = lift . addBlockHeaders
+-- | Run over a store: the result.
+evalHeaderMemory :: HeaderState a -> HeaderMemory -> a
+evalHeaderMemory m = fst . runHeaderMemory m
 
--- | The store of the monad below, with an environment, such as the
--- settings of a program. Each method is the one of the monad below,
--- lifted.
---
--- There is no such instance for 'StateT' of another state: it would
--- overlap with the instance of 'StateT' over a t'HeaderMemory', which is
--- the store itself. Put such a state under the store, or in a t'ReaderT' of
--- an 'Data.IORef.IORef'.
-instance (BlockHeaders m) => BlockHeaders (ReaderT r m) where
-  addBlockHeader = lift . addBlockHeader
-  getBlockHeader = lift . getBlockHeader
-  getBestBlockHeader = lift getBestBlockHeader
-  setBestBlockHeader = lift . setBestBlockHeader
-  addBlockHeaders = lift . addBlockHeaders
+-- | Run over a store: the store after.
+execHeaderMemory :: HeaderState a -> HeaderMemory -> HeaderMemory
+execHeaderMemory m = snd . runHeaderMemory m
+
+instance Functor HeaderState where
+  fmap = liftM
+
+instance Applicative HeaderState where
+  pure a = HeaderState (\s -> (a, s))
+  (<*>) = ap
+
+instance Monad HeaderState where
+  HeaderState f >>= k = HeaderState $ \s -> case f s of
+    (a, s') -> runHeaderMemory (k a) s'
+
+instance BlockHeaders HeaderState where
+  addBlockHeader bn = HeaderState (\s -> let !s' = addBlockHeaderMemory bn s in ((), s'))
+  getBlockHeader bh = HeaderState (\s -> (getBlockHeaderMemory bh s, s))
+  getBestBlockHeader = HeaderState (\s -> (s.best, s))
+  setBestBlockHeader bn = HeaderState (\s -> ((), s {best = bn}))
+
+-- | The next step of a computation of the store that can fail: the second
+-- runs on the 'Right' of the first. All that the functions of this module
+-- need of an error inside the monad of a store.
+(>>=?) :: (Monad m) => m (Either e a) -> (a -> m (Either e b)) -> m (Either e b)
+m >>=? k = m >>= either (return . Left) k
+
+infixl 1 >>=?
+
+-- | The next step of a computation of the store that can find nothing.
+(>>=!) :: (Monad m) => m (Maybe a) -> (a -> m (Maybe b)) -> m (Maybe b)
+m >>=! k = m >>= maybe (return Nothing) k
+
+infixl 1 >>=!
+
+-- | A lookup of the store, with this reason when it finds nothing.
+orFail :: (Monad m) => e -> m (Maybe a) -> m (Either e a)
+orFail e = fmap (maybe (Left e) Right)
 
 -- | Initialize memory-based chain.
 initialChain :: Network -> HeaderMemory
@@ -408,13 +428,12 @@ connectBlock ::
   Timestamp ->
   BlockHeader ->
   m (Either String BlockNode)
-connectBlock net t bh =
-  runExceptT $ do
-    best <- lift getBestBlockHeader
-    (node, _) <- ExceptT $ connectHeader net t Nothing best bh
+connectBlock net t bh = do
+  best <- getBestBlockHeader
+  connectHeader net t Nothing best bh >>=? \(node, _) -> do
     let best' = chooseBest best node
-    when (best' /= best) $ lift $ setBestBlockHeader best'
-    return node
+    when (best' /= best) $ setBestBlockHeader best'
+    return (Right node)
 
 -- | The aserti3-2d anchor found for a block, kept while a run of headers is
 -- connected. Finding the anchor is a binary search over the whole chain, with
@@ -474,27 +493,23 @@ connectNewHeader ::
   BlockHeader ->
   m (Either String (BlockNode, AnchorCache))
 connectNewHeader net t cache best bh =
-  runExceptT $ do
-    par <-
-      maybeToExceptT
-        "Could not get parent block"
-        (MaybeT (parentBlock bh))
-    pars <- ExceptT $ getParents 10 par
-    skipNode <-
-      lift (getAncestor (skipHeight (par.height + 1)) par) >>= \case
-        Just sk -> return sk
-        Nothing ->
-          throwError $
-            "BUG: Could not get skip for block "
-              ++ show (headerHash par.header)
-    (anchor, cache') <-
-      if needsAnchor net
-        then ExceptT $ cachedAnchor net cache par
-        else return (Nothing, cache)
-    requiredBits <- ExceptT $ nextWorkRequiredWith net anchor par bh
-    node <- ExceptT . return $ validBlock net t best par pars bh skipNode requiredBits
-    lift $ addBlockHeader node
-    return (node, cache')
+  orFail "Could not get parent block" (parentBlock bh) >>=? \par ->
+    getParents 10 par >>=? \pars ->
+      orFail
+        ("BUG: Could not get skip for block " ++ show (headerHash par.header))
+        (getAncestor (skipHeight (par.height + 1)) par)
+        >>=? \skipNode ->
+          anchorOf par >>=? \(anchor, cache') ->
+            nextWorkRequiredWith net anchor par bh >>=? \requiredBits ->
+              case validBlock net t best par pars bh skipNode requiredBits of
+                Left e -> return (Left e)
+                Right node -> do
+                  addBlockHeader node
+                  return (Right (node, cache'))
+  where
+    anchorOf par
+      | needsAnchor net = cachedAnchor net cache par
+      | otherwise = return (Right (Nothing, cache))
 
 -- | Validate this block header. Build a 'BlockNode' if successful. The checks
 -- follow @CheckBlockHeader@ and @ContextualCheckBlockHeader@ in Bitcoin Core.
@@ -810,18 +825,19 @@ nextEdaWorkRequired net par bh
       return $ powLimitBits net
   | par.height < 6 =
       return . Left $ "The EDA cannot look six blocks below a parent at height " ++ show par.height
-  | otherwise = runExceptT $ do
-      par6 <- ancestorOr "Could not get seventh ancestor of block" (par.height - 6) par
-      parMtp <- ExceptT $ mtp par
-      par6Mtp <- ExceptT $ mtp par6
-      -- If producing the last six blocks took less than twelve hours the
-      -- difficulty stays. Otherwise the target grows by a quarter.
-      if toInteger parMtp - toInteger par6Mtp < 12 * 3600
-        then return par.header.bits
-        else do
-          let (target, _) = decodeCompact par.header.bits
-              target' = target + (target `shiftR` 2)
-          liftEither $ targetBits net (min net.powLimit target')
+  | otherwise =
+      ancestorOr "Could not get seventh ancestor of block" (par.height - 6) par >>=? \par6 ->
+        mtp par >>=? \parMtp ->
+          mtp par6 >>=? \par6Mtp ->
+            -- If producing the last six blocks took less than twelve hours
+            -- the difficulty stays. Otherwise the target grows by a quarter.
+            return $
+              if toInteger parMtp - toInteger par6Mtp < 12 * 3600
+                then Right par.header.bits
+                else
+                  let (target, _) = decodeCompact par.header.bits
+                      target' = target + (target `shiftR` 2)
+                   in targetBits net (min net.powLimit target')
 
 -- | The compact form of a target of a block. 'Left' for a target with none,
 -- which needs a proof-of-work limit of more than 255 bytes: only a
@@ -835,8 +851,8 @@ powLimitBits net = targetBits net net.powLimit
 
 -- | The ancestor of a block at a height, or the given reason when the store
 -- has none.
-ancestorOr :: (BlockHeaders m) => String -> BlockHeight -> BlockNode -> ExceptT String m BlockNode
-ancestorOr reason height = maybeToExceptT reason . MaybeT . getAncestor height
+ancestorOr :: (BlockHeaders m) => String -> BlockHeight -> BlockNode -> m (Either String BlockNode)
+ancestorOr reason height = orFail reason . getAncestor height
 
 -- | Find the next amount of work required according to the Difficulty
 -- Adjustment Algorithm (DAA) from Bitcoin Cash. This corresponds to
@@ -864,12 +880,11 @@ nextDaaWorkRequired net par bh
           "or above: the parent is at height",
           show par.height
         ]
-  | otherwise = runExceptT $ do
-      l <- ExceptT $ getSuitableBlock par
-      par144 <- ancestorOr "Cannot get ancestor at parent - 144 height" (par.height - 144) par
-      f <- ExceptT $ getSuitableBlock par144
-      nextTarget <- liftEither $ computeTarget net f l
-      liftEither $ targetBits net (min net.powLimit nextTarget)
+  | otherwise =
+      getSuitableBlock par >>=? \l ->
+        ancestorOr "Cannot get ancestor at parent - 144 height" (par.height - 144) par >>=? \par144 ->
+          getSuitableBlock par144 >>=? \f ->
+            return $ computeTarget net f l >>= \nextTarget -> targetBits net (min net.powLimit nextTarget)
 
 -- | Lowest height of a parent for which the DAA has an answer. Bitcoin Cash
 -- Node asserts that the parent is at or above the retarget interval. The rule
@@ -883,14 +898,14 @@ daaFirstParent net = max (diffInterval net) 147
 -- 'GT', found by halves: the comparison must be monotonic along the chain
 -- ('LT' up to a height, then not). 'Nothing' when it is 'LT' at the best
 -- block, or when the store lacks a block of the chain. The comparison runs
--- in the monad of the store, so it can read it; in t'ExceptT' over the store
--- it can stop the search with an error.
+-- in the monad of the store, so it can read it. A comparison that can fail,
+-- such as one of 'mtp', goes to 'firstGreaterOrEqualEither'.
 firstGreaterOrEqual ::
   (BlockHeaders m) =>
   Network ->
   (BlockNode -> m Ordering) ->
   m (Maybe BlockNode)
-firstGreaterOrEqual = binSearch False
+firstGreaterOrEqual net f = noError <$> binSearch False net (fmap Right . f)
 
 -- | The last block of the best chain at which the comparison is 'LT' or
 -- 'EQ', found by halves as 'firstGreaterOrEqual' finds its block.
@@ -901,32 +916,59 @@ lastSmallerOrEqual ::
   Network ->
   (BlockNode -> m Ordering) ->
   m (Maybe BlockNode)
-lastSmallerOrEqual = binSearch True
+lastSmallerOrEqual net f = noError <$> binSearch True net (fmap Right . f)
+
+-- | 'firstGreaterOrEqual' with a comparison that can fail: the first
+-- 'Left' it gives ends the search with that error. A caller that compares
+-- median times past, which 'mtp' cannot give for a block whose ancestors
+-- the store lacks, passes @fmap (fmap (\\t -> compare t q)) . mtp@.
+firstGreaterOrEqualEither ::
+  (BlockHeaders m) =>
+  Network ->
+  (BlockNode -> m (Either e Ordering)) ->
+  m (Either e (Maybe BlockNode))
+firstGreaterOrEqualEither = binSearch False
+
+-- | 'lastSmallerOrEqual' with a comparison that can fail, as
+-- 'firstGreaterOrEqualEither'.
+lastSmallerOrEqualEither ::
+  (BlockHeaders m) =>
+  Network ->
+  (BlockNode -> m (Either e Ordering)) ->
+  m (Either e (Maybe BlockNode))
+lastSmallerOrEqualEither = binSearch True
+
+-- | The result of a search whose comparison cannot fail.
+noError :: Either Void a -> a
+noError = either absurd id
 
 binSearch ::
   (BlockHeaders m) =>
   Bool ->
   Network ->
-  (BlockNode -> m Ordering) ->
-  m (Maybe BlockNode)
-binSearch top net f = runMaybeT $ do
-  (a, b) <- lift $ extremes net
+  (BlockNode -> m (Either e Ordering)) ->
+  m (Either e (Maybe BlockNode))
+binSearch top net f = do
+  (a, b) <- extremes net
   go a b
   where
-    go a b = do
-      m <- MaybeT $ middleBlock a b
-      a' <- lift $ f a
-      b' <- lift $ f b
-      m' <- lift $ f m
-      r (a, a') (b, b') (m, m')
+    go a b =
+      middleBlock a b >>= \case
+        Nothing -> return (Right Nothing)
+        Just m ->
+          f a >>=? \a' ->
+            f b >>=? \b' ->
+              f m >>=? \m' ->
+                r (a, a') (b, b') (m, m')
     r (a, a') (b, b') (m, m')
-      | out_of_bounds a' b' = mzero
-      | select_first a' = return a
-      | select_last b' = return b
-      | no_middle a b = choose_one a b
+      | out_of_bounds a' b' = found Nothing
+      | select_first a' = found (Just a)
+      | select_last b' = found (Just b)
+      | no_middle a b = found (Just (choose_one a b))
       | is_between a' m' = go a m
       | is_between m' b' = go m b
-      | otherwise = mzero
+      | otherwise = found Nothing
+    found = return . Right
     select_first a'
       | not top = a' /= LT
       | otherwise = False
@@ -939,8 +981,8 @@ binSearch top net f = runMaybeT $ do
     no_middle a b = b.height - a.height <= 1
     is_between a' b' = a' /= GT && b' /= LT
     choose_one a b
-      | top = return a
-      | otherwise = return b
+      | top = a
+      | otherwise = b
 
 extremes :: (BlockHeaders m) => Network -> m (BlockNode, BlockNode)
 extremes net = do
@@ -981,11 +1023,11 @@ asertAnchor net tip =
     Just activation ->
       known >>= \case
         Just anchor -> return (Right (Just anchor))
-        Nothing -> runExceptT $ do
-          tipMtp <- ExceptT $ mtp tip
-          if tipMtp < activation
-            then return Nothing
-            else Just <$> search activation 0 tip.height
+        Nothing ->
+          mtp tip >>=? \tipMtp ->
+            if tipMtp < activation
+              then return (Right Nothing)
+              else fmap Just <$> search activation 0 tip.height
   where
     -- The constant anchor, when the chain of the tip holds it. Every block
     -- above the anchor has a median time past at least as late, so the
@@ -1002,12 +1044,12 @@ asertAnchor net tip =
     -- time. The upper bound always satisfies it.
     search activation lo hi
       | lo >= hi = ancestorAt lo
-      | otherwise = do
+      | otherwise =
           let mid = lo + (hi - lo) `div` 2
-          midMtp <- ExceptT . mtp =<< ancestorAt mid
-          if midMtp >= activation
-            then search activation lo mid
-            else search activation (mid + 1) hi
+           in ancestorAt mid >>=? mtp >>=? \midMtp ->
+                if midMtp >= activation
+                  then search activation lo mid
+                  else search activation (mid + 1) hi
     ancestorAt h = ancestorOr "asertAnchor: could not get ancestor" h tip
 
 -- | Find the next amount of work required according to the aserti3-2d
@@ -1025,25 +1067,24 @@ nextAsertWorkRequired ::
   m (Either String Word32)
 nextAsertWorkRequired net anchor par bh
   | net.minDiffBlocks && minDiffGap net par bh = return (powLimitBits net)
-  | otherwise = runExceptT $ do
+  | otherwise =
       -- The clock starts at the anchor's parent. A genesis anchor has no
       -- parent, so its own timestamp is used, as Bitcoin Cash Node does.
-      anchorParentTime <-
-        if isGenesis anchor
-          then return anchor.header.timestamp
-          else
-            (.header.timestamp)
-              <$> maybeToExceptT
-                "Could not get parent of ASERT anchor block"
-                (MaybeT (getBlockHeader anchor.header.prev))
-      -- The formula is evaluated at the parent, as GetNextASERTWorkRequired
-      -- does: the time and the height are the parent's. A block's own
-      -- timestamp never changes its own difficulty. The minimum-difficulty
-      -- rule above is the only use of the new header.
-      let timeDiff = toInteger par.header.timestamp - toInteger anchorParentTime
-          heightDiff = toInteger par.height - toInteger anchor.height
-      liftEither . targetResult net $
-        computeAsertBits net.powLimit net.asertHalfLife anchor.header.bits timeDiff heightDiff
+      anchorParentTime >>=? \parentTime ->
+        -- The formula is evaluated at the parent, as GetNextASERTWorkRequired
+        -- does: the time and the height are the parent's. A block's own
+        -- timestamp never changes its own difficulty. The minimum-difficulty
+        -- rule above is the only use of the new header.
+        let timeDiff = toInteger par.header.timestamp - toInteger parentTime
+            heightDiff = toInteger par.height - toInteger anchor.height
+         in return . targetResult net $
+              computeAsertBits net.powLimit net.asertHalfLife anchor.header.bits timeDiff heightDiff
+  where
+    anchorParentTime
+      | isGenesis anchor = return (Right anchor.header.timestamp)
+      | otherwise =
+          fmap (.header.timestamp)
+            <$> orFail "Could not get parent of ASERT anchor block" (getBlockHeader anchor.header.prev)
 
 -- | A compact target from 'calcNextWork' or 'computeAsertBits', or the reason
 -- that it has none.
@@ -1169,19 +1210,15 @@ nextPowWorkRequired net par bh
             then return $ powLimitBits net
             else fmap (.header.bits) <$> lastNoMinDiff net par
         else return $ Right par.header.bits
-  | otherwise = runExceptT $ do
+  | otherwise =
       -- First block of the retarget period that ends with the parent.
-      f <-
-        ancestorOr
-          "Could not get ancestor for block header"
-          (par.height - (diffInterval net - 1))
-          par
-      -- BIP94 bases the retarget on the first block of the period, which
-      -- cannot use the min-difficulty exception, instead of the last one.
-      let h
-            | net.bip94 = (par.header :: BlockHeader) {bits = f.header.bits}
-            | otherwise = par.header
-      liftEither . targetResult net $ calcNextWork net h f.header.timestamp
+      ancestorOr "Could not get ancestor for block header" (par.height - (diffInterval net - 1)) par >>=? \f ->
+        -- BIP94 bases the retarget on the first block of the period, which
+        -- cannot use the min-difficulty exception, instead of the last one.
+        let h
+              | net.bip94 = (par.header :: BlockHeader) {bits = f.header.bits}
+              | otherwise = par.header
+         in return . targetResult net $ calcNextWork net h f.header.timestamp
 
 -- | Computes the work required for the first block in a new retarget period.
 -- The actual timespan is limited to a quarter and four times the target
@@ -1260,17 +1297,17 @@ chooseBest b1 b2
 -- those blocks.
 blockLocatorNodes :: (BlockHeaders m) => BlockNode -> m (Either String [BlockNode])
 blockLocatorNodes best =
-  runExceptT $ reverse <$> go [] (0 :: Int) best 1
+  fmap reverse <$> go [] (0 :: Int) best 1
   where
     go acc count node step
-      | isGenesis node = return (node : acc)
-      | otherwise = do
+      | isGenesis node = return (Right (node : acc))
+      | otherwise =
           let acc' = node : acc
               count' = count + 1
               height = if node.height > step then node.height - step else 0
               step' = if count' > 10 then step * 2 else step
-          ancestor <- ancestorOr "Could not get ancestor" height node
-          go acc' count' ancestor step'
+           in ancestorOr "Could not get ancestor" height node >>=? \ancestor ->
+                go acc' count' ancestor step'
 
 -- | Get block locator. 'Left' when the store lacks one of its blocks.
 blockLocator :: (BlockHeaders m) => BlockNode -> m (Either String BlockLocator)
@@ -1320,20 +1357,20 @@ appendBlocks net seed bh i
 -- 'Nothing' when the store lacks a block on the way down, or when the two
 -- chains share no block, which two chains of one store never do.
 splitPoint :: (BlockHeaders m) => BlockNode -> BlockNode -> m (Maybe BlockNode)
-splitPoint l r = runMaybeT $ do
-  let h = min l.height r.height
-  ll <- MaybeT $ getAncestor h l
-  lr <- MaybeT $ getAncestor h r
-  f ll lr
+splitPoint l r =
+  getAncestor h0 l >>=! \ll ->
+    getAncestor h0 r >>=! \lr ->
+      f ll lr
   where
+    h0 = min l.height r.height
     f ll lr
-      | ll == lr = return lr
-      | ll.height == 0 = mzero
-      | otherwise = do
+      | ll == lr = return (Just lr)
+      | ll.height == 0 = return Nothing
+      | otherwise =
           let h = ll.height - 1
-          pl <- MaybeT $ getAncestor h ll
-          pr <- MaybeT $ getAncestor h lr
-          f pl pr
+           in getAncestor h ll >>=! \pl ->
+                getAncestor h lr >>=! \pr ->
+                  f pl pr
 
 -- | Generate the entire Genesis block for 'Network'.
 genesisBlock :: Network -> Block
