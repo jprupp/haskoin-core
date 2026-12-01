@@ -171,6 +171,8 @@ validation rules.
 
 Read a file before any work on what its line names.
 
+- `claude-notes/addrman.md`: the address manager (`Haskoin.Network.AddrMan`),
+  its exact random draws, `peers.dat`, the outbound choice, the Podman tests.
 - `claude-notes/addresses.md`: `Haskoin.Address` and the address functions
   of extended keys: what exists on which network, the legacy and nested
   forms, the limit of a P2SH redeem script, and their tests.

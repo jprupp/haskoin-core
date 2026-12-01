@@ -1591,6 +1591,71 @@ Bitcoin Core machine does this for a `sendcmpct` whose first byte is neither 0
 nor 1: Bitcoin Core discourages the address of the peer and disconnects, where
 it only drops another message that it cannot read.
 
+### Address manager
+
+A node that is to choose its own peers needs an address book that an attacker
+cannot fill. In an *eclipse attack* every connection of a node goes to the
+attacker, who can then hide blocks and transactions from it; the cheap way to
+get there is to announce many addresses of one's own. `Haskoin.Network.AddrMan`
+is the address manager of the reference nodes, ported as a pure value: Bitcoin
+Core 32.1 for `Bitcoin` and Bitcoin Cash Node 29.2.0 for `BitcoinCash`.
+
+It keeps addresses in a *new* table of 1024 buckets and a *tried* table of 256,
+64 places each. A keyed hash of the group of an address (its `/16`, or its
+autonomous system with an asmap) and of the group of the peer that announced it
+picks the bucket, so the addresses from one source can fill few buckets
+whatever their number, and `select` picks a bucket at random. An address that
+the node connected to moves to the tried table, and does not push another out
+before that one is tested (test before evict). Every operation takes the state
+and the time and returns the new state; the random numbers come from a
+generator in the state, the ChaCha20 stream of the nodes, which reproduces the
+unit tests of both nodes and the positions that Bitcoin Core shows in
+`getrawaddrman`.
+
+```haskell
+import qualified Data.Set as Set
+import Data.Maybe (isJust)
+import Haskoin.Network (ChainFamily (..), btc)
+import Haskoin.Network.AddrMan
+import Haskoin.Network.AddrMan.Address
+import Haskoin.Network.AddrMan.PeersDat
+import Haskoin.Network.AddrMan.Random
+import System.Entropy (getEntropy)
+
+main :: IO ()
+main = do
+  seed <- getEntropy 32
+  let Just gen = genFromSeed Bitcoin seed
+      -- the secret key of the buckets is drawn from the generator
+      m0 = newAddrMan (defaultParams Bitcoin) gen
+      now = 1700000000
+      Just peer = lookupHost Bitcoin "93.184.216.34"
+      Just heard = lookupService Bitcoin "52.4.1.1" 8333
+      -- seen ten minutes ago, with the services NODE_NETWORK and NODE_WITNESS
+      (added, m1) = add now [Address heard (now - 600) 9] peer 0 m0
+      (choice, m2) = select now False Set.empty m1
+      file = encodePeersDat (peersDatMagic btc) m2
+  print (added, fst (size Nothing Nothing m1), isJust choice)
+  -- => (True,1,True)
+  print (fmap (fst . size Nothing Nothing) (decodePeersDat (peersDatMagic btc) (defaultParams Bitcoin) gen file))
+  -- => Right 1
+```
+
+The caller keeps the state, writes it to `peers.dat`
+(`Haskoin.Network.AddrMan.PeersDat`, in the format of each node: a node loads a
+file the library wrote, and the library loads the node's), feeds the generator
+32 bytes of real entropy, and keeps the key secret: whoever knows it can aim
+addresses at buckets. `Haskoin.Network.AddrMan.Outbound` decides which outbound
+connection to open next, as `ThreadOpenConnections` of the node does: the slots
+of full-relay and block-relay-only peers, one peer for each group, the anchors
+of the last run, feelers, the extra peer of a stale tip, a peer on each
+network, the fixed seeds and the timing of the DNS seeds, and the `getaddr`
+answers that a node keeps for a day. It opens no socket: the caller connects
+and tells the manager how it went. The two nodes differ in many details, which
+the module headers list: Bitcoin Cash Node keeps one entry for each IP address
+whatever the port, has no block-relay-only peers and no network-specific ones,
+and neither node reads the other's `peers.dat`.
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -1605,6 +1670,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                            |
 | `Haskoin.Network`                      | Network constants, P2P messages, Bloom filters                      |
 | `Haskoin.Network.Protocol`             | State machines of the reference nodes' protocol (separate import)   |
+| `Haskoin.Network.AddrMan.*`            | Address manager, `peers.dat` and outbound choice (separate imports) |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens        |
 | `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT       |
 | `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)  |

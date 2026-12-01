@@ -531,7 +531,10 @@ chooseCore cfg now peers st m0 =
     netConns =
       Map.fromListWith
         (+)
-        [(getNetwork Bitcoin p.address.addr, 1 :: Int) | p <- peers, p.connectionType `elem` [Manual, OutboundFullRelay]]
+        [ (getNetwork Bitcoin p.address.addr, 1 :: Int)
+        | p <- peers,
+          p.connectionType `elem` [Manual, OutboundFullRelay]
+        ]
     plain ct = (Just (Pick ct False False Nothing), st)
     pick
       | not (null st.anchors) && block < cfg.maxOutboundBlockRelay = (Just (Pick BlockRelay True False Nothing), st)
@@ -557,7 +560,9 @@ chooseCore cfg now peers st m0 =
            in case find ok nets of
                 Just n ->
                   let (d, g2) = randExpDuration extraNetworkPeerInterval g1
-                   in (Just (Pick OutboundFullRelay False False (Just n)), st {nextExtraNetworkPeer = now + d, gen = g2})
+                   in ( Just (Pick OutboundFullRelay False False (Just n)),
+                        st {nextExtraNetworkPeer = now + d, gen = g2}
+                      )
                 Nothing -> (Nothing, st {gen = g1})
       | otherwise = (Nothing, st)
 
@@ -616,7 +621,8 @@ searchCore cfg now peers groups p st m tries
             Nothing -> (Nothing, st, m')
             Just (a, lastTry)
               | not p.feeler && getGroup Bitcoin m'.params.asmap a.service.addr `Set.member` groups -> next
-              | not (isValid Bitcoin a.service.addr) || a.service.addr `Set.member` cfg.localAddresses -> (Nothing, st, m')
+              | not (isValid Bitcoin a.service.addr) || a.service.addr `Set.member` cfg.localAddresses ->
+                  (Nothing, st, m')
               | not (reachableAddr a) -> next
               | now - lastTry < 600 && tries' < 30 -> next
               | not p.feeler && not (hasAllDesirableServiceFlags Bitcoin cfg.nearTip a.services) -> next
@@ -652,7 +658,14 @@ chooseBchn cfg now peers st m0 =
                           then let (r, g) = randRange 1000 st'.gen in (fromIntegral r * 1000, g)
                           else (0, st'.gen)
                       countFailure = Set.size groups >= min (cfg.maxAutomaticConnections - 1) 2
-                   in ( Open {address = a, connectionType = ct, countFailure, delay, isAnchor = False, preferredNet = Nothing},
+                   in ( Open
+                          { address = a,
+                            connectionType = ct,
+                            countFailure,
+                            delay,
+                            isAnchor = False,
+                            preferredNet = Nothing
+                          },
                         st' {gen = g'},
                         m2
                       )

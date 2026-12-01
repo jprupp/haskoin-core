@@ -68,7 +68,8 @@ genTime :: Gen Int64
 genTime = (now0 +) <$> frequency [(6, choose (-3600, 3600)), (2, choose (-40 * 86400, 0)), (1, choose (0, 7200))]
 
 genAddress :: ChainFamily -> Gen Address
-genAddress fam = Address <$> genService fam <*> frequency [(5, genTime), (1, pure timeInit)] <*> elements [0, 1, 9, 1024]
+genAddress fam =
+  Address <$> genService fam <*> frequency [(5, genTime), (1, pure timeInit)] <*> elements [0, 1, 9, 1024]
 
 genOp :: ChainFamily -> Gen Op
 genOp fam =

@@ -43,7 +43,8 @@ filled :: ChainFamily -> [Address] -> AddrMan
 filled fam as = foldl' (\m a -> snd (add now0 [a] a.service.addr 0 m)) (newDeterministic (defaultParams fam)) as
 
 manyAddrs :: ChainFamily -> Word16 -> [Address]
-manyAddrs fam p = [addr fam (show (1 + i) <> "." <> show (j * 7) <> ".3.4") p | i <- [0 .. 19 :: Int], j <- [0 .. 4 :: Int]]
+manyAddrs fam p =
+  [addr fam (show (1 + i) <> "." <> show (j * 7) <> ".3.4") p | i <- [0 .. 19 :: Int], j <- [0 .. 4 :: Int]]
 
 peer :: ChainFamily -> ConnectionType -> String -> Peer
 peer fam ct s = Peer (Service (ipF fam s) 8333) ct True False
@@ -120,7 +121,11 @@ coreSpec = do
       _ -> False
     st''.anchors `shouldBe` take 1 anchors
   it "skips an anchor in the group of a peer, and one without the services" $ do
-    let anchors = [addr Bitcoin "9.9.9.9" 8333, (addr Bitcoin "7.7.7.7" 8333) {services = nodeNetwork}, addr Bitcoin "8.8.8.8" 8333]
+    let anchors =
+          [ addr Bitcoin "9.9.9.9" 8333,
+            (addr Bitcoin "7.7.7.7" 8333) {services = nodeNetwork},
+            addr Bitcoin "8.8.8.8" 8333
+          ]
         (d, st', _) = decide cfgCore now0 [peer Bitcoin Manual "8.8.1.1"] st {anchors} m
     fmap (\a -> a.service) (addressOf d) `shouldBe` Just (Service (ipF Bitcoin "9.9.9.9") 8333)
     st'.anchors `shouldBe` []
@@ -139,7 +144,8 @@ coreSpec = do
     privacy `shouldBe` 1
   it "counts failures only with peers of two groups" $ do
     let (d1, _, _) = decide cfgCore now0 [peer Bitcoin OutboundFullRelay "150.1.1.1"] st m
-        (d2, _, _) = decide cfgCore now0 [peer Bitcoin OutboundFullRelay "150.1.1.1", peer Bitcoin Manual "151.1.1.1"] st m
+        twoGroups = [peer Bitcoin OutboundFullRelay "150.1.1.1", peer Bitcoin Manual "151.1.1.1"]
+        (d2, _, _) = decide cfgCore now0 twoGroups st m
     countOf d1 `shouldBe` Just False
     countOf d2 `shouldBe` Just True
   it "takes a bad port only after 50 tries" $ do
@@ -151,7 +157,8 @@ coreSpec = do
     let weak = filled Bitcoin [(addr Bitcoin "1.2.3.4" 8333) {services = nodeNetwork}]
         (d1, _, _) = decide cfgCore now0 [] st weak
         (d2, _, _) = decide cfgCore {reachable = Set.fromList [NetIPv6]} now0 [] st m
-        (d3, _, _) = decide cfgCore {nearTip = True} now0 [] st (filled Bitcoin [(addr Bitcoin "1.2.3.4" 8333) {services = nodeNetworkLimited + nodeWitness}])
+        limited = filled Bitcoin [(addr Bitcoin "1.2.3.4" 8333) {services = nodeNetworkLimited + nodeWitness}]
+        (d3, _, _) = decide cfgCore {nearTip = True} now0 [] st limited
     d1 `shouldBe` Wait
     d2 `shouldBe` Wait
     isOpen d3 `shouldBe` True
@@ -165,7 +172,8 @@ coreSpec = do
         st' = st {nextFeeler = micros (now0 + 100000)}
         (d, _, _) = decide cfgCore (now0 + 3600) (fullPeers Bitcoin 8 <> drop 8 allSlots) st' both
     d `shouldSatisfy` \x -> case x of
-      Open {preferredNet = Just NetOnion, connectionType = OutboundFullRelay, address = a} -> a.service == onion.service
+      Open {preferredNet = Just NetOnion, connectionType = OutboundFullRelay, address = a} ->
+        a.service == onion.service
       _ -> False
   it "adds the fixed seeds after a minute, or at once without other sources" $ do
     let seeds = [Service (ipF Bitcoin "5.6.7.8") 8333]
@@ -183,7 +191,8 @@ coreSpec = do
   it "draws its delays as rand_exp_duration does" $ do
     let (d, _) = randExpDuration feelerInterval (zeroGen Bitcoin)
         (w, _) = rand64 (zeroGen Bitcoin)
-        expected = truncate (negate (log (1 + fromIntegral (w `div` 2048) * negate (2 ** (-53)))) * fromIntegral feelerInterval + 0.5 :: Double)
+        unscaled = negate (log (1 + fromIntegral (w `div` 2048) * negate (2 ** (-53)))) :: Double
+        expected = truncate (unscaled * fromIntegral feelerInterval + 0.5)
     d `shouldBe` expected
 
 bchnSpec :: Spec
@@ -266,7 +275,8 @@ seedSpec = describe "the DNS seeds" $ do
         (as, _) = dnsSeedAddresses Bitcoin now0 8333 ips (zeroGen Bitcoin)
     length as `shouldBe` 32
     all (\a -> a.time <= now0 - 3 * 86400 && a.time > now0 - 7 * 86400) as `shouldBe` True
-    dnsSeedSource Bitcoin "seed.bitcoin.sipa.be" `shouldBe` internalAddr (B.pack (map (fromIntegral . fromEnum) "x9.seed.bitcoin.sipa.be"))
+    dnsSeedSource Bitcoin "seed.bitcoin.sipa.be"
+      `shouldBe` internalAddr (B.pack (map (fromIntegral . fromEnum) "x9.seed.bitcoin.sipa.be"))
 
 isOpen :: Decision -> Bool
 isOpen Wait = False

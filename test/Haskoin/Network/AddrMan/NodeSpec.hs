@@ -97,7 +97,12 @@ libraryEntries :: Bool -> AddrMan -> Map String (String, Int, Word64, Int64, Str
 libraryEntries fromTried m =
   Map.fromList
     [ ( show p.bucket <> "/" <> show p.position,
-        (toStringAddr i.address.service.addr, fromIntegral i.address.service.port, i.address.services, i.address.time, toStringAddr i.source)
+        ( toStringAddr i.address.service.addr,
+          fromIntegral i.address.service.port,
+          i.address.services,
+          i.address.time,
+          toStringAddr i.source
+        )
       )
     | (i, p) <- fst (getEntries fromTried m)
     ]
@@ -123,7 +128,10 @@ textField k = \case
 
 intField :: T.Text -> Value -> IO Integer
 intField k = \case
-  Object o | Just (Number n) <- KeyMap.lookup (Key.fromText k) o, Just i <- toBoundedInteger n -> return (fromIntegral (i :: Int64))
+  Object o
+    | Just (Number n) <- KeyMap.lookup (Key.fromText k) o,
+      Just i <- toBoundedInteger n ->
+        return (fromIntegral (i :: Int64))
   v -> fail ("no number " <> T.unpack k <> " in " <> take 200 (show v))
 
 boolField :: T.Text -> Value -> IO Bool
@@ -132,11 +140,15 @@ boolField k = \case
   v -> fail ("no boolean " <> T.unpack k <> " in " <> take 200 (show v))
 
 -- | The differences of two tables, a few of them, to show on failure.
-differences :: Map String (String, Int, Word64, Int64, String) -> Map String (String, Int, Word64, Int64, String) -> (Int, Int, [String])
+differences :: Map String Row -> Map String Row -> (Int, Int, [String])
 differences a b =
   let ks = Map.keys (Map.union a b)
       bad = [k | k <- ks, Map.lookup k a /= Map.lookup k b]
-   in (Map.size a, Map.size b, take 5 [k <> ": " <> show (Map.lookup k a) <> " /= " <> show (Map.lookup k b) | k <- bad])
+      showOne k = k <> ": " <> show (Map.lookup k a) <> " /= " <> show (Map.lookup k b)
+   in (Map.size a, Map.size b, take 5 (map showOne bad))
+
+-- | An entry of a table: address, port, services, time, source.
+type Row = (String, Int, Word64, Int64, String)
 
 -- | The entries of a manager without its places: what any file of it holds.
 sameTables :: AddrMan -> AddrMan -> Expectation
@@ -167,7 +179,10 @@ libraryManager fam =
             (_, m') = add t0 [a] (sources !! (k `mod` 16)) 0 m
          in if tried then snd (good t0 a.service m') else m'
       m1 = foldl' step m0 (zip [0 ..] ips)
-      onions = [Address (Service (fromJust (torV3 (B.replicate 31 3 <> B.singleton w))) 8333) t0 services | w <- [1 .. 5]]
+      onions =
+        [ Address (Service (fromJust (torV3 (B.replicate 31 3 <> B.singleton w))) 8333) t0 services
+        | w <- [1 .. 5]
+        ]
       i2ps = [Address (Service (fromJust (i2p (B.replicate 31 4 <> B.singleton w))) 0) t0 services | w <- [1 .. 5]]
    in snd (add t0 (onions <> i2ps) (fromJust (lookupHost fam "30.1.1.1")) 0 m1)
 
@@ -186,7 +201,8 @@ spec = do
         _ <- Core.rpc node "setmocktime" [Number (fromIntegral t0)]
         let ins = inputs 300 2024
         answers <- forM ins $ \(s, p, tried) ->
-          Core.rpc node "addpeeraddress" [String (T.pack s), Number (fromIntegral p), Bool tried] >>= boolField "success"
+          Core.rpc node "addpeeraddress" [String (T.pack s), Number (fromIntegral p), Bool tried]
+            >>= boolField "success"
         let step (acc, m) i = let (r, m') = addPeerAddress Bitcoin t0 m i in (r : acc, m')
             (revOk, lib) = foldl' step ([], newDeterministic (defaultParams Bitcoin)) ins
         answers `shouldBe` reverse revOk
@@ -199,8 +215,16 @@ spec = do
         (a2, d2) `shouldBe` (b2, [])
         a2 `shouldSatisfy` (> 0)
         -- getnodeaddresses draws the order of GetAddr, twice
-        let pick v = (,,,) <$> textField "address" v <*> intField "port" v <*> intField "time" v <*> intField "services" v
-            fromLib = map (\a -> (toStringAddr a.service.addr, fromIntegral a.service.port, fromIntegral a.time, fromIntegral a.services))
+        let pick v =
+              (,,,)
+                <$> textField "address" v
+                <*> intField "port" v
+                <*> intField "time" v
+                <*> intField "services" v
+            fromOne :: Address -> (String, Integer, Integer, Integer)
+            fromOne a =
+              (toStringAddr a.service.addr, fromIntegral a.service.port, fromIntegral a.time, fromIntegral a.services)
+            fromLib = map fromOne
             (g1, lib1) = getAddr t0 0 0 Nothing True lib
             (g2, _) = getAddr t0 0 0 Nothing True lib1
         forM_ [g1, g2] $ \expected -> do
@@ -221,7 +245,10 @@ spec = do
           Just raw -> do
             newNode <- nodeEntries raw "new"
             triedNode <- nodeEntries raw "tried"
-            return (differences newNode (libraryEntries False start), differences triedNode (libraryEntries True start))
+            return
+              ( differences newNode (libraryEntries False start),
+                differences triedNode (libraryEntries True start)
+              )
           Nothing -> fail "no getrawaddrman"
         let ((a1, b1, d1), (a2, b2, d2)) = sameRaw
         (a1, d1) `shouldBe` (b1, [])
@@ -307,7 +334,13 @@ secondNode sec node lib more = do
       datadir = "/tmp/addrman-second"
       cli args =
         sec.run node $
-          [sec.bin <> "/bitcoin-cli", "-regtest", "-datadir=" <> datadir, "-rpcport=18500", "-rpcuser=test", "-rpcpassword=test"]
+          [ sec.bin <> "/bitcoin-cli",
+            "-regtest",
+            "-datadir=" <> datadir,
+            "-rpcport=18500",
+            "-rpcuser=test",
+            "-rpcpassword=test"
+          ]
             <> args
       json args = cli args >>= either fail return . eitherDecodeStrict . C.pack
   removePathForcibly dir

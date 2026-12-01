@@ -364,6 +364,29 @@ instances besides `Serial`.
   runs it for every `SerialBox`. See "Changed" below.
 - **`GetBlocks` has a `Binary` instance.** It was the one type of the
   library with a `Serialize` instance and no `Binary` instance.
+- **The address manager of the nodes, `Haskoin.Network.AddrMan`.** A pure
+  port of `addrman.cpp` of Bitcoin Core 32.1 and of Bitcoin Cash Node
+  29.2.0, chosen by the `ChainFamily`: the new and tried tables and their
+  keyed bucket hashes, `add`, `good` with test before evict, `attempt`,
+  `connected`, `setServices`, `select` (with the new-only and network
+  options), `selectTriedCollision`, `resolveCollisions`, `getAddr`, the
+  terrible-address rules and the consistency check. The manager is a value
+  with its generator in it, a port of `FastRandomContext` of each node
+  (`Haskoin.Network.AddrMan.Random`), so that the unit tests of both nodes
+  run whole with their exact expectations. Beside it:
+  `Haskoin.Network.AddrMan.Address` (the network classes, routability and
+  reachability, the BIP 155 forms, Tor v3, I2P and CJDNS names and the disk
+  form of `CAddress`), `Haskoin.Network.AddrMan.NetGroup` and
+  `Haskoin.Network.AddrMan.Asmap` (groups, with an asmap or without),
+  `Haskoin.Network.AddrMan.PeersDat` (`peers.dat` in the formats of each
+  node, read and written, and `anchors.dat`), and
+  `Haskoin.Network.AddrMan.Outbound` (the choice of the next outbound
+  connection of `ThreadOpenConnections`, the `getaddr` cache and the timing
+  of the DNS seeds). Tested against regtest nodes in Podman: Bitcoin Core
+  places every address in the bucket and place of the library, and each
+  node loads a `peers.dat` that the library wrote, and writes one the
+  library loads. The test helpers `copyToNode` and `execNode` start a second
+  node in the container of the first.
 - **Tests of what the generators make.** The properties of every spec draw
   their cases from `Haskoin.Util.Arbitrary`, and they pass as well on a
   generator that never makes a kind of value: with no witness in any

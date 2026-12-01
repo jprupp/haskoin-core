@@ -312,7 +312,10 @@ isBindAny a = (isIPv4 a || isIPv6 a) && B.all (== 0) a.bytes
 isRFC1918, isRFC2544, isRFC3927, isRFC6598, isRFC5737 :: NetAddr -> Bool
 isRFC1918 a =
   isIPv4 a
-    && (byte a 0 == 10 || (byte a 0 == 192 && byte a 1 == 168) || (byte a 0 == 172 && byte a 1 >= 16 && byte a 1 <= 31))
+    && ( byte a 0 == 10
+           || (byte a 0 == 192 && byte a 1 == 168)
+           || (byte a 0 == 172 && byte a 1 >= 16 && byte a 1 <= 31)
+       )
 isRFC2544 a = isIPv4 a && byte a 0 == 198 && (byte a 1 == 18 || byte a 1 == 19)
 isRFC3927 a = isIPv4 a && hasPrefix [169, 254] a
 isRFC6598 a = isIPv4 a && byte a 0 == 100 && byte a 1 >= 64 && byte a 1 <= 127
@@ -724,7 +727,8 @@ toStringAddr a = case a.net of
 
 ipv6ToString :: ByteString -> String
 ipv6ToString bs =
-  let ws = [fromIntegral (B.index bs (2 * i)) `shiftL` 8 .|. fromIntegral (B.index bs (2 * i + 1)) | i <- [0 .. 7]] :: [Word16]
+  let word i = fromIntegral (B.index bs (2 * i)) `shiftL` 8 .|. fromIntegral (B.index bs (2 * i + 1))
+      ws = [word i | i <- [0 .. 7]] :: [Word16]
       -- the longest run of zeros, the first of equal runs
       (bestStart, bestLen) = longestZeros ws
       render i w

@@ -413,7 +413,8 @@ spec = describe "Bitcoin Core 32.1 netbase_tests.cpp and net_tests.cpp" $ do
       fromNetworkAddressV2' Bitcoin (toNetworkAddressV2' a) `shouldBe` Just a
     it "goes to and from addr entries" $ do
       let a = Address (Service (ip "1.2.3.4") 8333) 7 1
-          t = Address (Service (fromJust (setSpecial Bitcoin "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion")) 1) 7 1
+          onion = "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion"
+          t = Address (Service (fromJust (setSpecial Bitcoin onion)) 1) 7 1
       fmap (fromNetworkAddressTime Bitcoin) (toNetworkAddressTime a) `shouldBe` Just a
       toNetworkAddressTime t `shouldBe` Nothing
 
@@ -447,5 +448,5 @@ spec = describe "Bitcoin Core 32.1 netbase_tests.cpp and net_tests.cpp" $ do
     r (ip "2002:102:304::1") (ip "2a00::1") `shouldBe` ReachIPv6Weak
     r (ip "2001::1") (ip "2a00::1") `shouldBe` ReachTeredo
     r (ip "10.0.0.1") (ip "5.6.7.8") `shouldBe` ReachUnreachable
-    r (ip "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion") (ip "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion")
-      `shouldBe` ReachPrivate
+    let onion = ip "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion"
+    r onion onion `shouldBe` ReachPrivate

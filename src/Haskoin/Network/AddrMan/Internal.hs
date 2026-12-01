@@ -382,7 +382,8 @@ newBucket p k a src =
 -- a hash of the table, the bucket, the address and its port.
 bucketPosition :: ByteString -> Bool -> Int -> Service -> Int
 bucketPosition k isNew b s =
-  let h = cheapHash (k <> toStrict (putWord8 (if isNew then 78 else 75) <> putInt32le (fromIntegral b)) <> vec (serviceKey s))
+  let tableAndBucket = toStrict (putWord8 (if isNew then 78 else 75) <> putInt32le (fromIntegral b))
+      h = cheapHash (k <> tableAndBucket <> vec (serviceKey s))
    in fromIntegral (h `mod` fromIntegral bucketSize)
 
 slot :: Int -> Int -> Int
@@ -571,7 +572,9 @@ makeTried i m0 = case info m0 i of
           let p = infoPosition m True b ai0
            in if IntMap.lookup (slot b p) m.newTable == Just i
                 then
-                  let m' = modifyInfo i (\ai -> ai {refCount = ai.refCount - 1}) m {newTable = IntMap.delete (slot b p) m.newTable}
+                  let m' =
+                        modifyInfo i (\ai -> ai {refCount = ai.refCount - 1}) $
+                          m {newTable = IntMap.delete (slot b p) m.newTable}
                    in if stopAtZero && maybe False ((== 0) . (.refCount)) (info m' i) then m' else clearAll m' bs
                 else clearAll m bs
         m1 = clearAll m0 buckets
@@ -584,13 +587,18 @@ makeTried i m0 = case info m0 i of
             Nothing -> m2
             Just old ->
               let n1 = modifyInfo evict (\o -> o {inTried = False}) m2
-                  n2 = netCount (infoNet n1 old) (addTried (-1)) n1 {triedTable = IntMap.delete (slot kb kp) n1.triedTable, triedCount = n1.triedCount - 1}
+                  n2 =
+                    netCount (infoNet n1 old) (addTried (-1)) $
+                      n1 {triedTable = IntMap.delete (slot kb kp) n1.triedTable, triedCount = n1.triedCount - 1}
                   ub = infoNewBucket n2 old old.source
                   up = infoPosition n2 True ub old
                   n3 = clearNew ub up n2
                   n4 = modifyInfo evict (\o -> o {refCount = 1}) n3
-               in netCount (infoNet n4 old) (addNew 1) n4 {newTable = IntMap.insert (slot ub up) evict n4.newTable, newCount = n4.newCount + 1}
-        m4 = modifyInfo i (\ai -> ai {inTried = True}) m3 {triedTable = IntMap.insert (slot kb kp) i m3.triedTable, triedCount = m3.triedCount + 1}
+               in netCount (infoNet n4 old) (addNew 1) $
+                    n4 {newTable = IntMap.insert (slot ub up) evict n4.newTable, newCount = n4.newCount + 1}
+        m4 =
+          modifyInfo i (\ai -> ai {inTried = True}) $
+            m3 {triedTable = IntMap.insert (slot kb kp) i m3.triedTable, triedCount = m3.triedCount + 1}
      in netCount (infoNet m4 ai0) (addTried 1) m4
 
 -- | @AddSingle@ (Bitcoin Core) and @Add_@ (Bitcoin Cash Node).
@@ -740,7 +748,8 @@ selectCore now newOnly networks m0
             (0, 0)
             (Set.toList networks)
     matches m i =
-      Set.null networks || maybe False (\ai -> getNetwork Bitcoin ai.address.service.addr `Set.member` networks) (info m i)
+      Set.null networks
+        || maybe False (\ai -> getNetwork Bitcoin ai.address.service.addr `Set.member` networks) (info m i)
     loop searchTried table count factor fuel m
       | fuel <= 0 = (Nothing, m)
       | otherwise =
@@ -789,7 +798,9 @@ selectBchn now newOnly m0
           Nothing ->
             let (db, m1) = draw (randBits logCount) m
                 (dp, m2) = draw (randBits 6) m1
-             in walk table count logCount factor (fuel - 1) ((b + fromIntegral db) `mod` count) ((p + fromIntegral dp) `mod` bucketSize) m2
+                b' = (b + fromIntegral db) `mod` count
+                p' = (p + fromIntegral dp) `mod` bucketSize
+             in walk table count logCount factor (fuel - 1) b' p' m2
           Just i -> case info m i of
             Nothing -> (Nothing, m)
             Just ai ->
@@ -926,9 +937,18 @@ checkAddrMan m = either id (const 0) $ do
           else do
             when' (ai.refCount < 0 || ai.refCount > newBucketsPerAddress) (-3)
             when' (ai.refCount == 0) (-4)
-            return (st, IntMap.insert n ai.refCount mn, Map.alter (Just . addNew 1 . fromMaybe (0, 0)) (infoNet m ai) local)
+            return
+              ( st,
+                IntMap.insert n ai.refCount mn,
+                Map.alter (Just . addNew 1 . fromMaybe (0, 0)) (infoNet m ai) local
+              )
       when' (Map.lookup (indexKey (familyOf m) ai.address.service) m.index /= Just n) (-5)
-      when' (ai.randomPos < 0 || ai.randomPos >= Seq.length m.randomOrder || Seq.lookup ai.randomPos m.randomOrder /= Just n) (-14)
+      when'
+        ( ai.randomPos < 0
+            || ai.randomPos >= Seq.length m.randomOrder
+            || Seq.lookup ai.randomPos m.randomOrder /= Just n
+        )
+        (-14)
       when' (ai.lastTry < 0) (-6)
       when' (ai.lastSuccess < 0) (-8)
       return (st', mn', local')

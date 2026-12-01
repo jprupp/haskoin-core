@@ -175,11 +175,13 @@ randomSpec = describe "FastRandomContext(true)" $ do
     let skip g = snd (rand64 (snd (rand256 g)))
         (core32, _) = rand256 (skip (zeroGen Bitcoin))
         (bchn32, _) = rand256 (skip (zeroGen BitcoinCash))
-        (all64, _) = foldr (\_ (acc, g) -> let (w, g') = rand64 g in (acc <> [w], g')) ([], zeroGen Bitcoin) [1 .. 16 :: Int]
+        next (acc, g) _ = let (w, g') = rand64 g in (acc <> [w], g')
+        (all64, _) = foldl next ([], zeroGen Bitcoin) [1 .. 16 :: Int]
     core32 `shouldNotBe` bchn32
     B.take 8 bchn32 `shouldBe` B.pack [fromIntegral (w `shiftR` (8 * i)) | let w = all64 !! 8, i <- [0 .. 7]]
   it "keeps spare bits in two different ways" $ do
-    let draws fam = fst $ foldl (\(acc, g) _ -> let (w, g') = randBits 3 g in (acc <> [w], g')) ([], zeroGen fam) [1 .. 30 :: Int]
+    let next (acc, g) _ = let (w, g') = randBits 3 g in (acc <> [w], g')
+        draws fam = fst (foldl next ([], zeroGen fam) [1 .. 30 :: Int])
     draws Bitcoin `shouldBe` draws Bitcoin
     take 21 (draws Bitcoin) `shouldBe` take 21 (draws BitcoinCash)
   it "refuses a seed that is not 32 bytes" $ do
@@ -532,7 +534,9 @@ coreSpec = do
         m1 = snd (add now0 [new1, tried1, new2, tried2] nullNetAddr 0 coreAm)
         m2 = snd (good now0 tried2.service (snd (good now0 tried1.service m1)))
         bytes = encodeAddrMan m2
-        bytes' = replaceOnce (B.pack [8, 8, 8, 8]) (B.pack [255, 255, 255, 255]) (replaceOnce (B.pack [6, 6, 6, 6]) (B.pack [0, 0, 0, 0]) bytes)
+        bytes' =
+          replaceOnce (B.pack [8, 8, 8, 8]) (B.pack [255, 255, 255, 255]) $
+            replaceOnce (B.pack [6, 6, 6, 6]) (B.pack [0, 0, 0, 0]) bytes
     fst (size Nothing Nothing m2) `shouldBe` 4
     case decodeAddrMan core (zeroGen Bitcoin) bytes' of
       Left e -> expectationFailure (show e)
@@ -1114,9 +1118,11 @@ handMade format second nNew nTried entries buckets =
       <> putInt32le (1024 + 2 ^ (30 :: Int))
       <> foldMap putBytes entries
       <> foldMap
-        (\b -> maybe (putInt32le 0) (\ixs -> putInt32le (fromIntegral (length ixs)) <> foldMap (putInt32le . fromIntegral) ixs) (lookup b buckets))
+        (\b -> maybe (putInt32le 0) list (lookup b buckets))
         [0 .. 1023]
       <> putBytes (B.replicate 32 0)
+  where
+    list ixs = putInt32le (fromIntegral (length ixs)) <> foldMap (putInt32le . fromIntegral) ixs
 
 filesSpec :: Spec
 filesSpec = describe "peers.dat and anchors.dat" $ do
@@ -1150,7 +1156,8 @@ filesSpec = describe "peers.dat and anchors.dat" $ do
     serialErrorMessage (CompatTooLow 31)
       `shouldBe` "Corrupted addrman database: The compat value (31) is lower than the expected minimum value 32."
     serialErrorMessage (ConsistencyFailed (-5)) `shouldBe` "Corrupt data. Consistency check failed with code -5"
-    serialErrorMessage (BadNewCount 65537) `shouldBe` "Corrupt AddrMan serialization: nNew=65537, should be in [0, 65536]"
+    serialErrorMessage (BadNewCount 65537)
+      `shouldBe` "Corrupt AddrMan serialization: nNew=65537, should be in [0, 65536]"
   it "reads the older formats" $ do
     -- format 0 does not XOR the bucket count, format 1 has no asmap version,
     -- and below format 3 the addresses are of sixteen bytes
@@ -1160,7 +1167,8 @@ filesSpec = describe "peers.dat and anchors.dat" $ do
               <> putNetAddr V1 (ip "252.2.2.2")
               <> putInt64le 0
               <> putInt32le 0
-        format1 = B.take (B.length (handMade 1 32 1 0 [v1entry] [(5, [0])]) - 32) (handMade 1 32 1 0 [v1entry] [(5, [0])])
+        format1Full = handMade 1 32 1 0 [v1entry] [(5, [0])]
+        format1 = B.take (B.length format1Full - 32) format1Full
     fmap (fst . size Nothing Nothing) (dec format1) `shouldBe` Right 1
     fmap (fst . size Nothing Nothing) (decB format1) `shouldBe` Right 1
     -- an entry of BIP 155 in a file of format 2 is refused by Bitcoin Core
@@ -1177,7 +1185,8 @@ filesSpec = describe "peers.dat and anchors.dat" $ do
     serialErrorMessage ChecksumMismatch `shouldBe` "Checksum mismatch, data corrupted"
     serialErrorMessage (BadMagic magic) `shouldBe` "Invalid network magic number"
   it "writes and reads anchors.dat" $ do
-    let as = [caddrT (svc "250.1.1.1" 8333) now0, caddrT (Service (fromJust (setSpecial Bitcoin "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion")) 8333) now0]
+    let onion = special Bitcoin "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion"
+        as = [caddrT (svc "250.1.1.1" 8333) now0, caddrT onion {port = 8333} now0]
         file = encodeAnchors magic as
     decodeAnchors magic file `shouldBe` Right as
     leftOf (decodeAnchors magic (B.take (B.length file - 1) file <> B.singleton 0)) `shouldBe` Just ChecksumMismatch
@@ -1191,6 +1200,37 @@ filesSpec = describe "peers.dat and anchors.dat" $ do
 -- | Each limit of the rules, at, below and above it, in both nodes.
 rulesSpec :: Spec
 rulesSpec = describe "the limits of the rules" $ do
+  it "good: Bitcoin Cash Node draws the bucket it starts its search from" $ do
+    let a = caddrT (svcB "250.1.1.1" 8333) now0
+        m = snd (add now0 [a] (ipB "252.2.2.2") 0 bchnAm)
+        g0 = addrManGen m
+        g1 = addrManGen (snd (good now0 a.service m))
+    show g1 `shouldBe` show (snd (randRange 1024 g0))
+    fst (rand64 g1) `shouldBe` fst (rand64 (snd (randRange 1024 g0)))
+  it "select: the chance grows by a fifth after each refusal (Bitcoin Core)" $ do
+    -- one address, tried just now and eight times: its chance is a hundredth
+    -- of 0.66^8, so select refuses it many times; the loop of the node, run
+    -- here by hand on the same generator, must end in the same place
+    let a = caddrT (svc "250.1.1.1" 8333) now0
+        m1 = snd (add now0 [a] (ip "252.2.2.2") 0 (newDeterministic (defaultParams Bitcoin)))
+        -- a failure counts once after each success of any address
+        failOnce m k =
+          let t = now0 - 100 + 10 * k
+           in attempt (t + 1) a.service True (snd (good t (svc "250.9.9.9" 1) m))
+        m2 = foldl' failOnce m1 [1 .. 8]
+        p = maybe (error "not found") id (fst (findAddressEntry a.service m2))
+        chance = 0.01 * 0.66 ** 8 :: Double
+        model factor gm =
+          let (b, g1) = randRange 1024 gm
+              (_, g2) = randRange 64 g1
+           in if fromIntegral b /= p.bucket
+                then model factor g2
+                else
+                  let (r, g3) = randBits 30 g2
+                   in if fromIntegral r < factor * chance * 1073741824 then g3 else model (factor * 1.2) g3
+        g = addrManGen (snd (select now0 True Set.empty m2))
+    fmap (.attempts) (findInfo a.service m2) `shouldBe` Just 8
+    fst (rand64 g) `shouldBe` fst (rand64 (model 1 (addrManGen m2)))
   let base = AddrInfo
         { address = caddrT (svc "250.1.1.1" 8333) now0,
           source = ip "252.2.2.2",
@@ -1276,7 +1316,8 @@ rulesSpec = describe "the limits of the rules" $ do
       -- the penalty newer
       timeOf (snd (add now0 [a {time = now0 - 3600}] src 600 m1)) `shouldBe` Just (now0 - 7800)
       timeOf (snd (add now0 [a {time = now0 - 3599}] src 600 m1)) `shouldBe` Just (now0 - 4199)
-      fmap (\i -> i.address.services) (findInfo a.service (snd (add now0 [a {services = 4}] src 0 m1))) `shouldBe` Just 4
+      let withServices = snd (add now0 [a {services = 4}] src 0 m1)
+      fmap (\i -> i.address.services) (findInfo a.service withServices) `shouldBe` Just 4
   it "add: refuses unroutable addresses" $ do
     forM_ [Bitcoin, BitcoinCash] $ \fam ->
       forM_ ["10.0.0.1", "127.0.0.1", "192.168.1.1", "0.0.0.0"] $ \s ->
@@ -1285,10 +1326,13 @@ rulesSpec = describe "the limits of the rules" $ do
   it "good: keeps at most ten collisions" $ do
     let source = ip "252.2.2.2"
         addrs = [svc ("250.1." <> show (i `div` 250) <> "." <> show (i `mod` 250 + 1)) 8333 | i <- [0 .. 3999 :: Int]]
-        m = foldl' (\acc a -> snd (good now0 a (snd (add now0 [caddr a] source 0 acc)))) (newDeterministic (defaultParams Bitcoin)) addrs
+        step acc a = snd (good now0 a (snd (add now0 [caddr a] source 0 acc)))
+        m = foldl' step (newDeterministic (defaultParams Bitcoin)) addrs
     collisionCount m `shouldBe` setTriedCollisionSize
   it "getAddr: Bitcoin Core caps the percentage at 100, Bitcoin Cash Node does not" $ do
-    let mk fam = foldl' (\acc i -> snd (add now0 [caddrT (svcF fam ("250." <> show i <> ".1.1") 8333) now0] (ipF fam "252.2.2.2") 0 acc)) (newDeterministic (defaultParams fam)) [1 .. 10 :: Int]
+    let one fam acc i =
+          snd (add now0 [caddrT (svcF fam ("250." <> show i <> ".1.1") 8333) now0] (ipF fam "252.2.2.2") 0 acc)
+        mk fam = foldl' (one fam) (newDeterministic (defaultParams fam)) [1 .. 10 :: Int]
         n fam pct = length (fst (getAddr now0 0 pct Nothing True (mk fam)))
     n Bitcoin 100 `shouldBe` 10
     n Bitcoin 150 `shouldBe` 10
