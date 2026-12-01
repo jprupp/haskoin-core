@@ -93,8 +93,18 @@ and what is exact, are in that page: read it first.
 - The block that `invalidateblock` takes off holds what the pool held when
   it was mined: a scenario that counts the pool after it starts with
   `fresh` and mines only its own transactions.
-- Run one group: `--match "/Haskoin.Validation.BitcoinCore.Mempool.Node/Mempool
-  rules against Bitcoin Core/<group>/"`.
+- Each group of `NodeSpec` is a top `describe` with a node of its own, so
+  that `haskell-dev` runs them in separate processes. Run one with
+  `--match "/Haskoin.Validation.BitcoinCore.Mempool.Node/Mempool rules
+  against Bitcoin Core, <group>/"` (on one line).
+- `orphanSpec` talks to the node as a peer (`test/PeerWire.hs`). It answers
+  the pings of the node (`listen`): each `mineStep` moves the clock of the
+  node by ten minutes, and a ping unanswered for twenty closes the
+  connection, which shows as no `getdata` and a `Closed`.
+- `haskell-dev test X > log`: never pipe it into `head`. And a spec process
+  that sleeps with one second of CPU is a value that depends on itself (an
+  entry built from its own handle did that): run the binary with `--match`
+  on a pure spec to see where it stops.
 - A benchmark of acceptance: entries of `corePoolOf` have times 0 to
   200,000, so a context time far later expires the whole pool at the first
   acceptance; and a coin set that holds an output of the transaction under

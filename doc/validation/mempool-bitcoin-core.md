@@ -297,6 +297,9 @@ against a node shows it.
   raw transactions. The node counts the capacity of its vectors, so a
   transaction built by its own wallet can count for a few bytes more.
 - Expiry, and what a reorganisation gives back to the pool and drops.
+- For one peer: which orphans are kept, which parents the peer is asked
+  for and when, what enters the pool when a parent arrives, the child of
+  a refused parent, and what leaves an orphanage that is too heavy.
 - The order of every cluster that the node proves optimal, and with it the
   mining order of the whole pool, the chunk fee rates, the diagrams, the
   block template and the eviction order. An optimal order is a function of
@@ -333,11 +336,11 @@ differ from each other, and the library from both.
 - The memory of the set of disconnected transactions: the transactions are
   counted as the node counts them, the buckets of its hash map, which
   depend on how it grew, as one for each transaction.
-- The orphanage, the request tracker and the download manager are tested
-  by the unit tests of the node, not against a running node: orphans reach
-  a node only over the network. The order of the candidates of one hash in
-  `getCandidatePeers` is by announcement, where the node keeps no order
-  among equals.
+- The request tracker with several peers (who is asked first, the delays,
+  the expiry of a request) and the filters of recent refusals are tested by
+  the unit tests of the node, not against a running node. The order of the
+  candidates of one hash in `getCandidatePeers` is by announcement, where
+  the node keeps no order among equals.
 
 ### The seed
 
@@ -398,6 +401,11 @@ case.
   with `mempool full` and `mempool min fee not met`, evicts for a better
   transaction, takes a package at its package rate, and its minimum fee
   decays to nothing after blocks) and with `-mempoolexpiry=1`.
+- Orphans against a node in Podman (the last group of `Mempool/NodeSpec`):
+  a test peer speaks the peer-to-peer protocol to the node and sends it
+  transactions whose parents it does not have. After each, `getorphantxs`
+  must list the orphans of the library, and the `getdata` that the node
+  sends the peer must ask for the parents that the download manager lists.
 - The same scenarios run on a second pool, the model of
   `Mempool/ReferencePool` in the test suite: a map of entries, with
   clusters found by walking the graph and chunks by trying every closed

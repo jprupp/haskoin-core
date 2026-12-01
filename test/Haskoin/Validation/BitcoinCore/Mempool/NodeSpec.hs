@@ -31,6 +31,8 @@
 module Haskoin.Validation.BitcoinCore.Mempool.NodeSpec (spec) where
 
 import BitcoinCore
+import PeerWire
+import ProtocolDiff (peerVersion)
 import Control.Exception (try)
 import Control.Lens ((^?))
 import Control.Monad (forM, forM_, when)
@@ -54,11 +56,27 @@ import Data.Text qualified as T
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common
+import Haskoin.Network.Common (GetData (..), InvVector (..), Ping (..), Pong (..))
+import Haskoin.Network.Constants (btcRegTest)
+import Haskoin.Network.Message (Message (..))
 import Haskoin.Transaction.Common
 import Haskoin.Util (decodeHex, encodeHex)
 import Haskoin.Validation.BitcoinCore.CoreSpec (anyoneScript, anyoneSig, subsidy)
 import Haskoin.Validation.BitcoinCore.Mempool.Accept
 import Haskoin.Validation.BitcoinCore.Mempool.Feerate
+import Haskoin.Validation.BitcoinCore.Mempool.Orphanage (OrphanInfo (..), getOrphanTransactions)
+import Haskoin.Validation.BitcoinCore.Mempool.TxDownload
+  ( ConnectionInfo (..),
+    TxDownloadManager (..),
+    connectedPeer,
+    getRequestsToSend,
+    getTxToReconsider,
+    mempoolAcceptedTx,
+    mempoolRejectedTx,
+    newTxDownloadManager,
+    receivedTx,
+  )
+import Haskoin.Validation.BitcoinCore.Mempool.TxRequest (GenTxid (..), genTxidHash)
 import Haskoin.Validation.BitcoinCore.Mempool.Interface
 import Haskoin.Validation.BitcoinCore.Mempool.Packages
 import Haskoin.Validation.BitcoinCore.Mempool.Pool (Entry (..), Pool, PoolOptions (..))
@@ -672,15 +690,173 @@ expirySpec =
         (n2, _) <- poolViews ref
         length n2 `shouldBe` 3
 
+-- | The download manager of the library beside a node that a test peer
+-- sends transactions to.
+data Relay = Relay
+  { world :: !(IORef World),
+    wire :: !Wire,
+    manager :: !(IORef TxDownloadManager)
+  }
+
+-- | A peer of the node, after the handshake, and the same peer in the
+-- download manager: inbound, without permissions, announcing by id.
+relaySetup :: Node -> IO Relay
+relaySetup node = do
+  world <- setupWith False (poolOptionsFor defaultPolicy) node
+  w <- readIORef world
+  wire <- connectWire btcRegTest (peerAddress node)
+  sendMessage wire (MVersion (peerVersion 0 w.clock))
+  (_, got) <- receiveUntil wire 20000 (== Got MVerAck)
+  got `shouldBe` True
+  sendMessage wire MVerAck
+  _ <- listen wire 1000 (const False)
+  manager <- newIORef (connectedPeer 0 (ConnectionInfo False False False) (newTxDownloadManager (1, 2) (3, 4, 5)))
+  return Relay {world, wire, manager}
+
+-- | What the node sends until a message that is waited for, or for so
+-- many milliseconds. Its pings are answered: the clock of the node jumps
+-- by ten minutes at each block, and a ping left unanswered for twenty
+-- closes the connection.
+listen :: Wire -> Int -> (Incoming -> Bool) -> IO [Incoming]
+listen wire ms wanted = do
+  (got, _) <- receiveUntil wire ms wanted
+  forM_ [n | Got (MPing (Ping n)) <- got] $ \n -> sendMessage wire (MPong (Pong n))
+  return got
+
+-- | Whether the pool of the library holds a transaction, by either id.
+inPool :: World -> GenTxid -> Bool
+inPool w g = case g of
+  Txid h -> P.existsTxid h w.pool
+  Wtxid h -> P.existsWtxid h w.pool
+
+-- | The node is given a transaction by the peer, and has the time to judge
+-- it and the orphans it completes; the library does the same: the
+-- download manager says whether to judge it, the pool judges, the manager
+-- hears the verdict, and the orphans that the transaction may have
+-- completed are judged in turn.
+peerSends :: Relay -> Tx -> IO ()
+peerSends r tx = do
+  sendMessage r.wire (MTx tx)
+  -- a ping after it: the node answers once it has handled the transaction,
+  -- and again after it has handled the orphans of its work set
+  forM_ [1, 2 :: Word64] $ \n -> do
+    sendMessage r.wire (MPing (Ping n))
+    listen r.wire 20000 (== Got (MPong (Pong n)))
+  w <- readIORef r.world
+  m <- readIORef r.manager
+  let ((judge, _), m1) = receivedTx (inPool w) 0 tx m
+  writeIORef r.manager m1
+  when judge (judged True tx)
+  reconsider
+  where
+    micros :: World -> Int64
+    micros w = w.clock * 1000000
+    judged first t = do
+      w <- readIORef r.world
+      ctx <- contextFor w [t]
+      let (result, pool) = acceptToMemoryPool w.policy ctx False False w.pool t
+          w' = w {pool = P.settle pool}
+      writeIORef r.world w'
+      modifyIORef' r.manager $ \m -> case result of
+        Accepted {} -> mempoolAcceptedTx (const 0) t m
+        Rejected {failure} -> snd (mempoolRejectedTx (inPool w') (micros w') t (txResult failure) 0 first m)
+        _ -> m
+    reconsider = do
+      m <- readIORef r.manager
+      case getTxToReconsider 0 m of
+        (Just orphan, m') -> writeIORef r.manager m' >> judged False orphan >> reconsider
+        (Nothing, _) -> return ()
+
+-- | The orphans of the node (@getorphantxs@) and of the library, by id.
+sameOrphans :: Relay -> IO [Text]
+sameOrphans r = do
+  w <- readIORef r.world
+  m <- readIORef r.manager
+  v <- rpc w.node "getorphantxs" []
+  let lib = sort [txHashToHex (txHash o.tx) | o <- getOrphanTransactions m.orphanage]
+  lib `shouldBe` sort (textList v)
+  return lib
+
+-- | Time passes, and the node asks the peer for what it wants: the same
+-- hashes as the download manager lists for that peer.
+sameRequests :: Relay -> IO [TxHash]
+sameRequests r = do
+  waitStep r.world 5
+  w <- readIORef r.world
+  m <- readIORef r.manager
+  let (wanted, m') = getRequestsToSend (inPool w) 0 (w.clock * 1000000) m
+      hashes = sort (map genTxidHash wanted)
+  writeIORef r.manager m'
+  got <- listen r.wire (if null hashes then 3000 else 20000) isGetData
+  sort [TxHash i.invHash | Got (MGetData (GetData is)) <- got, i <- is] `shouldBe` hashes
+  return hashes
+  where
+    isGetData = \case
+      Got (MGetData _) -> True
+      _ -> False
+
+-- | Orphans reach a node only from a peer: a raw peer sends transactions
+-- whose parents the node does not have.
+orphanSpec :: Spec
+orphanSpec =
+  describe "Orphans from a peer against Bitcoin Core" $
+    aroundPeerNode [] relaySetup $
+      it "keeps, asks for the parents of, resolves, refuses and evicts the orphans the node does" $ \r -> do
+        c <- fresh r.world
+        let f = fanOut c (replicate 12 10000000)
+            coin = 10000000
+            child t fee = spend [op t 0] [out (coin - fee)]
+        sends r.world f (Right ())
+        mineStep r.world
+        -- an orphan: the node keeps it and asks its peer for the parent
+        let p1 = spend [op f 0] [out (coin - 1000)]
+            k1 = child p1 2000
+        peerSends r k1
+        o1 <- sameOrphans r
+        o1 `shouldBe` [txHashToHex (txHash k1)]
+        asked <- sameRequests r
+        asked `shouldBe` [txHash p1]
+        -- a second orphan of another parent, and one of two parents
+        let p2 = spend [op f 1] [out (coin - 1000)]
+            p3 = spend [op f 2] [out (coin - 1000)]
+            k2 = child p2 2000
+            k3 = spend [op p2 0, op p3 0] [out (2 * coin - 5000)]
+        peerSends r k2
+        peerSends r k3
+        o2 <- sameOrphans r
+        length o2 `shouldBe` 3
+        _ <- sameRequests r
+        -- the parent arrives: the orphan enters the pool with it
+        peerSends r p1
+        samePools r.world
+        o3 <- sameOrphans r
+        length o3 `shouldBe` 2
+        (n1, _) <- poolViews r.world
+        length n1 `shouldBe` 2
+        -- a parent that the node refuses for good (dust), then its child: not kept
+        let bad = spend [op f 3] [out (coin - 2000), out 1]
+        peerSends r bad
+        peerSends r (child bad 2000)
+        o4 <- sameOrphans r
+        o4 `shouldBe` o3
+        -- orphans too heavy for what one peer may keep: the oldest leave
+        let heavy n = spend [op (spend [op f n] [out (coin - 1000)]) 0] [out (coin - 500000), filler 65000]
+        forM_ [4 .. 7] $ \n -> peerSends r (heavy n) >> sameOrphans r
+        o5 <- sameOrphans r
+        length o5 < 6 `shouldBe` True
+        samePools r.world
+        closeWire r.wire
+
 spec :: Spec
 spec = do
   mainSpec
   fullSpec
   expirySpec
+  orphanSpec
 
 mainSpec :: Spec
-mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
-  describe "single transactions" $ do
+mainSpec = do
+  group "single transactions" $ do
     it "a transaction, the same again, and the same with another witness" $ \ref -> do
       c <- fresh ref
       let t = spend [c] [out (subsidy - 1000)]
@@ -711,7 +887,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       c <- fresh ref
       tests ref [spend [c] [out (subsidy - 2000), out 1]] [Just "dust"]
       tests ref [spend [c] [out (subsidy - 2000), out 1, out 1]] [Just "dust"]
-  describe "replacement" $ do
+  group "replacement" $ do
     it "fewer fees than the conflict" $ \ref -> do
       c <- fresh ref
       sends ref (spend [c] [out (subsidy - 1000)]) (Right ())
@@ -759,7 +935,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       samePools ref
       forM_ [0 .. 100] $ \k -> sends ref (spend [op f k] [out (10000000 - 1000)]) (Right ())
       refused ref (spend [op f k | k <- [0 .. 100]] [out (1010000000 - 1000000)]) "too many potential replacements"
-  describe "TRUC" $ do
+  group "TRUC" $ do
     it "a transaction of another version spends one of version 3" $ \ref -> do
       c <- fresh ref
       let p = spendV 3 [c] [out (subsidy - 1000)]
@@ -791,7 +967,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       sends ref (spendV 3 [op p 0] [out (half - 1000)]) (Right ())
       sends ref (spendV 3 [op p 1] [out (half - 4000)]) (Right ())
       refused ref (spendV 3 [op p 0] [out (half - 3005)]) "insufficient fee (including sibling eviction)"
-  describe "ephemeral dust" $ do
+  group "ephemeral dust" $ do
     let parent c = spendV 3 [c] [TxOut 0 anyoneScript, out subsidy]
     it "alone, it pays too little" $ \ref -> do
       c <- fresh ref
@@ -804,7 +980,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       c <- fresh ref
       let p = parent c
       packages ref [p, spendV 3 [op p 1] [out (subsidy - 5000)]] "unspent-dust"
-  describe "packages" $ do
+  group "packages" $ do
     it "a child pays for its parent" $ \ref -> do
       c <- fresh ref
       let p = spend [c] [out subsidy]
@@ -870,7 +1046,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       sends ref (spend [op f 1] [out (subsidy `div` 2 - 2000)]) (Right ())
       let p = spend [op f 1, op f 0] [out (subsidy - 1000)]
       packages ref [p, spend [op p 0] [out (subsidy - 9000)]] "package RBF failed: new transaction cannot have"
-  describe "reorganisations" $ do
+  group "reorganisations" $ do
     it "a transaction of a block comes back" $ \ref -> do
       c <- fresh ref
       sends ref (spend [c] [out (subsidy - 1000)]) (Right ())
@@ -942,7 +1118,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       samePools ref
       (n, _) <- poolViews ref
       n `shouldBe` []
-  describe "the highest fee rate that the caller allows" $ do
+  group "the highest fee rate that the caller allows" $ do
     it "sendrawtransaction, one satoshi over and at it" $ \ref -> do
       c <- fresh ref
       -- 85 virtual bytes: 20,000 satoshi for 1000 allow 1700
@@ -965,7 +1141,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       (n2, l2) <- packageStepMax ref 200000 [p, k]
       l2 `shouldBe` n2
       samePools ref
-  describe "package replacement of a whole cluster" $ do
+  group "package replacement of a whole cluster" $ do
     let chain c = scanl (\t k -> spend [op t 0] [out (subsidy - 1000 * k)]) (spend [c] [out (subsidy - 1000)]) [2 .. 8]
     it "a parent and child replace a chain of eight" $ \ref -> do
       c <- fresh ref
@@ -984,4 +1160,7 @@ mainSpec = describe "Mempool rules against Bitcoin Core" $ aroundNode setup $ do
       sends ref (spend [op f 0] [out (subsidy `div` 2 - 20000)]) (Right ())
       let p = spend [op f 0] [out (subsidy `div` 2), filler 3000]
       packages ref [p, spend [op p 0] [out (subsidy `div` 2 - 30000), filler 3000]] "package RBF failed"
-
+  where
+    -- a node for each group, so that the groups run in processes of their own
+    group :: String -> SpecWith (IORef World) -> Spec
+    group name = describe ("Mempool rules against Bitcoin Core, " <> name) . aroundNode setup
