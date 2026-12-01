@@ -147,8 +147,10 @@ library
       Haskoin.Util.Marshal
       Haskoin.Validation.BitcoinCashNode.Abla
       Haskoin.Validation.BitcoinCashNode.Block
+      Haskoin.Validation.BitcoinCashNode.Interpreter
       Haskoin.Validation.BitcoinCashNode.Interpreter.Context
       Haskoin.Validation.BitcoinCashNode.Interpreter.Error
+      Haskoin.Validation.BitcoinCashNode.Interpreter.Eval
       Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
       Haskoin.Validation.BitcoinCashNode.Interpreter.Metrics
       Haskoin.Validation.BitcoinCashNode.Interpreter.Number
