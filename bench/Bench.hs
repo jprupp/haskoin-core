@@ -49,7 +49,7 @@
 -- The README says how to run a part of it and how to compare two runs.
 module Main (main) where
 
-import Control.DeepSeq (NFData)
+import Control.DeepSeq (NFData (..))
 import Control.Monad (unless, (<=<))
 import Control.Monad.State.Strict (State, runState)
 import Data.Aeson (FromJSON (..), ToJSON (toEncoding), withObject, (.:))
@@ -79,6 +79,13 @@ import Haskoin
 import Haskoin.Validation.BitcoinCore.Block (validateBlock)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
 import Numeric (showIntAtBase)
+-- Validation of Bitcoin Cash: see bchnValidationBenchmarks at the end
+import Data.Aeson qualified as BchnJson
+import Data.Aeson.Types qualified as BchnJson
+import Data.Map.Strict qualified as BchnMap
+import Haskoin.Validation.BitcoinCashNode.Abla qualified as BchnAbla
+import Haskoin.Validation.BitcoinCashNode.Block qualified as BchnBlock
+import Haskoin.Validation.Common qualified as Validation
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -90,7 +97,8 @@ main =
       bgroup "base58" base58Benchmarks,
       bgroup "serial" serialBenchmarks,
       bgroup "headers" headerBenchmarks,
-      bgroup "validation" validationBenchmarks
+      bgroup "validation" validationBenchmarks,
+      bgroup "bchn-validation" bchnValidationBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -632,3 +640,63 @@ validationBenchmarks =
       unless (validate blk) $ fail ("Bench: block " <> show (entryHeight e) <> " does not pass")
       putStrLn ("block " <> show i <> ": height " <> show (entryHeight e) <> ", " <> show (length inputs) <> " inputs")
       return (validate, blk)
+-- * Validation of Bitcoin Cash
+
+-- | 'BchnBlock.validateBlock' of real blocks of the main network, mined
+-- under the rules of May 2026, with every coin they spend
+-- (@data/bchn_mainnet_blocks.json@): all the rules of the node, and the
+-- script of every input with the flags of a block, on one core. Block
+-- 951276 has 47 transactions and 190 inputs; 951300 has 55 and 152.
+bchnValidationBenchmarks :: [Benchmark]
+bchnValidationBenchmarks =
+  [ env (bchnMainnetBlock 951276) $ \b ->
+      bench "validateBlock 951276 (190 inputs)" (whnf bchnValidate b),
+    env (bchnMainnetBlock 951300) $ \b ->
+      bench "validateBlock 951300 (152 inputs)" (whnf bchnValidate b)
+  ]
+
+-- | A mainnet block with what its validation needs: its height, the median
+-- time past of its parent, the state of ABLA after its parent, the block,
+-- and the coins it spends.
+data BchnMainnet = BchnMainnet !Word32 !Word32 !BchnAbla.AblaState !Block !(BchnMap.Map OutPoint Validation.Utxo)
+
+instance NFData BchnMainnet where
+  rnf (BchnMainnet h t a b c) = h `seq` t `seq` a `seq` rnf b `seq` rnf (BchnMap.size c)
+
+-- | The signature checks of the block, or -1 if it is not valid: forcing
+-- it runs every rule and every script.
+bchnValidate :: BchnMainnet -> Int
+bchnValidate (BchnMainnet h t a b coins) =
+  either (const (-1)) (.sigChecks) $
+    BchnBlock.validateBlock bch ctx (Just a) (`BchnMap.lookup` coins) b
+  where
+    ctx = Validation.ChainContext h t (const Nothing)
+
+-- | Read a block of @data/bchn_mainnet_blocks.json@.
+bchnMainnetBlock :: Word32 -> IO BchnMainnet
+bchnMainnetBlock want = do
+  values <- either fail return =<< BchnJson.eitherDecodeFileStrict' "data/bchn_mainnet_blocks.json"
+  found <- either fail return (mapM (BchnJson.parseEither parse) values)
+  case [x | x@(BchnMainnet h _ _ _ _) <- found, h == want] of
+    x : _ | bchnValidate x >= 0 -> return x
+    _ -> fail ("Bench: block " <> show want <> " missing or not valid")
+  where
+    parse = BchnJson.withObject "block" $ \o -> do
+      h <- o .: "height"
+      t <- o .: "medianTimePast"
+      a <-
+        o .: "parentAbla"
+          >>= BchnJson.withObject "abla" (\x -> BchnAbla.AblaState <$> x .: "blockSize" <*> x .: "controlBlockSize" <*> x .: "elasticBufferSize")
+      b <- o .: "block" >>= fromHex
+      cs <- o .: "coins" >>= mapM coin
+      return (BchnMainnet h t a b (BchnMap.fromList cs))
+    coin = BchnJson.withObject "coin" $ \c -> do
+      hexId <- c .: "txid"
+      index <- c .: "index"
+      output <- c .: "output" >>= fromHex
+      h <- c .: "height"
+      cb <- c .: "coinbase"
+      op <- maybe (fail "txid") (\x -> return (OutPoint x index)) (hexToTxHash hexId)
+      return (op, Validation.Utxo output h cb)
+    fromHex :: (Serial a) => Text -> BchnJson.Parser a
+    fromHex x = either fail return (runGetS deserialize (fromMaybe B.empty (decodeHex x)))
