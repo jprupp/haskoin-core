@@ -146,7 +146,15 @@ constructor that only one node has can only be written for that node.
 constructor, `Hand`, for what a machine passes to the parts of a node that
 span peers (`Handoff`): a match on the actions needs a case for it. The
 `Options` of both machines take the services to offer (`services`), and
-those of Bitcoin Cash Node a user agent (`userAgent`).
+those of Bitcoin Cash Node a user agent (`userAgent`) and `ownTxDownload`.
+Code that builds an `Options` field by field, or a `State` of a machine,
+adds the new fields (`getDataRequests` and `v1PrefixMismatch` of
+`BitcoinCore.State`, `lastCommonBlock` of its `BlockState`,
+`getDataQueue` of `BitcoinCashNode.State`, `lastCommon` of its
+`BlockState`); start from `defaultOptions` and `start`. The monad `M` of
+the two machines is abstract (it was `ExceptT` over `State`, and `RWS`),
+and `BitcoinCashNode.State.rejectMessage` gives a `Message`, not a
+`Maybe Message`.
 
 **Scripts and transactions.** `SigHashFlag` has no `Enum` instance: write
 `sigHashFlagValue`, `sigHashFlagOfValue` and `sigHashFlags`. `psbtFee` takes
