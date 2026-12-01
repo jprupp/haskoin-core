@@ -487,7 +487,7 @@ prepareBlock known net (ChainState parent) ctx view block
       Bitcoin -> do
         coins <- either (Left . InvalidBitcoinBlock) Right (Core.applyBlock view ctx.height block)
         let changes = CoinChanges coins.spent coins.created
-            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState parent) False
+            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState Nothing) False
         return (PreparedBlock done NoScripts)
       BitcoinCash -> do
         ch <- either (Left . InvalidBitcoinCashBlock) Right (Cash.applyBlockBelowAnchor ctx.height view block)
