@@ -217,6 +217,7 @@ library
       Haskoin.Validation.BitcoinCore.Mempool.Interface
       Haskoin.Validation.BitcoinCore.Mempool.Packages
       Haskoin.Validation.BitcoinCore.Mempool.Rbf
+      Haskoin.Validation.BitcoinCore.Mempool.Reorg
       Haskoin.Validation.BitcoinCore.Mempool.Truc
       Haskoin.Validation.BitcoinCore.Policy
       Haskoin.Validation.BitcoinCore.Transaction
