@@ -51,7 +51,6 @@ module Main (main) where
 
 import Control.DeepSeq (NFData (..))
 import Control.Monad (unless, (<=<))
-import Control.Monad.State.Strict (State, runState)
 import Data.Aeson (FromJSON (..), ToJSON (toEncoding), withObject, (.:))
 -- Validation of Bitcoin Cash: see bchnValidationBenchmarks at the end
 import Data.Aeson qualified as BchnJson
@@ -564,13 +563,13 @@ headerBenchmarks :: [Benchmark]
 headerBenchmarks =
   [ env (checked (connectBlocks net now batch) (length batch)) $ \ ~(mem, hs) ->
       bench "connectBlocks 2000 at 100000" $
-        nf (\hs' -> fst (runState (connectBlocks net now hs') mem)) hs,
+        nf (\hs' -> fst (runHeaderMemory (connectBlocks net now hs') mem)) hs,
     env (checked (fmap pure <$> connectBlock net now next) 1) $ \ ~(mem, _) ->
       bench "connectBlock 1 at 100000, anchor searched" $
-        nf (\h -> fst (runState (connectBlock net now h) mem)) next,
+        nf (\h -> fst (runHeaderMemory (connectBlock net now h) mem)) next,
     env (checked (fmap pure <$> connectBlock anchorNet now next) 1) $ \ ~(mem, _) ->
       bench "connectBlock 1 at 100000, anchor known" $
-        nf (\h -> fst (runState (connectBlock anchorNet now h) mem)) next
+        nf (\h -> fst (runHeaderMemory (connectBlock anchorNet now h) mem)) next
   ]
   where
     base = 100000
@@ -594,11 +593,11 @@ headerBenchmarks =
     anchorNet = (net :: Network) {asertAnchorBlock = Just (anchor.height, headerHash anchor.header)}
     anchor =
       either error (fromMaybe (error "Bench: no anchor")) $
-        fst (runState (asertAnchor net chain.best) chain)
+        fst (runHeaderMemory (asertAnchor net chain.best) chain)
     -- The store and the batch, once the given connection gave the number of
     -- headers expected.
-    checked :: State HeaderMemory (Either String [BlockNode]) -> Int -> IO (HeaderMemory, [BlockHeader])
-    checked run n = case fst (runState run chain) of
+    checked :: HeaderState (Either String [BlockNode]) -> Int -> IO (HeaderMemory, [BlockHeader])
+    checked run n = case fst (runHeaderMemory run chain) of
       Right nodes
         | length nodes == n -> return (chain, batch)
         | otherwise -> fail ("Bench: connected " <> show (length nodes) <> " headers instead of " <> show n)
@@ -610,9 +609,9 @@ headerBenchmarks =
     add mem bh =
       let par = mem.best
           h = par.height + 1
-          sk = fromMaybe (error "no skip") (fst (runState (getAncestor (skipHeight h) par) mem))
+          sk = fromMaybe (error "no skip") (fst (runHeaderMemory (getAncestor (skipHeight h) par) mem))
           node = BlockNode bh h (par.work + headerWork bh) (headerHash sk.header)
-       in snd (runState (addBlockHeader node >> setBestBlockHeader node) mem)
+       in snd (runHeaderMemory (addBlockHeader node >> setBestBlockHeader node) mem)
 
 -- | One block of @data/core_mainnet_blocks.json@ (see
 -- @scripts/fetch-core-blocks.py@), as it is written.
