@@ -27,6 +27,9 @@ module Haskoin.Validation.Common
     Utxo (..),
     UtxoView,
 
+    -- * Changes to the coins
+    CoinChanges (..),
+
     -- * The chain
     ChainContext (..),
   )
@@ -73,9 +76,34 @@ data ChainContext = ChainContext
     -- compared with it (BIP 113).
     medianTimePast :: !Timestamp,
     -- | the median time past of the block of the same chain at a height,
-    -- for every height below 'height'. A relative lock time in seconds
+    -- for every height below that of the block. A relative lock time in seconds
     -- (BIP 68) counts from the median time past of the block before the one
     -- that holds the coin. 'Nothing' fails validation of a transaction that
     -- has such a lock, so a caller that cannot answer refuses it.
+    -- 'Haskoin.Validation.lockTimeHeights' names the heights that a block
+    -- or a transaction asks about.
     medianTimeAt :: BlockHeight -> Maybe Timestamp
   }
+
+-- | What a block does to the set of unspent outputs, as both chains give it:
+-- enough to connect the block and to undo it.
+--
+-- Connect: remove every outpoint of 'spent', then add every coin of
+-- 'created', replacing a coin of the same outpoint. Undo: remove every
+-- outpoint of 'created', then put back every coin of 'spent'.
+-- "Haskoin.Validation.UtxoMap" does both for a 'Data.Map.Map'.
+--
+-- Two coinbases of the main networks of both chains (blocks 91842 and 91880)
+-- repeat earlier ones, and their coins replaced the earlier coins, which
+-- the nodes lost for good. Undoing them removes the coin and does not bring
+-- back the earlier one, as in the nodes.
+data CoinChanges = CoinChanges
+  { -- | the coins of earlier blocks that the block spends, in the order of
+    -- the inputs that spend them. A coin that the block makes and spends
+    -- itself is in neither list.
+    spent :: ![(OutPoint, Utxo)],
+    -- | the coins that the block makes and leaves unspent. An output that no
+    -- input can ever spend is no coin, as in the nodes.
+    created :: ![(OutPoint, Utxo)]
+  }
+  deriving (Eq, Show)

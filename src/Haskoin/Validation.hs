@@ -1,0 +1,536 @@
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE NoFieldSelectors #-}
+
+-- |
+-- Module      : Haskoin.Validation
+-- Copyright   : No rights reserved
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- One entry to the validation of both chains: hand it a t'Network', and it
+-- applies the rules of Bitcoin Core 32.1 or of Bitcoin Cash Node 29.2.0,
+-- whichever the 'chain' of the network names.
+--
+-- The rules themselves are in the modules of each chain
+-- ("Haskoin.Validation.BitcoinCore.Policy",
+-- "Haskoin.Validation.BitcoinCore.Block",
+-- "Haskoin.Validation.BitcoinCashNode.Policy",
+-- "Haskoin.Validation.BitcoinCashNode.Block"), which a caller that follows
+-- one chain may use directly, with every option they have. This module
+-- adds what a program that follows any chain needs: one function for each
+-- question, one type of result and of error, the choice between the two
+-- sides of the anchor, and the state that the rules of a block carry from
+-- one block to the next. See @doc\/validation\/README.md@ for the design.
+--
+-- = A transaction
+--
+-- 'validateTransaction' answers what the mempool of the node would answer
+-- for a transaction whose inputs it knows, with the default relay policy:
+-- the rules of relay, then the scripts. What needs a mempool (conflicts,
+-- replacement, the fee rate of a full mempool) is left to the caller.
+--
+-- = A block
+--
+-- 'processBlock' connects a block to the coins. Below the anchor of the
+-- network ("Haskoin.Validation.Anchor") it checks only the Merkle root and
+-- applies the coins; at the anchor and above it validates the block in full.
+-- The result holds what the caller writes to its set of coins, and keeps to
+-- undo the block (t'CoinChanges'), the fees, and the t'ChainState' to hand
+-- to the next block.
+--
+-- The header must have been connected first with
+-- 'Haskoin.Block.Headers.connectBlocks', which checks its work and pins the
+-- anchor; nothing here checks the header again.
+--
+-- = Where the chain stands
+--
+-- Validation is pure: the caller reads its coins and its headers first.
+-- 'blockContext' and 'transactionContext' read from the header chain what
+-- a block or a transaction needs: its height, the median time past of its
+-- parent, and the median time past at each height from which a relative
+-- lock time in seconds counts. Those heights depend on the coins spent, so
+-- 'lockTimeHeights' names them from the view of the coins, the lookups run
+-- in the monad of the store, and the t'ChainContext' that comes out is a
+-- plain value.
+--
+-- = Not re-exported by "Haskoin"
+--
+-- "Haskoin" does not re-export this module: its t'ChainContext' and
+-- t'Utxo' share field names with records of "Haskoin.Block" (@height@), and
+-- the per-chain modules that a caller may import beside it name their own
+-- types @BlockError@, @Policy@ and @TxError@. Import it on purpose.
+module Haskoin.Validation
+  ( -- * The chain of a network
+    Chain (..),
+
+    -- * Coins and chain facts
+    Utxo (..),
+    UtxoView,
+    CoinChanges (..),
+    ChainContext (..),
+
+    -- * The anchor
+    anchorHeight,
+    anchorHash,
+    isBelowAnchor,
+
+    -- * Where the chain stands, from the header chain
+    lockTimeHeights,
+    chainContextAt,
+    blockContext,
+    transactionContext,
+
+    -- * Errors
+    InvalidTx (..),
+    invalidTxReason,
+    InvalidBlock (..),
+    invalidBlockReason,
+
+    -- * A transaction
+    RelayPolicy (..),
+    defaultRelayPolicy,
+    AcceptedTx (..),
+    AcceptedDetails (..),
+    validateTransaction,
+    validateTransactionWith,
+
+    -- * The state of a chain between blocks
+    ChainState,
+    genesisState,
+    anchorState,
+    chainStateAbla,
+    chainStateFromAbla,
+
+    -- * A block
+    ProcessedBlock (..),
+    processBlock,
+    KnownScripts,
+    noKnownScripts,
+    processBlockSkipping,
+    processBlockParallel,
+
+    -- * A block in steps
+    PreparedBlock,
+    prepareBlock,
+    preparedJobs,
+    ScriptJob,
+    forceScriptJob,
+    finishPreparedBlock,
+  )
+where
+
+import Control.Monad (forM)
+import Control.Monad.Except (throwError)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
+import Data.Bits ((.&.))
+import Data.HashMap.Strict qualified as HashMap
+import Data.HashSet qualified as HashSet
+import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Word (Word64)
+import GHC.Conc (par, pseq)
+import Haskoin.Block.Common (Block (..), BlockHeight, headerHash)
+import Haskoin.Block.Headers (BlockHeaders, BlockNode (..), genesisBlock, getAncestor, mtp)
+import Haskoin.Network.Data (Chain (..), Network (..))
+import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash, txWitnessHash)
+import Haskoin.Validation.Anchor (anchorAblaState, anchorHash, anchorHeight, isBelowAnchor)
+import Haskoin.Validation.BitcoinCashNode.Abla (AblaState, blockAblaState, nextBlockLimit)
+import Haskoin.Validation.BitcoinCashNode.Block qualified as Cash
+import Haskoin.Validation.BitcoinCashNode.Interpreter qualified as CashScript
+import Haskoin.Validation.BitcoinCashNode.Policy qualified as CashPolicy
+import Haskoin.Validation.BitcoinCashNode.Transaction qualified as CashTx
+import Haskoin.Validation.BitcoinCore.Block qualified as Core
+import Haskoin.Validation.BitcoinCore.Policy qualified as CorePolicy
+import Haskoin.Validation.BitcoinCore.Transaction qualified as CoreTx
+import Haskoin.Validation.Common (ChainContext (..), CoinChanges (..), Utxo (..), UtxoView)
+
+-- | The heights whose median time past the relative lock times in seconds
+-- (BIP 68) of these transactions count from, for a block at this height (or
+-- the next block, for transactions of the mempool): for each input of a
+-- transaction of version 2 or more whose lock is in seconds, the height of
+-- the coin it spends less one (0 for a coin of the genesis block). A coin
+-- that the view does not know is taken to be made in the same block, at
+-- this height; if it does not exist, validation refuses the transaction
+-- anyway.
+--
+-- These are the heights at which 'medianTimeAt' of the t'ChainContext' must
+-- answer: give them to 'chainContextAt'. A height may be named that a rule
+-- does not need in the end (the lock of a transaction that is refused
+-- first, the version of a transaction that Bitcoin Cash Node reads as
+-- negative): reading one too many costs a lookup, never a wrong answer.
+lockTimeHeights :: BlockHeight -> UtxoView -> [Tx] -> [BlockHeight]
+lockTimeHeights height view txs =
+  Set.toAscList . Set.fromList $
+    [ if coinHeight == 0 then 0 else coinHeight - 1
+    | tx <- txs,
+      not (CoreTx.isCoinBase tx),
+      tx.version >= 2,
+      input <- tx.inputs,
+      input.sequence .&. CoreTx.sequenceLocktimeDisableFlag == 0,
+      input.sequence .&. CoreTx.sequenceLocktimeTypeFlag /= 0,
+      let coinHeight = maybe height (.height) (view input.outpoint)
+    ]
+
+-- | Read from the header chain where it stands for a child of this block:
+-- the height of the child, the median time past of the block, and the
+-- median time past of the blocks of its chain at these heights (from
+-- 'lockTimeHeights'). The lookups happen here, in the monad of the store;
+-- 'medianTimeAt' of the result answers from what was read, and 'Nothing' at
+-- any other height. A height above the block is left out. 'Left' when the
+-- store lacks a block of the chain.
+chainContextAt :: (BlockHeaders m) => BlockNode -> [BlockHeight] -> m (Either String ChainContext)
+chainContextAt parent heights = runExceptT $ do
+  past <- ExceptT (mtp parent)
+  times <- forM (filter (<= parent.height) heights) $ \h -> do
+    found <- lift (getAncestor h parent)
+    node <- maybe (throwError ("The store has no block at height " <> show h)) return found
+    t <- ExceptT (mtp node)
+    return (h, t)
+  let table = Map.fromList times
+  return
+    ChainContext
+      { height = parent.height + 1,
+        medianTimePast = past,
+        medianTimeAt = \h -> Map.lookup h table
+      }
+
+-- | 'chainContextAt' for a block whose parent is this node, with the heights
+-- that the block needs, given the view of the coins it spends.
+blockContext :: (BlockHeaders m) => BlockNode -> UtxoView -> Block -> m (Either String ChainContext)
+blockContext parent view block = chainContextAt parent (lockTimeHeights (parent.height + 1) view block.txs)
+
+-- | 'chainContextAt' for a transaction of the mempool, with the best block
+-- of the chain, given the view of the coins it spends.
+transactionContext :: (BlockHeaders m) => BlockNode -> UtxoView -> Tx -> m (Either String ChainContext)
+transactionContext best view tx = chainContextAt best (lockTimeHeights (best.height + 1) view [tx])
+
+-- | Why a transaction is refused, by the rules of the chain of the network.
+data InvalidTx
+  = -- | by Bitcoin Core
+    InvalidBitcoinTx !CoreTx.TxError
+  | -- | by Bitcoin Cash Node
+    InvalidBitcoinCashTx !CashTx.TxError
+  deriving (Eq, Show)
+
+-- | The reject string of the node, such as @bad-txns-vin-empty@.
+invalidTxReason :: InvalidTx -> Text
+invalidTxReason e = case e of
+  InvalidBitcoinTx t -> CoreTx.rejectReason t
+  InvalidBitcoinCashTx t -> CashTx.rejectReason t
+
+-- | Why a block is refused, by the rules of the chain of the network.
+data InvalidBlock
+  = -- | by Bitcoin Core
+    InvalidBitcoinBlock !Core.BlockError
+  | -- | by Bitcoin Cash Node
+    InvalidBitcoinCashBlock !Cash.BlockError
+  deriving (Eq, Show)
+
+-- | The reject string of the node, such as @bad-txnmrklroot@.
+invalidBlockReason :: InvalidBlock -> Text
+invalidBlockReason e = case e of
+  InvalidBitcoinBlock b -> CoreTx.rejectReason b
+  InvalidBitcoinCashBlock b -> Cash.blockRejectReason b
+
+-- | The settings of relay of both nodes. A network uses the one of its
+-- chain; the other is ignored. One record for both, rather than one type for
+-- each chain, so that a program that follows any network keeps one value.
+data RelayPolicy = RelayPolicy
+  { -- | the settings of Bitcoin Core
+    bitcoin :: !CorePolicy.Policy,
+    -- | the settings of Bitcoin Cash Node
+    bitcoinCash :: !CashPolicy.Policy
+  }
+  deriving (Eq, Show)
+
+-- | The defaults of both nodes, those of a node started with no option on
+-- the main network. The nodes accept non-standard transactions by default
+-- on some test networks; this policy refuses them everywhere, the safe
+-- choice for a transaction to publish.
+defaultRelayPolicy :: RelayPolicy
+defaultRelayPolicy = RelayPolicy CorePolicy.defaultPolicy CashPolicy.defaultPolicy
+
+-- | A transaction that the mempool of the node would take.
+data AcceptedTx = AcceptedTx
+  { -- | its fee, in satoshis
+    fee :: !Word64,
+    -- | the coin that each input spends, in order
+    coins :: ![Utxo],
+    -- | what the node of the chain found
+    details :: !AcceptedDetails
+  }
+  deriving (Eq, Show)
+
+-- | The result of the module of the chain, with what only that chain has:
+-- the virtual size and the signature operation cost on Bitcoin, the
+-- signature checks and the metrics of each script on Bitcoin Cash.
+data AcceptedDetails
+  = AcceptedOnBitcoin !CorePolicy.RelayResult
+  | AcceptedOnBitcoinCash !CashPolicy.Accepted
+  deriving (Eq, Show)
+
+-- | 'validateTransactionWith' the 'defaultRelayPolicy'.
+validateTransaction :: Network -> ChainContext -> UtxoView -> Tx -> Either InvalidTx AcceptedTx
+validateTransaction = validateTransactionWith defaultRelayPolicy
+
+-- | Whether the mempool of the node would take this transaction, as far as
+-- that can be told without a mempool: the relay rules, then the script of
+-- every input. 'Haskoin.Validation.BitcoinCore.Policy.acceptTransaction' on
+-- Bitcoin, 'Haskoin.Validation.BitcoinCashNode.Policy.acceptToMemoryPool'
+-- on Bitcoin Cash: their headers list the steps.
+--
+-- The context is that of the next block (see 'transactionContext'). The
+-- view holds the coins of the chain and those of unconfirmed transactions
+-- that the caller holds, the latter at the height of the next block.
+validateTransactionWith :: RelayPolicy -> Network -> ChainContext -> UtxoView -> Tx -> Either InvalidTx AcceptedTx
+validateTransactionWith policy net ctx view tx = case net.chain of
+  Bitcoin -> do
+    r <- either (Left . InvalidBitcoinTx) Right (CorePolicy.acceptTransaction policy.bitcoin ctx view tx)
+    return AcceptedTx {fee = fromIntegral r.fee, coins = r.coins, details = AcceptedOnBitcoin r}
+  BitcoinCash -> do
+    r <- either (Left . InvalidBitcoinCashTx) Right (CashPolicy.acceptToMemoryPool policy.bitcoinCash net ctx view tx)
+    return AcceptedTx {fee = r.fee, coins = r.coins, details = AcceptedOnBitcoinCash r}
+
+-- | What the rules of a block carry from one block to the next, besides the
+-- coins: on Bitcoin Cash, the state of the adaptive block size limit
+-- ("Haskoin.Validation.BitcoinCashNode.Abla"); on Bitcoin, nothing. The
+-- caller keeps the state that 'processBlock' returns for a block with that
+-- block, and hands it to 'processBlock' for its child.
+--
+-- Opaque, so that a program can carry it without knowing the chain. It
+-- starts at the genesis block ('genesisState'), or at the anchor
+-- ('anchorState') for a caller that starts from a snapshot of the coins
+-- there. 'chainStateAbla' and 'chainStateFromAbla' store and restore it.
+newtype ChainState = ChainState (Maybe AblaState)
+  deriving (Eq, Show)
+
+-- | The state after the genesis block. On Bitcoin Cash the adaptive block
+-- size limit starts at the genesis block of regtest, so its state there is
+-- the initial one; elsewhere it starts later, and there is none yet.
+genesisState :: Network -> ChainState
+genesisState net = case net.chain of
+  Bitcoin -> ChainState Nothing
+  BitcoinCash -> ChainState (blockAblaState net 0 Nothing (Cash.blockSize (genesisBlock net)))
+
+-- | The state after the parent of the anchor: what 'processBlock' takes to
+-- validate the anchor, for a caller whose coins are those of the chain up
+-- to that parent. Where the anchor is the genesis block, the state after
+-- it, to validate block 1 ('genesisState'). 'Nothing' on a network of
+-- Bitcoin Cash whose state at the anchor the library does not know (see
+-- 'Haskoin.Validation.Anchor.anchorAblaState'): the caller replays its
+-- chain, or gives the state with 'chainStateFromAbla'.
+anchorState :: Network -> Maybe ChainState
+anchorState net
+  | anchorHeight net == 0 = Just (genesisState net)
+  | otherwise = case net.chain of
+      Bitcoin -> Just (ChainState Nothing)
+      BitcoinCash -> ChainState . Just <$> anchorAblaState net
+
+-- | The state of the adaptive block size limit within, 'Nothing' on
+-- Bitcoin, and on Bitcoin Cash before the activation of the algorithm.
+chainStateAbla :: ChainState -> Maybe AblaState
+chainStateAbla (ChainState s) = s
+
+-- | A state from that of the adaptive block size limit, as stored. On
+-- Bitcoin any state is the same: give 'Nothing'.
+chainStateFromAbla :: Maybe AblaState -> ChainState
+chainStateFromAbla = ChainState
+
+-- | A block connected to the coins.
+data ProcessedBlock = ProcessedBlock
+  { -- | what to do to the coins, and to undo
+    changes :: !CoinChanges,
+    -- | the fees of its transactions, in satoshis
+    fees :: !Word64,
+    -- | the state to hand to 'processBlock' for its child
+    state :: !ChainState,
+    -- | whether its rules were checked: 'False' below the anchor
+    validated :: !Bool
+  }
+  deriving (Eq, Show)
+
+-- | Connect a block to the coins, as the node of the chain of the network
+-- connects a block that extends its best chain.
+--
+-- * The genesis block changes nothing, as in the nodes: its coinbase cannot
+--   be spent.
+-- * Below the anchor ('isBelowAnchor' at the height of the context): its
+--   Merkle root is checked, so that its transactions are those of its
+--   header, and its coins are applied: every input must spend a coin of
+--   the view or of the block. No other rule is checked: the work of the
+--   chain that reaches the anchor vouches for it.
+-- * At the anchor and above: every rule of a block, the scripts included,
+--   in the order of the node, so that the reason is the one the node gives.
+--
+-- Takes the network, the state after the parent, the context of the block
+-- (its height and the median time past of its parent, from 'blockContext'),
+-- and a view of the coins of earlier blocks that it spends. On Bitcoin the
+-- view must also answer 'Nothing' for the outputs that the block makes,
+-- unless they are unspent (BIP 30; a 'Haskoin.Validation.UtxoMap.UtxoMap'
+-- does).
+processBlock :: Network -> ChainState -> ChainContext -> UtxoView -> Block -> Either InvalidBlock ProcessedBlock
+processBlock = processBlockSkipping noKnownScripts
+
+-- | The transactions whose scripts the caller has verified already with the
+-- flags of a block, most often when they entered its mempool, as the script
+-- cache of the node knows them: for such a transaction, the number of its
+-- signature checks; 'Nothing' for any other, whose scripts are run.
+--
+-- On Bitcoin the number is not used, and a transaction must be known by its
+-- witness id: its witness is part of what was verified. On Bitcoin Cash the
+-- number is that of 'Haskoin.Validation.BitcoinCashNode.Policy.Accepted'
+-- (@sigChecks@), which counts against the limit of the block. A transaction
+-- that 'validateTransaction' took passed the flags of relay, which hold
+-- those of a block.
+type KnownScripts = Tx -> Maybe Int
+
+-- | No transaction known: every script is run.
+noKnownScripts :: KnownScripts
+noKnownScripts = const Nothing
+
+-- | 'processBlock' that does not run again the scripts of the transactions
+-- that the caller knows (see 'KnownScripts').
+processBlockSkipping ::
+  KnownScripts ->
+  Network ->
+  ChainState ->
+  ChainContext ->
+  UtxoView ->
+  Block ->
+  Either InvalidBlock ProcessedBlock
+processBlockSkipping known net st ctx view block =
+  prepareBlock known net st ctx view block >>= finishPreparedBlock
+
+-- | 'processBlockSkipping' with the script checks run in parallel, as
+-- sparks of the runtime ('GHC.Conc.par'): one for each input. A program
+-- built with @-threaded@ and run with @+RTS -N@ checks them on every core;
+-- otherwise this is 'processBlockSkipping'. The result is the same.
+processBlockParallel ::
+  KnownScripts ->
+  Network ->
+  ChainState ->
+  ChainContext ->
+  UtxoView ->
+  Block ->
+  Either InvalidBlock ProcessedBlock
+processBlockParallel known net st ctx view block = do
+  p <- prepareBlock known net st ctx view block
+  foldr (\j rest -> forceScriptJob j `par` rest) () (preparedJobs p) `pseq` finishPreparedBlock p
+
+-- | A block whose rules have been checked but its scripts: 'prepareBlock'
+-- makes it, 'finishPreparedBlock' runs or reads its script checks. Between
+-- the two, a caller may force the 'preparedJobs' in parallel by any means
+-- (threads with 'Control.Exception.evaluate', sparks), and
+-- 'finishPreparedBlock' reads their results instead of computing them
+-- again.
+data PreparedBlock = PreparedBlock
+  { processed :: !ProcessedBlock,
+    -- | lazy: the checks are computed when read
+    pending :: Pending
+  }
+
+-- | The script checks of a block, as the module of its chain gives them.
+data Pending
+  = NoScripts
+  | BitcoinScripts [CoreTx.ScriptCheck]
+  | BitcoinCashScripts Cash.BlockResult [[Either CashScript.ScriptError CashScript.ScriptMetrics]]
+
+-- | The check of the script of one input, computed when forced.
+data ScriptJob
+  = BitcoinJob CoreTx.ScriptCheck
+  | BitcoinCashJob (Either CashScript.ScriptError CashScript.ScriptMetrics)
+
+-- | Compute a check. Its result is kept, and 'finishPreparedBlock' reads it.
+forceScriptJob :: ScriptJob -> ()
+forceScriptJob j = case j of
+  BitcoinJob c -> c.result `seq` ()
+  BitcoinCashJob r -> r `seq` ()
+
+-- | The script checks of a prepared block, one for each input whose script
+-- is still to run, in the order of the block. None below the anchor.
+preparedJobs :: PreparedBlock -> [ScriptJob]
+preparedJobs p = case p.pending of
+  NoScripts -> []
+  BitcoinScripts cs -> map BitcoinJob cs
+  BitcoinCashScripts _ rs -> map BitcoinCashJob (concat rs)
+
+-- | Every rule of 'processBlockSkipping' but the scripts. A refusal here is
+-- the refusal of the block; a block that passes is valid when its script
+-- checks pass too ('finishPreparedBlock').
+prepareBlock ::
+  KnownScripts ->
+  Network ->
+  ChainState ->
+  ChainContext ->
+  UtxoView ->
+  Block ->
+  Either InvalidBlock PreparedBlock
+prepareBlock known net (ChainState parent) ctx view block
+  | headerHash block.header == headerHash net.genesisHeader =
+      Right (PreparedBlock (ProcessedBlock (CoinChanges [] []) 0 (genesisState net) True) NoScripts)
+  | isBelowAnchor net ctx.height = case net.chain of
+      Bitcoin -> do
+        coins <- either (Left . InvalidBitcoinBlock) Right (Core.applyBlock view ctx.height block)
+        let changes = CoinChanges coins.spent coins.created
+        return (PreparedBlock (ProcessedBlock changes (feesBelowAnchor changes block) (ChainState parent) False) NoScripts)
+      BitcoinCash -> do
+        ch <- either (Left . InvalidBitcoinCashBlock) Right (Cash.applyBlockBelowAnchor ctx.height view block)
+        let changes = CoinChanges ch.spent ch.created
+            next = blockAblaState net ctx.height parent (Cash.blockSize block)
+        return (PreparedBlock (ProcessedBlock changes (feesBelowAnchor changes block) (ChainState next) False) NoScripts)
+  | otherwise = case net.chain of
+      Bitcoin -> do
+        r <- either (Left . InvalidBitcoinBlock) Right (Core.validateBlockWithoutScripts net ctx view block)
+        let skip = HashSet.fromList [txWitnessHash t | t <- block.txs, isJust (known t)]
+            changes = CoinChanges r.coins.spent r.coins.created
+        return
+          PreparedBlock
+            { processed = ProcessedBlock changes r.fees (ChainState Nothing) True,
+              pending = BitcoinScripts (Core.blockScriptChecks skip r)
+            }
+      BitcoinCash -> do
+        let cached = Map.fromList [(txHash t, n) | t <- block.txs, Just n <- [known t]]
+            limit = nextBlockLimit net parent
+        r <-
+          either (Left . InvalidBitcoinCashBlock) Right $
+            Cash.checkBlockRules (`Map.lookup` cached) net ctx limit view block
+        let changes = CoinChanges r.changes.spent r.changes.created
+            next = blockAblaState net ctx.height parent r.size
+        return
+          PreparedBlock
+            { processed = ProcessedBlock changes r.fees (ChainState next) True,
+              pending = BitcoinCashScripts r (Cash.scriptChecks r)
+            }
+
+-- | The end of 'processBlockSkipping': the verdict of the script checks of
+-- a prepared block, in the order of the block, as the node of the chain
+-- gives it; then the block.
+finishPreparedBlock :: PreparedBlock -> Either InvalidBlock ProcessedBlock
+finishPreparedBlock p = case p.pending of
+  NoScripts -> Right p.processed
+  BitcoinScripts cs -> either (Left . InvalidBitcoinBlock) (const (Right p.processed)) (Core.runScriptChecks cs)
+  BitcoinCashScripts r rs -> either (Left . InvalidBitcoinCashBlock) (const (Right p.processed)) (Cash.finishBlock r rs)
+
+-- | The fees of a block below the anchor, whose rules are not checked: what
+-- the inputs of its transactions but the coinbase spend, less what their
+-- outputs pay. The coins come from those it spent of earlier blocks and
+-- from its own outputs.
+feesBelowAnchor :: CoinChanges -> Block -> Word64
+feesBelowAnchor changes block = fromInteger (max 0 (sum (map fee block.txs)))
+  where
+    own = [(OutPoint (txHash t) i, o.value) | t <- block.txs, (i, o) <- zip [0 ..] t.outputs]
+    values = HashMap.fromList ([(op, u.output.value) | (op, u) <- changes.spent] <> own)
+    fee :: Tx -> Integer
+    fee t
+      | CoreTx.isCoinBase t = 0
+      | otherwise =
+          sum [maybe 0 toInteger (HashMap.lookup i.outpoint values) | i <- t.inputs]
+            - sum (map (toInteger . (.value)) t.outputs)

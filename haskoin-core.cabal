@@ -60,6 +60,7 @@ extra-source-files:
     data/slip39_split.json
     data/slip39_vectors.json
     data/taproot_mainnet_spends.json
+    data/bchn_abla_anchor_sizes.txt
     data/bip39_wordlist.txt
     data/slip39_wordlist.txt
     data/test_vectors_aserti3-2d_run01.txt
@@ -161,6 +162,8 @@ library
       Haskoin.Util.Helpers
       Haskoin.Util.Liquid
       Haskoin.Util.Marshal
+      Haskoin.Validation
+      Haskoin.Validation.Anchor
       Haskoin.Validation.BitcoinCashNode.Abla
       Haskoin.Validation.BitcoinCashNode.Block
       Haskoin.Validation.BitcoinCashNode.Interpreter
@@ -189,6 +192,7 @@ library
       Haskoin.Validation.BitcoinCore.Transaction
       Haskoin.Validation.Common
       Haskoin.Validation.UtxoHash
+      Haskoin.Validation.UtxoMap
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
       Haskoin.Crypto.Keys.Extended.PathIndex

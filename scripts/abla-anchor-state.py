@@ -13,8 +13,9 @@ same arithmetic as nextBlockState of Haskoin.Validation.BitcoinCashNode.Abla).
 NETWORK is bch or bchtest4 (the stores of api.haskoin.com). With --sizes,
 the sizes are read from FILE ("height size" lines) instead of the store;
 without it they are fetched. With --compact, FILE gets the blocks that the
-state depends on, "height size" for each, which the test of the anchor
-reads (data/bchn_abla_anchor_sizes.txt):
+state depends on, "network height size" for each; the test of the anchor
+reads those of both networks, one file after the other, from
+data/bchn_abla_anchor_sizes.txt:
 
   While the control size and the elastic buffer are at their floors, and the
   last block was at most 1.5 times smaller than the control size (on the
@@ -144,7 +145,7 @@ def main():
     if args.compact:
         with open(args.compact, "w") as f:
             for height in sorted(set(keep)):
-                f.write("%d %d\n" % (height, sizes[height]))
+                f.write("%s %d %d\n" % (args.network, height, sizes[height]))
     print(json.dumps({"network": args.network, "height": high, "blockSize": state[0],
                       "controlBlockSize": state[1], "elasticBufferSize": state[2]}))
 
