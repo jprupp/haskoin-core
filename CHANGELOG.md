@@ -7,13 +7,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
-This version breaks backwards compatibility in eight places: the six
+This version breaks backwards compatibility in nine places: the six
 functions that give a nested SegWit address take the network, six functions
 of the difficulty rules return `Either`, the map of the memory header store
 is keyed by the whole block hash, `bloomRelevantUpdate` takes the network,
 `RejectCode` is a byte with names, `BadPayload` carries the payload,
-`psbtFee` takes the network, and the test helper `SerialBox` asks for the
-cereal and binary instances of its type. See "Changed" below.
+`psbtFee` takes the network, the test helper `SerialBox` asks for the
+cereal and binary instances of its type, and the index of a derivation path
+step is a `PathIndex`, which needs GHC 9.10. See "Changed" below.
 
 ### Added
 
@@ -187,6 +188,74 @@ cereal and binary instances of its type. See "Changed" below.
   where they were only read.
 
 ### Changed
+
+- **The index of a derivation path step is a `PathIndex`, which cannot be
+  out of range, and the path builders cannot fail.** `PathIndex`, in
+  `Haskoin.Crypto.Keys.Extended`, holds 0 to 2^31 - 1, the index of a step
+  without its hard bit; its constructor is not exported. The path builders
+  `(:|)` and `(:/)` took a `KeyIndex` (`Word32`) and threw
+  `DerivationException` for 2^31 or more, so an index that came from outside
+  could stop a program far from where it came in, and a hardened index
+  written with its hard bit (`0x8000002c` for `44'`) did not compile into an
+  error. They are now plain constructors that take a `PathIndex`. A constant
+  is written with `idx`, whose index is a type-level number given as a
+  required type argument, and the compiler refuses one of 2^31 or more:
+
+  ```haskell
+  Deriv :| idx 84 :| idx 0 :| idx 0 :: HardPath
+  -- idx 2147483648 does not compile:
+  --   Cannot satisfy: 2147483648 <= 2147483647
+  ```
+
+  A number known at run time goes through `pathIndex :: Word32 -> Maybe
+  PathIndex`, and `fromPathIndex` gives it back. `splitKeyIndex` splits a
+  child number with its hard bit, such as the field `index` of an extended
+  key, and `hardKeyIndex` joins it again. `PathIndex` has no `Num` instance
+  on purpose: a bare literal of such a type goes through `fromInteger` at
+  run time, where an index out of range must throw or wrap around, and a
+  wrapped index silently names another key. It has no `Enum` instance
+  either. `Show` writes `idx 44`, and `Read` reads it back.
+
+  `KeyIndex` stays, for a whole child number with the hard bit: the field
+  `index` of `XPrvKey` and `XPubKey`, their binary form, `pathToList` and
+  `listToPath`. The texts, JSON and binary forms of the path types,
+  `ParsedPath` and `Bip32PathIndex` are as before.
+
+  The types that changed, `KeyIndex` before:
+
+  ```haskell
+  (:|) :: HardOrAny t => DerivPathI t -> PathIndex -> DerivPathI t
+  (:/) :: AnyOrSoft t => DerivPathI t -> PathIndex -> DerivPathI t
+  data Bip32PathIndex = Bip32HardIndex PathIndex | Bip32SoftIndex PathIndex
+  prvSubKey, hardSubKey :: XPrvKey -> PathIndex -> Either String XPrvKey
+  pubSubKey :: XPubKey -> PathIndex -> Either String XPubKey
+  prvSubKeys, hardSubKeys :: XPrvKey -> PathIndex -> Either String [(XPrvKey, PathIndex)]
+  pubSubKeys :: XPubKey -> PathIndex -> Either String [(XPubKey, PathIndex)]
+  xPrvChild :: XPrvKey -> PathIndex
+  xPubChild :: XPubKey -> PathIndex
+  cycleIndex :: PathIndex -> [PathIndex]
+  deriveAddr, deriveWitnessAddr :: XPubKey -> PathIndex -> Either String (Address, PubKey)
+  deriveCompatWitnessAddr :: Network -> XPubKey -> PathIndex -> Either String (Address, PubKey)
+  deriveAddrs, deriveWitnessAddrs :: XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+  deriveCompatWitnessAddrs ::
+    Network -> XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+  deriveMSAddr :: [XPubKey] -> Int -> PathIndex -> Either String (Address, RedeemScript)
+  deriveMSAddrs :: [XPubKey] -> Int -> PathIndex -> Either String [(Address, RedeemScript, PathIndex)]
+  derivePathAddr :: XPubKey -> SoftPath -> PathIndex -> Either String (Address, PubKey)
+  derivePathAddrs :: XPubKey -> SoftPath -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+  derivePathMSAddr :: [XPubKey] -> SoftPath -> Int -> PathIndex -> Either String (Address, RedeemScript)
+  derivePathMSAddrs ::
+    [XPubKey] -> SoftPath -> Int -> PathIndex -> Either String [(Address, RedeemScript, PathIndex)]
+  ```
+
+  The derivations keep their `Either` for a parent at depth 255 and for the
+  child that BIP 32 calls invalid, but "Invalid child derivation index" is
+  no longer one of their errors. `cycleIndex` always has its list.
+  `DerivationException` is gone, since nothing throws it. The generator
+  `arbitraryPathIndex` is new in `Haskoin.Util.Arbitrary.Keys`.
+
+  Required type arguments came with GHC 9.10, so the lower bound of `base`
+  is 4.20. A caller needs no language extension to write `idx 44`.
 
 - **`Hash512`, `Hash256` and `Hash160` have no field `get`: `h.get` still
   gives the bytes, and a record update of them no longer compiles.** The

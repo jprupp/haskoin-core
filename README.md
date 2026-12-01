@@ -98,8 +98,9 @@ source and enable its recovery module with `./configure --enable-module-recovery
 
 ### Compiler
 
-The library is tested with GHC 9.10 and 9.12. It cannot build below GHC 9.2,
-because it uses `OverloadedRecordDot`.
+The library is tested with GHC 9.10 and 9.12. It cannot build below GHC 9.10,
+because `idx`, which writes the index of a derivation path step, takes a
+required type argument. Your own code needs no language extension to call it.
 
 ### With Cabal
 
@@ -158,7 +159,7 @@ main = do
   let accountPub = deriveXPubKey account
   -- The remaining steps only need the public key.
   receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
-  (address, _publicKey) <- either fail pure (deriveWitnessAddr receiving 0)
+  (address, _publicKey) <- either fail pure (deriveWitnessAddr receiving (idx 0))
   print (addrToText btc address)
   -- => Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 ```
@@ -245,13 +246,12 @@ you do not control:
   them as literals. Those instances call `error` on bad input. For input you
   do not control, use `hexToTxHash`, `hexToBlockHash`, `parsePath` and
   `textToAddr`.
-- The derivation functions of extended keys that return no `Maybe` or `Either`
-  throw `DerivationException` for a key or a path that has no such child:
-  `derivePath`, `derivePubPath`, `prvSubKey`, `pubSubKey`, `hardSubKey`,
-  `deriveAddr` and the other address functions. For a key or a path you do
-  not control, use `tryDerivePath`, `tryDerivePubPath`, `tryPrvSubKey`,
-  `tryPubSubKey`, `tryHardSubKey` and `applyPath`, which return
-  `Either String`. See [Extended keys](#extended-keys).
+
+The derivation functions of extended keys throw nothing: they return
+`Either String`. The index of a path step is a `PathIndex`, which cannot be
+out of range, so a constant index is checked by the compiler and an index
+read at run time is checked once, by `pathIndex`. See
+[Extended keys](#extended-keys).
 
 ### Amounts
 
@@ -438,7 +438,7 @@ print (xPubExport btc accountPub)
 
 -- The account's public key derives all its receiving addresses.
 receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
-addresses <- either fail pure (map (\(address, _, _) -> address) <$> deriveWitnessAddrs receiving 0)
+addresses <- either fail pure (map (\(address, _, _) -> address) <$> deriveWitnessAddrs receiving (idx 0))
 print (map (addrToText btc) (take 2 addresses))
 -- => [Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",Just "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"]
 ```
@@ -452,8 +452,8 @@ Pick the address function that matches the wallet standard:
 | BIP-84   | P2WPKH              | `m/84'/0'/0'` | `deriveWitnessAddr`       | `deriveWitnessAddrs`       |
 | BIP-86   | Taproot             | `m/86'/0'/0'` | See [Taproot](#taproot)   |                            |
 
-The two functions of BIP-49 take the network first, and return `Nothing` on a
-network without SegWit: `deriveCompatWitnessAddr btc account 0`. A nested
+The two functions of BIP-49 take the network first, and return `Left` on a
+network without SegWit: `deriveCompatWitnessAddr btc account (idx 0)`. A nested
 SegWit address is an ordinary P2SH address, so it has a text on Bitcoin Cash
 too, and there any miner can take the coins sent to it. See
 [Bitcoin Cash](#bitcoin-cash).
@@ -462,28 +462,53 @@ too, and there any miner can take the coins sent to it. See
 `xPrvImport` and `xPubImport` read them back, and refuse white space around
 the key, as `fromWif` does. The `ypub` and `zpub` prefixes are not supported.
 
+#### Indices and paths in code
+
+The index of a path step is a `PathIndex`: 0 to 2^31 - 1, without the hard
+bit, which the step holds apart. `:|` is a hardened step and `:/` a soft one.
+Write a constant index with `idx`, which the compiler checks:
+
+```haskell
+let account = Deriv :| idx 84 :| idx 0 :| idx 0 :: HardPath
+    change = Deriv :/ idx 1 :: SoftPath
+print (account ++/ change)
+-- => DerivPath "/84'/0'/0'/1"
+```
+
+`idx 2147483648` does not compile: GHC says
+`Cannot satisfy: 2147483648 <= 2147483647`. That catches the usual mistake
+of a hardened index written with its hard bit, such as `0x8000002c` for
+`44'`. There is no `Num` instance, so a bare `44` is not an index: a literal
+of a type of its own goes through `fromInteger` at run time, where the
+compiler cannot check it, and an index out of range would have to throw, or
+wrap around and silently name another key.
+
+An index known only at run time goes through `pathIndex`, which returns
+`Nothing` for 2^31 or more, and `fromPathIndex` gives the number back:
+
+```haskell
+print (pathIndex 7, pathIndex 2147483648)
+-- => (Just (idx 7),Nothing)
+```
+
+A `KeyIndex` is a whole child number, with the hard bit set for a hardened
+child: the field `index` of an extended key, and the numbers of `pathToList`
+and `listToPath`. `splitKeyIndex` turns one into the hard bit and a
+`PathIndex`.
+
+#### Keys without the child
+
 Not every key has the child you ask for. BIP-32 writes the depth of a key in
 one byte, so a key at depth 255 has no children, and a path cannot lead below
-that depth. The index of a child is below 2^31, for a hardened child too.
-`xPubImport` and `xPrvImport` read a key at depth 255, as Bitcoin Core does,
-so such a key can come from another party. The functions above are for keys
-and paths that your program made: `derivePath`, `derivePubPath` and the
-address functions throw `DerivationException` in these cases, and the
-exception comes when the key or the address is first used, which can be far
-from the call. For an extended key or a path that comes from outside, do one
-of these:
-
-- Check the key once, before you derive from it: a key at depth `d` has
-  descendants for `255 - d` steps.
-- Derive with the functions that return `Either String`: `tryPubSubKey`,
-  `tryPrvSubKey` and `tryHardSubKey` for one step, `tryDerivePubPath` and
-  `tryDerivePath` for a path. The address functions have no such form of
-  their own: `xPubAddr <$> tryPubSubKey key 0` gives the address of
-  `deriveAddr key 0`. `xPubWitnessAddr` and `xPubCompatWitnessAddr btc` take
-  the place of `xPubAddr` for the other two kinds.
-
-The multisig functions `deriveMSAddr`, `deriveMSAddrs`, `derivePathMSAddr`
-and `derivePathMSAddrs` return `Either String` and do not throw.
+that depth. `xPubImport` and `xPrvImport` read a key at depth 255, as Bitcoin
+Core does, so such a key can come from another party. The derivation
+functions return `Either String` for that case, and for the child key that
+BIP-32 calls invalid, which happens less than once in 2^127 derivations:
+`prvSubKey`, `pubSubKey` and `hardSubKey` for one step, `derivePath` and
+`derivePubPath` for a path, the address functions and the multisig
+functions. None of them throws. To meet only the last case, check the key
+once, before you derive from it: a key at depth `d` has descendants for
+`255 - d` steps.
 
 `parsePath` reads a path at run time. It returns a `ParsedPath`, which
 `applyPath` applies to a private or a public key.
