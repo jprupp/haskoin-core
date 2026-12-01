@@ -23,7 +23,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Network.Common (VarInt (..))
-import Haskoin.Network.Constants (bch)
+import Haskoin.Network.Constants (bch, bchRegTest)
 import Haskoin.Network.Data (getNetworkTx)
 import Haskoin.Script.CashToken (NFToken (..), TokenCapability (..), TokenData (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..))
@@ -214,6 +214,8 @@ runLibauth root = do
             [String "2026", String ident, String testStd, String evalStd, String reason] <- [toList a]
           ]
   counts <- newIORef (Map.empty :: Map.Map Text Int)
+  failures <- newIORef ([] :: [String])
+  let assertFailure' msg = modifyIORef' failures (msg :)
   let count k = modifyIORef' counts (Map.insertWith (+) k 1)
   forM_ [("invalid", "I"), ("nonstandard", "N"), ("standard", "S")] $ \(std, letter) -> do
     let dir = dataDir </> "vmb_tests" </> ("bch_2026_" <> std)
@@ -235,12 +237,12 @@ runLibauth root = do
             Just r | ours r -> do
               count r
               unless (mine == Just r) $
-                assertFailure
+                assertFailure'
                   (T.unpack (T.unwords [v.ident, T.pack letter, evalLetter, "expected", r, "got", tshow mine]))
             _ -> do
               count "(scripts decide)"
               unless (mine == Nothing) $
-                assertFailure
+                assertFailure'
                   ( T.unpack
                       (T.unwords [v.ident, T.pack letter, evalLetter, "expected", tshow expected, "got", tshow mine])
                   )
@@ -248,6 +250,9 @@ runLibauth root = do
   -- printed for the report of the run
   putStrLn ""
   forM_ (Map.toList final) $ \(k, n) -> putStrLn ("    " <> T.unpack k <> ": " <> show n)
+  bad <- readIORef failures
+  unless (null bad) $
+    assertFailure (unlines (show (length bad) <> " failures:" : take 30 (reverse bad)))
   where
     tshow :: (Show a) => a -> Text
     tshow = T.pack . show
@@ -315,7 +320,7 @@ libauthRun standard v
             | o <- v.coins
             ]
         else Nothing
-  | otherwise = case acceptToMemoryPool policy bch ctx view v.tx of
+  | otherwise = case acceptToMemoryPool policy bchRegTest ctx view v.tx of
       Left (TxMissingInputs _) -> Just "Missing inputs"
       Left e -> Just (rejectReason e)
       Right _ -> Nothing
