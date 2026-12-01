@@ -180,7 +180,10 @@ recipe net = \case
   LongProgramPush ->
     Recipe <$> witnessInput <*> pure True <*> pure (onInputScript longerPush)
   HighS ->
-    Recipe <$> oneof (arbitraryLegacySigInput net : [witnessInput | net.segWit]) <*> arbitrary <*> pure (return . withHighS)
+    Recipe
+      <$> oneof (arbitraryLegacySigInput net : [witnessInput | net.segWit])
+      <*> arbitrary
+      <*> pure (return . withHighS)
   HybridKey -> do
     secret <- arbitraryPrivateKey
     let shown = hybridKey (derivePubKey secret.key)

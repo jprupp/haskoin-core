@@ -57,10 +57,10 @@ unmarshalLazy s = runGetS (marshalGetAll s) . Lazy.toStrict
 -- | Read a value and require that the input ends there.
 marshalGetAll :: (Marshal s a, MonadGet m) => s -> m a
 marshalGetAll s = do
-  value <- marshalGet s
+  result <- marshalGet s
   done <- isEmpty
   unless done $ fail "unmarshal: bytes left over after the value"
-  return value
+  return result
 
 -- | Write a value of an ordinary 'Serial' type to bytes. It is the
 -- counterpart of 'marshal' for the types that need nothing to be read or
@@ -96,10 +96,10 @@ encodeSerial x = encodeDirect (serialize x)
 -- 'Haskoin.Address.scriptToAddressBS' pays for every script it parses.
 decodeSerial :: (Serial a) => ByteString -> Either String a
 decodeSerial = decodeDirect $ do
-  value <- deserialize
+  result <- deserialize
   done <- isEmpty
   unless done $ fail "decodeSerial: bytes left over after the value"
-  return value
+  return result
 {-# INLINE decodeSerial #-}
 
 class MarshalJSON s a | a -> s where
