@@ -110,7 +110,10 @@ encodeBase58 bs =
     ten k !w acc = let !d = fromIntegral (w `rem` 58) in ten (k - 1) (w `quot` 58) (d : acc)
 
 -- | Decode a 'Base58'-encoded 'Text' to a 'ByteString'. Returns 'Nothing' if
--- the input contains any character outside the 'Base58' alphabet.
+-- the input contains any character outside the 'Base58' alphabet. White space
+-- is one, also before and after the digits, where @DecodeBase58@ of Bitcoin
+-- Core skips it: the readers of addresses and keys built on this function
+-- refuse a text with white space around it, and the caller trims.
 --
 -- The time this takes grows with the square of the length of the input,
 -- since the digits are accumulated into one big number. Bound the length

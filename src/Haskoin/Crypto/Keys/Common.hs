@@ -223,7 +223,8 @@ tweakSecKey k =
 -- | Decode a Casascius mini private key, as the Bitcoin wiki describes the
 -- format (<https://en.bitcoin.it/wiki/Mini_private_key_format>):
 --
--- * 30 characters, or the 22 characters of the first series of coins
+-- * 30 characters, or the 22 characters of the first series of coins, and
+--   no other length: the page names no other, and its own code takes 30
 -- * every character from the Base58 alphabet, the first one the letter @S@
 -- * SHA-256 of the key followed by @?@ starts with a zero byte
 --
@@ -252,6 +253,11 @@ maxWifLength = 52
 -- | Decode private key from WIF (wallet import format) string. Fails on a
 -- string of another network, of the wrong length, or holding a key that is
 -- zero or not below the curve order.
+--
+-- The text must be the WIF and nothing else. White space around it is
+-- refused, where Bitcoin Core skips it, so trim text that comes from a user,
+-- such as a line of a file. A refusal cannot give a wrong key, and every
+-- reader of Base58 text in this library refuses white space the same way.
 fromWif :: Network -> Base58 -> Maybe PrivateKey
 fromWif net wif = do
   guard (T.length wif <= maxWifLength)

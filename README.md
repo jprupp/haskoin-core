@@ -400,7 +400,9 @@ print (verifyHashSig digest signature public.point)
 -- => True
 ```
 
-`fromWif btc text` reads a WIF key back. `Haskoin` also re-exports the
+`fromWif btc text` reads a WIF key back. It refuses white space around the
+key, which Bitcoin Core skips: trim a line of a file or a paste first.
+`Haskoin` also re-exports the
 [secp256k1-haskell](https://hackage.haskell.org/package/secp256k1-haskell) API,
 which has the Schnorr functions such as `signSchnorr` and `verifySchnorr`.
 
@@ -440,8 +442,8 @@ too, and there any miner can take the coins sent to it. See
 [Bitcoin Cash](#bitcoin-cash).
 
 `xPrvExport` and `xPubExport` write the standard `xprv` and `xpub` forms.
-`xPrvImport` and `xPubImport` read them back. The `ypub` and `zpub` prefixes are
-not supported.
+`xPrvImport` and `xPubImport` read them back, and refuse white space around
+the key, as `fromWif` does. The `ypub` and `zpub` prefixes are not supported.
 
 Not every key has the child you ask for. BIP-32 writes the depth of a key in
 one byte, so a key at depth 255 has no children, and a path cannot lead below
@@ -487,6 +489,7 @@ print (encodeHex <$> (addressToScriptBS =<< textToAddr btc text))
 ```
 
 `textToAddr` and `addrToText` handle every address format of a network.
+`textToAddr` refuses white space around the address, as `fromWif` does.
 `addrToBase58`, `addrToBech32` and `addrToCash` each write one chosen format.
 
 ### Scripts

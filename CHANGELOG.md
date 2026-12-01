@@ -143,6 +143,17 @@ cereal and binary instances of its type. See "Changed" below.
   every hash of an optimised build: the new `encodeShortDirect` runs that
   code in any build, for the tests. No byte that the library writes or reads
   changed.
+- **Tests of the lengths that a WIF, a mini key and a Schnorr signature of
+  Bitcoin Cash must have.** Each of these checks could be taken out or
+  widened with every test passing. `fromWif` refuses a payload of 31 or 34
+  bytes, and no test had one. On the networks of the library the length of
+  the text refuses a payload of 34 bytes first, so a test also reads one on a
+  network whose prefix of a secret key is 00. `fromMiniKey` reads 22 and 30
+  characters, the two lengths of the Bitcoin wiki, and a test now gives it
+  26, 29 and 31. `verifyCashSchnorr` takes 64 bytes, and a test now gives it
+  63 and 65 bytes that hold the numbers of a valid signature. The property
+  "WIF binary identity" is gone: it tested the binary form of a private key,
+  which `testSerial` already tests, and no WIF.
 
 ### Changed
 
@@ -679,6 +690,14 @@ cereal and binary instances of its type. See "Changed" below.
   that leaves the real one below the fork. The Haddocks of `edaHeight` and
   `nextWorkRequired` and the README say so, and say that `edaHeight = Just 1`
   on a network of your own gives the rule of the node at every height.
+- **The documentation says that a WIF or an extended key with white space
+  around it is refused.** Bitcoin Core skips white space before and after a
+  WIF, an address or an extended key in Base58. The library refuses it, as
+  the Haddock of `textToAddr` already said for an address. The Haddocks of
+  `fromWif`, `xPrvImport`, `xPubImport` and `decodeBase58` now say so too,
+  and the README says it for all three kinds of text. No code changed: a refusal cannot give a wrong key, and the
+  caller trims the text. Tests of a WIF and of an extended key with white
+  space around them hold the behaviour.
 
 ## [3.0.1] - 2026-11-30
 

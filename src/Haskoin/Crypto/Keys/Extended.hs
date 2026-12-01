@@ -612,6 +612,9 @@ xPubExport net = encodeBase58Check . marshal net
 -- | Decodes a BIP32 encoded extended private key. This function will fail if
 -- invalid base 58 characters are detected, if the checksum fails, if the
 -- payload is not exactly 78 bytes, or if the key fails the checks of BIP32.
+--
+-- The text must be the key and nothing else. White space around it is
+-- refused, where Bitcoin Core skips it, so trim text that comes from a user.
 xPrvImport :: Network -> Base58 -> Maybe XPrvKey
 xPrvImport net =
   eitherToMaybe . unmarshal net <=< decodeExtendedKey
@@ -619,6 +622,9 @@ xPrvImport net =
 -- | Decodes a BIP32 encoded extended public key. This function will fail if
 -- invalid base 58 characters are detected, if the checksum fails, if the
 -- payload is not exactly 78 bytes, or if the key fails the checks of BIP32.
+--
+-- The text must be the key and nothing else. White space around it is
+-- refused, where Bitcoin Core skips it, so trim text that comes from a user.
 xPubImport :: Network -> Base58 -> Maybe XPubKey
 xPubImport net =
   eitherToMaybe . unmarshal net <=< decodeExtendedKey
