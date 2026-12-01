@@ -34,6 +34,7 @@ import Haskoin.Network.AddrMan.NetGroup
 import Haskoin.Network.AddrMan.PeersDat
 import Haskoin.Network.AddrMan.Random
 import Haskoin.Network.AddrMan.Serial
+import Haskoin.Network.Constants (bch, bchRegTest, btc, btcRegTest)
 import Haskoin.Network.Data (ChainFamily (..))
 import Test.Hspec
 
@@ -147,6 +148,7 @@ spec = do
   asmapSpec
   describe "Bitcoin Core 32.1 addrman_tests.cpp" coreSpec
   describe "Bitcoin Cash Node 29.2.0 addrman_tests.cpp" bchnSpec
+  filesSpec
 
 randomSpec :: Spec
 randomSpec = describe "FastRandomContext(true)" $ do
@@ -1097,3 +1099,90 @@ bchnSpec = do
       stcM >>= is "250.1.1.23:0"
       resolveM now0
       stcM >>= is "[::]:0"
+
+-- | A peers.dat made by hand: format, second byte, key, counts, entries,
+-- bucket lists and asmap version.
+handMade :: Int -> Int -> Int -> Int -> [ByteString] -> [(Int, [Int])] -> ByteString
+handMade format second nNew nTried entries buckets =
+  toStrict $
+    putWord8 (fromIntegral format)
+      <> putWord8 (fromIntegral second)
+      <> putBytes (deterministicKey Bitcoin)
+      <> putInt32le (fromIntegral nNew)
+      <> putInt32le (fromIntegral nTried)
+      <> putInt32le (1024 + 2 ^ (30 :: Int))
+      <> foldMap putBytes entries
+      <> foldMap
+        (\b -> maybe (putInt32le 0) (\ixs -> putInt32le (fromIntegral (length ixs)) <> foldMap (putInt32le . fromIntegral) ixs) (lookup b buckets))
+        [0 .. 1023]
+      <> putBytes (B.replicate 32 0)
+
+filesSpec :: Spec
+filesSpec = describe "peers.dat and anchors.dat" $ do
+  let entry =
+        toStrict $
+          putAddressDisk Bitcoin V2 (caddrT (svc "250.1.1.1" 8333) now0)
+            <> putNetAddr V2 (ip "252.2.2.2")
+            <> putInt64le 0
+            <> putInt32le 0
+      magic = B.pack [0xfa, 0xbf, 0xb5, 0xda]
+      dec = decodeAddrMan core (zeroGen Bitcoin)
+      decB = decodeAddrMan bchn (zeroGen BitcoinCash)
+  it "reads a file made by hand" $
+    fmap (fst . size Nothing Nothing) (dec (handMade 4 36 1 0 [entry] [(5, [0])])) `shouldBe` Right 1
+  it "refuses each corruption with the error of the node" $ do
+    leftOf (dec (handMade 4 31 1 0 [entry] [])) `shouldBe` Just (CompatTooLow 31)
+    leftOf (dec (handMade 7 37 1 0 [entry] [])) `shouldBe` Just (UnsupportedFormat 7 5)
+    leftOf (decB (handMade 4 32 1 0 [entry] [])) `shouldBe` Just (UnsupportedFormat 4 4)
+    leftOf (decB (handMade 3 33 1 0 [entry] [])) `shouldBe` Just (BadKeySize 33)
+    leftOf (dec (handMade 4 36 (-1) 0 [] [])) `shouldBe` Just (BadNewCount (-1))
+    leftOf (dec (handMade 4 36 65537 0 [] [])) `shouldBe` Just (BadNewCount 65537)
+    leftOf (dec (handMade 4 36 0 16385 [] [])) `shouldBe` Just (BadTriedCount 16385)
+    leftOf (dec (handMade 4 36 0 (-1) [] [])) `shouldBe` Just (BadTriedCount (-1))
+    -- the same address twice: the index keeps one, the check finds the other
+    leftOf (dec (handMade 4 36 2 0 [entry, entry] [(0, [0, 1])])) `shouldBe` Just (ConsistencyFailed (-5))
+    isVersionError (UnsupportedFormat 7 5) `shouldBe` True
+    isVersionError (CompatTooLow 31) `shouldBe` False
+    serialErrorMessage (UnsupportedFormat 5 5)
+      `shouldBe` "Unsupported format of addrman database: 5. It is compatible with formats >=5, \
+                 \but the maximum supported by this version of Bitcoin Core is 4."
+    serialErrorMessage (CompatTooLow 31)
+      `shouldBe` "Corrupted addrman database: The compat value (31) is lower than the expected minimum value 32."
+    serialErrorMessage (ConsistencyFailed (-5)) `shouldBe` "Corrupt data. Consistency check failed with code -5"
+    serialErrorMessage (BadNewCount 65537) `shouldBe` "Corrupt AddrMan serialization: nNew=65537, should be in [0, 65536]"
+  it "reads the older formats" $ do
+    -- format 0 does not XOR the bucket count, format 1 has no asmap version,
+    -- and below format 3 the addresses are of sixteen bytes
+    let v1entry =
+          toStrict $
+            putAddressDisk Bitcoin V1 (caddrT (svc "250.1.1.1" 8333) now0)
+              <> putNetAddr V1 (ip "252.2.2.2")
+              <> putInt64le 0
+              <> putInt32le 0
+        format1 = B.take (B.length (handMade 1 32 1 0 [v1entry] [(5, [0])]) - 32) (handMade 1 32 1 0 [v1entry] [(5, [0])])
+    fmap (fst . size Nothing Nothing) (dec format1) `shouldBe` Right 1
+    fmap (fst . size Nothing Nothing) (decB format1) `shouldBe` Right 1
+    -- an entry of BIP 155 in a file of format 2 is refused by Bitcoin Core
+    leftOf (dec (handMade 2 32 1 0 [entry] [(5, [0])])) `shouldBe` Just (UnsupportedDiskVersion (220000 + 0x20000000))
+  it "checks the magic and the hash" $ do
+    let m = snd (add now0 [caddrT (svc "250.1.1.1" 8333) now0] (ip "252.2.2.2") 0 coreAm)
+        file = encodePeersDat magic m
+        flipLast bs = B.take (B.length bs - 1) bs <> B.singleton (B.last bs + 1)
+    fmap (fst . size Nothing Nothing) (decodePeersDat magic core (zeroGen Bitcoin) file) `shouldBe` Right 1
+    leftOf (decodePeersDat (B.pack [1, 2, 3, 4]) core (zeroGen Bitcoin) file) `shouldBe` Just (BadMagic magic)
+    leftOf (decodePeersDat magic core (zeroGen Bitcoin) (flipLast file)) `shouldBe` Just ChecksumMismatch
+    leftOf (decodePeersDat magic core (zeroGen Bitcoin) (B.take 3 file)) `shouldBe` Just EndOfData
+    leftOf (decodePeersDat magic core (zeroGen Bitcoin) (B.take (B.length file - 1) file)) `shouldBe` Just EndOfData
+    serialErrorMessage ChecksumMismatch `shouldBe` "Checksum mismatch, data corrupted"
+    serialErrorMessage (BadMagic magic) `shouldBe` "Invalid network magic number"
+  it "writes and reads anchors.dat" $ do
+    let as = [caddrT (svc "250.1.1.1" 8333) now0, caddrT (Service (fromJust (setSpecial Bitcoin "pg6mmjiyjmcrsslvykfwnntlaru7p5svn6y2ymmju6nubxndf4pscryd.onion")) 8333) now0]
+        file = encodeAnchors magic as
+    decodeAnchors magic file `shouldBe` Right as
+    leftOf (decodeAnchors magic (B.take (B.length file - 1) file <> B.singleton 0)) `shouldBe` Just ChecksumMismatch
+    maxBlockRelayOnlyAnchors `shouldBe` 2
+  it "knows the magic of each network" $ do
+    peersDatMagic btcRegTest `shouldBe` magic
+    peersDatMagic bchRegTest `shouldBe` magic
+    peersDatMagic btc `shouldBe` B.pack [0xf9, 0xbe, 0xb4, 0xd9]
+    peersDatMagic bch `shouldBe` B.pack [0xf9, 0xbe, 0xb4, 0xd9]
