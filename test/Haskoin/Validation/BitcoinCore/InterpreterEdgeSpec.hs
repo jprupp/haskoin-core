@@ -78,7 +78,7 @@ numberSpec :: Spec
 numberSpec = describe "script numbers" $ do
   prop "reads back what it writes, up to five bytes" $
     forAll (choose (-(2 ^ (39 :: Int)) + 1, 2 ^ (39 :: Int) - 1)) $ \n ->
-      decodeNum True 5 (encodeNum n) `shouldBe` Right (n :: Int64)
+      decodeNum True NumSize5 (encodeNum n) `shouldBe` Right (n :: Int64)
   it "writes the bounds of four bytes in four bytes, and one more in five" $ do
     encodeNum 0x7fffffff `shouldBe` hex "ffffff7f"
     encodeNum (-0x7fffffff) `shouldBe` hex "ffffffff"
@@ -88,13 +88,13 @@ numberSpec = describe "script numbers" $ do
     encodeNum (-1) `shouldBe` hex "81"
     encodeNum 255 `shouldBe` hex "ff00"
   it "refuses a number longer than the limit, and one not minimal under MINIMALDATA" $ do
-    decodeNum False 4 (hex "0000008000") `shouldBe` Left ErrScriptNum
-    decodeNum False 5 (hex "0000008000") `shouldBe` Right 0x80000000
-    decodeNum True 4 (hex "00") `shouldBe` Left ErrScriptNum
-    decodeNum True 4 (hex "80") `shouldBe` Left ErrScriptNum
-    decodeNum False 4 (hex "80") `shouldBe` Right 0
-    decodeNum True 4 (hex "ff00") `shouldBe` Right 255
-    decodeNum True 4 (hex "0100") `shouldBe` Left ErrScriptNum
+    decodeNum False NumSize4 (hex "0000008000") `shouldBe` Left ErrScriptNum
+    decodeNum False NumSize5 (hex "0000008000") `shouldBe` Right 0x80000000
+    decodeNum True NumSize4 (hex "00") `shouldBe` Left ErrScriptNum
+    decodeNum True NumSize4 (hex "80") `shouldBe` Left ErrScriptNum
+    decodeNum False NumSize4 (hex "80") `shouldBe` Right 0
+    decodeNum True NumSize4 (hex "ff00") `shouldBe` Right 255
+    decodeNum True NumSize4 (hex "0100") `shouldBe` Left ErrScriptNum
   it "clamps to 32 bits as getint does" $ do
     numToInt 0x80000000 `shouldBe` 0x7fffffff
     numToInt (-0x90000000) `shouldBe` (-0x80000000)

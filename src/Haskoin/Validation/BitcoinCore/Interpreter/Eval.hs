@@ -287,7 +287,7 @@ evalScriptSeq flags checker sigVersion execData initial script
             then Right st
             else case s of
               _ :|> x -> do
-                n <- decodeNum requireMinimal 5 x
+                n <- decodeNum requireMinimal NumSize5 x
                 if
                   | n < 0 -> Left ErrNegativeLockTime
                   | not (checker.checkLockTime n) -> Left ErrUnsatisfiedLockTime
@@ -298,7 +298,7 @@ evalScriptSeq flags checker sigVersion execData initial script
             then Right st
             else case s of
               _ :|> x -> do
-                n <- decodeNum requireMinimal 5 x
+                n <- decodeNum requireMinimal NumSize5 x
                 if
                   | n < 0 -> Left ErrNegativeLockTime
                   | n .&. 0x80000000 /= 0 -> Right st
@@ -384,7 +384,7 @@ evalScriptSeq flags checker sigVersion execData initial script
           rest :|> x
             | Seq.length s < 2 -> invalid
             | otherwise -> do
-                n <- numToInt <$> decodeNum requireMinimal defaultMaxNumSize x
+                n <- fromIntegral . numToInt <$> decodeNum requireMinimal defaultMaxNumSize x
                 let depth = Seq.length rest
                 if n < 0 || n >= depth
                   then invalid
@@ -549,14 +549,14 @@ evalScriptSeq flags checker sigVersion execData initial script
           fromTop k = Seq.lookup (depth - k) s
           item k = maybe (Left ErrInvalidStackOperation) Right (fromTop k)
       if depth < 1 then invalid else Right ()
-      keysCount <- numToInt <$> (decodeNum requireMinimal defaultMaxNumSize =<< item 1)
+      keysCount <- fromIntegral . numToInt <$> (decodeNum requireMinimal defaultMaxNumSize =<< item 1)
       if keysCount < 0 || keysCount > maxPubKeysPerMultisig then Left ErrPubKeyCount else Right ()
       let opCount' = st.opCount + keysCount
       if opCount' > maxOpsPerScript then Left ErrOpCount else Right ()
       let ikey0 = 2
           iSigsCount = 2 + keysCount
       if depth < iSigsCount then invalid else Right ()
-      sigsCount <- numToInt <$> (decodeNum requireMinimal defaultMaxNumSize =<< item iSigsCount)
+      sigsCount <- fromIntegral . numToInt <$> (decodeNum requireMinimal defaultMaxNumSize =<< item iSigsCount)
       if sigsCount < 0 || sigsCount > keysCount then Left ErrSigCount else Right ()
       let isig0 = iSigsCount + 1
           iLast = isig0 + sigsCount

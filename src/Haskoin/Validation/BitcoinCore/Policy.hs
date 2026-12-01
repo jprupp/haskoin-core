@@ -132,7 +132,7 @@ import Haskoin.Validation.BitcoinCore.Interpreter
     nullChecker,
     standardFlags,
   )
-import Haskoin.Validation.BitcoinCore.Interpreter.Number (decodeNum)
+import Haskoin.Validation.BitcoinCore.Interpreter.Number (NumSize (..), decodeNum)
 import Haskoin.Validation.BitcoinCore.Interpreter.Script
   ( OpResult (..),
     annexTag,
@@ -383,7 +383,7 @@ scriptNumber op pushed low high = do
       | op >= OP_1 && op <= OP_16 = Just (fromIntegral (op - OP_1) + 1)
       | op > OP_0 && op <= OP_PUSHDATA4 = do
           unless (checkMinimalPush pushed op) Nothing
-          either (const Nothing) (Just . fromIntegral) (decodeNum True 4 pushed)
+          either (const Nothing) (Just . fromIntegral) (decodeNum True NumSize4 pushed)
       | otherwise = Nothing
 
 -- | @IsStandard@ of @policy\/policy.cpp@: the form of an output script, if

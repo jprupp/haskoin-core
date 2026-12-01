@@ -22,12 +22,17 @@
 -- longer than four bytes; it is only refused when it is read again as a
 -- number, as in the node.
 --
--- A number is read only from bytes no longer than the limit, and
--- 'numToInt' returns a value in the range of @int32_t@. The bound on the
--- values above, which rules out an overflow of 'Int64', is an argument,
--- checked by the vectors of the node, not by a type.
+-- The limit of a read is a t'NumSize', which has only the two sizes the
+-- node uses, so no code can ask for a number wider than 5 bytes, and
+-- 'numToInt' returns an 'Int32', the type of @int32_t@. That a number is
+-- read only from bytes no longer than the limit, and that 'numToInt'
+-- clamps as the node does, are properties of the tests (@InvariantSpec@).
+-- The bound on the values above, which rules out an overflow of 'Int64', is
+-- an argument, checked by the vectors of the node, not by a type.
 module Haskoin.Validation.BitcoinCore.Interpreter.Number
-  ( defaultMaxNumSize,
+  ( NumSize (..),
+    numSizeBytes,
+    defaultMaxNumSize,
     decodeNum,
     encodeNum,
     numToInt,
@@ -38,15 +43,32 @@ where
 import Data.Bits (complement, shiftL, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Int (Int64)
+import Data.Int (Int32, Int64)
 import Data.List (unfoldr)
 import Data.Word (Word64)
 import Haskoin.Validation.BitcoinCore.Interpreter.Error (ScriptError (..))
 
--- | The longest number that an arithmetic opcode reads, in bytes:
+-- | The longest number that a read accepts. The node takes any size, but
+-- its interpreter and its policy pass only these two, and the reading of
+-- the value ('decodeNum') is exact only up to 8 bytes: a type with only the
+-- sizes in use rules out the others when the program compiles.
+data NumSize
+  = -- | 4 bytes: @CScriptNum::nDefaultMaxNumSize@, for arithmetic
+    NumSize4
+  | -- | 5 bytes: the operand of @OP_CHECKLOCKTIMEVERIFY@ and
+    -- @OP_CHECKSEQUENCEVERIFY@
+    NumSize5
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The size in bytes.
+numSizeBytes :: NumSize -> Int
+numSizeBytes NumSize4 = 4
+numSizeBytes NumSize5 = 5
+
+-- | The longest number that an arithmetic opcode reads:
 -- @CScriptNum::nDefaultMaxNumSize@.
-defaultMaxNumSize :: Int
-defaultMaxNumSize = 4
+defaultMaxNumSize :: NumSize
+defaultMaxNumSize = NumSize4
 
 -- | Read a number from the stack: the constructor
 -- @CScriptNum(vch, fRequireMinimal, nMaxNumSize)@. 'ErrScriptNum' when it
@@ -54,12 +76,10 @@ defaultMaxNumSize = 4
 -- numbers (@MINIMALDATA@), when it is not in its shortest form, which
 -- includes a negative zero.
 --
--- The limit is at most 8; the interpreter passes 4 or 5.
---
 -- A number is read only from bytes no longer than the limit.
-decodeNum :: Bool -> Int -> ByteString -> Either ScriptError Int64
+decodeNum :: Bool -> NumSize -> ByteString -> Either ScriptError Int64
 decodeNum requireMinimal maxSize bytes
-  | B.length bytes > maxSize = Left ErrScriptNum
+  | B.length bytes > numSizeBytes maxSize = Left ErrScriptNum
   | requireMinimal, not (isMinimal bytes) = Left ErrScriptNum
   | otherwise = Right (setVch bytes)
 
@@ -75,7 +95,8 @@ isMinimal bytes = case B.unsnoc bytes of
         Nothing -> False
         Just (_, beforeLast) -> beforeLast .&. 0x80 /= 0
 
--- | @CScriptNum::set_vch@: the value of a string of at most 8 bytes.
+-- | @CScriptNum::set_vch@: the value of a string of at most 8 bytes
+-- ('decodeNum' gives it at most 5).
 setVch :: ByteString -> Int64
 setVch bytes = case B.unsnoc bytes of
   Nothing -> 0
@@ -112,10 +133,8 @@ encodeNum value
       | otherwise = Just (fromIntegral (w .&. 0xff), w `shiftR` 8)
 
 -- | @CScriptNum::getint@: the value clamped to the range of a 32-bit
--- signed integer.
---
--- The result is in the range of an @int32_t@, whatever the number.
-numToInt :: Int64 -> Int
+-- signed integer, an 'Int32' as the @int@ of the node.
+numToInt :: Int64 -> Int32
 numToInt n
   | n > 2147483647 = 2147483647
   | n < -2147483648 = -2147483648
