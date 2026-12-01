@@ -703,7 +703,8 @@ of Bitcoin Cash made by hand (`NoAnchorState`; the caller then checks with
 `verifySnapshot` and gives the state itself).
 
 **While connecting blocks.** Carrying the hash is a choice of the caller,
-since it costs 10 to 18 µs for each coin spent or made: `withUtxoHash`
+since it costs about 4 µs (MuHash3072, Bitcoin) or 19 µs (the EC multiset
+hash, Bitcoin Cash) for each coin spent or made: `withUtxoHash`
 adds it to a `ChainState`, from `emptyUtxoHash` after the genesis block or
 from a snapshot. `processBlock` and its variants then update it with every
 block, below the anchor too (so that a caller that replays from the
@@ -723,7 +724,7 @@ assumeutxo snapshots of Bitcoin Core 32.1 (`m_assumeutxo_data` of
 `kernel/chainparams.cpp`); all at least 1,000 blocks below the tip of the
 node they are read from. 50,000 blocks is a little under a year on both
 main networks: a caller that replays meets a check about once a year of
-chain, at the cost of one commitment (under 20 µs) each, and the list
+chain, at the cost of one commitment (a modular inverse, under 20 µs) each, and the list
 grows by one entry a year. 1,000 blocks below the tip no reorganisation
 reaches, and the index of the node has long passed. The snapshots of
 Bitcoin Core are there so that a later reader of the snapshot files of
@@ -886,7 +887,9 @@ uses the files of a node (below).
    Bitcoin Cash the state of the size limit), so every later pinned height
    is checked as the chain grows.
 
-The running hash costs about 10 µs a coin on Bitcoin (MuHash3072). The
+The running hash costs about 4 µs a coin on Bitcoin (MuHash3072, whose
+products are done in `cbits/muhash.c`) and 19 µs on Bitcoin Cash (the EC
+multiset hash, nearly all in libsecp256k1), on the release build. The
 option `utxoHash = False` leaves it out on Bitcoin, and then neither the
 pin nor later pinned heights are checked; `parallel = n` hashes the chunks
 on other cores (both hashes ignore order and combine).

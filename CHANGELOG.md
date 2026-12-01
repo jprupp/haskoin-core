@@ -323,7 +323,11 @@ instances besides `Serial`.
   coin at a time, and can take a coin out again. `Haskoin.Validation.UtxoHash`
   keeps such a hash of the coin set as the node of the network does, and
   gives the 32 bytes that its `gettxoutsetinfo` prints with
-  `-coinstatsindex=1`; the tests compare them with both nodes at every
+  `-coinstatsindex=1`; the arithmetic of MuHash3072 is a small C kernel
+  (`cbits/muhash.c`, no library), and a coin costs about 4 µs and 2 kB
+  (the EC multiset hash 19 µs and 7 kB, nearly all in libsecp256k1) on the
+  release build, with `insertMany` and `removeMany` taking a list in one
+  call; the tests compare them with both nodes at every
   height of a regtest chain. A network pins commitments in its new field
   `utxoCommitments`, of the new type `UtxoCommitment`, so that a set of
   coins loaded from elsewhere can be checked (`anchorStateFromSnapshot`,
@@ -496,26 +500,6 @@ instances besides `Serial`.
   `tools/lib`, which the test suite runs on `data/regtest`. It was run on
   the main networks of both chains: see "Checked against mainnet" in
   `doc/validation/README.md`.
-- **Faster multiset hashes.** An insert of `Haskoin.Crypto.MuHash` costs
-  3.7 µs where it cost 8.7 µs (release build): the ChaCha20 stream is read
-  into a number at once, and a product is reduced by folding its high bits
-  (`muHashReduce`, new) instead of a division. `Ecmh.changeItems` (new)
-  adds the points of many items in one call of libsecp256k1, which
-  `connectCoins` and `disconnectCoins` use for the EC multiset hash. The
-  values are the same.
-- **Coin-set hashes that allocate little.** `rawCoinHashBytes` (and so
-  `addCoin`, `addRawCoin` and the block functions) writes the bytes of a
-  coin in one allocation of their size instead of a builder, whose first
-  buffer of 4 kB GHC allocated as a large object under a global lock, on
-  which all the cores of a loader queued. MuHash3072 does its ChaCha20
-  stream and its products modulo the prime in a small C kernel
-  (`cbits/muhash.c`, no library), on numbers kept as 384 bytes;
-  `MuHash.insertMany` and `MuHash.removeMany` (new) take a list in one
-  call, and `connectCoins` and `disconnectCoins` use them. Per coin, on the
-  release build of one loaded machine: MuHash3072 from 6.4 µs and 11 kB
-  allocated to 3.9 µs and 2 kB (3.7 µs and 1 kB in the list of a block);
-  the EC multiset hash from 25 µs and 12 kB to 19 µs and 7 kB. The values
-  are the same.
 - **The encrypted transport of BIP 324, `Haskoin.Network.Transport`.** A
   pure machine translated from `V2Transport` and `BIP324Cipher` of Bitcoin
   Core 32.1, in both roles: the key exchange with ElligatorSwift, the
