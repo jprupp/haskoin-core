@@ -21,6 +21,9 @@ and line that decides it.
 | [Bitcoin Core 32.1](bitcoin-core.md)             | tag `v32.1`         | `Haskoin.Network.Protocol.BitcoinCore`     |
 | [Bitcoin Cash Node 29.2.0](bitcoin-cash-node.md) | tag `v29.2.0`       | `Haskoin.Network.Protocol.BitcoinCashNode` |
 
+The encrypted transport of BIP 324, which only Bitcoin Core has, is described
+in [bip324.md](bip324.md), with its machine `Haskoin.Network.Transport`.
+
 The commits in full: Bitcoin Core `f0de87f040621468b956f01f526a43a010310501`,
 Bitcoin Cash Node `07576013c91ff4a3a74acd85f189c69121cdad1b`. These are the
 releases that the regtest image of haskoin-node runs.

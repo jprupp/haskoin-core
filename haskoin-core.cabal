@@ -18,6 +18,7 @@ license-file:   LICENSE
 build-type:     Simple
 extra-source-files:
     data/block_100000.hex
+    data/bip324_packet_encoding_test_vectors.csv
     data/bchn_abla_test_vectors.json
     data/bchn_audit_verdicts.json
     data/bchn_bigint_mul_tests.json
@@ -95,6 +96,7 @@ extra-source-files:
     data/regtest/blocks/xor.dat
     README.md
     CHANGELOG.md
+    doc/protocol/bip324.md
     doc/protocol/bitcoin-cash-node.md
     doc/protocol/bitcoin-core.md
     doc/protocol/README.md
@@ -397,6 +399,8 @@ test-suite spec
       Haskoin.Network.Bloom.RollingSpec
       Haskoin.Network.Protocol.BitcoinCashNodeSpec
       Haskoin.Network.Protocol.BitcoinCoreSpec
+      Haskoin.Network.TransportCoreSpec
+      Haskoin.Network.TransportSpec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec

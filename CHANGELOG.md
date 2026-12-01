@@ -448,6 +448,32 @@ instances besides `Serial`.
   adds the points of many items in one call of libsecp256k1, which
   `connectCoins` and `disconnectCoins` use for the EC multiset hash. The
   values are the same.
+- **The encrypted transport of BIP 324, `Haskoin.Network.Transport`.** A
+  pure machine translated from `V2Transport` and `BIP324Cipher` of Bitcoin
+  Core 32.1, in both roles: the key exchange with ElligatorSwift, the
+  garbage and its terminator, the version packet, decoys, encrypted lengths,
+  the one-byte message types with the twelve-byte commands beside them, the
+  detection of a peer of the first transport and the fallback to it,
+  rekeying every 224 packets, every limit and failure of the node, and the
+  session id. Bytes, messages and the time go in (`receiveBytes`,
+  `sendMessage`, `sendDecoy`, `tick`); bytes, messages and errors come out
+  (`Output`). `decodePacket` and `transportFrameError` give a protocol
+  machine what it takes. `Haskoin.Network.Transport.Cipher` is the packet
+  cipher and `Haskoin.Crypto.ChaCha20Poly1305` the ciphers it builds on
+  (ChaCha20 and the AEAD of RFC 8439 from crypton, `FSChaCha20`,
+  `FSChaCha20Poly1305`, HKDF-SHA256-L32). All three are separate imports.
+  Tested with every vector of BIP 324, the vectors of `crypto_tests.cpp`, the
+  scenarios of `bip324_tests.cpp` and `net_tests.cpp`, properties, and
+  against Bitcoin Core 32.1 in Podman in both roles. Bitcoin Cash Node
+  29.2.0 has no such transport. See `doc/protocol/bip324.md`.
+- **`messagePayload` and `decodePayload`** in `Haskoin.Network.Message`: the
+  command and payload of a message without the header of the first
+  transport, and back, as BIP 324 carries them. `putMessage` is written with
+  the first, and `getMessage` reads the payload as the second does.
+- **secp256k1-haskell 3.1.0 or later, and libsecp256k1 0.4.0 or later with
+  its `ellswift` module**, for the key exchange of BIP 324. Ubuntu 24.04
+  ships libsecp256k1 0.2.0, which is too old; Ubuntu 26.04, Fedora, Homebrew
+  and Nixpkgs ship versions with the module.
 - **Tests of what the generators make.** The properties of every spec draw
   their cases from `Haskoin.Util.Arbitrary`, and they pass as well on a
   generator that never makes a kind of value: with no witness in any

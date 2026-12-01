@@ -89,7 +89,10 @@ storage.
 ### System library
 
 Haskoin Core needs [libsecp256k1](https://github.com/bitcoin-core/secp256k1)
-0.2.0 or later, and `pkg-config` to find it.
+0.4.0 or later, built with its `ellswift` module (on by default), which the
+encrypted transport of BIP 324 uses, and `pkg-config` to find it. Ubuntu
+24.04 ships 0.2.0, which is too old; Ubuntu 26.04, Fedora, Homebrew and
+Nixpkgs ship versions that do.
 
 ```sh
 # Debian and Ubuntu
@@ -102,9 +105,10 @@ brew install secp256k1 pkg-config
 nix-shell -p secp256k1 pkg-config
 ```
 
-Check what you have with `pkg-config --modversion libsecp256k1`. Debian 11 and
-other older systems ship a version below 0.2.0. On those, build the library from
-source and enable its recovery module with `./configure --enable-module-recovery`.
+Check what you have with `pkg-config --modversion libsecp256k1`. On a system
+with an older version, build the library from source and enable its recovery
+module with `./configure --enable-module-recovery`; the `ellswift` module is on
+by default.
 
 ### Compiler
 
@@ -139,7 +143,7 @@ resolver: nightly-2026-10-28
 extra-deps:
   - haskoin-core-4.0.0
   - base16-2.0
-  - secp256k1-haskell-3.0.0
+  - secp256k1-haskell-3.1.0
 ```
 
 ## Quick start
@@ -1770,6 +1774,50 @@ the module headers list: Bitcoin Cash Node keeps one entry for each IP address
 whatever the port, has no block-relay-only peers and no network-specific ones,
 and neither node reads the other's `peers.dat`.
 
+### The encrypted transport
+
+Bitcoin Core speaks the encrypted transport of
+[BIP 324](https://github.com/bitcoin/bips/blob/master/bip-0324.mediawiki) to
+every peer that offers it. `Haskoin.Network.Transport` is that transport as a
+pure machine, translated from Bitcoin Core 32.1: it sits between a socket and
+the framing of messages, and does no IO. The caller gives it a fresh secret
+key, the ElligatorSwift encoding of its public key and some random garbage;
+it gives back the bytes to write, the messages received and the error that
+closes the connection.
+
+```haskell
+import Crypto.Secp256k1 (secKey)
+import Crypto.Secp256k1.EllSwift (ellSwiftCreateIO)
+import qualified Data.ByteString as B
+import Haskoin
+import Haskoin.Network.Transport
+import System.Entropy (getEntropy)
+
+main :: IO ()
+main = do
+  Just key <- secKey <$> getEntropy 32
+  ours <- ellSwiftCreateIO key
+  let Right (t0, hello) = newTransport (Config btcRegTest Initiator key ours "" [] 0)
+  -- write hello, our key, to the socket; a message sent now waits for the keys
+  let Right (t1, _) = sendMessage MVerAck t0
+  print (B.length hello, transportInfo t1, shouldReconnectV1 t1)
+  -- => (64,Detecting,True)
+```
+
+Feed what the socket reads to `receiveBytes`: once the peer's key is in, the
+output carries the garbage terminator, the version packet and the messages
+that waited, and then each `Packet` received, which `decodePacket` turns into
+a `Message` or the `FrameError` that a protocol machine takes. A responder
+falls back to the first transport when the peer speaks it, and then gives its
+bytes as `V1Bytes` for the usual framing.
+
+The transport encrypts, but it does not authenticate the peer: a man in the
+middle can run one exchange with each side. It makes such an attacker active
+and detectable, as both ends of an honest connection have the same session
+id (`transportInfo`), which Bitcoin Core shows in `getpeerinfo`. Bitcoin Cash
+Node has no encrypted transport. [`doc/protocol/bip324.md`](doc/protocol/bip324.md)
+says more, and how it is tested.
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -1782,9 +1830,12 @@ modules you need, or to import it qualified.
 | `Haskoin.Block`                        | Block types, header chain, validation, difficulty and Merkle trees  |
 | `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API             |
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                            |
+| `Haskoin.Crypto.ChaCha20Poly1305`      | ChaCha20-Poly1305 and the rekeying ciphers of BIP 324 (separate)    |
 | `Haskoin.Network`                      | Network constants, P2P messages, Bloom filters                      |
 | `Haskoin.Network.Protocol`             | State machines of the reference nodes' protocol (separate import)   |
 | `Haskoin.Network.AddrMan.*`            | Address manager, `peers.dat` and outbound choice (separate imports) |
+| `Haskoin.Network.Transport`            | The encrypted transport of BIP 324 (separate import)                |
+| `Haskoin.Network.Transport.Cipher`     | The packet cipher of BIP 324 (separate import)                      |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens        |
 | `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT       |
 | `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)  |
