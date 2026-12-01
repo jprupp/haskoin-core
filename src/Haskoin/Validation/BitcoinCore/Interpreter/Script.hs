@@ -46,9 +46,16 @@
 -- also when it fails, and the data of a push fit in what it took; so
 -- 'walkOps', the loop of the interpreter, 'findAndDelete' and 'isPushOnly'
 -- end on every script and never read outside it.
+--
+-- The lower bound is in the type: the count of bytes in an t'OpResult' is
+-- built only from the one byte of the opcode plus a 'Word32', inside this
+-- module, and code outside can match an t'OpResult' but not make one. So
+-- every reader that moves on by what 'readOp' took moves forward, and ends.
+-- The upper bound, and the end of each loop, are properties of the tests
+-- (@InvariantSpec@), run on arbitrary bytes.
 module Haskoin.Validation.BitcoinCore.Interpreter.Script
   ( -- * Reading opcodes
-    OpResult (..),
+    OpResult (OpEnd, OpBad, OpNext),
     readOp,
     walkOps,
     opcodeName,
@@ -238,18 +245,44 @@ validationWeightPerSigopPassed = 50
 validationWeightOffset :: Int64
 validationWeightOffset = 50
 
--- | What 'readOp' found at the start of a string of bytes.
+-- | What 'readOp' found at the start of a string of bytes. Its
+-- constructors are not exported; code outside matches it with the
+-- patterns 'OpEnd', 'OpBad' and 'OpNext'.
 data OpResult
   = -- | nothing: the string is empty
     OpEnd
-  | -- | a push that the string cuts short. The number is how many bytes
-    -- @GetScriptOp@ moved over before it failed: the opcode, and the bytes
-    -- of the length when they are all there.
-    OpBad !Int
-  | -- | an opcode, the data it pushes (empty for an opcode that pushes
-    -- nothing), and how many bytes it takes in the script
-    OpNext !Word8 !ByteString !Int
+  | OpBadTaken !Taken
+  | OpRead !Word8 !ByteString !Taken
   deriving (Eq, Show)
+
+-- | A push that the string cuts short. The number is how many bytes
+-- @GetScriptOp@ moved over before it failed: the opcode, and the bytes of
+-- the length when they are all there. At least one.
+pattern OpBad :: Int -> OpResult
+pattern OpBad used <- OpBadTaken (Taken used)
+
+-- | An opcode, the data it pushes (empty for an opcode that pushes
+-- nothing), and how many bytes it takes in the script. At least one.
+pattern OpNext :: Word8 -> ByteString -> Int -> OpResult
+pattern OpNext op pushed used <- OpRead op pushed (Taken used)
+
+{-# COMPLETE OpEnd, OpBad, OpNext #-}
+
+-- | How many bytes a read took. Its constructor is used only by
+-- 'opcodeTaken' and 'plusSize', so a count is always at least one: the
+-- byte of the opcode, plus sizes that cannot be negative.
+newtype Taken = Taken Int
+  deriving (Eq, Show)
+
+-- | The byte of the opcode.
+opcodeTaken :: Taken
+opcodeTaken = Taken 1
+
+-- | A count and a size of the script, a 'Word32' as in the node, which an
+-- 'Int' of 64 bits holds without loss.
+plusSize :: Taken -> Word32 -> Taken
+plusSize (Taken n) size = Taken (n + fromIntegral size)
+{-# INLINE plusSize #-}
 
 -- | Read the opcode at the start of a string: @GetScriptOp@. An opcode up
 -- to @OP_PUSHDATA4@ is followed by its data; any other byte is an opcode
@@ -263,24 +296,23 @@ readOp :: ByteString -> OpResult
 readOp bytes = case B.uncons bytes of
   Nothing -> OpEnd
   Just (op, rest)
-    | op < OP_PUSHDATA1 -> withData op 1 (fromIntegral op) rest
+    | op < OP_PUSHDATA1 -> withData op opcodeTaken (fromIntegral op) rest
     | op == OP_PUSHDATA1 -> sized 1
     | op == OP_PUSHDATA2 -> sized 2
     | op == OP_PUSHDATA4 -> sized 4
-    | otherwise -> OpNext op B.empty 1
+    | otherwise -> OpRead op B.empty opcodeTaken
     where
+      sized :: Int -> OpResult
       sized n
-        | B.length rest < n = OpBad 1
+        | B.length rest < n = OpBadTaken opcodeTaken
         | otherwise =
             let (lenBytes, rest') = B.splitAt n rest
-             in withData op (1 + n) (littleEndian lenBytes) rest'
+             in withData op (plusSize opcodeTaken (fromIntegral n)) (littleEndian lenBytes) rest'
   where
-    -- The size is a 'Word32', as in the node, and an 'Int' of 64 bits
-    -- holds it without loss.
-    withData :: Word8 -> Int -> Word32 -> ByteString -> OpResult
+    withData :: Word8 -> Taken -> Word32 -> ByteString -> OpResult
     withData op used size rest
-      | B.length rest < fromIntegral size = OpBad used
-      | otherwise = OpNext op (B.take (fromIntegral size) rest) (used + fromIntegral size)
+      | B.length rest < fromIntegral size = OpBadTaken used
+      | otherwise = OpRead op (B.take (fromIntegral size) rest) (plusSize used size)
 
 -- | Run a script from its first opcode to its end: the loop of
 -- @EvalScript@, which reads the next opcode with @GetScriptOp@ until the
@@ -413,11 +445,7 @@ pushData bytes = header <> bytes
 findAndDelete :: ByteString -> ByteString -> (Int, ByteString)
 findAndDelete script needle
   | B.null needle = (0, script)
-  | otherwise = deleteAll script needle
-
--- | 'findAndDelete' of a string that is not empty.
-deleteAll :: ByteString -> ByteString -> (Int, ByteString)
-deleteAll script needle = go 0 0 0 []
+  | otherwise = go 0 0 0 []
   where
     needleSize = B.length needle
     -- pc2 is where the bytes not yet kept start, pc where reading is. The
