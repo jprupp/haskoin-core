@@ -927,6 +927,35 @@ limitSpec = describe "limits and errors" $ do
         (v, _) = encryptPacket "abc" B.empty False c
         (_, o) = receiveBytes (c.sendTerminator <> flipBit (B.length v - 1) 0 v) t
     o.failure `shouldBe` Just (DecryptionFailure 3)
+  it "refuses a peer of another network once 16 bytes are in, with every split of 17 bytes" $ do
+    -- The magic of the main network differs from that of regtest in its
+    -- first byte, so the responder takes the encrypted transport at once,
+    -- and checks the twelve bytes after the magic each time the key grows
+    -- (@ProcessReceivedKeyBytes@): byte by byte, it fails at the 16th.
+    let hdr = B.take 17 (v1VersionHeader btc.magic 100)
+        (t0, _) = open (config btcRegTest Responder "r" "" [])
+        -- the number of bytes fed when the failure came, and the failure
+        failAt chunks = go t0 0 chunks
+          where
+            go _ _ [] = Nothing
+            go t n (c : cs) =
+              let (t', o) = receiveBytes c t
+                  n' = n + B.length c
+               in maybe (go t' n' cs) (\e -> Just (n', e)) o.failure
+        bytewise = [B.singleton x | x <- B.unpack hdr]
+    failAt bytewise `shouldBe` Just (16, WrongNetwork 0xf9beb4d9)
+    forM_ [1 .. 16] $ \k ->
+      (k, failAt [B.take k hdr, B.drop k hdr]) `shouldBe` (k, Just (17, WrongNetwork 0xf9beb4d9))
+    forM_ [1 .. 15] $ \k ->
+      (k, failAt (B.take k hdr : [B.singleton x | x <- B.unpack (B.drop k hdr)]))
+        `shouldBe` (k, Just (16, WrongNetwork 0xf9beb4d9))
+  it "falls back once the 16 bytes of its network's prefix are in, with every split" $ do
+    let hdr = v1VersionHeader btcRegTest.magic 100
+        (t0, _) = open (config btcRegTest Responder "r" "" [])
+        info k = transportInfo (fst (receiveBytes (B.drop k (B.take 16 hdr)) (fst (receiveBytes (B.take k hdr) t0))))
+        partial k = transportInfo (fst (receiveBytes (B.take k hdr) t0))
+    forM_ [0 .. 16] $ \k -> (k, info k) `shouldBe` (k, FallenBackToV1)
+    forM_ [0 .. 15] $ \k -> (k, partial k) `shouldBe` (k, Detecting)
   it "refuses a peer of another network, after the bytes that follow the prefix" $ do
     let hdr = v1VersionHeader btc.magic 100
         (t0, _) = open (config btcRegTest Responder "r" "" [])

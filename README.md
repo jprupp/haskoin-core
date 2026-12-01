@@ -1797,7 +1797,7 @@ main :: IO ()
 main = do
   Just key <- secKey <$> getEntropy 32
   ours <- ellSwiftCreateIO key
-  let Right (t0, hello) = newTransport (Config btcRegTest Initiator key ours "" [] 0)
+  let Right (t0, hello) = newTransport (Config btcRegTest Initiator key ours B.empty [] 0)
   -- write hello, our key, to the socket; a message sent now waits for the keys
   let Right (t1, _) = sendMessage MVerAck t0
   print (B.length hello, transportInfo t1, shouldReconnectV1 t1)
