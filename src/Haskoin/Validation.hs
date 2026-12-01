@@ -58,12 +58,12 @@
 -- in the monad of the store, and the t'ChainContext' that comes out is a
 -- plain value.
 --
--- = Not re-exported by "Haskoin"
+-- = Exported by "Haskoin"
 --
--- "Haskoin" does not re-export this module: its t'ChainContext' and
--- t'Utxo' share field names with records of "Haskoin.Block" (@height@), and
--- the per-chain modules that a caller may import beside it name their own
--- types @BlockError@, @Policy@ and @TxError@. Import it on purpose.
+-- "Haskoin" re-exports this module: none of its names is taken there. It
+-- does not re-export the modules of each chain, whose names repeat from one
+-- chain to the other (@BlockError@, @Policy@, @TxError@): import those on
+-- purpose, qualified when both are used.
 module Haskoin.Validation
   ( -- * The chain of a network
     Chain (..),

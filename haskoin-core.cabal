@@ -271,6 +271,7 @@ test-suite spec
       Haskoin.Util.ArbitrarySpec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
+      Haskoin.Validation.AnchorSpec
       Haskoin.Validation.BitcoinCashNode.AblaSpec
       Haskoin.Validation.BitcoinCashNode.BlockSpec
       Haskoin.Validation.BitcoinCashNode.EdgeSpec
@@ -293,6 +294,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.TransactionSpec
       Haskoin.Validation.BitcoinCore.UtxoHashSpec
       Haskoin.Validation.UtxoHashSpec
+      Haskoin.ValidationSpec
       Paths_haskoin_core
   hs-source-dirs:
       test

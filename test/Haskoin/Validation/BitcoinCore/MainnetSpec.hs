@@ -12,7 +12,7 @@
 -- @scripts/fetch-core-blocks.py@ fetched them. Each block must pass, and a
 -- copy with one byte of one signature changed must fail at that input, with
 -- @block-script-verify-flag-failed@.
-module Haskoin.Validation.BitcoinCore.MainnetSpec (spec) where
+module Haskoin.Validation.BitcoinCore.MainnetSpec (spec, Fixture (..), readFixtures) where
 
 import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), withObject, (.:))
@@ -85,6 +85,10 @@ fixture e = do
     coin (o, (value, script, h, cb)) = do
       s <- maybe (Left "bad script") Right (decodeHex script)
       return (o, Utxo (TxOut value s) h cb)
+
+-- | The blocks of the file, ready to validate.
+readFixtures :: IO [Fixture]
+readFixtures = map (either error id . fixture) <$> (readTestFile "core_mainnet_blocks.json" :: IO [Entry])
 
 validate :: Fixture -> Block -> Either BlockError BlockResult
 validate f = validateBlock btc f.context (`Map.lookup` f.coins)

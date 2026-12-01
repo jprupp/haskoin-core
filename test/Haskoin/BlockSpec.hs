@@ -719,6 +719,24 @@ validationSpec = describe "header validation" $ do
         fork3 = mineOn net b2 (t0 + 1801) 0x207fffff
      in withChain cpNet (connectAll cpNet [b1, b2, b3] >> connectHeight cpNet myTime fork3)
           `shouldBe` Right 3
+  it "rejects a block at the height of the anchor with another hash" $
+    let anchorNet = (net :: Network) {anchor = (2, headerHash b3)}
+     in withChain anchorNet (connectAll anchorNet [b1] >> connectHeight anchorNet myTime b2)
+          `shouldBe` Left "Rejected checkpoint: 2"
+  it "accepts the anchor" $
+    let anchorNet = (net :: Network) {anchor = (2, headerHash b2)}
+     in withChain anchorNet (connectAll anchorNet [b1] >> connectHeight anchorNet myTime b2)
+          `shouldBe` Right 2
+  it "rejects a fork below the anchor once the chain has reached it" $
+    let anchorNet = (net :: Network) {anchor = (2, headerHash b2)}
+        fork2 = mineOn net b1 (t0 + 1201) 0x207fffff
+     in withChain anchorNet (connectAll anchorNet [b1, b2, b3] >> connectHeight anchorNet myTime fork2)
+          `shouldBe` Left "Rewriting pre-checkpoint chain: 2"
+  it "accepts a fork below the anchor before the chain reaches it" $
+    let anchorNet = (net :: Network) {anchor = (3, headerHash b3)}
+        fork2 = mineOn net b1 (t0 + 1201) 0x207fffff
+     in withChain anchorNet (connectAll anchorNet [b1, b2] >> connectHeight anchorNet myTime fork2)
+          `shouldBe` Right 2
   it "rejects the BIP34 activation block with the wrong hash" $
     let bipNet = (net :: Network) {bip34Height = 2, bip34Hash = Just (headerHash b3)}
      in withChain bipNet (connectAll bipNet [b1] >> connectHeight bipNet myTime b2)
@@ -1934,6 +1952,25 @@ chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
     lookup 1188698 bchTest3.checkpoints
       `shouldBe` Just "0000000000051b450faa75bb8e1ea30bc18c4b9736e765d2794259a53bc83f99"
     lookup 1188697 bchTest3.checkpoints `shouldBe` Nothing
+  it "has the anchor of validation of each network" $ do
+    map (fst . (.anchor)) [btc, btcTest, btcTest4, btcRegTest] `shouldBe` [709632, 2011968, 0, 0]
+    map (fst . (.anchor)) [bch, bchTest3, bchTest4, bchRegTest] `shouldBe` [951145, 1710483, 305848, 0]
+    snd btc.anchor `shouldBe` "0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8244"
+    snd btcTest.anchor `shouldBe` "000000000000eb906ab072652b86b05a1afeb95df53ed5c5a63aa3574e1f1b33"
+  it "anchors at genesis the networks that have every rule from the first block" $
+    forM_ [btcTest4, btcRegTest, bchRegTest] $ \n ->
+      n.anchor `shouldBe` (0, headerHash n.genesisHeader)
+  it "has the anchors of bitcoin cash among the checkpoints of the node" $
+    forM_ [bch, bchTest3, bchTest4] $ \n ->
+      lookup (fst n.anchor) n.checkpoints `shouldBe` Just (snd n.anchor)
+  it "pins the anchor as a checkpoint" $ do
+    validCP btc 709632 "0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8244" `shouldBe` True
+    validCP btc 709632 "0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8245" `shouldBe` False
+    afterLastCP btc 709632 709632 `shouldBe` False
+    afterLastCP btc 709631 709631 `shouldBe` True
+  it "names the chain of each network" $ do
+    map (.chain) [btc, btcTest, btcTest4, btcRegTest] `shouldBe` replicate 4 Bitcoin
+    map (.chain) [bch, bchTest3, bchTest4, bchRegTest] `shouldBe` replicate 4 BitcoinCash
   it "has the seeds of the nodes on regtest" $ do
     btcRegTest.seeds `shouldBe` ["dummySeed.invalid"]
     bchRegTest.seeds `shouldBe` []
