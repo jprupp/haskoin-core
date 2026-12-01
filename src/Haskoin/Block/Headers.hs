@@ -71,6 +71,7 @@ module Haskoin.Block.Headers
     isValidPOW,
     blockPOW,
     headerWork,
+    compactWork,
 
     -- ** Helper Functions
     blockLocatorNodes,
@@ -86,6 +87,7 @@ where
 import Control.DeepSeq
 import Control.Monad (guard, mzero, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
+import Control.Monad.Reader (ReaderT)
 import Control.Monad.State.Strict as State (StateT, get, gets, lift, modify)
 import Control.Monad.Trans.Maybe
 import Data.Binary (Binary (..))
@@ -195,6 +197,11 @@ data HeaderMemory = HeaderMemory
   deriving (Eq, Show, Read, Generic, Hashable, NFData)
 
 -- | Typeclass for block header chain storage monad.
+--
+-- The store itself is 'StateT' over a t'HeaderMemory', or a database of
+-- the caller. 'ExceptT', 'MaybeT' and 'ReaderT' over a store are stores
+-- too, with the methods of the store below, so that a walk such as
+-- 'firstGreaterOrEqual' can stop on an error or read an environment.
 class (Monad m) => BlockHeaders m where
   -- | Add a new 'BlockNode' to the chain. Does not validate.
   addBlockHeader :: BlockNode -> m ()
@@ -217,6 +224,41 @@ instance (Monad m) => BlockHeaders (StateT HeaderMemory m) where
   getBlockHeader bh = getBlockHeaderMemory bh <$> State.get
   getBestBlockHeader = gets (.best)
   setBestBlockHeader bn = modify $ \s -> s {best = bn}
+
+-- | The store of the monad below, so that a walk of the headers can stop on
+-- an error of the caller: a comparison of 'firstGreaterOrEqual' that
+-- throws ends the search with that error. Each method is the one of the
+-- monad below, lifted.
+instance (BlockHeaders m) => BlockHeaders (ExceptT e m) where
+  addBlockHeader = lift . addBlockHeader
+  getBlockHeader = lift . getBlockHeader
+  getBestBlockHeader = lift getBestBlockHeader
+  setBestBlockHeader = lift . setBestBlockHeader
+  addBlockHeaders = lift . addBlockHeaders
+
+-- | The store of the monad below; 'Control.Applicative.empty' stops a walk
+-- with 'Nothing'. Each method is the one of the monad below, lifted.
+instance (BlockHeaders m) => BlockHeaders (MaybeT m) where
+  addBlockHeader = lift . addBlockHeader
+  getBlockHeader = lift . getBlockHeader
+  getBestBlockHeader = lift getBestBlockHeader
+  setBestBlockHeader = lift . setBestBlockHeader
+  addBlockHeaders = lift . addBlockHeaders
+
+-- | The store of the monad below, with an environment, such as the
+-- settings of a program. Each method is the one of the monad below,
+-- lifted.
+--
+-- There is no such instance for 'StateT' of another state: it would
+-- overlap with the instance of 'StateT' over a t'HeaderMemory', which is
+-- the store itself. Put such a state under the store, or in a 'ReaderT' of
+-- an 'Data.IORef.IORef'.
+instance (BlockHeaders m) => BlockHeaders (ReaderT r m) where
+  addBlockHeader = lift . addBlockHeader
+  getBlockHeader = lift . getBlockHeader
+  getBestBlockHeader = lift getBestBlockHeader
+  setBestBlockHeader = lift . setBestBlockHeader
+  addBlockHeaders = lift . addBlockHeaders
 
 -- | Initialize memory-based chain.
 initialChain :: Network -> HeaderMemory
@@ -837,6 +879,12 @@ nextDaaWorkRequired net par bh
 daaFirstParent :: Network -> BlockHeight
 daaFirstParent net = max (diffInterval net) 147
 
+-- | The first block of the best chain at which the comparison is 'EQ' or
+-- 'GT', found by halves: the comparison must be monotonic along the chain
+-- ('LT' up to a height, then not). 'Nothing' when it is 'LT' at the best
+-- block, or when the store lacks a block of the chain. The comparison runs
+-- in the monad of the store, so it can read it; in 'ExceptT' over the store
+-- it can stop the search with an error.
 firstGreaterOrEqual ::
   (BlockHeaders m) =>
   Network ->
@@ -844,6 +892,10 @@ firstGreaterOrEqual ::
   m (Maybe BlockNode)
 firstGreaterOrEqual = binSearch False
 
+-- | The last block of the best chain at which the comparison is 'LT' or
+-- 'EQ', found by halves as 'firstGreaterOrEqual' finds its block.
+-- 'Nothing' when it is 'GT' at the genesis block, or when the store lacks
+-- a block of the chain.
 lastSmallerOrEqual ::
   (BlockHeaders m) =>
   Network ->
@@ -1173,11 +1225,19 @@ blockPOW = bsToInteger . B.reverse . runPutS . serialize
 -- target. A header whose bits are negative, overflow or are zero has no work,
 -- like @GetBlockProof@ in Bitcoin Core.
 headerWork :: BlockHeader -> Integer
-headerWork bh
+headerWork bh = compactWork bh.bits
+
+-- | The work of a target in its compact form (the field @bits@ of a
+-- header): what 'headerWork' gives for a header with these bits. For a
+-- caller that holds the bits of many headers and not the headers, such as
+-- the map of the chain of "Haskoin.Validation.NodeFiles.ChainMap", which
+-- reads them from the raw bytes of a header.
+compactWork :: Word32 -> Integer
+compactWork bits
   | target <= 0 || over = 0
   | otherwise = largestHash `div` (target + 1)
   where
-    (target, over) = decodeCompact bh.bits
+    (target, over) = decodeCompact bits
     largestHash = 1 `shiftL` 256
 
 -- | Number of blocks on average between difficulty cycles (2016 blocks).
