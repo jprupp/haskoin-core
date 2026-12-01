@@ -183,10 +183,11 @@ data TxError
     TxUndersize !Int
   | -- | @bad-txns-version@: a version other than 1 or 2.
     TxVersion !Word32
-  | -- | @bad-txns-nonfinal@ in a block, @non-BIP68-final@ in the mempool:
-    -- a relative lock time (BIP 68) has not passed. The node does not say
-    -- which input.
+  | -- | @bad-txns-nonfinal@: a relative lock time (BIP 68) has not passed,
+    -- in a block. The node does not say which input.
     TxSequenceLocked
+  | -- | @non-BIP68-final@ (relay): the same, for the next block.
+    TxNotBip68Final
   | -- | @unknown-median-time-past@: a relative lock time in seconds counts
     -- from a block whose median time past 'medianTimeAt' does not know. The
     -- node always knows its own chain and has no such reason: this one is
@@ -281,6 +282,7 @@ rejectReason = \case
   TxUndersize _ -> "bad-txns-undersize"
   TxVersion _ -> "bad-txns-version"
   TxSequenceLocked -> "bad-txns-nonfinal"
+  TxNotBip68Final -> "non-BIP68-final"
   TxUnknownMedianTime _ -> "unknown-median-time-past"
   TxInputsMissingOrSpent _ -> "bad-txns-inputs-missingorspent"
   TxPrematureCoinbaseSpend _ _ -> "bad-txns-premature-spend-of-coinbase"
@@ -328,8 +330,7 @@ data RejectCode
 -- | The class of the refusal where the node gives it in the function this
 -- module ports. The mempool of the node reports the failures of
 -- 'contextualCheckTransaction' as 'RejectNonstandard', since they may pass
--- later; and a failure of 'sequenceLocks' there is @non-BIP68-final@,
--- 'RejectNonstandard' too.
+-- later.
 rejectCode :: TxError -> RejectCode
 rejectCode = \case
   TxNonstandardVersion _ -> RejectNonstandard
@@ -342,6 +343,7 @@ rejectCode = \case
   TxOversizeOpReturn -> RejectNonstandard
   TxNonstandardInputs -> RejectNonstandard
   TxSigChecksLimit -> RejectNonstandard
+  TxNotBip68Final -> RejectNonstandard
   TxMissingInputs _ -> RejectNone
   TxMinRelayFeeNotMet _ _ -> RejectInsufficientFee
   _ -> RejectInvalid
