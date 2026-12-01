@@ -237,8 +237,6 @@ data Network = Network
     cashAddrPrefix :: !(Maybe Text),
     -- | 'Bech32' prefix (for SegWit network)
     bech32Prefix :: !(Maybe Text),
-    -- | Replace-By-Fee (BIP-125)
-    replaceByFee :: !Bool,
     -- | Subsidy halving interval
     halvingInterval :: !Word32
   }

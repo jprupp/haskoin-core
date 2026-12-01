@@ -126,7 +126,6 @@ btc =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "bc",
-      replaceByFee = True,
       halvingInterval = 210000
     }
 
@@ -210,7 +209,6 @@ btcTest =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "tb",
-      replaceByFee = True,
       halvingInterval = 210000
     }
 
@@ -283,7 +281,6 @@ btcTest4 =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "tb",
-      replaceByFee = True,
       halvingInterval = 210000
     }
 
@@ -350,7 +347,6 @@ btcRegTest =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "bcrt",
-      replaceByFee = True,
       halvingInterval = 150
     }
 
@@ -548,7 +544,6 @@ bch =
       segWit = False,
       cashAddrPrefix = Just "bitcoincash",
       bech32Prefix = Nothing,
-      replaceByFee = False,
       halvingInterval = 210000
     }
 
@@ -683,7 +678,6 @@ bchTest4 =
       segWit = False,
       cashAddrPrefix = Just "bchtest",
       bech32Prefix = Nothing,
-      replaceByFee = False,
       halvingInterval = 210000
     }
 
@@ -825,7 +819,6 @@ bchTest3 =
       segWit = False,
       cashAddrPrefix = Just "bchtest",
       bech32Prefix = Nothing,
-      replaceByFee = False,
       halvingInterval = 210000
     }
 
@@ -899,7 +892,6 @@ bchRegTest =
       segWit = False,
       cashAddrPrefix = Just "bchreg",
       bech32Prefix = Nothing,
-      replaceByFee = False,
       halvingInterval = 150
     }
 
