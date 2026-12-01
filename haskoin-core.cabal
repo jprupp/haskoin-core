@@ -229,6 +229,7 @@ library
       Haskoin.Validation.BitcoinCore.Mempool.RollingBloom
       Haskoin.Validation.BitcoinCore.Mempool.Truc
       Haskoin.Validation.BitcoinCore.Mempool.TxDownload
+      Haskoin.Validation.BitcoinCore.Mempool.TxGraph
       Haskoin.Validation.BitcoinCore.Mempool.TxRequest
       Haskoin.Validation.BitcoinCore.Policy
       Haskoin.Validation.BitcoinCore.Transaction
@@ -345,6 +346,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.Mempool.NodeSpec
       Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
       Haskoin.Validation.BitcoinCore.Mempool.RelaySpec
+      Haskoin.Validation.BitcoinCore.Mempool.TxGraphSpec
       Haskoin.Validation.BitcoinCore.PolicySpec
       Haskoin.Validation.BitcoinCore.SnapshotSpec
       Haskoin.Validation.BitcoinCore.TransactionSpec
