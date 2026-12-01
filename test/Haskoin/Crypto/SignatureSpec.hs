@@ -207,7 +207,7 @@ highSVariant s =
   where
     (r, lowS) = BS.splitAt 32 (exportCompactSig s).get
     n = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141
-    highS = padTo32 (integerToBS (n - bsToInteger lowS))
+    highS = padTo32 (integerToBS (fromInteger (n - bsToInteger lowS)))
     padTo32 bs = BS.replicate (32 - BS.length bs) 0 <> bs
 
 -- github.com/bitcoin/bitcoin/blob/master/src/script.cpp

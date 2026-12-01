@@ -105,7 +105,8 @@ import Data.Text.Lazy.Encoding qualified as LT
 import Data.Word
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
-import GHC.Num (integerLog2)
+import GHC.Num (integerLog2, integerToNatural)
+import Numeric.Natural (Natural)
 
 -- ByteString helpers
 
@@ -125,18 +126,18 @@ bsToInteger bytes
     (high, low) = B.splitAt (B.length bytes `div` 2) bytes
     push acc byte = acc `shiftL` 8 .|. fromIntegral byte
 
--- | Encode an 'Integer' to a 'ByteString' as big endian, in the fewest bytes
--- that hold it: zero is one zero byte. Raises an error for a negative
--- number, which has no such form. A caller with a number that may be
--- negative checks the sign first.
+-- | Encode a 'Natural' to a 'ByteString' as big endian, in the fewest bytes
+-- that hold it: zero is one zero byte. A negative number has no such form,
+-- and the type takes none: version 3.0.0 took an 'Integer' and raised an
+-- error for a negative one. 'GHC.Num.integerToNatural' gives the absolute
+-- value of an 'Integer'.
 --
 -- The time is close to linear in the length of the number: it is cut in
 -- halves that are written on their own, as 'bsToInteger' reads them.
-integerToBS :: Integer -> ByteString
-integerToBS n
-  | n < 0 = error "integerToBS not defined for negative values"
-  | otherwise = BI.unsafeCreate count (\ptr -> pokeBigEndian ptr count n)
+integerToBS :: Natural -> ByteString
+integerToBS m = BI.unsafeCreate count (\ptr -> pokeBigEndian ptr count n)
   where
+    n = toInteger m
     count = byteCount n
 
 -- | The number of bytes that hold a number that is not negative. Zero takes
@@ -309,19 +310,19 @@ decodeHexLazy t =
 
 -- | Obtain 'Int' bits from beginning of 'ByteString'. Resulting 'ByteString'
 -- will be smallest required to hold that many bits, padded with zeroes to the
--- right. Raises an error when the 'ByteString' does not hold that many
--- bits, instead of returning fewer bits than asked.
-getBits :: Int -> ByteString -> ByteString
+-- right. 'Nothing' when the 'ByteString' does not hold that many bits, or
+-- for a negative count, instead of returning fewer bits than asked; version
+-- 3.0.0 raised an error.
+getBits :: Int -> ByteString -> Maybe ByteString
 getBits b bs
-  | b < 0 || b > 8 * B.length bs =
-      error ("getBits: " <> show b <> " bits asked of " <> show (B.length bs) <> " bytes")
-  | r == 0 = B.take q bs
-  | otherwise = i `B.snoc` l
+  | b < 0 || b > 8 * B.length bs = Nothing
+  | r == 0 = Just (B.take q bs)
+  | otherwise = do
+      (i, l) <- B.unsnoc (B.take (q + 1) bs)
+      -- zero unneeded bits
+      return (i `B.snoc` (l .&. (0xff `shiftL` (8 - r))))
   where
     (q, r) = b `quotRem` 8
-    s = B.take (q + 1) bs
-    i = B.init s
-    l = B.last s .&. (0xff `shiftL` (8 - r)) -- zero unneeded bits
 
 -- Maybe and Either monad helpers
 
@@ -501,7 +502,7 @@ putInteger n
   | otherwise = do
       putWord8 0x01
       putWord8 (fromIntegral (signum n))
-      putLengthBytes (B.reverse (integerToBS (abs n)))
+      putLengthBytes (B.reverse (integerToBS (integerToNatural n)))
   where
     lo = fromIntegral (minBound :: Int32)
     hi = fromIntegral (maxBound :: Int32)
@@ -623,7 +624,7 @@ customCerealID g p a = (S.runGet g . S.runPut . p) a == Right a
 
 readTestFile :: (FromJSON a) => FilePath -> IO a
 readTestFile fp =
-  eitherDecodeFileStrict ("data/" <> fp) >>= either (error . message) return
+  eitherDecodeFileStrict ("data/" <> fp) >>= either (fail . message) return
   where
     message aesonErr = "Could not read test file " <> fp <> ": " <> aesonErr
 
@@ -631,5 +632,5 @@ readTestFileParser :: (Value -> Parser a) -> FilePath -> IO a
 readTestFileParser p fp = do
   v <- readTestFile fp
   case parse p v of
-    Error s -> error s
+    Error s -> fail s
     Success x -> return x

@@ -254,9 +254,10 @@ maxShareValueBytes = ((maxMnemonicWords - metadataWords) * 10) `div` 8
 
 -- | The powers of the generator x + 1, the byte 3, in the field of the AES
 -- cipher: bytes as polynomials modulo x^8 + x^4 + x^3 + x + 1. The table
--- holds 3^i for i from 0 to 254.
-expTable :: UArray Int Word8
-expTable = listArray (0, 254) (map fromIntegral (take 255 (iterate timesGenerator (1 :: Int))))
+-- holds 3^i for i from 0 to 255, so that a 'Word8' is always an index in it;
+-- 3^255 is 1 again, and no exponent below is ever 255.
+expTable :: UArray Word8 Word8
+expTable = listArray (0, 255) (map fromIntegral (take 256 (iterate timesGenerator (1 :: Int))))
   where
     -- Multiply by x + 1, then reduce by the polynomial, 0x11B
     timesGenerator p =
@@ -264,22 +265,24 @@ expTable = listArray (0, 254) (map fromIntegral (take 255 (iterate timesGenerato
        in if testBit q 8 then q `xor` 0x11B else q
 
 -- | The logarithm of each non-zero byte to the base 3: the inverse of
--- 'expTable'. The entry of zero, which has no logarithm, is unused.
+-- 'expTable'. The entry of zero, which has no logarithm, is unused. Both
+-- tables have an entry for each of the 256 bytes, so that a byte is always an
+-- index in them.
 logTable :: UArray Word8 Int
 logTable = listArray (0, 255) [M.findWithDefault 0 b logs | b <- [0 .. 255]]
   where
-    logs = M.fromList [(expTable ! i, i) | i <- [0 .. 254]]
+    logs = M.fromList [(expTable ! i, fromIntegral i) | i <- [0 .. 254]]
 
 -- | The product of two bytes in GF(256).
 gfMul :: Word8 -> Word8 -> Word8
 gfMul a b
   | a == 0 || b == 0 = 0
-  | otherwise = expTable ! ((logTable ! a + logTable ! b) `mod` 255)
+  | otherwise = expTable ! fromIntegral ((logTable ! a + logTable ! b) `mod` 255)
 
 -- | The inverse of a byte in GF(256); zero has none.
 gfInv :: Word8 -> Maybe Word8
 gfInv 0 = Nothing
-gfInv a = Just (expTable ! ((255 - logTable ! a) `mod` 255))
+gfInv a = Just (expTable ! fromIntegral ((255 - logTable ! a) `mod` 255))
 
 -- | The quotient of two bytes in GF(256); nothing when dividing by zero.
 gfDiv :: Word8 -> Word8 -> Maybe Word8

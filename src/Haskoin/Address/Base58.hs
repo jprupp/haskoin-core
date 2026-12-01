@@ -23,6 +23,7 @@ module Haskoin.Address.Base58
   )
 where
 
+import Numeric.Natural (Natural)
 import Control.Monad (guard)
 import Data.Array (Array, assocs, listArray, (!), (//))
 import Data.ByteString (ByteString)
@@ -43,13 +44,13 @@ type Base58 = Text
 b58Data :: ByteString
 b58Data = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
-b58Array :: Array Int Word8
+b58Array :: Array Word8 Word8
 b58Array = listArray (0, 57) (B.unpack b58Data)
 
 -- | Value of each byte as a Base58 digit. Bytes outside the alphabet map to
 -- 'Nothing'. Every byte of a multi-byte UTF-8 character is outside the
 -- alphabet, so no non-ASCII character can ever be read as a digit.
-b58InvArray :: Array Word8 (Maybe Int)
+b58InvArray :: Array Word8 (Maybe Word8)
 b58InvArray =
   listArray
     (minBound, maxBound)
@@ -69,18 +70,18 @@ b58Zero :: Word8
 b58Zero = 0x31
 
 -- | Convert a 'Base58' character into the number it represents.
-b58' :: Word8 -> Maybe Int
+b58' :: Word8 -> Maybe Word8
 b58' = (b58InvArray !)
 
 -- | Decode the UTF-8 bytes of a 'Base58' string into an 'Integer'. Fails on
 -- the first byte that is not a 'Base58' digit.
-decodeBase58I :: ByteString -> Maybe Integer
+decodeBase58I :: ByteString -> Maybe Natural
 decodeBase58I = B.foldl' step (Just 0)
   where
     step acc w = do
       n <- acc
       d <- b58' w
-      return (n * 58 + toInteger d)
+      return (n * 58 + fromIntegral d)
 
 -- | Encode an arbitrary 'ByteString' into its 'Base58' representation,
 -- preserving leading zeroes.

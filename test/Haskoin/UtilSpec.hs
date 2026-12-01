@@ -83,8 +83,6 @@ spec =
         integerToBS 1 `shouldBe` "\x01"
         integerToBS 256 `shouldBe` "\x01\x00"
         integerToBS 0xdeadbeef `shouldBe` "\xde\xad\xbe\xef"
-      it "integerToBS refuses a negative number" $
-        evaluate (integerToBS (-1)) `shouldThrow` anyErrorCall
       it "bsToInteger reads big-endian bytes, and nothing as zero" $ do
         bsToInteger "\x01\x00" `shouldBe` 256
         bsToInteger "\x00\x00\x01" `shouldBe` 1
@@ -112,7 +110,7 @@ spec =
       prop "integerToBS writes the hex digits of a number, two for each byte" $
         forAll arbitraryBS $ \bs ->
           let digits = showHex (numberOf bs) ""
-           in encodeHex (integerToBS (numberOf bs)) === T.pack (['0' | odd (length digits)] <> digits)
+           in encodeHex (integerToBS (fromInteger (numberOf bs))) === T.pack (['0' | odd (length digits)] <> digits)
       -- The helpers used to take one byte at a time, and moved the whole
       -- number at every step: on these sizes bsToInteger took 22 seconds,
       -- and integerToBS and putInteger 10 seconds each.
@@ -177,18 +175,18 @@ spec =
 
     describe "getBits" $ do
       it "takes that many bits from the start, padded with zero bits" $ do
-        getBits 4 "\xff\x00" `shouldBe` "\xf0"
-        getBits 8 "\xff\x00" `shouldBe` "\xff"
-        getBits 12 "\xff\xff" `shouldBe` "\xff\xf0"
-        getBits 0 "\xff" `shouldBe` ""
+        getBits 4 "\xff\x00" `shouldBe` Just "\xf0"
+        getBits 8 "\xff\x00" `shouldBe` Just "\xff"
+        getBits 12 "\xff\xff" `shouldBe` Just "\xff\xf0"
+        getBits 0 "\xff" `shouldBe` Just ""
       it "gives every bit of the bytes when asked for all of them" $ do
-        getBits 8 "\xff" `shouldBe` "\xff"
-        getBits 16 "\xab\xcd" `shouldBe` "\xab\xcd"
-        getBits 0 "" `shouldBe` ""
-      it "raises an error when the bytes do not hold that many bits" $ do
-        evaluate (getBits 12 "\xff") `shouldThrow` anyErrorCall
-        evaluate (getBits 4 "") `shouldThrow` anyErrorCall
-        evaluate (getBits (-1) "\xff") `shouldThrow` anyErrorCall
+        getBits 8 "\xff" `shouldBe` Just "\xff"
+        getBits 16 "\xab\xcd" `shouldBe` Just "\xab\xcd"
+        getBits 0 "" `shouldBe` Just ""
+      it "gives Nothing when the bytes do not hold that many bits" $ do
+        getBits 12 "\xff" `shouldBe` Nothing
+        getBits 4 "" `shouldBe` Nothing
+        getBits (-1) "\xff" `shouldBe` Nothing
 
     describe "Maybe and Either" $ do
       prop "eitherToMaybe" testEitherToMaybe
@@ -453,7 +451,7 @@ type ExceptTString a = ExceptT String IO a
 
 -- | integerToBS takes no negative number, so the absolute value is tested.
 bytesOfNonNegative :: Integer -> Bool
-bytesOfNonNegative i = bsToInteger (integerToBS $ abs i) == abs i
+bytesOfNonNegative i = bsToInteger (integerToBS (fromInteger (abs i))) == abs i
 
 -- | Whether 'convertBits' refuses these widths. The comparison is made
 -- inside a time limit, so that a result that never ends cannot be forced

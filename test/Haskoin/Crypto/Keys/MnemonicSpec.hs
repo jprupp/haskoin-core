@@ -847,7 +847,7 @@ getBitsByteCount :: ByteCountGen -> Bool
 getBitsByteCount (ByteCountGen bs i) = BS.length bits == l
   where
     (q, r) = i `quotRem` 8
-    bits = getBits i bs
+    bits = fromJust (getBits i bs)
     l = if r == 0 then q else q + 1
 
 getBitsEndBits :: ByteCountGen -> Bool
@@ -855,4 +855,4 @@ getBitsEndBits (ByteCountGen bs i) =
   (r == 0) || (BS.last bits .&. (0xff `shiftR` r) == 0x00)
   where
     r = i `mod` 8
-    bits = getBits i bs
+    bits = fromJust (getBits i bs)

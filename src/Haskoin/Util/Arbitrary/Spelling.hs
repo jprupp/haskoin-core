@@ -43,6 +43,7 @@ module Haskoin.Util.Arbitrary.Spelling
   )
 where
 
+import GHC.Num (integerToNatural)
 import Control.Applicative ((<|>))
 import Crypto.Secp256k1
 import Data.ByteString (ByteString)
@@ -237,7 +238,8 @@ highS item = do
   (der, hashType) <- B.unsnoc item
   (r, s) <- B.splitAt 32 . (.get) . exportCompactSig <$> decodeStrictSig der
   let order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
-      other = integerToBS (order - bsToInteger s)
+      -- s is below the order, so the difference is not negative
+      other = integerToBS (integerToNatural (order - bsToInteger s))
   flipped <- importCompactSig =<< compactSig (r <> B.replicate (32 - B.length other) 0 <> other)
   return (exportSig flipped `B.snoc` hashType)
 

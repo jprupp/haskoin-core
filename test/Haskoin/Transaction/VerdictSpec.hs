@@ -127,7 +127,7 @@ cashSchnorr k h = foldr const B.empty (mapMaybe attempt [1 ..]) -- the list is i
   where
     n = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
     p = 2 ^ (256 :: Int) - 2 ^ (32 :: Int) - 977 :: Integer
-    word256 i = let b = integerToBS i in B.replicate (32 - B.length b) 0 <> b
+    word256 i = let b = integerToBS (fromInteger i) in B.replicate (32 - B.length b) 0 <> b
     d = bsToInteger k.get
     attempt nonce = do
       r <- derivePubKey <$> secKey (word256 nonce)
