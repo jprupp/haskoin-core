@@ -268,7 +268,11 @@ annsOfTx :: TxHash -> TxRequestTracker -> [Ann]
 annsOfTx h t =
   mapMaybe
     (`IM.lookup` t.anns)
-    (Map.elems (Map.takeWhileAntitone (\(x, _, _, _) -> x == h) (Map.dropWhileAntitone (\(x, _, _, _) -> x < h) t.byTxId)))
+    ( Map.elems
+        ( Map.takeWhileAntitone (\(x, _, _, _) -> x == h)
+            (Map.dropWhileAntitone (\(x, _, _, _) -> x < h) t.byTxId)
+        )
+    )
 
 forget :: TxHash -> TxRequestTracker -> TxRequestTracker
 forget h t = foldl (flip erase) t (annsOfTx h t)
@@ -413,7 +417,7 @@ sanityCheck t = do
       if n CandidateBest + n Requested > 1 then Left "two selected" else Right ()
       if n CandidateReady > 0 && n CandidateBest + n Requested /= 1 then Left "ready without selected" else Right ()
       case (readyPrios, bestPrios) of
-        (_ : _, b : _) | b < maximum readyPrios -> Left "best not best"
+        (r : rs, b : _) | b < foldr max r rs -> Left "best not best"
         _ -> Right ()
       let ps = map (.peer) as
       if length ps /= Map.size (Map.fromList [(p, ()) | p <- ps]) then Left "duplicate peer" else Right ()

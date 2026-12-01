@@ -336,7 +336,7 @@ instance NFData Pool where
   rnf p = rnf (HM.size p.entries, IM.size p.byId, Map.size p.byRate, Map.size p.spends)
 
 instance Show Pool where
-  show p = "Pool {size = " <> show (HM.size p.entries) <> "}"
+  show p = "Pool {size = " <> show (poolSize p) <> "}"
 
 -- | An empty pool, made at this time, its store of proofs with this tweak
 -- (@CTxMemPool@'s constructor).
@@ -359,9 +359,10 @@ emptyPool now tweak =
       proofs = PS.emptyStorage tweak
     }
 
--- | The number of transactions.
+-- | The number of transactions, in constant time: the index by fee rate
+-- has one key for each.
 poolSize :: Pool -> Int
-poolSize p = HM.size p.entries
+poolSize p = Map.size p.byRate
 
 -- | The sum of the sizes (@GetTotalTxSize@, @bytes@ of @getmempoolinfo@).
 totalTxSize :: Pool -> Int
@@ -389,7 +390,7 @@ dynamicMemoryUsage p =
     + linksOverhead * n
     + p.cachedInnerUsage
   where
-    n = HM.size p.entries
+    n = Map.size p.byRate
 
 -- | The entry of a transaction.
 lookupEntry :: TxHash -> Pool -> Maybe Entry
@@ -683,7 +684,9 @@ topologicalOrder txs = go (Seq.fromList roots) inDegree0 []
     dedupe seen (x : xs)
       | Set.member x seen = dedupe seen xs
       | otherwise = x : dedupe (Set.insert x seen) xs
-    parentsIn t = Set.fromList [i.outpoint.hash | i <- t.inputs, Map.member i.outpoint.hash byHash, i.outpoint.hash /= txId t]
+    parentsIn t =
+      Set.fromList
+        [i.outpoint.hash | i <- t.inputs, Map.member i.outpoint.hash byHash, i.outpoint.hash /= txId t]
     parentSets = Map.map parentsIn byHash
     childMap =
       Map.fromListWith

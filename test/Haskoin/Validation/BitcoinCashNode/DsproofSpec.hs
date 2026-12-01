@@ -16,9 +16,9 @@
 -- counterpart (the id is a 'Maybe').
 module Haskoin.Validation.BitcoinCashNode.DsproofSpec (spec) where
 
+import Data.Bits (xor)
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
-import Data.Bits (xor)
 import Data.Bytes.Put (putWord64le, runPutS)
 import Data.Bytes.Serial (deserialize, serialize)
 import Data.Either (isRight)
@@ -206,7 +206,18 @@ mempoolTest = it "makes, finds, orphans and claims proofs of double spends (dspr
       cent = 1000000
       p2pk = B.singleton 33 <> pubOf 0 <> B.singleton 0xac
       p2pkCoin = (OutPoint (fromString (replicate 64 '9')) 0, Utxo (TxOut 5000000000 p2pk) 1 True)
-      p2pkSpend = (spendWith False [] [TxOut cent (p2pkhOf 0)]) {inputs = [TxIn (fst p2pkCoin) (B.pack [0x47] <> B.replicate 71 1) 0xffffffff]}
+      p2pkSpend =
+        (spendWith False [] [TxOut cent (p2pkhOf 0)])
+          { inputs =
+              [ TxIn
+                  (fst p2pkCoin)
+                  ( B.pack
+                      [0x47]
+                      <> B.replicate 71 1
+                  )
+                  0xffffffff
+              ]
+          }
   proofPossible (\o -> if o == fst p2pkCoin then Just (snd p2pkCoin) else Nothing) p2pkSpend `shouldBe` (False, False)
   let spends =
         [ spendWith (odd i) [cbs !! (i `div` 2)] [TxOut (fromIntegral (1 + i) * cent) (p2pkhOf 0)]
@@ -228,7 +239,19 @@ mempoolTest = it "makes, finds, orphans and claims proofs of double spends (dspr
                 && possible == (True, True)
                 && reasonOf r2 == Just TxMempoolConflict
                 && fmap (.dspId) (either (const Nothing) Just proof) == dspOf r2
-                && either (const False) (\d -> validateInPool sflags (fromIntegral height) env.coins Nothing d r2.pool == Valid) proof
+                && either
+                  (const False)
+                  ( \d ->
+                      validateInPool
+                        sflags
+                        (fromIntegral height)
+                        env.coins
+                        Nothing
+                        d
+                        r2.pool
+                        == Valid
+                  )
+                  proof
                 && (lookupEntry (txId s1) r2.pool >>= (.dspId)) == dspOf r2
                 && fmap fst (proofById (maybe nullDspId id (dspOf r2)) r2.pool) == either (const Nothing) Just proof
                 && fmap snd (proofById (maybe nullDspId id (dspOf r2)) r2.pool) == Just (Just (txId s1))
@@ -272,7 +295,14 @@ recursiveTest = it "finds the proof of an ancestor through chains of 500 (dsproo
       env = acceptEnv t0 height cbs
       cent = 1000000
       spends =
-        [ spendWith (odd i) [cb] [TxOut (5000000000 - fromIntegral (i + 1) * cent) (p2pkhOf 0), TxOut (fromIntegral (i + 1) * cent) (p2pkhOf 0)]
+        [ spendWith
+            (odd i)
+            [cb]
+            [ TxOut (5000000000 - fromIntegral (i + 1) * cent) (p2pkhOf 0),
+              TxOut
+                (fromIntegral (i + 1) * cent)
+                (p2pkhOf 0)
+            ]
         | i <- [0 .. 9],
           let cb = cbs !! (i `div` 2)
         ]
@@ -286,9 +316,20 @@ recursiveTest = it "finds the proof of an ancestor through chains of 500 (dsproo
       chain parent n acc pool
         | n == (0 :: Int) = (reverse acc, pool)
         | otherwise =
-            let coinsOf = [(OutPoint (txId parent) (fromIntegral k), Utxo o (fromIntegral height) False) | (k, o) <- zip [0 :: Int ..] parent.outputs]
+            let coinsOf =
+                  [ (OutPoint (txId parent) (fromIntegral k), Utxo o (fromIntegral height) False)
+                  | (k, o) <- zip [0 :: Int ..] parent.outputs
+                  ]
                 total = sum (map (.value) parent.outputs)
-                child = spendWith (odd n) coinsOf [TxOut (total `div` 2) (p2pkhOf 0), TxOut (total `div` 2) (p2pkhOf 0)]
+                child =
+                  spendWith
+                    (odd n)
+                    coinsOf
+                    [ TxOut (total `div` 2) (p2pkhOf 0),
+                      TxOut
+                        (total `div` 2)
+                        (p2pkhOf 0)
+                    ]
                 r = toPool env child pool
              in if isRight r.outcome then chain child (n - 1) (child : acc) r.pool else (reverse acc, pool)
       build (pool, cs0) root =
@@ -327,17 +368,48 @@ tokenTest = it "makes proofs for coins with tokens (dsproof_with_cashtokens)" $ 
       genesis i (op, u) =
         let cat = op.hash
             ft = TokenData {category = cat, amount = 0x1000000 * 2 ^ i, nft = Nothing}
-            nftData = TokenData {category = cat, amount = 0, nft = Just (NFToken NoCapability (B.replicate 33 (fromIntegral i) <> B.pack [fromIntegral i, 1]))}
+            nftData =
+              TokenData
+                { category = cat,
+                  amount = 0,
+                  nft =
+                    Just
+                      ( NFToken
+                          NoCapability
+                          ( B.replicate
+                              33
+                              (fromIntegral i)
+                              <> B.pack [fromIntegral i, 1]
+                          )
+                      )
+                }
             v0 = u.output.value - fromIntegral (i + 1) * cent
-         in spendWith (odd i) [(op, u)] [TxOut v0 (withTokens ft (p2pkhOf 0)), TxOut (u.output.value - v0) (withTokens nftData (p2pkhOf 0))]
+         in spendWith
+              (odd i)
+              [(op, u)]
+              [ TxOut v0 (withTokens ft (p2pkhOf 0)),
+                TxOut
+                  (u.output.value - v0)
+                  (withTokens nftData (p2pkhOf 0))
+              ]
       genesisTxs = [genesis i cb | (i, cb) <- zip [0 :: Int ..] (take 5 cbs)]
       (pool1, okGenesis) =
-        foldl (\(p, ok) t -> let r = toPool env t p in (r.pool, ok && isRight r.outcome)) (emptyPool t0 0, True) genesisTxs
+        foldl
+          (\(p, ok) t -> let r = toPool env t p in (r.pool, ok && isRight r.outcome))
+          (emptyPool t0 0, True)
+          genesisTxs
   okGenesis `shouldBe` True
   poolSize pool1 `shouldBe` 5
   length (listDoubleSpendProofs False pool1) `shouldBe` 0
   let spendsOf parent =
-        [ spendWith (odd (n + j)) [(op, u)] [TxOut (value `div` 2) (withTokens tok' (p2pkhOf 0)), TxOut (value `div` 2) (p2pkhOf 0)]
+        [ spendWith
+            (odd (n + j))
+            [(op, u)]
+            [ TxOut (value `div` 2) (withTokens tok' (p2pkhOf 0)),
+              TxOut
+                (value `div` 2)
+                (p2pkhOf 0)
+            ]
         | (n, o) <- zip [0 :: Int ..] parent.outputs,
           j <- [0, 1 :: Int],
           let op = OutPoint (txId parent) (fromIntegral n),
@@ -362,7 +434,19 @@ tokenTest = it "makes proofs for coins with tokens (dsproof_with_cashtokens)" $ 
   length proofs `shouldBe` 10
   all (\(_, h) -> maybe False (`member` pool2) h) proofs `shouldBe` True
   all (\(_, h) -> h `notElem` map (Just . txId) rejected) proofs `shouldBe` True
-  all (\(d, _) -> validateInPool sflags (fromIntegral height) env.coins Nothing d pool2 == Valid) proofs `shouldBe` True
+  all
+    ( \(d, _) ->
+        validateInPool
+          sflags
+          (fromIntegral height)
+          env.coins
+          Nothing
+          d
+          pool2
+          == Valid
+    )
+    proofs
+    `shouldBe` True
 
 ownTests :: Spec
 ownTests = do

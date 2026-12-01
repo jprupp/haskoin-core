@@ -1617,7 +1617,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Validation.NodeFiles.*`       | The block and undo files of a node, and the map of its chain        |
 | `Haskoin.Validation.BitcoinCore.*`     | Rules and script interpreter of Bitcoin Core (separate imports)     |
 | `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter and ABLA of Bitcoin Cash Node (separate imports) |
-| `Haskoin.Validation.BitcoinCashNode.Mempool.*` | The mempool of Bitcoin Cash Node and its relay state (separate imports) |
+| `Haskoin.Validation.BitcoinCashNode.Mempool.*` | Mempool and relay state of Bitcoin Cash Node (separate imports) |
 | `Haskoin.Network.Bloom.Rolling`        | The rolling Bloom filter of both nodes (separate import)            |
 | `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)     |
 | `Haskoin.Crypto.EcMultiset`            | The EC multiset hash of Bitcoin Cash Node (separate import)         |

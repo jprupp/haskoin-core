@@ -66,6 +66,10 @@ p2shOp11 = B.pack [0x5b, 0x87]
 op :: Int -> B.ByteString
 op n = B.singleton (fromIntegral (0x50 + n))
 
+-- | @OP_n OP_EQUAL@.
+op87 :: Int -> B.ByteString
+op87 n = op n <> "\x87"
+
 coin :: Word64
 coin = 100000000
 
@@ -183,9 +187,9 @@ indexingTest = it "orders by modified fee rate, ties to the earlier (MempoolInde
 -- MempoolSizeLimitTest
 sizeLimitTest :: Spec
 sizeLimitTest = it "trims by fee rate and keeps the rolling minimum fee (MempoolSizeLimitTest)" $ do
-  let tx1 = mkTx [(nullOutPoint, op 1)] [(10 * coin, op 1 <> "\x87")]
-      tx2 = mkTx [(nullOutPoint, op 2)] [(10 * coin, op 2 <> "\x87")]
-      tx3 = mkTx [(OutPoint (txId tx2) 0, op 2)] [(10 * coin, op 3 <> "\x87")]
+  let tx1 = mkTx [(nullOutPoint, op 1)] [(10 * coin, op87 1)]
+      tx2 = mkTx [(nullOutPoint, op 2)] [(10 * coin, op87 2)]
+      tx3 = mkTx [(OutPoint (txId tx2) 0, op 2)] [(10 * coin, op87 3)]
       trim f p = let (_, _, p') = trimToSize t0 (f (dynamicMemoryUsage p)) p in p'
       p1 = add (entry 5000 tx2) (add (entry 10000 tx1) empty')
       p2 = trim id p1
@@ -200,10 +204,13 @@ sizeLimitTest = it "trims by fee rate and keeps the rolling minimum fee (Mempool
   noSpends `shouldBe` [nullOutPoint]
   let maxRemoved = feeRateOf 10000 (txSize tx1)
   fst (getMinFee t0 1 p6) `shouldBe` maxRemoved + 1000
-  let tx4 = mkTx [(nullOutPoint, op 4), (nullOutPoint, op 4)] [(10 * coin, op 4 <> "\x87"), (10 * coin, op 4 <> "\x87")]
-      tx5 = mkTx [(OutPoint (txId tx4) 0, op 4), (nullOutPoint, op 5)] [(10 * coin, op 5 <> "\x87"), (10 * coin, op 5 <> "\x87")]
-      tx6 = mkTx [(OutPoint (txId tx4) 1, op 4), (nullOutPoint, op 6)] [(10 * coin, op 6 <> "\x87"), (10 * coin, op 6 <> "\x87")]
-      tx7 = mkTx [(OutPoint (txId tx5) 0, op 5), (OutPoint (txId tx6) 0, op 6)] [(10 * coin, op 7 <> "\x87"), (10 * coin, op 7 <> "\x87")]
+  let tx4 = mkTx [(nullOutPoint, op 4), (nullOutPoint, op 4)] [(10 * coin, op87 4), (10 * coin, op87 4)]
+      tx5 = mkTx [(OutPoint (txId tx4) 0, op 4), (nullOutPoint, op 5)] [(10 * coin, op87 5), (10 * coin, op87 5)]
+      tx6 = mkTx [(OutPoint (txId tx4) 1, op 4), (nullOutPoint, op 6)] [(10 * coin, op87 6), (10 * coin, op87 6)]
+      tx7 =
+        mkTx
+          [(OutPoint (txId tx5) 0, op 5), (OutPoint (txId tx6) 0, op 6)]
+          [(10 * coin, op87 7), (10 * coin, op87 7)]
       p7 = add (entry 9000 tx7) (add (entry 1100 tx6) (add (entry 1000 tx5) (add (entry 7000 tx4) p6)))
       p8 = trim (subtract 1) p7
   map (`member` p8) (map txId [tx4, tx6, tx7]) `shouldBe` [True, True, False]
@@ -287,7 +294,8 @@ ancestryTest = it "counts ancestors and descendants (MempoolAncestryTests)" $ do
   map (`ancestry` p3) [tx1, tx2, tx3] `shouldBe` [(1, 3), (2, 3), (3, 3)]
   let p4 = add (e tx4) p3
   map (`ancestry` p4) [tx1, tx2, tx3, tx4] `shouldBe` [(1, 4), (2, 4), (3, 4), (3, 4)]
-  let tys = reverse (foldl' (\acc i -> mk [5 * coin - fromIntegral i * 50 * cent] [(t, 0) | t <- take 1 acc] : acc) [] [0 .. 4 :: Int])
+  let nextTy acc i = mk [5 * coin - fromIntegral i * 50 * cent] [(t, 0) | t <- take 1 acc] : acc
+      tys = reverse (foldl' nextTy [] [0 .. 4 :: Int])
       (p5, okTy) =
         foldl'
           (\(p, ok) (i, t) -> let p' = add (e t) p in (p', ok && ancestry t p' == (i + 1, i + 1)))
@@ -339,7 +347,8 @@ txValidationTests = do
   let env = acceptEnv t0 200 []
       opts = (defaultAcceptOptions t0) {bypassLimits = True}
   it "refuses a coinbase (tx_mempool_reject_coinbase)" $ do
-    let cb = (mkTx [(nullOutPoint, op 11 <> "\x87")] [(cent, B.pack [0x21] <> B.replicate 33 2 <> "\xac")]) {version = 1}
+    let p2pk = B.pack [0x21] <> B.replicate 33 2 <> "\xac"
+        cb = (mkTx [(nullOutPoint, op 11 <> "\x87")] [(cent, p2pk)]) {version = 1}
         res = acceptToMemoryPool env opts cb empty'
     either (\r -> (r.reason, r.dos)) (const (TxInputsEmpty, 0)) res.outcome `shouldBe` (TxIsCoinbase, 100)
     poolSize res.pool `shouldBe` 0
@@ -370,9 +379,13 @@ usageTests = it "counts memory in step with check" $ do
 
 topologicalTests :: Spec
 topologicalTests = it "sorts a block of dependent transactions parents first, whatever the order given" $ do
-  let roots = [mkTx [(OutPoint (fromString (replicate 63 '0' <> show i)) 0, B.empty)] [(1, op 1), (1, op 1)] | i <- [1 .. 3 :: Int]]
+  let rootIn i = OutPoint (fromString (replicate 63 '0' <> show i)) 0
+      roots = [mkTx [(rootIn i, B.empty)] [(1, op 1), (1, op 1)] | i <- [1 .. 3 :: Int]]
       kids = [mkTx [(OutPoint (txId r) j, B.empty)] [(1, op 1)] | r <- roots, j <- [0, 1]]
-      grandkids = [mkTx [(OutPoint (txId a) 0, B.empty), (OutPoint (txId b) 0, B.empty)] [(1, op 1)] | (a, b) <- zip kids (drop 1 kids)]
+      grandkids =
+        [ mkTx [(OutPoint (txId a) 0, B.empty), (OutPoint (txId b) 0, B.empty)] [(1, op 1)]
+        | (a, b) <- zip kids (drop 1 kids)
+        ]
       all' = roots <> kids <> grandkids
       shuffles = [reverse all', sortOn txId all', grandkids <> kids <> roots]
       isTopo order =
@@ -385,7 +398,8 @@ topologicalTests = it "sorts a block of dependent transactions parents first, wh
               ]
   map (isTopo . topologicalOrder) shuffles `shouldBe` [True, True, True]
   map (length . topologicalOrder) shuffles `shouldBe` replicate 3 (length all')
-  let d = foldl' (\acc chunk -> addNoLimit chunk acc) (emptyDisconnected 100000) [take 4 (reverse all'), drop 4 (reverse all')]
+  let chunks = [take 4 (reverse all'), drop 4 (reverse all')]
+      d = foldl' (\acc chunk -> addNoLimit chunk acc) (emptyDisconnected 100000) chunks
   isTopo (disconnectedTxs d) `shouldBe` True
   let small = emptyDisconnected 2000
       (d', _, _) = addForBlock t0 all' empty' small
@@ -471,7 +485,21 @@ acceptTests = do
         env = (acceptEnv t0 200 chain) {policy = defaultPolicy {requireStandard = False}}
         mined = mkTx [(funding, B.empty)] [(100000, B.replicate 70 0x61 <> script)]
         child = mkTx [(OutPoint (txId mined) 0, B.empty)] [(99000, B.replicate 70 0x61 <> script)]
-        envAfter = env {coins = chainOf [(OutPoint (txId mined) 0, Utxo (TxOut 100000 (B.replicate 70 0x61 <> script)) 199 False)]}
+        envAfter =
+          env
+            { coins =
+                chainOf
+                  [ ( OutPoint (txId mined) 0,
+                      Utxo
+                        ( TxOut
+                            100000
+                            (B.replicate 70 0x61 <> script)
+                        )
+                        199
+                        False
+                    )
+                  ]
+            }
         withChild = (acceptToMemoryPool envAfter (defaultAcceptOptions t0) child empty').pool
         d0 = emptyDisconnected (defaultMaxDisconnectedUsage defaultMaxMempool)
         (d1, _, cleared) = importMempool t0 0 withChild d0

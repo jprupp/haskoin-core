@@ -81,7 +81,12 @@ import Data.Word (Word32, Word64)
 import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Network.Bloom.Rolling (RollingBloom, rollingBloom, rollingContains, rollingInsert, rollingReset)
 import Haskoin.Transaction.Common (OutPoint)
-import Haskoin.Validation.BitcoinCashNode.Mempool.DoubleSpendProof (DoubleSpendProof (..), DspId (..), isEmptyProof, nullDspId)
+import Haskoin.Validation.BitcoinCashNode.Mempool.DoubleSpendProof
+  ( DoubleSpendProof (..),
+    DspId (..),
+    isEmptyProof,
+    nullDspId,
+  )
 
 -- | A peer, as the node numbers them (@NodeId@). -1 is none: a proof of
 -- this node, or of a peer that cannot be punished.

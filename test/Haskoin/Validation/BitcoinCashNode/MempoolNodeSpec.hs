@@ -1,10 +1,10 @@
-{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The mempool of the library against the mempool of a real Bitcoin Cash
@@ -183,7 +183,12 @@ envOf m =
     }
 
 ctxOf :: Model -> ChainContext
-ctxOf m = ChainContext {height = fromIntegral m.tipHeight + 1, medianTimePast = fromIntegral m.mtp, medianTimeAt = const Nothing}
+ctxOf m =
+  ChainContext
+    { height = fromIntegral m.tipHeight + 1,
+      medianTimePast = fromIntegral m.mtp,
+      medianTimeAt = const Nothing
+    }
 
 -- | The RPCs' fee limit: 0.1 BCH (@-maxtxfee@).
 rpcOptions :: Model -> AcceptOptions
@@ -291,7 +296,10 @@ compareState ref = do
   -- getmempoolinfo, which decays the rolling minimum fee
   info <- rpc node "getmempoolinfo" []
   let (minRate, pool1) = getMinFee m0.now m0.maxMempool m0.mpool
-  infoTheirs <- forM ["size", "bytes", "usage", "maxmempool"] $ \k -> (numberOf <$> at k info) >>= \n -> return (n >>= toBoundedInteger :: Maybe Int)
+  infoTheirs <- forM ["size", "bytes", "usage", "maxmempool"] $ \k ->
+    (numberOf <$> at k info) >>= \n ->
+      return
+        (n >>= toBoundedInteger :: Maybe Int)
   minfee <- satsOf <$> at "mempoolminfee" info
   (infoTheirs, minfee)
     `shouldBe` ( map Just [poolSize pool1, totalTxSize pool1, dynamicMemoryUsage pool1, m0.maxMempool],
@@ -345,7 +353,14 @@ mine ref = do
   blk <- getBlock m.node (String hash)
   (_, _, mtp) <- tipOf m.node
   let h = m.tipHeight + 1
-      spent = [(i.outpoint, u) | t <- blk.txs, not (isCoinbase t), i <- t.inputs, Just u <- [Map.lookup i.outpoint m.chain]]
+      spent =
+        [ (i.outpoint, u)
+        | t <- blk.txs,
+          not (isCoinbase t),
+          i <- t.inputs,
+          Just u <-
+            [Map.lookup i.outpoint m.chain]
+        ]
       chain1 = foldl (flip Map.delete) m.chain (map fst spent)
       chain2 =
         foldl
@@ -358,7 +373,17 @@ mine ref = do
           ]
       inBlock = Map.fromList [(i.outpoint, ()) | t <- blk.txs, i <- t.inputs]
       (_, pool') = removeForBlock m.now blk.txs m.mpool
-  writeIORef ref m {mpool = pool', chain = chain2, tipHeight = h, tipHash = hash, mtp, blocks = (hash, blk, spent) : m.blocks}
+  writeIORef
+    ref
+    m
+      { mpool = pool',
+        chain = chain2,
+        tipHeight = h,
+        tipHash = hash,
+        mtp,
+        blocks =
+          (hash, blk, spent) : m.blocks
+      }
 
 -- | The node invalidates its tip; the model disconnects the block and takes
 -- its transactions and its pool back, as the node does.
@@ -412,7 +437,13 @@ spendV v schnorr ins outs =
 
 -- | The outputs of a transaction as coins of the mempool.
 outsOf :: Model -> Tx -> [(OutPoint, Utxo)]
-outsOf m tx = [(OutPoint (txId tx) (fromIntegral n), Utxo o (fromIntegral m.tipHeight + 1) False) | (n, o) <- zip [0 :: Int ..] tx.outputs]
+outsOf m tx =
+  [ (OutPoint (txId tx) (fromIntegral n), Utxo o (fromIntegral m.tipHeight + 1) False)
+  | (n, o) <-
+      zip
+        [0 :: Int ..]
+        tx.outputs
+  ]
 
 p2pkh :: Word64 -> TxOut
 p2pkh v = TxOut v (p2pkhOf 0)
@@ -428,7 +459,21 @@ relayScenario = do
     m <- readIORef ref
     let tx = spend True [coinbaseCoin m 1] [p2pkh 2000000000, p2pkh 2999990000]
     send ref tx
-    modifyIORef' ref (\x -> x {named = Map.insert "a" (head' (outsOf m tx)) (Map.insert "a1" (outsOf m tx !! 1) x.named)})
+    modifyIORef'
+      ref
+      ( \x ->
+          x
+            { named =
+                Map.insert
+                  "a"
+                  (head' (outsOf m tx))
+                  ( Map.insert
+                      "a1"
+                      (outsOf m tx !! 1)
+                      x.named
+                  )
+            }
+      )
   step "takes a chain of 60 unconfirmed transactions" $ \ref -> do
     m <- readIORef ref
     let start = m.named Map.! "a1"
@@ -495,7 +540,16 @@ relayScenario = do
     case m.blocks of
       (_, blk, _) : _ -> do
         let unspent t = any (\n -> Map.member (OutPoint (txId t) n) m.chain) [0 .. fromIntegral (length t.outputs) - 1]
-            spentOut t = not (all (\n -> Map.member (OutPoint (txId t) n) m.chain) [0 .. fromIntegral (length t.outputs) - 1])
+            spentOut t =
+              not
+                ( all
+                    (\n -> Map.member (OutPoint (txId t) n) m.chain)
+                    [ 0
+                      .. fromIntegral
+                        (length t.outputs)
+                        - 1
+                    ]
+                )
         case filter (\t -> not (isCoinbase t) && unspent t) blk.txs of
           t : _ -> testAccept ref t >> send ref t
           [] -> fail "no transaction with an unspent output"
@@ -530,7 +584,8 @@ relayScenario = do
 fullScenario :: SpecWith (IORef Model)
 fullScenario = do
   step "starts empty" (const (return ()))
-  let fanOut m n fee = spend (odd n) [coinbaseCoin m n] (replicate 2800 (p2pkh 1000) <> [p2pkh (5000000000 - 2800000 - fee)])
+  let fanOut m n fee =
+        spend (odd n) [coinbaseCoin m n] (replicate 2800 (p2pkh 1000) <> [p2pkh (5000000000 - 2800000 - fee)])
   step "fills the pool to its limit" $ \ref -> do
     m <- readIORef ref
     forM_ [1 .. 7] $ \n -> send ref (fanOut m n (fromIntegral (100000 + 10000 * n)))

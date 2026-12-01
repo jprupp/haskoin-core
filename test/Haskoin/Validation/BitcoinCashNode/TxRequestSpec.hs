@@ -148,7 +148,18 @@ checkExpired :: NodeId -> TxHash -> Scn -> Scn
 checkExpired peer h s = schedule act s
   where
     act r = case Map.lookup (peer, h) r.expired of
-      Just n | n > 0 -> r {expired = if n == 1 then Map.delete (peer, h) r.expired else Map.insert (peer, h) (n - 1) r.expired}
+      Just n
+        | n > 0 ->
+            r
+              { expired =
+                  if n == 1
+                    then Map.delete (peer, h) r.expired
+                    else
+                      Map.insert
+                        (peer, h)
+                        (n - 1)
+                        r.expired
+              }
       _ -> r {failures = (s.name <> ": missing expiration") : r.failures}
 
 -- | @NewTxId@: a new transaction id whose priorities follow the orders
@@ -191,19 +202,68 @@ buildSingle config s0 = finish s5
     immediate = config .&. 1 /= 0
     preferred = config .&. 2 /= 0
     (delay, s3) = if immediate then (0, s2) else draw randomTime8s s2
-    s4 = onTracker "inv" (receivedInv peer txid preferred (if immediate then minTime else s3.now + delay)) s3 {name = "Single(config=" <> show config <> ")"}
+    s4 =
+      onTracker
+        "inv"
+        ( receivedInv
+            peer
+            txid
+            preferred
+            (if immediate then minTime else s3.now + delay)
+        )
+        s3 {name = "Single(config=" <> show config <> ")"}
     s5
       | immediate = check0 peer [txid] 1 0 0 "s1" s4
       | otherwise =
-          check0 peer [txid] 1 0 0 "s4" . advance 1 . check0 peer [] 1 0 0 "s3" . advance (delay - 1) $ check0 peer [] 1 0 0 "s2" s4
+          check0 peer [txid] 1 0 0 "s4"
+            . advance 1
+            . check0 peer [] 1 0 0 "s3"
+            . advance
+              (delay - 1)
+            $ check0 peer [] 1 0 0 "s2" s4
     finish s
       | config `shiftR` 3 /= 0 =
           let (d, sa) = draw randomTime8s s
               sb = advance d sa
               (expiry, sc) = draw randomTime8s sb
-              sd = check0 peer [] 0 1 0 "s6" (onTracker "req" (requestedTx peer txid (sc.now + expiry)) (check0 peer [txid] 1 0 0 "s5" sc))
+              sd =
+                check0
+                  peer
+                  []
+                  0
+                  1
+                  0
+                  "s6"
+                  ( onTracker
+                      "req"
+                      (requestedTx peer txid (sc.now + expiry))
+                      (check0 peer [txid] 1 0 0 "s5" sc)
+                  )
            in if config `shiftR` 3 == 1
-                then checkExpired peer txid (check0 peer [] 0 0 0 "s8" (advance 1 (check0 peer [] 0 1 0 "s7" (advance (expiry - 1) sd))))
+                then
+                  checkExpired
+                    peer
+                    txid
+                    ( check0
+                        peer
+                        []
+                        0
+                        0
+                        0
+                        "s8"
+                        ( advance
+                            1
+                            ( check0
+                                peer
+                                []
+                                0
+                                1
+                                0
+                                "s7"
+                                (advance (expiry - 1) sd)
+                            )
+                        )
+                    )
                 else
                   let (r, se) = draw (randRange (fromIntegral expiry)) sd
                       sf = check0 peer [] 0 1 0 "s9" (advance (fromIntegral r) se)
@@ -213,7 +273,13 @@ buildSingle config s0 = finish s5
       | otherwise = final s
     final s =
       check0 peer [] 0 0 0 "s11" $
-        if config .&. 4 /= 0 then onTracker "disc" (disconnectedPeer peer) s else onTracker "forget" (forgetTxId txid) s
+        if config .&. 4 /= 0
+          then onTracker "disc" (disconnectedPeer peer) s
+          else
+            onTracker
+              "forget"
+              (forgetTxId txid)
+              s
 
 buildPriority :: Int -> Scn -> Scn
 buildPriority config s0 = sEnd
@@ -235,17 +301,62 @@ buildPriority config s0 = sEnd
     s8 = check0 priopeer [txid] 1 0 0 "p6" (check0 otherpeer [] 1 0 0 "p5" (maybeAdvance s7))
     s9
       | config .&. 8 /= 0 =
-          maybeAdvance (check0 otherpeer [] 1 0 0 "p8" (check0 priopeer [] 0 1 0 "p7" (onTracker "req" (requestedTx priopeer txid maxTime) s8)))
+          maybeAdvance
+            ( check0
+                otherpeer
+                []
+                1
+                0
+                0
+                "p8"
+                ( check0
+                    priopeer
+                    []
+                    0
+                    1
+                    0
+                    "p7"
+                    ( onTracker
+                        "req"
+                        (requestedTx priopeer txid maxTime)
+                        s8
+                    )
+                )
+            )
       | otherwise = s8
-    s10 = if config .&. 16 /= 0 then onTracker "disc" (disconnectedPeer priopeer) s9 else onTracker "resp" (receivedResponse priopeer txid) s9
-    s11 = check0 otherpeer [txid] 1 0 0 "p9" (check0 priopeer [] 0 0 (if config .&. 16 /= 0 then 0 else 1) "p8" (maybeAdvance s10))
+    s10 =
+      if config .&. 16 /= 0
+        then onTracker "disc" (disconnectedPeer priopeer) s9
+        else
+          onTracker
+            "resp"
+            (receivedResponse priopeer txid)
+            s9
+    s11 =
+      check0
+        otherpeer
+        [txid]
+        1
+        0
+        0
+        "p9"
+        ( check0
+            priopeer
+            []
+            0
+            0
+            (if config .&. 16 /= 0 then 0 else 1)
+            "p8"
+            (maybeAdvance s10)
+        )
     s12 = maybeAdvance (onTracker "disc2" (disconnectedPeer otherpeer) (maybeAdvance s11))
     sEnd = check0 peer2 [] 0 0 0 "p11" (check0 peer1 [] 0 0 0 "p10" s12)
 
 buildBigPriority :: Int -> Scn -> Scn
 buildBigPriority peers s0 = sEnd
   where
-    (numPref, s1) = let (x, s) = draw (randRange (fromIntegral peers + 1)) s0 {name = "BigPriority(peers=" <> show peers <> ")"} in (fromIntegral x :: Int, s)
+    named = s0 {name = "BigPriority(peers=" <> show peers <> ")"}
+    (numPref, s1) = let (x, s) = draw (randRange (fromIntegral peers + 1)) named in (fromIntegral x :: Int, s)
     (prefPeers, s2) = drawMany numPref newPeer s1
     (nprefPeers, s3) = drawMany (peers - numPref) newPeer s2
     preferred = Map.fromList ([(p, True) | p <- prefPeers] <> [(p, False) | p <- nprefPeers])
@@ -254,7 +365,11 @@ buildBigPriority peers s0 = sEnd
     (txid, s5) = newTxId [prefPeers, nprefPeers] s4
     (reqtimes, s6) =
       foldl
-        (\(m, s) p -> let (d, s') = draw randomTime8s s in let t = maybe s.now id (lastTime m) + d in (Map.insert p t m {- ordered later -}, s'))
+        ( \(m, s) p ->
+            let (d, s') = draw randomTime8s s
+             in let t = maybe s.now id (lastTime m) + d
+                 in (Map.insert p t m {- ordered later -}, s')
+        )
         (Map.empty, s5)
         (reverse requestOrder)
     lastTime m = if Map.null m then Nothing else Just (maximum (Map.elems m))
@@ -280,7 +395,19 @@ buildBigPriority peers s0 = sEnd
           sd =
             if b
               then check0 peer [] 0 0 0 "b4" (onTracker "disc" (disconnectedPeer peer) sc)
-              else check0 peer [] 0 0 (if null rest then 0 else 1) "b5" (onTracker "resp" (receivedResponse peer txid) sc)
+              else
+                check0
+                  peer
+                  []
+                  0
+                  0
+                  (if null rest then 0 else 1)
+                  "b5"
+                  ( onTracker
+                      "resp"
+                      (receivedResponse peer txid)
+                      sc
+                  )
           se = case rest of
             first : _ -> check0 first [txid] 1 0 0 "b6" sd
             [] -> sd
@@ -314,7 +441,15 @@ buildRequestOrder config s0 = sEnd
     (d1, s5) = draw randomTime8s s4
     reqtime2 = s5.now + d2
     reqtime1 = reqtime2 + d1
-    s6 = onTracker "inv2" (receivedInv peer txid2 (config .&. 2 /= 0) reqtime2) (onTracker "inv1" (receivedInv peer txid1 (config .&. 1 /= 0) reqtime1) s5)
+    s6 =
+      onTracker
+        "inv2"
+        (receivedInv peer txid2 (config .&. 2 /= 0) reqtime2)
+        ( onTracker
+            "inv1"
+            (receivedInv peer txid1 (config .&. 1 /= 0) reqtime1)
+            s5
+        )
     s7 = check0 peer [] 2 0 0 "o1" (advance (reqtime2 - 1 - s6.now) s6)
     s8 = check0 peer [txid2] 2 0 0 "o2" (advance 1 s7)
     s9 = check0 peer [txid2] 2 0 0 "o3" (advance (reqtime1 - 1 - s8.now) s8)
@@ -329,13 +464,37 @@ buildWtxid config s0 = sEnd
     (txid, s3) = newTxId [] s2
     (reqtimeT, s4) = drawReq s3
     (reqtimeW, s5) = drawReq s4
-    drawReq s = let (b, sa) = draw randBool s in if b then (minTime, sa) else let (d, sb) = draw randomTime8s sa in (sb.now + d, sb)
+    drawReq s =
+      let (b, sa) = draw randBool s
+       in if b
+            then (minTime, sa)
+            else
+              let (d, sb) = draw randomTime8s sa
+               in (sb.now + d, sb)
     prefT = config .&. 2 /= 0
     s6
       | config .&. 1 /= 0 =
-          onTracker "invW" (receivedInv peerW txid (not prefT) reqtimeW) (maybeAdvance (onTracker "invT" (receivedInv peerT txid prefT reqtimeT) s5))
+          onTracker
+            "invW"
+            (receivedInv peerW txid (not prefT) reqtimeW)
+            ( maybeAdvance
+                ( onTracker
+                    "invT"
+                    (receivedInv peerT txid prefT reqtimeT)
+                    s5
+                )
+            )
       | otherwise =
-          onTracker "invT" (receivedInv peerT txid prefT reqtimeT) (maybeAdvance (onTracker "invW" (receivedInv peerW txid (not prefT) reqtimeW) s5))
+          onTracker
+            "invT"
+            (receivedInv peerT txid prefT reqtimeT)
+            ( maybeAdvance
+                ( onTracker
+                    "invW"
+                    (receivedInv peerW txid (not prefT) reqtimeW)
+                    s5
+                )
+            )
     maxReq = max reqtimeT reqtimeW
     s7 = if maxReq > s6.now then advance (maxReq - s6.now) s6 else s6
     s8 =
@@ -345,14 +504,82 @@ buildWtxid config s0 = sEnd
     (expiry, s9) = draw randomTime8s s8
     s10 =
       if prefT
-        then check0 peerW [] 1 0 0 "w6" (check0 peerT [] 0 1 0 "w5" (onTracker "req" (requestedTx peerT txid (s9.now + expiry)) s9))
-        else check0 peerW [] 0 1 0 "w8" (check0 peerT [] 1 0 0 "w7" (onTracker "req" (requestedTx peerW txid (s9.now + expiry)) s9))
+        then
+          check0
+            peerW
+            []
+            1
+            0
+            0
+            "w6"
+            ( check0
+                peerT
+                []
+                0
+                1
+                0
+                "w5"
+                ( onTracker
+                    "req"
+                    ( requestedTx
+                        peerT
+                        txid
+                        (s9.now + expiry)
+                    )
+                    s9
+                )
+            )
+        else
+          check0
+            peerW
+            []
+            0
+            1
+            0
+            "w8"
+            ( check0
+                peerT
+                []
+                1
+                0
+                0
+                "w7"
+                ( onTracker
+                    "req"
+                    ( requestedTx
+                        peerW
+                        txid
+                        (s9.now + expiry)
+                    )
+                    s9
+                )
+            )
     s11 = advance expiry s10
     s12 =
       if prefT
         then checkExpired peerT txid (check0 peerW [txid] 1 0 0 "w10" (check0 peerT [] 0 0 1 "w9" s11))
         else checkExpired peerW txid (check0 peerW [] 0 0 1 "w12" (check0 peerT [txid] 1 0 0 "w11" s11))
-    sEnd = check0 peerW [] 0 0 0 "w14" (check0 peerT [] 0 0 0 "w13" (onTracker "forget" (forgetTxId txid) (maybeAdvance s12)))
+    sEnd =
+      check0
+        peerW
+        []
+        0
+        0
+        0
+        "w14"
+        ( check0
+            peerT
+            []
+            0
+            0
+            0
+            "w13"
+            ( onTracker
+                "forget"
+                (forgetTxId txid)
+                (maybeAdvance s12)
+            )
+        )
 
 buildTimeBackwards :: Scn -> Scn
 buildTimeBackwards s0 = sEnd
@@ -365,14 +592,77 @@ buildTimeBackwards s0 = sEnd
     s5 = check0 peer2 [] 1 0 0 "r1" (onTracker "inv2" (receivedInv peer2 txid True reqtime) s4)
     s6 = check0 peer2 [txid] 1 0 0 "r2" (advance (reqtime - s5.now) s5)
     s7 = check0 peer2 [txid] 1 0 0 "r4" (check peer2 [] 1 0 0 "r3" (-1) s6)
-    s8 = check0 peer1 [] 1 0 0 "r6" (check0 peer2 [txid] 1 0 0 "r5" (onTracker "inv1" (receivedInv peer1 txid True maxTime) (maybeAdvance s7)))
+    s8 =
+      check0
+        peer1
+        []
+        1
+        0
+        0
+        "r6"
+        ( check0
+            peer2
+            [txid]
+            1
+            0
+            0
+            "r5"
+            ( onTracker
+                "inv1"
+                (receivedInv peer1 txid True maxTime)
+                (maybeAdvance s7)
+            )
+        )
     s9 = maybeAdvance s8
     (e, s10) = draw randomTime8s s9
     expiry = s10.now + e
     s11 = check0 peer2 [] 1 0 0 "r8" (check0 peer1 [] 0 1 0 "r7" (onTracker "req" (requestedTx peer1 txid expiry) s10))
-    s12 = checkExpired peer1 txid (check0 peer2 [txid] 1 0 0 "r10" (check0 peer1 [] 0 0 1 "r9" (advance (expiry - s11.now) s11)))
+    s12 =
+      checkExpired
+        peer1
+        txid
+        ( check0
+            peer2
+            [txid]
+            1
+            0
+            0
+            "r10"
+            ( check0
+                peer1
+                []
+                0
+                0
+                1
+                "r9"
+                ( advance
+                    (expiry - s11.now)
+                    s11
+                )
+            )
+        )
     s13 = check peer2 [txid] 1 0 0 "r12" (-1) (check peer1 [] 0 0 1 "r11" (-1) s12)
-    sEnd = check0 peer2 [] 0 0 0 "r14" (check0 peer1 [] 0 0 0 "r13" (onTracker "disc" (disconnectedPeer peer2) (maybeAdvance s13)))
+    sEnd =
+      check0
+        peer2
+        []
+        0
+        0
+        0
+        "r14"
+        ( check0
+            peer1
+            []
+            0
+            0
+            0
+            "r13"
+            ( onTracker
+                "disc"
+                (disconnectedPeer peer2)
+                (maybeAdvance s13)
+            )
+        )
 
 buildWeirdRequests :: Scn -> Scn
 buildWeirdRequests s0 = sEnd
@@ -382,21 +672,224 @@ buildWeirdRequests s0 = sEnd
     (txid1, s3) = newTxId [[peer1, peer2]] s2
     (txid2, s4) = newTxId [[peer2, peer1]] s3
     s5 = check0 peer1 [txid1] 1 0 0 "q1" (onTracker "inv" (receivedInv peer1 txid1 True minTime) s4)
-    s6 = check0 peer2 [txid2] 1 0 0 "q3" (check0 peer1 [txid1] 1 0 0 "q2" (onTracker "inv" (receivedInv peer2 txid2 True minTime) (maybeAdvance s5)))
-    s7 = check0 peer2 [txid2] 1 0 0 "q5" (check0 peer1 [txid1] 1 0 0 "q4" (onTracker "req" (requestedTx peer1 txid2 maxTime) (maybeAdvance s6)))
+    s6 =
+      check0
+        peer2
+        [txid2]
+        1
+        0
+        0
+        "q3"
+        ( check0
+            peer1
+            [txid1]
+            1
+            0
+            0
+            "q2"
+            ( onTracker
+                "inv"
+                (receivedInv peer2 txid2 True minTime)
+                (maybeAdvance s5)
+            )
+        )
+    s7 =
+      check0
+        peer2
+        [txid2]
+        1
+        0
+        0
+        "q5"
+        ( check0
+            peer1
+            [txid1]
+            1
+            0
+            0
+            "q4"
+            ( onTracker
+                "req"
+                (requestedTx peer1 txid2 maxTime)
+                (maybeAdvance s6)
+            )
+        )
     s8 = maybeAdvance s7
     (a, s9) = draw randomTime8s s8
     expiryA = s9.now + a
-    s10 = check0 peer2 [txid2] 1 0 0 "q7" (check0 peer1 [] 0 1 0 "q6" (onTracker "req" (requestedTx peer1 txid1 expiryA) s9))
+    s10 =
+      check0
+        peer2
+        [txid2]
+        1
+        0
+        0
+        "q7"
+        ( check0
+            peer1
+            []
+            0
+            1
+            0
+            "q6"
+            ( onTracker
+                "req"
+                (requestedTx peer1 txid1 expiryA)
+                s9
+            )
+        )
     (b, s11) = draw randomTime8s s10
     expiryB = expiryA + b
-    s12 = check0 peer2 [txid2] 1 0 0 "q9" (check0 peer1 [] 0 1 0 "q8" (onTracker "req" (requestedTx peer1 txid1 expiryB) s11))
-    s13 = check0 peer2 [txid2] 2 0 0 "q11" (check0 peer1 [] 0 1 0 "q10" (onTracker "inv" (receivedInv peer2 txid1 True minTime) s12))
-    s14 = checkExpired peer1 txid1 (check0 peer2 [txid2, txid1] 2 0 0 "q13" (check0 peer1 [] 0 0 1 "q12" (advance (expiryA - s13.now) s13)))
-    s15 = check0 peer2 [txid2, txid1] 2 0 0 "q15" (check0 peer1 [] 0 0 1 "q14" (onTracker "req" (requestedTx peer1 txid1 maxTime) (maybeAdvance s14)))
-    s16 = check0 peer2 [txid2, txid1] 2 0 0 "q17" (check0 peer1 [] 1 0 1 "q16" (onTracker "inv" (receivedInv peer1 txid2 True minTime) (maybeAdvance s15)))
-    s17 = check0 peer2 [txid1] 2 0 0 "q19" (check0 peer1 [] 0 1 1 "q18" (onTracker "req" (requestedTx peer1 txid2 maxTime) (maybeAdvance s16)))
-    s18 = check0 peer2 [txid1] 1 1 0 "q21" (check0 peer1 [] 0 0 2 "q20" (onTracker "req" (requestedTx peer2 txid2 maxTime) (maybeAdvance s17)))
+    s12 =
+      check0
+        peer2
+        [txid2]
+        1
+        0
+        0
+        "q9"
+        ( check0
+            peer1
+            []
+            0
+            1
+            0
+            "q8"
+            ( onTracker
+                "req"
+                (requestedTx peer1 txid1 expiryB)
+                s11
+            )
+        )
+    s13 =
+      check0
+        peer2
+        [txid2]
+        2
+        0
+        0
+        "q11"
+        ( check0
+            peer1
+            []
+            0
+            1
+            0
+            "q10"
+            ( onTracker
+                "inv"
+                (receivedInv peer2 txid1 True minTime)
+                s12
+            )
+        )
+    s14 =
+      checkExpired
+        peer1
+        txid1
+        ( check0
+            peer2
+            [txid2, txid1]
+            2
+            0
+            0
+            "q13"
+            ( check0
+                peer1
+                []
+                0
+                0
+                1
+                "q12"
+                ( advance
+                    (expiryA - s13.now)
+                    s13
+                )
+            )
+        )
+    s15 =
+      check0
+        peer2
+        [txid2, txid1]
+        2
+        0
+        0
+        "q15"
+        ( check0
+            peer1
+            []
+            0
+            0
+            1
+            "q14"
+            ( onTracker
+                "req"
+                (requestedTx peer1 txid1 maxTime)
+                (maybeAdvance s14)
+            )
+        )
+    s16 =
+      check0
+        peer2
+        [txid2, txid1]
+        2
+        0
+        0
+        "q17"
+        ( check0
+            peer1
+            []
+            1
+            0
+            1
+            "q16"
+            ( onTracker
+                "inv"
+                (receivedInv peer1 txid2 True minTime)
+                (maybeAdvance s15)
+            )
+        )
+    s17 =
+      check0
+        peer2
+        [txid1]
+        2
+        0
+        0
+        "q19"
+        ( check0
+            peer1
+            []
+            0
+            1
+            1
+            "q18"
+            ( onTracker
+                "req"
+                (requestedTx peer1 txid2 maxTime)
+                (maybeAdvance s16)
+            )
+        )
+    s18 =
+      check0
+        peer2
+        [txid1]
+        1
+        1
+        0
+        "q21"
+        ( check0
+            peer1
+            []
+            0
+            0
+            2
+            "q20"
+            ( onTracker
+                "req"
+                (requestedTx peer2 txid2 maxTime)
+                (maybeAdvance s17)
+            )
+        )
     sEnd = check0 peer2 [] 0 0 0 "q23" (check0 peer1 [] 0 0 0 "q22" (onTracker "disc" (disconnectedPeer peer2) s18))
 
 -- | @TestInterleavedScenarios@.
@@ -461,7 +954,11 @@ orphanageTests = do
     let now = 1700000000 :: Int64
         firsts = [mkTx [OutPoint (hashN i) 0] [(1000000, p2pkhOf 0)] | i <- [0 .. 49]]
         o1 = foldl (\o (i, t) -> snd (addTx now t i o)) emptyOrphanage (zip [0 ..] firsts)
-        children = [mkTx [OutPoint (txId (firsts !! ((i * 7) `mod` 50))) 0] [(1000000, p2pkhOf 1)] | i <- [0 .. 49 :: Int]]
+        children =
+          [ mkTx [OutPoint (txId (firsts !! ((i * 7) `mod` 50))) 0] [(1000000, p2pkhOf 1)]
+          | i <-
+              [0 .. 49 :: Int]
+          ]
         o2 = foldl (\o (i, t) -> snd (addTx now t i o)) o1 (zip [0 ..] children)
         big i = mkTx [OutPoint (txId (firsts !! i)) (fromIntegral j) | j <- [0 .. 2776 :: Int]] [(1000000, p2pkhOf 0)]
         bigs = [addTx now (big i) (fromIntegral i) o2 | i <- [0 .. 9]]
@@ -516,12 +1013,23 @@ orphanageTests = do
     ids (childrenFromSamePeer p2 1 oa) `shouldBe` ids [c2, c4]
     idsP (childrenFromDifferentPeer p1 2 oa) `shouldBe` ids [c1, c4, c3]
     idsP (childrenFromDifferentPeer p2 2 oa) `shouldBe` ids [c2, c4]
-    map null [childrenFromSamePeer p1 2 oa, childrenFromSamePeer p2 2 oa, childrenFromSamePeer c4 1 oa, childrenFromSamePeer c4 2 oa]
+    map
+      null
+      [ childrenFromSamePeer p1 2 oa,
+        childrenFromSamePeer p2 2 oa,
+        childrenFromSamePeer c4 1 oa,
+        childrenFromSamePeer c4 2 oa
+      ]
       `shouldBe` replicate 4 True
-    map null [map fst (childrenFromDifferentPeer c4 1 oa), map fst (childrenFromDifferentPeer c4 2 oa)] `shouldBe` [True, True]
+    map null [map fst (childrenFromDifferentPeer c4 1 oa), map fst (childrenFromDifferentPeer c4 2 oa)]
+      `shouldBe` [True, True]
     (ids (childrenFromSamePeer p1 1 ob), idsP (childrenFromDifferentPeer p1 2 ob)) `shouldBe` (ids [c1], ids [c1])
     (ids (childrenFromSamePeer p2 1 ob), idsP (childrenFromDifferentPeer p2 2 ob)) `shouldBe` (ids [c2], ids [c2])
-    (ids (childrenFromSamePeer p1 2 ob), idsP (childrenFromDifferentPeer p1 1 ob)) `shouldBe` (ids [c3, c4], ids [c3, c4])
+    (ids (childrenFromSamePeer p1 2 ob), idsP (childrenFromDifferentPeer p1 1 ob))
+      `shouldBe` ( ids [c3, c4],
+                   ids
+                     [c3, c4]
+                 )
     (ids (childrenFromSamePeer p2 2 ob), idsP (childrenFromDifferentPeer p2 1 ob)) `shouldBe` (ids [c4], ids [c4])
   it "refuses an orphan over 100,000 bytes (too_large_orphan_tx)" $ do
     let sized n = mkTx [OutPoint (hashN 1) 0] [(0, B.pack [0x6a] <> B.replicate (n - 100) 0x61)]

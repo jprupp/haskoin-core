@@ -321,7 +321,7 @@ acceptToMemoryPool env opts tx pool0 = case run of
                     time = t,
                     maxInputHeight = case [c.height | c <- coins, c.height /= height] of
                       [] -> Nothing
-                      hs -> Just (maximum hs)
+                      x : xs -> Just (foldr max x xs)
                   }
       (_, fee) <- either (stop . plain) Right (checkTxInputs view height tx)
       when env.policy.requireStandard $
@@ -434,7 +434,9 @@ disconnectedUsage d =
 -- topological order, those already queued first.
 addNoLimit :: [Tx] -> DisconnectedTxs -> DisconnectedTxs
 addNoLimit [] d = d
-addNoLimit [t] d | isCoinbase t && not (Set.member (txId t) d.ids) = d {queue = d.queue <> [t], ids = Set.insert (txId t) d.ids, usage = d.usage + txUsage t}
+addNoLimit [t] d
+  | isCoinbase t && not (Set.member (txId t) d.ids) =
+      d {queue = d.queue <> [t], ids = Set.insert (txId t) d.ids, usage = d.usage + txUsage t}
 addNoLimit vtx d = d {queue = sorted, ids = Set.fromList (map txId sorted), usage = sum (map txUsage sorted)}
   where
     sorted = topologicalOrder (d.queue <> [t | t <- vtx, not (Set.member (txId t) d.ids)])

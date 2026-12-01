@@ -53,7 +53,10 @@ import Control.DeepSeq (NFData (..))
 import Control.Monad (unless, (<=<))
 import Control.Monad.State.Strict (State, runState)
 import Data.Aeson (FromJSON (..), ToJSON (toEncoding), withObject, (.:))
+-- Validation of Bitcoin Cash: see bchnValidationBenchmarks at the end
+import Data.Aeson qualified as BchnJson
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, unsafeToEncoding)
+import Data.Aeson.Types qualified as BchnJson
 import Data.Base16.Types (extractBase16)
 import Data.Binary qualified as Binary
 import Data.Bits (shiftR, xor)
@@ -68,31 +71,29 @@ import Data.Bytes.Put (runPutL, runPutS)
 import Data.Bytes.Serial (Serial (deserialize, serialize))
 import Data.Char (chr)
 import Data.List (intercalate)
+-- The commitment to the coins: see utxoHashBenchmarks at the end
+
+-- Snapshots of the coin set: see snapshotBenchmarks at the end
+import Data.List qualified as SnapList
+import Data.Map.Strict qualified as BchnMap
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Serialize qualified as Cereal
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as LT
-import Data.Map.Strict qualified as Map
 import Data.Word (Word32, Word64)
 import Haskoin
-import Haskoin.Validation.BitcoinCore.Block (validateBlock)
-import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
-import Numeric (showIntAtBase)
--- Validation of Bitcoin Cash: see bchnValidationBenchmarks at the end
-import Data.Aeson qualified as BchnJson
-import Data.Aeson.Types qualified as BchnJson
-import Data.Map.Strict qualified as BchnMap
 import Haskoin.Validation.BitcoinCashNode.Abla qualified as BchnAbla
 import Haskoin.Validation.BitcoinCashNode.Block qualified as BchnBlock
-import Haskoin.Validation.Common qualified as Validation
--- The commitment to the coins: see utxoHashBenchmarks at the end
-import Haskoin.Validation.UtxoHash qualified as UtxoHash
--- Snapshots of the coin set: see snapshotBenchmarks at the end
-import Data.List qualified as SnapList
-import Haskoin.Validation.Snapshot qualified as Snapshot
 -- The mempool of Bitcoin Cash Node: see mempoolBenchmarks at the end
 import Haskoin.Validation.BitcoinCashNode.Mempool.Pool qualified as Mempool
+import Haskoin.Validation.BitcoinCore.Block (validateBlock)
+import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
+import Haskoin.Validation.Common qualified as Validation
+import Haskoin.Validation.Snapshot qualified as Snapshot
+import Haskoin.Validation.UtxoHash qualified as UtxoHash
+import Numeric (showIntAtBase)
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -650,6 +651,7 @@ validationBenchmarks =
       unless (validate blk) $ fail ("Bench: block " <> show (entryHeight e) <> " does not pass")
       putStrLn ("block " <> show i <> ": height " <> show (entryHeight e) <> ", " <> show (length inputs) <> " inputs")
       return (validate, blk)
+
 -- * Validation of Bitcoin Cash
 
 -- | 'BchnBlock.validateBlock' of real blocks of the main network, mined
@@ -760,7 +762,9 @@ snapshotBenchmarks =
   where
     readCount net hashing file =
       let opts = Snapshot.ReadOptions (Snapshot.givenBase 800000) hashing 0
-       in either (error . show) (\(n, s) -> (n :: Int, fmap UtxoHash.utxoCommitment s.utxoHash))
+       in either
+            (error . show)
+            (\(n, s) -> (n :: Int, fmap UtxoHash.utxoCommitment s.utxoHash))
             (Snapshot.foldSnapshot net opts (\n _ -> n + 1) 0 (chunks file))
     chunks b
       | B.null b = []
@@ -802,7 +806,7 @@ mempoolBenchmarks =
         ("250,000 transactions, " <> show (Mempool.dynamicMemoryUsage p `div` 1000000) <> " MB")
         [ bench "add 1,000" $ nf (Mempool.poolSize . flip (foldl (flip addOne)) extra) p,
           bench "remove 1,000 in a block" $ nf (Mempool.poolSize . snd . Mempool.removeForBlock 1 block) p,
-          bench "trim a tenth" $ nf (\x -> let (_, _, y) = Mempool.trimToSize 1 (Mempool.dynamicMemoryUsage x * 9 `div` 10) x in Mempool.poolSize y) p,
+          bench "trim a tenth" $ nf trimTenth p,
           bench "block template" $ nf (length . Mempool.blockTemplate Mempool.defaultTemplateOptions (const True)) p
         ]
   ]
@@ -810,10 +814,15 @@ mempoolBenchmarks =
     extra = map mempoolTx [300000 .. 300999]
     block = map mempoolTx [1000 .. 1999]
     addOne t = snd . Mempool.addUnchecked (mempoolEntry t)
+    trimTenth x =
+      let (_, _, y) = Mempool.trimToSize 1 (Mempool.dynamicMemoryUsage x * 9 `div` 10) x
+       in Mempool.poolSize y
 
 -- | A pool of the first n transactions of 'mempoolTx'.
 mempoolOf :: Int -> Mempool.Pool
-mempoolOf n = foldl (\p i -> snd (Mempool.addUnchecked (mempoolEntry (mempoolTx i)) p)) (Mempool.emptyPool 0 0) [0 .. n - 1]
+mempoolOf n = foldl step (Mempool.emptyPool 0 0) [0 .. n - 1]
+  where
+    step p i = snd (Mempool.addUnchecked (mempoolEntry (mempoolTx i)) p)
 
 mempoolEntry :: Tx -> Mempool.Entry
 mempoolEntry t = Mempool.newEntry 50 t (fromIntegral (B.length (runPutS (serialize t)))) 0 False 1 Mempool.noLockPoints

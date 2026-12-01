@@ -158,7 +158,11 @@ fastMod x n = fromIntegral ((fromIntegral x * fromIntegral n :: Word64) `shiftR`
 -- | Insert an entry (@insert@). Starting a new generation wipes the
 -- positions of the generation that the new one reuses.
 rollingInsert :: ByteString -> RollingBloom -> RollingBloom
-rollingInsert bytes b0 = b1 {thisGeneration = b1.thisGeneration + 1, pairs = foldl set b1.pairs [0 .. b1.hashFuncs - 1]}
+rollingInsert bytes b0 =
+  b1
+    { thisGeneration = b1.thisGeneration + 1,
+      pairs = foldl set b1.pairs [0 .. b1.hashFuncs - 1]
+    }
   where
     b1
       | b0.thisGeneration == b0.perGeneration = wipe b0

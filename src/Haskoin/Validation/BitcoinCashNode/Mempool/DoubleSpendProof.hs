@@ -363,7 +363,8 @@ compareHash a b = compare (B.reverse (SBS.fromShort a.get)) (B.reverse (SBS.from
 -- | Are the spenders in canonical order: by their hash of outputs, then of
 -- inputs?
 canonical :: Spender -> Spender -> Bool
-canonical s1 s2 = (compareHash s1.hashOutputs s2.hashOutputs <> compareHash s1.hashPrevOutputs s2.hashPrevOutputs) /= GT
+canonical s1 s2 =
+  (compareHash s1.hashOutputs s2.hashOutputs <> compareHash s1.hashPrevOutputs s2.hashPrevOutputs) /= GT
 
 -- | @DoubleSpendProof::create@: the proof that the two transactions spend
 -- this outpoint, checked with these flags. The coin is that outpoint's

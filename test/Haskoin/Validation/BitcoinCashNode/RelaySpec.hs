@@ -13,9 +13,9 @@
 -- @ProcessMessage@ by hand.
 module Haskoin.Validation.BitcoinCashNode.RelaySpec (spec) where
 
+import Data.Bits (xor)
 import Data.ByteString qualified as B
 import Data.Int (Int64)
-import Data.Bits (xor)
 import Data.String (fromString)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..))
@@ -123,7 +123,17 @@ spec = describe "net_processing.cpp, transactions and proofs" $ do
     known1 `shouldBe` True
     known2 `shouldBe` False
   it "charges a peer for an invalid transaction" $ do
-    let broken = (spend True [coin 3] [TxOut 4999990000 (p2pkhOf 0)]) {inputs = [TxIn (fst (coin 3)) (B.pack [0x01, 0x01]) 0xffffffff]}
+    let broken =
+          (spend True [coin 3] [TxOut 4999990000 (p2pkhOf 0)])
+            { inputs =
+                [ TxIn
+                    (fst (coin 3))
+                    ( B.pack
+                        [0x01, 0x01]
+                    )
+                    0xffffffff
+                ]
+            }
         (v, _, _, effects) = receiveTx env (peer 6 True) broken pool0 state0
     case v of
       TxRefused r -> (r.code, r.dos) `shouldBe` (RejectInvalid, 100)
