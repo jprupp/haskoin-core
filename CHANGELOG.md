@@ -432,6 +432,22 @@ instances besides `Serial`.
   the reader of opcodes. One cost came out of it: the interpreter counted
   the alternate stack after every opcode, a thousand steps each for a
   tapscript that fills it, and now keeps its size.
+- **`haskoin-node-files`, a tool that checks the readers of node files
+  against a real node.** Behind the cabal flag `tools`, off by default, so
+  that users of the library never build it. `map` builds the map of the
+  chain of a node's `blocks` folder; `hash` hashes the change to the coin
+  set of a range of heights from the undo records, on several threads, and
+  prints the commitment to compare with `gettxoutsetinfo`. Its logic is in
+  `tools/lib`, which the test suite runs on `data/regtest`. It was run on
+  the main networks of both chains: see "Checked against mainnet" in
+  `doc/validation/README.md`.
+- **Faster multiset hashes.** An insert of `Haskoin.Crypto.MuHash` costs
+  3.7 µs where it cost 8.7 µs (release build): the ChaCha20 stream is read
+  into a number at once, and a product is reduced by folding its high bits
+  (`muHashReduce`, new) instead of a division. `Ecmh.changeItems` (new)
+  adds the points of many items in one call of libsecp256k1, which
+  `connectCoins` and `disconnectCoins` use for the EC multiset hash. The
+  values are the same.
 - **Tests of what the generators make.** The properties of every spec draw
   their cases from `Haskoin.Util.Arbitrary`, and they pass as well on a
   generator that never makes a kind of value: with no witness in any

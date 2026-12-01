@@ -1047,3 +1047,60 @@ runs properties that set two paths against each other, and
 The third difference, the rules that the regtest of the node starts late,
 is now fixed too: see
 [The regtest of Bitcoin Cash](#the-regtest-of-bitcoin-cash-rules-that-start-late).
+
+## Checked against mainnet
+
+Until December 2026 the readers of the node files and the hashes of the
+coin set had only met regtest chains. On 1 December 2026 they were run
+over the files of two unpruned main-network nodes on one server (4
+cores, NVMe storage), each run limited to 2 cores and 16 GB:
+**Bitcoin Core 32.1** and **Bitcoin Cash Node 29.2.0**, both running and
+writing while they were read.
+
+The program is `haskoin-node-files`, of this package (`tools/`), built
+only with the cabal flag `tools` (`stack build --flag haskoin-core:tools`),
+so that users of the library never build it. It uses the public API of
+the library only. Its logic is in `tools/lib/NodeFilesTool.hs`, which the
+test suite compiles and runs on `data/regtest` (`NodeFiles/ToolSpec`).
+
+```
+haskoin-node-files map NETWORK FOLDER [--tip HASH]
+haskoin-node-files hash NETWORK FOLDER FROM TO [--jobs N] [--tip HASH]
+    [--start FILE] [--out FILE] [--expect HEX]
+```
+
+`map` walks every undo file, then every block file, links the blocks and
+pairs the undo records (the map of the chain above), and prints what it
+found and the tip; with `--tip` (the node's `getbestblockhash`, asked
+first) it takes the chain to that block and says whether `bestChain`
+agrees. `hash` builds the map, then reads every block of the main chain
+of heights FROM+1 to TO with its undo record (`readBlock`, `readUndo`,
+`decodeUndo`, `blockUndoChanges`, which checks the Merkle root and one
+coin for each input), hashes the change of each block (`utxoDelta`) on N
+threads, one block file at a time for each, combines the changes in any
+order, applies them to the state after FROM (the empty set for 0; else
+the file that the range before wrote with `--out`), and prints the
+commitment at TO; `--expect` compares it with the node's
+`gettxoutsetinfo muhash TO` (Bitcoin) or `gettxoutsetinfo ecmh TO`
+(Bitcoin Cash). The memory is that of the map and of one block for each
+thread, whatever the range.
+
+### The map
+
+| Chain        | Files       | Blocks  | Undo records | Main chain to | Stale | Ahead | Paired by order | Time  | Peak memory |
+|--------------|-------------|---------|--------------|---------------|-------|-------|-----------------|-------|-------------|
+| Bitcoin      | 5,896 + 5,896 | 978,345 | 978,344    | 978,344       | 0     | 0     | every file      | 257 s | 0.97 GB     |
+| Bitcoin Cash | 1,633 + 1,633 | 979,800 | 979,798    | 979,798       | 0     | 1     | every file      | 153 s | 1.01 GB     |
+
+Both tips are the node's best block, asked just before, and `bestChain`
+found the same block without it. The block ahead of the chain of Bitcoin
+Cash is block 979,799, which the node wrote between the question and the
+walk of its block files (`getblockcount` gave 979,799 just after). No
+block was unlinked or in the files twice, no undo record was in doubt or
+without a block, and the order paired every undo file: neither node had a
+stale block in its files (both were synced from scratch). The time is
+mostly the walks (110 s and 144 s on Bitcoin for the undo and the block
+files, one read of a few bytes for each record); linking and pairing take
+3 s.
+
+### The commitment to the coin set

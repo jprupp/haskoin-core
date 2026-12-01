@@ -1345,6 +1345,16 @@ chain from them: where each block and its undo record is, in about 260
 bytes a block, so that a program can import a chain from the files of a
 node without replaying it.
 
+Both were checked against the files of real main-network nodes with
+`haskoin-node-files`, a small program of this package that is built only
+with its flag `tools` (`stack build --flag haskoin-core:tools`):
+`haskoin-node-files map btc ~/.bitcoin/blocks` prints the map of a node's
+chain, and `haskoin-node-files hash btc ~/.bitcoin/blocks 0 100000` the
+commitment to the coin set at block 100,000 from the undo records, to
+compare with `bitcoin-cli gettxoutsetinfo muhash 100000`. The section
+"Checked against mainnet" of [`doc/validation`](doc/validation/README.md)
+gives the runs and their results.
+
 A network also pins commitments to its set of coins (`utxoCommitments`),
 with which a set loaded from elsewhere can be checked
 (`anchorStateFromSnapshot`, `verifySnapshot`). In this release the list is
