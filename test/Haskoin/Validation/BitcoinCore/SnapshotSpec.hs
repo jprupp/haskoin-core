@@ -152,11 +152,20 @@ snapshotTests = do
         readIt b = readAll btcRegTest (optionsAt d.height) 4096 b
         firstErr b = either Just (const Nothing) (readIt b)
     entry <- entryOf d
+    (coins, _) <- either (fail . show) return (readIt f)
+    let -- the coins of the last transaction of the file, which are in a
+        -- random order of transaction ids from one run to the next
+        lastGroup = case reverse coins of
+          (op, _) : _ -> length (takeWhile (\(o, _) -> o.hash == op.hash) (reverse coins))
+          [] -> 0
+        -- one coin fewer in the metadata: a last transaction of one coin
+        -- leaves its bytes over; one of more claims more coins than are left
+        oneFewer = if lastGroup == 1 then CoinsLeftOver (n - 1) else CoinCountMismatch
     firstErr (B.pack [0xf0, 0x0f, 0x00, 0xf0, 0x00] <> B.drop 5 f) `shouldBe` Just BadMagicBytes
     firstErr (B.take 5 f <> B.pack [3, 0] <> B.drop 7 f) `shouldBe` Just (UnsupportedVersion 3)
     firstErr (B.take 7 f <> B.pack [0xf9, 0xbe, 0xb4, 0xd9] <> B.drop 11 f) `shouldBe` Just (WrongNetwork "btc")
     firstErr (B.take 7 f <> B.replicate 4 0 <> B.drop 11 f) `shouldBe` Just (UnknownNetwork 0)
-    firstErr (B.take 43 f <> le64 (n - 1) <> B.drop 51 f) `shouldBe` Just (CoinsLeftOver (n - 1))
+    firstErr (B.take 43 f <> le64 (n - 1) <> B.drop 51 f) `shouldBe` Just oneFewer
     firstErr (B.take 43 f <> le64 (n + 1) <> B.drop 51 f) `shouldBe` Just (BadOrTruncated n "end of data")
     firstErr (B.take (B.length f - 1) f) `shouldSatisfy` maybe False isTruncated
     firstErr (f <> B.singleton 0) `shouldBe` Just (CoinsLeftOver n)
@@ -166,7 +175,6 @@ snapshotTests = do
     let txidFlip = flipAt 60 f
     fmap (const ()) (readIt txidFlip >>= verifyBitcoinSnapshotWith [entry] btcRegTest . snd) `shouldSatisfy` isLeft
     -- one amount changed, the file still well formed: another hash
-    (coins, _) <- either (fail . show) return (readIt f)
     let changed = case coins of
           (op, u) : rest -> (op, u {output = u.output {value = u.output.value + 1}}) : rest
           [] -> []
