@@ -151,6 +151,16 @@ muHashSpec = describe "MuHash3072" $ do
         let one = foldr MuHash.remove (foldr MuHash.insert emptyMuHash xs) ys
             many = MuHash.removeMany ys (MuHash.insertMany xs emptyMuHash)
          in runPutS (serialize many) === runPutS (serialize one)
+    it "insertMany and removeMany over several batches of the kernel" $ do
+      -- 256 items in each call of the kernel: lists across that edge
+      let xs = [B.pack [fromIntegral (i `div` 256), fromIntegral i] | i <- [0 .. 600 :: Int]]
+          check n = do
+            let ys = take n xs
+                one = foldl' (flip MuHash.insert) emptyMuHash ys
+                gone = foldl' (flip MuHash.remove) emptyMuHash ys
+            runPutS (serialize (MuHash.insertMany ys emptyMuHash)) `shouldBe` runPutS (serialize one)
+            runPutS (serialize (MuHash.removeMany ys emptyMuHash)) `shouldBe` runPutS (serialize gone)
+      mapM_ check [255, 256, 257, 512, 513, 601]
     prop "a different item gives a different digest" $
       \a b -> a /= b ==> MuHash.finalize (MuHash.muHashOf (B.pack a)) =/= MuHash.finalize (MuHash.muHashOf (B.pack b))
   where

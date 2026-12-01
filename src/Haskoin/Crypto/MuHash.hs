@@ -48,9 +48,10 @@
 -- (@cbits\/muhash.c@), compiled with the library, and the numerator and
 -- the denominator are 384 bytes each, little-endian, as the kernel reads
 -- them. An update allocates the 384 bytes of the new number and nothing
--- else; 'insertMany' and 'removeMany' allocate them once for a whole list
--- of items, and keep the number in the limbs of the kernel in
--- between.
+-- else; 'insertMany' and 'removeMany' allocate them once for each batch
+-- of 256 items, and keep the number in the limbs of the kernel in
+-- between. A batch is short so that a call of the kernel never holds up
+-- the garbage collector for long (see 'kernelBatch').
 --
 -- Before, the numbers were 'Integer's (GMP), and the keystream that of
 -- crypton. A product of GMP alone is twice as fast as that of the kernel
@@ -188,13 +189,14 @@ remove :: ByteString -> MuHash -> MuHash
 remove item (MuHash n d) = MuHash n (mulItems d [item])
 
 -- | Add items to the multiset: the same as 'insert' of each, in one call
--- of the kernel, which allocates the new numerator once for the whole
--- list. For the coins of a block, or a chunk of a set being loaded.
+-- of the kernel for each batch of 256 items, which allocates the new
+-- numerator once for the batch. For the coins of a block, or a chunk of a
+-- set being loaded.
 insertMany :: [ByteString] -> MuHash -> MuHash
 insertMany items (MuHash n d) = MuHash (mulItems n items) d
 
 -- | Remove items from the multiset: the same as 'remove' of each, in one
--- call of the kernel.
+-- call of the kernel for each batch of 256 items.
 removeMany :: [ByteString] -> MuHash -> MuHash
 removeMany items (MuHash n d) = MuHash n (mulItems d items)
 
@@ -231,12 +233,31 @@ mulNum a b =
       BA.withByteArray b $ \pb ->
         c_muhash_mul out pa pb
 
--- | A number times the numbers of items, modulo the prime, by the kernel:
--- the digests of the items are laid end to end, and the kernel derives
--- the number of each from its digest and multiplies it in.
+-- | A number times the numbers of items, modulo the prime, by the kernel,
+-- 'kernelBatch' items at a time.
 mulItems :: ByteString -> [ByteString] -> ByteString
 mulItems acc [] = acc
 mulItems acc items =
+  let (now, later) = splitAt kernelBatch items
+      acc' = mulBatch acc now
+   in acc' `seq` mulItems acc' later
+
+-- | The most items in one call of the kernel: about half a millisecond of
+-- work. A call is @unsafe@ in the sense of the FFI, and while it runs no
+-- garbage collection can start, on any core: the whole list of a block in
+-- one call (millions of coins in a block of Bitcoin Cash of 32 MB, two
+-- microseconds each) would stop every thread of the program for seconds,
+-- and lay all the digests in one buffer of 32 bytes per coin. A call per
+-- item would cost a new number of 384 bytes for each.
+kernelBatch :: Int
+kernelBatch = 256
+
+-- | A number times the numbers of a few items, modulo the prime, in one
+-- call of the kernel: the digests of the items are laid end to end, and
+-- the kernel derives the number of each from its digest and multiplies it
+-- in.
+mulBatch :: ByteString -> [ByteString] -> ByteString
+mulBatch acc items =
   BA.allocAndFreeze byteSize $ \out ->
     BA.withByteArray acc $ \pa ->
       BA.withByteArray keys $ \pk ->
@@ -249,9 +270,9 @@ mulItems acc items =
         Short.copyToPtr (sha256 item).get 0 (p `plusPtr` at) 32
 
 -- The kernel of cbits/muhash.c. The calls are unsafe in the sense of the
--- FFI only: each is a few microseconds of arithmetic that never calls
--- back into Haskell nor blocks, for which a safe call would cost more than
--- the work.
+-- FFI only: each is at most half a millisecond of arithmetic ('kernelBatch')
+-- that never calls back into Haskell nor blocks, for which a safe call
+-- would cost more than the work.
 
 foreign import ccall unsafe "haskoin_muhash_mul"
   c_muhash_mul :: Ptr Word8 -> Ptr Word8 -> Ptr Word8 -> IO ()

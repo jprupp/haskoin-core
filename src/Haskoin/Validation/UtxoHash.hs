@@ -351,7 +351,7 @@ disconnectCoins height hash changes h0
 -- each coin; MuHash3072 multiplies the numbers of all the coins added into
 -- the numerator, and of all those removed into the denominator, in its
 -- kernel ('MuHash.insertMany', 'MuHash.removeMany'), which allocates each
--- once for the block.
+-- once for every 256 coins.
 changeCoins :: [(OutPoint, Utxo)] -> [(OutPoint, Utxo)] -> UtxoHash -> UtxoHash
 changeCoins added removed h = case h of
   MuHashState m -> MuHashState (MuHash.insertMany (map (bytes UtxoMuHash) added) (removeAll m))
