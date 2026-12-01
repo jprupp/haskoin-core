@@ -85,7 +85,7 @@ import Haskoin.Util.Helpers (bsToInteger, encodeHex, integerToBS)
 -- fraction modulo 'muHashModulus' whose numerator holds the items added and
 -- whose denominator holds those removed.
 --
--- 'Eq' compares the multisets, not the fractions: @a/b@ and @c/d@ are
+-- 'Eq' compares the multisets, not the fractions: @a \/ b@ and @c \/ d@ are
 -- equal when @a·d = b·c@ modulo the prime, as their digests are. The
 -- 'Semigroup' is the union of two multisets (@operator*=@ of the node), and
 -- 'mempty' the empty one.
@@ -130,7 +130,7 @@ muHashModulus = 2 ^ (3072 :: Int) - 1103717
 byteSize :: Int
 byteSize = 384
 
--- | The hash of the empty multiset (the fraction 1/1).
+-- | The hash of the empty multiset (the fraction 1 \/ 1).
 emptyMuHash :: MuHash
 emptyMuHash = MuHash 1 1
 

@@ -716,10 +716,11 @@ utxoHashBenchmarks :: [Benchmark]
 utxoHashBenchmarks =
   [ bench "MuHash3072, 100 coins" $ nf (addAll UtxoHash.UtxoMuHash) utxoHashCoins,
     bench "EC multiset hash, 100 coins" $ nf (addAll UtxoHash.UtxoEcmh) utxoHashCoins,
-    bench "MuHash3072, commitment" $ nf (UtxoHash.utxoCommitment . addAll UtxoHash.UtxoMuHash) (take 1 utxoHashCoins),
-    bench "EC multiset hash, commitment" $ nf (UtxoHash.utxoCommitment . addAll UtxoHash.UtxoEcmh) (take 1 utxoHashCoins)
+    bench "MuHash3072, commitment" $ nf (commit UtxoHash.UtxoMuHash) (take 1 utxoHashCoins),
+    bench "EC multiset hash, commitment" $ nf (commit UtxoHash.UtxoEcmh) (take 1 utxoHashCoins)
   ]
   where
+    commit kind = UtxoHash.utxoCommitment . addAll kind
     addAll kind = foldl (\h (op, c) -> UtxoHash.addCoin op c h) (UtxoHash.emptyUtxoHashOf kind)
 
 -- | 100 coins of pay to public key hash, each of its own transaction.

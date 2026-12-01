@@ -146,7 +146,10 @@ setup node = do
           Tx
             2
             [TxIn (fst coinbase2) B.empty 0xffffffff]
-            [TxOut 0 (B.pack [0x6a, 0x01, 0x07]), TxOut 1000 (B.replicate 10001 0x51), TxOut (value2 - 6000) (p2pkhOf 0)]
+            [ TxOut 0 (B.pack [0x6a, 0x01, 0x07]),
+              TxOut 1000 (B.replicate 10001 0x51),
+              TxOut (value2 - 6000) (p2pkhOf 0)
+            ]
             []
             0
   tip102 <- tipHeader node

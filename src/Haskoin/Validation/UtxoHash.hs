@@ -263,7 +263,8 @@ kept height hash created
   | otherwise = created
 
 -- | 'connectCoins' with the coins of a Bitcoin block, from
--- 'Core.validateBlock' or 'Core.applyBlock'.
+-- 'Haskoin.Validation.BitcoinCore.Block.validateBlock' or
+-- 'Haskoin.Validation.BitcoinCore.Block.applyBlock'.
 connectBitcoinBlock :: BlockHeight -> BlockHash -> Core.BlockCoins -> UtxoHash -> UtxoHash
 connectBitcoinBlock height hash coins = connectCoins height hash coins.spent coins.created
 
@@ -272,7 +273,8 @@ disconnectBitcoinBlock :: BlockHeight -> BlockHash -> Core.BlockCoins -> UtxoHas
 disconnectBitcoinBlock height hash coins = disconnectCoins height hash coins.spent coins.created
 
 -- | 'connectCoins' with the coins of a Bitcoin Cash block, from
--- 'Bchn.validateBlock' or 'Bchn.applyBlockBelowAnchor'.
+-- 'Haskoin.Validation.BitcoinCashNode.Block.validateBlock' or
+-- 'Haskoin.Validation.BitcoinCashNode.Block.applyBlockBelowAnchor'.
 connectBitcoinCashBlock :: BlockHeight -> BlockHash -> Bchn.BlockChanges -> UtxoHash -> UtxoHash
 connectBitcoinCashBlock height hash changes = connectCoins height hash changes.spent changes.created
 
@@ -286,8 +288,10 @@ disconnectBitcoinCashBlock height hash changes = disconnectCoins height hash cha
 -- 91812. Bitcoin Cash shares them.
 isBip30Unspendable :: BlockHeight -> BlockHash -> Bool
 isBip30Unspendable height hash =
-  (height == 91722 && Just hash == hexToBlockHash "00000000000271a2dc26e7667f8419f2e15416dc6955e5a6c6cdf3f2574dd08e")
-    || (height == 91812 && Just hash == hexToBlockHash "00000000000af0aed4792b1acee3d966af36cf5def14935db8de83d6f9306f2f")
+  (height == 91722 && is "00000000000271a2dc26e7667f8419f2e15416dc6955e5a6c6cdf3f2574dd08e")
+    || (height == 91812 && is "00000000000af0aed4792b1acee3d966af36cf5def14935db8de83d6f9306f2f")
+  where
+    is t = Just hash == hexToBlockHash t
 
 -- | The 32 bytes that sum up a set of coins. 'Show', 'commitmentToHex'
 -- and 'hexToCommitment' write them as the node prints them: the bytes of
@@ -303,8 +307,9 @@ instance NFData UtxoCommitment where
   rnf (UtxoCommitment h) = rnf h
 
 -- | The commitment of the set: the digest of the multiset hash
--- ('MuHash.finalize', 'Ecmh.finalize'). Computing it from a MuHash3072
--- costs a modular inverse, about a millisecond.
+-- ('Haskoin.Crypto.MuHash.finalize',
+-- 'Haskoin.Crypto.EcMultiset.finalize'). Computing it from a MuHash3072
+-- costs a modular inverse: under 20 µs on the release build.
 utxoCommitment :: UtxoHash -> UtxoCommitment
 utxoCommitment (MuHashState m) = UtxoCommitment (MuHash.finalize m)
 utxoCommitment (EcmhState m) = UtxoCommitment (Ecmh.finalize m)

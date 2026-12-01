@@ -94,7 +94,8 @@ muHashSpec = describe "MuHash3072" $ do
     it "the empty set is 1/1, little-endian" $
       runPutS (serialize emptyMuHash) `shouldBe` B.concat [B.cons 1 (B.replicate 383 0), B.cons 1 (B.replicate 383 0)]
     it "a state that is too short is refused" $
-      (runGetS deserialize (B.replicate 767 0) :: Either String MuHash) `shouldSatisfy` either (const True) (const False)
+      (runGetS deserialize (B.replicate 767 0) :: Either String MuHash)
+        `shouldSatisfy` either (const True) (const False)
   describe "laws" $ do
     prop "the order of the items does not matter" $
       forAll items $ \xs -> forAll (shuffle xs) $ \ys ->
