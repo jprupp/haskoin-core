@@ -1335,8 +1335,8 @@ valid header chain, which must hold the block, and runs no script for a
 block buried under more than `hybridDepth` (100) blocks of it, once that
 chain has the minimum chain work of the network; every other rule, the
 coins and the Merkle root are checked at every depth, and the result says
-which checks the block got (`level`). That is faster than full validation and weaker
-against miners with most of the work: see
+which checks the block got (`level`). That is faster than full validation
+and weaker against miners with most of the work: see
 [`doc/validation`](doc/validation/README.md) before you choose it.
 
 `Haskoin.Validation.NodeFiles` reads the block and undo files of a node of

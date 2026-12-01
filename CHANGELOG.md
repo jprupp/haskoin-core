@@ -267,9 +267,12 @@ instances besides `Serial`.
   chain with a reorganisation.
 - **Hybrid validation, `processBlockHybrid`.** No script is run for a
   block buried under more than `hybridDepth` (100) blocks of the best
-  valid header chain; every other check stays (the header chain, the
-  Merkle root, every rule that runs no script, the coin flow, a pinned
-  commitment). `validationLevel` says which checks a block gets, and
+  valid header chain, once the tip has the minimum chain work of the
+  network (as under assumevalid); every other check stays (the header
+  chain, the Merkle root, every rule that runs no script, the coin flow, a
+  pinned commitment). Both functions take the tip as a `BlockNode`, its
+  height and its work, which must hold the block. `validationLevel` says
+  which checks a block gets, and
   `ProcessedBlock` says which it got. The trade-off, and how it compares
   with assumevalid, are in `doc/validation/README.md`.
 - **`firstGreaterOrEqualEither` and `lastSmallerOrEqualEither`,** the
