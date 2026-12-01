@@ -98,6 +98,8 @@ btc =
         ( 709632,
           "0000000000000000000687bca986194dc2c1f949318629b44bb54ec0a94d8244"
         ),
+      -- every rule of today from the anchor
+      lateRules = Nothing,
       -- TO BE FILLED: the commitments to the coin set pinned for this
       -- network, none yet. Produce them with scripts/utxo-commitments.sh
       -- btc against a node with -coinstatsindex=1, check them against a
@@ -184,6 +186,8 @@ btcTest =
         ( 2011968,
           "000000000000eb906ab072652b86b05a1afeb95df53ed5c5a63aa3574e1f1b33"
         ),
+      -- every rule of today from the anchor
+      lateRules = Nothing,
       -- TO BE FILLED: the commitments to the coin set pinned for this
       -- network, none yet. Produce them with scripts/utxo-commitments.sh
       -- btctest against a node with -coinstatsindex=1, check them against a
@@ -260,6 +264,8 @@ btcTest4 =
         ( 0,
           "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043"
         ),
+      -- every rule of today from the anchor
+      lateRules = Nothing,
       -- from scripts/utxo-commitments.sh btctest4: the parent of the anchor,
       -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
       -- up to 1000 below the tip (164254)
@@ -357,6 +363,8 @@ btcRegTest =
         ( 0,
           "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
         ),
+      -- every rule of today from the anchor
+      lateRules = Nothing,
       -- a regtest chain is made by its user: nothing to pin
       utxoCommitments = [],
       checkpoints = [],
@@ -422,6 +430,8 @@ bch =
         ( 951145,
           "000000000000000000f64dbed68370486f945097ba90b17e30d7bf5c43df7a60"
         ),
+      -- every rule of today from the anchor
+      lateRules = Nothing,
       -- TO BE FILLED: the commitments to the coin set pinned for this
       -- network, none yet. Produce them with scripts/utxo-commitments.sh
       -- bch against a node with -coinstatsindex=1, check them against a
@@ -619,6 +629,8 @@ bchTest4 =
         ( 305848,
           "00000000601bf68f9927154cf55557b1c08245b4d415658d1cbcd1eb4502dabc"
         ),
+      -- every rule of today from the anchor
+      lateRules = Nothing,
       -- from scripts/utxo-commitments.sh bchtest4: the parent of the anchor,
       -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
       -- up to 1000 below the tip (334737)
@@ -768,6 +780,8 @@ bchTest3 =
         ( 1710483,
           "00000000078fe0c74ffa0c5221081c34774aa7d17a3c14c36f952f829463f120"
         ),
+      -- every rule of today from the anchor
+      lateRules = Nothing,
       -- TO BE FILLED: the commitments to the coin set pinned for this
       -- network, none yet. Produce them with scripts/utxo-commitments.sh
       -- bchtest3 against a node with -coinstatsindex=1, check them against a
@@ -893,12 +907,26 @@ bchRegTest =
       targetTimespan = 14 * 24 * 60 * 60,
       minimumChainWork = 0,
       targetSpacing = 10 * 60,
-      -- every rule from block 1: upgrade12Height is 0 in Bitcoin Cash Node
-      -- 29.2.0, so block 1 is the first under upgrade 12
+      -- upgrade12Height is 0 in Bitcoin Cash Node 29.2.0, so block 1 is the
+      -- first under upgrade 12; the rules the node starts later on regtest
+      -- are in lateRules
       anchor =
         ( 0,
           "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
         ),
+      -- the heights of CRegTestParams of Bitcoin Cash Node 29.2.0
+      -- (src/chainparams.cpp): CSVHeight, BIP65Height, BIP66Height and
+      -- BIP34Height; BIP34Hash is zero, so ConnectBlock checks BIP 30 on
+      -- every block
+      lateRules =
+        Just
+          LateRules
+            { csvHeight = 576,
+              cltvHeight = 1351,
+              derSigHeight = 1251,
+              coinbaseHeight = 100000000,
+              bip30 = True
+            },
       -- a regtest chain is made by its user: nothing to pin
       utxoCommitments = [],
       -- mapCheckpoints of Bitcoin Cash Node 29.2.0, src/chainparams.cpp

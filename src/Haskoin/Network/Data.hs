@@ -26,6 +26,7 @@
 module Haskoin.Network.Data
   ( Network (..),
     ChainFamily (..),
+    LateRules (..),
     UtxoCommitment (..),
     commitmentToHex,
     hexToCommitment,
@@ -68,6 +69,57 @@ data ChainFamily
   | -- | Bitcoin Cash (BCH) and its test networks
     BitcoinCash
   deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
+
+-- | The heights at which the reference node of a network starts rules of
+-- today that it does not apply from the anchor. Validation applies only
+-- the rules of today, from the anchor up (@doc\/validation\/README.md@);
+-- this record is the one exception, and it exists because the node makes
+-- one: Bitcoin Cash Node 29.2.0 keeps on its regtest the heights of
+-- @CRegTestParams@ in @chainparams.cpp@ (@CSVHeight@ 576, @BIP65Height@
+-- 1351, @BIP66Height@ 1251, @BIP34Height@ 100,000,000), so a regtest node
+-- takes at low heights blocks that the rules of today refuse. A test that
+-- hands such a node blocks, or that compares its verdicts with those of
+-- the library, needs the library to do the same.
+--
+-- On the public networks those heights are far below the anchor, where no
+-- rule is checked, and the field is 'Nothing'. Bitcoin Core 32.1 starts
+-- every rule at height 0 or 1 on its regtest, so the networks of Bitcoin
+-- have none either, and the rules of Bitcoin do not read the field. The
+-- header rule of the block version reads 'bip34Height', 'bip65Height' and
+-- 'bip66Height' of the t'Network' instead, on every network, as the node
+-- does.
+--
+-- A field here does not name an old rule: it names the height from which
+-- a rule of today applies. Below it the block is held to what the node
+-- holds it to there, which is never stricter than the rule of today.
+data LateRules = LateRules
+  { -- | @CSVHeight@: from this height a block is held to the relative lock
+    -- times of BIP 68, compares absolute lock times with the median time
+    -- past of its parent (BIP 113; below, with its own timestamp), and runs
+    -- @OP_CHECKSEQUENCEVERIFY@ (BIP 112; below, a no-op).
+    csvHeight :: !BlockHeight,
+    -- | @BIP65Height@: from this height a block runs
+    -- @OP_CHECKLOCKTIMEVERIFY@; below, it is a no-op.
+    cltvHeight :: !BlockHeight,
+    -- | @BIP66Height@: from this height a block has the script flag of
+    -- strict DER signatures. On Bitcoin Cash the flag changes no verdict,
+    -- since the flags of strict encoding and of low S, on from block 1,
+    -- ask for the same encoding; it is kept so that the flags are the
+    -- node's.
+    derSigHeight :: !BlockHeight,
+    -- | @BIP34Height@: from this height the coinbase of a block must start
+    -- with its height (BIP 34).
+    coinbaseHeight :: !BlockHeight,
+    -- | whether a block is refused when it makes an output that is already
+    -- an unspent coin (BIP 30, @bad-txns-BIP30@). The node checks it on
+    -- every block of its regtest: @ConnectBlock@ skips the check only
+    -- above the BIP 34 block, when that block has the hash @BIP34Hash@,
+    -- which is zero on regtest. Without the height in the coinbase two
+    -- blocks can have the same coinbase, which is what the check refuses
+    -- while the first one is unspent.
+    bip30 :: !Bool
+  }
+  deriving (Eq, Show, Read, Generic, NFData)
 
 -- | Network definition.
 data Network = Network
@@ -158,12 +210,18 @@ data Network = Network
     -- validated in full. Like a checkpoint, the chain must hold it:
     -- 'Haskoin.Block.Headers.connectBlocks' refuses a header at its height
     -- with another hash, and a fork below it once the best chain has
-    -- reached it. Height 0, the genesis block, where every rule applies
-    -- from the first block (testnet4 of Bitcoin and both regtests).
+    -- reached it. Height 0, the genesis block, where the rules of today
+    -- apply from the first block (testnet4 of Bitcoin and both regtests;
+    -- on the regtest of Bitcoin Cash, but those of 'lateRules').
     --
     -- Not to be confused with 'asertAnchorBlock', the block from which the
     -- difficulty rule aserti3-2d of Bitcoin Cash counts.
     anchor :: !(BlockHeight, BlockHash),
+    -- | the rules of today that the reference node starts above the anchor,
+    -- at heights of its own, or 'Nothing' where every rule of today applies
+    -- from the anchor. Only the regtest of Bitcoin Cash has them: see
+    -- t'LateRules'. Read by the rules of Bitcoin Cash only.
+    lateRules :: !(Maybe LateRules),
     -- | commitments to the set of unspent outputs that the library pins:
     -- for each entry, a height, the hash of the block at that height, and
     -- the commitment to the set after connecting that block, as the node of

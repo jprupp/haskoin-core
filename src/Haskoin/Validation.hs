@@ -518,13 +518,15 @@ data ProcessedBlock = ProcessedBlock
 --   chain that reaches the anchor vouches for it.
 -- * At the anchor and above: every rule of a block, the scripts included,
 --   in the order of the node, so that the reason is the one the node gives.
+--   On the regtest of Bitcoin Cash, the rules that the node starts late
+--   apply from its heights ('Haskoin.Network.Data.lateRules').
 --
 -- Takes the network, the state after the parent, the context of the block
 -- (its height and the median time past of its parent, from 'blockContext'),
--- and a view of the coins of earlier blocks that it spends. On Bitcoin the
--- view must also answer 'Nothing' for the outputs that the block makes,
--- unless they are unspent (BIP 30; a t'Haskoin.Validation.UtxoMap.UtxoMap'
--- does).
+-- and a view of the coins of earlier blocks that it spends. On Bitcoin and
+-- on the regtest of Bitcoin Cash the view must also answer 'Nothing' for
+-- the outputs that the block makes, unless they are unspent (BIP 30; a
+-- t'Haskoin.Validation.UtxoMap.UtxoMap' does).
 processBlock :: Network -> ChainState -> ChainContext -> UtxoView -> Block -> Either InvalidBlock ProcessedBlock
 processBlock = processBlockSkipping noKnownScripts
 

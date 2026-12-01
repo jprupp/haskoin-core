@@ -21,12 +21,18 @@ import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight, headerHa
 import Haskoin.Block.Headers (mineBlock)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Network.Constants (bchRegTest)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (LateRules (..), Network (..))
 import Haskoin.Script.CashToken (TokenData (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), nullOutPoint)
 import Haskoin.Util.Helpers (decodeHex)
 import Haskoin.Validation.BitcoinCashNode.Block
-import Haskoin.Validation.BitcoinCashNode.Interpreter (ScriptError (..), ScriptMetrics (..))
+import Haskoin.Validation.BitcoinCashNode.Interpreter (ScriptError (..), ScriptMetrics (..), blockFlags)
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
+  ( hasFlag,
+    verifyCheckLockTimeVerify,
+    verifyCheckSequenceVerify,
+    verifyDerSig,
+  )
 import Haskoin.Validation.BitcoinCashNode.Transaction
 import Haskoin.Validation.BitcoinCashNode.TransactionSpec hiding (spec)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
@@ -40,9 +46,13 @@ spec = describe "BCHN block rules" $ do
   inBlockSpec
   sigChecksSpec
   belowAnchorSpec
+  lateRulesSpec
 
+-- | Regtest with every rule of today from block 1, so that the tests at
+-- 'height' test those rules: the regtest of the node starts some of them
+-- later ('lateRules'), which 'lateRulesSpec' tests on 'bchRegTest' itself.
 net :: Network
-net = bchRegTest
+net = bchRegTest {lateRules = Nothing}
 
 -- | The height of the blocks of the tests: above the first halving of
 -- the test network, so that the subsidy is 25 coins.
@@ -267,6 +277,7 @@ sigChecksSpec = describe "finishBlock" $ do
             fees = 0,
             size = 0,
             limit = lim,
+            flags = blockFlags,
             scripts = [TxScripts i [] | i <- [1 .. n]],
             cachedSigChecks = 0
           }
@@ -333,3 +344,95 @@ belowAnchorSpec = describe "applyBlockBelowAnchor" $ do
 -- | The header that 'mineBlock' found: on regtest a nonce always exists.
 mined :: Maybe BlockHeader -> BlockHeader
 mined = fromMaybe (error "mineBlock found no nonce")
+
+-- | The rules that the regtest of Bitcoin Cash Node starts late, each just
+-- below, at and above its height, on 'bchRegTest'.
+lateRulesSpec :: Spec
+lateRulesSpec = describe "the rules that regtest starts late" $ do
+  let reg = bchRegTest
+      -- a block at a height of regtest over coins 10 deep, rules only
+      rulesAt h coins txs =
+        checkBlockRules noScriptCache reg (ctxAt h) limit (viewOf coins) (blockAt h txs)
+      -- the same, scripts included
+      wholeAt h coins txs =
+        fmap (const ()) (validateBlock reg (ctxAt h) Nothing (viewOf coins) (blockAt h txs))
+      blockAt h txs =
+        let fees = sum [maybe 0 (.output.value) (lookup i.outpoint (allCoins h)) | t <- txs, i <- t.inputs]
+              - sum [o.value | t <- txs, o <- t.outputs]
+         in blockOf (coinbaseTx h (blockSubsidy reg h + fees) : ctor txs)
+      allCoins h = [(fund n, coin (h - 10) 100000) | n <- [0 .. 3]] <> scriptCoins h
+      scriptCoins h = [(fund 50, scriptCoin h csvScript), (fund 51, scriptCoin h cltvScript)]
+      scriptCoin h s = Utxo {output = TxOut 100000 s, height = h - 10, coinbase = False}
+      -- OP_5 OP_CHECKSEQUENCEVERIFY, and OP_16 OP_CHECKLOCKTIMEVERIFY
+      csvScript = B.pack [0x55, 0xb2]
+      cltvScript = B.pack [0x60, 0xb1]
+      -- an input with no script and the sequence 0: neither lock is met
+      bare op = TxIn {outpoint = op, script = B.empty, sequence = 0}
+      ok r = fmap (const ()) r `shouldBe` Right ()
+  describe "CSVHeight (576): BIP 68, BIP 112, BIP 113" $ do
+    let locked = (spending [fund 0] [99000]) {inputs = [(spend (fund 0)) {sequence = 11}]}
+        -- a lock time after the median time past of the parent, before
+        -- the time of the block
+        byTime = (spending [fund 1] [99000]) {locktime = 1700000300, inputs = [(spend (fund 1)) {sequence = 0}]}
+        atBlockTime = byTime {locktime = 1700000600}
+        csvSpend = mkTx [bare (fund 50)] [pay 99000]
+    it "takes a relative lock not passed below 576, not from 576" $ do
+      ok (rulesAt 575 (allCoins 575) [locked])
+      rulesAt 576 (allCoins 576) [locked] `shouldBe` Left (BlockTx 1 TxSequenceLocked)
+      rulesAt 577 (allCoins 577) [locked] `shouldBe` Left (BlockTx 1 TxSequenceLocked)
+    it "compares lock times with the time of the block below 576, with the median time past from 576" $ do
+      ok (rulesAt 575 (allCoins 575) [byTime])
+      rulesAt 575 (allCoins 575) [atBlockTime] `shouldBe` Left (BlockTx 1 TxNonFinal)
+      rulesAt 576 (allCoins 576) [byTime] `shouldBe` Left (BlockTx 1 TxNonFinal)
+      rulesAt 577 (allCoins 577) [byTime] `shouldBe` Left (BlockTx 1 TxNonFinal)
+    it "runs OP_CHECKSEQUENCEVERIFY as a no-op below 576, not from 576" $ do
+      wholeAt 575 (allCoins 575) [csvSpend] `shouldBe` Right ()
+      wholeAt 576 (allCoins 576) [csvSpend] `shouldBe` Left (BlockBadInputs 1 0 ErrUnsatisfiedLocktime)
+      wholeAt 577 (allCoins 577) [csvSpend] `shouldBe` Left (BlockBadInputs 1 0 ErrUnsatisfiedLocktime)
+    it "has the flag of OP_CHECKSEQUENCEVERIFY from 576" $
+      map (\h -> hasFlag (blockFlagsAt reg h) verifyCheckSequenceVerify) [575, 576, 577] `shouldBe` [False, True, True]
+  describe "BIP65Height (1351): OP_CHECKLOCKTIMEVERIFY" $ do
+    let cltvSpend = mkTx [bare (fund 51)] [pay 99000]
+    it "runs it as a no-op below 1351, not from 1351" $ do
+      wholeAt 1350 (allCoins 1350) [cltvSpend] `shouldBe` Right ()
+      wholeAt 1351 (allCoins 1351) [cltvSpend] `shouldBe` Left (BlockBadInputs 1 0 ErrUnsatisfiedLocktime)
+      wholeAt 1352 (allCoins 1352) [cltvSpend] `shouldBe` Left (BlockBadInputs 1 0 ErrUnsatisfiedLocktime)
+    it "has its flag from 1351" $
+      map (\h -> hasFlag (blockFlagsAt reg h) verifyCheckLockTimeVerify) [1350, 1351, 1352]
+        `shouldBe` [False, True, True]
+  describe "BIP66Height (1251): strict DER signatures" $
+    it "has the flag from 1251, and every other flag of a block at every height" $ do
+      map (\h -> hasFlag (blockFlagsAt reg h) verifyDerSig) [1250, 1251, 1252] `shouldBe` [False, True, True]
+      blockFlagsAt reg 1352 `shouldBe` blockFlags
+      blockFlagsAt net 1 `shouldBe` blockFlags
+  describe "BIP34Height (never on regtest): the height in the coinbase" $ do
+    let noHeight h = (coinbaseTx h (blockSubsidy reg h)) {inputs = [TxIn nullOutPoint "\x51\x51" 0xffffffff]}
+    it "takes a coinbase without the height at every height of regtest" $
+      mapM_ (\h -> ok (checkBlockRules noScriptCache reg (ctxAt h) limit (viewOf []) (blockOf [noHeight h]))) [1, 575, 1352]
+    it "asks for it from the height of a network that has one" $ do
+      let at300 = reg {lateRules = fmap (\r -> r {coinbaseHeight = 300}) reg.lateRules}
+          check h = checkBlockRules noScriptCache at300 (ctxAt h) limit (viewOf []) (blockOf [noHeight h])
+      ok (check 299)
+      check 300 `shouldBe` Left BlockCoinbaseHeight
+      check 301 `shouldBe` Left BlockCoinbaseHeight
+  describe "BIP 30, which regtest checks on every block" $ do
+    let h = 700
+        cb = coinbaseTx h (blockSubsidy reg h)
+        unspentCb = (OutPoint (txId cb) 0, (coin 600 1) {coinbase = True})
+        a = spending [fund 0] [99000]
+        unspentA = (OutPoint (txId a) 0, coin 600 1)
+        check network coins txs =
+          checkBlockRules noScriptCache network (ctxAt h) limit (viewOf coins) (blockOf (cb : ctor txs))
+    it "refuses a coinbase that is already an unspent coin" $ do
+      check reg (unspentCb : allCoins h) [] `shouldBe` Left (BlockBip30 0)
+      blockRejectReason (BlockBip30 0) `shouldBe` "bad-txns-BIP30"
+    it "takes it again once the first is spent" $
+      ok (check reg (allCoins h) [])
+    it "refuses a transaction whose output is an unspent coin, before its inputs" $ do
+      check reg (unspentA : allCoins h) [a] `shouldBe` Left (BlockBip30 1)
+      check reg [unspentA] [a] `shouldBe` Left (BlockBip30 1)
+    it "is checked after the size of the block" $
+      checkBlockRules noScriptCache reg (ctxAt h) 100 (viewOf (unspentCb : allCoins h)) (blockOf [cb])
+        `shouldBe` Left (BlockLength 100)
+    it "is not checked where the network has no late rules" $
+      ok (check net (unspentCb : allCoins h) [])

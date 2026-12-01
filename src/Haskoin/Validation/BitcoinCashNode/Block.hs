@@ -31,12 +31,13 @@
 -- 3. 'connectBlock' (the parts of @ConnectBlock@ that run no script): the
 --    size against the limit of the block, which the adaptive block size
 --    limit ("Haskoin.Validation.BitcoinCashNode.Abla") gives from the state
---    of the parent, the coins spent, the CashTokens rules, BIP 68, and the
---    coinbase worth no more than the subsidy and the fees.
+--    of the parent, BIP 30 where the network checks it, the coins spent,
+--    the CashTokens rules, BIP 68, and the coinbase worth no more than the
+--    subsidy and the fees.
 -- 4. 'finishBlock': the script of every input with the flags of a block
---    ('blockFlags'), and the signature checks against 'maxTxSigChecks' for
---    each transaction and 'maxBlockSigChecks' for the block. Any failure
---    there is @blk-bad-inputs@.
+--    ('blockFlagsAt'), and the signature checks against 'maxTxSigChecks'
+--    for each transaction and 'maxBlockSigChecks' for the block. Any
+--    failure there is @blk-bad-inputs@.
 --
 -- It returns the change to the coins and the state of the adaptive block
 -- size limit after the block, which the caller keeps for the child.
@@ -79,17 +80,38 @@
 -- the same, so a block in either order is applied alike. The caller's
 -- 'UtxoView' only needs the coins of earlier blocks; the result gives the
 -- net change: coins of earlier blocks spent, and new coins left unspent.
+-- On a network that checks BIP 30 (regtest, see below), the view is also
+-- asked for the outputs of the block, which must answer 'Nothing' unless
+-- an earlier coin of the same outpoint is unspent.
 -- Outputs that no input can ever spend ('isUnspendable') are not coins, as
 -- in the node.
+--
+-- = The rules that regtest starts late
+--
+-- On its regtest, Bitcoin Cash Node starts some rules of today at heights
+-- of its own (@CRegTestParams@ of @chainparams.cpp@), which 'lateRules' of
+-- the network holds: below @CSVHeight@ a block is not held to BIP 68,
+-- compares lock times with its own timestamp instead of the median time
+-- past of its parent, and runs @OP_CHECKSEQUENCEVERIFY@ as a no-op; below
+-- @BIP65Height@ it runs @OP_CHECKLOCKTIMEVERIFY@ as a no-op; below
+-- @BIP66Height@ it has no flag of strict DER signatures; below
+-- @BIP34Height@ (never, there) its coinbase need not start with its
+-- height. This module does the same, so that its verdict on a regtest
+-- block is the node's at every height. On every other network 'lateRules'
+-- is 'Nothing', and every rule applies.
 --
 -- = BIP 30
 --
 -- The node no longer checks BIP 30 on any public network: past the block
 -- of BIP 34 no transaction can repeat the id of another. Nor does this
--- module. What remains is the node's refusal to add an output that is
--- already among the coins it holds in memory (@tx-duplicate@), which in
--- practice only a transaction repeated in the same block reaches, and the
--- canonical order refuses that first.
+-- module there. It does on regtest, where the node checks it on every
+-- block (the field 'bip30' of 'lateRules'): no coinbase has to hold its
+-- height there, so two blocks can have the same coinbase, and the second
+-- is refused while the first is unspent (@bad-txns-BIP30@). What remains
+-- elsewhere is the node's refusal to add an output that is already among
+-- the coins it holds in memory (@tx-duplicate@), which in practice only a
+-- transaction repeated in the same block reaches, and the canonical order
+-- refuses that first.
 module Haskoin.Validation.BitcoinCashNode.Block
   ( -- * Errors
     BlockError (..),
@@ -116,6 +138,13 @@ module Haskoin.Validation.BitcoinCashNode.Block
     BlockChanges (..),
     applyBlockBelowAnchor,
 
+    -- * The rules that regtest starts late
+    blockFlagsAt,
+    csvActive,
+    cltvActive,
+    coinbaseHeightRequired,
+    bip30Checked,
+
     -- * Parts
     blockSize,
     blockMerkleRoot,
@@ -128,23 +157,31 @@ module Haskoin.Validation.BitcoinCashNode.Block
 where
 
 import Control.Monad (forM_, unless, when)
-import Data.Bits (shiftR)
+import Data.Bits (complement, shiftR, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word64)
 import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight)
 import Haskoin.Crypto.Hash (Hash256)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (LateRules (..), Network (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..))
 import Haskoin.Validation.BitcoinCashNode.Interpreter
   ( ScriptError,
+    ScriptFlags,
     ScriptMetrics (..),
     blockFlags,
+  )
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
+  ( noFlags,
+    verifyCheckLockTimeVerify,
+    verifyCheckSequenceVerify,
+    verifyDerSig,
   )
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Number (encodeNumber)
 import Haskoin.Validation.BitcoinCashNode.Transaction
@@ -201,6 +238,10 @@ data BlockError
   | -- | @bad-cb-height@: the coinbase script does not start with the
     -- height (BIP 34).
     BlockCoinbaseHeight
+  | -- | @bad-txns-BIP30@: a transaction makes an output that is already an
+    -- unspent coin, on a network that checks it ('bip30Checked'). Holds the
+    -- index of the transaction in the block.
+    BlockBip30 !Int
   | -- | @bad-txns-accumulated-fee-outofrange@
     BlockAccumulatedFeeOutOfRange
   | -- | @bad-cb-amount@: the coinbase pays more than the subsidy and the
@@ -237,6 +278,7 @@ blockRejectReason = \case
   BlockTxDuplicate _ -> "tx-duplicate"
   BlockTxOrdering _ -> "tx-ordering"
   BlockCoinbaseHeight -> "bad-cb-height"
+  BlockBip30 _ -> "bad-txns-BIP30"
   BlockAccumulatedFeeOutOfRange -> "bad-txns-accumulated-fee-outofrange"
   BlockCoinbaseAmount _ _ -> "bad-cb-amount"
   BlockBadInputs {} -> "blk-bad-inputs"
@@ -313,19 +355,71 @@ coinbaseHeightPrefix h
   where
     num = encodeNumber (toInteger h)
 
+-- | Whether a block at this height is held to BIP 68, BIP 112 and BIP 113:
+-- from @CSVHeight@ of 'lateRules', on every network without them.
+csvActive :: Network -> BlockHeight -> Bool
+csvActive net height = maybe True (\r -> height >= r.csvHeight) net.lateRules
+
+-- | Whether a block at this height runs @OP_CHECKLOCKTIMEVERIFY@ (BIP 65):
+-- from @BIP65Height@ of 'lateRules', on every network without them.
+cltvActive :: Network -> BlockHeight -> Bool
+cltvActive net height = maybe True (\r -> height >= r.cltvHeight) net.lateRules
+
+-- | Whether the coinbase of a block at this height must start with the
+-- height (BIP 34): from @BIP34Height@ of 'lateRules', on every network
+-- without them.
+coinbaseHeightRequired :: Network -> BlockHeight -> Bool
+coinbaseHeightRequired net height = maybe True (\r -> height >= r.coinbaseHeight) net.lateRules
+
+-- | Whether a block is refused for an output that is already an unspent
+-- coin (BIP 30): only where 'lateRules' says so, on regtest. The node
+-- skips the check on the public networks above their BIP 34 block, and so
+-- above their anchors.
+bip30Checked :: Network -> Bool
+bip30Checked net = maybe False (.bip30) net.lateRules
+
+-- | @GetNextBlockScriptFlags@ of @validation.cpp@ for a block at this
+-- height: 'blockFlags', without @SCRIPT_VERIFY_CHECKSEQUENCEVERIFY@ below
+-- @CSVHeight@, @SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY@ below @BIP65Height@ and
+-- @SCRIPT_VERIFY_DERSIG@ below @BIP66Height@ of 'lateRules'. 'blockFlags'
+-- on every network without them.
+blockFlagsAt :: Network -> BlockHeight -> ScriptFlags
+blockFlagsAt net height = case net.lateRules of
+  Nothing -> blockFlags
+  Just r ->
+    blockFlags
+      .&. complement
+        ( off r.csvHeight verifyCheckSequenceVerify
+            .|. off r.cltvHeight verifyCheckLockTimeVerify
+            .|. off r.derSigHeight verifyDerSig
+        )
+  where
+    off from flag
+      | height >= from = noFlags
+      | otherwise = flag
+
 -- | @ContextualCheckBlock@ of @validation.cpp@: the canonical order of the
 -- transactions after the coinbase, each transaction against the height and
 -- the median time past of the context, and the height in the coinbase.
-contextualCheckBlock :: ChainContext -> Block -> Either BlockError ()
-contextualCheckBlock ctx b = do
+-- Below the heights of 'lateRules' of the network (regtest only), lock
+-- times are compared with the timestamp of the block ('csvActive') and the
+-- coinbase need not hold the height ('coinbaseHeightRequired'), as in the
+-- node.
+contextualCheckBlock :: Network -> ChainContext -> Block -> Either BlockError ()
+contextualCheckBlock net ctx b = do
   go Nothing (zip [0 ..] b.txs)
-  case b.txs of
+  when (coinbaseHeightRequired net ctx.height) $ case b.txs of
     coinbase : _
       | i : _ <- coinbase.inputs ->
           unless (coinbaseHeightPrefix ctx.height `B.isPrefixOf` i.script) $
             Left BlockCoinbaseHeight
     _ -> Left BlockCoinbaseHeight
   where
+    -- @nLockTimeCutoff@: the median time past of the parent from
+    -- @CSVHeight@ on (BIP 113), the time of the block below it
+    cutoff
+      | csvActive net ctx.height = ctx
+      | otherwise = ctx {medianTimePast = b.header.timestamp}
     go :: Maybe ByteString -> [(Int, Tx)] -> Either BlockError ()
     go _ [] = Right ()
     go prev ((i, tx) : rest) = do
@@ -338,7 +432,7 @@ contextualCheckBlock ctx b = do
       let prev' = case prev of
             Nothing | isCoinbase tx -> Nothing
             _ -> Just key
-      either (Left . BlockTx i) Right (contextualCheckTransaction ctx tx)
+      either (Left . BlockTx i) Right (contextualCheckTransaction cutoff tx)
       go prev' rest
 
 -- | @GetBlockSubsidy@: 50 coins, halved every 'halvingInterval' blocks.
@@ -380,6 +474,8 @@ data BlockResult = BlockResult
     size :: !Word64,
     -- | the size limit the block was held to
     limit :: !Word64,
+    -- | the flags of the scripts of the block ('blockFlagsAt')
+    flags :: !ScriptFlags,
     -- | for each transaction but the coinbase and those of the script
     -- cache, in the order of the block, what the script check of each of
     -- its inputs needs
@@ -413,8 +509,9 @@ data BlockValid = BlockValid
 
 -- | The script cache of the node (@ScriptCacheKey@ with its count of
 -- signature checks): for the id of a transaction whose scripts the caller
--- has already checked with 'blockFlags' and the same coins, the number of
--- signature checks they made. 'Nothing' for any other transaction, whose
+-- has already checked with the flags of the block ('blockFlagsAt') or
+-- stricter ones, and the same coins, the number of signature checks they
+-- made. 'Nothing' for any other transaction, whose
 -- scripts are run. The flags of the mempool hold those of a block, and its
 -- count of signature checks is the same, so a transaction that
 -- 'Haskoin.Validation.BitcoinCashNode.Policy.acceptToMemoryPool' took may
@@ -509,6 +606,11 @@ connectBlock ::
   Either BlockError BlockResult
 connectBlock cache net ctx limit view b = do
   size <- checkBlockSize limit b
+  when (bip30Checked net) $
+    forM_ (zip [0 ..] b.txs) $ \(i, tx) ->
+      let h = txId tx
+       in when (any (\(n, _) -> isJust (view (OutPoint h n))) (zip [0 ..] tx.outputs)) $
+            Left (BlockBip30 i)
   made <- addOutputs ctx.height b.txs
   (p, fees, scriptsRev, cachedTotal) <-
     loop (Pass made Set.empty []) 0 [] 0 (zip [0 ..] b.txs)
@@ -524,6 +626,7 @@ connectBlock cache net ctx limit view b = do
         fees,
         size,
         limit,
+        flags = blockFlagsAt net ctx.height,
         scripts = reverse scriptsRev,
         cachedSigChecks = fromInteger cachedTotal
       }
@@ -550,7 +653,8 @@ connectBlock cache net ctx limit view b = do
             maybe (Left BlockAccumulatedFeeOutOfRange) Right $
               toMoney (toInteger fees + toInteger fee)
           tag i (checkTxTokens firstHeight tx coins)
-          tag i (sequenceLocks ctx tx coins)
+          -- @LOCKTIME_VERIFY_SEQUENCE@ from @CSVHeight@ on
+          when (csvActive net ctx.height) $ tag i (sequenceLocks ctx tx coins)
           let p' = spendInputs p tx coins
           case cache (txId tx) of
             Just n -> do
@@ -582,16 +686,16 @@ checkBlockRules ::
   Either BlockError BlockResult
 checkBlockRules cache net ctx limit view b = do
   _ <- checkBlock b
-  contextualCheckBlock ctx b
+  contextualCheckBlock net ctx b
   connectBlock cache net ctx limit view b
 
--- | The script check of every input still to run, with 'blockFlags', in
--- the order of 'scripts': one list for each t'TxScripts', one value for
--- each input. Each value is independent of the others and computed only
+-- | The script check of every input still to run, with the flags of the
+-- block ('flags'), in the order of 'scripts': one list for each
+-- t'TxScripts', one value for each input. Each value is independent of the others and computed only
 -- when forced, so a caller may force them in parallel; 'finishBlock' reads
 -- them in order.
 scriptChecks :: BlockResult -> [[Either ScriptError ScriptMetrics]]
-scriptChecks r = [map (checkScriptInput blockFlags) t.pending | t <- r.scripts]
+scriptChecks r = [map (checkScriptInput r.flags) t.pending | t <- r.scripts]
 
 -- | The end of @ConnectBlock@: the results of the script checks, in the
 -- order of 'scriptChecks', with the signature checks counted input by input
