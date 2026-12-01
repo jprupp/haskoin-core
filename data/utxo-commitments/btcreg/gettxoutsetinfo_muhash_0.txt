@@ -1,0 +1,21 @@
+{
+  "height": 0,
+  "bestblock": "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206",
+  "txouts": 0,
+  "bogosize": 0,
+  "muhash": "dd5ad2a105c2d29495f577245c357409002329b9f4d6182c0af3dc2f462555c8",
+  "total_amount": 0.00000000,
+  "total_unspendable_amount": 50.00000000,
+  "block_info": {
+    "prevout_spent": 0.00000000,
+    "coinbase": 0.00000000,
+    "new_outputs_ex_coinbase": 0.00000000,
+    "unspendable": 50.00000000,
+    "unspendables": {
+      "genesis_block": 50.00000000,
+      "bip30": 0.00000000,
+      "scripts": 0.00000000,
+      "unclaimed_rewards": 0.00000000
+    }
+  }
+}

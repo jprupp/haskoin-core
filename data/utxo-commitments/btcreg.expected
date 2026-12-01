@@ -1,0 +1,29 @@
+      -- from scripts/utxo-commitments.sh btcreg: the parent of the anchor,
+      -- every 50 blocks, and the assumeutxo snapshots of Bitcoin Core,
+      -- up to 10 below the tip (220)
+      utxoCommitments =
+        [ ( 0,
+            "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206",
+            "dd5ad2a105c2d29495f577245c357409002329b9f4d6182c0af3dc2f462555c8"
+          ),
+          ( 50,
+            "035246a3e1a36e8a139e347729dad9e3684726c79c418116f5521ebd184a0a95",
+            "42099e2524c01b3f2e0633c7b0611771ab0faf7322b288e64515c8c902cafa15"
+          ),
+          ( 100,
+            "36e66bef3aaa0dc13ac7436952899d6c5ad12d4787c7dce7f5deb9cf754b6105",
+            "a57f2853905dc77af26fa2bb2e576dc1dc681954994c9cf8516787ee4ba990be"
+          ),
+          ( 120,
+            "538e16a88209d7d6b1aff06c2f2b759a0e8cca744b54c09d40443e6bca0997ad",
+            "3324b5cea860fa49e9e42249314fcff82e20be1521318d435497a2ed560e5a73"
+          ),
+          ( 150,
+            "46335548afb002e6b55945c68df76e510856173b9dff154fd067ff5be4b534b7",
+            "716f44788aea6af25c8a676448bebafbfcd3eeb283c05ca7866e16051f5eb89b"
+          ),
+          ( 200,
+            "607fb821ff5beb767b3afbd87cb77db6baafbf86c2efa71461f5b3b9b4d167d9",
+            "109b08dc5b6b7a5a74ce9cbd052a037ad407b2bc54a0044c734dc340dda02d8c"
+          )
+        ],

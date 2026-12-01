@@ -1,0 +1,22 @@
+{
+  "height": 150,
+  "bestblock": "6526bbff6a2035e838fce06c5ac7a7377190ce792d7640f2889cbe3a7d22ca82",
+  "txouts": 150,
+  "bogosize": 11250,
+  "ecmh": "e56f0fe265d4eaea8111e036b745602789528904b0d16f58189f024d5ddedd12",
+  "ecmh_pubkey": "0227058196c1c520ef000f0ab4dd5bc2f01e2203d774ab2178d72a86ec6b4b3dba",
+  "total_amount": 7475.00000000,
+  "total_unspendable_amount": 50.00000000,
+  "block_info": {
+    "prevout_spent": 0.00000000,
+    "coinbase": 25.00000000,
+    "new_outputs_ex_coinbase": 0.00000000,
+    "unspendable": 0.00000000,
+    "unspendables": {
+      "genesis_block": 0.00000000,
+      "bip30": 0.00000000,
+      "scripts": 0.00000000,
+      "unclaimed_rewards": 0.00000000
+    }
+  }
+}

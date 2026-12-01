@@ -12,4 +12,5 @@ slow-specs = [
   "Haskoin.Transaction.Verdict",
   "Haskoin.Util.Direct",
   "Haskoin.Validation.BitcoinCore.CoreScript",
+  "Haskoin.Validation.BitcoinCore.UtxoHash",
 ]
