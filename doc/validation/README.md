@@ -628,6 +628,194 @@ pinned it and on the work of the chain above it. It says nothing about a
 set at another height. It is a convention of this library, not a rule of
 either chain.
 
+## Starting without a replay
+
+A program that indexes a chain (Haskoin Store) normally replays it from
+the genesis block, because an input names the coin it spends and nothing
+more. The library offers two ways to start without that replay: from a
+**snapshot** of the coin set at one block, and from the **files of a
+node**, whose undo records make every block self-contained. The modules
+are `Haskoin.Validation.Snapshot` (with the compact forms of a coin in
+`Haskoin.Validation.Snapshot.Compress` and the constants of Bitcoin Core in
+`Haskoin.Validation.BitcoinCore.Assumeutxo`) and
+`Haskoin.Validation.NodeFiles`. All of them are pure: the caller opens the
+files and feeds the bytes.
+
+### A snapshot of the coin set
+
+A snapshot is the coin set after one block (its *base*), written as one
+file: a header (the magic bytes `utxo` and 0xff, a version, the magic of
+the network, the hash of the base block, the number of coins) and the
+coins grouped by transaction, each in the compact form of the node's
+database. It is read as a stream: `feedSnapshot` takes the file in chunks
+of any size and gives back the coins of each chunk, keeping only the coin
+it is in the middle of, the counts and the running hashes (`readSnapshotC`
+is the same as a conduit). A snapshot of the main network of Bitcoin is
+about 10 GB and 180 million coins; `scripts/snapshot-memory.sh` writes and
+reads one of 3 million coins with a heap of 64 MB.
+
+**On Bitcoin** the format is that of `dumptxoutset` and `loadtxoutset` of
+Bitcoin Core 32.1, byte for byte, and the reader makes every check of
+`PopulateAndValidateSnapshot` in its order (wrong magic, version or
+network, a base block the node does not know, a transaction with more
+coins than are left, a coin above the base height or out of the money
+range, a file cut short or with bytes left over). `verifyBitcoinSnapshot`
+then compares `hash_serialized_3` of the coins with the constant of
+Bitcoin Core for the base block (`m_assumeutxo_data`: heights 840,000,
+880,000, 910,000, 935,000 and 965,000 on the main network, and those of
+testnet3, testnet4 and regtest), exactly as `loadtxoutset` does. Where the
+library also pins a MuHash at that height, it is checked too; where none
+is pinned the result says `NoPinAtHeight`, and that is not a failure. One
+check is added to those of the node: the coins must be in the order of its
+database (`NotInNodeOrder`). The node writes them so; its hash is over
+that order, and only a file in that order hashes in one pass to its value.
+
+**On Bitcoin Cash** the node has no snapshot of its own: Bitcoin Cash Node
+29.2.0 has no RPC to dump or load one, no assumeutxo data, and no fast
+sync (only the coin statistics index, `gettxoutsetinfo ecmh`, and the
+serialization of a coin for a future UTXO commitment in
+`utxosync/primitives.h`, which only the index uses). The library offers
+its own: the same container with a version of its own (0xbc01, which
+Bitcoin Core refuses), the network magic of Bitcoin Cash, the state of the
+adaptive block size limit after the base block (which no coin set can
+give, and the next block needs), and the coins as Bitcoin Cash Node stores
+them, scripts with their token prefix. `verifyCashSnapshot` checks the EC
+multiset hash of the coins against the commitment that the library pins
+at the base height, and the state of the size limit against the one
+pinned next to it (`pinnedAblaState`: today only at the parent of the
+anchor; like the commitments, the values of later heights are to be
+filled, from the `ablastate` that `getblockheader` prints).
+
+### What is trusted
+
+| Check | Trusted value | Who stands for it |
+|-------|---------------|-------------------|
+| `verifyBitcoinSnapshot` | `hash_serialized_3` of Bitcoin Core | the reviewed source of Bitcoin Core |
+| the pin on Bitcoin, if any | the MuHash pinned by the library | its maintainers, checkable by anyone |
+| `verifyCashSnapshot` | the EC multiset hash and size limit pinned | its maintainers, checkable by anyone |
+| `verifyCashSnapshotAgainst` | values the caller read from its node | the caller alone |
+
+The result, a `SnapshotStart`, says which of these it rests on (`trust`):
+`TrustNodeConstant`, `TrustLibraryPin` or `TrustCaller`. A snapshot checked
+against values that the caller gave cannot be taken for one checked
+against the library: the function has another name, and the result
+another trust. At a height that the library does not pin,
+`verifyCashSnapshot` refuses the snapshot.
+
+A match proves that the file is the coin set that the trusted value was
+computed from, unless the hash is broken. It does not prove that the
+blocks up to the base were valid. **The blocks from the anchor to the base
+block are then not validated by the program at all**, as Bitcoin Core does
+not validate them after `loadtxoutset` until its background validation has
+replayed them. A program that wants them validated replays them later, or
+uses the files of a node (below).
+
+### Bootstrapping from a snapshot, step by step
+
+1. Sync the headers (`Haskoin.Block.Headers.connectBlocks`), which checks
+   their work.
+2. Read the snapshot (`readSnapshotC` with `defaultReadOptions net`, or
+   `newSnapshotReader` and `feedSnapshot`), storing the coins as they
+   come, in the order of the node's database.
+3. Verify: `verifyBitcoinSnapshot net summary` or `verifyCashSnapshot net
+   summary`. Check that the header chain holds `blockHash` at `height` on
+   its best chain. If verification fails, drop the coins stored.
+4. Connect the blocks from `height + 1` with `processBlock` from the
+   `state` of the result. It carries the running hash of the coins (and on
+   Bitcoin Cash the state of the size limit), so every later pinned height
+   is checked as the chain grows.
+
+The running hash costs about 10 µs a coin on Bitcoin (MuHash3072). The
+option `utxoHash = False` leaves it out on Bitcoin, and then neither the
+pin nor later pinned heights are checked; `parallel = n` hashes the chunks
+on other cores (both hashes ignore order and combine).
+
+### Making a snapshot
+
+On Bitcoin, with Bitcoin Core 32.1, at the tip or at a height of the past:
+
+```
+bitcoin-cli -rpcclienttimeout=0 dumptxoutset utxo.dat latest
+bitcoin-cli -rpcclienttimeout=0 -named dumptxoutset utxo.dat rollback=935000
+```
+
+The second rolls a copy of the coin set back to that block, in a
+temporary database (the chain of the node stays as it is), and needs the
+undo data of the blocks above it: not a pruned node. A relative path is in
+the data directory of the network. The answer gives `txoutset_hash`, the
+value that `verifyBitcoinSnapshot` compares.
+
+On Bitcoin Cash, the library writes the file from any stream of coins in
+the order of the node (`writeSnapshotC`, or `newSnapshotWriter` and
+`writeSnapshotCoin`): a synced Haskoin Store, or a replay. A tool that
+reads the coin database of a stopped node is left out on purpose: the
+block and undo files below give the same coins, in formats that are
+simpler and stable, and need no LevelDB.
+
+### From the files of a node
+
+A node that is not pruned keeps every block (`blocks/blk*.dat`) and, for
+each block it connected, the coins the block spent (`blocks/rev*.dat`).
+With its undo record each block is complete by itself: its spent coins
+with their amount, script, height and coinbase flag, so blocks can be read
+in any order and on every core, with no lookup in a coin set.
+`Haskoin.Validation.NodeFiles` reads both kinds of files of both nodes
+(the differences are in its header: Bitcoin Cash Node frames its records
+with a disk magic of its own and masks nothing; Bitcoin Core masks with
+the key of `blocks/xor.dat`), walks their records (`blockRecords`,
+`undoRecords`), checks an undo record against the parent of its block
+(`checkUndo`), decodes it (`decodeUndo`), and gives the `CoinChanges` of a
+block from its undo data (`blockUndoChanges`) and a view of its spent
+coins (`undoView`) for `processBlock`, which then validates the block with
+no coin set.
+
+What the files do not say, and the caller must handle: the blocks are in
+the order they arrived and stale blocks are among them, so the chain comes
+from the header chain of the caller; the genesis block has no undo record;
+an undo record does not name its block (two blocks with the same parent
+and a coinbase only share the record `00`), so "has an undo record" is not
+"was connected"; a file ends in reserved zeros, or in a partial record
+while the node writes it, or after a crash in bytes that are no record
+(the walk says which); undo data of a data directory synced before Bitcoin
+Core 0.15 and never reindexed has no height for most coins, and
+`blockUndoChanges` refuses it (`HeightUnknown`), since such a coin cannot
+be hashed into the coin set.
+
+The node need not be stopped: the files are only read, and a reader that
+walks every undo file first and the block files after sees each block of
+an undo record with all its ancestors (the node writes a block before it
+connects it, and connects it after its parent). A record being written may
+be partial; its checksum or the hash of its header then fails, and it is
+read again later. Stopping the node first is the simple safe way.
+
+**What the files prove.** The multiset hashes ignore order and combine
+(`UtxoDelta`), so the hash of the coins created by a range of blocks less
+the coins their undo records say they spent is the change of the coin set
+over that range (`rangeDelta`). Applied to a trusted commitment at the
+start of the range it must give the commitment at its end; an undo record
+that lied about one coin (its amount, script, height or flag) gives
+another value. A match proves the multiset of coins; it does not prove
+that the scripts were valid. For that, the caller runs `processBlock` with
+`undoView` on the same data, above the anchor, which needs no coin set
+either (on Bitcoin Cash the state of the size limit is carried from block
+to block, which needs the sizes of the blocks only).
+
+Over a whole chain the delta is every coin ever made and spent: 7.6
+billion operations of the hash on the main network of Bitcoin, hours of
+work. It is the tool for a range of blocks (from a pinned height to a
+later one) and for tests. A whole import is checked by hashing the coin
+set it ends with, at its last height, against a pinned commitment or the
+node's `gettxoutsetinfo`, and by checking each coin of each undo record
+against the output that it spends.
+
+How Haskoin Store would use it: walk the undo files and then the block
+files of the node; choose the main chain with its header chain; read the
+blocks of that chain with their undo records, on every core, writing each
+transaction with its spent coins and no lookup; keep the coins not spent;
+hash that set at the last height and compare it with a pinned commitment
+or the node's `gettxoutsetinfo`; then follow the chain with `processBlock`
+from there.
+
 ## Tests
 
 The specs of validation are under `test/Haskoin/Validation/`, one folder for

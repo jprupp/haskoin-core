@@ -88,6 +88,9 @@ import Haskoin.Validation.BitcoinCashNode.Block qualified as BchnBlock
 import Haskoin.Validation.Common qualified as Validation
 -- The commitment to the coins: see utxoHashBenchmarks at the end
 import Haskoin.Validation.UtxoHash qualified as UtxoHash
+-- Snapshots of the coin set: see snapshotBenchmarks at the end
+import Data.List qualified as SnapList
+import Haskoin.Validation.Snapshot qualified as Snapshot
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -101,7 +104,8 @@ main =
       bgroup "headers" headerBenchmarks,
       bgroup "validation" validationBenchmarks,
       bgroup "bchn-validation" bchnValidationBenchmarks,
-      bgroup "utxo-hash" utxoHashBenchmarks
+      bgroup "utxo-hash" utxoHashBenchmarks,
+      bgroup "snapshot" snapshotBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -731,3 +735,49 @@ utxoHashCoins =
   ]
   where
     script = B.pack ([0x76, 0xa9, 0x14] <> replicate 20 0xab <> [0x88, 0xac])
+
+-- Snapshots of the coin set
+
+-- | The reader of snapshot files ("Haskoin.Validation.Snapshot") on a file
+-- of 100,000 coins of pay to public key hash made in memory and read in
+-- chunks of 1 MB, as from a file: without the running hash (the parse and
+-- @hash_serialized_3@ only), with MuHash3072 on one core, and with the EC
+-- multiset hash of Bitcoin Cash. Divide 100,000 by the time for the coins
+-- a second; a snapshot of the main network of Bitcoin has about 180
+-- million.
+snapshotBenchmarks :: [Benchmark]
+snapshotBenchmarks =
+  [ env (return (snapshotFile btcRegTest)) $ \file ->
+      bench "read 100,000 coins, hash_serialized_3 only" $ nf (readCount btcRegTest False) file,
+    env (return (snapshotFile btcRegTest)) $ \file ->
+      bench "read 100,000 coins, with MuHash3072" $ nf (readCount btcRegTest True) file,
+    env (return (snapshotFile bchRegTest)) $ \file ->
+      bench "read 100,000 coins, with the EC multiset hash" $ nf (readCount bchRegTest True) file
+  ]
+  where
+    readCount net hashing file =
+      let opts = Snapshot.ReadOptions (Snapshot.givenBase 800000) hashing 0
+       in either (error . show) (\(n, s) -> (n :: Int, fmap UtxoHash.utxoCommitment s.utxoHash))
+            (Snapshot.foldSnapshot net opts (\n _ -> n + 1) 0 (chunks file))
+    chunks b
+      | B.null b = []
+      | otherwise = B.take 1048576 b : chunks (B.drop 1048576 b)
+
+-- | A snapshot of 100,000 coins of pay to public key hash, one or two to a
+-- transaction, in the order of the node.
+snapshotFile :: Network -> ByteString
+snapshotFile net = header <> L.toStrict (toLazyByteString (body <> either (error . show) id (Snapshot.finishSnapshotWriter w1)))
+  where
+    coins =
+      SnapList.sortOn
+        (\(op, _) -> (op.hash, op.index))
+        [ (OutPoint (TxHash (sha256 (runPutS (serialize (i :: Word32))))) j, Utxo (TxOut (fromIntegral i * 1000) (p2pkh i)) 700000 False)
+        | i <- [1 .. 66667],
+          j <- if even i then [0, 1] else [0],
+          i < 66667 || j == 0
+        ]
+    p2pkh i = B.pack [0x76, 0xa9, 0x14] <> B.take 20 (runPutS (serialize (sha256 (runPutS (serialize i))))) <> B.pack [0x88, 0xac]
+    meta = Snapshot.snapshotMetadata net "0000000000000000000000000000000000000000000000000000000000000001" (fromIntegral (length coins)) Nothing
+    (w0, header) = Snapshot.newSnapshotWriter net 800000 meta
+    step (w, acc) c = either (error . show) (\(w', b) -> (w', acc <> b)) (Snapshot.writeSnapshotCoin w c)
+    (w1, body) = foldl step (w0, mempty) coins
