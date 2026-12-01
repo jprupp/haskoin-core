@@ -101,6 +101,9 @@ module Haskoin.Validation.UtxoHash
     addCoin,
     removeCoin,
     utxoHashBytes,
+    addRawCoin,
+    removeRawCoin,
+    rawCoinHashBytes,
 
     -- * Blocks
     connectCoins,
@@ -110,6 +113,12 @@ module Haskoin.Validation.UtxoHash
     -- * A whole set
     hashCoins,
     unionUtxoHash,
+
+    -- * Changes that combine
+    UtxoDelta (..),
+    utxoDelta,
+    deltaUtxoHash,
+    applyDelta,
 
     -- * The commitment
     UtxoCommitment (..),
@@ -124,7 +133,7 @@ import Data.Binary (Binary (..))
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.Bytes.Get (getWord8)
-import Data.Bytes.Put (putWord32le, putWord8, runPutS)
+import Data.Bytes.Put (putWord32le, putWord64le, putWord8, runPutS)
 import Data.Bytes.Serial (Serial (..))
 import Data.Serialize (Serialize (..))
 import Haskoin.Block.Common (BlockHash, BlockHeight, hexToBlockHash)
@@ -134,6 +143,7 @@ import Haskoin.Crypto.MuHash (MuHash, emptyMuHash)
 import Haskoin.Crypto.MuHash qualified as MuHash
 import Haskoin.Network.Common (putVarInt, putVarIntBytes)
 import Haskoin.Network.Data (Chain (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
+import Data.Word (Word64)
 import Haskoin.Transaction.Common (OutPoint (..), TxOut (..))
 import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))
 
@@ -230,19 +240,42 @@ removeCoin op coin (EcmhState m) = EcmhState (Ecmh.remove (utxoHashBytes UtxoEcm
 -- node serializes it, so tokens need nothing more. All numbers are
 -- little-endian.
 utxoHashBytes :: UtxoHashKind -> OutPoint -> Utxo -> ByteString
-utxoHashBytes kind op coin = runPutS $ case kind of
+utxoHashBytes kind op coin =
+  rawCoinHashBytes kind op coin.output.value coin.output.script coin.height coin.coinbase
+
+-- | 'utxoHashBytes' from the parts of a coin: its outpoint, its amount, the
+-- bytes of its script (on Bitcoin Cash with its token prefix, as the node
+-- stores it), its height and whether a coinbase made it. A loader that
+-- hashes coins straight from the records of a file needs no t'TxOut' nor
+-- t'Utxo' for each.
+rawCoinHashBytes :: UtxoHashKind -> OutPoint -> Word64 -> ByteString -> BlockHeight -> Bool -> ByteString
+rawCoinHashBytes kind op value script height coinbase = runPutS $ case kind of
   UtxoMuHash -> do
     serialize op
     putWord32le code
-    serialize coin.output
+    putWord64le value
+    putVarIntBytes script
   UtxoEcmh -> do
     serialize op.hash
     putVarInt op.index
     putWord32le code
-    putVarInt coin.output.value
-    putVarIntBytes coin.output.script
+    putVarInt value
+    putVarIntBytes script
   where
-    code = (coin.height `shiftL` 1) .|. (if coin.coinbase then 1 else 0)
+    code = (height `shiftL` 1) .|. (if coinbase then 1 else 0)
+
+-- | 'addCoin' from the parts of a coin ('rawCoinHashBytes'): the same
+-- value, without a t'Utxo'.
+addRawCoin :: OutPoint -> Word64 -> ByteString -> BlockHeight -> Bool -> UtxoHash -> UtxoHash
+addRawCoin op value script height coinbase h = case h of
+  MuHashState m -> MuHashState (MuHash.insert (rawCoinHashBytes UtxoMuHash op value script height coinbase) m)
+  EcmhState m -> EcmhState (Ecmh.insert (rawCoinHashBytes UtxoEcmh op value script height coinbase) m)
+
+-- | 'removeCoin' from the parts of a coin.
+removeRawCoin :: OutPoint -> Word64 -> ByteString -> BlockHeight -> Bool -> UtxoHash -> UtxoHash
+removeRawCoin op value script height coinbase h = case h of
+  MuHashState m -> MuHashState (MuHash.remove (rawCoinHashBytes UtxoMuHash op value script height coinbase) m)
+  EcmhState m -> EcmhState (Ecmh.remove (rawCoinHashBytes UtxoEcmh op value script height coinbase) m)
 
 -- | Connect a block: remove the coins it spends, add those it makes, as
 -- the t'CoinChanges' that "Haskoin.Validation" (or the block functions of
@@ -297,6 +330,66 @@ unionUtxoHash :: UtxoHash -> UtxoHash -> Maybe UtxoHash
 unionUtxoHash (MuHashState a) (MuHashState b) = Just (MuHashState (a <> b))
 unionUtxoHash (EcmhState a) (EcmhState b) = Just (EcmhState (a <> b))
 unionUtxoHash _ _ = Nothing
+
+-- | A change to a coin set that combines with others in any order: the
+-- coins added and removed by a block, a range of blocks, or a part of a
+-- set hashed on another core. It is a 'Monoid', which 'UtxoHash' cannot be
+-- without a kind of its own for the empty change, and so that combining
+-- the hashes of two kinds gives a value that can never be taken for a
+-- hash:
+--
+-- * 'NoChange' is the empty change, of no kind, and the unit;
+-- * 'Changed' holds the hash of a change of one kind;
+-- * 'MixedKinds' is what two changes of different kinds give: it absorbs
+--   everything, and 'applyDelta' and 'deltaUtxoHash' refuse it.
+--
+-- The hashes of a MuHash3072 and of an EC multiset ignore order and
+-- combine, so @'utxoDelta' net (block a) <> 'utxoDelta' net (block b)@ is
+-- the change of both blocks, in either order: the hash of the coin set
+-- after a range of blocks is that before them with the change of each
+-- block applied, whatever order the blocks were hashed in, on any number
+-- of cores.
+data UtxoDelta
+  = NoChange
+  | Changed !UtxoHash
+  | MixedKinds
+  deriving (Eq, Show)
+
+instance Semigroup UtxoDelta where
+  NoChange <> b = b
+  a <> NoChange = a
+  Changed a <> Changed b = maybe MixedKinds Changed (unionUtxoHash a b)
+  _ <> _ = MixedKinds
+
+instance Monoid UtxoDelta where
+  mempty = NoChange
+
+instance NFData UtxoDelta where
+  rnf (Changed h) = rnf h
+  rnf d = d `seq` ()
+
+-- | The change of a block to the set, of the kind of the network: the
+-- coins it makes added and those it spends removed, with the special cases
+-- of 'connectCoins' (nothing for the genesis block, the coinbases of
+-- 'isBip30Unspendable' blocks left out).
+utxoDelta :: Network -> BlockHeight -> BlockHash -> CoinChanges -> UtxoDelta
+utxoDelta net height hash changes
+  | height == 0 = NoChange
+  | otherwise = Changed (connectCoins height hash changes (emptyUtxoHash net))
+
+-- | The hash of a change on its own, as of a set that starts empty, of the
+-- kind of the network ('NoChange' gives the empty set). 'Nothing' for
+-- 'MixedKinds' and for a change of the other kind.
+deltaUtxoHash :: Network -> UtxoDelta -> Maybe UtxoHash
+deltaUtxoHash net d = applyDelta d (emptyUtxoHash net)
+
+-- | Apply a change to a hash. 'Nothing' for 'MixedKinds' and for a change
+-- of another kind than the hash.
+applyDelta :: UtxoDelta -> UtxoHash -> Maybe UtxoHash
+applyDelta d h = case d of
+  NoChange -> Just h
+  Changed c -> unionUtxoHash h c
+  MixedKinds -> Nothing
 
 -- | The two blocks of the main chain whose coinbases later coinbases
 -- repeated, and which are therefore not in the set of the node

@@ -200,6 +200,7 @@ library
       Haskoin.Validation.BitcoinCore.Transaction
       Haskoin.Validation.Common
       Haskoin.Validation.Merkle
+      Haskoin.Validation.NodeFiles
       Haskoin.Validation.Snapshot
       Haskoin.Validation.Snapshot.Compress
       Haskoin.Validation.UtxoHash
