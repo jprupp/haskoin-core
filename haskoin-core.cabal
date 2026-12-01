@@ -219,6 +219,7 @@ test-suite spec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
       Haskoin.Validation.BitcoinCashNode.AblaSpec
+      Haskoin.Validation.BitcoinCashNode.PolicySpec
       Haskoin.Validation.BitcoinCashNode.TransactionSpec
       Paths_haskoin_core
   hs-source-dirs:
@@ -241,7 +242,9 @@ test-suite spec
     , crypton >=1.0.0
     , data-default >=0.7.1.1
     , deepseq >=1.4.4.0
+    , directory >=1.3
     , entropy >=0.4.1.5
+    , filepath >=1.4
     , hashable >=1.3.0.0
     , haskoin-core
     , hspec >=2.10.0

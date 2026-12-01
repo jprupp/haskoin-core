@@ -18,6 +18,8 @@ module Haskoin.Validation.BitcoinCashNode.TransactionSpec
     tokenOut,
     p2pkh,
     hashN,
+    withSig,
+    atHeight,
   )
 where
 
@@ -68,6 +70,14 @@ mkTx inputs outputs = Tx {version = 2, inputs, outputs, witness = [], locktime =
 -- every transaction is over the minimum size.
 spend :: OutPoint -> TxIn
 spend op = TxIn {outpoint = op, script = B.replicate 40 0x01, sequence = 0xffffffff}
+
+-- | The coin at another height.
+atHeight :: BlockHeight -> Utxo -> Utxo
+atHeight h u = Utxo {output = u.output, height = h, coinbase = u.coinbase}
+
+-- | The input with this script.
+withSig :: ByteString -> TxIn -> TxIn
+withSig s (TxIn o _ q) = TxIn o s q
 
 -- | An output of this value to 'p2pkh'.
 pay :: Word64 -> TxOut
@@ -172,7 +182,7 @@ checkSpec = describe "checkRegularTransaction and checkCoinbase" $ do
     checkRegularTransaction (mkTx [] []) `shouldBe` Left TxInputsEmpty
     checkRegularTransaction (mkTx [spend (op 1)] []) `shouldBe` Left TxOutputsEmpty
   it "takes a transaction of 1,000,000 bytes and refuses one more" $ do
-    let sized n = mkTx [(spend (op 1)) {script = B.replicate n 0}] [pay 1]
+    let sized n = mkTx [withSig (B.replicate n 0) (spend (op 1))] [pay 1]
         pad = txSize (sized 0)
         -- the length of the script takes 5 bytes from 65,536 on
         exact = sized (maxTxSize - pad - 4)
@@ -226,7 +236,7 @@ contextualSpec = describe "contextualCheckTransaction" $ do
     contextualCheckTransaction ctx (locked t 0) `shouldBe` Left TxNonFinal
     isFinalTx 1000 (fromIntegral locktimeThreshold) (locked (locktimeThreshold - 1) 0) `shouldBe` False
   it "takes 65 bytes and refuses 64" $ do
-    let sized n = mkTx [(spend (OutPoint (hashN 1) 0)) {script = B.replicate n 0}] [TxOut 1 B.empty]
+    let sized n = mkTx [withSig (B.replicate n 0) (spend (OutPoint (hashN 1) 0))] [TxOut 1 B.empty]
         pad = txSize (sized 0)
     pad `shouldBe` 60
     contextualCheckTransaction ctx (sized (65 - pad)) `shouldBe` Right ()
@@ -338,8 +348,8 @@ tokensSpec = describe "checkTxTokens" $ do
     check [(op 2 1, coin 10 5)] [bad] `shouldBe` Left TxVoutTokenPrefix
     check [(op 2 1, (coin 10 5) {output = bad})] [pay 1] `shouldBe` Left TxVinTokenPrefix
   it "refuses a coin with tokens from before tokens, and takes one from the first block" $ do
-    check [(op 2 1, (tcoin (ft (cat 1) 5)) {height = first - 1})] [pay 1] `shouldBe` Left TxVinTokenPreActivation
-    check [(op 2 1, (tcoin (ft (cat 1) 5)) {height = first})] [pay 1] `shouldBe` Right ()
+    check [(op 2 1, atHeight (first - 1) (tcoin (ft (cat 1) 5)))] [pay 1] `shouldBe` Left TxVinTokenPreActivation
+    check [(op 2 1, atHeight first (tcoin (ft (cat 1) 5)))] [pay 1] `shouldBe` Right ()
     firstTokenHeight bchRegTest `shouldBe` 1
     firstTokenHeight btc `shouldBe` 0
   it "refuses tokens in a coinbase" $ do
@@ -350,7 +360,8 @@ tokensSpec = describe "checkTxTokens" $ do
   it "reads the locking script after the token prefix" $ do
     lockingScript (tokenOut 1 (ft (cat 1) 1)) `shouldBe` p2pkh
     outputTokens (TxOut 1 (B.cons 0xef p2pkh)) `shouldBe` BadTokenPrefix
-    isUnspendable (lockingScript (tokenOut 1 (ft (cat 1) 1)) {script = "\x6a"}) `shouldBe` True
+    isUnspendable (lockingScript (TxOut 1 (fromMaybe "" (encodeTokenPrefix (ft (cat 1) 1)) <> "\x6a")))
+      `shouldBe` True
 
 sigChecksSpec :: Spec
 sigChecksSpec = describe "firstOverLimit" $ do
