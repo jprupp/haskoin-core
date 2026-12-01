@@ -1854,34 +1854,35 @@ says more, and how it is tested.
 separate. It exports many short names, so you may prefer to import only the
 modules you need, or to import it qualified.
 
-| Module                                 | Contents                                                            |
-| -------------------------------------- | ------------------------------------------------------------------- |
-| `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding              |
-| `Haskoin.Block`                        | Block types, header chain, validation, difficulty and Merkle trees  |
-| `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API             |
-| `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                            |
-| `Haskoin.Crypto.ChaCha20Poly1305`      | ChaCha20-Poly1305 and the rekeying ciphers of BIP 324 (separate)    |
-| `Haskoin.Network`                      | Network constants, P2P messages, Bloom filters                      |
-| `Haskoin.Network.Protocol`             | State machines of the reference nodes' protocol (separate import)   |
-| `Haskoin.Network.AddrMan.*`            | Address manager, `peers.dat` and outbound choice (separate imports) |
-| `Haskoin.Network.Transport`            | The encrypted transport of BIP 324 (separate import)                |
-| `Haskoin.Network.Transport.Cipher`     | The packet cipher of BIP 324 (separate import)                      |
-| `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens        |
-| `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT       |
-| `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)  |
-| `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                  |
-| `Haskoin.Util.Direct`                  | Serializers run straight on a buffer (separate import)              |
-| `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)       |
-| `Haskoin.Validation`                   | Validation of transactions and blocks (separate import)             |
-| `Haskoin.Validation.UtxoMap`           | A set of coins in memory, for tests and tools (separate import)     |
-| `Haskoin.Validation.NodeFiles.*`       | The block and undo files of a node, and the map of its chain        |
-| `Haskoin.Validation.BitcoinCore.*`     | Rules and script interpreter of Bitcoin Core (separate imports)     |
-| `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter and ABLA of Bitcoin Cash Node (separate imports) |
-| `Haskoin.Validation.BitcoinCashNode.Mempool.*` | Mempool and relay state of Bitcoin Cash Node (separate imports) |
-| `Haskoin.Network.Bloom.Rolling`        | The rolling Bloom filter of both nodes (separate import)            |
-| `Haskoin.Validation.BitcoinCore.Mempool.*` | The cluster mempool of Bitcoin Core (separate imports)        |
-| `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)     |
-| `Haskoin.Crypto.EcMultiset`            | The EC multiset hash of Bitcoin Cash Node (separate import)         |
+| Module                                 | Contents                                                              |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding                |
+| `Haskoin.Block`                        | Block types, header chain, validation, difficulty and Merkle trees    |
+| `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API               |
+| `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
+| `Haskoin.Crypto.ChaCha20Poly1305`      | ChaCha20-Poly1305 and the rekeying ciphers of BIP 324 (separate)      |
+| `Haskoin.Crypto.SipHash`               | SipHash-2-4 of both nodes (separate import)                           |
+| `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)       |
+| `Haskoin.Crypto.EcMultiset`            | The EC multiset hash of Bitcoin Cash Node (separate import)           |
+| `Haskoin.Network`                      | Network constants, P2P messages, Bloom filters                        |
+| `Haskoin.Network.Bloom.Rolling`        | The rolling Bloom filter of both nodes (separate import)              |
+| `Haskoin.Network.CompactBlock`         | Compact blocks of BIP 152: short ids, make, rebuild (separate)        |
+| `Haskoin.Network.Protocol`             | State machines of the reference nodes' protocol (separate import)     |
+| `Haskoin.Network.AddrMan.*`            | Address manager, `peers.dat` and outbound choice (separate imports)   |
+| `Haskoin.Network.Transport`            | The encrypted transport of BIP 324 (separate import)                  |
+| `Haskoin.Network.Transport.Cipher`     | The packet cipher of BIP 324 (separate import)                        |
+| `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
+| `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT         |
+| `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)    |
+| `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                    |
+| `Haskoin.Util.Direct`                  | Serializers run straight on a buffer (separate import)                |
+| `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)         |
+| `Haskoin.Validation`                   | Validation of transactions and blocks (separate import)               |
+| `Haskoin.Validation.UtxoMap`           | A set of coins in memory, for tests and tools (separate import)       |
+| `Haskoin.Validation.Snapshot`          | `dumptxoutset` snapshots of the coin set, read and written (separate) |
+| `Haskoin.Validation.NodeFiles.*`       | The block and undo files of a node, and the map of its chain          |
+| `Haskoin.Validation.BitcoinCore.*`     | Rules, interpreter and mempool of Bitcoin Core (separate imports)     |
+| `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter, ABLA and mempool of Bitcoin Cash Node (separate)  |
 
 ## Security notes
 

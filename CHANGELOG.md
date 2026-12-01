@@ -23,8 +23,12 @@ after 3.0.0 that 3.0.1 did not carry.
 Every public signature that changed or went away, by area, and what to write
 instead. The sections "Changed" and "Removed" give the reasons.
 
-**Compiler.** GHC 9.10 or later (`base >= 4.20`), since `idx` takes a
-required type argument.
+**Compiler and libraries.** GHC 9.10 or later (`base >= 4.20`), since `idx`
+takes a required type argument. secp256k1-haskell 3.1.0 or later, and
+libsecp256k1 0.4.0 or later with its `ellswift` module, for the key
+exchange of BIP 324: Ubuntu 24.04 ships libsecp256k1 0.2.0, which is too
+old; Ubuntu 26.04, Fedora, Homebrew and Nixpkgs ship versions with the
+module.
 
 **Derivation paths.** The index of a step is a `PathIndex`, 0 to 2^31 - 1,
 without the hard bit:
@@ -95,10 +99,10 @@ difficulty rules on a network made by hand, give an error value:
 - `getAncestor` keeps its type, and gives `Nothing` where it raised an
   error.
 
-**Networks.** `Network` has three new fields, `chain`, `anchor` and
-`utxoCommitments`, and has lost `replaceByFee`. Code that builds a `Network`
-field by field, or with its constructor, sets the three and drops the
-fourth; code that updates a copy of a network of the library compiles as
+**Networks.** `Network` has four new fields, `chain`, `anchor`,
+`utxoCommitments` and `lateRules` (`Nothing` but on `bchRegTest`), and has
+lost `replaceByFee`. Code that builds a `Network` field by field, or with
+its constructor, sets the four and drops the fifth; code that updates a copy of a network of the library compiles as
 before. The type of `chain` is `ChainFamily` (`Bitcoin` or `BitcoinCash`):
 a program that defines a `Chain` of its own imports `Haskoin` without
 `hiding (Chain)`.
@@ -123,7 +127,11 @@ they belong to, `Core` or `Bchn`: `Machine n`, `Connection n`, `Setup n`,
 `ConnectionType n`, `Permission n` and `TransportVersion n`. `machine`
 returns a `SomeMachine`: match `SomeMachine m`, and use `m` as before. A
 constructor that only one node has can only be written for that node.
-`BadPayload` takes the payload after the command.
+`BadPayload` takes the payload after the command. `Action n` has a new
+constructor, `Hand`, for what a machine passes to the parts of a node that
+span peers (`Handoff`): a match on the actions needs a case for it. The
+`Options` of both machines take the services to offer (`services`), and
+those of Bitcoin Cash Node a user agent (`userAgent`).
 
 **Scripts and transactions.** `SigHashFlag` has no `Enum` instance: write
 `sigHashFlagValue`, `sigHashFlagOfValue` and `sigHashFlags`. `psbtFee` takes
@@ -198,9 +206,8 @@ instances besides `Serial`.
   under 120 of them, so a pair of duplicates before a null input is
   `bad-txns-inputs-duplicate`; and `acceptToMemoryPool` gives the refusals
   of `contextualCheckTransaction` for the next block as nonstandard (`64:`)
-  and with no penalty, as the node does (`TxRelayNonFinal`,
-  `TxRelayUndersize`, `TxRelayVersion`; the audit of the port found the
-  same).
+  and with no penalty, as the node does (the same fix as the audit of the
+  port, below).
 - **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
   a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
   constant memory. A snapshot is verified against the hashes that the node
@@ -431,6 +438,38 @@ instances besides `Serial`.
   the reader of opcodes. One cost came out of it: the interpreter counted
   the alternate stack after every opcode, a thousand steps each for a
   tapscript that fills it, and now keeps its size.
+- **An audit of the rules of Bitcoin Cash beside Bitcoin Cash Node 29.2.0,
+  and its tests** (`doc/validation/audit-bitcoin-cash-node.md`), by reading
+  and against a real node. It found three differences, all fixed. A
+  transaction with a witness is refused as the node refuses its bytes:
+  Bitcoin Cash has no witness, and the bytes that Bitcoin reads as such a
+  transaction are, to its nodes, a transaction with no input; `txId` hashes
+  all its bytes, `txSize` counts them, `isCoinbase` is false for it, and
+  `checkRegularTransaction` gives `TxInputsEmpty` (`bad-txns-vin-empty`). A
+  lock time that has not passed, a size under 65 bytes and a version other
+  than 1 and 2 come out of `checkMempoolRules` and `acceptToMemoryPool` as
+  `TxRelayNonFinal`, `TxRelayUndersize` and `TxRelayVersion`: the same reject
+  strings, with `RejectNonstandard` and a `dosScore` of 0; blocks give
+  `TxNonFinal`, `TxUndersize` and `TxVersion`. The third, the rules that
+  regtest starts late, is the next entry. New tests:
+  `data/bchn_audit_verdicts.json`, the verdicts of the node on 1,541
+  transactions and blocks, with `BitcoinCashNode.AuditSpec` (the library
+  against them, and properties) and `BitcoinCashNode.AuditNodeSpec` (the
+  node against them, in Podman).
+- **The regtest of Bitcoin Cash starts some rules late, as the node does.**
+  `LateRules` and the field `lateRules` of `Network` (in
+  `Haskoin.Network.Data`) give the heights at which Bitcoin Cash Node 29.2.0
+  starts a rule of today above the anchor: `Just` on `bchRegTest` only (BIP
+  68, BIP 113 and `OP_CHECKSEQUENCEVERIFY` from 576,
+  `OP_CHECKLOCKTIMEVERIFY` from 1351, the DER flag from 1251, the coinbase
+  height from 100,000,000, BIP 30 on every block). In
+  `Haskoin.Validation.BitcoinCashNode.Block`: `blockFlagsAt`, `csvActive`,
+  `cltvActive`, `coinbaseHeightRequired`, `bip30Checked`, the error
+  `BlockBip30` (`bad-txns-BIP30`), the field `flags` of `BlockResult`, and
+  `contextualCheckBlock` takes the `Network`. Bitcoin Core 32.1 starts every
+  rule at height 0 or 1 on regtest: nothing changes for `btcRegTest`. Tested
+  by `BitcoinCashNode.RegtestHeightsSpec`, each rule below, at and above its
+  height against the node in Podman.
 - **`haskoin-node-files`, a tool that checks the readers of node files
   against a real node.** Behind the cabal flag `tools`, off by default, so
   that users of the library never build it. `map` builds the map of the
@@ -469,10 +508,6 @@ instances besides `Serial`.
   command and payload of a message without the header of the first
   transport, and back, as BIP 324 carries them. `putMessage` is written with
   the first, and `getMessage` reads the payload as the second does.
-- **secp256k1-haskell 3.1.0 or later, and libsecp256k1 0.4.0 or later with
-  its `ellswift` module**, for the key exchange of BIP 324. Ubuntu 24.04
-  ships libsecp256k1 0.2.0, which is too old; Ubuntu 26.04, Fedora, Homebrew
-  and Nixpkgs ship versions with the module.
 - **Tests of what the generators make.** The properties of every spec draw
   their cases from `Haskoin.Util.Arbitrary`, and they pass as well on a
   generator that never makes a kind of value: with no witness in any
@@ -1222,8 +1257,8 @@ instances besides `Serial`.
   `nextWorkRequired` and the README say so, and say that `edaHeight = Just 1`
   on a network of your own gives the rule of the node at every height.
 - **The protocol machines are checked against running nodes, and several
-  of their rules were wrong; compact blocks can be made and rebuilt.** The test suite drives regtest nodes of Bitcoin
-  Core 32.1 and Bitcoin Cash Node 29.2.0 in Podman over raw v1 connections,
+  of their rules were wrong; compact blocks can be made and rebuilt.** The
+  test suite drives regtest nodes of Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0 in Podman over raw v1 connections,
   in both directions, and compares what each node sends, whether it closes
   the connection, the scores it logs and fields of `getpeerinfo` with what
   its machine does for the same inputs (`doc/protocol/README.md`, section
@@ -1264,7 +1299,6 @@ instances besides `Serial`.
   - A machine whose `Env` gives no compact block (`compactBlockOf`) makes one
     from the block, as the node always does: Bitcoin Core sent nothing to a
     high-bandwidth peer then.
-
   - The machines now pass what spans peers to the rest of the node as a
     typed effect, `Hand` with a `Handoff`: a transaction announced
     (`AnnouncedTx`), received (`ReceivedTx`) or not found (`TxsNotFound`),
@@ -1284,11 +1318,10 @@ instances besides `Serial`.
     machines (after the `reject` of Bitcoin Cash Node): both nodes drop it
     and keep the connection.
 
-  Changed for programs that run a machine as their own side of a connection:
-  the `Options` of both machines take the services to offer (`services`,
-  in place of those the options give), and those of Bitcoin Cash Node a
-  user agent (`userAgent`); the Bloom filter rules of Bitcoin Cash Node now
-  follow the services offered, as upstream reads them.
+  For programs that run a machine as their own side of a connection, the
+  `Options` take the services to offer (see "Breaking changes"), and the
+  Bloom filter rules of Bitcoin Cash Node follow them, as upstream reads
+  them.
 
   Added: `Haskoin.Crypto.SipHash` (`sipHash24`, with the vectors of its
   specification), one implementation that the mempool's
@@ -1300,6 +1333,24 @@ instances besides `Serial`.
   moved there from `Haskoin.Network.Protocol.Types`, which still exports
   it. The short ids are checked against a compact block that each node
   sent.
+
+### Removed
+
+- `DerivationException`, `tryDerivePath` and `tryDerivePubPath`: no
+  derivation throws, and `derivePath` and `derivePubPath` return
+  `Either String`.
+- The constructors `HardStep` and `SoftStep` of a derivation path: `(:|)`
+  and `(:/)` are the constructors.
+- `ShortBlockHash` and `shortBlockHash`: the memory header store is keyed by
+  the whole block hash.
+- The field `replaceByFee` of `Network`.
+- The `MarshalJSON Network Address` instance, which raised an error for an
+  address without text on the network: `addrToJSON`, `addrToEncoding` and
+  `addrFromJSON`.
+- The `Enum` instance of `SigHashFlag`: `sigHashFlagValue`,
+  `sigHashFlagOfValue` and `sigHashFlags`.
+- The constructor of `Word5`, from the exports, and its `Ix` instance, so
+  that a five-bit word is always below 32.
 - **The documentation says that a WIF or an extended key with white space
   around it is refused.** Bitcoin Core skips white space before and after a
   WIF, an address or an extended key in Base58. The library refuses it, as
@@ -1329,79 +1380,6 @@ instances besides `Serial`.
   - The message of the testnet4 genesis block lost its two slashes on its
     page, five links of the Haddocks led nowhere, and 16 module headers
     named their module by an old name. `Haskoin.Network.Data` has a header.
-
-### Removed
-
-- `DerivationException`, `tryDerivePath` and `tryDerivePubPath`: no
-  derivation throws, and `derivePath` and `derivePubPath` return
-  `Either String`.
-- The constructors `HardStep` and `SoftStep` of a derivation path: `(:|)`
-  and `(:/)` are the constructors.
-- `ShortBlockHash` and `shortBlockHash`: the memory header store is keyed by
-  the whole block hash.
-- The field `replaceByFee` of `Network`.
-- The `MarshalJSON Network Address` instance, which raised an error for an
-  address without text on the network: `addrToJSON`, `addrToEncoding` and
-  `addrFromJSON`.
-- The `Enum` instance of `SigHashFlag`: `sigHashFlagValue`,
-  `sigHashFlagOfValue` and `sigHashFlags`.
-- The constructor of `Word5`, from the exports, and its `Ix` instance, so
-  that a five-bit word is always below 32.
-
-
-### Audit of the Bitcoin Cash rules against the node
-
-An audit of the port of Bitcoin Cash Node 29.2.0, by reading and against a
-real node (`doc/validation/audit-bitcoin-cash-node.md`), found and fixed two
-differences, in `Haskoin.Validation.BitcoinCashNode`:
-
-- **A transaction with a witness is refused as the node refuses its
-  bytes.** Bitcoin Cash has no witness: the bytes that Bitcoin reads as a
-  transaction with one are, to its nodes, a transaction with no input. The
-  rules judged such a transaction as if the witness were not there, and
-  could accept in a block what the network refuses. Now `txId` is the hash
-  of all its bytes, as the node computes it, `txSize` counts all of them
-  (it left the witness out), `isCoinbase` is false for it, and
-  `checkRegularTransaction` gives `TxInputsEmpty` (`bad-txns-vin-empty`).
-- **Three refusals of the mempool have the class the node gives them.** A
-  lock time that has not passed, a size under 65 bytes and a version other
-  than 1 and 2 come out of `checkMempoolRules` and `acceptToMemoryPool` as
-  the new `TxRelayNonFinal`, `TxRelayUndersize` and `TxRelayVersion`: the
-  reject strings of `TxNonFinal`, `TxUndersize` and `TxVersion`, with
-  `RejectNonstandard` and a `dosScore` of 0, where they had
-  `RejectInvalid` and 10 or 100. A caller that matched the old three on a
-  result of the mempool matches the new ones. Blocks give the old three.
-
-New tests: `data/bchn_audit_verdicts.json`, the verdicts of the node on
-1,541 transactions and blocks, with `BitcoinCashNode.AuditSpec` (the library
-against them, and properties) and `BitcoinCashNode.AuditNodeSpec` (the node
-against them, in Podman).
-
-### The regtest of Bitcoin Cash: the rules that the node starts late
-
-The block rules of Bitcoin Cash applied every rule of today from block 1 of
-`bchRegTest`, which Bitcoin Cash Node 29.2.0 does not, so a regtest node and
-the library disagreed on low blocks. Now they agree at every height:
-
-- **New `LateRules` and field `lateRules` of `Network`** (in
-  `Haskoin.Network.Data`): the heights at which the node starts a rule of
-  today above the anchor. `Just` on `bchRegTest` only (BIP 68, BIP 113 and
-  `OP_CHECKSEQUENCEVERIFY` from 576, `OP_CHECKLOCKTIMEVERIFY` from 1351,
-  the DER flag from 1251, the coinbase height from 100,000,000, BIP 30 on
-  every block); `Nothing` on every other network, whose rules do not change.
-  A `Network` written out field by field needs the new field.
-- **`Haskoin.Validation.BitcoinCashNode.Block`**: new `blockFlagsAt`,
-  `csvActive`, `cltvActive`, `coinbaseHeightRequired`, `bip30Checked` and
-  the error `BlockBip30` (`bad-txns-BIP30`); `contextualCheckBlock` takes
-  the `Network` first; `BlockResult` has the field `flags`, the flags its
-  scripts run with. On `bchRegTest` the `UtxoView` is asked for the outputs
-  of a block too (BIP 30), as on Bitcoin.
-- Bitcoin Core 32.1 starts every rule at height 0 or 1 on regtest: nothing
-  changes for `btcRegTest`.
-
-New tests: `BitcoinCashNode.RegtestHeightsSpec` (each rule below, at and
-above its height against Bitcoin Cash Node in Podman, 134 examples, about
-10 seconds), cases of `BlockSpec`, `CoreSpec` and `NetworkSpec`.
 
 ## [3.0.1] - 2026-11-30
 

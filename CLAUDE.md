@@ -187,6 +187,9 @@ Read a file before any work on what its line names.
 - `claude-notes/mempool.md`: the mempool of Bitcoin Core
   (`Haskoin.Validation.BitcoinCore.Mempool.*`): the pool, its memory count
   and laziness, the relay rules, the model pool, the tests against the node.
+- `claude-notes/node-files.md`: the block and undo files of a node, the map
+  of its chain (`Haskoin.Validation.NodeFiles`), and the tool
+  `haskoin-node-files` run against mainnet on the owner's server.
 - `claude-notes/protocol.md`: the protocol machines of the reference nodes
   (`Haskoin.Network.Protocol`), their report in `doc/protocol/` and citations.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer
@@ -202,9 +205,9 @@ Read a file before any work on what its line names.
 - `claude-notes/test-helpers.md`: `testIdentity` and the five identity tests
   (`Haskoin.Util.Arbitrary.Util`), their spec, and a test of any helper that
   makes a `Spec`.
-- `claude-notes/validation.md`: `Haskoin.Validation` and its modules (the
-  node files and the map of the chain too), the multiset hashes, their
-  specs, the nodes in Podman and the outside vectors.
+- `claude-notes/validation.md`: `Haskoin.Validation` and its modules, the
+  multiset hashes, their specs, the nodes in Podman, the audits, the fuzzer
+  and the outside vectors.
 
 ## Working notes
 

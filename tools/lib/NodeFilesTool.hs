@@ -298,7 +298,11 @@ mapReport m tip =
     printf "block records: %d, undo records: %d" c.blockRecords c.undoRecords,
     printf "walks ending in reserved zeros: %d, in bytes that are no record: %d" c.reservedEnds c.badEnds,
     printf "linked blocks: %d, unlinked: %d, duplicates: %d" (linkedCount m.tree) unlinkedCount dupCount,
-    printf "main chain: %d blocks, stale blocks: %d, blocks ahead of the chain: %d" (chainLength m.chain) staleCount aheadCount,
+    printf
+      "main chain: %d blocks, stale blocks: %d, blocks ahead of the chain: %d"
+      (chainLength m.chain)
+      staleCount
+      aheadCount,
     "tip: " <> tipOf m.chain,
     "best chain without the node (bestChain): " <> tipOf m.best,
     printf "undo files paired by order: %d (%d records)" c.filesByOrder c.recordsByOrder,
@@ -620,6 +624,12 @@ peakMemory = do
     if status
       then do
         text <- decodeUtf8 <$> B.readFile "/proc/self/status"
-        pure (concat ["; resident peak " <> T.unpack (T.strip v) | l <- T.lines text, Just v <- [T.stripPrefix "VmHWM:" l]])
+        pure
+          ( concat
+              [ "; resident peak " <> T.unpack (T.strip v)
+              | l <- T.lines text,
+                Just v <- [T.stripPrefix "VmHWM:" l]
+              ]
+          )
       else pure ""
   pure (rts <> hwm)

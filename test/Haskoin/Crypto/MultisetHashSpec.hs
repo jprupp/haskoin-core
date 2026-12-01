@@ -106,7 +106,8 @@ muHashSpec = describe "MuHash3072" $ do
     prop "the number of an item is its ChaCha20 stream, little-endian, modulo the prime" $
       \a ->
         let key = fromShort (sha256 (B.pack a)).get
-            (stream, _) = ChaCha.generate (ChaCha.initialize 20 key (B.replicate 12 0)) 384 :: (ByteString, ChaCha.State)
+            (stream, _) =
+              ChaCha.generate (ChaCha.initialize 20 key (B.replicate 12 0)) 384 :: (ByteString, ChaCha.State)
             number = B.foldr (\byte acc -> acc * 256 + toInteger byte) 0 stream
          in MuHash.muHashElement (B.pack a) === number `mod` muHashModulus
     it "a state that is too short is refused" $

@@ -85,11 +85,12 @@ work of a chain cannot be checked.
 
 The anchor of a network is the field `anchor` of its `Network`, a height
 and a hash, so that a network made by hand has its own. Where the rules of
-today apply from block 1 (testnet4 of Bitcoin, both regtests), the anchor
-is the genesis block, height 0: no block is below it, and every block but
-the genesis block, which no node validates, is validated in full. On the
-regtest of Bitcoin Cash a few rules start later than block 1, as in the
-node: see [The regtest of Bitcoin Cash](#the-regtest-of-bitcoin-cash-rules-that-start-late).
+today apply from block 1 (testnet4 and the regtest of Bitcoin), and on the
+regtest of Bitcoin Cash, the anchor is the genesis block, height 0: no
+block is below it, and every block but the genesis block, which no node
+validates, is validated in full. On the regtest of Bitcoin Cash, a few rules
+start later than block 1, as in the node, and the field `lateRules` of the
+network says where: see [The regtest of Bitcoin Cash](#the-regtest-of-bitcoin-cash-rules-that-start-late).
 
 | Network          | Height    | Hash of the anchor                                                 |
 |------------------|-----------|--------------------------------------------------------------------|
@@ -1000,7 +1001,7 @@ from there.
 
 The specs of validation are under `test/Haskoin/Validation/`, one folder for
 each chain, and run with the rest (`haskell-dev test Validation`, or
-`stack test`). They are of four kinds.
+`stack test`). They are of these kinds.
 
 **The test vectors of the nodes**, in `data/`, run whole:
 
@@ -1028,26 +1029,34 @@ where they are; without it their tests are pending and say why:
   read from its `src/test/data` the whole VMB packs of libauth and
   `bigint_test_vectors.json`.
 
-**Differential tests against the nodes.** Six specs start a regtest node in
-a container with rootless [Podman](https://podman.io/), and compare the
-verdict and the reject string of the library with those of the node:
+**Differential tests against the nodes.** Fifteen specs start regtest
+nodes in containers with rootless [Podman](https://podman.io/), and compare
+the verdict and the reject string of the library with those of the node:
 `testmempoolaccept` for a transaction, `getblocktemplate` in proposal mode
 for a block (it runs every rule of a block but the proof of work), and
-`submitblock` for a mined block. `CoreSpec` and `CoreScriptSpec` (Bitcoin
-Core 32.1: the rules without scripts, then a spend of every standard kind
-of output, good and broken), `NodeSpec` (Bitcoin Cash Node 29.2.0: the
-scenarios of `ScenarioSpec`), and the `UtxoHashSpec` of each chain (the
-commitment at every height of a chain, before and after its blocks are
-undone, against `gettxoutsetinfo`). The README of the package says how to
-run them, and how to leave them out.
+`submitblock` for a mined block. The README of the package says how to run
+them, and how to leave them out.
+
+- Bitcoin Core 32.1: `CoreSpec` and `CoreScriptSpec` (the rules without
+  scripts, then a spend of every standard kind of output, good and broken),
+  `Mempool.NodeSpec` (the relay rules of the mempool), `AuditSpec` and
+  `AuditScriptSpec` (below), `FuzzSpec` (below), `SnapshotSpec` (snapshots
+  and the files of the node) and `UtxoHashSpec`.
+- Bitcoin Cash Node 29.2.0: `NodeSpec` (the scenarios of `ScenarioSpec`),
+  `MempoolNodeSpec` (its mempool), `AuditNodeSpec` (the verdicts of the
+  audit, asked again), `RegtestHeightsSpec` (each rule that its regtest
+  starts late, below, at and above its height), `FuzzSpec`, `SnapshotSpec`
+  and `UtxoHashSpec`.
+
+The `UtxoHashSpec` of each chain checks the commitment at every height of a
+chain, before and after its blocks are undone, against `gettxoutsetinfo`.
 
 **The audit of the rules of Bitcoin**, `AuditSpec` and `AuditScriptSpec`:
 random scripts in eleven kinds of output, the limits of a transaction and
 of a block each at and above it, bytes changed at random in the place of a
 transaction, and the count of signature operations of random scripts, all
 compared with the node, and models of the script numbers and of the reader
-of opcodes. Both specs start nodes of their own in Podman, as the six
-above. [audit-bitcoin-core.md](audit-bitcoin-core.md) says what was
+of opcodes. [audit-bitcoin-core.md](audit-bitcoin-core.md) says what was
 compared, how, and what was found.
 
 **A differential fuzzer** generates cases by the grammar of transactions,
