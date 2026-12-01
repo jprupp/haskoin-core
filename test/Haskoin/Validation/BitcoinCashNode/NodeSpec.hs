@@ -85,7 +85,7 @@ setup node = do
   (tip, mtp) <- tipOf node
   let blk = blockAt bchRegTest tip 102 10000 [funding]
       ctx = ChainContext {height = 102, medianTimePast = fromInteger mtp, medianTimeAt = const Nothing}
-      ours = either (Just . blockRejectReason) (const Nothing) (validateBlock bchRegTest ctx Nothing (`lookup` [coin]) blk)
+      ours = blockVerdict ctx [coin] blk
   answer <- rpc node "submitblock" [String (hexOf blk)]
   (tip', mtp') <- tipOf node
   return
@@ -99,6 +99,11 @@ setup node = do
   where
     head' (x : _) = x
     head' [] = error "no output"
+
+-- | The verdict of the library on a block over the tip of the node.
+blockVerdict :: ChainContext -> [(OutPoint, Utxo)] -> Block -> Maybe Text
+blockVerdict ctx coins blk =
+  either (Just . blockRejectReason) (const Nothing) (validateBlock bchRegTest ctx Nothing (`lookup` coins) blk)
 
 getBlock :: Node -> Value -> IO Block
 getBlock node hash = do
@@ -154,7 +159,7 @@ compareBlock chain i tx = do
       fee = sum [maybe 0 (.output.value) (lookup x.outpoint coins) | x <- tx.inputs] - sum (map (.value) tx.outputs)
       blk = blockAt bchRegTest chain.tip 103 fee [tx]
       ctx = ChainContext {height = 103, medianTimePast = fromInteger chain.tipTime, medianTimeAt = const Nothing}
-      ours = either (Just . blockRejectReason) (const Nothing) (validateBlock bchRegTest ctx Nothing (`lookup` coins) blk)
+      ours = blockVerdict ctx coins blk
   answer <- rpc chain.node "getblocktemplate" [object ["mode" .= ("proposal" :: Text), "data" .= hexOf blk]]
   let theirs = case answer of
         Null -> Nothing

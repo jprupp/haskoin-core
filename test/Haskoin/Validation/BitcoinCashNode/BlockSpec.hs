@@ -152,7 +152,8 @@ validSpec = describe "a valid block" $ do
       `shouldBe` Left (BlockCoinbaseAmount (toInteger subsidy + 2001) (toInteger subsidy + 2000))
   it "takes a block of the size limit, and not one byte over" $ do
     checkBlockRules noScriptCache net ctx (blockSize blk) view blk `shouldSatisfy` isRight
-    checkBlockRules noScriptCache net ctx (blockSize blk - 1) view blk `shouldBe` Left (BlockLength (blockSize blk - 1))
+    checkBlockRules noScriptCache net ctx (blockSize blk - 1) view blk
+      `shouldBe` Left (BlockLength (blockSize blk - 1))
   it "does not make coins of outputs no one can spend" $ do
     let c = mkTx [spend (fund 3)] [pay 99000, TxOut 0 "\x6a\x01\x01"]
         r = validate (goodBlock 1000 [c])

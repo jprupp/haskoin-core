@@ -172,3 +172,94 @@ them on several cores, and hand them to `runScriptChecks`. A caller with a
 mempool passes the witness ids of the transactions whose scripts it has
 verified to `validateBlockSkipping`, which does not run them again, as the
 script cache of the node does.
+## Bitcoin Cash: how a transaction and a block are checked
+
+The steps below are those of the code, in its order, which is the order of
+Bitcoin Cash Node 29.2.0: the first step that fails gives the reason.
+
+### A transaction for the mempool
+
+`acceptToMemoryPool` of `Haskoin.Validation.BitcoinCashNode.Policy`. The
+caller gives the coins of the chain and of its own mempool, and the height
+and median time past of the next block.
+
+1. **The transaction alone.** It has inputs and outputs, is at most
+   1,000,000 bytes, pays no negative amount and no more than 21 million
+   coins, is not a coinbase, and spends no output twice.
+2. **Relay form** (only when the policy asks for standard transactions,
+   as the default does). Version 1 or 2, at most 100,000 bytes, input
+   scripts of pushes only and at most 10,000 bytes, outputs of a known
+   form (since May 2026 any locking script of at most 201 bytes is one), at
+   most 223 bytes of data outputs, no dust.
+3. **Lock time.** The lock time has passed for the next block, and the
+   transaction is at least 65 bytes, of version 1 or 2.
+4. **The coins.** Every coin is known (else `missing-inputs`: the node
+   would keep the transaction as an orphan); relative lock times (BIP 68)
+   have passed; coins of a coinbase are 100 blocks deep; the coins are
+   worth at least the outputs.
+5. **Relay form of the coins**: each coin spent has a locking script of a
+   known form.
+6. **Fee**: at least the minimum relay fee for the size.
+7. **Tokens**: the CashTokens rules (no tokens out of nothing, no more
+   fungible tokens out than in, valid prefixes).
+8. **Scripts.** The script of each input runs, in order, with the flags of
+   relay. A script that fails is run again with only the flags that a block
+   also enforces: if it passes then, the reason is
+   `non-mandatory-script-verify-flag (...)` and the peer is not punished;
+   if not, `mandatory-script-verify-flag-failed (...)`. After each input
+   the signature checks of the transaction are added up; over 3000, the
+   transaction is refused there.
+
+The result gives the fee, the size, the metrics of every input and the
+virtual size by which a mempool orders transactions. The rules that need
+the mempool itself (conflicts, the fee rate a full mempool asks) are left
+to the caller.
+
+### A block
+
+`validateBlock` of `Haskoin.Validation.BitcoinCashNode.Block`. The caller
+gives the coins of earlier blocks, the height and the median time past of
+the parent, and the state of the adaptive block size limit after the
+parent.
+
+1. **Structure.** The merkle root matches and is not mutated; the first
+   transaction, and only it, is a coinbase; each transaction passes step 1
+   above.
+2. **Context.** The transactions after the coinbase are in the canonical
+   order (sorted by id); each is final at the height and median time past;
+   the coinbase starts with the height (BIP 34).
+3. **Size.** The block is no larger than its limit. The limit comes from
+   the adaptive block size limit (ABLA): a control size that follows the
+   sizes of past blocks, plus an elastic buffer that grows when blocks are
+   full and shrinks slowly when they are not, both never below 16 MB on
+   the main network, so the limit is at least 32 MB. The state after the
+   block is part of the result, for the next block.
+4. **Coins and tokens**, transaction by transaction: the coins exist
+   (outputs of the same block included, in either order), are mature and
+   cover the outputs; the fees add up within range; the token rules hold;
+   relative lock times have passed.
+5. **Coinbase amount**: no more than the subsidy and the fees.
+6. **Scripts.** The script of every input runs with the flags of a block.
+   Any failure is `blk-bad-inputs`. The signature checks count against
+   3000 for each transaction and against the limit of the block (its size
+   limit divided by 141).
+
+The node runs step 6 in parallel. The library gives the script check of
+every input as an independent value (`scriptChecks`), so that a caller can
+do the same, and `finishBlock` reads them in order. `validateBlockCached`
+skips the scripts of transactions the caller already checked, as the
+script cache of the node does.
+
+### The cost budget of an input
+
+Since May 2025 each input has a budget, fixed before its scripts run and
+proportional to the size of its input script plus 41 bytes: 800 units of
+cost for each byte, and a number of hash iterations (3.5 for each byte in
+a block, 0.5 in relay). Every opcode costs 100, pushing data costs its
+length, each signature check 26,000, and each iteration of a hash 64 (192
+in relay). A script that goes over its budget fails, however long its
+loops. This is what makes loops (`OP_BEGIN`, `OP_UNTIL`) and functions
+(`OP_DEFINE`, `OP_INVOKE`) of May 2026 safe: no script can run longer than
+its own input pays for. Relay is stricter than a block, and the node
+counts a script that only breaks the budget of relay as a mandatory
+failure.

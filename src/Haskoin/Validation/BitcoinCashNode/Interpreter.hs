@@ -24,7 +24,17 @@
 -- The interpreter keeps every flag of the node, one by one, so that the
 -- test vectors of the node run as they run there, including the rules
 -- before upgrades 11 and 12 behind 'enableMay2025' and 'enableMay2026'.
--- Only the two sets above are meant for use. See the submodules for each
+-- Only the two sets above are meant for use.
+--
+-- The rules of a transaction and of a block
+-- ("Haskoin.Validation.BitcoinCashNode.Transaction", "...Policy",
+-- "...Block") build on this module and not the other way round: they read
+-- scripts with 'getScriptOp', templates with 'isPayToScriptHash' and
+-- 'validPubKeySize', the token prefix of an output with
+-- 'unwrapScriptPubKey', and spendability with 'isUnspendable', so that a
+-- rule and a script always see the same bytes. To check whole
+-- transactions and blocks, use those modules: they run 'verifyScript' the
+-- way the node runs it in its mempool and in a block. See the submodules for each
 -- part: "Haskoin.Validation.BitcoinCashNode.Interpreter.Eval" (the
 -- machine), "...Number" (numbers), "...Metrics" (costs and budgets),
 -- "...Context" (the transaction and the signature hash), "...Signature"

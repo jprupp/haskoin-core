@@ -65,7 +65,7 @@
 -- The node does not run again the scripts of a transaction that it has
 -- already checked with the same flags, most often in its mempool: its
 -- script cache keeps the transaction and its count of signature checks.
--- 'validateBlockCached' takes such a cache (t'ScriptCache'), with the same
+-- 'validateBlockCached' takes such a cache ('ScriptCache'), with the same
 -- effect: the scripts of those transactions are not run, and their counts
 -- are taken as the node takes them from its cache, while the block is
 -- connected.
@@ -218,7 +218,7 @@ data BlockError
   | -- | @blk-bad-inputs@: the block over 'maxBlockSigChecks'.
     BlockSigChecks
   | -- | @too-many-sigchecks@: a transaction of the script cache (see
-    -- t'ScriptCache') over 'maxTxSigChecks' signature checks, the block
+    -- 'ScriptCache') over 'maxTxSigChecks' signature checks, the block
     -- not yet over its limit. Holds its index in the block. Only
     -- 'validateBlockCached' gives it, as only the node's script cache
     -- does: a caller that hands a count over the limit gets what the node
@@ -431,7 +431,7 @@ data BlockValid = BlockValid
 -- scripts are run. The flags of the mempool hold those of a block, and its
 -- count of signature checks is the same, so a transaction that
 -- 'Haskoin.Validation.BitcoinCashNode.Policy.acceptToMemoryPool' took may
--- be in it with its 'sigChecks'.
+-- be in it with the @sigChecks@ of its result.
 type ScriptCache = TxHash -> Maybe Int
 
 -- | The empty cache: every script is run.
@@ -611,7 +611,8 @@ scriptChecks r = [map (checkScriptInput blockFlags) t.pending | t <- r.scripts]
 -- node, whose checks run in parallel, does not say which came first.
 -- Returns the signature checks of the block.
 finishBlock :: BlockResult -> [[Either ScriptError ScriptMetrics]] -> Either BlockError Int
-finishBlock r results = go (toInteger (maxBlockSigChecks r.limit) - toInteger r.cachedSigChecks) (zip r.scripts results)
+finishBlock r results =
+  go (toInteger (maxBlockSigChecks r.limit) - toInteger r.cachedSigChecks) (zip r.scripts results)
   where
     go :: Integer -> [(TxScripts, [Either ScriptError ScriptMetrics])] -> Either BlockError Int
     go !remaining [] = Right (fromInteger (toInteger (maxBlockSigChecks r.limit) - remaining))
@@ -647,7 +648,7 @@ validateBlock ::
 validateBlock = validateBlockCached noScriptCache
 
 -- | 'validateBlock' with the script cache of the node: the transactions
--- for which the cache has a count are not run again (see t'ScriptCache').
+-- for which the cache has a count are not run again (see 'ScriptCache').
 validateBlockCached ::
   ScriptCache ->
   Network ->

@@ -43,6 +43,16 @@
 -- the state is the initial one with the size of the last block, and the
 -- limit is the default 32 MB. On the test networks 3 and 4 the algorithm is
 -- fixed: the limit never moves.
+--
+-- The main network did go over that size: of the blocks from 845890 to
+-- 979775, 82 were larger than 10,666,667 bytes, the largest 15,999,372
+-- bytes at 858928, the last near 958718 (sizes read from a public Haskoin
+-- Store, December 2026, with @scripts\/bchn-mainnet-blocks.py@). After each
+-- the state stayed above its floors for a block or two, and the limit rose
+-- to at most 32,000,604 bytes, for the block after 858928. So the state of
+-- a block cannot be assumed: it is the 'nextBlockState' of every block
+-- since the activation block, and a caller that starts from a later block
+-- must be given the state of that block.
 module Haskoin.Validation.BitcoinCashNode.Abla
   ( -- * Configuration
     AblaConfig (..),

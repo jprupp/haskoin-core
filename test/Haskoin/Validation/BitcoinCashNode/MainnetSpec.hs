@@ -54,7 +54,9 @@ instance FromJSON MainnetBlock where
     medianTimePast <- o .: "medianTimePast"
     parent <-
       o .: "parentAbla"
-        >>= withObject "abla" (\a -> AblaState <$> a .: "blockSize" <*> a .: "controlBlockSize" <*> a .: "elasticBufferSize")
+        >>= withObject
+          "abla"
+          (\a -> AblaState <$> a .: "blockSize" <*> a .: "controlBlockSize" <*> a .: "elasticBufferSize")
     block <- o .: "block" >>= hexValue
     cs <- o .: "coins"
     coins <- Map.fromList <$> mapM coin cs

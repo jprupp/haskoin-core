@@ -686,7 +686,9 @@ bchnMainnetBlock want = do
       t <- o .: "medianTimePast"
       a <-
         o .: "parentAbla"
-          >>= BchnJson.withObject "abla" (\x -> BchnAbla.AblaState <$> x .: "blockSize" <*> x .: "controlBlockSize" <*> x .: "elasticBufferSize")
+          >>= BchnJson.withObject
+            "abla"
+            (\x -> BchnAbla.AblaState <$> x .: "blockSize" <*> x .: "controlBlockSize" <*> x .: "elasticBufferSize")
       b <- o .: "block" >>= fromHex
       cs <- o .: "coins" >>= mapM coin
       return (BchnMainnet h t a b (BchnMap.fromList cs))

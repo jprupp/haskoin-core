@@ -325,7 +325,8 @@ tokenGenesis =
       spends = \coins ->
         let mint cat =
               signP2pkh True 10 (map snd coins) $
-                payOn coins [tokenOut (fund - fee) (TokenData cat 1000 (Just (NFToken MintingCapability "a"))) (p2pkhOf 11)]
+                payOn coins [tokenOut (fund - fee) (TokenData cat 1000 (Just minting)) (p2pkhOf 11)]
+            minting = NFToken MintingCapability "a"
             category = case coins of
               (op, _) : _ -> op.hash
               [] -> error "coin"
@@ -379,7 +380,10 @@ covenant =
         ( payOn coins [TxOut (fund - fee) lock],
           payOn coins [TxOut (fund - fee) (p2pkhOf 16)]
         ),
-      broken = (Just "mandatory-script-verify-flag-failed (Script failed an OP_EQUALVERIFY operation)", Just "blk-bad-inputs")
+      broken =
+        ( Just "mandatory-script-verify-flag-failed (Script failed an OP_EQUALVERIFY operation)",
+          Just "blk-bad-inputs"
+        )
     }
   where
     lock =
@@ -581,7 +585,7 @@ viewWith cs op = lookup op cs
 
 -- | The mempool of the node at block 200, with the funding confirmed.
 mempool :: [(OutPoint, Utxo)] -> Tx -> Verdict
-mempool coins tx = either (Just . rejectReason) (const Nothing) (acceptToMemoryPool defaultPolicy net (ctxAt height) (viewWith coins) tx)
+mempool = mempoolWith defaultPolicy
 
 parentState :: AblaState
 parentState = initialState (ablaConfig net) 1000
