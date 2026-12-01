@@ -171,7 +171,7 @@ import Data.HashMap.Strict qualified as HashMap
 import Data.Word (Word32)
 import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..), BlockHeight, headerHash)
 import Haskoin.Crypto.Hash (Hash256, doubleSHA256)
-import Haskoin.Network.Data (Chain (..), Network (..))
+import Haskoin.Network.Data (ChainFamily (..), Network (..))
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), TxOut (..), txHash)

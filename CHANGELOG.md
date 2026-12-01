@@ -160,9 +160,11 @@ instances besides `Serial`.
   so a chain without it is refused. The anchors, and where each hash comes
   from, are in `doc/validation/README.md`.
 - **The chain of a network is a field.** `Network` has a field `chain`, of
-  the new type `Chain` (`Bitcoin` or `BitcoinCash`), which says which node
-  the network follows. The code that guessed it from `sigHashForkId` (the
-  protocol machines, the Bloom filters, `opName`) asks it.
+  the new type `ChainFamily` (`Bitcoin` or `BitcoinCash`), which says which
+  node the network follows. The code that guessed it from `sigHashForkId`
+  (the protocol machines, the Bloom filters, `opName`) asks it. The type is
+  not called `Chain`, which haskoin-node and haskoin-store give to their
+  chains of headers: a module that imports `Haskoin` needs no `hiding`.
 - **The commitment to the coin set.** `Haskoin.Crypto.MuHash` (MuHash3072,
   as Bitcoin Core computes it) and `Haskoin.Crypto.EcMultiset` (the EC
   multiset hash of Bitcoin Cash Node) hash a set of coins in any order, a

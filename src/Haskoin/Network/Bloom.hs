@@ -82,7 +82,7 @@ import Data.Serialize qualified as Ser
 import Data.Word
 import GHC.Generics (Generic)
 import Haskoin.Network.Common
-import Haskoin.Network.Data (Chain (..), Network (..))
+import Haskoin.Network.Data (ChainFamily (..), Network (..))
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common

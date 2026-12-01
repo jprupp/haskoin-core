@@ -86,7 +86,7 @@ module Haskoin.Network.Protocol
 where
 
 import Control.DeepSeq (NFData (..))
-import Haskoin.Network.Data (Chain (..), Network (..))
+import Haskoin.Network.Data (ChainFamily (..), Network (..))
 import Haskoin.Network.Protocol.BitcoinCashNode qualified as BCHN
 import Haskoin.Network.Protocol.BitcoinCore qualified as Core
 import Haskoin.Network.Protocol.Types

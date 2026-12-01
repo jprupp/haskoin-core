@@ -25,7 +25,7 @@
 -- update.
 module Haskoin.Network.Data
   ( Network (..),
-    Chain (..),
+    ChainFamily (..),
     UtxoCommitment (..),
     commitmentToHex,
     hexToCommitment,
@@ -57,7 +57,12 @@ import Text.Read qualified as R
 -- 'BitcoinCash'. Code that has to choose between the rules of the two chains
 -- asks 'chain' of the t'Network'. Before this field it guessed from
 -- 'sigHashForkId', which a network made by hand could set either way.
-data Chain
+--
+-- The name says a family of networks (a main network and its test
+-- networks), and leaves @Chain@ to the programs that build on this
+-- library, where it names a chain of headers or of blocks (haskoin-node,
+-- haskoin-store): they import "Haskoin" whole without hiding anything.
+data ChainFamily
   = -- | Bitcoin (BTC) and its test networks
     Bitcoin
   | -- | Bitcoin Cash (BCH) and its test networks
@@ -69,7 +74,7 @@ data Network = Network
   { -- | lowercase alphanumeric and dashes
     name :: !String,
     -- | the chain of the network, whose rules it follows
-    chain :: !Chain,
+    chain :: !ChainFamily,
     -- | prefix for 'Base58' P2PKH addresses
     addrPrefix :: !Word8,
     -- | prefix for 'Base58' P2SH addresses

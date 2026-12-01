@@ -60,7 +60,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word8)
 import GHC.Generics (Generic)
-import Haskoin.Network.Data (Chain (..), Network (..))
+import Haskoin.Network.Data (ChainFamily (..), Network (..))
 import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding)
 
 -- | Data type representing a transaction script. Scripts are defined as lists

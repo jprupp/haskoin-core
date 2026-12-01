@@ -142,7 +142,7 @@ import Haskoin.Crypto.EcMultiset qualified as Ecmh
 import Haskoin.Crypto.MuHash (MuHash, emptyMuHash)
 import Haskoin.Crypto.MuHash qualified as MuHash
 import Haskoin.Network.Common (putVarInt, putVarIntBytes)
-import Haskoin.Network.Data (Chain (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
+import Haskoin.Network.Data (ChainFamily (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
 import Data.Word (Word64)
 import Haskoin.Transaction.Common (OutPoint (..), TxOut (..))
 import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))

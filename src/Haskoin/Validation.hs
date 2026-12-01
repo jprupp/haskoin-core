@@ -91,7 +91,7 @@
 -- qualified when both are used.
 module Haskoin.Validation
   ( -- * The chain of a network
-    Chain (..),
+    ChainFamily (..),
 
     -- * Coins and chain facts
     Utxo (..),
@@ -188,7 +188,7 @@ import Data.Word (Word64)
 import GHC.Conc (par, pseq)
 import Haskoin.Block.Common (Block (..), BlockHash, BlockHeight, headerHash)
 import Haskoin.Block.Headers (BlockHeaders, BlockNode (..), genesisBlock, getAncestor, mtp)
-import Haskoin.Network.Data (Chain (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
+import Haskoin.Network.Data (ChainFamily (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash, txWitnessHash)
 import Haskoin.Validation.Anchor (anchorAblaState, anchorHash, anchorHeight, isBelowAnchor)
 import Haskoin.Validation.BitcoinCashNode.Abla (AblaState, blockAblaState, nextBlockLimit)
