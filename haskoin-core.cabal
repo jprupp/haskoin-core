@@ -5,7 +5,7 @@ cabal-version: 1.12
 -- see: https://github.com/sol/hpack
 
 name:           haskoin-core
-version:        3.0.0
+version:        4.0.0
 synopsis:       Bitcoin & Bitcoin Cash library for Haskell
 description:    Please see the README on GitHub at <https://github.com/jprupp/haskoin-core#readme>
 category:       Bitcoin, Finance, Network
@@ -77,6 +77,11 @@ extra-source-files:
     data/test_vectors_aserti3-2d_run12.txt
     README.md
     CHANGELOG.md
+    doc/protocol/bitcoin-cash-node.md
+    doc/protocol/bitcoin-core.md
+    doc/protocol/README.md
+    doc/validation/liquid-haskell.md
+    doc/validation/README.md
 
 source-repository head
   type: git

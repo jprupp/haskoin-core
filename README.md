@@ -6,7 +6,8 @@
 
 Haskoin Core is a Bitcoin and Bitcoin Cash library for Haskell. It covers keys,
 addresses, scripts, transactions, PSBTs, block headers and the peer-to-peer
-message format.
+message format, and validates transactions and blocks by the rules of Bitcoin
+Core and Bitcoin Cash Node.
 
 It does no I/O of its own. It never opens a socket or writes a file. You can use
 it in a wallet, a block explorer or a node, and bring your own networking and
@@ -43,6 +44,7 @@ storage.
 | PSBT         | Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370, BIP-371)                                                |
 | Taproot      | Script trees, output keys, witnesses, control blocks and signature hashes (BIP-341, BIP-342)                         |
 | Blocks       | Header validation, proof of work, the difficulty rules of both chains, Merkle trees and an in-memory header chain    |
+| Validation   | The rules of transactions and blocks of Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, both script interpreters     |
 | Peer-to-peer | Message encoding, including `addrv2`, compact blocks and compact filter messages, and BIP-37 Bloom filters           |
 | Protocol     | State machines of how Bitcoin Core and Bitcoin Cash Node treat a peer, one per network                               |
 | Testing      | QuickCheck generators for the library's types                                                                        |
@@ -53,20 +55,24 @@ storage.
   [haskoin-node](https://github.com/jprupp/haskoin-node).
 - **Address and transaction indexing.** Use
   [haskoin-store](https://github.com/jprupp/haskoin-store).
-- **A script interpreter.** `verifyStdTx` recognises the standard templates. It
-  is not a consensus check.
+- **A mempool.** [Validation](#validation) answers what the mempool of a
+  node would answer for one transaction, but not the rules that need the
+  mempool itself: conflicts, replacement, packages, the fee rate of a full
+  mempool.
 - **Signet, output descriptors, Miniscript and MuSig2.**
 - **Signing with Schnorr signatures, `SIGHASH_UTXOS` and token outputs of
   Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature, of one key
   or in a multisig, and the spend of a coin that holds tokens.
   Nothing here signs them, and `verifyStdTx` does not read them. The tokens
   of an output and its address are read: see [Bitcoin Cash](#bitcoin-cash).
-- **The adaptive block size limit of Bitcoin Cash.** Bitcoin Cash Node raises
-  its block size limit when blocks fill up, and takes a block message of twice
-  that limit. The library has fixed numbers for a block of 32 MB:
-  `maxBlockSize`, and `maxMessageSize` of 64,000,000 bytes. No block is near
-  them today. When the limit of the chain rises, set larger numbers in your
-  copy of the network: see [Peer-to-peer messages](#peer-to-peer-messages).
+- **The adaptive block size limit of Bitcoin Cash in the message limits.**
+  Bitcoin Cash Node raises its block size limit when blocks fill up, and
+  takes a block message of twice that limit. Validation follows that limit
+  (`Haskoin.Validation.BitcoinCashNode.Abla`), but the reader of messages has
+  fixed numbers for a block of 32 MB: `maxBlockSize`, and `maxMessageSize` of
+  64,000,000 bytes. No block is near them today. When the limit of the chain
+  rises, set larger numbers in your copy of the network: see
+  [Peer-to-peer messages](#peer-to-peer-messages).
 - **BIP-324 encrypted transport.**
 - **Short ids of BIP-152 and the filters of BIP-158.** The library reads and
   writes the messages that carry them, but computes no short id of a
@@ -127,7 +133,7 @@ dependency. Use the [latest version from Hackage](https://hackage.haskell.org/pa
 ```yaml
 resolver: nightly-2026-10-28
 extra-deps:
-  - haskoin-core-3.0.1
+  - haskoin-core-4.0.0
   - base16-2.0
   - secp256k1-haskell-3.0.0
 ```
@@ -210,8 +216,10 @@ Cash. Before 3.0.0 it was `bchTest` and `bchtest`. Its CashAddr prefix is still
 `bchtest`, which every Bitcoin Cash test network shares.
 
 The constants of each network are those of the reference node: Bitcoin Core
-32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash. Bitcoin Core
-has no checkpoints, so the Bitcoin networks have none either.
+32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash, which the field
+`chain` names. Bitcoin Core has no checkpoints, so the Bitcoin networks have
+none either. Every network has an anchor of validation (`anchor`), which the
+header chain holds as it holds a checkpoint: see [Validation](#validation).
 
 ### Record fields
 
@@ -604,8 +612,8 @@ print (opName btc OP_SUBSTR, opName bch OP_SUBSTR)
 -- => ("OP_SUBSTR","OP_SPLIT")
 ```
 
-Which opcodes a chain enables, and from which block, is a matter for a script
-interpreter, which this library does not have.
+Which opcodes a chain enables, and what each does, is a matter for the script
+interpreter of that chain: see [Validation](#validation).
 
 `payToWitnessScriptAddress` and `payToNestedScriptAddress` give the P2WSH and
 P2SH-P2WSH addresses of a script. `payToNestedScriptAddress` takes the network
@@ -702,9 +710,9 @@ transaction for each of them, by its design.
 ### Judging a transaction without a node
 
 A full node checks a transaction by running the script of every coin that
-it spends. This library runs no scripts. But most of what makes a
-transaction bad needs none, and `Haskoin.Transaction.Judge`, a separate
-import, checks that: a coin that is not there, more paid than is held, a
+it spends, and so does [Validation](#validation). But most of what makes a
+transaction bad needs no script. `Haskoin.Transaction.Judge`, a separate
+import, checks that, from the transaction and the outputs it spends: a coin that is not there, more paid than is held, a
 lock time that has not passed, tokens of Bitcoin Cash made from nothing,
 and the signature of a coin locked to one key, which is most coins.
 
@@ -735,7 +743,8 @@ stranger it is a claim that nothing here supports.
 
 This is not validation. A transaction that passes may still be one that no
 node takes: a script that fails, a fee too low, a conflict with another
-transaction.
+transaction. To know what a node would answer, give the coins and the state
+of the chain to `validateTransaction`.
 
 ### Coin selection and fees
 
@@ -1142,7 +1151,8 @@ print (computeSubsidy btc 840000)
 ```
 
 `connectBlocks` validates headers and adds them to a chain. This covers proof of
-work, difficulty, timestamps, versions and checkpoints. It runs in any monad with
+work, difficulty, timestamps, versions, checkpoints and the anchor of
+validation. It runs in any monad with
 a `BlockHeaders` instance. `StateT HeaderMemory` is the in-memory one: it keeps
 every header under its block hash, in about 300 bytes each on a main network.
 Write your own instance to keep headers in a database, and key it by the whole
@@ -1206,6 +1216,115 @@ Merkle root of its header, and gives the matches. `extractMatches` compares the
 tree with nothing: it returns the root that the tree builds, for a caller that
 compares it with a root itself. The header and the number of transactions are
 claims of the sender, which the caller must check.
+
+### Validation
+
+`Haskoin.Validation`, a separate import, decides whether a transaction or a
+block is valid as a full node decides it: by the rules of Bitcoin Core 32.1
+on the Bitcoin networks, and of Bitcoin Cash Node 29.2.0 on the Bitcoin Cash
+networks, scripts included. Each chain has a script interpreter of its own,
+ported from the node line by line. The code is pure: you hand it the
+transaction or the block, the coins that it spends and where the chain
+stands, and it answers with the reason of the node, such as
+`bad-txns-inputs-missingorspent`, or with what to change in your set of
+coins. It reads no disk and keeps no state.
+
+It carries only the rules of today: Taproot on Bitcoin, the upgrade of May
+2026 on Bitcoin Cash. Each network has an **anchor**, the first block mined
+under those rules, whose height and hash are a field of the `Network`
+(`anchor`). A block below the anchor is applied to the coins without its
+scripts, on the strength of the work of the chain that leads from it to the
+anchor, which the header chain holds as a checkpoint; the anchor and every
+block above it are validated in full.
+
+This example is a complete program. It mines block 1 of a regtest chain,
+validates it and applies it to an empty set of coins, then asks whether a
+node would relay a transaction that spends the new coin in block 2. It
+needs the [mtl](https://hackage.haskell.org/package/mtl) package.
+
+```haskell
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+module Main (main) where
+
+import Control.Monad.State.Strict (evalState, runStateT)
+import Haskoin
+import Haskoin.Validation
+import Haskoin.Validation.UtxoMap
+
+main :: IO ()
+main = do
+  let net = btcRegTest
+      genesis = net.genesisHeader
+      -- Block 1: a coinbase that starts with its height (BIP 34) and pays
+      -- 50 coins to the hash of a made-up key.
+      payee = encodeSerial (PayPKHash "1111111111111111111111111111111111111111")
+      noCoin = OutPoint "0000000000000000000000000000000000000000000000000000000000000000" 0xffffffff
+      coinbase = Tx 2 [TxIn noCoin "\x51\x00" 0xffffffff] [TxOut 5000000000 payee] [] 0
+  root <- either fail pure (buildMerkleRoot [txHash coinbase])
+  let draft = BlockHeader 0x20000000 (headerHash genesis) root (genesis.timestamp + 600) genesis.bits 0
+  header <- maybe (fail "no nonce meets the target") pure (mineBlock net 0 draft)
+  let block = Block header [coinbase]
+
+  -- The header goes into the header chain first, which checks its work.
+  (result, headers) <- runStateT (connectBlocks net (header.timestamp + 60) [header]) (initialChain net)
+  _ <- either fail pure result
+
+  -- Where the chain stands for block 1, read from the header chain.
+  let coins = emptyUtxoMap
+  ctx <- either fail pure (evalState (blockContext (genesisNode net) (utxoMapView coins) block) headers)
+
+  -- Validate block 1, and apply it to the coins.
+  done <-
+    either (fail . show . invalidBlockReason) pure $
+      processBlock net (genesisState net) ctx (utxoMapView coins) block
+  let coins1 = applyChanges done.changes coins
+  print (done.validated, done.fees, utxoMapSize coins1)
+  -- => (True,0,1)
+
+  -- A transaction that spends the new coin in block 2. A coin of a coinbase
+  -- must wait 100 blocks.
+  let spend = Tx 2 [TxIn (OutPoint (txHash coinbase) 0) "" 0xffffffff] [TxOut 4999990000 payee] [] 0
+  best <- maybe (fail "no block 1") pure (evalState (getBlockHeader (headerHash header)) headers)
+  txCtx <- either fail pure (evalState (transactionContext best (utxoMapView coins1) spend) headers)
+  case validateTransaction net txCtx (utxoMapView coins1) spend of
+    Left refusal -> print (invalidTxReason refusal)
+    Right accepted -> print accepted.fee
+  -- => "bad-txns-premature-spend-of-coinbase"
+```
+
+What to keep between blocks:
+
+- **The coins.** `Haskoin.Validation.UtxoMap` keeps them in memory, for
+  tests and small tools such as this one. A program that follows a main
+  network keeps them in a database: it reads the coins that a block spends
+  into a function, the `UtxoView`, and writes back the `changes` of the
+  result, which also undo the block in a reorganisation.
+- **The `ChainState`** that `processBlock` returns, for the next block. It
+  holds the adaptive block size limit of Bitcoin Cash. Start from
+  `genesisState`, or from `anchorState` with a set of coins taken at the
+  anchor.
+
+`validateTransaction` holds a transaction to the rules of relay of the node
+with its default settings, scripts included, but leaves out what needs a
+mempool: conflicts, replacement, packages and the fee rate of a full
+mempool. `processBlockParallel` runs the scripts of a block on every core,
+and `processBlockSkipping` does not run again those of transactions that
+your mempool has checked. The modules of each chain, such as
+`Haskoin.Validation.BitcoinCore.Policy`, have every option of their node.
+Import them qualified, as their names repeat from one chain to the other.
+
+A network also pins commitments to its set of coins (`utxoCommitments`),
+with which a set loaded from elsewhere can be checked
+(`anchorStateFromSnapshot`, `verifySnapshot`). In this release the list is
+empty on every network of the library: the values are being read from the
+nodes, and come in a later release.
+
+[`doc/validation`](doc/validation/README.md) describes the design: the
+anchors and where their hashes come from, the order of the checks of each
+node, the commitments to the coin set, the tests, and what Liquid Haskell
+proves about the code.
 
 ### Peer-to-peer messages
 
@@ -1393,21 +1512,27 @@ it only drops another message that it cannot read.
 separate. It exports many short names, so you may prefer to import only the
 modules you need, or to import it qualified.
 
-| Module                        | Contents                                                             |
-| ----------------------------- | -------------------------------------------------------------------- |
-| `Haskoin.Address`             | Address types and Base58, Bech32 and CashAddr encoding               |
-| `Haskoin.Block`               | Block types, header chain, validation, difficulty and Merkle trees   |
-| `Haskoin.Crypto`              | Hashes, keys, signatures and the `Crypto.Secp256k1` API              |
-| `Haskoin.Crypto.Keys.Slip39`  | SLIP-39 secret sharing (separate import)                             |
-| `Haskoin.Network`             | Network constants, P2P messages, Bloom filters                       |
-| `Haskoin.Network.Protocol`    | State machines of the reference nodes' protocol (separate import)    |
-| `Haskoin.Script`              | Scripts, standard templates, signature hashes and CashTokens         |
-| `Haskoin.Transaction`         | Transaction types, builder, signing, SegWit, Taproot and PSBT        |
-| `Haskoin.Transaction.Judge`   | What can be said of a transaction without a node (separate import)   |
-| `Haskoin.Util`                | Hexadecimal helpers, `Marshal` and small utilities                   |
-| `Haskoin.Util.Direct`         | Serializers run straight on a buffer (separate import)               |
-| `Haskoin.Util.Liquid`         | Small functions that Liquid Haskell proves safe (separate import)    |
-| `Haskoin.Util.Arbitrary`      | QuickCheck generators such as `arbitraryTx` (separate import)        |
+| Module                                 | Contents                                                            |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding              |
+| `Haskoin.Block`                        | Block types, header chain, validation, difficulty and Merkle trees  |
+| `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API             |
+| `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                            |
+| `Haskoin.Network`                      | Network constants, P2P messages, Bloom filters                      |
+| `Haskoin.Network.Protocol`             | State machines of the reference nodes' protocol (separate import)   |
+| `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens        |
+| `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT       |
+| `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)  |
+| `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                  |
+| `Haskoin.Util.Direct`                  | Serializers run straight on a buffer (separate import)              |
+| `Haskoin.Util.Liquid`                  | Small functions that Liquid Haskell proves safe (separate import)   |
+| `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)       |
+| `Haskoin.Validation`                   | Validation of transactions and blocks (separate import)             |
+| `Haskoin.Validation.UtxoMap`           | A set of coins in memory, for tests and tools (separate import)     |
+| `Haskoin.Validation.BitcoinCore.*`     | Rules and script interpreter of Bitcoin Core (separate imports)     |
+| `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter and ABLA of Bitcoin Cash Node (separate imports) |
+| `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)     |
+| `Haskoin.Crypto.EcMultiset`            | The EC multiset hash of Bitcoin Cash Node (separate import)         |
 
 ## Security notes
 
@@ -1433,7 +1558,7 @@ test network before you use it on mainnet.
   unsigned. To accept others, set `acceptedSigHashes` on the `Signer`.
 - **Verification.** `verifyStdTx` checks the signatures of the standard templates,
   and that outputs do not exceed inputs. It is not a script interpreter and does
-  not apply every consensus rule. It answers `True` only for inputs in a form
+  not apply every consensus rule: `validateTransaction` does. It answers `True` only for inputs in a form
   that Bitcoin Core relays. It answers `False` for a script that it does not
   read, and for an input that a block may hold and that nodes do not relay: a
   signature with a high S, a key in the hybrid form, an input script with a
@@ -1488,8 +1613,9 @@ haskell-dev docs                                # build the documentation and ch
 ```
 
 `test` builds first, so a separate `build` is not needed. A clean build takes
-about 30 seconds, and a run of all the tests 5 to 10, against minutes for
-`stack test`. The tests run in several processes at once, and
+about 30 seconds, against minutes for `stack test`, and a run of all the
+tests about a minute and a half, most of it the tests that run a node in
+Podman. The tests run in several processes at once, and
 `haskell-dev.toml` tells the script which spec modules are slow, so that it
 shares them between the processes. When a test fails, the output gives the
 seed: run the test again alone with `--seed` and `--match` on its path, which
@@ -1525,18 +1651,38 @@ cases to meet it: a generator that stops making a kind fails a test there,
 where every property would still pass. When you add a kind of value to a
 generator, add it to the list of its test in that spec.
 
-Some tests check the library against a node of Bitcoin Core 32.1 on regtest:
-the library signs the PSBTs that Bitcoin Core makes, for every kind of coin,
-and Bitcoin Core accepts the transactions; twelve wallets sign a PSBT of nine
-coins, and the library must combine, finalize and extract it as Bitcoin Core
-does. They need rootless [Podman](https://podman.io/) on Linux: each group of
+Some tests check the library against a real node on regtest, Bitcoin Core
+32.1 or Bitcoin Cash Node 29.2.0:
+
+- the library signs the PSBTs that Bitcoin Core makes, for every kind of coin,
+  and Bitcoin Core accepts the transactions; twelve wallets sign a PSBT of
+  nine coins, and the library must combine, finalize and extract it as
+  Bitcoin Core does (`PsbtSpec`);
+- validation gives the verdict and the reject string of the node for
+  transactions and blocks built to pass or to break one rule
+  (`Validation.BitcoinCore.CoreSpec` and `CoreScriptSpec`,
+  `Validation.BitcoinCashNode.NodeSpec`);
+- the commitment to the coin set is the one that the node prints at every
+  height of a chain (the `UtxoHashSpec` of each chain).
+
+They need rootless [Podman](https://podman.io/) on Linux: each group of
 these tests starts a node of its own in a container, through
 [podman-test](https://github.com/jprupp/podman-test), so test processes that
-run at once share nothing. The first run builds the image of the node, which
-downloads Ubuntu and Bitcoin Core and takes a minute or two; after that a node
-starts in a few seconds. Without Podman these tests are pending, and say why;
-set `PODMAN_TEST_SKIP` to leave them out on purpose. The image and the RPC
-client are in `test/BitcoinCore.hs`.
+run at once share nothing. The first run builds the image of each node,
+which downloads Ubuntu and the node and takes a minute or two; after that a
+node starts in a few seconds. Without Podman these tests are pending, and
+say why; set `PODMAN_TEST_SKIP` to leave them out on purpose. The images and
+the RPC clients are in `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs`.
+
+Three sets of test vectors of the nodes are too large to ship. Their tests
+are pending unless an environment variable says where they are:
+
+```sh
+# script_assets_test.json, of https://github.com/bitcoin-core/qa-assets (unit_test_data)
+HASKOIN_CORE_SCRIPT_ASSETS=$HOME/qa-assets/unit_test_data/script_assets_test.json haskell-dev test Interpreter
+# a checkout of Bitcoin Cash Node 29.2.0: its VMB tests and its big integer vectors
+HASKOIN_BCHN_SOURCE=$HOME/bitcoin-cash-node haskell-dev test Vmb Number
+```
 
 `data/psbt_complex_core32.json` comes from such a node. To make a new one, run
 the tests with the path of the file in `HASKOIN_COMPLEX_PSBT`, and format it
@@ -1550,7 +1696,9 @@ HASKOIN_COMPLEX_PSBT=/tmp/complex.json haskell-dev test --match "sign as the tes
 
 Some modules state facts about their code that a compiler can prove: that a
 list is never empty where its head is taken, that an index is inside its
-bytes, that a loop ends. They are written as
+bytes, that a loop ends. Eight modules do so today, seven of them in
+validation: the opcode readers of both script interpreters, their numbers,
+the stacks of Bitcoin Cash, the amounts and the Merkle root. They are written as
 [Liquid Haskell](https://ucsd-progsys.github.io/liquidhaskell/) refinements, in
 `{-@ ... @-}` comments that an ordinary build ignores, so users and Stackage
 need neither Liquid Haskell nor an SMT solver. The flag `liquid` (off by
@@ -1574,10 +1722,12 @@ A module asks for the check itself, as `Haskoin.Util.Liquid` does:
 #endif
 ```
 
-The plugin then checks termination and totality too. Most of the older modules
+The plugin then checks termination and totality too. Most of the other modules
 cannot be checked yet: Liquid Haskell 0.9.12 fails on fields of the same name
 in several records read with `x.field`, and runs out of memory on a large sum
 type with a derived `Generic` instance, such as `ScriptOp`.
+[`doc/validation/liquid-haskell.md`](doc/validation/liquid-haskell.md) lists
+what is proved, every assumption the proofs rest on, and what is not proved.
 
 ### Benchmarks
 
@@ -1591,7 +1741,11 @@ through `runPutS` and `runGetS`, and through `encodeSerial` and `decodeSerial`,
 and the hashing of transactions and headers. The group `headers` times
 `connectBlocks` on a batch of 2,000 headers, the most that a `headers` message
 holds, on top of a Bitcoin Cash chain of 100,000 that uses the aserti3-2d
-difficulty rule, the case where a node syncing headers spends its time.
+difficulty rule, the case where a node syncing headers spends its time. The
+groups `validation` and `bchn-validation` validate whole blocks of the main
+networks of Bitcoin and of Bitcoin Cash, every script included, on one core,
+and `utxo-hash` times the commitment to the coin set: the cost of a coin in
+each multiset hash, and of a commitment.
 
 A function that fails at once on its input would be timed as fast, and
 nothing in the report would tell. So each benchmark of a function that can
@@ -1606,6 +1760,14 @@ stack bench --benchmark-arguments '-p hexBuilder'           # one group
 stack bench --benchmark-arguments '-p /All.serial/'         # the binary encodings
 stack bench --benchmark-arguments '--csv before.csv'        # keep the timings
 stack bench --benchmark-arguments '--baseline before.csv'   # compare with them
+```
+
+To build them without running them, or to keep their build apart from that
+of `haskell-dev`, give Stack a work folder of their own, which git ignores:
+
+```sh
+stack build --bench --no-run-benchmarks --work-dir .stack-work-bench
+stack bench --work-dir .stack-work-bench
 ```
 
 Each line shows the memory allocated next to the time. The time of an encoder
