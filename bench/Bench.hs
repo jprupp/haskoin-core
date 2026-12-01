@@ -813,7 +813,7 @@ mempoolBenchmarks =
       bgroup
         "250,000 transactions"
         [ bench "add 1,000" $ nf (Mempool.poolSize . flip (foldl (flip addOne)) extra) p,
-          bench "remove 1,000 in a block" $ nf (Mempool.poolSize . snd . Mempool.removeForBlock 1 block) p,
+          bench "remove 1,000 in a block" $ nf (Mempool.poolSize . snd . Mempool.removeForBlock 1 mined) p,
           bench "trim a tenth" $ nf trimTenth p,
           bench "block template" $ nf (length . Mempool.blockTemplate Mempool.defaultTemplateOptions (const True)) p
         ]
@@ -824,7 +824,7 @@ mempoolBenchmarks =
       putStrLn ("bchn-mempool: the pool uses " <> show (Mempool.dynamicMemoryUsage p) <> " bytes as the node counts")
       return p
     extra = map mempoolTx [300000 .. 300999]
-    block = map mempoolTx [1000 .. 1999]
+    mined = map mempoolTx [1000 .. 1999]
     addOne t = snd . Mempool.addUnchecked (mempoolEntry t)
     trimTenth x =
       let (_, _, y) = Mempool.trimToSize 1 (Mempool.dynamicMemoryUsage x * 9 `div` 10) x

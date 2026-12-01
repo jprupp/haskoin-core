@@ -56,7 +56,7 @@ off with it.
 ## The modules
 
 | Module | From the node | What it is |
-|--------------|----------------------------------------------------|----------------------------------------------------|
+|---|---|---|
 | `Pool` | `txmempool.h`, `txmempool.cpp`, `kernel/mempool_*` | Entries, removals, eviction, fees, change sets |
 | `TxGraph` | `txgraph.h`, `txgraph.cpp` | Clusters, the chunk index, staging, `Trim` |
 | `Linearize` | `cluster_linearize.h` | Graphs, chunks, the spanning forest algorithm |

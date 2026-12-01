@@ -2189,6 +2189,14 @@ is a full block. Ordering a cluster of 64 transactions from
 nothing takes 71 μs. The benchmark peaks at 635 MB of memory with the
 larger pool, its transactions included.
 
+The group `acceptance into a pool of 200,000` times the relay rules on that
+pool, scripts included, as a node runs them for each transaction it
+receives (`acceptToMemoryPool`, `processNewPackage`): about 41 μs for a
+transaction with no parent in the pool (24,000 a second on one core), 83 μs
+for one that replaces another, and 174 μs for a parent that pays no fee
+with the child that pays for it. These were taken on a machine that was
+busy, and move by a third from one run to the next.
+
 ### Contributing
 
 Pull requests are welcome.

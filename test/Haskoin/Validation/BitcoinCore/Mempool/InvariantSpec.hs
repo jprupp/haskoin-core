@@ -137,7 +137,8 @@ spec = describe "Invariants of the mempool of Bitcoin Core" $ do
         Right empty ->
           let pool = addAll empty (take cut family)
               rest = drop cut family
-              change = foldl (\c (t, fee) -> either (const c) snd (stageAddition (entry t fee) c)) (openChangeSet pool) rest
+              stage c (t, fee) = either (const c) snd (stageAddition (entry t fee) c)
+              change = foldl stage (openChangeSet pool) rest
               applied = fst (applyChangeSet change)
            in view applied === view (addAll pool rest)
                 -- and the same again: a change set is a value
