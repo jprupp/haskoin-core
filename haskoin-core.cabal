@@ -18,6 +18,9 @@ license-file:   LICENSE
 build-type:     Simple
 extra-source-files:
     data/block_100000.hex
+    data/bchn_abla_test_vectors.json
+    data/bchn_tx_invalid.json
+    data/bchn_tx_valid.json
     data/bip341.json
     data/bip39_vectors.json
     data/cashaddr_token_types.json
