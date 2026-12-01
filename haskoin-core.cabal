@@ -329,6 +329,7 @@ test-suite spec
       Haskoin.Crypto.MultisetHashSpec
       Haskoin.Crypto.SignatureSpec
       Haskoin.Network.AddrMan.AddressSpec
+      Haskoin.Network.AddrMan.NodeSpec
       Haskoin.Network.AddrMan.OutboundSpec
       Haskoin.Network.AddrMan.PropertySpec
       Haskoin.Network.AddrManSpec

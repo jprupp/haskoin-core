@@ -27,6 +27,8 @@ module BitcoinCashNode
 
     -- * Files of the node
     copyFromNode,
+    copyToNode,
+    execNode,
     nodeName,
 
     -- * Calls
@@ -190,6 +192,18 @@ copyFromNode (Node _ p) from to = do
   _ <- exec p "bchnd" ["cp", "-r", from, staged]
   _ <- podman ["cp", containerName p "bchnd" <> ":" <> staged, to]
   return ()
+
+-- | Copy a file of this machine into the container of the node, at a path
+-- of its root file system whose folder exists (not its data directory,
+-- which is in memory): for a second node that a test starts in the same
+-- container with 'execNode'.
+copyToNode :: Node -> FilePath -> FilePath -> IO ()
+copyToNode (Node _ p) from to = () <$ podman ["cp", from, containerName p "bchnd" <> ":" <> to]
+
+-- | Run a command in the container of the node, and give what it printed.
+-- It fails if the command fails.
+execNode :: Node -> [String] -> IO String
+execNode (Node _ p) = exec p "bchnd"
 
 -- | An error that the node gave for a call: the method, and the error.
 data RpcError = RpcError !Text !Value

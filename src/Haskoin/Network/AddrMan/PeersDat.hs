@@ -91,7 +91,7 @@ peersDatMagic net = case net.chain of
   Bitcoin -> be32 net.magic
   BitcoinCash -> case net.name of
     "bch" -> be32 0xf9beb4d9
-    "bchtest" -> be32 0x0b110907
+    "bchtest3" -> be32 0x0b110907
     "bchtest4" -> be32 0xcd22a792
     "bchreg" -> be32 0xfabfb5da
     _ -> be32 net.magic
