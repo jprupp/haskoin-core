@@ -1139,7 +1139,15 @@ genTx _ = do
       -- the tokens of the coins go somewhere, mostly
       tokOut <-
         if hasTokens || not clean
-          then frequency [(if hasTokens then 6 else 1, (: []) <$> genTokenOutput hasTokens), (2, pure [])]
+          then
+            frequency
+              [ (if hasTokens then 6 else 1, (: []) <$> genTokenOutput hasTokens),
+                -- two outputs of tokens: their amounts may add up past
+                -- the bound
+                (1, vectorOf 2 (genTokenOutput hasTokens)),
+                (1, replicate 2 <$> (bound <$> genTokenOutput hasTokens)),
+                (2, pure [])
+              ]
           else pure []
       large <- case shape of
         LargeTx -> (: []) <$> genLargeOutput
@@ -1404,6 +1412,10 @@ genCleanOutput = do
         (1, genMultisigOut)
       ]
   return (OutSpec VShare script Nothing Nothing)
+
+-- | An output of the most fungible tokens one output may hold.
+bound :: OutSpec -> OutSpec
+bound (OutSpec v sc t bad) = OutSpec v sc ((\(OutTok c _ n) -> OutTok c (AmtExact 0x7fffffffffffffff) n) <$> t) bad
 
 -- | An output of tokens: those of the coins (all, one more, one less),
 -- new ones of a genesis, or of a category of nothing.
