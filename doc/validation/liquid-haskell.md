@@ -126,7 +126,7 @@ keeps the invariants written in its refinements. It does not prove that the
 code computes what Bitcoin Core or Bitcoin Cash Node compute. That is the job
 of the test vectors of the nodes (`script_tests.json`, `tx_valid.json`, the
 `script_assets_test.json` of Bitcoin Core, the VMB tests of Bitcoin Cash
-Node, and the others listed in [README.md](README.md)) and of the differential
+Node, and the others listed under [Tests](README.md#tests)) and of the differential
 tests against the nodes. A module that is SAFE can still disagree with the
 node; a module that agrees with the node on every vector can still break an
 invariant on an input no vector has.

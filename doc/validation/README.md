@@ -2,7 +2,12 @@
 
 This folder explains how haskoin-core decides whether a transaction or a
 block is valid, and why it is built the way it is. It is written for a reader
-who knows Bitcoin but has not read this code.
+who knows Bitcoin but has not read this code. It has two pages:
+
+- this one: what validation does, how to call it, how it is laid out, and how
+  it is tested;
+- [liquid-haskell.md](liquid-haskell.md): which facts about the code a
+  machine has proved, and which it has not.
 
 ## What it does
 
@@ -10,8 +15,9 @@ A full node accepts a transaction only after it has run the script of every
 coin the transaction spends, and a block only after it has done so for every
 transaction in it. haskoin-core does the same, as a library of pure
 functions: you hand it a transaction or a block, the coins it spends and a
-few facts about the chain, and it answers `Right` or the reason of the
-refusal. It reads no disk and no network, and keeps no state.
+few facts about the chain, and it answers `Right` or the reason for the
+refusal. It reads no disk and no network, and keeps no state between calls:
+what one block leaves for the next is a value that the caller keeps.
 
 It follows two reference nodes, and nothing else:
 
@@ -22,9 +28,28 @@ It follows two reference nodes, and nothing else:
 
 Each rule is a port of the function of the node that enforces it, and its
 comment names that function. Where a BIP or a specification and the node
-disagree, the node wins: the node is what the network runs.
+disagree, the node wins: the node is what the network runs. The `chain`
+field of a `Network` says which node a network follows.
 
-## Only the rules of today
+### Two sets of rules: blocks and relay
+
+A node refuses to relay some transactions that it accepts in a block (its
+"policy", or "standardness"). The library has both:
+
+- **Block rules** ("consensus"): what makes a block invalid for every node.
+- **Relay rules**: what a node with default settings refuses to take into
+  its mempool. A transaction to publish must pass these. They do not include
+  the rules that need a mempool: the fee rate against the pool, conflicts,
+  replacement, packages, and limits on chains of unconfirmed transactions.
+  Those are left to the caller.
+
+The script interpreters still have the switches of the nodes (their "script
+flags"), one by one, although most are always on today. The test vectors of
+the nodes need them: they test one rule at a time by turning the others off.
+Only two sets of switches are meant for use: the one a node applies to a
+block, and the stricter one it applies to a transaction it relays.
+
+## Only the rules of today: the anchor
 
 A node carries every rule the chain ever had, with the height where each
 began. This library carries only the rules that a transaction or a block
@@ -34,12 +59,13 @@ meets today:
 - Bitcoin Cash: everything up to and including the upgrade of May 2026.
 
 Blocks older than those rules are not validated in full. Each network has an
-**anchor**: the first block that was mined under the rules of today. The
-library takes a block below the anchor on two proofs only: its header has
-the work the difficulty rules ask for, and the chain it belongs to reaches
-the anchor, whose hash is a constant of the library. Its transactions are
-applied to the set of unspent coins without running a script. A block at or
-above the anchor is validated in full.
+**anchor**: the first block that was mined under the rules of today. A block
+below the anchor is taken on two proofs only: its header has the work that
+the difficulty rules ask for, and the chain it belongs to reaches the
+anchor, whose hash is a constant of the library. Its Merkle root is checked,
+so that its transactions are those of its header, and its transactions are
+applied to the set of unspent coins without running a script. The anchor
+and every block above it are validated in full.
 
 This is the same trust a node places in its `assumevalid` block and its
 checkpoints, moved to one fixed place. What it saves is the port, and the
@@ -51,7 +77,7 @@ buried under years of work.
 The difficulty rules are all kept, from the first block: without them the
 work of a chain cannot be checked.
 
-## The anchors
+### The anchors
 
 The anchor of a network is the field `anchor` of its `Network`, a height
 and a hash, so that a network made by hand has its own. Where every rule of
@@ -83,27 +109,28 @@ Bitcoin Cash, it is the first block under the upgrade of May 2026:
 since the upgrade applies to a block whose parent is at that height or
 above (`IsUpgrade12Enabled`).
 
-The header chain holds the anchor as it holds a checkpoint:
-`connectBlocks` of `Haskoin.Block.Headers` refuses a header at the height
-of the anchor with another hash, and a fork below the anchor once the best
-chain has reached it. A block below the anchor is taken without its rules
-only because its chain reaches the anchor, so a chain that does not is
-refused as early as can be.
+### The header chain holds the anchor
 
-A caller that starts at the anchor from a snapshot of the coins needs the
-set after the parent of the anchor, the block at the height of the anchor
-less one. That is why the commitment to the coin set that a network pins
-for the anchor is pinned at the parent of the anchor
-(`anchorParentHeight`), not at the anchor itself: see
-[Pinned commitments](#pinned-commitments).
+`connectBlocks` of `Haskoin.Block.Headers` treats the anchor as a
+checkpoint: it refuses a header at the height of the anchor with another
+hash, and a fork below the anchor once the best chain has reached it. A
+block below the anchor is taken without its rules only because its chain
+reaches the anchor, so a chain that does not is refused as early as can be.
 
-### The adaptive block size limit at the anchor
+### Starting at the anchor
 
-On Bitcoin Cash the rules of a block carry one more value from block to
-block: the state of the adaptive block size limit (ABLA), which began below
-the anchor. A caller that starts at the anchor, from a snapshot of the
-coins, needs the state after the parent of the anchor.
-`Haskoin.Validation.Anchor` holds it for the three public networks:
+A caller does not have to replay a chain from its genesis block. One that
+loads the set of coins from elsewhere can start at the anchor, and needs two
+things for it:
+
+- **The coins after the parent of the anchor**, the block at the height of
+  the anchor less one (`anchorParentHeight`). A network pins a commitment to
+  that set, so that a set loaded from elsewhere can be checked: see
+  [The commitment to the coin set](#the-commitment-to-the-coin-set).
+- **On Bitcoin Cash, the state of the adaptive block size limit** (ABLA)
+  after that parent. The rules of a block carry this value from block to
+  block, and it began below the anchor. `Haskoin.Validation.Anchor` holds it
+  for the three public networks (`anchorState` gives it to the caller):
 
 | Network      | After block | Block size | Control size | Elastic buffer |
 |--------------|-------------|------------|--------------|----------------|
@@ -128,87 +155,50 @@ so the state is on its floors after every block. The size of block
 1,710,482 of testnet3 comes from one explorer only (tbch.loping.net); it
 changes no limit there.
 
-The script interpreter still has the switches of the node (its "script
-flags"), one by one, although most are always on today. The test vectors of
-the nodes need them: they test one rule at a time by turning the others off.
-Only two sets of switches are meant for use: the one a node applies to a
-block, and the stricter one it applies to a transaction it relays.
-
-## Two sets of rules: blocks and relay
-
-A node refuses to relay some transactions that it accepts in a block (its
-"policy", or "standardness"). The library has both:
-
-- **Block rules** ("consensus"): what makes a block invalid for every node.
-- **Relay rules**: what a node with default settings refuses to take into
-  its mempool. A transaction to publish must pass these. They do not include
-  the rules that need a mempool: the fee rate against the pool, conflicts,
-  replacement, and limits on chains of unconfirmed transactions.
-
-## Layout
-
-```
-Haskoin.Validation                          one entry for both chains
-Haskoin.Validation.Common                   coins and chain facts
-Haskoin.Validation.Anchor                   the anchor of each network
-Haskoin.Validation.UtxoMap                  a set of coins in memory, for tests
-Haskoin.Validation.UtxoHash                 the running hash of the coin set
-Haskoin.Validation.BitcoinCore.Interpreter  the script interpreter
-Haskoin.Validation.BitcoinCore.Transaction  block rules of a transaction
-Haskoin.Validation.BitcoinCore.Policy       relay rules of a transaction
-Haskoin.Validation.BitcoinCore.Block        rules of a block
-Haskoin.Validation.BitcoinCashNode.*        the same four, for Bitcoin Cash
-Haskoin.Validation.BitcoinCashNode.Abla     the adaptive block size limit
-```
-
-`Haskoin` does not re-export any of these: their records share field names
-(`height`) with records that `Haskoin` exports, which would break a program
-that builds a `BlockNode` by its fields without `DuplicateRecordFields`.
-Import `Haskoin.Validation` on purpose, and the modules of one chain
-qualified, as their names repeat from one chain to the other.
-
-The two chains do not share an interpreter. They began as one program, and
-have since grown apart: Bitcoin added the witness and Taproot; Bitcoin Cash
-added large numbers, a cost budget for each input, tokens, opcodes that read
-the transaction, loops and functions. One interpreter with a switch at every
-difference would match neither node line for line, and matching the node
-line for line is how this code is reviewed. So each interpreter is a port of
-one file, and can be read side by side with it.
-
 ## How to use it
 
-`Haskoin.Validation` asks the `chain` of the network which node to follow.
-Three questions cover most programs:
+`Haskoin.Validation` is the one module a program needs. It asks the `chain`
+of the network which node to follow, and has one function for each
+question:
 
 - **A transaction to publish or relay**: `validateTransaction`, with the
   coins it spends and where the chain stands for the next block
-  (`transactionContext` reads that from the header chain).
+  (`transactionContext` reads that from the header chain). It answers what
+  the mempool of the node would answer, with the default relay policy
+  (`validateTransactionWith` takes another).
 - **A block**: `processBlock`, with the state that the previous block gave
   (`genesisState` for block 1, `anchorState` for a caller that starts at
   the anchor), where the chain stands for the block (`blockContext`), and
-  the coins it spends. The result holds the coins to remove and to add
-  (keep them to undo the block), the fees, and the state for the next
-  block. `processBlockSkipping` does not run again the scripts of
-  transactions verified when they entered a mempool, and
-  `processBlockParallel` runs the script checks on every core;
-  `prepareBlock` and `finishPreparedBlock` let a caller run them its own
-  way.
+  the coins it spends. The header must have gone through `connectBlocks`
+  first: nothing here checks its work again. The result holds the coins to
+  remove and to add (keep them to undo the block), the fees, whether the
+  rules were checked (not below the anchor), and the state for the next
+  block.
+- **A block, faster**: `processBlockSkipping` does not run again the
+  scripts of transactions the caller verified when they entered its
+  mempool, as the script cache of a node does. `processBlockParallel` runs
+  the script checks as sparks, on every core of a program built with
+  `-threaded` and run with `+RTS -N`. `prepareBlock` and
+  `finishPreparedBlock` let a caller run them its own way.
 - **A reorganisation**: undo the blocks of the old branch from the tip down
-  with the changes their results gave, then connect the new branch.
-  `Haskoin.Validation.UtxoMap` does both on a set of coins held in memory,
-  which suits tests and small tools; a program that follows a main network
-  keeps its coins in a database and reads those of a block into a view.
+  with the changes their results gave (`undoBlockState` gives the state
+  back), then connect the new branch.
 - **A snapshot of the coins**: `anchorStateFromSnapshot` checks the hash of
   a set loaded from elsewhere against the commitment the network pins at
   the parent of the anchor, and gives the state to validate the anchor
   from; with `withUtxoHash`, `processBlock` checks the set again at each
   later pinned height ([Pinned commitments](#pinned-commitments)).
 
+The coins are the caller's business. `Haskoin.Validation.UtxoMap` keeps a
+set of coins in a `Map`, which suits tests and small tools; a program that
+follows a main network keeps its coins in a database, reads those of a
+block into a function (`UtxoView`), and writes the changes back.
+
 The relative lock times in seconds of BIP 68 count from the median time
 past of older blocks, which depend on the coins spent: `lockTimeHeights`
 names those heights from the view of the coins, `chainContextAt` reads them
 from the header store, and the `ChainContext` that comes out is a plain
-value.
+value. `blockContext` and `transactionContext` do both.
 
 ```haskell
 {-# LANGUAGE DuplicateRecordFields #-}
@@ -249,23 +239,80 @@ main = do
   -- => "bad-txns-vout-empty"
 ```
 
+The README of the package has a longer example, which mines a block on
+regtest, connects it and validates a transaction that spends its coin.
+
+`Haskoin` does not re-export these modules: their records share a field name
+(`height`) with records that `Haskoin` exports, which would break a program
+that builds a `BlockNode` by its fields without `DuplicateRecordFields`.
+Import `Haskoin.Validation` on purpose, and the modules of one chain
+qualified, as their names repeat from one chain to the other.
+
+## Layout
+
+```
+Haskoin.Validation                          one entry for both chains
+Haskoin.Validation.Common                   coins, changes to the coins, where the chain stands
+Haskoin.Validation.Anchor                   the anchor of each network, the ABLA state there
+Haskoin.Validation.UtxoMap                  a set of coins in memory, for tests and small tools
+Haskoin.Validation.UtxoHash                 the running hash of the coin set
+Haskoin.Validation.Amount                   amounts and MAX_MONEY, shared by both chains
+Haskoin.Validation.Merkle                   the Merkle root of a block, as both nodes compute it
+
+Haskoin.Validation.BitcoinCore.Interpreter  the script interpreter of Bitcoin Core
+Haskoin.Validation.BitcoinCore.Interpreter.*    its flags, errors, numbers, opcode reader,
+                                                signatures, digests, evaluator and VerifyScript
+Haskoin.Validation.BitcoinCore.Transaction  block rules of a transaction, and its script checks
+Haskoin.Validation.BitcoinCore.Policy       relay rules of a transaction (testmempoolaccept)
+Haskoin.Validation.BitcoinCore.Block        rules of a block
+
+Haskoin.Validation.BitcoinCashNode.Interpreter  the script interpreter of Bitcoin Cash Node
+Haskoin.Validation.BitcoinCashNode.Interpreter.*    its flags, errors, numbers, opcodes, reader,
+                                                    stacks, cost metrics, context, signatures
+                                                    and evaluator
+Haskoin.Validation.BitcoinCashNode.Transaction  block rules of a transaction, CashTokens
+Haskoin.Validation.BitcoinCashNode.Policy       relay rules of a transaction
+Haskoin.Validation.BitcoinCashNode.Block        rules of a block
+Haskoin.Validation.BitcoinCashNode.Abla         the adaptive block size limit
+
+Haskoin.Crypto.MuHash                       MuHash3072, the coin set hash of Bitcoin Core
+Haskoin.Crypto.EcMultiset                   the EC multiset hash of Bitcoin Cash Node
+```
+
+The two chains do not share an interpreter. They began as one program, and
+have since grown apart: Bitcoin added the witness and Taproot; Bitcoin Cash
+added large numbers, a cost budget for each input, tokens, opcodes that read
+the transaction, loops and functions. One interpreter with a switch at every
+difference would match neither node line for line, and matching the node
+line for line is how this code is reviewed. So each interpreter is a port of
+one file (`interpreter.cpp`), and can be read side by side with it. The older
+modules `Haskoin.Script` and `Haskoin.Transaction` (templates, signing,
+`verifyStdTx`, `Haskoin.Transaction.Judge`) are not used by validation, and
+validation does not replace them: they build and sign, and recognise the
+standard forms without running a script.
+
 ## Design choices
 
-- **Pure code.** Every function is a pure function to `Either`. The caller
-  fetches the coins; the library does not know where they are kept. This is
-  what lets Haskoin Store, a wallet or a test call the same code.
-- **No partial functions.** No `head`, no `error`, no incomplete pattern.
-  A value with a limit (a stack of at most 1000 items, a number of at most
-  4 bytes, an amount of at most 21 million coins) has a type that can only
-  be built within the limit.
-- **Liquid Haskell** checks, at compile time and only when asked, the limits
-  that types alone do not show. See `liquid-haskell.md`.
+- **Pure code.** Every function is pure. The caller fetches the coins and
+  the facts about the chain; the library does not know where they are kept.
+  This is what lets Haskoin Store, a wallet or a test call the same code.
+- **No partial functions.** No `head`, no `error`, no incomplete pattern,
+  and no warning in the build. A limit of the nodes (the 1000 items of a
+  stack, the 520 bytes of an item, the 4 bytes of a number) is checked where
+  the node checks it, and gives the error the node gives.
+- **Liquid Haskell** checks, at compile time and only when asked, some
+  facts that types alone do not show: the opcode readers never read past
+  the end of a script, the stacks of Bitcoin Cash count their items, the
+  amounts converted to 64 bits are in range. See
+  [liquid-haskell.md](liquid-haskell.md).
+- **Errors name the rule.** Each refusal is a constructor of a sum type, and
+  each has the reject string of the node (`bad-txns-vin-empty`), so that a
+  caller can log what a node would log. The two refusals that only this
+  library makes, about pinned commitments, are marked: `isNodeBlockReason`
+  is `False` for them.
 - **Tested against the nodes.** The test vectors of both nodes are run
-  whole. Where the vectors of a node are too large to ship, the tests take
-  the folder of a checkout of the node from the environment.
-- **Errors name the rule.** Each refusal is a constructor of a sum type,
-  and each has the reject string of the node (`bad-txns-vin-empty`), so that
-  a caller can log what a node would log.
+  whole, and differential tests compare the verdicts with those of real
+  nodes. See [Tests](#tests).
 
 ## Bitcoin: how a transaction and a block are checked
 
@@ -303,9 +350,6 @@ block, and the coins that the transaction spends.
     script error: the transaction may still be valid in a block.
 12. The script of every input again, with the flags of a block, as the node
     does to fill its cache. It cannot fail where step 11 passed.
-
-What needs a mempool (conflicts, replacement, packages, the fee rate of a
-full mempool) is left to the caller.
 
 ### A block
 
@@ -372,9 +416,7 @@ and median time past of the next block.
    transaction is refused there.
 
 The result gives the fee, the size, the metrics of every input and the
-virtual size by which a mempool orders transactions. The rules that need
-the mempool itself (conflicts, the fee rate a full mempool asks) are left
-to the caller.
+virtual size by which a mempool orders transactions.
 
 ### A block
 
@@ -383,7 +425,7 @@ gives the coins of earlier blocks, the height and the median time past of
 the parent, and the state of the adaptive block size limit after the
 parent.
 
-1. **Structure.** The merkle root matches and is not mutated; the first
+1. **Structure.** The Merkle root matches and is not mutated; the first
    transaction, and only it, is a coinbase; each transaction passes step 1
    above.
 2. **Context.** The transactions after the coinbase are in the canonical
@@ -432,8 +474,8 @@ are not validated in full. A caller that loads a set of coins from
 anywhere (a snapshot, another program, a backup) needs a way to know it is
 the right one, and a caller that connects blocks wants to check its own
 set now and then. For that the library pins a commitment to the coin set:
-32 bytes that sum up the whole set, at the anchor and at a few later
-heights.
+32 bytes that sum up the whole set, at the parent of the anchor and at a
+few later heights.
 
 The commitment is a multiset hash. Each coin is hashed alone, and the
 hashes are combined by an operation that ignores the order and can be
@@ -455,10 +497,11 @@ checked against a real node:
 | Bitcoin Cash | EC multiset hash | `gettxoutsetinfo ecmh <height>`, `ecmh`       |
 | Bitcoin Cash | MuHash3072       | `gettxoutsetinfo muhash_testing <height>`     |
 
-The value at a height is that of the set after connecting the block of
-that height. `ecmh_pubkey` is the running state of the EC multiset hash,
-the 33 bytes that the library writes for it. The hex is the digest
-reversed, as block hashes are printed (`commitmentToHex`).
+A height in `gettxoutsetinfo` needs the index, synced to that height. The
+value at a height is that of the set after connecting the block of that
+height. `ecmh_pubkey` is the running state of the EC multiset hash, the 33
+bytes that the library writes for it. The hex is the digest reversed, as
+block hashes are printed (`commitmentToHex`).
 
 `Haskoin.Validation.UtxoHash` keeps the commitment: `emptyUtxoHash`
 chooses the hash of the `chain` of the network, `addCoin` and `removeCoin`
@@ -468,9 +511,7 @@ whole set, and `utxoCommitment` gives the 32 bytes. The coins hashed are
 those of the set of the node: no output that can never be spent, nothing
 of the genesis block, and not the coinbases of blocks 91722 and 91812,
 which the repeated coinbases of BIP 30 replaced (the header of the module
-says how this fits the `CoinChanges` of those blocks). The tests compare
-the value at every height of a regtest chain with each node, before and
-after undoing its blocks.
+says how this fits the `CoinChanges` of those blocks).
 
 ### Pinned commitments
 
@@ -527,9 +568,14 @@ Bitcoin Core are there so that a later reader of the snapshot files of
 set of such a snapshot against a pin of this library too, and carry it
 forward. Bitcoin Cash Node has no such snapshots.
 
-**The values: to be filled.** No value is pinned yet for any real network:
-the values must come from a node with `-coinstatsindex=1`, and none is
-built yet. Nothing here may be written by hand or computed another way.
+**The values: to be filled.** In this release no value is pinned for any
+real network: `utxoCommitments` is the empty list on all eight networks of
+the library. The values are being read from nodes with `-coinstatsindex=1`
+and will come in a later release. Nothing here may be written by hand or
+computed another way. Until then `anchorStateFromSnapshot` and
+`verifySnapshot` refuse every snapshot of a real network but those of a
+genesis block (`NoPinnedCommitment`), and `processBlock` checks nothing,
+whether or not the caller carries the hash.
 
 | Network          | Heights to pin                                         | Values        |
 |------------------|--------------------------------------------------------|---------------|
@@ -560,7 +606,8 @@ Core), as the Haskell of the field: paste them in place of
 `utxoCommitments = []` of that network in `Haskoin.Network.Constants`.
 `INTERVAL`, `MARGIN`, `ANCHOR` and `SNAPSHOTS` change the heights, for a
 network made by hand. `scripts/utxo-commitments-test.sh` tests the script
-against recorded answers of a regtest node of each chain.
+against recorded answers of a regtest node of each chain, kept in
+`data/utxo-commitments/`.
 
 **How to check them.** Anyone with a node of their own runs the same
 script and compares, or asks `gettxoutsetinfo muhash <height>` (Bitcoin)
@@ -576,3 +623,56 @@ prove that the set is the result of valid blocks; that rests on whoever
 pinned it and on the work of the chain above it. It says nothing about a
 set at another height. It is a convention of this library, not a rule of
 either chain.
+
+## Tests
+
+The specs of validation are under `test/Haskoin/Validation/`, one folder for
+each chain, and run with the rest (`haskell-dev test Validation`, or
+`stack test`). They are of four kinds.
+
+**The test vectors of the nodes**, in `data/`, run whole:
+
+| Chain        | Files | What they hold |
+|--------------|-------|----------------|
+| Bitcoin      | `core_script_tests.json`                        | scripts with their flags and expected errors |
+| Bitcoin      | `core_tx_valid.json`, `core_tx_invalid.json`    | transactions, rules and scripts |
+| Bitcoin      | `sighash.json`, `bip341.json`                   | signature digests, Taproot |
+| Bitcoin      | `taproot_mainnet_spends.json`                   | Taproot spends of the main network |
+| Bitcoin Cash | `bchn_script_tests.json`, `bchn_sighash.json`   | scripts and digests of the node |
+| Bitcoin Cash | `bchn_tx_valid.json`, `bchn_tx_invalid.json`    | transactions, rules and scripts |
+| Bitcoin Cash | `bchn_vmb_sample.json`                          | a sample of the VMB vectors of libauth (2026) |
+| Bitcoin Cash | `bchn_bigint_*_tests.json`                      | the arithmetic of large numbers |
+| Bitcoin Cash | `bchn_abla_test_vectors.json`                   | the adaptive block size limit |
+| both         | `core_mainnet_blocks.json`, `bchn_mainnet_blocks.json` | blocks of the main networks, with every coin they spend |
+
+Three sets are too large to ship, and run only when the environment names
+where they are; without it their tests are pending and say why:
+
+- `HASKOIN_CORE_SCRIPT_ASSETS`: the file `script_assets_test.json` of the
+  `qa-assets` repository of Bitcoin Core (`unit_test_data`), run with every
+  set of consensus flags.
+- `HASKOIN_BCHN_SOURCE`: a checkout of Bitcoin Cash Node 29.2.0. The tests
+  read from its `src/test/data` the whole VMB packs of libauth and
+  `bigint_test_vectors.json`.
+
+**Differential tests against the nodes.** Six specs start a regtest node in
+a container with rootless [Podman](https://podman.io/), and compare the
+verdict and the reject string of the library with those of the node:
+`testmempoolaccept` for a transaction, `getblocktemplate` in proposal mode
+for a block (it runs every rule of a block but the proof of work), and
+`submitblock` for a mined block. `CoreSpec` and `CoreScriptSpec` (Bitcoin
+Core 32.1: the rules without scripts, then a spend of every standard kind
+of output, good and broken), `NodeSpec` (Bitcoin Cash Node 29.2.0: the
+scenarios of `ScenarioSpec`), and the `UtxoHashSpec` of each chain (the
+commitment at every height of a chain, before and after its blocks are
+undone, against `gettxoutsetinfo`). The README of the package says how to
+run them, and how to leave them out.
+
+**Unit tests** of each rule, ported from the unit tests of the nodes or
+written at each limit (`EdgeSpec`, `InterpreterEdgeSpec`), and of the
+entry, the anchor, the pinned commitments and the multiset hashes
+(`ValidationSpec`, `AnchorSpec`, `PinnedSpec`, `UtxoHashSpec`,
+`Haskoin.Crypto.MultisetHashSpec`).
+
+**Liquid Haskell** proofs, which are not tests but are checked by
+`scripts/liquid.sh`: see [liquid-haskell.md](liquid-haskell.md).
