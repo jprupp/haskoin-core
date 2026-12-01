@@ -205,8 +205,11 @@ library
       Haskoin.Validation.BitcoinCashNode.Interpreter.Stack
       Haskoin.Validation.BitcoinCashNode.Mempool.Accept
       Haskoin.Validation.BitcoinCashNode.Mempool.DoubleSpendProof
+      Haskoin.Validation.BitcoinCashNode.Mempool.Orphanage
       Haskoin.Validation.BitcoinCashNode.Mempool.Pool
       Haskoin.Validation.BitcoinCashNode.Mempool.ProofStorage
+      Haskoin.Validation.BitcoinCashNode.Mempool.Relay
+      Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest
       Haskoin.Validation.BitcoinCashNode.Mempool.Usage
       Haskoin.Validation.BitcoinCashNode.Policy
       Haskoin.Validation.BitcoinCashNode.Transaction
