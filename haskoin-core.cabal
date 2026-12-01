@@ -174,6 +174,7 @@ library
       Haskoin.Validation.BitcoinCore.Interpreter.SigHash
       Haskoin.Validation.BitcoinCore.Interpreter.Signature
       Haskoin.Validation.BitcoinCore.Interpreter.Verify
+      Haskoin.Validation.BitcoinCore.Policy
       Haskoin.Validation.BitcoinCore.Transaction
       Haskoin.Validation.Common
   other-modules:
