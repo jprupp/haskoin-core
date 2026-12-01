@@ -462,7 +462,9 @@ sflSteps g seed input = runST $ do
         [ if cost <= maxOptimalCost (txCount g) then "" else "cost " ++ show cost,
           if simpleCmp `elem` [Just GT, Just EQ] then "" else "worse than the simple search",
           if simpleOptimal && simpleCmp /= Just EQ then "differs from the optimal simple search" else "",
-          if simpleCmp == Just EQ && length d4 < length simpleDiagram then "fewer chunks than the simple search" else ""
+          if simpleCmp == Just EQ && length d4 < length simpleDiagram
+            then "fewer chunks than the simple search"
+            else ""
         ]
   pure $ case concat [p0, p1, p2, p3, p4, filter (not . null) final] of
     [] -> Right ()
@@ -552,7 +554,8 @@ spec = describe "Linearize" $ do
         forAll (sublistOf (BS.toList (positions g))) $ \sub ->
           let todo = BS.fromList sub
               comp = findConnectedComponent g todo
-              reach i = fixed (\s -> BS.foldlBits (\acc j -> BS.union acc (BS.intersection todo (BS.union (ancestors g j) (descendants g j)))) s s) (BS.singleton i)
+              near j = BS.intersection todo (BS.union (ancestors g j) (descendants g j))
+              reach i = fixed (\s -> BS.foldlBits (\acc j -> BS.union acc (near j)) s s) (BS.singleton i)
            in if BS.isEmpty todo
                 then BS.isEmpty comp
                 else
@@ -577,7 +580,8 @@ spec = describe "Linearize" $ do
                 | BS.isEmpty todo = []
                 | otherwise =
                     let prefixes = drop 1 (scanl (\s i -> BS.insert i s) BS.empty (filter (`BS.member` todo) lin))
-                        best = foldl (\b s -> if ratioGT (feeRateOf g s) (feeRateOf g b) then s else b) (headOr prefixes) prefixes
+                        better b s = if ratioGT (feeRateOf g s) (feeRateOf g b) then s else b
+                        best = foldl better (headOr prefixes) prefixes
                      in best : naive (BS.difference todo best)
            in conjoin
                 [ chunks === map (.feerate) infos,

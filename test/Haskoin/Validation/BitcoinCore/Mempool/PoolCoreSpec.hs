@@ -299,7 +299,7 @@ compareAll template s = do
         chunk = chunkFeerate e p
         got =
           ( [intAt ["vsize"] v, intAt ["weight"] v, intAt ["height"] v, intAt ["chunkweight"] v],
-            [intAt ["ancestorcount"] v, intAt ["ancestorsize"] v, intAt ["descendantcount"] v, intAt ["descendantsize"] v],
+            map (\k -> intAt [k] v) ["ancestorcount", "ancestorsize", "descendantcount", "descendantsize"],
             [satsAt ["fees", "base"] v, satsAt ["fees", "modified"] v, satsAt ["fees", "ancestor"] v],
             [satsAt ["fees", "descendant"] v, satsAt ["fees", "chunk"] v],
             (sort (v ^.. key "depends" . values . _String), sort (v ^.. key "spentby" . values . _String)),
@@ -324,7 +324,10 @@ compareAll template s = do
               c <- rpc n "getmempoolcluster" [String (txidText e.txid)]
               let members = cluster e.txid p
                   chunksOfNode =
-                    [ (ch ^.. key "txs" . values . _String, ch ^? key "chunkfee" >>= sats, ch ^? key "chunkweight" . _Integer)
+                    [ ( ch ^.. key "txs" . values . _String,
+                        ch ^? key "chunkfee" >>= sats,
+                        ch ^? key "chunkweight" . _Integer
+                      )
                     | ch <- c ^.. key "chunks" . values
                     ]
                   chunksOfPool = [(ids run, Just f.fee, Just (toInteger f.size)) | (f, run) <- chunksOf p members]
@@ -371,7 +374,8 @@ prioritise :: Int -> Sim -> IO Sim
 prioritise count s0 = foldM step s0 [1 .. count]
   where
     step s _ = do
-      let ((h, d), s1) = draw s ((,) <$> elements (Map.keys s.taken) <*> elements [-2000, -300, 150, 1000, 5000, 40000])
+      let gen = (,) <$> elements (Map.keys s.taken) <*> elements [-2000, -300, 150, 1000, 5000, 40000]
+          ((h, d), s1) = draw s gen
       _ <- rpc s1.node "prioritisetransaction" [String (txidText h), Number 0, Number (fromIntegral d)]
       pure s1 {pool = prioritiseTransaction h d s1.pool}
 

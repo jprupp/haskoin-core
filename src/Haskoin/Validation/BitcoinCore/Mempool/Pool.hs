@@ -144,6 +144,7 @@ module Haskoin.Validation.BitcoinCore.Mempool.Pool
     expire,
     trimToSize,
     getMinFee,
+    getMinFeeFor,
     doWork,
 
     -- * Priorities
@@ -405,12 +406,13 @@ txMemoryUsage t =
     + mallocUsage (48 * len t.outputs)
     + sum [scriptUsage i.script | i <- t.inputs]
     + sum [scriptUsage o.script | o <- t.outputs]
-    + sum [mallocUsage (24 * len stack) + sum (map (mallocUsage . blen) stack) | stack <- take (length t.inputs) t.witness]
+    + sum [stackUsage stack | stack <- take (length t.inputs) t.witness]
   where
     len :: [a] -> Word64
     len = fromIntegral . length
     blen = fromIntegral . B.length
     scriptUsage s = if B.length s > 36 then mallocUsage (blen s) else 0
+    stackUsage stack = mallocUsage (24 * len stack) + sum (map (mallocUsage . blen) stack)
 
 -- | @MemPoolRemovalReason@.
 data RemovalReason
@@ -900,7 +902,8 @@ updateTransactionsFromBlock hs = runP $ do
 expire :: Int64 -> Pool -> (Pool, [Removed])
 expire before = runP $ do
   p <- gets id
-  let old = mapMaybe ((`HM.lookup` p.entries) . snd) (S.toAscList (S.takeWhileAntitone (\(t, _) -> t < before) p.byTime))
+  let early = S.toAscList (S.takeWhileAntitone (\(t, _) -> t < before) p.byTime)
+      old = mapMaybe ((`HM.lookup` p.entries) . snd) early
   stage <- fmap concat $ forM (sortOn (.txid) old) $ \e -> descendantsP [e]
   removeStaged Expiry stage
 
@@ -959,12 +962,16 @@ llround x
 -- or a quarter of its size; under half the incremental relay fee it is
 -- zero. It decays as it is read, so the pool changes.
 getMinFee :: Int64 -> Pool -> (FeeRate, Pool)
-getMinFee now p0
+getMinFee now p = getMinFeeFor (fromIntegral (max 0 p.options.maxSizeBytes)) now p
+
+-- | @GetMinFee(sizelimit)@: 'getMinFee' for a pool of another size in
+-- bytes than the one of its settings, as the tests of the node call it.
+getMinFeeFor :: Word64 -> Int64 -> Pool -> (FeeRate, Pool)
+getMinFeeFor sizeLimit now p0
   | not p0.blockSinceLastRollingFeeBump || p0.rollingMinimumFeeRate == 0 =
       (FeeRate (llround p0.rollingMinimumFeeRate), p0)
   | now > p0.lastRollingFeeUpdate + 10 =
       let (used, p1) = runState memoryUsage p0
-          sizeLimit = fromIntegral (max 0 p0.options.maxSizeBytes) :: Word64
           halflife0 = fromIntegral rollingFeeHalflife :: Double
           halflife
             | used < sizeLimit `div` 4 = halflife0 / 4
@@ -1285,12 +1292,13 @@ assembleBlock o final p = go (startBlockBuilding p) o.reservedWeight o.reservedS
       Nothing -> []
       Just (es, rate)
         | null es -> []
-        | compareByRatio (FeeFrac rate.fee ((rate.size + 3) `div` 4)) (FeeFrac o.minFeerate.satsPerKvB 1000) == LT -> []
+        | compareByRatio perVSize (FeeFrac o.minFeerate.satsPerKvB 1000) == LT -> []
         | fits && all final es ->
             es ++ go (includeChunk b) (blockWeight + chunkWeight) (blockSigOps + chunkSigOps) 0
         | failed + 1 > 1000 && blockWeight + 4000 > o.maxWeight -> []
         | otherwise -> go (skipChunk b) blockWeight blockSigOps (failed + 1)
         where
+          perVSize = FeeFrac rate.fee ((rate.size + 3) `div` 4)
           chunkWeight = sum [fromIntegral e.weight | e <- es] :: Int64
           chunkSigOps = sum [e.sigOpCost | e <- es]
           fits = blockWeight + chunkWeight < o.maxWeight && blockSigOps + chunkSigOps < maxSigOps
@@ -1321,7 +1329,8 @@ check view spendHeight p0 = do
   unless (p.totalSize == sum [fromIntegral e.vsize | e <- ordered]) $ bad "total size"
   unless (p.totalFees == sum [e.fee | e <- ordered]) $ bad "total fee"
   case reverse diagram of
-    (lastPoint : _) -> unless (lastPoint.fee == modified && fromIntegral lastPoint.size == adjusted) $ bad "the end of the diagram"
+    (lastPoint : _) ->
+      unless (lastPoint.fee == modified && fromIntegral lastPoint.size == adjusted) $ bad "the end of the diagram"
     [] -> bad "an empty diagram"
   unless (p.innerUsage == sum [e.usage | e <- ordered]) $ bad "inner usage"
   where
@@ -1332,7 +1341,8 @@ check view spendHeight p0 = do
       forM_ e.tx.inputs $ \i -> do
         case HM.lookup i.outpoint.hash p.entries of
           Just parent ->
-            unless (fromIntegral i.outpoint.index < length parent.tx.outputs) $ bad (name ++ "spends an output that its parent does not have")
+            unless (fromIntegral i.outpoint.index < length parent.tx.outputs) $
+              bad (name ++ "spends an output that its parent does not have")
           Nothing -> pure ()
         unless (M.lookup i.outpoint p.nextTx == Just e.txid) $ bad (name ++ "an input is not in the spent outputs")
       let stored = map (.txid) (parents e p)

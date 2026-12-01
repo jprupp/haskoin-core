@@ -1250,7 +1250,8 @@ forestSanityCheck f = do
   minItems <- mapM (\i -> rd f.minQ (fromIntegral minH + i)) [0 .. minN - 1 :: Int]
   minPivots <- mapM (\p -> rd f.txChunk ((p `shiftR` 6) .&. 63)) minItems
   let minChunks = map (.&. 63) minItems
-      overlapping = snd (foldl' (\(seen, bad) s -> (BS.union seen s, bad || BS.overlaps seen s)) (BS.empty, False) chunkTxs)
+      overlapping =
+        snd (foldl' (\(seen, bad) s -> (BS.union seen s, bad || BS.overlaps seen s)) (BS.empty, False) chunkTxs)
       checks =
         [ ("parents", parentsL == map (reducedParents g) txs),
           ("children", childrenL == map (reducedChildren g) txs),

@@ -94,6 +94,11 @@ import Haskoin.Validation.Common qualified as Validation
 import Haskoin.Validation.Snapshot qualified as Snapshot
 import Haskoin.Validation.UtxoHash qualified as UtxoHash
 import Numeric (showIntAtBase)
+-- The cluster mempool
+import Haskoin.Validation.BitcoinCore.Mempool.BitSet qualified as MempoolSet
+import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac qualified as MempoolFee
+import Haskoin.Validation.BitcoinCore.Mempool.Linearize qualified as MempoolLin
+import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as CorePool
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -109,7 +114,8 @@ main =
       bgroup "bchn-validation" bchnValidationBenchmarks,
       bgroup "utxo-hash" utxoHashBenchmarks,
       bgroup "snapshot" snapshotBenchmarks,
-      bgroup "bchn-mempool" mempoolBenchmarks
+      bgroup "bchn-mempool" mempoolBenchmarks,
+      bgroup "mempool" coreMempoolBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -850,3 +856,120 @@ mempoolTx i =
       | i `mod` 10 == 9 = OutPoint (txHash (mempoolTx (i - 1))) 0
       | otherwise = OutPoint (TxHash (sha256 (runPutS (serialize (fromIntegral i :: Word32))))) 7
     p2pkh = B.pack [0x76, 0xa9, 0x14] <> B.replicate 20 (fromIntegral (i `mod` 251)) <> B.pack [0x88, 0xac]
+-- The mempool of Bitcoin Core
+
+-- | The cluster mempool ("Haskoin.Validation.BitcoinCore.CorePool.Pool"):
+-- the order of one cluster of 64 transactions, which is the work that
+-- every change of a cluster asks for, and the operations of a node on a
+-- pool of 2,000 and of 200,000 transactions. The second is a pool of
+-- about 300 MB as the node counts it. A change touches the clusters it
+-- names and the indexes of the pool, so the two sizes should differ by
+-- the logarithm of their ratio and no more: that is what the pairs of
+-- lines show. Building the larger pool takes some seconds, which the
+-- timings leave out.
+coreMempoolBenchmarks :: [Benchmark]
+coreMempoolBenchmarks =
+  [ bench "linearize a cluster of 64, to the best order" $
+      nf (\g -> MempoolLin.linearize g 100000000 7 compare [] True) corePoolCluster,
+    bench "linearize a cluster of 64, within the budget of the node" $
+      nf (\g -> MempoolLin.linearize g CorePool.acceptableCost 7 compare [] True) corePoolCluster,
+    env (return (MempoolBox (corePoolOf 2000))) $ \box -> bgroup "pool of 2,000" (corePoolOps box),
+    env (return (MempoolBox (corePoolOf 200000))) $ \box -> bgroup "pool of 200,000" (corePoolOps box)
+  ]
+
+-- | A pool, forced by ordering all of it.
+newtype MempoolBox = MempoolBox CorePool.Pool
+
+instance NFData MempoolBox where
+  rnf (MempoolBox p) = rnf (CorePool.dynamicMemoryUsage (CorePool.settle p))
+
+corePoolOps :: MempoolBox -> [Benchmark]
+corePoolOps ~(MempoolBox p) =
+  [ bench "add a transaction with a parent" $ whnf (added child) p,
+    bench "add a transaction alone" $ whnf (added (corePoolTx 9000001 [] 5000)) p,
+    bench "remove a transaction and its descendants" $ whnf removed p,
+    bench "replace a transaction: stage, compare the diagrams, apply" $ whnf replaced p,
+    bench "evict the worst chunk" $ whnf evicted p,
+    bench "minimum fee, with the memory of the pool" $ whnf (fst . CorePool.getMinFee 100) p,
+    bench "a block template of 4,000,000 weight units" $
+      whnf (length . CorePool.assembleBlock CorePool.defaultBlockOptions (const True)) p,
+    bench "remove the 1,000 best transactions for a block" $ whnf mined p
+  ]
+  where
+    -- The root of the first cluster of 15, and a child for its last leaf.
+    parent = corePoolTreeTx 15 0
+    child = corePoolTx 9000000 [OutPoint (txHash (corePoolTreeTx 15 14)) 0] 9000
+    entry t f = CorePool.NewEntry t f 0 1 0 False 0 (CorePool.LockPoints 0 0 Nothing)
+    added t q = case CorePool.addUnchecked (entry t 9000) q of
+      Right (e, q') -> (CorePool.chunkFeerate e q').fee + fromIntegral (CorePool.poolSize q')
+      Left _ -> 0
+    removed q = CorePool.dynamicMemoryUsage (fst (CorePool.removeRecursive parent CorePool.Conflict q))
+    evicted q =
+      let (q', _, _) = CorePool.trimToSize (fromIntegral (CorePool.dynamicMemoryUsage q) - 1) q
+       in CorePool.poolSize q'
+    mined q =
+      let best = map (.tx) (take 1000 (CorePool.entryAll q))
+       in CorePool.poolSize (fst (CorePool.removeForBlock 0 best q))
+    replaced q = fromMaybe 0 $ do
+      victim <- CorePool.lookupTxid (txHash parent) q
+      let new = entry (corePoolTx 9000002 [] 0) 900000
+      (_, c0) <- either (const Nothing) Just (CorePool.stageAddition new (CorePool.openChangeSet q))
+      let c1 = foldl (flip CorePool.stageRemoval) c0 (CorePool.descendants victim q)
+          (diagrams, c2) = CorePool.chunksForRbf c1
+      (old, better) <- either (const Nothing) Just diagrams
+      improves <- MempoolFee.compareChunks better old
+      Just (CorePool.poolSize (fst (CorePool.applyChangeSet c2)) + fromEnum improves)
+
+-- | A transaction of the benchmark by number: it spends a coin of its own
+-- and the outpoints given, and has two outputs.
+corePoolTx :: Int -> [OutPoint] -> Word64 -> Tx
+corePoolTx n spent pad =
+  Tx
+    2
+    [TxIn o B.empty 0xffffffff | o <- OutPoint own 0 : spent]
+    [TxOut (100000 + pad) (B.pack [0x51]), TxOut 100000 (B.pack [0x51])]
+    []
+    0
+  where
+    own = TxHash (sha256 (runPutS (serialize (fromIntegral n :: Word64))))
+
+-- | Transaction @k@ of the cluster that starts at a number: it spends an
+-- output of transaction @(k - 1) / 2@ of that cluster, so that a cluster
+-- is a binary tree.
+corePoolTreeTx :: Int -> Int -> Tx
+corePoolTreeTx base k
+  | k <= 0 = corePoolTx base [] 0
+  | otherwise = corePoolTx (base + k) [OutPoint (txHash parent) (fromIntegral ((k - 1) `mod` 2))] 0
+  where
+    parent = corePoolTreeTx base ((k - 1) `div` 2)
+
+-- | A pool of that many transactions, in clusters of 1 to 63: most are of
+-- one transaction, as in the pool of a node.
+corePoolOf :: Int -> CorePool.Pool
+corePoolOf count = go 0 (cycle sizes) pool0
+  where
+    pool0 = either (error . show) id (CorePool.newPool CorePool.defaultPoolOptions)
+    sizes = [1, 1, 3, 1, 1, 7, 1, 15, 1, 1, 1, 2, 31, 1, 1, 4, 1, 63, 1, 1, 1, 5, 1, 1]
+    go _ [] p = p
+    go n (size : rest) p
+      | n >= count = p
+      | otherwise = go (n + size) rest (foldl (addOne n) p [0 .. size - 1])
+    addOne base p k =
+      let i = base + k
+          fee = 200 + fromIntegral ((i * 7919) `mod` 20000)
+          lock = CorePool.LockPoints 0 0 Nothing
+          new = CorePool.NewEntry (corePoolTreeTx base k) fee (fromIntegral i) 1 0 False 0 lock
+       in either (error . show) snd (CorePool.addUnchecked new p)
+
+-- | A cluster of 64 transactions where each spends one or two of the
+-- eight before it, with fees and sizes that do not follow that order.
+corePoolCluster :: MempoolLin.DepGraph
+corePoolCluster = foldl link added [1 .. 63]
+  where
+    rnd i = (i * 2654435761 + 12345) `mod` 1000003
+    feeOf i = MempoolFee.FeeFrac (fromIntegral (rnd i `mod` 5000)) (fromIntegral (100 + rnd (i + 100) `mod` 900))
+    added = foldl (\g i -> snd (MempoolLin.addTransaction (feeOf i) g)) MempoolLin.emptyDepGraph [0 .. 63 :: Int]
+    link g i =
+      let a = i - 1 - rnd (i + 200) `mod` min i 8
+          b = i - 1 - rnd (i + 300) `mod` min i 8
+       in MempoolLin.addDependencies (MempoolSet.fromList [a, b]) i g

@@ -37,7 +37,8 @@ sane g = sanityCheck g `shouldBe` Right ()
 addAll :: [FeeFrac] -> Graph -> ([Ref], Graph)
 addAll fs g0 = (reverse refs, g)
   where
-    (refs, g) = foldl' (\(acc, gr) (k, f) -> let (r, gr') = addTransaction k f gr in (r : acc, gr')) ([], g0) (zip [0 ..] fs)
+    (refs, g) = foldl' addOne ([], g0) (zip [0 ..] fs)
+    addOne (acc, gr) (k, f) = let (r, gr') = addTransaction k f gr in (r : acc, gr')
 
 existsTop :: Ref -> Graph -> Bool
 existsTop r g = fst (exists r Top g)
@@ -388,7 +389,7 @@ extra w alt = do
             check "worst chunk: feerate" (foldl' addFeeFrac emptyFeeFrac (map (simFee mainS) is) == rate)
             check "worst chunk: no duplicate" (IS.size (IS.fromList is) == length is)
             check "worst chunk: descendants first" $
-              and [IS.isSubsetOf (simDesc mainS i) (IS.fromList done) | (i, done) <- zip is (drop 1 (scanl (flip (:)) [] is))]
+              and [IS.isSubsetOf (simDesc mainS i) (IS.fromList done) | (i, done) <- zip is (upTo is)]
         Right (setMain mainS w')
     3 -> do
       let (refs, w') = withReal w (trim w.real)
@@ -412,9 +413,14 @@ extra w alt = do
 
 -- | Ends the handles that no level holds any more.
 destroyUnheld :: [Int] -> World -> World
-destroyUnheld is w = w {real = foldl' (\g i -> unlinkRef (Ref i) g) w.real [i | i <- is, i >= 0, not (IS.member i still)]}
+destroyUnheld is w =
+  w {real = foldl' (\g i -> unlinkRef (Ref i) g) w.real [i | i <- is, i >= 0, not (IS.member i still)]}
   where
     still = held w
+
+-- | For each element of a list, the elements up to and with it.
+upTo :: [a] -> [[a]]
+upTo = drop 1 . scanl (flip (:)) []
 
 -- | The checks of @GetCluster@.
 checkCluster :: World -> Sim -> Int -> [Int] -> Either String ()
@@ -445,7 +451,8 @@ checkBuilder w mainS = go (fst (getBlockBuilder w.real)) IS.empty IS.empty empty
         check "builder: falling feerates" (isEmptyFeeFrac lastRate || compareByRatio rate lastRate /= GT)
         check "builder: members" (all (`IM.member` mainS.txs) is)
         check "builder: feerate" (foldl' addFeeFrac emptyFeeFrac (map (simFee mainS) is) == rate)
-        check "builder: no duplicate" (IS.null (IS.intersection done (IS.fromList is)) && IS.size (IS.fromList is) == length is)
+        check "builder: no duplicate" $
+          IS.null (IS.intersection done (IS.fromList is)) && IS.size (IS.fromList is) == length is
         check "builder: topological" $
           and
             [ IS.isSubsetOf (simAnc mainS i) (IS.union included (IS.fromList seen))
@@ -494,7 +501,7 @@ finalChecks w0 = do
           vecPos = map toPos vec
       check "final: order holds every transaction" (sort vec == ids)
       check "final: order is topological" $
-        and [IS.isSubsetOf (simAnc mainS i) (IS.fromList done) | (i, done) <- zip vec (drop 1 (scanl (flip (:)) [] vec))]
+        and [IS.isSubsetOf (simAnc mainS i) (IS.fromList done) | (i, done) <- zip vec (upTo vec)]
       check "final: builder gives the order" (concat [[i | Ref i <- refs] | (refs, _) <- chunks] == vec)
       check "final: chunk feerates fall" $
         and (zipWith (\(_, a) (_, b) -> compareByRatio b a /= GT) chunks (drop 1 chunks))
@@ -506,7 +513,8 @@ finalChecks w0 = do
           [] -> Nothing
       when (IM.size mainS.txs <= 64) $ do
         check "final: diagram of the order" $
-          compareChunks (L.chunkLinearization dg vecPos) (sortBy (flip compareByRatioNegSize) (map snd chunks)) == Just EQ
+          compareChunks (L.chunkLinearization dg vecPos) (sortBy (flip compareByRatioNegSize) (map snd chunks))
+            == Just EQ
         when mainS.realOptimal $ do
           let keyOf p = fromMaybe 0 (IM.lookup (fromPos p) w.keys)
               (lin, simOptimal, _) = L.linearize dg 300000 seed (\a b -> compare (keyOf a) (keyOf b)) vecPos True
@@ -545,7 +553,8 @@ finalChecks w0 = do
         forM_ (IM.keys s.txs) $ \i -> do
           check (lname ++ "feerate") (fst (getIndividualFeerate (Ref i) w.real) == simFee s i)
           check (lname ++ "ancestors") (IS.fromList [j | Ref j <- fst (getAncestors (Ref i) lv w.real)] == simAnc s i)
-          check (lname ++ "descendants") (IS.fromList [j | Ref j <- fst (getDescendants (Ref i) lv w.real)] == simDesc s i)
+          check (lname ++ "descendants") $
+            IS.fromList [j | Ref j <- fst (getDescendants (Ref i) lv w.real)] == simDesc s i
           let cl = [j | Ref j <- fst (getCluster (Ref i) lv w.real)]
           checkCluster w s i cl
           check (lname ++ "cluster is the whole component") (IS.fromList cl == simComponent s i)
@@ -670,7 +679,8 @@ spec = describe "TxGraph" $ do
     it "txgraph_trim_big_singletons" $ do
       let g0 = newTxGraph 64 100000 highCost 1 :: Graph
           big i = i == 88 || i `mod` 20 == 0
-          (refs, g1) = addAll [FeeFrac (500 + fromIntegral i) (if big i then 100001 else 100) | i <- [0 .. 99 :: Int]] g0
+          sizeOf i = if big i then 100001 else 100
+          (refs, g1) = addAll [FeeFrac (500 + fromIntegral i) (sizeOf i) | i <- [0 .. 99 :: Int]] g0
       sane g1
       fst (isOversized Top g1) `shouldBe` True
       let (_, g2) = trim g1

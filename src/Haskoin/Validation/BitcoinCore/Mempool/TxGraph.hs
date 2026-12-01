@@ -1008,7 +1008,13 @@ addTransaction k f = run $ do
   updated level c
   modifySet level $ \s ->
     if over
-      then s {txCount = s.txCount + 1, txCountOversized = s.txCountOversized + 1, oversized = Just True, groupData = Nothing}
+      then
+        s
+          { txCount = s.txCount + 1,
+            txCountOversized = s.txCountOversized + 1,
+            oversized = Just True,
+            groupData = Nothing
+          }
       else s {txCount = s.txCount + 1}
   pure (Ref idx)
 
@@ -1638,13 +1644,20 @@ sanityCheck g = case filter (not . snd) checks of
     levelChecks =
       concat
         [ [ (name level "sequence numbers", all (< g.nextSequence) (IM.keys s.clusters)),
-            (name level "clusters of entries", IS.fromList [c.sequence | c <- IM.elems s.clusters, clusterTxCount c > 0] == expectedClusters level),
+            ( name level "clusters of entries",
+              IS.fromList [c.sequence | c <- IM.elems s.clusters, clusterTxCount c > 0] == expectedClusters level
+            ),
             (name level "memory", s.usage == sum (map clusterMemory (IM.elems s.clusters))),
             ( name level "lists by quality",
-              and [IS.member c.sequence (IM.findWithDefault IS.empty (fromEnum c.quality) s.queues) | c <- IM.elems s.clusters]
+              and
+                [ IS.member c.sequence (IM.findWithDefault IS.empty (fromEnum c.quality) s.queues)
+                | c <- IM.elems s.clusters
+                ]
                 && sum (map IS.size (IM.elems s.queues)) == IM.size s.clusters
             ),
-            (name level "dependencies name entries", and [p /= c && IM.member p g.entries && IM.member c g.entries | (p, c) <- s.depsToAdd]),
+            ( name level "dependencies name entries",
+              and [p /= c && IM.member p g.entries && IM.member c g.entries | (p, c) <- s.depsToAdd]
+            ),
             (name level "removals name entries", all (`IM.member` g.entries) s.toRemove),
             ( name level "removed list",
               IS.fromList s.removed `IS.difference` unlinkedSet
@@ -1683,14 +1696,20 @@ sanityCheck g = case filter (not . snd) checks of
                   topoOk =
                     snd $
                       foldl'
-                        (\(done, ok) pos -> let done' = BS.insert pos done in (done', ok && BS.isSupersetOf done' (L.ancestors dg pos)))
+                        ( \(done, ok) pos ->
+                            let done' = BS.insert pos done
+                             in (done', ok && BS.isSupersetOf done' (L.ancestors dg pos))
+                        )
                         (BS.empty, True)
                         linL
                   ends = scanl1 (+) (map (BS.count . (.transactions)) chunks)
                   entryOf pos = IM.lookup (fromMaybe (-1) (mapping VU.!? pos)) g.entries
                   mainOk =
                     and
-                      [ maybe False (\e -> e.linIndex == li && isJust e.chunkKey == ((li + 1) `elem` ends)) (entryOf pos)
+                      [ maybe
+                          False
+                          (\e -> e.linIndex == li && isJust e.chunkKey == ((li + 1) `elem` ends))
+                          (entryOf pos)
                       | (li, pos) <- zip [0 ..] linL
                       ]
                       && and
@@ -1705,7 +1724,9 @@ sanityCheck g = case filter (not . snd) checks of
                     (cname "acyclic", isAcyclic dg),
                     (cname "complete", BS.fromList linL == L.positions dg),
                     (cname "topological", not (isTopological c) || topoOk),
-                    (cname "main chunks", level /= 0 || not (isAcceptable c) || not (null g.mainSet.toRemove) || mainOk),
+                    ( cname "main chunks",
+                      level /= 0 || not (isAcceptable c) || not (null g.mainSet.toRemove) || mainOk
+                    ),
                     ( cname "connected chunks",
                       level /= 0 || not (isAcceptable c) || all (isConnected dg . (.transactions)) chunks
                     )

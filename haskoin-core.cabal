@@ -380,6 +380,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.Mempool.NodeSpec
       Haskoin.Validation.BitcoinCore.Mempool.PoolCoreSpec
       Haskoin.Validation.BitcoinCore.Mempool.PoolFullSpec
+      Haskoin.Validation.BitcoinCore.Mempool.PoolSpec
       Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
       Haskoin.Validation.BitcoinCore.Mempool.RelaySpec
       Haskoin.Validation.BitcoinCore.Mempool.TxGraphSpec
