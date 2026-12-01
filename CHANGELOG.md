@@ -307,18 +307,6 @@ instances besides `Serial`.
   that carries its hash (`withUtxoHash`). Values are pinned on the two testnet4
   networks, read from one node of each chain; the lists of the other
   networks are still empty, and their values come later. `scripts/utxo-commitments.sh` reads them from a node.
-- **The flag `liquid` checks Liquid Haskell refinements.** It is off by
-  default, so users and Stackage build as before. Built with it, the modules
-  that ask for the plugin under `#ifdef LIQUID` are checked by Liquid Haskell
-  0.9.12.2.1, with z3. `scripts/liquid.sh` runs this build in a work folder of
-  its own, under a memory cap. Eight modules ask for it: `Haskoin.Util.Liquid`,
-  a few small examples, and seven of validation, whose proofs say that the
-  opcode readers of both interpreters never read past the end of a script
-  and always move forward, that their loops end, that the numbers of
-  scripts stay within their sizes and ranges, that the stacks of Bitcoin
-  Cash count their items, that the Merkle root is computed for any list,
-  and that an amount converted to 64 bits is within `MAX_MONEY`. See
-  "Liquid Haskell" in the README and `doc/validation/liquid-haskell.md`.
 - **`getSendCompact` reads a `sendcmpct` message as the node of a network
   does.** It is in `Haskoin.Network.CompactBlock`, beside `getCompactBlock`
   and `getGetBlockTxn`, and `getMessage` uses it. See "Fixed" below.

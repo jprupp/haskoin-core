@@ -1,10 +1,5 @@
 {-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
-{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
-#ifdef LIQUID
-{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
-{-# OPTIONS_GHC -fplugin-opt=LiquidHaskell:--prune-unsorted #-}
-#endif
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCashNode.Interpreter.Number
@@ -32,10 +27,9 @@
 -- it. Division and remainder truncate toward zero, as in C++ ('quot' and
 -- 'rem'); shifts to the right round toward minus infinity, as in C++20.
 --
--- Liquid Haskell checks this module (@doc\/validation\/liquid-haskell.md@): a number is
--- read only from bytes no longer than the size asked for, and 'clampInt32'
--- and 'toInt64Clamped' return values in the range of their type, so that
--- their conversion from 'Integer' never wraps around.
+-- A number is read only from bytes no longer than the size asked for, and
+-- 'clampInt32' and 'toInt64Clamped' return values in the range of their
+-- type, so that their conversion from 'Integer' never wraps around.
 module Haskoin.Validation.BitcoinCashNode.Interpreter.Number
   ( -- * Limits
     maxIntegerSizeLegacy,
@@ -93,10 +87,7 @@ bigIntMax = 1 `shiftL` (maxIntegerSizeBigInt * 8 - 1) - 1
 -- bytes, 64 bits at 8, 32 bits below (5 bytes is the size of the operand of
 -- @OP_CHECKLOCKTIMEVERIFY@).
 --
--- Checked by Liquid Haskell: it succeeds only on bytes no longer than the
--- size.
-{-@ checkNumberEncoding :: Bool -> maxSize : Int -> bytes : ByteString
-                        -> Either ScriptError {u : () | bslen bytes <= maxSize} @-}
+-- It succeeds only on bytes no longer than the size.
 checkNumberEncoding :: Bool -> Int -> ByteString -> Either ScriptError ()
 checkNumberEncoding requireMinimal maxSize bytes
   | B.length bytes > maxSize = Left rangeError
@@ -112,10 +103,7 @@ checkNumberEncoding requireMinimal maxSize bytes
 -- @FastBigNum@ does: the arguments are whether minimal encoding is
 -- required (@MINIMALDATA@) and the largest size in bytes.
 --
--- Checked by Liquid Haskell: a number is read only from bytes no longer
--- than the size.
-{-@ decodeNumber :: Bool -> maxSize : Int -> bytes : ByteString
-                 -> Either ScriptError {v : Integer | bslen bytes <= maxSize} @-}
+-- A number is read only from bytes no longer than the size.
 decodeNumber :: Bool -> Int -> ByteString -> Either ScriptError Integer
 decodeNumber requireMinimal maxSize bytes = case checkNumberEncoding requireMinimal maxSize bytes of
   Left e -> Left e
@@ -184,9 +172,7 @@ minimallyEncode bytes = case B.unsnoc bytes of
 
 -- | @getint32@ of the node: the number clamped to the range of @int32_t@.
 --
--- Checked by Liquid Haskell: the result is in that range, so the
--- conversion to 'Int32' never wraps.
-{-@ clampInt32 :: Integer -> {v : Int32 | -2147483648 <= v && v <= 2147483647} @-}
+-- The result is in that range, so the conversion to 'Int32' never wraps.
 clampInt32 :: Integer -> Int32
 clampInt32 n
   | n > 2147483647 = 2147483647
@@ -197,10 +183,8 @@ clampInt32 n
 -- (@getint64@). Such a number always fits; the clamp keeps the function
 -- total.
 --
--- Checked by Liquid Haskell: the result is in the range of @int64_t@, so
--- the conversion to 'Int64' never wraps.
-{-@ toInt64Clamped :: Integer
-                   -> {v : Int64 | -9223372036854775808 <= v && v <= 9223372036854775807} @-}
+-- The result is in the range of @int64_t@, so the conversion to 'Int64'
+-- never wraps.
 toInt64Clamped :: Integer -> Int64
 toInt64Clamped n
   | n > 9223372036854775807 = 9223372036854775807

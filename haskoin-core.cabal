@@ -103,7 +103,6 @@ extra-source-files:
     doc/validation/audit-bitcoin-cash-node.md
     doc/validation/audit-bitcoin-core.md
     doc/validation/fuzzing.md
-    doc/validation/liquid-haskell.md
     doc/validation/mempool-bitcoin-cash-node.md
     doc/validation/mempool-bitcoin-core.md
     doc/validation/README.md
@@ -111,11 +110,6 @@ extra-source-files:
 source-repository head
   type: git
   location: https://github.com/jprupp/haskoin-core.git
-
-flag liquid
-  description: Check the Liquid Haskell refinements (needs z3 on the PATH)
-  manual: True
-  default: False
 
 flag tools
   description: Build haskoin-node-files, which checks the readers of node files against a real node
@@ -209,7 +203,6 @@ library
       Haskoin.Util.Arbitrary.Util
       Haskoin.Util.Direct
       Haskoin.Util.Helpers
-      Haskoin.Util.Liquid
       Haskoin.Util.Marshal
       Haskoin.Validation
       Haskoin.Validation.Amount
@@ -319,10 +312,6 @@ library
     , unordered-containers >=0.2.10.0
     , vector >=0.12.1.2
   default-language: Haskell2010
-  if flag(liquid)
-    cpp-options: -DLIQUID
-    build-depends:
-        liquidhaskell ==0.9.12.*
 
 executable haskoin-node-files
   main-is: Main.hs

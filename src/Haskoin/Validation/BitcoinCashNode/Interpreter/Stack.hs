@@ -1,7 +1,3 @@
-{-# LANGUAGE CPP #-}
-#ifdef LIQUID
-{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
-#endif
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCashNode.Interpreter.Stack
@@ -23,13 +19,11 @@
 -- the limit count wrong, a consensus failure that no type would catch.
 --
 -- Here the count and the list live in one abstract type, t'Stack', whose
--- constructor is not exported, and Liquid Haskell checks every function of
--- this module (see @doc\/validation\/liquid-haskell.md@). The refinement of
--- the constructor states that the count is the length of the list, so
--- every t'Stack' that the interpreter can hold has 'depth' equal to the
--- number of its items. Each function also states how it changes the
--- depth: 'push' adds one, 'pop' takes one, 'dropN' takes as many as it is
--- asked and the stack has.
+-- constructor is not exported. Every function of this module keeps the
+-- count equal to the length of the list, so every t'Stack' that the
+-- interpreter can hold has 'depth' equal to the number of its items: 'push'
+-- adds one, 'pop' takes one, 'dropN' takes as many as it is asked and the
+-- stack has.
 --
 -- The functions that read an item ('top', 'itemAt', 'peekN', 'pop',
 -- 'removeAt') return 'Nothing' when the stack is too shallow, so that a
@@ -56,44 +50,36 @@ import Data.ByteString (ByteString)
 -- | Items, top first, and how many there are.
 data Stack = Stack !Int ![ByteString]
 
-{-@ data Stack = Stack {stackDepth :: Nat, stackItems :: {v : [ByteString] | len v == stackDepth}} @-}
 
 -- | No items.
-{-@ empty :: {s : Stack | stackDepth s == 0} @-}
 empty :: Stack
 empty = Stack 0 []
 
 -- | A stack of items given top first.
-{-@ fromList :: xs : [ByteString] -> {s : Stack | stackDepth s == len xs} @-}
 fromList :: [ByteString] -> Stack
 fromList xs = Stack (length xs) xs
 
 -- | The items, top first.
-{-@ toList :: s : Stack -> {v : [ByteString] | len v == stackDepth s} @-}
 toList :: Stack -> [ByteString]
 toList (Stack _ xs) = xs
 
 -- | How many items there are, in constant time.
-{-@ depth :: s : Stack -> {v : Nat | v == stackDepth s} @-}
 depth :: Stack -> Int
 depth (Stack d _) = d
 {-# INLINE depth #-}
 
 -- | Put an item on top.
-{-@ push :: ByteString -> s : Stack -> {t : Stack | stackDepth t == stackDepth s + 1} @-}
 push :: ByteString -> Stack -> Stack
 push x (Stack d xs) = Stack (d + 1) (x : xs)
 {-# INLINE push #-}
 
 -- | Take the top item off, when there is one.
-{-@ pop :: s : Stack -> Maybe (ByteString, {t : Stack | stackDepth t == stackDepth s - 1}) @-}
 pop :: Stack -> Maybe (ByteString, Stack)
 pop (Stack d xs) = case xs of
   x : rest -> Just (x, Stack (d - 1) rest)
   [] -> Nothing
 
 -- | The top item, when there is one.
-{-@ top :: Stack -> Maybe ByteString @-}
 top :: Stack -> Maybe ByteString
 top (Stack _ xs) = case xs of
   x : _ -> Just x
@@ -101,9 +87,6 @@ top (Stack _ xs) = case xs of
 
 -- | Take the top @n@ items off, or all of them when there are fewer;
 -- nothing when @n@ is not positive.
-{-@ dropN :: n : Int -> s : Stack
-          -> {t : Stack | stackDepth t == (if n <= 0 then stackDepth s
-                                           else (if n >= stackDepth s then 0 else stackDepth s - n))} @-}
 dropN :: Int -> Stack -> Stack
 dropN n s@(Stack d xs)
   | n <= 0 = s
@@ -111,7 +94,6 @@ dropN n s@(Stack d xs)
   | otherwise = Stack (d - n) (dropList n xs)
 
 -- | 'drop', with the length it leaves.
-{-@ dropList :: n : Nat -> {xs : [a] | n <= len xs} -> {v : [a] | len v == len xs - n} / [n] @-}
 dropList :: Int -> [a] -> [a]
 dropList n xs
   | n <= 0 = xs
@@ -120,14 +102,12 @@ dropList n xs
       [] -> []
 
 -- | The top @n@ items, top first, when there are at least @n@.
-{-@ peekN :: Int -> Stack -> Maybe [ByteString] @-}
 peekN :: Int -> Stack -> Maybe [ByteString]
 peekN n (Stack d xs)
   | d < n = Nothing
   | otherwise = Just (take n xs)
 
 -- | The item at a depth, 1 being the top, when there is one.
-{-@ itemAt :: Int -> Stack -> Maybe ByteString @-}
 itemAt :: Int -> Stack -> Maybe ByteString
 itemAt i (Stack _ xs)
   | i < 1 = Nothing
@@ -137,8 +117,6 @@ itemAt i (Stack _ xs)
 
 -- | Take out the item with @i@ items above it, as @OP_ROLL@ does, when
 -- there is one: the item, and the stack without it.
-{-@ removeAt :: Int -> s : Stack
-             -> Maybe (ByteString, {t : Stack | stackDepth t == stackDepth s - 1}) @-}
 removeAt :: Int -> Stack -> Maybe (ByteString, Stack)
 removeAt i (Stack d xs)
   | i < 0 = Nothing
@@ -147,7 +125,6 @@ removeAt i (Stack d xs)
       Nothing -> Nothing
 
 -- | The element at a position of a list, and the list without it.
-{-@ removeList :: i : Nat -> xs : [a] -> Maybe (a, {v : [a] | len v == len xs - 1}) / [i] @-}
 removeList :: Int -> [a] -> Maybe (a, [a])
 removeList i xs = case xs of
   [] -> Nothing

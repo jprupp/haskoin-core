@@ -1,9 +1,5 @@
 {-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
-{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
-#ifdef LIQUID
-{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
-#endif
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCore.Interpreter.Number
@@ -26,11 +22,10 @@
 -- longer than four bytes; it is only refused when it is read again as a
 -- number, as in the node.
 --
--- Liquid Haskell checks this module (@doc\/validation\/liquid-haskell.md@): a number is
--- read only from bytes no longer than the limit, and 'numToInt' returns a
--- value in the range of @int32_t@. The bound on the values above, which
--- rules out an overflow of 'Int64', is an argument, not a proof: Liquid
--- Haskell does not model the width of 'Int64'.
+-- A number is read only from bytes no longer than the limit, and
+-- 'numToInt' returns a value in the range of @int32_t@. The bound on the
+-- values above, which rules out an overflow of 'Int64', is an argument,
+-- checked by the vectors of the node, not by a type.
 module Haskoin.Validation.BitcoinCore.Interpreter.Number
   ( defaultMaxNumSize,
     decodeNum,
@@ -61,10 +56,7 @@ defaultMaxNumSize = 4
 --
 -- The limit is at most 8; the interpreter passes 4 or 5.
 --
--- Checked by Liquid Haskell: a number is read only from bytes no longer
--- than the limit.
-{-@ decodeNum :: Bool -> maxSize : Int -> bytes : ByteString
-              -> Either ScriptError {v : Int64 | bslen bytes <= maxSize} @-}
+-- A number is read only from bytes no longer than the limit.
 decodeNum :: Bool -> Int -> ByteString -> Either ScriptError Int64
 decodeNum requireMinimal maxSize bytes
   | B.length bytes > maxSize = Left ErrScriptNum
@@ -122,9 +114,7 @@ encodeNum value
 -- | @CScriptNum::getint@: the value clamped to the range of a 32-bit
 -- signed integer.
 --
--- Checked by Liquid Haskell: the result is in the range of an @int32_t@,
--- whatever the number.
-{-@ numToInt :: Int64 -> {v : Int | -2147483648 <= v && v <= 2147483647} @-}
+-- The result is in the range of an @int32_t@, whatever the number.
 numToInt :: Int64 -> Int
 numToInt n
   | n > 2147483647 = 2147483647

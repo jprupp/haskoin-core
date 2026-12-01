@@ -24,8 +24,8 @@
 -- the node, and each check is made where the node makes it, so that the
 -- error returned is the one the node sets. A push that the script cuts
 -- short fails only when it is reached. The loop over the opcodes is
--- 'Haskoin.Validation.BitcoinCore.Interpreter.Script.walkOps', which Liquid
--- Haskell proves to end on every script. The limits are checked as the node
+-- 'Haskoin.Validation.BitcoinCore.Interpreter.Script.walkOps', which ends
+-- on every script. The limits are checked as the node
 -- does: the size of a push as it is read, the count of opcodes before the
 -- opcode runs, the size of both stacks after each opcode, executed or
 -- not.
@@ -240,8 +240,8 @@ evalScriptSeq flags checker sigVersion execData initial script
           codeStart = 0,
           exec = execData {codeSeparatorPos = 0xffffffff}
         }
-    -- The loop over the opcodes is 'walkOps', which Liquid Haskell proves
-    -- to end. At the end of the script:
+    -- The loop over the opcodes is 'walkOps', which ends on every script.
+    -- At the end of the script:
     finish :: St -> Either ScriptError (Stack, ExecData)
     finish st
       | st.cond.size /= 0 = Left ErrUnbalancedConditional

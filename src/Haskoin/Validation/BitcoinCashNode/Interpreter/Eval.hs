@@ -26,7 +26,7 @@
 -- read beside the C++. The state is the node's: the stack and the
 -- alternate stack (each a t'Stack' of
 -- "Haskoin.Validation.BitcoinCashNode.Interpreter.Stack", a list, top first,
--- with its depth, which Liquid Haskell proves equal to its length), the table of
+-- with its depth, always equal to its length), the table of
 -- functions of upgrade 12, the metrics, and a stack of frames, one for the
 -- script under way and one for each @OP_INVOKE@ not yet returned from.
 -- Each frame has its script, its position, the start of the code that a

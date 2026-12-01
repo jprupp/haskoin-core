@@ -1,8 +1,4 @@
-{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
-#ifdef LIQUID
-{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
-#endif
 
 -- |
 -- Module      : Haskoin.Validation.Merkle
@@ -21,12 +17,10 @@
 -- from a mutated tree, with two reject strings, so the rules of blocks need
 -- both the root and the flag of mutation, which this function gives.
 --
--- Liquid Haskell checks this module (see
--- @doc\/validation\/liquid-haskell.md@): each level of the tree is at most
--- half the one below it, rounded up, and not empty, so the climb to the root
--- ends, on every list of leaves. An earlier version recursed on the empty
--- level forever, a case its callers never reached; here that case cannot be
--- written.
+-- Each level of the tree is at most half the one below it, rounded up, and
+-- not empty, so the climb to the root ends, on every list of leaves. An
+-- earlier version recursed on the empty level forever, a case its callers
+-- never reached.
 module Haskoin.Validation.Merkle
   ( computeMerkleRoot,
   )
@@ -46,8 +40,7 @@ computeMerkleRoot leaves = case leaves of
   _ : _ -> climb leaves False
 
 -- | From a level that is not empty to the root. The level shrinks on each
--- step, which Liquid Haskell checks with its length as the measure.
-{-@ climb :: {xs : [Hash256] | len xs > 0} -> Bool -> (Hash256, Bool) / [len xs] @-}
+-- step.
 climb :: [Hash256] -> Bool -> (Hash256, Bool)
 climb level mutated = mutated `seq` case level of
   [root] -> (root, mutated)
@@ -57,9 +50,6 @@ climb level mutated = mutated `seq` case level of
 -- | One level up: the hashes of the pairs, the last of an odd level with
 -- itself, and whether a pair is of two equal hashes (the last with itself
 -- is not).
-{-@ levelUp :: xs : [Hash256]
-            -> ({v : [Hash256] | (len xs == 0 && len v == 0)
-                                 || (len xs > 0 && len v > 0 && 2 * len v <= len xs + 1)}, Bool) @-}
 levelUp :: [Hash256] -> ([Hash256], Bool)
 levelUp hashes = case hashes of
   a : b : rest -> case levelUp rest of

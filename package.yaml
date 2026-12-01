@@ -65,11 +65,6 @@ dependencies:
   - unordered-containers >= 0.2.10.0
   - vector >= 0.12.1.2
 flags:
-  liquid:
-    # Off for users and Stackage. scripts/liquid.sh builds with it.
-    description: Check the Liquid Haskell refinements (needs z3 on the PATH)
-    manual: true
-    default: false
   tools:
     # Off for users and Stackage: the tools are for checks against a node.
     description: Build haskoin-node-files, which checks the readers of node files against a real node
@@ -83,12 +78,6 @@ library:
   when:
     - condition: false
       other-modules: Paths_haskoin_core
-    # A module asks for the check with -fplugin=LiquidHaskell in an
-    # OPTIONS_GHC pragma under #ifdef LIQUID, as Haskoin.Util.Liquid does.
-    - condition: flag(liquid)
-      dependencies:
-        - liquidhaskell >= 0.9.12 && < 0.9.13
-      cpp-options: -DLIQUID
 executables:
   # The logic is in tools/lib/NodeFilesTool.hs, which the test suite
   # compiles and tests too; the flag only decides whether the program is

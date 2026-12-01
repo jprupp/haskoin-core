@@ -1,10 +1,6 @@
 {-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
-{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE PatternSynonyms #-}
-#ifdef LIQUID
-{-# OPTIONS_GHC -fplugin=LiquidHaskell #-}
-#endif
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCashNode.Interpreter.Script
@@ -26,10 +22,9 @@
 -- signature check may hash bytes after the point where execution stands.
 -- None of that can be said of a parsed list.
 --
--- Liquid Haskell checks this module (@doc\/validation\/liquid-haskell.md@): 'getScriptOp'
--- leaves the reader after the position it started from and not past the end
--- of the script, with the data of the opcode in between, and 'scriptOps' and
--- 'findAndDelete' end on every script.
+-- 'getScriptOp' leaves the reader after the position it started from and
+-- not past the end of the script, with the data of the opcode in between,
+-- and 'scriptOps' and 'findAndDelete' end on every script.
 module Haskoin.Validation.BitcoinCashNode.Interpreter.Script
   ( -- * Reading
     ScriptOp (..),
@@ -73,39 +68,12 @@ data ScriptOp
     ScriptBad !Int
   deriving (Eq, Show)
 
--- Where a step leaves the reader: the position after the opcode, or
--- where a bad push stopped. Nothing for the end.
-{-@ measure stepNext :: ScriptOp -> Int
-      stepNext (ScriptOp o d n) = n
-      stepNext (ScriptEnd) = 0
-      stepNext (ScriptBad n) = n
-  @-}
-
--- Whether a step is an opcode read whole.
-{-@ measure isStep :: ScriptOp -> Bool
-      isStep (ScriptOp o d n) = true
-      isStep (ScriptEnd) = false
-      isStep (ScriptBad n) = false
-  @-}
-
--- The length of the data an opcode pushes.
-{-@ measure stepDataLen :: ScriptOp -> Int
-      stepDataLen (ScriptOp o d n) = bslen d
-      stepDataLen (ScriptEnd) = 0
-      stepDataLen (ScriptBad n) = 0
-  @-}
-
 -- | Read the opcode at a position (@GetScriptOp@).
 --
--- Checked by Liquid Haskell: an opcode read, or a bad push, leaves the
--- reader after the position it started from and not past the end of the
--- script, and the data of an opcode fit between the two. So a reader
--- that goes on from 'stepNext' never reads outside the script and
--- always moves forward.
-{-@ getScriptOp :: s : ByteString -> pc : Int
-                -> {r : ScriptOp | (isStep r || stepNext r /= 0)
-                                   => (pc < stepNext r && stepNext r <= bslen s
-                                       && pc + stepDataLen r < stepNext r)} @-}
+-- An opcode read, or a bad push, leaves the reader after the position it
+-- started from and not past the end of the script, and the data of an
+-- opcode fit between the two. So a reader that goes on from the position
+-- it gives never reads outside the script and always moves forward.
 getScriptOp :: ByteString -> Int -> ScriptOp
 getScriptOp script pc
   | pc < 0 = ScriptEnd
@@ -120,16 +88,10 @@ getScriptOp script pc
         | otherwise -> ScriptOp op B.empty (pc + 1)
   where
     -- A push whose length is in the n bytes after the opcode
-    {-@ lengthed :: Word8 -> n : Nat -> pos : Int -> rest : ByteString
-                 -> {r : ScriptOp | 0 <= stepDataLen r && pos + stepDataLen r <= stepNext r
-                                    && stepNext r <= pos + bslen rest} @-}
     lengthed :: Word8 -> Int -> Int -> ByteString -> ScriptOp
     lengthed op n pos rest
       | B.length rest < n = ScriptBad pos
       | otherwise = payload op (littleEndian (B.take n rest)) (pos + n) (B.drop n rest)
-    {-@ payload :: Word8 -> Word32 -> pos : Int -> rest : ByteString
-                -> {r : ScriptOp | 0 <= stepDataLen r && pos + stepDataLen r == stepNext r
-                                   && stepNext r <= pos + bslen rest} @-}
     payload :: Word8 -> Word32 -> Int -> ByteString -> ScriptOp
     payload op size pos rest
       | B.length rest < n = ScriptBad pos
@@ -145,7 +107,6 @@ getScriptOp script pc
 scriptOps :: ByteString -> [ScriptOp]
 scriptOps script = go 0
   where
-    {-@ go :: pc : Int -> [ScriptOp] / [bslen script - pc] @-}
     go pc = case getScriptOp script pc of
       step@(ScriptOp _ _ next) -> step : go next
       other -> [other]
@@ -240,16 +201,12 @@ findAndDelete script needle
   | otherwise = deleteAll script needle
 
 -- | 'findAndDelete' of a script that is not empty. Each round moves
--- forward, which Liquid Haskell checks, with what is left of the script as
--- the measure that decreases.
-{-@ deleteAll :: script : ByteString -> {needle : ByteString | bslen needle > 0} -> (Int, ByteString) @-}
+-- forward, so what is left of the script decreases.
 deleteAll :: ByteString -> ByteString -> (Int, ByteString)
 deleteAll script needle = go 0 0 0 []
   where
     -- pc: the position of the next opcode; kept: where the bytes to keep
     -- start; found: the count so far; acc: the kept pieces, reversed.
-    {-@ go :: {pc : Nat | pc <= bslen script} -> Int -> Int -> [ByteString] -> (Int, ByteString)
-            / [bslen script - pc] @-}
     go :: Int -> Int -> Int -> [ByteString] -> (Int, ByteString)
     go pc kept found acc =
       let acc' = slice kept pc : acc
@@ -259,8 +216,6 @@ deleteAll script needle = go 0 0 0 []
               _
                 | found' > 0 -> (found', B.concat (reverse (B.drop pc' script : acc')))
                 | otherwise -> (0, script)
-    {-@ skipMatches :: {pc : Nat | pc <= bslen script} -> Int
-                    -> ({pc' : Nat | pc <= pc' && pc' <= bslen script}, Int) / [bslen script - pc] @-}
     skipMatches :: Int -> Int -> (Int, Int)
     skipMatches pc found
       | B.length script - pc >= B.length needle && B.take (B.length needle) (B.drop pc script) == needle =

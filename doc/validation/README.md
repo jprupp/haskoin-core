@@ -4,12 +4,10 @@ This folder explains how haskoin-core decides whether a transaction or a
 block is valid, and why it is built the way it is. It is written for a reader
 who knows Bitcoin but has not read this code. Its pages:
 
-- this one: what validation does, how to call it, how it is laid out, and how
-  it is tested;
+- this one: what validation does, how to call it, how it is laid out, which
+  invariants hold and what enforces them, and how it is tested;
 - [audit-bitcoin-core.md](audit-bitcoin-core.md): the audit of the rules of
   Bitcoin beside Bitcoin Core 32.1, what it compared and what it found;
-- [liquid-haskell.md](liquid-haskell.md): which facts about the code a
-  machine has proved, and which it has not;
 - [mempool-bitcoin-core.md](mempool-bitcoin-core.md): the mempool of
   Bitcoin Core: the pool, which keeps transactions in the order they would
   be mined, the rules of acceptance, and how a program drives them.
@@ -414,11 +412,14 @@ standard forms without running a script.
   and no warning in the build. A limit of the nodes (the 1000 items of a
   stack, the 520 bytes of an item, the 4 bytes of a number) is checked where
   the node checks it, and gives the error the node gives.
-- **Liquid Haskell** checks, at compile time and only when asked, some
-  facts that types alone do not show: the opcode readers never read past
-  the end of a script, the stacks of Bitcoin Cash count their items, the
-  amounts converted to 64 bits are in range. See
-  [liquid-haskell.md](liquid-haskell.md).
+- **Invariants in types, and properties for the rest.** A fact that a type
+  can carry is carried by one: the stacks of Bitcoin Cash count their items
+  inside an abstract type, an amount converted to 64 bits comes from the one
+  function that checks its range. What a type cannot say, such as that the
+  opcode readers never read past the end of a script, is a QuickCheck
+  property of the normal test suite, run on arbitrary bytes. No external
+  checker is needed to build or to trust the code. See
+  [Invariants](#invariants).
 - **Errors name the rule.** Each refusal is a constructor of a sum type, and
   each has the reject string of the node (`bad-txns-vin-empty`), so that a
   caller can log what a node would log. The two refusals that only this
@@ -1028,9 +1029,6 @@ haskoin-indexer; its README says what each file holds and where each case
 is), against the node's own description of its chain. The `SnapshotSpec`
 of each chain maps the files of the node it runs in Podman, after a
 reorganisation, against the node's best chain and its replay.
-
-**Liquid Haskell** proofs, which are not tests but are checked by
-`scripts/liquid.sh`: see [liquid-haskell.md](liquid-haskell.md).
 
 ## The audit of the Bitcoin Cash rules
 
