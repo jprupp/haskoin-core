@@ -108,6 +108,26 @@ cereal and binary instances of its type. See "Changed" below.
   runs it for every `SerialBox`. See "Changed" below.
 - **`GetBlocks` has a `Binary` instance.** It was the one type of the
   library with a `Serialize` instance and no `Binary` instance.
+- **Tests of what the generators make.** The properties of every spec draw
+  their cases from `Haskoin.Util.Arbitrary`, and they pass as well on a
+  generator that never makes a kind of value: with no witness in any
+  generated transaction, the whole suite passed. The new spec
+  `test/Haskoin/Util/ArbitrarySpec.hs` states which kinds each of the main
+  generators makes, and asks for a share of each with `checkCoverage` of
+  QuickCheck, which runs as many cases as it needs to be sure of it: the
+  kinds of output, of input and of address of Bitcoin and of Bitcoin Cash,
+  a witness in the transactions and blocks that may have one and in no
+  other, the other ways of writing a witness list, and every command of
+  `arbitraryMessage`. A generator that stops making a kind now fails a
+  test. The spec found one such gap, fixed below.
+- **`arbitraryTaprootOutput` makes a Taproot output,** in
+  `Haskoin.Util.Arbitrary.Script`, and `arbitraryScriptOutput` draws from
+  it on a network with SegWit. A Taproot output is a witness program of
+  version 1 with 32 bytes and has no constructor of its own, so it came
+  only from `arbitraryWitOutput`, which draws one program in 624 of that
+  form: one output in about 5,000. The properties on outputs, and the
+  outputs of every generated transaction, almost never had one. On Bitcoin
+  one output in nine is now a Taproot output.
 
 ### Changed
 
