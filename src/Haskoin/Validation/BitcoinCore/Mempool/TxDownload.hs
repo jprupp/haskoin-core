@@ -34,7 +34,7 @@
 -- block ('blockConnected', 'blockDisconnected', 'activeTipChange') and
 -- peers coming and going. For a parent refused for its fee, it looks among
 -- the orphans of the same peer for a child to try with it as a package of
--- one parent and one child (t'PackageToValidate').
+-- one parent and one child, a t'PackageToValidate'.
 --
 -- = What the caller gives
 --
