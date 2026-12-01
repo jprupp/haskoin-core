@@ -85,8 +85,8 @@ data Run = Run
     effects :: ![Effect 'Core]
   }
 
--- | The monad of the handlers: a function from the 'Run' before to a
--- result and the 'Run' after, with an early exit: 'Nothing' is a handler
+-- | The monad of the handlers: a function from the t'Run' before to a
+-- result and the t'Run' after, with an early exit: 'Nothing' is a handler
 -- that called 'stop', and keeps what it did up to there. It does what a
 -- state monad with an exception would, written out so that the library
 -- needs no monad transformer.
@@ -122,11 +122,11 @@ stop = M (\r -> (Nothing, r))
 scoped :: M () -> M ()
 scoped (M f) = M (\r -> case f r of (_, r') -> (Just (), r'))
 
--- | A part of the 'Run'.
+-- | A part of the t'Run'.
 gets :: (Run -> a) -> M a
 gets g = M (\r -> (Just (g r), r))
 
--- | Change the 'Run', forcing the new one.
+-- | Change the t'Run', forcing the new one.
 modify' :: (Run -> Run) -> M ()
 modify' g = M (\r -> let !r' = g r in (Just (), r'))
 

@@ -77,8 +77,8 @@
 -- 'Haskoin.Network.Message.putMessage' around a socket: put this machine
 -- between the socket and the framing. Messages received come as a command
 -- and a payload ('Packet'), which 'decodePacket' turns into a
--- 'Haskoin.Network.Message.Message' or the
--- 'Haskoin.Network.Protocol.Types.FrameError' that a protocol machine takes.
+-- t'Haskoin.Network.Message.Message' or the
+-- t'Haskoin.Network.Protocol.Types.FrameError' that a protocol machine takes.
 -- After a fallback to the first transport, the bytes received come out as
 -- they are ('V1Bytes'), for the caller's framing of the first transport;
 -- messages to send are framed by this machine with

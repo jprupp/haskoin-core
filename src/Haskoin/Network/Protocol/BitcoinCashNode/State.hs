@@ -35,7 +35,7 @@
 -- per-peer part of the global @TxRequestTracker@ is a map of this peer's
 -- announcements.
 --
--- Handlers run in 'M', a reader of the options and the environment, a writer
+-- Handlers run in t'M', a reader of the options and the environment, a writer
 -- of t'Effect's in the order the node produces them, and a state. The helpers
 -- 'send', 'misbehaving' and 'disconnect' keep the bookkeeping that every
 -- handler needs in one place: the time of the last send for the inactivity
