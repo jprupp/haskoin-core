@@ -19,6 +19,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Word (Word32, Word64)
 import Haskoin.Address
+import Haskoin.Crypto.Hash (addressHash)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Keys.Extended (XPubKey (..), listToPath)
 import Haskoin.Network.Data
@@ -280,9 +281,7 @@ arbitraryAnyInputOf ::
 arbitraryAnyInputOf keyPair net pkh = do
   (k, p) <- keyPair
   let out
-        | pkh = case addressHash160 (pubKeyAddr p) of
-            Just h -> PayPKHash h
-            Nothing -> error "Could not get Hash160 from address"
+        | pkh = PayPKHash (addressHash (encodeSerial p))
         | otherwise = PayPK p
   (val, op, sh) <- arbitraryInputStuff net
   return (SigInput out val op sh Nothing, k)
@@ -315,7 +314,7 @@ arbitraryMSSigInputWith keyPair params net = do
   let out = PayMulSig (map snd ks) m
   (val, op, sh) <- arbitraryInputStuff net
   perm <- choose (0, n - 1)
-  let ksPerm = map fst $ take m $ permutations ks !! perm
+  let ksPerm = map fst . take m . concat . take 1 . drop perm $ permutations ks
   return (SigInput out val op sh Nothing, ksPerm)
 
 -- | Arbitrary 'SigInput' with 'ScriptOutput' of type 'PaySH' and a
@@ -341,9 +340,7 @@ arbitraryWPKHSigInput :: Network -> Gen (SigInput, PrivateKey)
 arbitraryWPKHSigInput net = do
   (k, p) <- arbitraryKeyPairC
   (val, op, sh) <- arbitraryInputStuff net
-  let out = case addressHash160 (pubKeyAddr p) of
-        Just h -> PayWitnessPKHash h
-        Nothing -> error "Could not get Hash160 from address"
+  let out = PayWitnessPKHash (addressHash (encodeSerial p))
   return (SigInput out val op sh Nothing, k)
 
 -- | Arbitrary 'SigInput' with a 'ScriptOutput' of type
@@ -384,7 +381,7 @@ arbitrarySigningDataOf net sigis = do
   outs <- arbitraryOutputsWithin net (sum (map ((.value) . fst) uSigis)) no
   l <- arbitrary
   perm <- choose (0, length inps - 1)
-  let tx = Tx v (permutations inps !! perm) outs [] l
+  let tx = Tx v (concat (take 1 (drop perm (permutations inps)))) outs [] l
       keys = concatMap snd uSigis
   return (tx, map fst uSigis, keys)
 
@@ -450,7 +447,7 @@ arbitraryPartialTxs net = do
       keys <- vectorOf n arbitraryKeyPair
       perm <- choose (0, length keys - 1)
       let pubKeys = map snd keys
-          prvKeys = take nPrv $ permutations (map fst keys) !! perm
+          prvKeys = take nPrv . concat . take 1 . drop perm $ permutations (map fst keys)
       let so = PayMulSig pubKeys m
       let h =
             fromMaybe

@@ -80,18 +80,16 @@ arbitraryWitnessAddress = do
   len <- choose (2, 40)
   ws <- vectorOf len arbitrary
   let bs = B.pack ws
-  case witnessAddress ver bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary WitnessAddress"
+  -- the version and the length are always valid, so the other address
+  -- is never taken
+  maybe arbitraryWitnessScriptAddress return (witnessAddress ver bs)
 
 -- | Arbitrary Taproot address: witness version 1 with a 32-byte program.
 -- 'arbitraryWitnessAddress' almost never draws that combination.
 arbitraryTaprootAddress :: Gen Address
 arbitraryTaprootAddress = do
   bs <- B.pack <$> vectorOf 32 arbitrary
-  case witnessAddress 1 bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary Taproot address"
+  maybe arbitraryWitnessScriptAddress return (witnessAddress 1 bs)
 
 arbitraryScript32Address :: Gen Address
 arbitraryScript32Address = script32Address <$> arbitraryHash256
@@ -102,17 +100,12 @@ arbitraryTokenAddress :: Gen Address
 arbitraryTokenAddress = do
   (ver, len) <- elements [(2, 20), (3, 20), (3, 32)]
   bs <- B.pack <$> vectorOf len arbitrary
-  case cashAddress ver bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary token-aware address"
+  maybe arbitraryScript32Address return (cashAddress ver bs)
 
 arbitraryCashAddress :: Gen Address
 arbitraryCashAddress = do
   ver <- choose (0, 15)
-  len <- choose (0, 7)
-  let lbs = [20, 24, 28, 32, 40, 48, 56, 64] !! len
+  lbs <- elements [20, 24, 28, 32, 40, 48, 56, 64]
   ws <- vectorOf lbs arbitrary
   let bs = B.pack ws
-  case cashAddress ver bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary CashAddress"
+  maybe arbitraryScript32Address return (cashAddress ver bs)
