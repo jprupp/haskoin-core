@@ -1,0 +1,219 @@
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
+
+-- | A regtest node of Bitcoin Cash Node for the tests that compare the
+-- validation of the library with the node's: the verdict and the reject
+-- reason of its mempool (@testmempoolaccept@) and of its block checks
+-- (@getblocktemplate@ in proposal mode, @submitblock@).
+--
+-- It runs as "BitcoinCore" runs Bitcoin Core: in a rootless Podman
+-- container of [podman-test](https://github.com/jprupp/podman-test), one
+-- node for each group of tests, with its RPC port bridged to a Unix socket
+-- of a pod that has no network. Without Podman the tests are pending, and
+-- say why; set @PODMAN_TEST_SKIP@ to leave them out on purpose.
+--
+-- This module is part of the test suite only, not of the library. It does
+-- not share code with "BitcoinCore", so that the two can change apart.
+module BitcoinCashNode
+  ( -- * Running a node
+    Node,
+    aroundNode,
+    bchnVersion,
+
+    -- * Calls
+    RpcError (..),
+    rpc,
+    at,
+    textAt,
+  )
+where
+
+import Control.Exception (Exception, SomeException, bracket, throwIO, try)
+import Control.Lens ((^?))
+import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.Lens (key)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.ByteString.Char8 qualified as C
+import Data.ByteString.Lazy qualified as BL
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
+import Network.Socket (Socket, close)
+import Network.Socket.ByteString (recv, sendAll)
+import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
+import Test.Podman
+
+-- | A node that runs, and the address of its RPC interface.
+newtype Node = Node Address
+
+-- | Release of Bitcoin Cash Node in the image.
+bchnVersion :: String
+bchnVersion = "29.2.0"
+
+-- | Run a group of tests with a node of its own, after a setup that gives
+-- the tests what they need. The node is started before the first test of
+-- the group and removed after the last, however they end. Without Podman,
+-- each test is pending, and says why.
+--
+-- The first run on a machine builds the image, which downloads Ubuntu and
+-- Bitcoin Cash Node and takes a minute or two; later runs start a node in
+-- a few seconds.
+aroundNode :: (Node -> IO a) -> SpecWith a -> Spec
+aroundNode setup tests = do
+  usable <- runIO podmanUsable
+  case usable of
+    Left why -> around (\_ -> pendingWith ("Bitcoin Cash Node needs Podman: " <> why)) tests
+    Right () -> aroundAll (\test -> withPod nodePod $ \p -> setup (Node (address p "rpc")) >>= test) tests
+
+-- | The pod of a node: ready once the RPC answers.
+nodePod :: PodSpec
+nodePod =
+  (pod "bitcoin-cash-node" [nodeContainer])
+    { ready = [Accepts "rpc", Probe "Bitcoin Cash Node answers RPC calls" answers],
+      readyWithin = 120
+    }
+  where
+    answers p = do
+      r <- try @SomeException (rpc (Node (address p "rpc")) "getblockchaininfo" [])
+      return (either (const False) (const True) r)
+
+-- | The container of a node: chain in memory, no peer, no wallet, and the
+-- relay rules of the main network (@-acceptnonstdtxn=0@), which the
+-- library's 'Haskoin.Validation.BitcoinCashNode.Policy.defaultPolicy'
+-- holds.
+nodeContainer :: ContainerSpec
+nodeContainer =
+  (container "bchnd" image)
+    { entrypoint = Just "/opt/bchn/bin/bitcoind",
+      memory = Just "1g",
+      tmpfs = [("/chain", "512m")],
+      command =
+        [ "-regtest",
+          "-datadir=/chain",
+          "-printtoconsole",
+          "-server",
+          "-rpcuser=test",
+          "-rpcpassword=test",
+          "-rpcbind=0.0.0.0",
+          "-rpcallowip=0.0.0.0/0",
+          "-listen=0",
+          "-disablewallet",
+          "-acceptnonstdtxn=0",
+          "-dbcache=4",
+          "-maxmempool=5",
+          "-par=1",
+          "-rpcthreads=2"
+        ],
+      endpoints = [Bridged "rpc" 18443]
+    }
+
+-- | The image of the node, built from pinned and checked sources only: the
+-- Ubuntu base and snapshot of "BitcoinCore", and the release tarball of
+-- Bitcoin Cash Node from its GitHub releases, checked against the SHA-256
+-- hash pinned here. The hashes are the digests that GitHub gives for the
+-- assets of the release @v29.2.0@; they were not checked against the
+-- signatures of the builders of the node. The binaries need libatomic, from
+-- the same snapshot of the Ubuntu archive.
+image :: Image
+image =
+  Built
+    ImageSpec
+      { name = "haskoin-core-bchnd",
+        containerfile = C.pack (unlines recipe),
+        files = []
+      }
+  where
+    base =
+      "docker.io/library/ubuntu\
+      \@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c"
+    snapshot = "20261101T000000Z"
+    amd64 = "23bbe9ff749136a9b832a2a59023ce76a5391322c1ea2f4f24b5b91f035081bc"
+    arm64 = "27e177e5a07dc78c2c0d18798ea2e3925111955509ecdc476e828e7ce8f46383"
+    url =
+      "https://github.com/bitcoin-cash-node/bitcoin-cash-node/releases/download/v"
+        <> bchnVersion
+        <> "/bitcoin-cash-node-"
+        <> bchnVersion
+        <> "-$a-linux-gnu.tar.gz"
+    recipe =
+      [ "FROM " <> base,
+        "ARG TARGETARCH",
+        "RUN apt-get update --error-on=any \\",
+        " && apt-get install -y --no-install-recommends ca-certificates \\",
+        " && apt-get update --error-on=any --snapshot " <> snapshot <> " \\",
+        " && apt-get install -y --no-install-recommends --snapshot " <> snapshot <> " ca-certificates curl libatomic1 \\",
+        " && rm -rf /var/lib/apt/lists/*",
+        "RUN set -eu; \\",
+        " case \"$TARGETARCH\" in \\",
+        "  amd64) a=x86_64; h=" <> amd64 <> ";; \\",
+        "  arm64) a=aarch64; h=" <> arm64 <> ";; \\",
+        "  *) echo \"unsupported architecture $TARGETARCH\"; exit 1;; \\",
+        " esac; \\",
+        " curl -fsSL -o /tmp/release.tar.gz \"" <> url <> "\"; \\",
+        " echo \"$h  /tmp/release.tar.gz\" | sha256sum -c -; \\",
+        " mkdir -p /opt/bchn; \\",
+        " tar -xzf /tmp/release.tar.gz -C /opt/bchn --strip-components=1; \\",
+        " rm /tmp/release.tar.gz"
+      ]
+
+-- | An error that the node gave for a call: the method, and the error.
+data RpcError = RpcError !Text !Value
+  deriving (Show)
+
+instance Exception RpcError
+
+-- | Call a method of the node, and give its result: one JSON-RPC call as
+-- one request of HTTP 1.0 on a connection of its own, as "BitcoinCore"
+-- does it.
+rpc :: Node -> Text -> [Value] -> IO Value
+rpc (Node addr) method params = do
+  answer <- bracket (connectTo addr) close $ \s -> do
+    sendAll s request
+    receiveAll s
+  let body = B.drop 4 (snd (B.breakSubstring "\r\n\r\n" answer))
+  case eitherDecodeStrict @Value body of
+    Left e -> fail ("Bitcoin Cash Node gave no JSON for " <> T.unpack method <> ": " <> e)
+    Right v -> case (v ^? key "error", v ^? key "result") of
+      (Just Null, Just r) -> return r
+      (Just e, _) -> throwIO (RpcError method e)
+      _ -> fail ("Bitcoin Cash Node gave no result for " <> T.unpack method)
+  where
+    payload =
+      BL.toStrict . encode $
+        object ["jsonrpc" .= ("1.0" :: Text), "id" .= ("test" :: Text), "method" .= method, "params" .= params]
+    request =
+      mconcat
+        [ "POST / HTTP/1.0\r\n",
+          -- test:test, the user and password of the node
+          "Authorization: Basic dGVzdDp0ZXN0\r\n",
+          "Content-Type: application/json\r\n",
+          "Content-Length: " <> encodeUtf8 (T.pack (show (B.length payload))) <> "\r\n",
+          "\r\n",
+          payload
+        ]
+
+-- | All that comes on a connection until the node closes it.
+receiveAll :: Socket -> IO ByteString
+receiveAll s = B.concat <$> go
+  where
+    go =
+      recv s 65536 >>= \case
+        "" -> return []
+        chunk -> (chunk :) <$> go
+
+-- | The field of an object that a call gave, or a failure that names it.
+at :: Text -> Value -> IO Value
+at k v = maybe (fail ("No field " <> T.unpack k <> " in " <> show v)) return (v ^? key (Key.fromText k))
+
+-- | The text field of an object that a call gave.
+textAt :: Text -> Value -> IO Text
+textAt k v =
+  at k v >>= \case
+    String t -> return t
+    other -> fail ("The field " <> T.unpack k <> " is not text: " <> show other)

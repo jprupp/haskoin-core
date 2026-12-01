@@ -235,6 +235,7 @@ test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      BitcoinCashNode
       BitcoinCore
       Haskoin.Address.Bech32Spec
       Haskoin.Address.CashAddrSpec
@@ -264,6 +265,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.BlockSpec
       Haskoin.Validation.BitcoinCashNode.EdgeSpec
       Haskoin.Validation.BitcoinCashNode.InterpreterSpec
+      Haskoin.Validation.BitcoinCashNode.NodeSpec
       Haskoin.Validation.BitcoinCashNode.NumberSpec
       Haskoin.Validation.BitcoinCashNode.PolicySpec
       Haskoin.Validation.BitcoinCashNode.ScenarioSpec
