@@ -898,7 +898,16 @@ withWitness w (Tx v i o _ l) = Tx v i o w l
 
 -- | The coins a transaction of a case spends, as the library sees them.
 viewOf :: [Spent] -> Map.Map OutPoint Utxo
-viewOf ss = Map.fromList [(s.outpoint, u) | s <- ss, Just u <- [s.coin]]
+viewOf ss = Map.fromList [(s.outpoint, u) | s <- ss, Just u <- [s.coin], stored u]
+
+-- | Whether the node keeps a coin in its set: not one whose locking script
+-- begins with @OP_RETURN@ or is over 10,000 bytes, which can never be
+-- spent (@CScript::IsUnspendable@, which @AddCoins@ skips). The harness
+-- funds such coins, but they do not exist for the node.
+stored :: Utxo -> Bool
+stored u = not (B.take 1 s == B.singleton 0x6a || B.length s > 10000)
+  where
+    s = u.output.script
 
 -- | The fee of a transaction, when every coin is known and it is in range.
 feeOf :: [Spent] -> Tx -> Integer
