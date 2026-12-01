@@ -416,9 +416,13 @@ spec = do
     it "deriveCompatWitnessAddr gives no address on a network without SegWit" $
       forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
         (fst <$> deriveCompatWitnessAddr' net xpub2 (idx 0)) `shouldBe` Nothing
-    it "deriveAddrs lists children from the start index and wraps around" $ do
+    it "deriveAddrs lists children from the start index and ends at the last index" $ do
       map lst3 (take 3 (deriveAddrs' xpub2 (idx 0x7ffffffe)))
-        `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff, idx 0]
+        `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map lst3 (take 2 (deriveAddrs' xpub2 maxBound)) `shouldBe` [maxBound]
+      -- the last child is the one of index 2^31 - 1
+      map (\(_, k, _) -> k) (take 2 (deriveAddrs' xpub2 maxBound))
+        `shouldBe` [(pubSubKey' xpub2 0x7fffffff).key]
       map addressAndIndex (take 1 (deriveAddrs' xpub2 (idx 5)))
         `shouldBe` [(Just "16KmCWXw8kPgr9nnvETXoqzmsYcvscXfGL", 5)]
     it "deriveWitnessAddrs lists witness addresses with their index" $
@@ -427,9 +431,13 @@ spec = do
     it "deriveCompatWitnessAddrs lists wrapped witness addresses with their index" $
       (map addressAndIndex . take 1 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 5))
         `shouldBe` Just [(Just "3FzrsDTC8KiEsBeBTrhDnJoJYvkDpWaWR6", 5)]
-    it "deriveCompatWitnessAddrs lists children from the start index and wraps around" $
+    it "deriveCompatWitnessAddrs lists children from the start index and ends at the last index" $
       (map lst3 . take 3 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 0x7ffffffe))
-        `shouldBe` Just [idx 0x7ffffffe, idx 0x7fffffff, idx 0]
+        `shouldBe` Just [idx 0x7ffffffe, idx 0x7fffffff]
+    it "deriveWitnessAddrs and derivePathAddrs end at the last index" $ do
+      map lst3 (take 3 (deriveWitnessAddrs' xpub2 (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map lst3 (take 3 (derivePathAddrs' xpub2 (Deriv :/ idx 0) (idx 0x7ffffffe)))
+        `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
     it "deriveCompatWitnessAddrs gives no list on a network without SegWit" $
       -- Only whether there is a list is compared: the list has no end, and
       -- a failure must not print it
@@ -437,11 +445,18 @@ spec = do
         isNothing (deriveCompatWitnessAddrs' net xpub2 (idx 5)) `shouldBe` True
     it "prvSubKeys, pubSubKeys and hardSubKeys list children with their index" $ do
       let m = makeXPrvKey' (fromJust (decodeHex m1))
-      map snd (take 3 (prvSubKeys' m (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff, idx 0]
+      map snd (take 3 (prvSubKeys' m (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map snd (take 3 (pubSubKeys' xpub2 (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map snd (take 2 (hardSubKeys' m maxBound)) `shouldBe` [maxBound]
+      map ((.index) . fst) (take 2 (hardSubKeys' m maxBound)) `shouldBe` [0xffffffff]
       map snd (take 2 (hardSubKeys' m (idx 0))) `shouldBe` [idx 0, idx 1]
       map ((.index) . fst) (take 1 (hardSubKeys' m (idx 1))) `shouldBe` [0x80000001]
       map (\(k, i) -> (addrToText btc (xPubAddr k), i)) (take 1 (pubSubKeys' xpub2 (idx 0)))
         `shouldBe` [(Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ", idx 0)]
+    it "indicesFrom runs through the soft indices from the start to the last" $ do
+      take 3 (indicesFrom (idx 0x7ffffffe)) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      take 2 (indicesFrom maxBound) `shouldBe` [maxBound]
+      take 2 (indicesFrom (idx 0)) `shouldBe` [idx 0, idx 1]
     it "cycleIndex runs through the soft indices from the start and wraps around" $ do
       take 3 (cycleIndex (idx 0x7ffffffe)) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff, idx 0]
       take 2 (cycleIndex (idx 0)) `shouldBe` [idx 0, idx 1]
@@ -523,9 +538,16 @@ spec = do
       -- the 2-of-2 of m/1/0 of vectors 1 and 2, as below
       (addrToText btc . fst <$> derivePathMSAddr [atDepth 253 xpub1, atDepth 253 xpub2] (Deriv :/ idx 1) 2 (idx 0))
         `shouldBe` Right (Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4")
-    it "deriveMSAddrs lists from the start index and wraps around after 2^31 - 1" $
+    it "deriveMSAddrs and derivePathMSAddrs list from the start index and end at 2^31 - 1" $ do
       (map lst3 . take 3 <$> deriveMSAddrs [xpub1, xpub2] 2 (idx 0x7ffffffe))
-        `shouldBe` Right [idx 0x7ffffffe, idx 0x7fffffff, idx 0]
+        `shouldBe` Right [idx 0x7ffffffe, idx 0x7fffffff]
+      (map lst3 . take 3 <$> derivePathMSAddrs [xpub1, xpub2] (Deriv :/ idx 1) 2 (idx 0x7ffffffe))
+        `shouldBe` Right [idx 0x7ffffffe, idx 0x7fffffff]
+    it "xPubKeyHash is the hash of the addresses of the key, and pubKeyHash of its public key" $ do
+      p2wpkhAddr (xPubKeyHash xpub2) `shouldBe` xPubWitnessAddr xpub2
+      p2pkhAddr (xPubKeyHash xpub2) `shouldBe` xPubAddr xpub2
+      p2shP2wpkhAddr btc (xPubKeyHash xpub2) `shouldBe` xPubCompatWitnessAddr btc xpub2
+      pubKeyHash (wrapPubKey True xpub2.key) `shouldBe` xPubKeyHash xpub2
   describe "Address derivation below a path" $ do
     -- vector 2: m/0/0 has public key 0205c889…ef8c
     it "derivePathAddr derives the address of a child below a soft path" $ do

@@ -62,6 +62,7 @@ module Haskoin.Address
     bech32ToAddr,
     cashToAddr,
     base58ToAddr,
+    pubKeyHash,
     pubKeyAddr,
     pubKeyWitnessAddr,
     pubKeyCompatWitnessAddr,
@@ -682,7 +683,11 @@ legacyAddress net version hash =
       | version == net.scriptPrefix, hasScript32 net -> Script32Address <$> decodeHash hash
     _ -> Nothing
 
--- | HASH160 of a public key in its serialized form.
+-- | HASH160 of a public key in its serialized form, compressed or not as
+-- the key says: the hash of a pay-to-public-key-hash address
+-- ('pubKeyAddr'), and for a compressed key of its P2WPKH and nested
+-- P2SH-P2WPKH addresses. For an extended key, @xPubKeyHash@ of
+-- "Haskoin.Crypto.Keys.Extended".
 pubKeyHash :: PublicKey -> Hash160
 pubKeyHash = addressHash . encodeSerial
 

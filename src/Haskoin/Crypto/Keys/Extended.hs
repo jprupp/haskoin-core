@@ -76,6 +76,7 @@ module Haskoin.Crypto.Keys.Extended
     xPubAddr,
     xPubWitnessAddr,
     xPubCompatWitnessAddr,
+    xPubKeyHash,
     xPubExport,
     xPrvExport,
     xPubImport,
@@ -94,6 +95,7 @@ module Haskoin.Crypto.Keys.Extended
     deriveCompatWitnessAddrs,
     deriveMSAddr,
     deriveMSAddrs,
+    indicesFrom,
     cycleIndex,
 
     -- ** Indices of path steps
@@ -531,7 +533,11 @@ xPubCompatWitnessAddr :: Network -> XPubKey -> Maybe Address
 xPubCompatWitnessAddr net xkey =
   p2shP2wpkhAddr net (xPubKeyHash xkey)
 
--- | HASH160 of the compressed public key of an extended public key.
+-- | HASH160 of the compressed public key of an extended public key: what a
+-- pay-to-public-key-hash, a P2WPKH and a nested P2SH-P2WPKH address of the
+-- key hold ('Haskoin.Address.p2pkhAddr', 'Haskoin.Address.p2wpkhAddr',
+-- 'Haskoin.Address.p2shP2wpkhAddr'), and what an output script or an index
+-- by key hash is built from.
 xPubKeyHash :: XPubKey -> Hash160
 xPubKeyHash xkey = addressHash (encodeSerial (wrapPubKey True xkey.key))
 
@@ -590,8 +596,10 @@ xPrvWif net xkey = toWif net (wrapSecKey True xkey.key)
 
 {- Derivation helpers -}
 
--- | Cyclic list of all private soft child key derivations of a parent key
--- starting from an offset index.
+-- | List of all private soft child key derivations of a parent key, from
+-- an offset index to the last index, 2^31 - 1 ('indicesFrom'): the list
+-- ends there, and does not go round to index 0, which would give again
+-- the children a wallet has already used.
 --
 -- 'Left' for a parent at depth 255, which has no child. The list leaves out
 -- an index at which the child is invalid, and goes on with the next one, as
@@ -600,24 +608,25 @@ xPrvWif net xkey = toWif net (wrapSecKey True xkey.key)
 prvSubKeys :: XPrvKey -> PathIndex -> Either String [(XPrvKey, PathIndex)]
 prvSubKeys k = childList k.depth (prvSubKey k)
 
--- | Cyclic list of all public soft child key derivations of a parent key
--- starting from an offset index. Fails and lists as 'prvSubKeys' does.
+-- | List of all public soft child key derivations of a parent key, from an
+-- offset index to the last index. Fails and lists as 'prvSubKeys' does.
 pubSubKeys :: XPubKey -> PathIndex -> Either String [(XPubKey, PathIndex)]
 pubSubKeys k = childList k.depth (pubSubKey k)
 
--- | Cyclic list of all hard child key derivations of a parent key starting
--- from an offset index. Fails and lists as 'prvSubKeys' does.
+-- | List of all hard child key derivations of a parent key, from an offset
+-- index (without the hard bit) to the last index. Fails and lists as
+-- 'prvSubKeys' does.
 hardSubKeys :: XPrvKey -> PathIndex -> Either String [(XPrvKey, PathIndex)]
 hardSubKeys k = childList k.depth (hardSubKey k)
 
 -- | The children of a key at a depth, from a start index on, through a
--- derivation: 'Left' when the key has no child, and an endless list without
--- the invalid children otherwise.
+-- derivation: 'Left' when the key has no child, and otherwise the list to
+-- the last index, without the invalid children.
 childList ::
   Word8 -> (PathIndex -> Either String a) -> PathIndex -> Either String [(a, PathIndex)]
 childList depth derive start = do
   _ <- nextDepth depth
-  return [(c, i) | i <- cycleIndex start, Right c <- [derive i]]
+  return [(c, i) | i <- indicesFrom start, Right c <- [derive i]]
 
 -- | Derive a standard address from an extended public key and an index.
 -- 'Left' as 'pubSubKey' gives it, for a key at depth 255 and for an invalid
@@ -647,8 +656,8 @@ deriveCompatWitnessAddr net k i = do
 noSegWit :: Network -> String
 noSegWit net = "No SegWit address on network " <> net.name
 
--- | Cyclic list of all addresses derived from a public key starting from an
--- offset index.
+-- | List of all addresses derived from a public key, from an offset index
+-- to the last index, 2^31 - 1, where it ends ('indicesFrom').
 --
 -- 'Left' for a key at depth 255, which has no child. The list leaves out an
 -- index at which BIP 32 calls the child key invalid, less than once in
@@ -657,15 +666,15 @@ noSegWit net = "No SegWit address on network " <> net.name
 deriveAddrs :: XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
 deriveAddrs k = fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveAddr k)
 
--- | Cyclic list of all SegWit P2WPKH addresses derived from a public key
--- starting from an offset index. Fails and lists as 'deriveAddrs' does.
+-- | List of all SegWit P2WPKH addresses derived from a public key, from an
+-- offset index to the last index. Fails and lists as 'deriveAddrs' does.
 deriveWitnessAddrs ::
   XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
 deriveWitnessAddrs k =
   fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveWitnessAddr k)
 
--- | Cyclic list of all backwards-compatible SegWit P2SH-P2WPKH addresses
--- derived from a public key starting from an offset index. Fails and lists
+-- | List of all backwards-compatible SegWit P2SH-P2WPKH addresses derived
+-- from a public key, from an offset index to the last index. Fails and lists
 -- as 'deriveAddrs' does, and fails on a network without SegWit: there is no
 -- list there, not an empty one, so that a caller cannot take it for a
 -- wallet without addresses.
@@ -674,7 +683,7 @@ deriveCompatWitnessAddrs ::
 deriveCompatWitnessAddrs net k start = do
   -- Whether an address exists depends on the network, not on the key. One
   -- check on the parent key therefore covers the whole list, which stays
-  -- lazy and endless.
+  -- lazy.
   _ <- maybeToEither (noSegWit net) (xPubCompatWitnessAddr net k)
   map (\((a, key), i) -> (a, key, i)) <$> childList k.depth (deriveCompatWitnessAddr net k) start
 
@@ -706,9 +715,10 @@ deriveMSAddr keys m i = do
   addr <- payToScriptAddress rdm
   return (addr, rdm)
 
--- | Cyclic list of all multisig addresses derived from a list of public keys,
--- a number of required signatures /m/ and starting from an offset index. The
--- derivation type is a public, soft derivation. Fails as 'deriveMSAddr' does.
+-- | List of all multisig addresses derived from a list of public keys, a
+-- number of required signatures /m/, from an offset index to the last
+-- index. The derivation type is a public, soft derivation. Fails as
+-- 'deriveMSAddr' does.
 --
 -- The list leaves out an index at which a key has no valid child, and goes
 -- on with the next one, as BIP 32 asks of a wallet. That happens less than
@@ -721,16 +731,28 @@ deriveMSAddrs ::
 deriveMSAddrs keys m start = do
   -- Whether an address can be made depends on the keys and on m, which are
   -- the same for every index of the list. One check therefore covers the
-  -- whole list, which stays lazy and endless.
+  -- whole list, which stays lazy.
   _ <- deriveMSAddr keys m start
   return
     [ (a, rdm, i)
-    | i <- cycleIndex start,
+    | i <- indicesFrom start,
       Right (a, rdm) <- [deriveMSAddr keys m i]
     ]
 
+-- | Every index from the given one to the last, 2^31 - 1, in order: the
+-- indices of the lists of children and addresses ('pubSubKeys',
+-- 'deriveAddrs' and the others), which end at the last index. There are
+-- 2^31 - i of them, so a caller takes what it needs ('take') and never
+-- reaches the end in practice; but a list that went on from index 0, as
+-- 'cycleIndex' does, would give again keys that a wallet has already
+-- handed out, for addresses that others may still pay.
+indicesFrom :: PathIndex -> [PathIndex]
+indicesFrom (PathIndex i) = map PathIndex [i .. 0x7fffffff]
+
 -- | Helper function to go through derivation indices: every index below
--- 2^31, from the given one on, around and around. Version 3.0.0 threw
+-- 2^31, from the given one on, around and around. The lists of children
+-- and addresses do not use it since 4.0.0: they end at the last index
+-- ('indicesFrom'). Version 3.0.0 threw
 -- @DerivationException@ for an index with the hard bit set. A t'PathIndex'
 -- has no such index, so the list always exists.
 cycleIndex :: PathIndex -> [PathIndex]
@@ -1244,7 +1266,7 @@ applyPath path key =
 derivePathAddr :: XPubKey -> SoftPath -> PathIndex -> Either String (Address, PubKey)
 derivePathAddr key path i = derivePubPath path key >>= (`deriveAddr` i)
 
--- | Cyclic list of all addresses derived from a given parent path and starting
+-- | List, to the last index, of all addresses derived from a given parent path and starting
 -- from the given offset index. Fails as 'derivePathAddr' does, and lists as
 -- 'deriveAddrs' does.
 derivePathAddrs ::
@@ -1266,7 +1288,7 @@ derivePathMSAddr keys path m i = do
   parents <- mapM (derivePubPath path) keys
   deriveMSAddr parents m i
 
--- | Cyclic list of all multisig addresses derived from a given parent path and
+-- | List, to the last index, of all multisig addresses derived from a given parent path and
 -- starting from the given offset index. The number of required signatures
 -- (m in m of n) is also needed. Fails as 'derivePathMSAddr' does, and lists
 -- as 'deriveMSAddrs' does. The keys below the path are derived once, not
