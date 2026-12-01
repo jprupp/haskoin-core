@@ -31,8 +31,6 @@ module Haskoin.Util.Helpers
     -- * Maybe & Either Helpers
     eitherToMaybe,
     maybeToEither,
-    liftEither,
-    liftMaybe,
 
     -- * Other Helpers
     updateIndex,
@@ -74,7 +72,6 @@ module Haskoin.Util.Helpers
 where
 
 import Control.Monad
-import Control.Monad.Except (ExceptT (..), liftEither)
 import Data.Aeson (eitherDecodeFileStrict)
 import Data.Aeson.Encoding
 import Data.Aeson.Types
@@ -336,10 +333,6 @@ eitherToMaybe _ = Nothing
 -- 'Right' and 'Nothing' is mapped to 'Left'. Default 'Left' required.
 maybeToEither :: b -> Maybe a -> Either b a
 maybeToEither err = maybe (Left err) Right
-
--- | Lift a 'Maybe' computation into the 'ExceptT' monad.
-liftMaybe :: (Monad m) => b -> Maybe a -> ExceptT b m a
-liftMaybe err = liftEither . maybeToEither err
 
 -- Various helpers
 

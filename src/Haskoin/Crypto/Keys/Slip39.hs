@@ -94,10 +94,8 @@ module Haskoin.Crypto.Keys.Slip39
   )
 where
 
-import Control.Monad (foldM, forM, forM_, replicateM, unless, when)
+import Control.Monad (foldM, forM, forM_, unless, when)
 import Control.Monad.IO.Class (MonadIO, liftIO)
-import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE)
 import Crypto.Hash (SHA256)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac)
@@ -790,32 +788,45 @@ generateSharesFrom ::
   Text ->
   ByteString ->
   m (Either String [[Share]])
-generateSharesFrom randomBytes scheme ext iterExponent passphrase secret = runExceptT $ do
-  ExceptT . return $ do
-    checkScheme scheme
-    checkRange "iteration exponent" 0 15 iterExponent
-    checkSecretLength "master secret" secret
-    _ <- checkPassphrase passphrase
-    return ()
-  idBytes <- draw 2
-  let identifier = fromIntegral (bytesToInteger idBytes .&. 0x7fff)
-  randoms <- mapM drawSplitRandom (schemeThresholds scheme)
-  ExceptT . return $ generateSharesWith scheme identifier ext iterExponent passphrase secret randoms
+generateSharesFrom randomBytes scheme ext iterExponent passphrase secret =
+  case checks of
+    Left e -> return (Left e)
+    Right () ->
+      draw 2 `andThen` \idBytes ->
+        let identifier = fromIntegral (bytesToInteger idBytes .&. 0x7fff)
+         in drawAll (map drawSplitRandom (schemeThresholds scheme)) `andThen` \randoms ->
+              return (generateSharesWith scheme identifier ext iterExponent passphrase secret randoms)
   where
+    checks = do
+      checkScheme scheme
+      checkRange "iteration exponent" 0 15 iterExponent
+      checkSecretLength "master secret" secret
+      _ <- checkPassphrase passphrase
+      return ()
+    -- The next draw, on the 'Right' of the last: the first refusal stops
+    -- the draws
+    andThen m k = m >>= either (return . Left) k
+    -- Draws one after the other, in order
+    drawAll [] = return (Right [])
+    drawAll (d : ds) = d `andThen` \x -> fmap (x :) <$> drawAll ds
     -- The bytes asked of the source, which must give as many as asked
-    draw 0 = return B.empty
+    draw 0 = return (Right B.empty)
     draw n = do
-      bytes <- lift (randomBytes n)
-      unless (B.length bytes == n) $
-        throwE ("The source of random bytes gave " <> show (B.length bytes) <> " bytes where " <> show n <> " were asked for")
-      return bytes
+      bytes <- randomBytes n
+      return $
+        if B.length bytes == n
+          then Right bytes
+          else
+            Left $
+              unwords
+                ["The source of random bytes gave", show (B.length bytes), "bytes where", show n, "were asked for"]
     -- The random values of one split: the random shares, then the random
     -- part of the digest share
-    drawSplitRandom threshold = do
+    drawSplitRandom threshold =
       let (count, shareLength, randomPartLength) = splitRandomSizes threshold (B.length secret)
-      shares <- replicateM count (draw shareLength)
-      randomPart <- draw randomPartLength
-      return SplitRandom {randomShares = shares, digestRandom = randomPart}
+       in drawAll (replicate count (draw shareLength)) `andThen` \shares ->
+            draw randomPartLength `andThen` \randomPart ->
+              return (Right SplitRandom {randomShares = shares, digestRandom = randomPart})
 
 -- | The share mnemonics of a master secret under a scheme, one list per
 -- group: 'generateShares' encoded.

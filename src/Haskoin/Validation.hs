@@ -1,5 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -180,10 +181,6 @@ module Haskoin.Validation
   )
 where
 
-import Control.Monad (forM)
-import Control.Monad.Except (throwError)
-import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bits ((.&.))
 import Data.HashMap.Strict qualified as HashMap
 import Data.HashSet qualified as HashSet
@@ -254,20 +251,28 @@ lockTimeHeights height view txs =
 -- any other height. A height above the block is left out. 'Left' when the
 -- store lacks a block of the chain.
 chainContextAt :: (BlockHeaders m) => BlockNode -> [BlockHeight] -> m (Either String ChainContext)
-chainContextAt parent heights = runExceptT $ do
-  past <- ExceptT (mtp parent)
-  times <- forM (filter (<= parent.height) heights) $ \h -> do
-    found <- lift (getAncestor h parent)
-    node <- maybe (throwError ("The store has no block at height " <> show h)) return found
-    t <- ExceptT (mtp node)
-    return (h, t)
-  let table = Map.fromList times
-  return
-    ChainContext
-      { height = parent.height + 1,
-        medianTimePast = past,
-        medianTimeAt = \h -> Map.lookup h table
-      }
+chainContextAt parent heights =
+  mtp parent >>= \case
+    Left e -> return (Left e)
+    Right past -> fmap (context past) <$> times [] (filter (<= parent.height) heights)
+  where
+    context past found =
+      let table = Map.fromList found
+       in ChainContext
+            { height = parent.height + 1,
+              medianTimePast = past,
+              medianTimeAt = \h -> Map.lookup h table
+            }
+    -- the median time past at each height, in order; the first block that
+    -- the store lacks, or whose own median time past it cannot give, stops
+    times acc [] = return (Right (reverse acc))
+    times acc (h : hs) =
+      getAncestor h parent >>= \case
+        Nothing -> return (Left ("The store has no block at height " <> show h))
+        Just node ->
+          mtp node >>= \case
+            Left e -> return (Left e)
+            Right t -> times ((h, t) : acc) hs
 
 -- | 'chainContextAt' for a block whose parent is this node, with the heights
 -- that the block needs, given the view of the coins it spends.

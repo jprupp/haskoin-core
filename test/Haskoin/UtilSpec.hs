@@ -9,7 +9,6 @@
 module Haskoin.UtilSpec (spec) where
 
 import Control.Exception (evaluate)
-import Control.Monad.Except (ExceptT, runExceptT)
 import Data.Aeson
 import Data.Aeson.Encoding (encodingToLazyByteString)
 import Data.ByteString (ByteString)
@@ -191,11 +190,6 @@ spec =
     describe "Maybe and Either" $ do
       prop "eitherToMaybe" testEitherToMaybe
       prop "maybeToEither" testMaybeToEither
-      it "liftMaybe and liftEither lift into ExceptT" $ do
-        runExceptT (liftMaybe ("none" :: String) (Just (1 :: Int))) `shouldReturn` Right 1
-        runExceptT (liftMaybe ("none" :: String) (Nothing :: Maybe Int)) `shouldReturn` Left "none"
-        runExceptT (liftEither (Right (2 :: Int)) :: ExceptT' Int) `shouldReturn` Right 2
-        runExceptT (liftEither (Left "bad") :: ExceptT' Int) `shouldReturn` Left "bad"
 
     describe "updateIndex" $ do
       it "changes the element at the index, and nothing when the index is out of range" $ do
@@ -444,10 +438,6 @@ spec =
         length parsed `shouldSatisfy` (> 0)
       it "readTestFile raises an error for a file that is not there" $
         (readTestFile "no-such-file.json" :: IO Value) `shouldThrow` anyException
-
-type ExceptT' a = ExceptTString a
-
-type ExceptTString a = ExceptT String IO a
 
 -- | integerToBS takes no negative number, so the absolute value is tested.
 bytesOfNonNegative :: Integer -> Bool
