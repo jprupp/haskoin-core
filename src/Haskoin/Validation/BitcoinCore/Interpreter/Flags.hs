@@ -61,7 +61,6 @@ module Haskoin.Validation.BitcoinCore.Interpreter.Flags
 where
 
 import Data.Bits (complement, setBit, testBit, (.&.), (.|.))
-import Data.List (foldl')
 import Data.Text (Text)
 import Data.Word (Word64)
 
