@@ -31,6 +31,11 @@
 -- it can, and the range is checked after each operation as the node checks
 -- it. Division and remainder truncate toward zero, as in C++ ('quot' and
 -- 'rem'); shifts to the right round toward minus infinity, as in C++20.
+--
+-- Liquid Haskell checks this module (@doc\/validation\/liquid-haskell.md@): a number is
+-- read only from bytes no longer than the size asked for, and 'clampInt32'
+-- and 'toInt64Clamped' return values in the range of their type, so that
+-- their conversion from 'Integer' never wraps around.
 module Haskoin.Validation.BitcoinCashNode.Interpreter.Number
   ( -- * Limits
     maxIntegerSizeLegacy,

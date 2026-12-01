@@ -40,7 +40,7 @@ pragma under `#ifdef LIQUID`). It recompiles every module on each run, so that
 every checked module is checked again, and prints at the end:
 
 ```
-Liquid Haskell: modules verified SAFE (7 of 7 that ask for it):
+Liquid Haskell: modules verified SAFE (8 of 8 that ask for it):
   Haskoin.Util.Liquid
   Haskoin.Validation.Amount
   Haskoin.Validation.BitcoinCashNode.Interpreter.Number
@@ -48,7 +48,8 @@ Liquid Haskell: modules verified SAFE (7 of 7 that ask for it):
   Haskoin.Validation.BitcoinCashNode.Interpreter.Stack
   Haskoin.Validation.BitcoinCore.Interpreter.Number
   Haskoin.Validation.BitcoinCore.Interpreter.Script
-Time: 65 s; peak memory of one process: 1001 MB
+  Haskoin.Validation.Merkle
+Time: 66 s; peak memory of one process: 1008 MB
 ```
 
 It exits with a non-zero status if any module that asks for the check is not
@@ -73,6 +74,7 @@ one module at a time and a limit of ten minutes.
 | `decodeNum` succeeds only on bytes no longer than its limit | `BitcoinCore.Interpreter.Number` | No number longer than 4 bytes (5 for the lock-time opcodes) is ever read. |
 | `clampInt32` and `toInt64Clamped` return values in the range of `int32_t` and `int64_t` | `BitcoinCashNode.Interpreter.Number` | `getint32` and `getint64` of the node; the conversion from `Integer` never wraps around. |
 | `decodeNumber` and `checkNumberEncoding` succeed only on bytes no longer than the size given | `BitcoinCashNode.Interpreter.Number` | No script number longer than its limit (4, 5, 8 or 10,000 bytes) is read. |
+| Each level of the merkle tree is not empty and at most half the level below, rounded up; the climb to the root ends | `Merkle` | `ComputeMerkleRoot` of both nodes, used for the merkle root of every block and the witness root of Bitcoin, ends on every list of transactions, the empty list included (zero root). |
 | `toMoney` returns a `Word64` equal to its argument and in [0, MAX_MONEY] | `Amount` | The fee of a transaction (`checkTxInputs`) and the fees of a block (`connectBlock` on both chains) are converted to `Word64` only when in `MoneyRange`, so they never wrap around. |
 
 `Haskoin.Util.Liquid` holds a few small examples of the syntax, used by
@@ -106,7 +108,9 @@ purpose, and the check had to reject it:
 |-------|--------|
 | `readOp` without the length check of a push | UNSAFE |
 | `walkOps` moving back one byte on each opcode | UNSAFE (termination) |
-| `findAndDelete` of Bitcoin without the check that a copy fits | UNSAFE (termination) |
+| `findAndDelete` of Bitcoin without its guard against an empty string | UNSAFE (a copy of nothing would not move) |
+| `computeMerkleRoot` without its case for no leaf | UNSAFE |
+| the level up of the merkle tree dropping the lone last hash | UNSAFE |
 | `numToInt` clamping at 2^31 instead of 2^31 - 1 | UNSAFE |
 | `getScriptOp` of Bitcoin Cash not moving past a one-byte opcode | UNSAFE |
 | `Stack.push` forgetting to count the item | UNSAFE |
@@ -175,9 +179,8 @@ throughout and are not checked:
   not checked.
 - the rules of transactions, blocks and policy (`Transaction`, `Block`,
   `Policy` on both chains), the signature digests and encodings, and the
-  older library code (`Haskoin.Script.*`, `Haskoin.Transaction.*`, ...). The
-  merkle root of a block is computed by `Haskoin.Block.Merkle`, older code
-  outside this pass.
+  older library code (`Haskoin.Script.*`, `Haskoin.Transaction.*`,
+  `Haskoin.Block.Merkle`, ...), apart from `Haskoin.Util.Liquid`.
 
 **Sums of amounts.** The running sums of outputs and inputs and the fees of a
 block are `Integer`, and their checks against MAX_MONEY are in `Transaction`

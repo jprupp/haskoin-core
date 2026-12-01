@@ -193,6 +193,7 @@ library
       Haskoin.Validation.BitcoinCore.Policy
       Haskoin.Validation.BitcoinCore.Transaction
       Haskoin.Validation.Common
+      Haskoin.Validation.Merkle
       Haskoin.Validation.UtxoHash
       Haskoin.Validation.UtxoMap
   other-modules:

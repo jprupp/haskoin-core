@@ -23,7 +23,9 @@
 -- The script is run from its bytes, one opcode at a time, in the order of
 -- the node, and each check is made where the node makes it, so that the
 -- error returned is the one the node sets. A push that the script cuts
--- short fails only when it is reached. The limits are checked as the node
+-- short fails only when it is reached. The loop over the opcodes is
+-- 'Haskoin.Validation.BitcoinCore.Interpreter.Script.walkOps', which Liquid
+-- Haskell proves to end on every script. The limits are checked as the node
 -- does: the size of a push as it is read, the count of opcodes before the
 -- opcode runs, the size of both stacks after each opcode, executed or
 -- not.

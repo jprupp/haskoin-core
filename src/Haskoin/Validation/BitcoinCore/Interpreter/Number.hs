@@ -25,6 +25,12 @@
 -- overflow that the node guards against with assertions. A result may be
 -- longer than four bytes; it is only refused when it is read again as a
 -- number, as in the node.
+--
+-- Liquid Haskell checks this module (@doc\/validation\/liquid-haskell.md@): a number is
+-- read only from bytes no longer than the limit, and 'numToInt' returns a
+-- value in the range of @int32_t@. The bound on the values above, which
+-- rules out an overflow of 'Int64', is an argument, not a proof: Liquid
+-- Haskell does not model the width of 'Int64'.
 module Haskoin.Validation.BitcoinCore.Interpreter.Number
   ( defaultMaxNumSize,
     decodeNum,

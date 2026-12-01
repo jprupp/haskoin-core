@@ -25,6 +25,11 @@
 -- legacy input writes the bytes up to where the reader stopped, and a
 -- signature check may hash bytes after the point where execution stands.
 -- None of that can be said of a parsed list.
+--
+-- Liquid Haskell checks this module (@doc\/validation\/liquid-haskell.md@): 'getScriptOp'
+-- leaves the reader after the position it started from and not past the end
+-- of the script, with the data of the opcode in between, and 'scriptOps' and
+-- 'findAndDelete' end on every script.
 module Haskoin.Validation.BitcoinCashNode.Interpreter.Script
   ( -- * Reading
     ScriptOp (..),

@@ -43,6 +43,15 @@
 --
 -- The counter of signature operations of the transaction rules reads
 -- scripts with 'readOp' as well.
+--
+-- = What Liquid Haskell proves here
+--
+-- The module is checked by Liquid Haskell (@scripts\/liquid.sh@, and
+-- @doc\/validation\/liquid-haskell.md@ for what that means). The refinements
+-- guarantee that 'readOp' takes at least one byte and never more than the
+-- string has, also when it fails, and that the data of a push fit in what
+-- it took; that 'walkOps', the loop of the interpreter, 'findAndDelete' and
+-- 'isPushOnly' end on every script and never read outside it.
 module Haskoin.Validation.BitcoinCore.Interpreter.Script
   ( -- * Reading opcodes
     OpResult (..),

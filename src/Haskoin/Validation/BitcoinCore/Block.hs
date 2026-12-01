@@ -137,7 +137,6 @@ import Data.Maybe (isJust, isNothing)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..), BlockHeight, headerHash)
 import Haskoin.Block.Headers (computeSubsidy)
-import Haskoin.Block.Merkle (hash2)
 import Haskoin.Crypto.Hash (Hash256, doubleSHA256)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common
@@ -154,6 +153,7 @@ import Haskoin.Transaction.Common
 import Haskoin.Validation.BitcoinCore.Interpreter (consensusFlags)
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Amount (toMoney)
+import Haskoin.Validation.Merkle (computeMerkleRoot)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a block. Each constructor is one reject string of
@@ -261,28 +261,6 @@ blockResult e = case e of
   BadWitnessMerkleMatch -> BlockMutated
   UnexpectedWitness -> BlockMutated
   _ -> BlockConsensus
-
--- | @ComputeMerkleRoot@ of @consensus\/merkle.cpp@: the root of a Merkle
--- tree, and whether some level pairs two equal hashes (which is how a
--- list with a repeated tail can have the root of a shorter one,
--- CVE-2012-2459). The last hash of a level of odd length is paired with
--- itself, and that pair does not count. The root of no leaf is zero.
---
--- The library has 'Haskoin.Block.Merkle.buildMerkleRoot', which refuses a
--- mutated tree without its root; the node tells a root that does not match
--- from a mutated tree, with two reject strings, so both are needed here.
-computeMerkleRoot :: [Hash256] -> (Hash256, Bool)
-computeMerkleRoot [] = (zeroHash, False)
-computeMerkleRoot leaves = go leaves False
-  where
-    go [root] mutated = (root, mutated)
-    go level mutated = go (pairUp level) (mutated || equalPair level)
-    -- each step halves a level of two or more, so the recursion ends
-    pairUp (a : b : rest) = hash2 a b : pairUp rest
-    pairUp [a] = [hash2 a a]
-    pairUp [] = []
-    equalPair (a : b : rest) = a == b || equalPair rest
-    equalPair _ = False
 
 -- | The hash of 32 zero bytes.
 zeroHash :: Hash256

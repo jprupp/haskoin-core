@@ -138,7 +138,6 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word64)
 import Haskoin.Block.Common (Block (..), BlockHeader (..), BlockHeight)
-import Haskoin.Block.Merkle (hash2)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..))
@@ -177,6 +176,7 @@ import Haskoin.Validation.BitcoinCashNode.Abla
     nextBlockLimit,
   )
 import Haskoin.Validation.Amount (toMoney)
+import Haskoin.Validation.Merkle (computeMerkleRoot)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a block. One constructor for each reject reason;
@@ -273,20 +273,7 @@ blockSize b = 80 + varIntSize (length b.txs) + sum (map (fromIntegral . txSize) 
 -- the transactions, and whether some level pairs two equal hashes
 -- (mutation). The root of no transaction is zero, as in the node.
 blockMerkleRoot :: [Tx] -> (Hash256, Bool)
-blockMerkleRoot txs = go (map ((.get) . txId) txs) False
-  where
-    go :: [Hash256] -> Bool -> (Hash256, Bool)
-    go hashes !mutated = case hashes of
-      [] -> ("0000000000000000000000000000000000000000000000000000000000000000", mutated)
-      [h] -> (h, mutated)
-      _ -> let (up, dup) = level hashes in go up (mutated || dup)
-    -- one level up: pairs, the last of an odd level with itself; a pair
-    -- of equal hashes is a mutation, the last with itself is not
-    level :: [Hash256] -> ([Hash256], Bool)
-    level = \case
-      (a : b : rest) -> let (up, dup) = level rest in (hash2 a b : up, dup || a == b)
-      [a] -> ([hash2 a a], False)
-      [] -> ([], False)
+blockMerkleRoot txs = computeMerkleRoot (map ((.get) . txId) txs)
 
 -- | @CheckBlockSize@: at most this many bytes, with the quick refusal of a
 -- block of too many transactions first.
