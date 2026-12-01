@@ -40,11 +40,16 @@ module Haskoin.Validation.BitcoinCashNode.Interpreter
     TxContext,
     txContext,
     signatureHash,
+    OutputTokens (..),
+    unwrapScriptPubKey,
 
     -- * Flags
     ScriptFlags (..),
     blockFlags,
     standardFlags,
+    mandatoryFlags,
+    standardNotMandatoryFlags,
+    vmLimitsStandard,
     hasFlag,
 
     -- * Results
@@ -53,11 +58,17 @@ module Haskoin.Validation.BitcoinCashNode.Interpreter
     ScriptMetrics (..),
     ScriptLimits (..),
     compositeOpCost,
+    maxScriptSize,
 
     -- * Reading scripts
     ScriptOp (..),
     getScriptOp,
     scriptOps,
+    checkMinimalPush,
+    isPushOnly,
+    isPayToScriptHash,
+    isUnspendable,
+    validPubKeySize,
   )
 where
 
@@ -67,3 +78,4 @@ import Haskoin.Validation.BitcoinCashNode.Interpreter.Eval
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Metrics
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Script
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Signature (validPubKeySize)

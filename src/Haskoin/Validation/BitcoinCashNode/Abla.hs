@@ -64,6 +64,7 @@ module Haskoin.Validation.BitcoinCashNode.Abla
     lookaheadBlockSizeLimit,
     stateValid,
     nextBlockLimit,
+    blockAblaState,
   )
 where
 
@@ -274,3 +275,18 @@ nextBlockLimit net parent = case parent of
   where
     c = ablaConfig net
     defaultSize = c.epsilon0 + c.beta0
+
+-- | @MaintainAblaState@ of @validation.cpp@: the state after a block of
+-- this height and size, given the state after its parent. The activation
+-- block ('ablaActivationHeight') gets 'initialState'; a block above it the
+-- 'nextBlockState' of its parent's. 'Nothing' below the activation, and
+-- for a block above it whose parent has no state, as the node leaves it
+-- undefined.
+blockAblaState :: Network -> BlockHeight -> Maybe AblaState -> Word64 -> Maybe AblaState
+blockAblaState net height parent size = case ablaActivationHeight net of
+  Just activation
+    | height == activation -> Just (initialState c size)
+    | height > activation -> nextBlockState c size <$> parent
+  _ -> Nothing
+  where
+    c = ablaConfig net

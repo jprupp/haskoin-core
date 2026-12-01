@@ -16,8 +16,8 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The rules of a block of Bitcoin Cash that do not run a script, as
--- Bitcoin Cash Node 29.2.0 enforces them since the upgrade of May 2026.
+-- The rules of a block of Bitcoin Cash, as Bitcoin Cash Node 29.2.0
+-- enforces them since the upgrade of May 2026, scripts included.
 --
 -- 'validateBlock' applies, in the order of the node:
 --
@@ -29,13 +29,46 @@
 --    the parent and of the minimum size and version, and the height at the
 --    start of the coinbase script (BIP 34).
 -- 3. 'connectBlock' (the parts of @ConnectBlock@ that run no script): the
---    size against the limit of the block ("Haskoin.Validation.BitcoinCashNode.Abla"),
---    the coins spent, the CashTokens rules, BIP 68, and the coinbase worth
---    no more than the subsidy and the fees.
+--    size against the limit of the block, which the adaptive block size
+--    limit ("Haskoin.Validation.BitcoinCashNode.Abla") gives from the state
+--    of the parent, the coins spent, the CashTokens rules, BIP 68, and the
+--    coinbase worth no more than the subsidy and the fees.
+-- 4. 'finishBlock': the script of every input with the flags of a block
+--    ('blockFlags'), and the signature checks against 'maxTxSigChecks' for
+--    each transaction and 'maxBlockSigChecks' for the block. Any failure
+--    there is @blk-bad-inputs@.
+--
+-- It returns the change to the coins and the state of the adaptive block
+-- size limit after the block, which the caller keeps for the child.
 --
 -- The header is not checked here: proof of work, difficulty, time and
 -- version are the rules of "Haskoin.Block.Headers", which a caller applies
 -- when it connects the header, before the block.
+--
+-- = The scripts, in parallel or not
+--
+-- The node queues the script of every input while it connects the block,
+-- runs them on all its cores, and waits for them only after it has checked
+-- the coinbase amount; so 'BlockCoinbaseAmount' comes before any script
+-- failure. The script of one input depends on nothing but its transaction
+-- and the coins that transaction spends, so it is a pure value here:
+-- 'checkBlockRules' does steps 1 to 3, 'scriptChecks' gives the script
+-- check of every input as a lazy list of independent 'Either' values, and
+-- 'finishBlock' folds their results in the order of the block. A caller
+-- with several cores can force the elements of 'scriptChecks' in parallel
+-- (with 'GHC.Conc.par', or 'Control.Concurrent.forkIO' and
+-- 'Control.Exception.evaluate') before 'finishBlock', and gets the same
+-- answer as 'validateBlock', which forces them one by one.
+--
+-- = The script cache
+--
+-- The node does not run again the scripts of a transaction that it has
+-- already checked with the same flags, most often in its mempool: its
+-- script cache keeps the transaction and its count of signature checks.
+-- 'validateBlockCached' takes such a cache (t'ScriptCache'), with the same
+-- effect: the scripts of those transactions are not run, and their counts
+-- are taken as the node takes them from its cache, while the block is
+-- connected.
 --
 -- = Coins made and spent in the same block
 --
@@ -57,15 +90,6 @@
 -- already among the coins it holds in memory (@tx-duplicate@), which in
 -- practice only a transaction repeated in the same block reaches, and the
 -- canonical order refuses that first.
---
--- = The script check
---
--- 'connectBlock' returns, for each transaction but the coinbase, what the
--- script check of each of its inputs needs. The caller runs the
--- interpreter on them, with the flags of a block, and hands the signature
--- checks of each input to 'checkBlockSigChecks'. A failed script is
--- @blk-bad-inputs@. The node checks the coinbase amount before it waits for
--- its script checks, so 'BlockCoinbaseAmount' comes first.
 module Haskoin.Validation.BitcoinCashNode.Block
   ( -- * Errors
     BlockError (..),
@@ -73,11 +97,20 @@ module Haskoin.Validation.BitcoinCashNode.Block
 
     -- * The block
     validateBlock,
+    validateBlockCached,
+    BlockValid (..),
+
+    -- * The block in steps
+    ScriptCache,
+    noScriptCache,
+    checkBlockRules,
     BlockResult (..),
+    TxScripts (..),
+    scriptChecks,
+    finishBlock,
     checkBlock,
     contextualCheckBlock,
     connectBlock,
-    checkBlockSigChecks,
 
     -- * Blocks below the anchor
     BlockChanges (..),
@@ -109,15 +142,20 @@ import Haskoin.Block.Merkle (hash2)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..))
+import Haskoin.Validation.BitcoinCashNode.Interpreter
+  ( ScriptError,
+    ScriptMetrics (..),
+    blockFlags,
+  )
 import Haskoin.Validation.BitcoinCashNode.Transaction
   ( ScriptInput,
     TxError (..),
     checkCoinbase,
     checkRegularTransaction,
+    checkScriptInput,
     checkTxInputs,
     checkTxTokens,
     contextualCheckTransaction,
-    firstOverLimit,
     firstTokenHeight,
     isCoinbase,
     isUnspendable,
@@ -132,7 +170,12 @@ import Haskoin.Validation.BitcoinCashNode.Transaction
     txSize,
     valueOut,
   )
-import Haskoin.Validation.BitcoinCashNode.Abla (maxConsensusBlockSize)
+import Haskoin.Validation.BitcoinCashNode.Abla
+  ( AblaState,
+    blockAblaState,
+    maxConsensusBlockSize,
+    nextBlockLimit,
+  )
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a block. One constructor for each reject reason;
@@ -162,11 +205,24 @@ data BlockError
   | -- | @bad-cb-amount@: the coinbase pays more than the subsidy and the
     -- fees. Holds what it pays and the most it may.
     BlockCoinbaseAmount !Integer !Integer
+  | -- | @blk-bad-inputs@: the script of an input fails with the flags of
+    -- a block. Holds the index of the transaction in the block, the index
+    -- of the input, and the error. The node runs the scripts of a block in
+    -- parallel and does not say which failed; the indexes are those of
+    -- the first failure in the order of the block.
+    BlockBadInputs !Int !Int !ScriptError
   | -- | @blk-bad-inputs@: a transaction over 'maxTxSigChecks' signature
     -- checks. Holds its index in the block.
     BlockTxSigChecks !Int
   | -- | @blk-bad-inputs@: the block over 'maxBlockSigChecks'.
     BlockSigChecks
+  | -- | @too-many-sigchecks@: a transaction of the script cache (see
+    -- t'ScriptCache') over 'maxTxSigChecks' signature checks, the block
+    -- not yet over its limit. Holds its index in the block. Only
+    -- 'validateBlockCached' gives it, as only the node's script cache
+    -- does: a caller that hands a count over the limit gets what the node
+    -- would answer.
+    BlockTooManySigChecks !Int
   deriving (Eq, Show)
 
 -- | The reject reason of the node.
@@ -182,8 +238,10 @@ blockRejectReason = \case
   BlockCoinbaseHeight -> "bad-cb-height"
   BlockAccumulatedFeeOutOfRange -> "bad-txns-accumulated-fee-outofrange"
   BlockCoinbaseAmount _ _ -> "bad-cb-amount"
+  BlockBadInputs {} -> "blk-bad-inputs"
   BlockTxSigChecks _ -> "blk-bad-inputs"
   BlockSigChecks -> "blk-bad-inputs"
+  BlockTooManySigChecks _ -> "too-many-sigchecks"
 
 -- | @BLOCK_MAXBYTES_MAXSIGCHECKS_RATIO@
 blockMaxBytesMaxSigChecksRatio :: Word64
@@ -325,19 +383,69 @@ data BlockChanges = BlockChanges
   }
   deriving (Eq, Show)
 
--- | What 'connectBlock' found.
+-- | The scripts of one transaction of the block that are still to run.
+data TxScripts = TxScripts
+  { -- | the index of the transaction in the block
+    txIndex :: !Int,
+    -- | what the script check of each of its inputs needs, in order
+    pending :: ![ScriptInput]
+  }
+  deriving (Eq, Show)
+
+-- | What 'connectBlock' found: everything but the scripts.
 data BlockResult = BlockResult
   { -- | the change to the coins
     changes :: !BlockChanges,
     -- | the fees of all transactions
     fees :: !Word64,
-    -- | the size of the block, for the ABLA state of the next block
+    -- | the size of the block, for the ABLA state of the block
     size :: !Word64,
-    -- | for each transaction but the coinbase, in the order of the block,
-    -- what the script check of each of its inputs needs
-    scripts :: ![[ScriptInput]]
+    -- | the size limit the block was held to
+    limit :: !Word64,
+    -- | for each transaction but the coinbase and those of the script
+    -- cache, in the order of the block, what the script check of each of
+    -- its inputs needs
+    scripts :: ![TxScripts],
+    -- | the signature checks of the transactions of the script cache,
+    -- already counted against the limit of the block
+    cachedSigChecks :: !Int
   }
   deriving (Eq, Show)
+
+-- | A valid block: what 'validateBlock' returns.
+data BlockValid = BlockValid
+  { -- | the change to the coins: remove 'spent', add 'created'
+    changes :: !BlockChanges,
+    -- | the fees of all transactions
+    fees :: !Word64,
+    -- | the size of the block, in bytes
+    size :: !Word64,
+    -- | the size limit the block was held to
+    limit :: !Word64,
+    -- | the signature checks of the block, those of the script cache
+    -- included
+    sigChecks :: !Int,
+    -- | the state of the adaptive block size limit after this block, to
+    -- keep with it and hand to 'validateBlock' for its child. 'Nothing'
+    -- below the activation of the algorithm
+    -- ('Haskoin.Validation.BitcoinCashNode.Abla.ablaActivationHeight').
+    abla :: !(Maybe AblaState)
+  }
+  deriving (Eq, Show)
+
+-- | The script cache of the node (@ScriptCacheKey@ with its count of
+-- signature checks): for the id of a transaction whose scripts the caller
+-- has already checked with 'blockFlags' and the same coins, the number of
+-- signature checks they made. 'Nothing' for any other transaction, whose
+-- scripts are run. The flags of the mempool hold those of a block, and its
+-- count of signature checks is the same, so a transaction that
+-- 'Haskoin.Validation.BitcoinCashNode.Policy.acceptToMemoryPool' took may
+-- be in it with its 'sigChecks'.
+type ScriptCache = TxHash -> Maybe Int
+
+-- | The empty cache: every script is run.
+noScriptCache :: ScriptCache
+noScriptCache = const Nothing
 
 -- | The coins of a block as the node holds them while it connects it.
 data Pass = Pass
@@ -400,12 +508,32 @@ finish p =
 -- | The parts of @ConnectBlock@ of @validation.cpp@ that run no script,
 -- after the size against the limit of the block (@CheckBlockSize@). The
 -- view holds the coins of earlier blocks that the block spends. Call it
--- after 'checkBlock' and 'contextualCheckBlock', as 'validateBlock' does.
-connectBlock :: Network -> ChainContext -> Word64 -> UtxoView -> Block -> Either BlockError BlockResult
-connectBlock net ctx limit view b = do
+-- after 'checkBlock' and 'contextualCheckBlock', as 'checkBlockRules' does.
+--
+-- For a transaction of the script cache, @CheckInputs@ takes its count of
+-- signature checks from the cache at once, in the loop over the
+-- transactions: over 'maxTxSigChecks' it is 'BlockTooManySigChecks', and
+-- when the count takes the block over 'maxBlockSigChecks', 'BlockSigChecks'.
+-- The scripts of the other transactions are left in 'scripts'. The node
+-- starts them on other threads at once, so that in the node their counts
+-- may reach the limit of the block before a later transaction of the cache
+-- is counted; here they are counted after all transactions, which gives
+-- the same reject reason whenever the limit is crossed, but may give it
+-- after another failure of the loop that the node, by chance of timing,
+-- would not reach.
+connectBlock ::
+  ScriptCache ->
+  Network ->
+  ChainContext ->
+  Word64 ->
+  UtxoView ->
+  Block ->
+  Either BlockError BlockResult
+connectBlock cache net ctx limit view b = do
   size <- checkBlockSize limit b
   made <- addOutputs ctx.height b.txs
-  (p, fees, scriptsRev) <- loop (Pass made Set.empty []) 0 [] (zip [0 ..] b.txs)
+  (p, fees, scriptsRev, cachedTotal) <-
+    loop (Pass made Set.empty []) 0 [] 0 (zip [0 ..] b.txs)
   case b.txs of
     coinbase : _ -> do
       let paid = valueOut coinbase
@@ -417,52 +545,139 @@ connectBlock net ctx limit view b = do
       { changes = finish p,
         fees = fromInteger fees,
         size,
-        scripts = reverse scriptsRev
+        limit,
+        scripts = reverse scriptsRev,
+        cachedSigChecks = fromInteger cachedTotal
       }
   where
     firstHeight = firstTokenHeight net
+    blockBudget = toInteger (maxBlockSigChecks limit)
     loop ::
       Pass ->
       Integer ->
-      [[ScriptInput]] ->
+      [TxScripts] ->
+      Integer ->
       [(Int, Tx)] ->
-      Either BlockError (Pass, Integer, [[ScriptInput]])
-    loop p !fees acc [] = Right (p, fees, acc)
-    loop p !fees acc ((i, tx) : rest)
+      Either BlockError (Pass, Integer, [TxScripts], Integer)
+    loop p !fees acc !cached [] = Right (p, fees, acc, cached)
+    loop p !fees acc !cached ((i, tx) : rest)
       | isCoinbase tx = do
           tag i (checkTxTokens firstHeight tx [])
-          loop p fees acc rest
+          loop p fees acc cached rest
       | otherwise = do
           (coins, fee) <- tag i (checkTxInputs (passView view p) ctx.height tx)
           let fees' = fees + toInteger fee
           when (fees' > maxMoney) $ Left BlockAccumulatedFeeOutOfRange
           tag i (checkTxTokens firstHeight tx coins)
           tag i (sequenceLocks ctx tx coins)
-          loop (spendInputs p tx coins) fees' (scriptInputs tx coins : acc) rest
+          let p' = spendInputs p tx coins
+          case cache (txId tx) of
+            Just n -> do
+              -- @TxSigCheckLimiter@, then @CheckInputsLimiter@ of the block;
+              -- the second is not charged when the first refuses
+              when (n > maxTxSigChecks) $ Left (BlockTooManySigChecks i)
+              let cached' = cached + toInteger n
+              when (cached' > blockBudget) $ Left BlockSigChecks
+              loop p' fees' acc cached' rest
+            Nothing ->
+              loop p' fees' (TxScripts i (scriptInputs tx coins) : acc) cached rest
     tag :: Int -> Either TxError a -> Either BlockError a
     tag i = either (Left . BlockTx i) Right
 
 -- | Every rule of a block that runs no script, in the order of the node:
 -- 'checkBlock', 'contextualCheckBlock', then 'connectBlock'. Takes the
--- network, the context of the block (its height, the median time past of
--- its parent), the size limit of the block (from 'Haskoin.Validation.BitcoinCashNode.Abla.nextBlockLimit'),
--- and the coins of earlier blocks that it spends.
-validateBlock :: Network -> ChainContext -> Word64 -> UtxoView -> Block -> Either BlockError BlockResult
-validateBlock net ctx limit view b = do
+-- script cache, the network, the context of the block (its height, the
+-- median time past of its parent), the size limit of the block (from
+-- 'Haskoin.Validation.BitcoinCashNode.Abla.nextBlockLimit'), and the coins
+-- of earlier blocks that it spends. Go on with 'scriptChecks' and
+-- 'finishBlock'.
+checkBlockRules ::
+  ScriptCache ->
+  Network ->
+  ChainContext ->
+  Word64 ->
+  UtxoView ->
+  Block ->
+  Either BlockError BlockResult
+checkBlockRules cache net ctx limit view b = do
   _ <- checkBlock b
   contextualCheckBlock ctx b
-  connectBlock net ctx limit view b
+  connectBlock cache net ctx limit view b
 
--- | The signature checks of a block, after its script checks: each
--- transaction at most 'maxTxSigChecks', the block at most
--- 'maxBlockSigChecks' of its limit. Takes the checks of each input of each
--- transaction but the coinbase, in the order of 'scripts'.
-checkBlockSigChecks :: Word64 -> [[Int]] -> Either BlockError ()
-checkBlockSigChecks limit perTx = do
-  forM_ (zip [1 ..] perTx) $ \(i, counts) ->
-    forM_ (firstOverLimit maxTxSigChecks counts) $ \_ -> Left (BlockTxSigChecks i)
-  let total = sum (map (toInteger . sum) perTx)
-  when (total > toInteger (maxBlockSigChecks limit)) $ Left BlockSigChecks
+-- | The script check of every input still to run, with 'blockFlags', in
+-- the order of 'scripts': one list for each t'TxScripts', one value for
+-- each input. Each value is independent of the others and computed only
+-- when forced, so a caller may force them in parallel; 'finishBlock' reads
+-- them in order.
+scriptChecks :: BlockResult -> [[Either ScriptError ScriptMetrics]]
+scriptChecks r = [map (checkScriptInput blockFlags) t.pending | t <- r.scripts]
+
+-- | The end of @ConnectBlock@: the results of the script checks, in the
+-- order of 'scriptChecks', with the signature checks counted input by input
+-- against 'maxTxSigChecks' for the transaction and 'maxBlockSigChecks' for
+-- the block, after those of the script cache. The first failure in the
+-- order of the block is the one returned; all are @blk-bad-inputs@, as the
+-- node, whose checks run in parallel, does not say which came first.
+-- Returns the signature checks of the block.
+finishBlock :: BlockResult -> [[Either ScriptError ScriptMetrics]] -> Either BlockError Int
+finishBlock r results = go (toInteger (maxBlockSigChecks r.limit) - toInteger r.cachedSigChecks) (zip r.scripts results)
+  where
+    go :: Integer -> [(TxScripts, [Either ScriptError ScriptMetrics])] -> Either BlockError Int
+    go !remaining [] = Right (fromInteger (toInteger (maxBlockSigChecks r.limit) - remaining))
+    go !remaining ((t, rs) : rest) = do
+      remaining' <- inputs t.txIndex (toInteger maxTxSigChecks) remaining (zip [0 ..] rs)
+      go remaining' rest
+    inputs :: Int -> Integer -> Integer -> [(Int, Either ScriptError ScriptMetrics)] -> Either BlockError Integer
+    inputs _ _ !blockLeft [] = Right blockLeft
+    inputs ti !txLeft !blockLeft ((ii, res) : rest) = case res of
+      Left e -> Left (BlockBadInputs ti ii e)
+      Right m -> do
+        let n = toInteger m.sigChecks
+        -- @CScriptCheck@: the limiter of the transaction, then that of the
+        -- block, which is not charged when the first refuses
+        when (txLeft - n < 0) $ Left (BlockTxSigChecks ti)
+        when (blockLeft - n < 0) $ Left BlockSigChecks
+        inputs ti (txLeft - n) (blockLeft - n) rest
+
+-- | A whole block, scripts included, as the node connects it: steps 1 to 4
+-- of the module header. Takes the network, the context of the block (its
+-- height, the median time past of its parent), the state of the adaptive
+-- block size limit after the parent ('Nothing' below the activation of the
+-- algorithm, where the limit is the default of the network), and the coins
+-- of earlier blocks that it spends. Returns the change to the coins and
+-- the state for the child.
+validateBlock ::
+  Network ->
+  ChainContext ->
+  Maybe AblaState ->
+  UtxoView ->
+  Block ->
+  Either BlockError BlockValid
+validateBlock = validateBlockCached noScriptCache
+
+-- | 'validateBlock' with the script cache of the node: the transactions
+-- for which the cache has a count are not run again (see t'ScriptCache').
+validateBlockCached ::
+  ScriptCache ->
+  Network ->
+  ChainContext ->
+  Maybe AblaState ->
+  UtxoView ->
+  Block ->
+  Either BlockError BlockValid
+validateBlockCached cache net ctx parent view b = do
+  let limit = nextBlockLimit net parent
+  r <- checkBlockRules cache net ctx limit view b
+  sigChecks <- finishBlock r (scriptChecks r)
+  return
+    BlockValid
+      { changes = r.changes,
+        fees = r.fees,
+        size = r.size,
+        limit,
+        sigChecks,
+        abla = blockAblaState net ctx.height parent r.size
+      }
 
 -- | Apply a block below the anchor, where no rule is checked but the
 -- merkle root (and its mutation): the work of the header and the chain to

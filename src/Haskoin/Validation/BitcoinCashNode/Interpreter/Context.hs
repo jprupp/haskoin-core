@@ -49,6 +49,10 @@ module Haskoin.Validation.BitcoinCashNode.Interpreter.Context
     txContext,
     splitOutput,
 
+    -- * Tokens of an output
+    OutputTokens (..),
+    unwrapScriptPubKey,
+
     -- * Signature hash
     signatureHash,
   )
@@ -88,17 +92,43 @@ data Output = Output
   }
   deriving (Eq, Show)
 
+-- | What the script field of an output holds besides its locking script,
+-- as the node reads it. The rules of tokens of
+-- "Haskoin.Validation.BitcoinCashNode.Transaction" tell the three apart;
+-- the interpreter only sees the tokens of the first two.
+data OutputTokens
+  = -- | no token prefix
+    NoTokens
+  | -- | a valid token prefix
+    Tokens !TokenData
+  | -- | the token prefix byte, with no valid prefix after it. The node then
+    -- takes the whole field as the locking script, and refuses the
+    -- transaction that makes or spends such an output
+    -- (@bad-txns-vout-tokenprefix@, @bad-txns-vin-tokenprefix@).
+    BadTokenPrefix
+  deriving (Eq, Show)
+
+-- | Split the script field of an output into its tokens and its locking
+-- script (@token::UnwrapScriptPubKey@). The one reader of the token prefix
+-- for the interpreter and for the rules of a transaction, so that both see
+-- the same locking script.
+unwrapScriptPubKey :: ByteString -> (OutputTokens, ByteString)
+unwrapScriptPubKey field = case splitTokenData field of
+  Right (Just t, rest) -> (Tokens t, rest)
+  Right (Nothing, rest) -> (NoTokens, rest)
+  Left _ -> (BadTokenPrefix, field)
+
 -- | Split an output into its tokens and its script (@UnwrapScriptPubKey@).
 splitOutput :: TxOut -> Output
-splitOutput out = case splitTokenData out.script of
-  Right (Just t, rest) ->
+splitOutput out = case unwrapScriptPubKey out.script of
+  (Tokens t, rest) ->
     Output
       { txOut = out,
         token = Just t,
         tokenPrefix = B.take (B.length out.script - B.length rest) out.script,
         script = rest
       }
-  _ -> Output {txOut = out, token = Nothing, tokenPrefix = B.empty, script = out.script}
+  (_, rest) -> Output {txOut = out, token = Nothing, tokenPrefix = B.empty, script = rest}
 
 -- | A transaction with every coin it spends, in the order of its inputs.
 -- Build it with 'txContext'. The hashes are computed when first used.

@@ -29,7 +29,12 @@
 -- * 'acceptToMemoryPool': the parts of @AcceptToMemoryPoolWorker@
 --   (@validation.cpp@) that do not look at the mempool, in its order, with
 --   the rules of "Haskoin.Validation.BitcoinCashNode.Transaction" between
---   them.
+--   them, up to and including the scripts: 'checkInputs' ports
+--   @CheckInputs@ as the mempool calls it, with the flags of
+--   'mempoolScriptFlags', the limit of 'maxTxSigChecks', and the second run
+--   that tells a script that only breaks a rule of relay
+--   (@non-mandatory-script-verify-flag@) from one that breaks a rule of
+--   every block (@mandatory-script-verify-flag-failed@).
 --
 -- Every setting of the node that these rules read is a field of t'Policy',
 -- and 'defaultPolicy' holds the defaults of the node, each a constant named
@@ -43,12 +48,13 @@
 -- * @mempool min fee not met@ and @mempool full@: the fee rate a full
 --   mempool asks for, by virtual size ('virtualTransactionSize').
 -- * @absurdly-high-fee@: an argument of the RPC, not a rule.
--- * The checks the node runs after the script check against the flags of
---   the next block, which can only fail by a bug of the node.
---
--- The script check itself is left to the interpreter: 'acceptToMemoryPool'
--- returns what it needs, and 'relaySigChecks' takes the signature checks
--- that come out of it.
+-- * The second run of the scripts with the flags of the next block
+--   (@CheckInputsFromMempoolAndCache@), and the comparison of its SigChecks
+--   with those of the first run. The node does it to fill its script cache,
+--   and calls a failure there a bug: the flags of relay hold every flag of
+--   a block, and the count of SigChecks does not depend on the flags. Here
+--   it would only double the cost.
+-- * The script cache and the signature cache: every script is run.
 module Haskoin.Validation.BitcoinCashNode.Policy
   ( -- * Settings
     Policy (..),
@@ -62,9 +68,12 @@ module Haskoin.Validation.BitcoinCashNode.Policy
     maxP2sScriptSize,
 
     -- * The mempool without the mempool
-    Relay (..),
+    Accepted (..),
     acceptToMemoryPool,
-    relaySigChecks,
+    Relay (..),
+    checkMempoolRules,
+    mempoolScriptFlags,
+    checkInputs,
 
     -- * Standard transactions
     isStandardTx,
@@ -83,21 +92,36 @@ module Haskoin.Validation.BitcoinCashNode.Policy
 where
 
 import Control.Monad (forM_, unless, when)
-import Data.Bits (shiftL, (.|.))
+import Data.Bits (complement, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Int (Int32, Int64)
 import Data.Word (Word64, Word8)
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx (..), TxIn (..), TxOut (..))
+import Haskoin.Validation.BitcoinCashNode.Interpreter
+  ( ScriptError (ErrSigChecksLimitExceeded),
+    ScriptFlags,
+    ScriptMetrics (..),
+    ScriptOp (..),
+    blockFlags,
+    checkMinimalPush,
+    isPayToScriptHash,
+    isPushOnly,
+    mandatoryFlags,
+    scriptOps,
+    standardNotMandatoryFlags,
+    validPubKeySize,
+    vmLimitsStandard,
+  )
 import Haskoin.Validation.BitcoinCashNode.Transaction
-  ( ScriptInput,
+  ( ScriptInput (..),
     TxError (..),
     checkRegularTransaction,
+    checkScriptInput,
     checkTxInputs,
     checkTxTokens,
     contextualCheckTransaction,
-    firstOverLimit,
     firstTokenHeight,
     isUnspendable,
     lockingScript,
@@ -199,88 +223,19 @@ data TxOutType
     PayToScript
   deriving (Eq, Show)
 
--- | One instruction as @GetScriptOp@ reads it: the opcode, the data it
--- pushes, and the offset after it.
-type Op = (Word8, ByteString, Int)
-
--- | The instructions of a script as @GetScriptOp@ reads them, up to the
--- first that cannot be read, and whether all could be.
-scriptOps :: ByteString -> ([Op], Bool)
-scriptOps script = go 0 []
-  where
-    len = B.length script
-    go :: Int -> [Op] -> ([Op], Bool)
-    go !pc acc
-      | pc >= len = (reverse acc, True)
-      | otherwise = case readOp pc of
-          Just op@(_, _, pc') | pc' > pc -> go pc' (op : acc)
-          _ -> (reverse acc, False)
-    readOp :: Int -> Maybe Op
-    readOp pc = do
-      (op, rest) <- B.uncons (B.drop pc script)
-      let after = pc + 1
-      if op > 0x4e
-        then Just (op, B.empty, after)
-        else do
-          (size, start) <- case op of
-            0x4c -> (\n -> (n, after + 1)) <$> le rest 1
-            0x4d -> (\n -> (n, after + 2)) <$> le rest 2
-            0x4e -> (\n -> (n, after + 4)) <$> le rest 4
-            _ -> Just (fromIntegral op, after)
-          if toInteger (len - start) < toInteger size || start > len
-            then Nothing
-            else
-              Just
-                ( op,
-                  B.take (fromIntegral size) (B.drop start script),
-                  start + fromIntegral size
-                )
-    le :: ByteString -> Int -> Maybe Word64
-    le bytes n
-      | B.length bytes < n = Nothing
-      | otherwise =
-          Just (foldr (\b acc -> acc `shiftL` 8 .|. fromIntegral b) 0 (B.unpack (B.take n bytes)))
-
--- | @CScript::IsPushOnly@: every instruction can be read and pushes data
--- (@OP_RESERVED@ included, as in the node).
-isPushOnly :: ByteString -> Bool
-isPushOnly script = complete && all (\(op, _, _) -> op <= 0x60) ops
-  where
-    (ops, complete) = scriptOps script
-
--- | @CPubKey::ValidSize@
-validPubKeySize :: ByteString -> Bool
-validPubKeySize k = case B.uncons k of
-  Just (h, _)
-    | h == 2 || h == 3 -> B.length k == 33
-    | h == 4 || h == 6 || h == 7 -> B.length k == 65
-  _ -> False
-
--- | @CheckMinimalPush@ of @script.cpp@.
-checkMinimalPush :: ByteString -> Word8 -> Bool
-checkMinimalPush d op
-  | n == 0 = op == 0
-  | n == 1, Just (b, _) <- B.uncons d, b >= 1 && b <= 16 = False
-  | n == 1, d == B.singleton 0x81 = False
-  | n <= 75 = fromIntegral op == n
-  | n <= 255 = op == 0x4c
-  | n <= 65535 = op == 0x4d
-  | otherwise = True
-  where
-    n = B.length d
-
 -- | @OP_1@ to @OP_16@, as a number.
 smallInteger :: Word8 -> Maybe Int
 smallInteger op
   | op >= 0x51 && op <= 0x60 = Just (fromIntegral op - 0x50)
   | otherwise = Nothing
 
--- | @MatchMultisig@ of @standard.cpp@.
+-- | @MatchMultisig@ of @standard.cpp@, on the instructions that the
+-- interpreter's reader can read from the start of the script.
 matchMultisig :: ByteString -> Maybe (Int, Int)
 matchMultisig script = do
   (_, lastByte) <- B.unsnoc script
   unless (lastByte == 0xae) Nothing
-  let (ops, _) = scriptOps script
+  let ops = [(op, d, next) | ScriptOp op d next <- scriptOps script]
   ((op0, _, _), rest) <- uncons' ops
   required <- smallInteger op0
   let (keys, others) = span (\(_, d, _) -> validPubKeySize d) rest
@@ -296,10 +251,12 @@ matchMultisig script = do
     uncons' [] = Nothing
 
 -- | @Solver@ of @standard.cpp@, with the flags of today: pay to script hash
--- with 32-byte hashes, and pay to script.
+-- with 32-byte hashes, and pay to script. It reads scripts with the reader
+-- of the interpreter ("Haskoin.Validation.BitcoinCashNode.Interpreter"),
+-- and takes the template of pay to script hash from it.
 solver :: ByteString -> TxOutType
 solver s
-  | isP2sh = ScriptHash
+  | fst (isPayToScriptHash blockFlags s) = ScriptHash
   | Just (0x6a, rest) <- B.uncons s, isPushOnly rest = NullData
   | isP2pk = PubKey
   | isP2pkh = PubKeyHash
@@ -310,9 +267,6 @@ solver s
     len = B.length s
     at i = B.take 1 (B.drop i s)
     is i b = at i == B.singleton b
-    isP2sh =
-      (len == 23 && is 0 0xa9 && is 1 0x14 && is 22 0x87)
-        || (len == 35 && is 0 0xaa && is 1 0x20 && is 34 0x87)
     isP2pk =
       ((len == 67 && is 0 65) || (len == 35 && is 0 33))
         && is (len - 1) 0xac
@@ -388,7 +342,7 @@ areInputsStandard coins =
   when (any ((== NonStandard) . solver . lockingScript . (.output)) coins) $
     Left TxNonstandardInputs
 
--- | What 'acceptToMemoryPool' found, for the script check and after it.
+-- | What 'checkMempoolRules' found, for the script check and after it.
 data Relay = Relay
   { -- | the fee
     fee :: !Word64,
@@ -401,18 +355,32 @@ data Relay = Relay
   }
   deriving (Eq, Show)
 
+-- | A transaction that the mempool of the node would take, with what the
+-- node keeps of it (@CTxMemPoolEntry@).
+data Accepted = Accepted
+  { -- | the fee
+    fee :: !Word64,
+    -- | the size, in bytes
+    size :: !Int,
+    -- | the coins spent, in the order of the inputs
+    coins :: ![Utxo],
+    -- | the metrics of the script of each input, in order, with the flags
+    -- of 'mempoolScriptFlags'
+    metrics :: ![ScriptMetrics],
+    -- | the SigChecks of the transaction: the sum of those of 'metrics'
+    sigChecks :: !Int,
+    -- | 'virtualTransactionSize', by which the mempool orders and limits
+    virtualSize :: !Int
+  }
+  deriving (Eq, Show)
+
 -- | The rules of @AcceptToMemoryPoolWorker@ that need no mempool, in the
--- order of the node, up to the script check. The view holds the coins of
--- the chain and of the mempool of the caller; a coin of the mempool has
--- the height of the next block (see t'Utxo'). The context is that of the
--- next block.
---
--- The script check comes next, with the flags of relay: run it on each of
--- 'scripts', in order, and give the signature checks of each input to
--- 'relaySigChecks'. The node then compares the fee with what its mempool
--- asks, which is left out.
-acceptToMemoryPool :: Policy -> Network -> ChainContext -> UtxoView -> Tx -> Either TxError Relay
-acceptToMemoryPool policy net ctx view tx = do
+-- order of the node, up to the script check: 'acceptToMemoryPool' without
+-- its last step. The view holds the coins of the chain and of the mempool
+-- of the caller; a coin of the mempool has the height of the next block
+-- (see t'Utxo'). The context is that of the next block.
+checkMempoolRules :: Policy -> Network -> ChainContext -> UtxoView -> Tx -> Either TxError Relay
+checkMempoolRules policy net ctx view tx = do
   checkRegularTransaction tx
   when policy.requireStandard $ isStandardTx policy tx
   contextualCheckTransaction ctx tx
@@ -428,11 +396,70 @@ acceptToMemoryPool policy net ctx view tx = do
   checkTxTokens (firstTokenHeight net) tx coins
   return Relay {fee, size, coins, scripts = scriptInputs tx coins}
 
--- | The signature checks of a transaction in the mempool, after the script
--- check: at most 'maxTxSigChecks'. Takes the checks of each input, in
--- order. The node counts them input by input as the scripts run, so the
--- script of an input after the one that crosses the limit is never run.
-relaySigChecks :: [Int] -> Either TxError ()
-relaySigChecks counts = case firstOverLimit maxTxSigChecks counts of
-  Just _ -> Left TxSigChecksLimit
-  Nothing -> Right ()
+-- | @GetMemPoolScriptFlags@ of @validation.cpp@: the flags of the next
+-- block, those of policy, and the stricter costs of relay of upgrade 11
+-- ('vmLimitsStandard') when the policy requires standard transactions.
+-- With the default policy this is
+-- 'Haskoin.Validation.BitcoinCashNode.Interpreter.standardFlags'.
+mempoolScriptFlags :: Policy -> ScriptFlags
+mempoolScriptFlags policy
+  | policy.requireStandard = base .|. vmLimitsStandard
+  | otherwise = base
+  where
+    base = blockFlags .|. mandatoryFlags .|. standardNotMandatoryFlags
+
+-- | @CheckInputs@ of @validation.cpp@ as the mempool calls it: the script
+-- of each input in order, with these flags, and the SigChecks of the
+-- transaction counted after each input against 'maxTxSigChecks'
+-- (@TxSigCheckLimiter@), so that no script after the one that crosses the
+-- limit is run. At the first failure the node runs that input again, with
+-- the flags less those of policy alone
+-- (@STANDARD_NOT_MANDATORY_VERIFY_FLAGS@) and without the limit. If it
+-- passes, the refusal is 'TxScriptNonMandatory' with the error of the
+-- first run; if not, 'TxScriptMandatory' with the error of the second run.
+-- The stricter costs of relay of upgrade 11 ('vmLimitsStandard') are not
+-- among the flags taken off, so a script over the budget of relay is a
+-- mandatory failure, as in the node. Returns the metrics of each input.
+checkInputs :: ScriptFlags -> [ScriptInput] -> Either TxError [ScriptMetrics]
+checkInputs flags = go maxTxSigChecks []
+  where
+    mandatory = flags .&. complement standardNotMandatoryFlags
+    go :: Int -> [ScriptMetrics] -> [ScriptInput] -> Either TxError [ScriptMetrics]
+    go _ acc [] = Right (reverse acc)
+    go !remaining acc (si : rest) = case checkScriptInput flags si of
+      Left e -> failed si e
+      Right m
+        | remaining - m.sigChecks < 0 -> failed si ErrSigChecksLimitExceeded
+        | otherwise -> go (remaining - m.sigChecks) (m : acc) rest
+    failed :: ScriptInput -> ScriptError -> Either TxError [ScriptMetrics]
+    failed si e
+      | mandatory /= flags = case checkScriptInput mandatory si of
+          Right _ -> Left (TxScriptNonMandatory si.index e)
+          Left e2 -> Left (TxScriptMandatory si.index e2)
+      | otherwise = Left (TxScriptMandatory si.index e)
+
+-- | The rules of @AcceptToMemoryPoolWorker@ that need no mempool, in the
+-- order of the node: 'checkMempoolRules', then 'checkInputs' with
+-- 'mempoolScriptFlags'. The view holds the coins of the chain and of the
+-- mempool of the caller; a coin of the mempool has the height of the next
+-- block (see t'Utxo'). The context is that of the next block.
+--
+-- A 'Right' is a transaction that the node would take into a mempool that
+-- has room for it and holds nothing it conflicts with; the node then
+-- compares the fee with what its mempool asks for the 'virtualSize', which
+-- is left out. Set 'minRelayTxFee' to zero to take any fee, as the node does
+-- for the transactions of a block it disconnects (@bypass_limits@).
+acceptToMemoryPool :: Policy -> Network -> ChainContext -> UtxoView -> Tx -> Either TxError Accepted
+acceptToMemoryPool policy net ctx view tx = do
+  relay <- checkMempoolRules policy net ctx view tx
+  metrics <- checkInputs (mempoolScriptFlags policy) relay.scripts
+  let sigChecks = sum (map (.sigChecks) metrics)
+  return
+    Accepted
+      { fee = relay.fee,
+        size = relay.size,
+        coins = relay.coins,
+        metrics,
+        sigChecks,
+        virtualSize = virtualTransactionSize policy relay.size sigChecks
+      }

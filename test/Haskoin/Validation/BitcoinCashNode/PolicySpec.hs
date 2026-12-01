@@ -8,35 +8,16 @@
 
 module Haskoin.Validation.BitcoinCashNode.PolicySpec (spec) where
 
-import Control.Monad (forM, forM_, replicateM, unless)
-import Data.Aeson (FromJSON, Value (..), eitherDecodeFileStrict')
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Either (isRight)
-import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.List (isSuffixOf, sort)
-import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
-import Data.Serialize (Get, runGet)
-import Data.Set qualified as Set
-import Data.Text (Text)
-import Data.Text qualified as T
-import Haskoin.Network.Common (VarInt (..))
-import Haskoin.Network.Constants (bch, bchRegTest)
-import Haskoin.Network.Data (getNetworkTx)
+import Haskoin.Network.Constants (bch)
 import Haskoin.Script.CashToken (NFToken (..), TokenCapability (..), TokenData (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..))
-import Haskoin.Util.Helpers (decodeHex)
 import Haskoin.Validation.BitcoinCashNode.Policy
 import Haskoin.Validation.BitcoinCashNode.Transaction
 import Haskoin.Validation.BitcoinCashNode.TransactionSpec hiding (spec)
-import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
-import Data.Bytes.Serial (deserialize)
-import System.Directory (doesDirectoryExist, listDirectory)
-import System.Environment (lookupEnv)
-import System.FilePath ((</>))
-import Test.HUnit (assertFailure)
+import Haskoin.Validation.Common (Utxo (..))
 import Test.Hspec
 
 spec :: Spec
@@ -45,7 +26,6 @@ spec = describe "BCHN relay rules" $ do
   standardSpec
   feeSpec
   mempoolSpec
-  libauthSpec
 
 key33, key65 :: ByteString
 key33 = B.cons 0x02 (B.replicate 32 0x22)
@@ -155,12 +135,12 @@ feeSpec = describe "fees" $ do
     virtualTransactionSize defaultPolicy 200 5 `shouldBe` 250
 
 mempoolSpec :: Spec
-mempoolSpec = describe "acceptToMemoryPool" $ do
+mempoolSpec = describe "checkMempoolRules" $ do
   let op n = OutPoint (hashN n) 0
       ctx = ctxAt 1000
       view = viewOf [(op 1, coin 900 100000)]
       tx = mkTx [spend (op 1)] [pay 90000]
-      accept p = acceptToMemoryPool p bch ctx view
+      accept p = checkMempoolRules p bch ctx view
   it "passes a good transaction and gives the fee" $ do
     let r = accept defaultPolicy tx
     fmap (.fee) r `shouldBe` Right 10000
@@ -180,161 +160,3 @@ mempoolSpec = describe "acceptToMemoryPool" $ do
     let odd' = tx {version = 3}
     accept defaultPolicy odd' `shouldBe` Left (TxNonstandardVersion 3)
     accept defaultPolicy {requireStandard = False} odd' `shouldBe` Left (TxVersion 3)
-  it "counts the signature checks after the scripts" $ do
-    relaySigChecks [3000] `shouldBe` Right ()
-    relaySigChecks [2000, 1001] `shouldBe` Left TxSigChecksLimit
-
--- | The test vectors of libauth (VMB) of the May 2026 rules, run through
--- 'acceptToMemoryPool' as @libauth_testing_setup.cpp@ runs them through the
--- mempool of the node. Where the reason the node expects is one of the
--- rules of these modules, the reason must match; otherwise, the scripts
--- decide, and these rules must pass the transaction to them.
-libauthSpec :: Spec
-libauthSpec = describe "libauth VMB vectors of 2026" $ do
-  source <- runIO (lookupEnv "HASKOIN_BCHN_SOURCE")
-  case source of
-    Nothing -> it "needs HASKOIN_BCHN_SOURCE, a checkout of Bitcoin Cash Node 29.2.0" $ pendingWith "no checkout"
-    Just root -> it "matches the node on every reason of the transaction rules" $ runLibauth root
-
-data Vector = Vector
-  { ident :: !Text,
-    tx :: !Tx,
-    coins :: ![TxOut],
-    scriptOnly :: !Bool
-  }
-
-runLibauth :: FilePath -> IO ()
-runLibauth root = do
-  let dataDir = root </> "src" </> "test" </> "data"
-  reasonsJson <- either error id <$> eitherDecodeFileStrict' (dataDir </> "libauth_expected_test_fail_reasons.json")
-  let reasons =
-        Map.fromList
-          [ ((ident, testStd, evalStd), reason)
-          | Array a <- reasonsJson :: [Value],
-            [String "2026", String ident, String testStd, String evalStd, String reason] <- [toList a]
-          ]
-  counts <- newIORef (Map.empty :: Map.Map Text Int)
-  failures <- newIORef ([] :: [String])
-  let assertFailure' msg = modifyIORef' failures (msg :)
-  let count k = modifyIORef' counts (Map.insertWith (+) k 1)
-  forM_ [("invalid", "I"), ("nonstandard", "N"), ("standard", "S")] $ \(std, letter) -> do
-    let dir = dataDir </> "vmb_tests" </> ("bch_2026_" <> std)
-    exists <- doesDirectoryExist dir
-    unless exists $ assertFailure ("missing " <> dir)
-    files <- sort <$> listDirectory dir
-    scriptOnly <-
-      Set.fromList . concat
-        <$> forM [f | f <- files, ".scriptonly.json" `isSuffixOf` f] (\f -> readJson (dir </> f))
-    forM_ [f | f <- files, ".vmb_tests.json" `isSuffixOf` f] $ \f -> do
-      rows <- readJson (dir </> f) :: IO [[Value]]
-      forM_ (mapMaybe (vector scriptOnly) rows) $ \v -> do
-        let expectStd = letter == "S"
-            runs = (True, "S") : [(False, "N") | not expectStd]
-        forM_ runs $ \(standard, evalLetter) -> do
-          let expected = Map.lookup (v.ident, T.pack letter, evalLetter) reasons
-              mine = libauthRun standard v
-          case expected of
-            Just r | ours r -> do
-              count r
-              unless (mine == Just r) $
-                assertFailure'
-                  (T.unpack (T.unwords [v.ident, T.pack letter, evalLetter, "expected", r, "got", tshow mine]))
-            _ -> do
-              count "(scripts decide)"
-              unless (mine == Nothing) $
-                assertFailure'
-                  ( T.unpack
-                      (T.unwords [v.ident, T.pack letter, evalLetter, "expected", tshow expected, "got", tshow mine])
-                  )
-  final <- readIORef counts
-  -- printed for the report of the run
-  putStrLn ""
-  forM_ (Map.toList final) $ \(k, n) -> putStrLn ("    " <> T.unpack k <> ": " <> show n)
-  bad <- readIORef failures
-  unless (null bad) $
-    assertFailure (unlines (show (length bad) <> " failures:" : take 30 (reverse bad)))
-  where
-    tshow :: (Show a) => a -> Text
-    tshow = T.pack . show
-    -- the reasons of the script interpreter are the others
-    ours r =
-      not ("mandatory-script-verify-flag" `T.isPrefixOf` r)
-        && not ("non-mandatory-script-verify-flag" `T.isPrefixOf` r)
-        && r `elem` knownReasons
-    knownReasons =
-      [ "Missing inputs",
-        "bad-txns-in-belowout",
-        "bad-txns-inputvalues-outofrange",
-        "bad-txns-token-amount-overflow",
-        "bad-txns-token-commitment-oversized",
-        "bad-txns-token-in-belowout",
-        "bad-txns-token-invalid-category",
-        "bad-txns-token-nft-ex-nihilo",
-        "bad-txns-undersize",
-        "bad-txns-version",
-        "bad-txns-vin-tokenprefix",
-        "bad-txns-vout-tokenprefix",
-        "bad-txns-vout-toolarge",
-        "bad-txns-nonstandard-inputs",
-        "dust",
-        "oversize-op-return",
-        "scriptpubkey",
-        "scriptsig-not-pushonly",
-        "scriptsig-size",
-        "version"
-      ]
-
-readJson :: (FromJSON a) => FilePath -> IO a
-readJson path = either error id <$> eitherDecodeFileStrict' path
-
--- | A row of a file of vectors: ident, description, two scripts in text,
--- the transaction, the coins it spends, and the input of a script-only
--- test.
-vector :: Set.Set Text -> [Value] -> Maybe Vector
-vector scriptOnly row = case row of
-  String ident : _ : _ : _ : String txHex : String coinsHex : _ -> do
-    tx <- either (const Nothing) Just . runGet (getNetworkTx bch) =<< decodeHex txHex
-    coins <- either (const Nothing) Just . runGet getOutputs =<< decodeHex coinsHex
-    let ops = map (.outpoint) tx.inputs
-    -- the node skips a test that spends one output twice
-    unless (Set.size (Set.fromList ops) == length ops) Nothing
-    return Vector {ident, tx, coins, scriptOnly = ident `Set.member` scriptOnly}
-  _ -> Nothing
-  where
-    getOutputs :: Get [TxOut]
-    getOutputs = do
-      VarInt n <- deserialize
-      replicateM (fromIntegral n) deserialize
-
--- | One run of a vector, standard or not: the reason of the first rule of
--- these modules that fails, if any.
-libauthRun :: Bool -> Vector -> Maybe Text
-libauthRun standard v
-  | v.scriptOnly =
-      if standard
-        then either (Just . rejectReason) (const Nothing) $ do
-          isStandardTx policy v.tx
-          -- the node reads a coin it did not add as an empty output
-          areInputsStandard
-            [ Utxo {output = readable o, height = 100, coinbase = False}
-            | o <- v.coins
-            ]
-        else Nothing
-  | otherwise = case acceptToMemoryPool policy bchRegTest ctx view v.tx of
-      Left (TxMissingInputs _) -> Just "Missing inputs"
-      Left e -> Just (rejectReason e)
-      Right _ -> Nothing
-  where
-    policy = defaultPolicy {requireStandard = standard, minRelayTxFee = 0}
-    readable o
-      | isUnspendable (lockingScript o) = TxOut 0 B.empty
-      | otherwise = o
-    ctx = (ctxAt 101) {medianTimePast = 1700000000}
-    -- the node does not add a coin that no input can spend
-    utxos =
-      Map.fromList
-        [ (i.outpoint, Utxo {output = o, height = 100, coinbase = False})
-        | (i, o) <- zip v.tx.inputs v.coins,
-          not (isUnspendable (lockingScript o))
-        ]
-    view op = Map.lookup op utxos

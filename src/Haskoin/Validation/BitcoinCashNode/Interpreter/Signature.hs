@@ -27,6 +27,7 @@ module Haskoin.Validation.BitcoinCashNode.Interpreter.Signature
     checkTransactionSchnorrSignatureEncoding,
     checkDataSignatureEncoding,
     checkPubKeyEncoding,
+    validPubKeySize,
     isValidDERSignatureEncoding,
     checkLowS,
     sigHashTypeOf,
@@ -253,7 +254,7 @@ checkPubKeyEncoding flags pub
 -- keys included, and be a point of the curve.
 verifySignature :: ByteString -> ByteString -> Hash256 -> Bool
 verifySignature sig pub digest
-  | not validLength = False
+  | not (validPubKeySize pub) = False
   | otherwise = case importPubKey pub of
       Nothing -> False
       Just key
@@ -261,12 +262,17 @@ verifySignature sig pub digest
         | otherwise -> case parseDerLax sig >>= compactSig >>= importCompactSig of
             Nothing -> False
             Just s -> verifySig key (normalizeSig s) (hashToMsg digest)
-  where
-    validLength = case B.uncons pub of
-      Just (h, _)
-        | h == 2 || h == 3 -> B.length pub == 33
-        | h == 4 || h == 6 || h == 7 -> B.length pub == 65
-      _ -> False
+
+-- | Does the public key have the length its first byte announces
+-- (@CPubKey::ValidSize@)? 33 bytes for 0x02 and 0x03, 65 for 0x04 and the
+-- hybrid 0x06 and 0x07. The verifier of signatures and the template of
+-- bare multisig of "Haskoin.Validation.BitcoinCashNode.Policy" both ask.
+validPubKeySize :: ByteString -> Bool
+validPubKeySize pub = case B.uncons pub of
+  Just (h, _)
+    | h == 2 || h == 3 -> B.length pub == 33
+    | h == 4 || h == 6 || h == 7 -> B.length pub == 65
+  _ -> False
 
 -- | Read the dummy item of a Schnorr multisig as a field of bits, one for
 -- each of the given number of keys (@DecodeBitfield@).

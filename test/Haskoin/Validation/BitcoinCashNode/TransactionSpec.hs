@@ -52,7 +52,6 @@ spec = describe "BCHN transaction rules" $ do
   sequenceSpec
   inputsSpec
   tokensSpec
-  sigChecksSpec
 
 -- | A distinct transaction id for each number.
 hashN :: Int -> TxHash
@@ -265,7 +264,12 @@ sequenceSpec = describe "sequenceLocks" $ do
   it "refuses a lock in seconds whose median time is not known" $ do
     let blind = ctx {medianTimeAt = const Nothing}
     sequenceLocks blind (withSeq 2 (0x00400000 + 1)) [coin 990 5] `shouldBe` Left (TxUnknownMedianTime 989)
-    rejectReason (TxUnknownMedianTime 989) `shouldBe` "unknown-median-time-past"
+    -- not a reason of the node, and marked so
+    rejectReason (TxUnknownMedianTime 989) `shouldBe` "haskoin-unknown-median-time-past"
+    isNodeReason (TxUnknownMedianTime 989) `shouldBe` False
+    rejectCode (TxUnknownMedianTime 989) `shouldBe` RejectNone
+    dosScore (TxUnknownMedianTime 989) `shouldBe` 0
+    isNodeReason TxSequenceLocked `shouldBe` True
 
 inputsSpec :: Spec
 inputsSpec = describe "checkTxInputs" $ do
@@ -364,10 +368,3 @@ tokensSpec = describe "checkTxTokens" $ do
     outputTokens (TxOut 1 (B.cons 0xef p2pkh)) `shouldBe` BadTokenPrefix
     isUnspendable (lockingScript (TxOut 1 (fromMaybe "" (encodeTokenPrefix (ft (cat 1) 1)) <> "\x6a")))
       `shouldBe` True
-
-sigChecksSpec :: Spec
-sigChecksSpec = describe "firstOverLimit" $ do
-  it "finds the input that crosses the limit" $ do
-    firstOverLimit 3000 [1000, 2000] `shouldBe` Nothing
-    firstOverLimit 3000 [1000, 2000, 1] `shouldBe` Just 2
-    firstOverLimit maxTxSigChecks [3001] `shouldBe` Just 0

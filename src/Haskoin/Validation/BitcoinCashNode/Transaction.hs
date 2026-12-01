@@ -41,19 +41,28 @@
 -- still looks back: a coin with tokens made before tokens existed cannot be
 -- spent ('firstTokenHeight'), and such coins are still in the set of coins.
 --
--- = What is not here
+-- = The scripts
 --
--- The script of each input. The node runs it after the rules of this module,
--- and a t'ScriptInput' holds what that check needs; only then does the node
--- count the signature checks of the transaction against 'maxTxSigChecks'.
--- The relay
--- rules are in "Haskoin.Validation.BitcoinCashNode.Policy", and the rules of
--- a block in "Haskoin.Validation.BitcoinCashNode.Block".
+-- The node runs the script of each input after the rules of this module. A
+-- t'ScriptInput' holds what that check needs, with the context of the
+-- interpreter that all inputs of a transaction share, and
+-- 'checkScriptInput' runs it with the flags given. The mempool
+-- ("Haskoin.Validation.BitcoinCashNode.Policy") and a block
+-- ("Haskoin.Validation.BitcoinCashNode.Block") each run the scripts the way
+-- the node does there, and count the signature checks against
+-- 'maxTxSigChecks'.
+--
+-- The token prefix of an output is read by the interpreter's
+-- 'unwrapScriptPubKey', and a locking script that no input can spend is
+-- the interpreter's 'isUnspendable': this module re-exports both, so that
+-- the rules and the scripts see the same locking script.
 --
 -- = Errors
 --
 -- 'TxError' has one constructor for each reject reason of the node, relay
--- reasons included, and 'rejectReason' gives the string of the node.
+-- and script reasons included, and 'rejectReason' gives the string of the
+-- node. One constructor is not a reason of the node: 'TxUnknownMedianTime'
+-- says that the caller did not give a fact the rules need ('isNodeReason').
 -- Reasons that no transaction can reach once its outputs are read by
 -- "Haskoin.Script.CashToken" have no constructor: a token amount that is
 -- negative or zero, a bit field that does not match the data. The reader of
@@ -66,6 +75,7 @@ module Haskoin.Validation.BitcoinCashNode.Transaction
     RejectCode (..),
     rejectCode,
     dosScore,
+    isNodeReason,
 
     -- * Rules of the transaction alone
     checkRegularTransaction,
@@ -89,10 +99,10 @@ module Haskoin.Validation.BitcoinCashNode.Transaction
     lockingScript,
     isUnspendable,
 
-    -- * The script check, left to the interpreter
+    -- * The scripts
     ScriptInput (..),
     scriptInputs,
-    firstOverLimit,
+    checkScriptInput,
 
     -- * Sizes and amounts
     txSize,
@@ -131,12 +141,11 @@ import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Network.Data (Network (..))
+import Data.Text qualified as T
 import Haskoin.Script.CashToken
   ( NFToken (..),
     TokenCapability (..),
     TokenData (..),
-    hasTokenPrefix,
-    splitTokenData,
   )
 import Haskoin.Transaction.Common
   ( OutPoint (..),
@@ -148,6 +157,19 @@ import Haskoin.Transaction.Common
     txHash,
   )
 import Haskoin.Util.Direct (sizeDirect)
+import Haskoin.Validation.BitcoinCashNode.Interpreter
+  ( OutputTokens (..),
+    ScriptError (ErrUnknown),
+    ScriptFlags,
+    ScriptMetrics,
+    TxContext,
+    isUnspendable,
+    maxScriptSize,
+    scriptErrorString,
+    txContext,
+    unwrapScriptPubKey,
+    verifyScript,
+  )
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a transaction. One constructor for each reject
@@ -189,10 +211,14 @@ data TxError
     TxSequenceLocked
   | -- | @non-BIP68-final@ (relay): the same, for the next block.
     TxNotBip68Final
-  | -- | @unknown-median-time-past@: a relative lock time in seconds counts
-    -- from a block whose median time past 'medianTimeAt' does not know. The
-    -- node always knows its own chain and has no such reason: this one is
-    -- the caller's to fix.
+  | -- | NOT a reason of the node. A relative lock time in seconds counts
+    -- from the block at this height, whose median time past 'medianTimeAt'
+    -- of the caller's t'ChainContext' does not know. The node always knows
+    -- its own chain, so it has no such refusal: the transaction is neither
+    -- valid nor invalid until the caller gives the fact. 'rejectReason'
+    -- names it @haskoin-unknown-median-time-past@, a string no node sends,
+    -- 'isNodeReason' is 'False' for it, and 'rejectCode' is 'RejectNone':
+    -- never relay it to a peer as the node's verdict.
     TxUnknownMedianTime !BlockHeight
   | -- | @bad-txns-inputs-missingorspent@: a coin that is not there.
     TxInputsMissingOrSpent !OutPoint
@@ -259,9 +285,17 @@ data TxError
     TxMissingInputs !OutPoint
   | -- | @min relay fee not met@ (relay). Holds the fee and the minimum.
     TxMinRelayFeeNotMet !Word64 !Word64
-  | -- | @non-mandatory-script-verify-flag (Validation resources exceeded
-    -- (SigChecks))@ (relay): over 'maxTxSigChecks'.
-    TxSigChecksLimit
+  | -- | @non-mandatory-script-verify-flag (...)@ (relay): the script of
+    -- the input at this index fails with the flags of relay, but passes with
+    -- the flags that a block also enforces (@CheckInputs@ runs it again to
+    -- tell). The error is that of the first run, which may be
+    -- 'Haskoin.Validation.BitcoinCashNode.Interpreter.ErrSigChecksLimitExceeded'
+    -- when the transaction goes over 'maxTxSigChecks'.
+    TxScriptNonMandatory !Int !ScriptError
+  | -- | @mandatory-script-verify-flag-failed (...)@: the script of the
+    -- input at this index fails even with the mandatory flags; the error is
+    -- that of the second run. The node bans the peer for it.
+    TxScriptMandatory !Int !ScriptError
   deriving (Eq, Show)
 
 -- | The reject reason of the node, as its log, its peers and its RPC show
@@ -284,7 +318,7 @@ rejectReason = \case
   TxVersion _ -> "bad-txns-version"
   TxSequenceLocked -> "bad-txns-nonfinal"
   TxNotBip68Final -> "non-BIP68-final"
-  TxUnknownMedianTime _ -> "unknown-median-time-past"
+  TxUnknownMedianTime _ -> "haskoin-unknown-median-time-past"
   TxInputsMissingOrSpent _ -> "bad-txns-inputs-missingorspent"
   TxPrematureCoinbaseSpend _ _ -> "bad-txns-premature-spend-of-coinbase"
   TxInputUnspendable _ -> "bad-txns-input-scriptpubkey-unspendable"
@@ -312,8 +346,17 @@ rejectReason = \case
   TxNonstandardInputs -> "bad-txns-nonstandard-inputs"
   TxMissingInputs _ -> "missing-inputs"
   TxMinRelayFeeNotMet _ _ -> "min relay fee not met"
-  TxSigChecksLimit ->
-    "non-mandatory-script-verify-flag (Validation resources exceeded (SigChecks))"
+  TxScriptNonMandatory _ e ->
+    "non-mandatory-script-verify-flag (" <> T.pack (scriptErrorString e) <> ")"
+  TxScriptMandatory _ e ->
+    "mandatory-script-verify-flag-failed (" <> T.pack (scriptErrorString e) <> ")"
+
+-- | Is the refusal one the node gives? Every constructor of 'TxError' but
+-- 'TxUnknownMedianTime', which says that the caller did not give a fact.
+isNodeReason :: TxError -> Bool
+isNodeReason = \case
+  TxUnknownMedianTime _ -> False
+  _ -> True
 
 -- | The class of a refusal, as the node sends it in a @reject@ message
 -- (@consensus\/validation.h@).
@@ -324,7 +367,9 @@ data RejectCode
     RejectNonstandard
   | -- | @REJECT_INSUFFICIENTFEE@
     RejectInsufficientFee
-  | -- | No reject at all: the transaction waits for its parents.
+  | -- | No reject at all: the transaction waits for its parents
+    -- ('TxMissingInputs'), or the caller did not give a fact the rules need
+    -- ('TxUnknownMedianTime').
     RejectNone
   deriving (Eq, Show, Enum, Bounded)
 
@@ -343,9 +388,10 @@ rejectCode = \case
   TxDust _ -> RejectNonstandard
   TxOversizeOpReturn -> RejectNonstandard
   TxNonstandardInputs -> RejectNonstandard
-  TxSigChecksLimit -> RejectNonstandard
+  TxScriptNonMandatory _ _ -> RejectNonstandard
   TxNotBip68Final -> RejectNonstandard
   TxMissingInputs _ -> RejectNone
+  TxUnknownMedianTime _ -> RejectNone
   TxMinRelayFeeNotMet _ _ -> RejectInsufficientFee
   _ -> RejectInvalid
 
@@ -404,10 +450,6 @@ maxConsensusVersion = 2
 -- | @token::MAX_CONSENSUS_COMMITMENT_LENGTH_UPGRADE12@
 maxConsensusCommitmentLength :: Int
 maxConsensusCommitmentLength = 128
-
--- | @MAX_SCRIPT_SIZE@
-maxScriptSize :: Int
-maxScriptSize = 10000
 
 -- | @CTxIn::SEQUENCE_FINAL@
 sequenceFinal :: Word32
@@ -595,41 +637,14 @@ checkTxInputs view height tx = do
         Left TxInputValuesOutOfRange
       return (coin : acc, total')
 
--- | What the output script field of an output holds besides its locking
--- script, as the node reads it (@token::UnwrapScriptPubKey@).
-data OutputTokens
-  = -- | no token prefix
-    NoTokens
-  | -- | a valid token prefix
-    Tokens !TokenData
-  | -- | the token prefix byte, with no valid prefix after it. The node then
-    -- takes the whole field as the locking script.
-    BadTokenPrefix
-  deriving (Eq, Show)
-
 -- | The tokens of an output, as the node reads them.
 outputTokens :: TxOut -> OutputTokens
-outputTokens o = fst (unwrap o)
+outputTokens o = fst (unwrapScriptPubKey o.script)
 
 -- | The locking script of an output: the script field without its token
 -- prefix, or all of it when the prefix cannot be read.
 lockingScript :: TxOut -> ByteString
-lockingScript o = snd (unwrap o)
-
-unwrap :: TxOut -> (OutputTokens, ByteString)
-unwrap o
-  | hasTokenPrefix o.script = case splitTokenData o.script of
-      Right (Just t, s) -> (Tokens t, s)
-      Right (Nothing, s) -> (NoTokens, s)
-      Left _ -> (BadTokenPrefix, o.script)
-  | otherwise = (NoTokens, o.script)
-
--- | @CScript::IsUnspendable@: a locking script that starts with
--- @OP_RETURN@, or is over 'maxScriptSize' bytes. No input can spend it, and
--- the node does not even add such an output to its set of coins
--- (@CCoinsViewCache::AddCoin@).
-isUnspendable :: ByteString -> Bool
-isUnspendable s = B.take 1 s == B.singleton 0x6a || B.length s > maxScriptSize
+lockingScript o = snd (unwrapScriptPubKey o.script)
 
 -- | The height of the first block where a coin may hold tokens, one above
 -- the height @upgrade9Height@ of the node, on each network of the library.
@@ -764,27 +779,49 @@ emptyInputs = InputTokens Set.empty Map.empty Map.empty Map.empty Set.empty
 -- | What the script check of one input needs: the transaction, the index
 -- of the input, and every coin the transaction spends, in the order of the
 -- inputs (the introspection opcodes and the signature hash with
--- @SIGHASH_UTXOS@ read them all). This module does not run it; the
--- interpreter does, and gives the signature checks of the input.
+-- @SIGHASH_UTXOS@ read them all), with the context of the interpreter.
+--
+-- The context is shared by all the inputs of one transaction, as the node
+-- shares its @PrecomputedTransactionData@: the hashes that every signature
+-- of the transaction signs are computed once, by the first input that
+-- needs them. It is a lazy field, so that a t'ScriptInput' that is never
+-- checked costs nothing. Equality and 'Show' leave it out: it is a
+-- function of the other fields.
 data ScriptInput = ScriptInput
   { tx :: !Tx,
     index :: !Int,
-    coins :: ![Utxo]
+    coins :: ![Utxo],
+    -- | 'Nothing' only if there is not one coin for each input, which
+    -- 'scriptInputs' never builds
+    context :: Maybe TxContext
   }
-  deriving (Eq, Show)
 
--- | One t'ScriptInput' for each input of the transaction.
+instance Eq ScriptInput where
+  a == b = (a.tx, a.index, a.coins) == (b.tx, b.index, b.coins)
+
+instance Show ScriptInput where
+  showsPrec d si =
+    showParen (d > 10) $
+      showString "ScriptInput "
+        . showsPrec 11 si.tx
+        . showChar ' '
+        . showsPrec 11 si.index
+        . showChar ' '
+        . showsPrec 11 si.coins
+
+-- | One t'ScriptInput' for each input of the transaction, all with the same
+-- context. Takes the coins in the order of the inputs.
 scriptInputs :: Tx -> [Utxo] -> [ScriptInput]
-scriptInputs tx coins = [ScriptInput {tx, index = i, coins} | i <- [0 .. length tx.inputs - 1]]
-
--- | The index of the first count at which the running total goes over the
--- limit, as @CheckInputsLimiter@ consumes it one input after the other.
-firstOverLimit :: Int -> [Int] -> Maybe Int
-firstOverLimit limit = go 0 0
+scriptInputs tx coins =
+  [ScriptInput {tx, index = i, coins, context} | i <- [0 .. length tx.inputs - 1]]
   where
-    go :: Int -> Int -> [Int] -> Maybe Int
-    go _ _ [] = Nothing
-    go !i !total (x : xs)
-      | total + x > limit = Just i
-      | otherwise = go (i + 1) (total + x) xs
+    context = txContext tx (map (.output) coins)
 
+-- | Run the script of one input with these flags (@CScriptCheck@ without
+-- its limiters of SigChecks, which the caller applies to the metrics).
+-- Pure and independent of every other input: a caller may run the inputs
+-- of a block in parallel, and fold the results in order after.
+checkScriptInput :: ScriptFlags -> ScriptInput -> Either ScriptError ScriptMetrics
+checkScriptInput flags si = case si.context of
+  Just ctx -> verifyScript flags ctx si.index
+  Nothing -> Left ErrUnknown

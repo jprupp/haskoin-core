@@ -35,6 +35,7 @@ module Haskoin.Validation.BitcoinCashNode.Interpreter.Script
     isPushOnly,
     isPayToScriptHash,
     isWitnessProgram,
+    isUnspendable,
 
     -- * Editing
     findAndDelete,
@@ -46,6 +47,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Word (Word32, Word8)
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
+import Haskoin.Validation.BitcoinCashNode.Interpreter.Metrics (maxScriptSize)
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Opcode
 
 -- | One step of the reader.
@@ -162,6 +164,14 @@ isWitnessProgram script = case B.unpack (B.take 2 script) of
       && (version == OP_0 || (version >= OP_1 && version <= OP_16))
       && fromIntegral len + 2 == B.length script
   _ -> False
+
+-- | Can no input ever spend an output with this locking script
+-- (@CScript::IsUnspendable@)? It starts with @OP_RETURN@, or is over
+-- 'maxScriptSize' bytes. The node does not even add such an output to its
+-- set of coins (@CCoinsViewCache::AddCoin@), and refuses an input that
+-- spends one. Give it the locking script without its token prefix.
+isUnspendable :: ByteString -> Bool
+isUnspendable s = B.take 1 s == B.singleton OP_RETURN || B.length s > maxScriptSize
 
 -- | Remove every occurrence of a script that starts at an opcode boundary
 -- (@FindAndDelete@), and say how many were removed. The script is only

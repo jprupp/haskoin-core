@@ -26,6 +26,7 @@ import Haskoin.Script.CashToken (TokenData (..))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), nullOutPoint)
 import Haskoin.Util.Helpers (decodeHex)
 import Haskoin.Validation.BitcoinCashNode.Block
+import Haskoin.Validation.BitcoinCashNode.Interpreter (ScriptError (..), ScriptMetrics (..))
 import Haskoin.Validation.BitcoinCashNode.Transaction
 import Haskoin.Validation.BitcoinCashNode.TransactionSpec hiding (spec)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
@@ -109,7 +110,7 @@ spending :: [OutPoint] -> [Word64] -> Tx
 spending ins outs = mkTx (map spend ins) (map pay outs)
 
 validate :: Block -> Either BlockError BlockResult
-validate = validateBlock net ctx limit view
+validate = checkBlockRules noScriptCache net ctx limit view
 
 partsSpec :: Spec
 partsSpec = describe "parts" $ do
@@ -141,7 +142,7 @@ validSpec = describe "a valid block" $ do
     let r = validate blk
     fmap (.fees) r `shouldBe` Right 2000
     fmap (.size) r `shouldBe` Right (blockSize blk)
-    fmap (map length . (.scripts)) r `shouldBe` Right [length t.inputs | t <- drop 1 blk.txs]
+    fmap (map (length . (.pending)) . (.scripts)) r `shouldBe` Right [length t.inputs | t <- drop 1 blk.txs]
     fmap (map fst . (.changes.spent)) r
       `shouldBe` Right (concat [map (.outpoint) t.inputs | t <- drop 1 blk.txs])
     fmap (length . (.changes.created)) r `shouldBe` Right 4
@@ -150,8 +151,8 @@ validSpec = describe "a valid block" $ do
     validate (blockOf (coinbaseTx height (subsidy + 2001) : ctor [a, b]))
       `shouldBe` Left (BlockCoinbaseAmount (toInteger subsidy + 2001) (toInteger subsidy + 2000))
   it "takes a block of the size limit, and not one byte over" $ do
-    validateBlock net ctx (blockSize blk) view blk `shouldSatisfy` isRight
-    validateBlock net ctx (blockSize blk - 1) view blk `shouldBe` Left (BlockLength (blockSize blk - 1))
+    checkBlockRules noScriptCache net ctx (blockSize blk) view blk `shouldSatisfy` isRight
+    checkBlockRules noScriptCache net ctx (blockSize blk - 1) view blk `shouldBe` Left (BlockLength (blockSize blk - 1))
   it "does not make coins of outputs no one can spend" $ do
     let c = mkTx [spend (fund 3)] [pay 99000, TxOut 0 "\x6a\x01\x01"]
         r = validate (goodBlock 1000 [c])
@@ -228,7 +229,7 @@ brokenSpec = describe "a block that breaks one rule" $ do
         x = spending [fst (rich 1)] [1000]
         y = spending [fst (rich 2)] [1000]
         blk = goodBlock 0 [x, y]
-    validateBlock net ctx limit richView blk `shouldBe` Left BlockAccumulatedFeeOutOfRange
+    checkBlockRules noScriptCache net ctx limit richView blk `shouldBe` Left BlockAccumulatedFeeOutOfRange
 
 inBlockSpec :: Spec
 inBlockSpec = describe "coins made and spent in the same block" $ do
@@ -258,14 +259,29 @@ inBlockSpec = describe "coins made and spent in the same block" $ do
   it "takes a child before its parent" $ check childFirst
 
 sigChecksSpec :: Spec
-sigChecksSpec = describe "checkBlockSigChecks" $ do
+sigChecksSpec = describe "finishBlock" $ do
+  let result lim n =
+        BlockResult
+          { changes = BlockChanges [] [],
+            fees = 0,
+            size = 0,
+            limit = lim,
+            scripts = [TxScripts i [] | i <- [1 .. n]],
+            cachedSigChecks = 0
+          }
+      ok k = Right (ScriptMetrics k 0 0 Nothing)
   it "takes 3000 checks in a transaction, not 3001" $ do
-    checkBlockSigChecks limit [[1000, 2000]] `shouldBe` Right ()
-    checkBlockSigChecks limit [[1], [1000, 2001]] `shouldBe` Left (BlockTxSigChecks 2)
+    finishBlock (result limit 1) [[ok 1000, ok 2000]] `shouldBe` Right 3000
+    finishBlock (result limit 2) [[ok 1], [ok 1000, ok 2001]] `shouldBe` Left (BlockTxSigChecks 2)
   it "takes the checks of the limit of the block, not one more" $ do
-    checkBlockSigChecks (141 * 10) [[5], [5]] `shouldBe` Right ()
-    checkBlockSigChecks (141 * 10) [[5], [6]] `shouldBe` Left BlockSigChecks
+    finishBlock (result (141 * 10) 2) [[ok 5], [ok 5]] `shouldBe` Right 10
+    finishBlock (result (141 * 10) 2) [[ok 5], [ok 6]] `shouldBe` Left BlockSigChecks
+    finishBlock ((result (141 * 10) 2) {cachedSigChecks = 1}) [[ok 5], [ok 5]] `shouldBe` Left BlockSigChecks
     blockRejectReason BlockSigChecks `shouldBe` "blk-bad-inputs"
+  it "gives the first failed script in the order of the block" $ do
+    finishBlock (result limit 2) [[ok 1, Left ErrEvalFalse], [Left ErrOpReturn]]
+      `shouldBe` Left (BlockBadInputs 1 1 ErrEvalFalse)
+    blockRejectReason (BlockBadInputs 1 1 ErrEvalFalse) `shouldBe` "blk-bad-inputs"
 
 belowAnchorSpec :: Spec
 belowAnchorSpec = describe "applyBlockBelowAnchor" $ do
