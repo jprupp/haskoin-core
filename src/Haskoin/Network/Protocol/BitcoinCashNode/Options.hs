@@ -129,7 +129,14 @@ data Options = Options
     -- options give ('localServices'), for the same use. 'Nothing' by
     -- default. The rules that read the services, such as Bloom filters,
     -- follow what is offered, as upstream reads @GetLocalServices@.
-    services :: !(Maybe Word64)
+    services :: !(Maybe Word64),
+    -- | whether the machine schedules the requests of transactions that
+    -- this peer announced itself, one peer at a time (default true). The
+    -- node schedules them across peers (@TxRequestTracker@): a program that
+    -- runs "Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest" over its
+    -- peers turns this off, feeds it the 'AnnouncedTx' hand-offs, and asks
+    -- with 'RequestTx'.
+    ownTxDownload :: !Bool
   }
   deriving (Eq, Show, Generic, NFData)
 
@@ -160,7 +167,8 @@ defaultOptions net =
       prune = False,
       defaultBlockSize = fromIntegral net.maxBlockSize,
       userAgent = Nothing,
-      services = Nothing
+      services = Nothing,
+      ownTxDownload = True
     }
 
 -- | The value of @-whitelistrelay@ after the soft settings of

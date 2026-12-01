@@ -272,6 +272,9 @@ data BlockState = BlockState
     bestKnownBlock :: !(Maybe BlockHash),
     -- | @hashLastUnknownBlock@: an announced block that the node did not know
     lastUnknownBlock :: !(Maybe BlockHash),
+    -- | @pindexLastCommonBlock@: the last block that the peer and the node
+    -- both have, where the block download of the peer starts
+    lastCommonBlock :: !(Maybe BlockHash),
     -- | @pindexBestHeaderSent@
     bestHeaderSent :: !(Maybe BlockHash),
     -- | @fSyncStarted@: the initial @getheaders@ went to this peer
@@ -511,6 +514,7 @@ start o s =
               { preferredDownload = False,
                 bestKnownBlock = Nothing,
                 lastUnknownBlock = Nothing,
+                lastCommonBlock = Nothing,
                 bestHeaderSent = Nothing,
                 syncStarted = False,
                 headersSyncTimeout = Just 0,

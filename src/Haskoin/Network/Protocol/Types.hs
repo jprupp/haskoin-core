@@ -94,6 +94,7 @@ module Haskoin.Network.Protocol.Types
     -- * Outputs
     Effect (..),
     Action (..),
+    Handoff (..),
     DisconnectReason (..),
 
     -- * The environment
@@ -404,10 +405,38 @@ data Action (n :: Node) where
   -- | hand a block, header or transaction to validation, or another effect
   -- on the node outside this connection; the peer does not see it
   Process :: !Text -> Action n
+  -- | tell the parts of the node that span peers what this peer did, in a
+  -- form a program can act on: see t'Handoff'
+  Hand :: !Handoff -> Action n
 
 deriving instance Eq (Action n)
 
 deriving instance Show (Action n)
+
+-- | What one connection passes to the parts of the node that span peers.
+-- The machines model one peer; the node also keeps state across peers
+-- that decides what this peer is asked for and what other peers hear:
+-- the transaction download (Bitcoin Core's @TxRequestTracker@ and
+-- @TxDownloadManager@, "Haskoin.Validation.BitcoinCore.Mempool.TxRequest"
+-- and "Haskoin.Validation.BitcoinCore.Mempool.TxDownload"; Bitcoin Cash
+-- Node's "Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest") and the
+-- relay of addresses. A program that runs the machines feeds each
+-- t'Handoff' to those, and brings their decisions back as notifications:
+-- 'RequestTx' to the peer chosen for a transaction, 'RelayAddress' to the
+-- peers chosen for an address.
+data Handoff
+  = -- | the peer announced a transaction; the flag says the hash is a
+    -- wtxid (@AddTxAnnouncement@)
+    AnnouncedTx !Bool !TxHash
+  | -- | the peer sent a transaction (@ReceivedResponse@ of the tracker),
+    -- by its txid and its wtxid
+    ReceivedTx !TxHash !TxHash
+  | -- | the peer does not have these transactions (@ReceivedNotFound@)
+    TxsNotFound ![TxHash]
+  | -- | addresses from a small @addr@ to relay to one or two other peers
+    -- (@RelayAddress@)
+    RelayAddresses ![NetworkAddressV2]
+  deriving (Eq, Show, Read, Generic, NFData)
 
 -- | Why the node closed a connection.
 data DisconnectReason

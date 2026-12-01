@@ -548,6 +548,39 @@ messageSpec = describe "messages" $ do
         hdr = headerAfter btcRegTest gi.hash 1
         (_, es) = step reg e r (Receive (MHeaders (Headers [(hdr, VarInt 0)])))
     [map (.invType) g.list | MGetData g <- sent es] `shouldBe` [[InvWitnessBlock]]
+  it "fetches the blocks of the best chain of the peer at its pass of SendMessages" $ do
+    -- FindNextBlocksToDownload: the tip is old, so no direct fetch; the
+    -- headers the peer sent lead to more work, and the next pass asks for
+    -- their blocks, oldest first
+    let g0 = genesisInfo btcRegTest
+        hs = take 3 (iterate (\h -> headerAfter btcRegTest (headerHash h) 1) (headerAfter btcRegTest g0.hash 1))
+        infos = [BlockInfo (headerHash h) i HeaderOnly False (g0.work + fromIntegral i) 1 | (i, h) <- zip [1 ..] hs]
+        e =
+          regE
+            { checkHeaders = const (HeadersAccepted 3),
+              lookupBlock = \h -> if h == g0.hash then Just g0 else lookup h [(i.hash, i) | i <- infos],
+              headerOf = \h -> lookup h [(headerHash x, x) | x <- hs]
+            }
+        r = inboundReady reg e []
+        (r1, _) = step reg e r (Receive (MHeaders (Headers [(h, VarInt 0) | h <- hs])))
+        (_, es) = step reg e r1 Tick
+    [map (.invHash) g.list | MGetData g <- sent es] `shouldBe` [[(headerHash h).get | h <- hs]]
+  it "fetches the blocks of six or more new headers at once on a recent tip" $ do
+    let g0 = genesisInfo btcRegTest
+        gi :: BlockInfo
+        gi = BlockInfo g0.hash 0 HaveData True g0.work 1700000000
+        hs = take 8 (iterate (\h -> headerAfter btcRegTest (headerHash h) 1) (headerAfter btcRegTest gi.hash 1))
+        e =
+          regE
+            { tip = gi,
+              bestHeader = gi,
+              initialBlockDownload = False,
+              lookupBlock = \h -> if h == gi.hash then Just gi else Nothing,
+              checkHeaders = const (HeadersAccepted 8)
+            }
+        r = inboundReady reg e []
+        (_, es) = step reg e r (Receive (MHeaders (Headers [(h, VarInt 0) | h <- hs])))
+    [length g.list | MGetData g <- sent es] `shouldBe` [8]
   it "takes an empty headers message silently" $
     snd (step btcO btcE s (Receive (MHeaders (Headers [])))) `shouldBe` []
   it "answers getblocks with an inv at the next pass" $ do
@@ -586,7 +619,13 @@ messageSpec = describe "messages" $ do
     let g0 = genesisInfo btc
         gi :: BlockInfo
         gi = BlockInfo g0.hash 0 HaveData True g0.work 1700000000
-        e = btcE {tip = gi, bestHeader = gi, initialBlockDownload = False, lookupBlock = \h -> if h == gi.hash then Just gi else Nothing}
+        e =
+          btcE
+            { tip = gi,
+              bestHeader = gi,
+              initialBlockDownload = False,
+              lookupBlock = \h -> if h == gi.hash then Just gi else Nothing
+            }
         r = inboundReady btcO e []
         iv = InvVector InvCompactBlock gi.hash.get
         (_, es) = step btcO e r (Receive (MGetData (GetData [iv])))
@@ -619,7 +658,23 @@ messageSpec = describe "messages" $ do
   it "hands a valid transaction to the node" $ do
     let e = btcE {initialBlockDownload = False, checkTx = const TxAcceptedToMempool}
     actions (snd (step btcO e (inboundReady btcO e []) (Receive (MTx aTx))))
-      `shouldBe` [Process "transaction accepted"]
+      `shouldBe` [Hand (ReceivedTx (txHash aTx) (txWitnessHash aTx)), Process "transaction accepted"]
+  it "hands a transaction announcement and a small addr message to the rest of the node" $ do
+    let e = btcE {initialBlockDownload = False, now = seconds 1700000000}
+        r = inboundReady btcO e []
+        wtx = InvVector InvTx (txHash aTx).get
+        (_, es1) = step btcO e r (Receive (MInv (Inv [wtx])))
+        at' t bs = NetworkAddressV2 t fullServices AddrIPv4 (B.pack bs) 8333
+        fresh = at' 1700000000 [8, 8, 4, 4]
+        private = at' 1700000000 [10, 0, 0, 1]
+        old = at' 1600000000 [8, 8, 8, 8]
+        (_, es2) = step btcO e r (Receive (MAddrV2 (AddrV2 [fresh, private, old])))
+        many = [at' 1700000000 [8, 8, 4, n] | n <- [1 .. 11]]
+        (_, es3) = step btcO e r (Receive (MAddrV2 (AddrV2 many)))
+    [a | a@(Hand (AnnouncedTx _ _)) <- actions es1] `shouldBe` [Hand (AnnouncedTx False (txHash aTx))]
+    [a | a@(Hand (RelayAddresses _)) <- actions es2] `shouldBe` [Hand (RelayAddresses [fresh])]
+    -- more than ten addresses are not relayed
+    [a | a@(Hand (RelayAddresses _)) <- actions es3] `shouldBe` []
   it "passes notfound to the transaction download" $ do
     let nf = NotFound [InvVector InvTx (txHash aTx).get]
     lines' (snd (step btcO btcE s (Receive (MNotFound nf)))) `shouldBe` [5355]

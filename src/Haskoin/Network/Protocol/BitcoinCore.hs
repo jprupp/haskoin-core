@@ -372,6 +372,7 @@ sendMessages = do
   whenM ((.disconnected) <$> getS) stop
   considerEviction
   whenM ((.disconnected) <$> getS) stop
+  blockDownload
   maybeSendFeeFilter
   where
     sendInvs [] = return ()

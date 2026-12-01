@@ -160,7 +160,11 @@ learnHeaders e lastHeight hs =
   where
     firstHeight = lastHeight + 1 - fromIntegral (length hs)
     parentWork = case hs of
-      h : _ -> maybe (e.tip.work + fromIntegral firstHeight - 1 - fromIntegral e.tip.height) (.work) (e.lookupBlock h.prev)
+      h : _ ->
+        maybe
+          (e.tip.work + fromIntegral firstHeight - 1 - fromIntegral e.tip.height)
+          (.work)
+          (e.lookupBlock h.prev)
       [] -> 0
     known =
       Map.fromList
@@ -199,6 +203,63 @@ compactOf h = do
       nonce <- randomWord
       return (Just (compactBlock ByTxId nonce blk))
     (Nothing, Nothing) -> return Nothing
+
+-- | @FindNextBlocksToDownload@ (@src\/net_processing.cpp:646-750@): the
+-- blocks of the best chain of the peer that the node lacks and nobody is
+-- fetching, oldest first, within a window of 1024 blocks after the last
+-- block that both have, up to 16 in flight. The choice of a staller among
+-- the other peers is the 'MarkStalling' that the rest of the node sends
+-- that peer.
+findNextBlocksToDownload :: M [InvVector]
+findNextBlocksToDownload = do
+  e <- env
+  o <- options
+  bs0 <- gets (.blocks)
+  let count = maxBlocksInTransitPerPeer - length bs0.inFlight
+  case bs0.bestKnown of
+    Just best0
+      | count > 0,
+        best <- fromMaybe best0 (e.lookupBlock best0.hash),
+        best.work >= e.tip.work,
+        best.work >= o.network.minimumChainWork -> do
+          let start = case bs0.lastCommon of
+                Just lc -> lc
+                Nothing -> fromMaybe e.tip (e.blockAtHeight (min best.height e.tip.height))
+              lastCommon = lastCommonAncestor e start best
+              windowEnd = lastCommon.height + fromIntegral blockDownloadWindow
+              maxHeight = min best.height (windowEnd + 1)
+              chain = case ancestorAt e maxHeight best of
+                Just top -> reverse (takeWhile ((> lastCommon.height) . (.height)) (chainBack e top))
+                Nothing -> []
+              requested b =
+                any ((== b.hash) . (.inFlightHash)) bs0.inFlight || e.inFlightElsewhere b.hash > 0
+              walk lc acc [] = (lc, reverse acc)
+              walk lc acc (b : more)
+                | b.status == Invalid = (lc, reverse acc)
+                | b.status == HaveData || b.inActiveChain = walk b acc more
+                | requested b = walk lc acc more
+                | b.height > windowEnd = (lc, reverse acc)
+                | length acc + 1 >= count = (lc, reverse (b : acc))
+                | otherwise = walk lc (b : acc) more
+              (lastCommon', toFetch)
+                | lastCommon.hash == best.hash = (lastCommon, [])
+                | otherwise = walk lastCommon [] chain
+          modifyBlocks (\b -> b {lastCommon = Just lastCommon'})
+          news <- mapM (\b -> (,) b <$> markInFlight b.hash True Nothing) toFetch
+          return [InvVector InvBlock b.hash.get | (b, True) <- news]
+    _ -> return []
+
+-- | The last block that two blocks have in common (@LastCommonAncestor@).
+lastCommonAncestor :: Env 'Bchn -> BlockInfo -> BlockInfo -> BlockInfo
+lastCommonAncestor e a b =
+  let h = min a.height b.height
+      go (Just x) (Just y) n
+        | x.hash == y.hash || n <= (0 :: Int) = x
+        | otherwise = go (parentOf e x) (parentOf e y) (n - 1)
+      go (Just x) Nothing _ = x
+      go Nothing (Just y) _ = y
+      go Nothing Nothing _ = a
+   in go (ancestorAt e h a) (ancestorAt e h b) 100000
 
 -- | The parent of a block, if the node knows it.
 parentOf :: Env 'Bchn -> BlockInfo -> Maybe BlockInfo
@@ -1088,8 +1149,9 @@ considerEviction = do
     setCs c = modifyBlocks (\b -> b {chainSync = c})
 
 -- | The blocks to request in this pass (@src\/net_processing.cpp:4753-4774@):
--- those the rest of the node asked for, while the peer serves blocks and
--- has fewer than 16 in flight. Returns the entries of the @getdata@.
+-- those the rest of the node asked for ('RequestBlock'), then those that
+-- @FindNextBlocksToDownload@ picks, while the peer serves blocks and has
+-- fewer than 16 in flight. Returns the entries of the @getdata@.
 blockRequests :: M [InvVector]
 blockRequests = do
   e <- env
@@ -1103,7 +1165,9 @@ blockRequests = do
     else do
       let q = s.blocks.toRequest
       modifyBlocks (\b -> b {toRequest = []})
-      concat <$> mapM one q
+      asked <- concat <$> mapM one q
+      found <- findNextBlocksToDownload
+      return (asked <> found)
   where
     one h = do
       n <- gets (length . (.blocks.inFlight))

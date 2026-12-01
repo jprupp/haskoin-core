@@ -80,6 +80,7 @@ module Haskoin.Network.Protocol.BitcoinCore.Blocks
     newPoWValidBlock,
     highBandwidth,
     requestBlock,
+    blockDownload,
     markStalling,
 
     -- * Helpers
@@ -1314,6 +1315,85 @@ requestBlock h = do
     unless (any ((== h) . (.block)) s.blocks.inFlight) $ do
       blockRequested h Nothing
       send (MGetData (GetData [blockRequest s h])) $ netProcessing 6562 "getdata for blocks"
+
+-- | The ancestor of a block at a height, by height on the active chain and
+-- by walking parents elsewhere (@GetAncestor@).
+ancestorAt :: Env 'Core -> BlockHeight -> BlockInfo -> Maybe BlockInfo
+ancestorAt e h = go
+  where
+    go b
+      | b.height == h = Just b
+      | b.height < h = Nothing
+      | b.inActiveChain = e.blockAtHeight h
+      | otherwise = e.headerOf b.hash >>= e.lookupBlock . (.prev) >>= go
+
+-- | The block download of a pass of @SendMessages@ (line 6511) and
+-- @FindNextBlocksToDownload@ (line 1494): from a peer that serves blocks,
+-- with fewer than 16 in flight, the blocks of its best chain that the node
+-- lacks and nobody is fetching, oldest first, within a window of 1024
+-- blocks after the last block both have, in one @getdata@. The node's
+-- choice of a staller among the other peers is the 'MarkStalling' that the
+-- rest of the node sends that peer.
+blockDownload :: M ()
+blockDownload = do
+  s0 <- getS
+  e <- env
+  o <- opts
+  sync <- syncFromPeer
+  let limited = s0.theirServices .&. nodeNetwork == 0 && s0.theirServices .&. nodeNetworkLimited /= 0
+      count = maxBlocksInTransitPerPeer - length s0.blocks.inFlight
+  when (canServeBlocks s0 && ((sync && not limited) || not e.initialBlockDownload) && count > 0) $ do
+    processBlockAvailability
+    s <- getS
+    case s.blocks.bestKnownBlock >>= e.lookupBlock of
+      Just best
+        | best.work >= e.tip.work && best.work >= o.minimumChainWork -> do
+            let back = chainBack e
+                fork = case dropWhile (not . (.inActiveChain)) (back best) of
+                  x : _ -> x
+                  [] -> best
+                lastCommon = case s.blocks.lastCommonBlock >>= e.lookupBlock of
+                  Just lc
+                    | fork.work <= lc.work,
+                      ((.hash) <$> ancestorAt e lc.height best) == Just lc.hash ->
+                        lc
+                  _ -> fork
+                windowEnd = lastCommon.height + blockDownloadWindow
+                maxHeight = min best.height (windowEnd + 1)
+                chain = case ancestorAt e maxHeight best of
+                  Just top -> reverse (takeWhile ((> lastCommon.height) . (.height)) (back top))
+                  Nothing -> []
+                witnessless = o.network.segWit && s.theirServices .&. nodeWitness == 0
+                requested b =
+                  any ((== b.hash) . (.block)) s.blocks.inFlight || e.inFlightElsewhere b.hash > 0
+                walk lc acc [] = (lc, reverse acc)
+                walk lc acc (b : more)
+                  | b.status == Invalid || witnessless = (lc, reverse acc)
+                  | b.status == HaveData || b.inActiveChain = walk b acc more
+                  | requested b = walk lc acc more
+                  | b.height > windowEnd = (lc, reverse acc)
+                  | limited
+                      && fromIntegral best.height - fromIntegral b.height
+                        >= nodeNetworkLimitedMinBlocks - 2 =
+                      walk lc acc more
+                  | length acc + 1 >= count = (lc, reverse (b : acc))
+                  | otherwise = walk lc (b : acc) more
+                (lastCommon', toFetch) = walk lastCommon [] chain
+            modifyBlocks $ \bs -> bs {lastCommonBlock = Just lastCommon'.hash}
+            unless (lastCommon.hash == best.hash || null toFetch) $ do
+              forM_ toFetch $ \b -> blockRequested b.hash Nothing
+              send (MGetData (GetData [blockRequest s b.hash | b <- toFetch])) $
+                netProcessing 6562 "getdata for blocks"
+      _ -> return ()
+
+-- | A block and its ancestors, newest first, as far as the node knows them.
+chainBack :: Env 'Core -> BlockInfo -> [BlockInfo]
+chainBack e b = b : maybe [] (chainBack e) parent
+  where
+    parent
+      | b.height == 0 = Nothing
+      | b.inActiveChain = e.blockAtHeight (b.height - 1)
+      | otherwise = e.headerOf b.hash >>= e.lookupBlock . (.prev)
 
 -- | The block download waits on this peer (line 6541).
 markStalling :: M ()

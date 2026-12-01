@@ -64,6 +64,7 @@ module Haskoin.Network.Protocol.BitcoinCore.Constants
     maxLocatorSz,
     maxHeadersResults,
     maxBlocksInTransitPerPeer,
+    blockDownloadWindow,
     maxBlocksToAnnounce,
     maxCmpctBlockDepth,
     maxBlockTxnDepth,
@@ -94,6 +95,7 @@ import Data.Int (Int32, Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
+import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Network.Common (Alert (..), VarString (..))
 import Haskoin.Network.Protocol.Types
 import Haskoin.Util (decodeHex)
@@ -259,6 +261,11 @@ maxLocatorSz = 101
 -- | @MAX_HEADERS_RESULTS@.
 maxHeadersResults :: Int
 maxHeadersResults = 2000
+
+-- | @BLOCK_DOWNLOAD_WINDOW@ (@src\/net_processing.cpp@, line 149): how far
+-- past the last block that a peer and the node both have the node fetches.
+blockDownloadWindow :: BlockHeight
+blockDownloadWindow = 1024
 
 -- | @MAX_BLOCKS_IN_TRANSIT_PER_PEER@.
 maxBlocksInTransitPerPeer :: Int

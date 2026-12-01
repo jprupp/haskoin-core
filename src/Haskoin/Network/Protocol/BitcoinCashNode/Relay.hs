@@ -142,6 +142,13 @@ acceptsTxs = do
 -- most 100000 announcements.
 addTxAnnouncement :: TxHash -> M ()
 addTxAnnouncement h = do
+  o <- options
+  emit (Hand (AnnouncedTx False h)) (netProcessing 2610 "AddTxAnnouncement")
+  when o.ownTxDownload (addOwnAnnouncement h)
+
+-- | The announcement in the machine's own schedule of requests to this peer.
+addOwnAnnouncement :: TxHash -> M ()
+addOwnAnnouncement h = do
   s <- get
   t <- nowM
   relayPerm <- hasPerm PermRelay
@@ -286,6 +293,7 @@ receiveTx tx = do
       e <- env
       let h = txHash tx
       addKnown h.get
+      emit (Hand (ReceivedTx h h)) (netProcessing 2880 "ReceivedResponse")
       modifyRelay (\r -> r {announcements = Map.delete h r.announcements})
       if e.knownTx h
         then rejectedPath 0
@@ -329,8 +337,11 @@ receiveNotFound :: NotFound -> M ()
 receiveNotFound (NotFound xs)
   | length xs > maxPeerTxAnnouncements + maxBlocksInTransitPerPeer =
       ignore (netProcessing 3753 "notfound too large")
-  | otherwise =
-      forM_ [TxHash iv.invHash | iv <- xs, iv.invType == InvTx] $ \h ->
+  | otherwise = do
+      let missing = [TxHash iv.invHash | iv <- xs, iv.invType == InvTx]
+      unless (null missing) $
+        emit (Hand (TxsNotFound missing)) (netProcessing 3758 "ReceivedResponse of notfound")
+      forM_ missing $ \h ->
         modifyRelay (\r -> r {announcements = Map.delete h r.announcements})
 
 -- | @dsproof-beta@ (@src\/net_processing.cpp:3680-3748@). Unsolicited proofs
@@ -444,7 +455,7 @@ receiveAddr xs
               routable a
             ]
       unless (null relayable) $
-        process "relay the addresses to two peers" (netProcessing 2491 "RelayAddress")
+        emit (Hand (RelayAddresses relayable)) (netProcessing 2491 "RelayAddress")
       unless (null kept) $
         process "add the addresses to addrman" (netProcessing 2503 "AddNewAddresses")
       when (length xs < maxAddrToSend) $

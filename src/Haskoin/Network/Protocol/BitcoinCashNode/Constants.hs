@@ -49,6 +49,7 @@ module Haskoin.Network.Protocol.BitcoinCashNode.Constants
     maxBlocksToAnnounce,
     maxUnconnectingHeaders,
     maxBlocksInTransitPerPeer,
+    blockDownloadWindow,
     maxCmpctBlocksInflightPerBlock,
     maxCmpctBlockDepth,
     nodeNetworkLimitedMinBlocks,
@@ -204,6 +205,11 @@ maxBlocksToAnnounce = 8
 -- | @MAX_UNCONNECTING_HEADERS@, @src\/validation.h:164@.
 maxUnconnectingHeaders :: Int
 maxUnconnectingHeaders = 10
+
+-- | @BLOCK_DOWNLOAD_WINDOW@, @src\/validation.h:124@: how far past the last
+-- block that a peer and the node both have the node fetches.
+blockDownloadWindow :: Int
+blockDownloadWindow = 1024
 
 -- | @MAX_BLOCKS_IN_TRANSIT_PER_PEER@, @src\/validation.h:100@.
 maxBlocksInTransitPerPeer :: Int

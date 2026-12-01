@@ -271,7 +271,10 @@ data BlockState = BlockState
     hashContinue :: !(Maybe BlockHash),
     -- | blocks that the rest of the node asked this peer for, to request
     -- in the next pass
-    toRequest :: ![BlockHash]
+    toRequest :: ![BlockHash],
+    -- | @pindexLastCommonBlock@: the last block that the peer and the node
+    -- both have, where the block download of the peer starts
+    lastCommon :: !(Maybe BlockInfo)
   }
   deriving (Eq, Show, Generic, NFData)
 
@@ -402,7 +405,8 @@ initialState o s =
             toAnnounce = [],
             blockInvs = [],
             hashContinue = Nothing,
-            toRequest = []
+            toRequest = [],
+            lastCommon = Nothing
           },
       relay =
         RelayState

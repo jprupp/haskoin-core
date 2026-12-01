@@ -55,3 +55,7 @@ Cash Node), their specs, the report in `doc/protocol/` and
   while the mock clock stands still.
 - The containers cannot connect to a socket of the host: `listenForNode`
   has socat listen on both sides, and the test connects in to meet the node.
+- One group of a diff spec: one `--match` with the whole path, module, top
+  `describe`, group, each between slashes. Two `--match` run the union.
+- A transaction in a test block: `prepareChain` (`WithTransactions`) mines to
+  a key of the test and spends coinbases 100 blocks deep, on both nodes.

@@ -164,7 +164,7 @@ handleInv (Inv ivs) = do
               else do
                 addKnownTx (TxHash iv.invHash)
                 unless e.initialBlockDownload $
-                  process "transaction announcement" $
+                  emit (Hand (AnnouncedTx (iv.invType == InvWTx) (TxHash iv.invHash))) $
                     netProcessing 4404 "AddTxAnnouncement"
                 go (Set.insert key seen) blocks rest
         | otherwise = do
@@ -264,6 +264,8 @@ handleTx tx = do
     stop
   s <- getS
   addKnownTx (knownHash s tx)
+  emit (Hand (ReceivedTx (txHash tx) (txWitnessHash tx))) $
+    netProcessing 4737 "ReceivedTx"
   case e.checkTx tx of
     TxAlreadyKnown
       | hasPermission PermForceRelay s ->
@@ -289,7 +291,8 @@ handleNotFound :: NotFound -> M ()
 handleNotFound (NotFound ivs)
   | length ivs <= maxPeerTxAnnouncements + maxBlocksInTransitPerPeer
       && any (isTxInv . (.invType)) ivs =
-      process "transaction requests failed" $ netProcessing 5355 "ReceivedNotFound"
+      emit (Hand (TxsNotFound [TxHash iv.invHash | iv <- ivs, isTxInv iv.invType])) $
+        netProcessing 5355 "ReceivedNotFound"
   | otherwise = ignore $ netProcessing 5347 "notfound without transactions"
 
 -- | @mempool@ of BIP 35 (line 5187): allowed when the node offers Bloom
@@ -434,6 +437,14 @@ handleAddrs v2 addrs = do
         addrKnown = foldr (Set.insert . addrKey) s.addrKnown kept,
         getAddrSent = if length addrs < 1000 then False else s.getAddrSent
       }
+  -- a small message of recent, routable addresses is relayed, unless it
+  -- answers our getaddr (line 6035)
+  let secs = t `div` 1000000
+      recent a = fromIntegral a.time > secs - 600 && fromIntegral a.time <= secs + 600
+      relayable = [a | a <- kept, recent a, not s.getAddrSent, length addrs <= 10, isRoutable a]
+  unless (null relayable) $
+    emit (Hand (RelayAddresses relayable)) $
+      netProcessing 6037 "RelayAddress"
   unless (null kept) $
     process "addresses to the address manager" $
       netProcessing 6049 "addrman Add"
@@ -441,6 +452,46 @@ handleAddrs v2 addrs = do
   when (s'.connectionType == AddrFetch && length addrs > 1) $
     disconnect Done $
       netProcessing 6055 "addrfetch connection completed"
+
+-- | @CNetAddr::IsRoutable@ (@src\/netaddress.cpp@, line 468): an address
+-- that is valid and not private, link-local, reserved for documentation or
+-- benchmarks, shared, loopback or internal. Tor v3 and I2P addresses are
+-- routable; a CJDNS address needs its prefix @fc@; other networks are not
+-- read by the node.
+isRoutable :: NetworkAddressV2 -> Bool
+isRoutable a = case (a.network, B.unpack a.address) of
+  (C.AddrIPv4, [b0, b1, b2, b3]) ->
+    let valid = any (/= 0) [b0, b1, b2, b3] && any (/= 0xff) [b0, b1, b2, b3]
+        reserved =
+          b0 == 10
+            || (b0 == 192 && b1 == 168)
+            || (b0 == 172 && b1 >= 16 && b1 <= 31)
+            || (b0 == 198 && (b1 == 18 || b1 == 19))
+            || (b0 == 169 && b1 == 254)
+            || (b0 == 100 && b1 >= 64 && b1 <= 127)
+            || (b0 == 192 && b1 == 0 && b2 == 2)
+            || (b0 == 198 && b1 == 51 && b2 == 100)
+            || (b0 == 203 && b1 == 0 && b2 == 113)
+            || b0 == 127
+            || b0 == 0
+     in valid && not reserved
+  (C.AddrIPv6, bs@(b0 : b1 : b2 : b3 : _))
+    | length bs == 16 ->
+        let valid =
+              any (/= 0) bs
+                && not (take 4 bs == [0x20, 0x01, 0x0d, 0xb8])
+                && not (b0 == 0x3f && b1 == 0xff && b2 < 0x10)
+            reserved =
+              take 8 bs == [0xfe, 0x80, 0, 0, 0, 0, 0, 0]
+                || b0 `div` 2 == 0xfc `div` 2
+                || (take 3 bs == [0x20, 0x01, 0x00] && b3 `div` 16 == 1)
+                || (take 3 bs == [0x20, 0x01, 0x00] && b3 `div` 16 == 2)
+                || bs == replicate 15 0 <> [1]
+         in valid && not reserved
+  (C.AddrTorV3, _) -> True
+  (C.AddrI2P, _) -> True
+  (C.AddrCJDNS, b0 : _) -> b0 == 0xfc
+  _ -> False
 
 -- | @getaddr@ (line 5151): answered once, and only for an inbound peer.
 -- The answer, from the node's cache unless the peer has 'PermAddr', goes

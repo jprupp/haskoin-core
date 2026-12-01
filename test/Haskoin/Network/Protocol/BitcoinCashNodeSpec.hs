@@ -587,6 +587,26 @@ blockSpec = describe "blocks" $ do
         iv = InvVector InvMerkleBlock childHash.get
         (_, es) = feedWith f 2 (Receive (MGetData (GetData [iv]))) p
     timeout 6000000 (evaluate [length mb.hashes | MMerkleBlock mb <- sent es]) `shouldReturn` Just [1]
+  it "fetches the blocks of the best chain of the peer at its pass of SendMessages" $ do
+    -- FindNextBlocksToDownload, with no RequestBlock from the rest of the
+    -- node: the tip is old, so no direct fetch; on regtest, whose minimum
+    -- chain work is zero
+    let g0 = genesisInfo bchRegTest
+        rg = bchRegTest.genesisHeader
+        mk p n = BlockHeader rg.version p rg.merkle (1700000000 + n) rg.bits n
+        hs = take 3 (drop 1 (scanl (\h n -> mk (headerHash h) n) rg [1 ..]))
+        infos = [BlockInfo (headerHash h) i HeaderOnly False (g0.work + fromIntegral i) 1 | (i, h) <- zip [1 ..] hs]
+        withChain e =
+          e
+            { initialBlockDownload = True,
+              checkHeaders = const (HeadersAccepted 3),
+              lookupBlock = \h -> if h == g0.hash then Just g0 else lookup h [(i.hash, i) | i <- infos],
+              headerOf = \h -> lookup h [(headerHash x, x) | x <- hs]
+            }
+        headersMsg = Receive (MHeaders (Headers [(h, VarInt 0) | h <- hs]))
+        (p1, _) = feedWith withChain 2 headersMsg (inboundReady bchRegTest [])
+        (_, es) = feedWith withChain 2 Tick p1
+    [map (.invHash) gd.list | MGetData gd <- sent es] `shouldBe` [[(headerHash h).get | h <- hs]]
   it "serves one block per pass of the message loop" $ do
     let iv = InvVector InvBlock (headerHash bch.genesisHeader).get
         (p1, es1) = feed 2 (Receive (MGetData (GetData [iv, iv]))) (inboundReady bch [])
