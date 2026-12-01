@@ -40,7 +40,7 @@ import Data.Bytes.Get (runGetS)
 import Data.Bytes.Serial (deserialize)
 import Data.IORef
 import Data.Int (Int64)
-import Data.List (foldl', isPrefixOf, isSuffixOf, nub, sort)
+import Data.List (isPrefixOf, isSuffixOf, nub, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -70,12 +70,6 @@ spec = do
 -- | The standardness of a vector, and of a run.
 data Std = Invalid | NonStandard | Standard
   deriving (Eq, Ord, Show)
-
-stdLetter :: Std -> Text
-stdLetter = \case
-  Invalid -> "I"
-  NonStandard -> "N"
-  Standard -> "S"
 
 letterStd :: Text -> Maybe Std
 letterStd = \case
@@ -188,7 +182,7 @@ data Outcome = Pass [Metric] | Fail Text
 
 -- | The metrics of an input as @Metrics::fromScriptMetrics@ writes them.
 toMetric :: ScriptFlags -> Int -> Int -> ScriptMetrics -> Metric
-toMetric flags i scriptSigSize m =
+toMetric flags i sigSize m =
   [ Just (fromIntegral i),
     Just (compositeOpCost flags m),
     if hasFlag flags enableMay2025 then (.opCostLimit) <$> m.limits else Nothing,
@@ -196,7 +190,7 @@ toMetric flags i scriptSigSize m =
     if hasFlag flags enableMay2025 then (.hashItersLimit) <$> m.limits else Nothing,
     Just (fromIntegral m.sigChecks),
     if hasFlag flags verifyInputSigChecks
-      then Just (fromIntegral ((scriptSigSize + 60) `div` 43))
+      then Just (fromIntegral ((sigSize + 60) `div` 43))
       else Nothing
   ]
 
