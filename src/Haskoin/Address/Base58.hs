@@ -58,9 +58,15 @@ b58InvArray =
   where
     swap (i, c) = (c, Just i)
 
--- | Convert a number less than 58 into a 'Base58' character.
-b58 :: Int -> Word8
-b58 = BU.unsafeIndex b58Data
+-- | Convert a number less than 58 into a 'Base58' character. The number is
+-- taken modulo 58, so that every 'Word8' has a character and the index never
+-- leaves the alphabet.
+b58 :: Word8 -> Word8
+b58 d = BU.unsafeIndex b58Data (fromIntegral (d `rem` 58))
+
+-- | The character of zero, which stands for a leading zero byte.
+b58Zero :: Word8
+b58Zero = 0x31
 
 -- | Convert a 'Base58' character into the number it represents.
 b58' :: Word8 -> Maybe Int
@@ -96,16 +102,16 @@ decodeBase58I = B.foldl' step (Just 0)
 -- for large data.
 encodeBase58 :: ByteString -> Base58
 encodeBase58 bs =
-  E.decodeLatin1 (B.replicate (B.length z) (b58 0) <> B.pack (map b58 (dropWhile (== 0) (groups (bsToInteger b) []))))
+  E.decodeLatin1 (B.replicate (B.length z) b58Zero <> B.pack (map b58 (dropWhile (== 0) (groups (bsToInteger b) []))))
   where
     (z, b) = B.span (== 0) bs
     -- the digits, most significant first, ten for each division; the
     -- first group starts with zeroes that are not digits of the number
-    groups :: Integer -> [Int] -> [Int]
+    groups :: Integer -> [Word8] -> [Word8]
     groups 0 acc = acc
     groups n !acc = let (q, r) = n `quotRem` chunk in groups q (ten (10 :: Int) (fromInteger r) acc)
     chunk = 430804206899405824 :: Integer
-    ten :: Int -> Word64 -> [Int] -> [Int]
+    ten :: Int -> Word64 -> [Word8] -> [Word8]
     ten 0 _ acc = acc
     ten k !w acc = let !d = fromIntegral (w `rem` 58) in ten (k - 1) (w `quot` 58) (d : acc)
 
@@ -125,7 +131,7 @@ decodeBase58 :: Base58 -> Maybe ByteString
 decodeBase58 t =
   B.append prefix <$> r
   where
-    (z, b) = B.span (== b58 0) (E.encodeUtf8 t)
+    (z, b) = B.span (== b58Zero) (E.encodeUtf8 t)
     prefix = B.replicate (B.length z) 0 -- preserve leading 1's
     r
       | B.null b = Just B.empty

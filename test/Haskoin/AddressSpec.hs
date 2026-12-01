@@ -5,10 +5,11 @@
 
 module Haskoin.AddressSpec (spec) where
 
-import Control.DeepSeq (force)
 import Control.Exception (evaluate)
 import Control.Monad
-import Data.Aeson (Value (String))
+import Data.Aeson (Value (Null, String))
+import Data.Aeson.Encoding (encodingToLazyByteString)
+import Data.Aeson.Types (parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
@@ -39,8 +40,7 @@ identityTests :: Network -> IdentityTests
 identityTests net =
   def
     { readTests = [ReadBox (arbitraryAddress net)],
-      serialTests = [SerialBox (arbitraryAddress net)],
-      marshalJsonTests = [MarshalJsonBox arbitraryNetAddress]
+      serialTests = [SerialBox (arbitraryAddress net)]
     }
 
 spec :: Spec
@@ -544,7 +544,7 @@ spec = do
       outputAddress btc (PayWitness 1 hash32Bytes) `shouldBe` Just p2tr
     it "the address of the mainnet 256-bit hash lock script is not written as JSON, because it has none" $
       -- This is the value an indexer encodes for that output
-      marshalValue btc <$> eitherToMaybe (scriptToAddressBS btc (fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087")))
+      (addrToJSON btc =<< eitherToMaybe (scriptToAddressBS btc (fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087"))))
         `shouldBe` Nothing
   describe "Outputs that hold CashTokens" $ do
     it "have the plain address of their locking script on Bitcoin Cash" $
@@ -668,17 +668,22 @@ spec = do
       deserializeAddress ("0602" <> "0000000000000015" <> T.replicate 21 "01") `shouldSatisfy` isLeft
   describe "JSON" $ do
     it "encodes an address as its text form" $ do
-      marshalValue btc p2pkh `shouldBe` String "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
-      marshalJSON btc p2pkh `shouldBe` "\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\""
-      marshalJSON bch tokenP2pkh `shouldBe` "\"bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w\""
+      addrToJSON btc p2pkh `shouldBe` Just (String "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu")
+      encodingToLazyByteString <$> addrToEncoding btc p2pkh
+        `shouldBe` Just "\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\""
+      encodingToLazyByteString <$> addrToEncoding bch tokenP2pkh
+        `shouldBe` Just "\"bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w\""
     it "decodes the text form" $
-      unmarshalJSON btc "\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\"" `shouldBe` Just p2pkh
+      parseMaybe (addrFromJSON btc) (String "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu") `shouldBe` Just p2pkh
     it "rejects text that is not an address" $ do
-      unmarshalJSON btc "\"hello\"" `shouldBe` (Nothing :: Maybe Address)
-      unmarshalJSON btc "null" `shouldBe` (Nothing :: Maybe Address)
-    it "fails loudly instead of writing null when the address has no text form" $ do
-      evaluate (force (marshalValue bch p2wpkh)) `shouldThrow` anyErrorCall
-      evaluate (force (marshalJSON btc p2sh32)) `shouldThrow` anyErrorCall
+      parseMaybe (addrFromJSON btc) (String "hello") `shouldBe` Nothing
+      parseMaybe (addrFromJSON btc) Null `shouldBe` Nothing
+    it "gives Nothing instead of writing null when the address has no text form" $ do
+      addrToJSON bch p2wpkh `shouldBe` Nothing
+      encodingToLazyByteString <$> addrToEncoding btc p2sh32 `shouldBe` Nothing
+    prop "decodes what it encodes" $
+      forAll arbitraryNetAddress $ \(net, a) ->
+        (parseMaybe (addrFromJSON net) =<< addrToJSON net a) `shouldBe` Just a
   describe "Read" $ do
     it "reads what Show writes for the generic kinds" $ do
       read (show p2tr) `shouldBe` p2tr

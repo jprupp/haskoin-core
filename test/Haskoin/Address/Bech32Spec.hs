@@ -97,9 +97,9 @@ spec = do
       bech32Encode Bech32 "HRP" [] `shouldBe` bech32Encode Bech32 "hrp" []
     it "rejects a human-readable part with a non-ASCII character" $
       bech32Encode Bech32 "b\x00e9" [] `shouldBe` Nothing
-    it "refuses a five-bit word above 31 instead of raising an error" $
-      -- UnsafeWord5 can hold any byte. Only 0 to 31 have a character.
-      bech32Encode Bech32 "bc" [UnsafeWord5 99] `shouldBe` Nothing
+    it "keeps the five low bits of a number made into a five-bit word" $
+      -- A Word5 is always below 32, so that it always has a character.
+      fromWord5 (word5 (99 :: Int)) `shouldBe` (3 :: Int)
     it "rejects a string with a non-ASCII character" $
       isNothing (bech32Decode "a12uel5l\x00e9") `shouldBe` True
     it "rejects a string longer than 90 characters" $ do

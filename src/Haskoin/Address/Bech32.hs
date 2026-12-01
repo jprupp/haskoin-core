@@ -27,21 +27,13 @@ module Haskoin.Address.Bech32
     toBase256,
     segwitEncode,
     segwitDecode,
-    Word5 (..),
+    Word5,
     word5,
     fromWord5,
   )
 where
 
 import Control.Monad (guard)
-import Data.Array
-  ( Array,
-    assocs,
-    bounds,
-    listArray,
-    (!),
-    (//),
-  )
 import Data.Bits
   ( Bits,
     shiftL,
@@ -55,7 +47,6 @@ import Data.Bits
   )
 import Data.ByteString qualified as B
 import Data.ByteString.Unsafe qualified as BU
-import Data.Ix (Ix (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as E
@@ -77,15 +68,13 @@ type Data = [Word8]
 (.>>.) = unsafeShiftR
 (.<<.) = unsafeShiftL
 
--- | Five-bit word for Bech32.
+-- | Five-bit word for Bech32. The constructor is not exported: 'word5' is
+-- the only way to build one, and it keeps the five low bits, so a 'Word5' is
+-- always below 32 and always has a character. Version 3.0.0 exported the
+-- constructor, which could hold any byte.
 newtype Word5
   = UnsafeWord5 Word8
   deriving (Eq, Ord)
-
-instance Ix Word5 where
-  range (UnsafeWord5 m, UnsafeWord5 n) = map UnsafeWord5 $ range (m, n)
-  index (UnsafeWord5 m, UnsafeWord5 n) (UnsafeWord5 i) = index (m, n) i
-  inRange (m, n) i = m <= i && i <= n
 
 -- | Convert an integer number into a five-bit word.
 word5 :: (Integral a) => a -> Word5
@@ -99,30 +88,31 @@ fromWord5 (UnsafeWord5 x) = fromIntegral x
 {-# INLINE fromWord5 #-}
 {-# SPECIALIZE INLINE fromWord5 :: Word5 -> Word8 #-}
 
--- | 'Bech32' character map as array of five-bit integers to character.
-charset :: Array Word5 Char
-charset =
-  listArray (UnsafeWord5 0, UnsafeWord5 31) "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-
--- | 'charset' as bytes, for writing: looked up without bounds or boxes.
+-- | The 'Bech32' characters as bytes, in the order of their five-bit values:
+-- looked up without bounds or boxes, by a 'Word5', which is always below 32.
 charsetBytes :: B.ByteString
 charsetBytes = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
--- | Inverse of 'charset'. Only the lowercase characters are present. The
--- decoder checks that the string is ASCII and not mixed case, then lowercases
--- it, before looking characters up here. No character from another alphabet
--- can therefore stand in for a 'Bech32' character.
-charsetInverse :: Array Char (Maybe Word5)
-charsetInverse =
-  listArray ('0', 'z') (repeat Nothing) // map swap (assocs charset)
-  where
-    swap (w, c) = (c, Just w)
+-- | The character of a five-bit word.
+charOf :: Word5 -> Word8
+charOf (UnsafeWord5 w) = BU.unsafeIndex charsetBytes (fromIntegral (w .&. 31))
 
--- | Convert a lowercase character to its five-bit value from 'charset'.
+-- | Inverse of 'charsetBytes', for the 128 ASCII characters: the five-bit
+-- value of each, or @0xff@ for one that is not a 'Bech32' character. Only
+-- the lowercase characters are present. The decoder checks that the string
+-- is ASCII and not mixed case, then lowercases it, before looking characters
+-- up here. No character from another alphabet can therefore stand in for a
+-- 'Bech32' character.
+charsetInverse :: B.ByteString
+charsetInverse =
+  B.pack [maybe 0xff fromIntegral (B.elemIndex c charsetBytes) | c <- [0 .. 127]]
+
+-- | Convert a lowercase character to its five-bit value from 'charsetBytes'.
 charsetMap :: Char -> Maybe Word5
-charsetMap c
-  | inRange (bounds charsetInverse) c = charsetInverse ! c
-  | otherwise = Nothing
+charsetMap c = do
+  v <- B.indexMaybe charsetInverse (fromEnum c)
+  guard (v /= 0xff)
+  return (UnsafeWord5 v)
 
 -- | Calculate or validate 'Bech32' checksum.
 bech32Polymod :: [Word5] -> Word
@@ -193,11 +183,8 @@ bech32Encode enc hrp dat = do
   guard $ checkHRP hrp
   -- One word more than the room is enough to know that the list is too long
   guard $ length (take (room + 1) dat) <= room
-  -- The constructor of 'Word5' can hold any byte, and only 0 to 31 have a
-  -- character.
-  guard $ all (\(UnsafeWord5 w) -> w <= 31) dat
   let dat' = dat ++ bech32CreateChecksum enc (T.toLower hrp) dat
-      rest = map (\(UnsafeWord5 w) -> BU.unsafeIndex charsetBytes (fromIntegral w)) dat'
+      rest = map charOf dat'
   return $ T.concat [T.toLower hrp, T.pack "1", E.decodeLatin1 (B.pack rest)]
   where
     -- The words that fit between the human-readable part with its separator
@@ -279,7 +266,7 @@ toBase32 dat = map UnsafeWord5 (B.unpack (fst (B.unfoldrN groups group 0)))
     groups = (B.length bs * 8 + 4) `div` 5
     byte :: Int -> Word
     byte i
-      | i < B.length bs = fromIntegral (BU.unsafeIndex bs i)
+      | Just b <- B.indexMaybe bs i = fromIntegral b
       | otherwise = 0
     -- the five bits that start this many bits into the input, padded with
     -- zeros after its end
