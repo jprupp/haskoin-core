@@ -8,8 +8,9 @@
 
 -- | The test vectors of Bitcoin Core 32.1 for its script interpreter, run
 -- whole: @script_tests.json@ (as @script_tests.cpp@ runs it),
--- @tx_valid.json@ and @tx_invalid.json@ (as @transaction_tests.cpp@ runs
--- them, for the scripts), @sighash.json@, the key path spends of the BIP 341
+-- @tx_valid.json@ and @tx_invalid.json@ (end to end, as
+-- @transaction_tests.cpp@ runs them: @CheckTransaction@, then the scripts
+-- of every input, with 'checkInputScripts'), @sighash.json@, the key path spends of the BIP 341
 -- wallet vectors, the script path spends of the mainnet sample, and
 -- @script_assets_test.json@ of the qa-assets repository when the variable
 -- @HASKOIN_CORE_SCRIPT_ASSETS@ names it.
@@ -30,7 +31,9 @@ import Data.Aeson (Value (..))
 import Data.Aeson qualified as A
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Bits (testBit)
+import Data.Bits (testBit, (.&.))
+import Data.Either (isLeft, isRight)
+import Data.List (partition)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -53,11 +56,18 @@ import Haskoin.Transaction.Common
 import Haskoin.Transaction.Taproot (keyParity)
 import Haskoin.Util.Helpers (decodeHex, encodeHex, readTestFile)
 import Haskoin.Validation.BitcoinCore.Interpreter
-import Haskoin.Validation.BitcoinCore.Interpreter.Flags (complementFlags, unionFlags)
+import Haskoin.Validation.BitcoinCore.Interpreter.Flags (complementFlags, flagsToWord, unionFlags)
 import Haskoin.Validation.BitcoinCore.Interpreter.Number (encodeNum)
 import Haskoin.Validation.BitcoinCore.Interpreter.Script (opcodeName, pushData)
 import Haskoin.Validation.BitcoinCore.Interpreter.SigHash (legacySigHash, schnorrSigHash)
 import Haskoin.Validation.BitcoinCore.Interpreter.Verify (tapleafHash)
+import Haskoin.Validation.BitcoinCore.Transaction
+  ( TxError (..),
+    checkInputScripts,
+    checkTransaction,
+    isCoinBase,
+    standardNotMandatoryFlags,
+  )
 import System.Environment (lookupEnv)
 import Test.HUnit (assertBool, assertFailure, (@?=))
 import Test.Hspec
@@ -298,16 +308,26 @@ parseTxTest v@(Array arr) = case V.toList arr of
 parseTxTest _ = Right Nothing
 
 -- | @CheckTxScripts@: whether every input verifies, stopping at the first
--- that does not.
+-- that does not, with 'checkInputScripts' of the rules of a transaction. A
+-- failure must have the reject string that the flags call for: relay
+-- (@mempool-...@) when they hold a flag of relay alone, block otherwise.
 checkTxScripts :: TxTest -> ScriptFlags -> IO Bool
 checkTxScripts t fl = do
   spent <- forM t.tx.inputs $ \input ->
     maybe (assertFailure ("bad test: " <> t.desc) >> return (TxOut 0 B.empty)) return $
       Map.lookup input.outpoint t.prevouts
-  case txContext t.tx spent of
-    Nothing -> assertFailure ("no context: " <> t.desc) >> return False
-    Just ctx ->
-      return $ all (\i -> either (const False) (const True) (verifyScript fl ctx i)) [0 .. length spent - 1]
+  let relay = flagsToWord fl .&. flagsToWord standardNotMandatoryFlags /= 0
+  case checkInputScripts fl t.tx spent of
+    -- CheckInputScripts passes a coinbase without a look; the test of the
+    -- node runs VerifyScript on its input all the same, and one vector,
+    -- which spends the null outpoint, needs that
+    _ | isCoinBase t.tx -> case txContext t.tx spent of
+      Just ctx -> return (all (isRight . verifyScript fl ctx) [0 .. length spent - 1])
+      Nothing -> assertFailure ("no context: " <> t.desc) >> return False
+    Right () -> return True
+    Left (MempoolScriptVerifyFlagFailed _ _) | relay -> return False
+    Left (BlockScriptVerifyFlagFailed _ _) | not relay -> return False
+    Left e -> assertFailure ("wrong error " <> show e <> ": " <> t.desc) >> return False
 
 -- | @TrimFlags@ and @FillFlags@ of @transaction_tests.cpp@.
 trimFlags, fillFlags :: ScriptFlags -> ScriptFlags
@@ -334,6 +354,7 @@ txTestsSpec = describe "tx_valid.json and tx_invalid.json" $ do
     tests <- either fail (return . mapMaybe id) (mapM parseTxTest values)
     length tests `shouldBe` 121
     forM_ tests $ \t -> do
+      checkTransaction t.tx `shouldBe` Right ()
       excluded <- either fail return (parseFlags t.flagText)
       let fl = complementFlags excluded
       ok <- checkTxScripts t fl
@@ -345,13 +366,14 @@ txTestsSpec = describe "tx_valid.json and tx_invalid.json" $ do
       forM_ (excludeIndividualFlags excluded) $ \fewer -> do
         ok' <- checkTxScripts t (complementFlags fewer)
         assertBool ("too many flags unset: " <> t.desc) (not ok')
-  it "refuses the 84 invalid transactions that are not BADTX, and with each flag added" $ do
+  it "refuses the 93 invalid transactions: 9 BADTX by CheckTransaction, 84 by a script, also with each flag added" $ do
     values <- readTestFile "core_tx_invalid.json" :: IO [Value]
     tests <- either fail (return . mapMaybe id) (mapM parseTxTest values)
     length tests `shouldBe` 93
-    -- BADTX vectors fail CheckTransaction, a rule of the transaction and
-    -- not of its scripts: the transaction rules run them.
-    let scriptTests = filter (\t -> t.flagText /= "BADTX") tests
+    -- As transaction_tests.cpp: a transaction that CheckTransaction refuses
+    -- must be BADTX, and the others must fail a script
+    let (badTx, scriptTests) = partition (\t -> isLeft (checkTransaction t.tx)) tests
+    map (.flagText) badTx `shouldBe` replicate 9 "BADTX"
     length scriptTests `shouldBe` 84
     forM_ scriptTests $ \t -> do
       fl <- either fail return (parseFlags t.flagText)

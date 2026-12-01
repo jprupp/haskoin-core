@@ -13,10 +13,33 @@
 -- every rule of a block but the proof of work).
 --
 -- Every coin here is locked by P2SH to the redeem script @OP_TRUE@, which
--- a push of @OP_TRUE@ spends. The scripts are not what decides any case,
--- so the comparison holds before the script interpreter is joined; the
--- valid cases pass the node with their scripts run.
-module Haskoin.Validation.BitcoinCore.CoreSpec (spec) where
+-- a push of @OP_TRUE@ spends. The scripts are not what decides any case:
+-- the cases that scripts decide are in
+-- "Haskoin.Validation.BitcoinCore.CoreScriptSpec", which uses the helpers
+-- of this module.
+module Haskoin.Validation.BitcoinCore.CoreSpec
+  ( spec,
+
+    -- * Helpers of the tests against the node
+    Chain (..),
+    mine,
+    mineMore,
+    readChain,
+    anyoneScript,
+    anyoneSig,
+    subsidy,
+    viewFor,
+    nextBlock,
+    coinbaseOut,
+    nodeTx,
+    libraryTx,
+    nodeBlock,
+    libraryBlock,
+    onTip,
+    rooted,
+    coinbaseFor,
+  )
+where
 
 import BitcoinCore
 import Control.Lens ((^?))
@@ -64,18 +87,30 @@ anyoneSig = B.pack [0x01, 0x51]
 subsidy :: Word64
 subsidy = 5000000000
 
--- | Mine 110 blocks whose coinbases pay 'anyoneScript'.
+-- | Mine blocks whose coinbases pay 'anyoneScript': 110 on a new node.
 mine :: Node -> IO Chain
-mine node = do
+mine node = mineMore node 110
+
+-- | Mine this many blocks more whose coinbases pay 'anyoneScript', with
+-- what the mempool holds, and read the chain.
+mineMore :: Node -> Int -> IO Chain
+mineMore node count = do
   info <- rpc node "getdescriptorinfo" [String ("raw(" <> encodeHex anyoneScript <> ")")]
   descriptor <- textAt "descriptor" info
-  _ <- rpc node "generatetodescriptor" [Number 110, String descriptor]
-  blocks <- mapM (block node) [0 .. 110]
+  _ <- rpc node "generatetodescriptor" [Number (fromIntegral count), String descriptor]
+  readChain node
+
+-- | What the tests need of the chain of the node, as it stands.
+readChain :: Node -> IO Chain
+readChain node = do
+  count <- rpc node "getblockcount" []
+  height <- maybe (fail "no block count") (return . fromInteger) (count ^? _Integer)
+  blocks <- mapM (block node) [0 .. height]
   let (tipHash, tipTime, _, _) = last blocks
   return
     Chain
       { node,
-        tip = 110,
+        tip = fromIntegral height,
         tipHash,
         tipTime,
         coinbases = Map.fromList [(h, c) | (h, (_, _, _, c)) <- zip [0 ..] blocks],
@@ -154,7 +189,7 @@ nodeTx chain tx = do
 libraryTx :: Chain -> Tx -> IO (Maybe Text)
 libraryTx chain tx = do
   view <- viewFor chain [i.outpoint | i <- tx.inputs]
-  return $ case preChecks defaultPolicy (nextBlock chain) view tx of
+  return $ case acceptTransaction defaultPolicy (nextBlock chain) view tx of
     Right _ -> Nothing
     Left InputsMissingOrSpent -> Just "missing-inputs"
     Left e -> Just (rejectReason e)

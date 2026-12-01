@@ -268,6 +268,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.TransactionSpec
       Haskoin.Validation.BitcoinCashNode.VmbSpec
       Haskoin.Validation.BitcoinCore.BlockSpec
+      Haskoin.Validation.BitcoinCore.CoreScriptSpec
       Haskoin.Validation.BitcoinCore.CoreSpec
       Haskoin.Validation.BitcoinCore.InterpreterEdgeSpec
       Haskoin.Validation.BitcoinCore.InterpreterSpec

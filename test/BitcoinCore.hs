@@ -27,6 +27,7 @@ module BitcoinCore
   ( -- * Running a node
     Node,
     aroundNode,
+    aroundNodeWith,
     coreVersion,
 
     -- * Calls
@@ -73,17 +74,24 @@ coreVersion = "32.1"
 -- Bitcoin Core and takes a minute or two; later runs start a node in a few
 -- seconds.
 aroundNode :: (Node -> IO a) -> SpecWith a -> Spec
-aroundNode setup tests = do
+aroundNode = aroundNodeWith []
+
+-- | 'aroundNode' with options of the node that replace those of the same
+-- name, such as @-par=4@ for a node that checks the scripts of a block on
+-- a queue of threads, as a node with several cores does by default.
+aroundNodeWith :: [String] -> (Node -> IO a) -> SpecWith a -> Spec
+aroundNodeWith options setup tests = do
   usable <- runIO podmanUsable
   case usable of
     Left why -> around (\_ -> pendingWith ("Bitcoin Core needs Podman: " <> why)) tests
-    Right () -> aroundAll (\test -> withPod nodePod $ \p -> setup (Node (address p "rpc")) >>= test) tests
+    Right () ->
+      aroundAll (\test -> withPod (nodePod options) $ \p -> setup (Node (address p "rpc")) >>= test) tests
 
 -- | The pod of a node: ready once the RPC answers, which Bitcoin Core does
 -- only after it has loaded its chain, some seconds after its port opens.
-nodePod :: PodSpec
-nodePod =
-  (pod "bitcoin-core" [nodeContainer])
+nodePod :: [String] -> PodSpec
+nodePod options =
+  (pod "bitcoin-core" [nodeContainer options])
     { ready = [Accepts "rpc", Probe "Bitcoin Core answers RPC calls" answers],
       readyWithin = 120
     }
@@ -93,32 +101,36 @@ nodePod =
       return (either (const False) (const True) r)
 
 -- | The container of a node. Its chain is in memory, it talks to no peer,
--- and its caches and mempool are small, as a test needs.
-nodeContainer :: ContainerSpec
-nodeContainer =
+-- and its caches and mempool are small, as a test needs. The options
+-- replace the defaults of the same name.
+nodeContainer :: [String] -> ContainerSpec
+nodeContainer options =
   (container "bitcoind" image)
     { entrypoint = Just "/opt/bitcoin-core/bin/bitcoind",
       memory = Just "1g",
       tmpfs = [("/chain", "512m")],
-      command =
-        [ "-regtest",
-          "-datadir=/chain",
-          "-printtoconsole",
-          "-server",
-          "-rpcuser=test",
-          "-rpcpassword=test",
-          "-rpcbind=0.0.0.0",
-          "-rpcallowip=0.0.0.0/0",
-          "-listen=0",
-          "-txindex=1",
-          "-fallbackfee=0.0001",
-          "-dbcache=4",
-          "-maxmempool=5",
-          "-par=1",
-          "-rpcthreads=2"
-        ],
+      command = filter (\o -> optionName o `notElem` map optionName options) defaults <> options,
       endpoints = [Bridged "rpc" 18443]
     }
+  where
+    optionName = takeWhile (/= '=')
+    defaults =
+      [ "-regtest",
+        "-datadir=/chain",
+        "-printtoconsole",
+        "-server",
+        "-rpcuser=test",
+        "-rpcpassword=test",
+        "-rpcbind=0.0.0.0",
+        "-rpcallowip=0.0.0.0/0",
+        "-listen=0",
+        "-txindex=1",
+        "-fallbackfee=0.0001",
+        "-dbcache=4",
+        "-maxmempool=5",
+        "-par=1",
+        "-rpcthreads=2"
+      ]
 
 -- | The image of the node, built from pinned and checked sources only.
 --
