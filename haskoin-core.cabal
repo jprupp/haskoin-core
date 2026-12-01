@@ -22,6 +22,7 @@ extra-source-files:
     data/bchn_bigint_mul_tests.json
     data/bchn_bigint_shift_tests.json
     data/bchn_bigint_sum_tests.json
+    data/bchn_mainnet_blocks.json
     data/bchn_script_tests.json
     data/bchn_sighash.json
     data/bchn_tx_invalid.json
@@ -265,6 +266,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCashNode.BlockSpec
       Haskoin.Validation.BitcoinCashNode.EdgeSpec
       Haskoin.Validation.BitcoinCashNode.InterpreterSpec
+      Haskoin.Validation.BitcoinCashNode.MainnetSpec
       Haskoin.Validation.BitcoinCashNode.NodeSpec
       Haskoin.Validation.BitcoinCashNode.NumberSpec
       Haskoin.Validation.BitcoinCashNode.PolicySpec

@@ -15,13 +15,17 @@ ids it asks for. Three commands:
       every output its transactions spend (hex of the output as it is
       written in a transaction, token prefix included), the height of the
       block that made it and whether a coinbase made it, the median time
-      past of its parent, and the size of its parent. The test of
+      past of its parent, and the state of ABLA after its parent. The test of
       Haskoin.Validation.BitcoinCashNode.MainnetSpec reads it.
 
-  sizes FROM TO
+  sizes FROM TO [--dump FILE]
       The largest block between two heights, and how many are over the
       size at which the adaptive block size limit (ABLA) starts to grow
-      on the main network: 16 MB / 1.5 = 10,666,667 bytes.
+      on the main network: 16 MB / 1.5 = 10,666,667 bytes. With --dump,
+      write "height size" for each block to FILE: the states of ABLA in
+      data/bchn_mainnet_blocks.json were computed from such a list, from
+      the activation block 845890 on, with nextBlockState of
+      Haskoin.Validation.BitcoinCashNode.Abla.
 """
 
 import argparse
@@ -41,13 +45,22 @@ def get(api, path):
 
 
 def headers(api, heights):
-    """The headers (with size, without transactions) of blocks, 500 a call."""
+    """The headers (with size, without transactions) of the blocks of the
+    main chain at these heights, 500 a call. The store also lists blocks of
+    a branch that lost, at the same height: they are left out."""
     out = []
     heights = list(heights)
     for i in range(0, len(heights), 500):
         part = heights[i:i + 500]
-        out += get(api, "/block/heights?heights=%s&notx=true" % ",".join(map(str, part)))
+        found = get(api, "/block/heights?heights=%s&notx=true" % ",".join(map(str, part)))
+        out += [h for h in found if h["mainchain"]]
     return out
+
+
+def full_header(api, height):
+    """The header of a block with the ids of all its transactions."""
+    (h,) = [h for h in get(api, "/block/heights?heights=%d" % height) if h["mainchain"]]
+    return h
 
 
 def transactions(api, txids):
@@ -92,6 +105,16 @@ def outputs_of(raw_hex):
     return outs
 
 
+def floor_state(size):
+    """The state of ABLA after a block of this size when the control size
+    and the elastic buffer are at their floors on the main network, 16 MB
+    each. That is not always so: 82 blocks from 846859 to 979775 went over
+    10,666,667 bytes, the last near 958718, and after each the state stayed
+    above the floors for a block or two. Check the heights you fetch with
+    sizes --dump and nextBlockState before you ship them."""
+    return {"blockSize": size, "controlBlockSize": 16000000, "elasticBufferSize": 16000000}
+
+
 def schnorr_inputs(tx):
     """Inputs whose script starts with a push of 65 bytes: a Schnorr
     signature and its hash type."""
@@ -107,6 +130,7 @@ def pick(api, low, high, max_size):
     for h in headers(api, range(low, high + 1)):
         if h["size"] > max_size:
             continue
+        h = full_header(api, h["height"])
         txs = transactions(api, h["tx"][1:]) if len(h["tx"]) > 1 else []
         tokens = sum(1 for t in txs if any(o.get("token") for o in t["outputs"])
                      or any(i.get("token") for i in t["inputs"]))
@@ -118,7 +142,7 @@ def pick(api, low, high, max_size):
 def fetch(api, out, heights):
     blocks = []
     for height in heights:
-        (h,) = headers(api, [height])
+        h = full_header(api, height)
         raw = get(api, "/block/%s/raw" % h["hash"])["result"]
         past = headers(api, range(height - 11, height))
         mtp = int(statistics.median(p["time"] for p in past))
@@ -142,7 +166,7 @@ def fetch(api, out, heights):
             "height": height,
             "hash": h["hash"],
             "medianTimePast": mtp,
-            "parentSize": parent["size"],
+            "parentAbla": floor_state(parent["size"]),
             "block": raw,
             "coins": coins,
         })
@@ -152,10 +176,15 @@ def fetch(api, out, heights):
         f.write("\n")
 
 
-def sizes(api, low, high):
+def sizes(api, low, high, dump):
     largest = (0, None)
     over = []
-    for h in headers(api, range(low, high + 1)):
+    found = headers(api, range(low, high + 1))
+    if dump:
+        with open(dump, "w") as f:
+            for h in found:
+                f.write("%d %d\n" % (h["height"], h["size"]))
+    for h in found:
         if h["size"] > largest[0]:
             largest = (h["size"], h["height"])
         if h["size"] > ABLA_THRESHOLD:
@@ -177,13 +206,14 @@ def main():
     s = sub.add_parser("sizes")
     s.add_argument("low", type=int)
     s.add_argument("high", type=int)
+    s.add_argument("--dump")
     args = parser.parse_args()
     if args.command == "pick":
         pick(args.api, args.low, args.high, args.max_size)
     elif args.command == "fetch":
         fetch(args.api, args.out, args.heights)
     else:
-        sizes(args.api, args.low, args.high)
+        sizes(args.api, args.low, args.high, args.dump)
 
 
 if __name__ == "__main__":
