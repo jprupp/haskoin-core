@@ -1169,8 +1169,9 @@ print (computeSubsidy btc 840000)
 `connectBlocks` validates headers and adds them to a chain. This covers proof of
 work, difficulty, timestamps, versions, checkpoints and the anchor of
 validation. It runs in any monad with
-a `BlockHeaders` instance. `StateT HeaderMemory` is the in-memory one: it keeps
-every header under its block hash, in about 300 bytes each on a main network.
+a `BlockHeaders` instance. `HeaderState` is the in-memory one, run over a
+`HeaderMemory` with `runHeaderMemory`: it keeps every header under its block
+hash, in about 300 bytes each on a main network.
 Write your own instance to keep headers in a database, and key it by the whole
 hash too. A key made of a part of the hash lets a peer replace a stored header
 with another one, where proof of work is cheap.
@@ -1206,17 +1207,13 @@ work is refused. Below that work nothing bounds the side chains a peer can send,
 so a node that is still syncing should not keep headers from a peer it does not
 trust.
 
-This example needs the [mtl](https://hackage.haskell.org/package/mtl) package.
-
 ```haskell
-import Control.Monad.State.Strict (runStateT)
-
 -- Mine three regtest headers on top of the genesis block.
 let net = btcRegTest
     now = net.genesisHeader.timestamp + 3600
 headers <- maybe (fail "no nonce meets the target") pure (appendBlocks net 7 net.genesisHeader 3)
 
-(result, chain) <- runStateT (connectBlocks net now headers) (initialChain net)
+let (result, chain) = runHeaderMemory (connectBlocks net now headers) (initialChain net)
 nodes <- either fail pure result
 
 -- The nodes come back with the highest one first.
@@ -1259,8 +1256,7 @@ every block.
 
 This example is a complete program. It mines block 1 of a regtest chain,
 validates it and applies it to an empty set of coins, then asks whether a
-node would relay a transaction that spends the new coin in block 2. It
-needs the [mtl](https://hackage.haskell.org/package/mtl) package.
+node would relay a transaction that spends the new coin in block 2.
 
 ```haskell
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -1268,7 +1264,6 @@ needs the [mtl](https://hackage.haskell.org/package/mtl) package.
 
 module Main (main) where
 
-import Control.Monad.State.Strict (evalState, runStateT)
 import Haskoin
 import Haskoin.Validation
 import Haskoin.Validation.UtxoMap
@@ -1288,12 +1283,12 @@ main = do
   let block = Block header [coinbase]
 
   -- The header goes into the header chain first, which checks its work.
-  (result, headers) <- runStateT (connectBlocks net (header.timestamp + 60) [header]) (initialChain net)
+  let (result, headers) = runHeaderMemory (connectBlocks net (header.timestamp + 60) [header]) (initialChain net)
   _ <- either fail pure result
 
   -- Where the chain stands for block 1, read from the header chain.
   let coins = emptyUtxoMap
-  ctx <- either fail pure (evalState (blockContext (genesisNode net) (utxoMapView coins) block) headers)
+  ctx <- either fail pure (evalHeaderMemory (blockContext (genesisNode net) (utxoMapView coins) block) headers)
 
   -- Validate block 1, and apply it to the coins.
   done <-
@@ -1306,8 +1301,8 @@ main = do
   -- A transaction that spends the new coin in block 2. A coin of a coinbase
   -- must wait 100 blocks.
   let spend = Tx 2 [TxIn (OutPoint (txHash coinbase) 0) "" 0xffffffff] [TxOut 4999990000 payee] [] 0
-  best <- maybe (fail "no block 1") pure (evalState (getBlockHeader (headerHash header)) headers)
-  txCtx <- either fail pure (evalState (transactionContext best (utxoMapView coins1) spend) headers)
+  best <- maybe (fail "no block 1") pure (evalHeaderMemory (getBlockHeader (headerHash header)) headers)
+  txCtx <- either fail pure (evalHeaderMemory (transactionContext best (utxoMapView coins1) spend) headers)
   case validateTransaction net txCtx (utxoMapView coins1) spend of
     Left refusal -> print (invalidTxReason refusal)
     Right accepted -> print accepted.fee

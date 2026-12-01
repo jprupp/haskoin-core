@@ -311,7 +311,6 @@ value. `blockContext` and `transactionContext` do both.
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-import Control.Monad.State.Strict (evalState)
 import Haskoin
 import Haskoin.Validation
 import Haskoin.Validation.UtxoMap
@@ -325,7 +324,7 @@ connectOne net headers coins st block = do
       context = do
         parent <- getBlockHeader block.header.prev
         maybe (return (Left "unknown parent")) (\p -> blockContext p view block) parent
-  ctx <- evalState context headers
+  ctx <- evalHeaderMemory context headers
   done <- either (Left . show . invalidBlockReason) Right (processBlock net st ctx view block)
   return (applyChanges done.changes coins, done.state)
 
