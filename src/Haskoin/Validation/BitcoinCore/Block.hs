@@ -14,10 +14,11 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The rules of a Bitcoin block that run no script, as Bitcoin Core 32.1 has
--- them, and the bookkeeping of the coins that a block spends and makes.
+-- The rules of a Bitcoin block, as Bitcoin Core 32.1 has them, the scripts
+-- of its inputs included, and the bookkeeping of the coins that a block
+-- spends and makes.
 --
--- = Three passes, as in the node
+-- = Four passes, as in the node
 --
 -- * 'checkBlock' (@CheckBlock@): what a block must be on its own: its
 --   Merkle root, its size, one coinbase and first, each transaction
@@ -28,15 +29,40 @@
 -- * 'connectBlock' (the parts of @Chainstate::ConnectBlock@ that run no
 --   script): BIP 30, the inputs ('checkTxInputs'), the relative lock times,
 --   the signature operation cost, and what the coinbase may claim.
+-- * The script of every input, with 'consensusFlags' ('blockScriptChecks',
+--   'runScriptChecks').
 --
--- 'validateBlock' runs the three in the order of the node
+-- 'validateBlock' runs the four in the order of the node
 -- (@TestBlockValidity@), so that the first refusal is the one that the node
 -- gives. Its result holds what the caller needs next: the coins spent and
--- made, to update its set of coins and to undo the block, the fees, and the
--- scripts still to run (@PendingScripts@), which the script interpreter
--- checks. The node runs those scripts in parallel and reports a failure
--- after the check of the coinbase value, which is the order these
--- functions leave the caller with.
+-- made, to update its set of coins and to undo the block, and the fees.
+--
+-- = The order of a script failure
+--
+-- A node with more than one core (the default, @-par=0@) hands the script
+-- checks to a queue of threads as its loop over the transactions goes, and
+-- asks for their verdict only after the loop and the check of the coinbase
+-- value: any other refusal of the block, in any of its transactions, comes
+-- first, and a script failure is reported last. This module follows that
+-- order. Among several failing scripts, the threads of the node report
+-- whichever fails first in time; this module reports the first in the order
+-- of the block. A node run with one thread (@-par=1@) checks the scripts of
+-- each transaction inline instead, so that a script failure comes before
+-- the refusals of later transactions and of the coinbase value: the
+-- verdict, valid or not, is the same, and only the reason given for a block
+-- that breaks two rules can differ.
+--
+-- = Scripts in parallel, and scripts already checked
+--
+-- 'validateBlock' runs the scripts one after the other. A caller that wants
+-- them on several cores calls 'validateBlockWithoutScripts', takes the
+-- checks with 'blockScriptChecks', evaluates them in parallel as
+-- t'ScriptCheck' explains, and hands them to 'runScriptChecks'. A caller
+-- with a mempool, which verified the scripts of its transactions when it
+-- took them (with 'consensusFlags', as
+-- 'Haskoin.Validation.BitcoinCore.Policy.acceptTransaction' does), passes
+-- their witness ids to 'validateBlockSkipping', which skips them as the
+-- script cache of the node does.
 --
 -- = Headers
 --
@@ -83,7 +109,15 @@ module Haskoin.Validation.BitcoinCore.Block
     -- * Results
     BlockCoins (..),
     BlockResult (..),
+
+    -- * The whole block
     validateBlock,
+    validateBlockSkipping,
+    validateBlockWithoutScripts,
+
+    -- * Scripts
+    blockScriptChecks,
+    runScriptChecks,
 
     -- * Below the anchor
     applyBlock,
@@ -97,6 +131,7 @@ import Data.ByteString qualified as B
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (serialize)
 import Data.HashMap.Strict qualified as HashMap
+import Data.HashSet (HashSet)
 import Data.HashSet qualified as HashSet
 import Data.Maybe (isJust, isNothing)
 import Data.Word (Word32, Word64, Word8)
@@ -116,12 +151,14 @@ import Haskoin.Transaction.Common
     txHash,
     txWitnessHash,
   )
+import Haskoin.Validation.BitcoinCore.Interpreter (consensusFlags)
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
--- | Why the node refuses a block, for every reason that it can tell without
--- running a script. Each constructor is one reject string of Bitcoin Core
--- 32.1 ('rejectReason').
+-- | Why the node refuses a block. Each constructor is one reject string of
+-- Bitcoin Core 32.1 ('rejectReason'). A script that fails is
+-- 'BlockTx' with 'BlockScriptVerifyFlagFailed', whose string is
+-- @block-script-verify-flag-failed (...)@, as in the node.
 data BlockError
   = -- | @bad-txnmrklroot@: the Merkle root of the transactions is not that of
     -- the header
@@ -462,9 +499,9 @@ data BlockResult = BlockResult
     fees :: !Word64,
     -- | its signature operation cost
     sigOpCost :: !Int,
-    -- | the scripts still to run, one entry for each transaction but the
-    -- coinbase, in the order of the block, to be checked with the flags of
-    -- a block
+    -- | each transaction but the coinbase with the outputs it spends, in
+    -- the order of the block: what its scripts need. 'validateBlock' has
+    -- run them; 'validateBlockWithoutScripts' has not ('blockScriptChecks').
     scripts :: ![PendingScripts]
   }
   deriving (Eq, Show)
@@ -609,17 +646,78 @@ connectBlock net ctx view block
 
 -- | Validate a block at or above the anchor, as the node does for a block
 -- that extends its best chain (@TestBlockValidity@ but the header):
--- 'checkBlock', 'contextualCheckBlock', then 'connectBlock'. The header
--- must have been validated by "Haskoin.Block.Headers", and the context
--- describes the parent of the block. The scripts of the result are still
--- to run before the block is known to be valid.
+-- 'checkBlock', 'contextualCheckBlock', 'connectBlock', then the script of
+-- every input with 'consensusFlags'. 'Right' means the block is valid.
+--
+-- The header must have been validated by "Haskoin.Block.Headers", the
+-- context describes the block (its height, and the median time past of its
+-- parent), and the view answers for the coins of earlier blocks that it
+-- spends, and for the outputs it makes (BIP 30, see 'connectBlock').
 --
 -- The genesis block passes with no coins, as the node never connects it.
+-- The scripts run one after the other: see the header of this module for
+-- the order of a failure, and for a caller that wants them in parallel.
 validateBlock :: Network -> ChainContext -> UtxoView -> Block -> Either BlockError BlockResult
-validateBlock net ctx view block = do
+validateBlock = validateBlockSkipping HashSet.empty
+
+-- | 'validateBlock' for a caller that has verified the scripts of some of
+-- the transactions already, with 'consensusFlags': the scripts of the
+-- transactions of these witness ids are not run again. This is what the
+-- script cache of the node does for the transactions of its mempool,
+-- whose scripts @ConsensusScriptChecks@ ran with the flags of the next
+-- block (a cache entry is the witness id and the flags).
+--
+-- Only witness ids whose scripts passed with 'consensusFlags' belong in the
+-- set; a transaction verified with 'standardFlags' alone passes with
+-- 'consensusFlags' as well, since the second are a part of the first.
+validateBlockSkipping ::
+  -- | witness ids of transactions whose scripts are known to pass
+  HashSet TxHash ->
+  Network ->
+  ChainContext ->
+  UtxoView ->
+  Block ->
+  Either BlockError BlockResult
+validateBlockSkipping skip net ctx view block = do
+  result <- validateBlockWithoutScripts net ctx view block
+  runScriptChecks (blockScriptChecks skip result)
+  return result
+
+-- | The first three passes of 'validateBlock', which run no script:
+-- 'checkBlock', 'contextualCheckBlock' and 'connectBlock'. The block is
+-- valid when, besides, every check of 'blockScriptChecks' passes. This is
+-- for a caller that runs the script checks itself, for instance in
+-- parallel.
+validateBlockWithoutScripts :: Network -> ChainContext -> UtxoView -> Block -> Either BlockError BlockResult
+validateBlockWithoutScripts net ctx view block = do
   checkBlock block
   unless (headerHash block.header == headerHash net.genesisHeader) $ contextualCheckBlock ctx block
   connectBlock net ctx view block
+
+-- | The checks of the scripts of a block that passed
+-- 'validateBlockWithoutScripts', with 'consensusFlags' (the flags of
+-- @GetBlockScriptFlags@ for every block above the anchor): one for each
+-- input of each transaction but the coinbase, in the order of the block,
+-- leaving out the transactions whose witness ids are in the set. Nothing
+-- is computed until a check's result is read, so the list can be
+-- evaluated in parallel (t'ScriptCheck').
+blockScriptChecks :: HashSet TxHash -> BlockResult -> [ScriptCheck]
+blockScriptChecks skip result =
+  concat
+    [ scriptChecks consensusFlags p.tx p.spent
+    | p <- result.scripts,
+      HashSet.null skip || not (HashSet.member (txWitnessHash p.tx) skip)
+    ]
+
+-- | The verdict of a list of script checks of a block: the first that fails,
+-- in the order of the list, as @block-script-verify-flag-failed (...)@
+-- ('BlockTx' with 'BlockScriptVerifyFlagFailed'), as @ConnectBlock@
+-- reports the failure of its queue of checks.
+runScriptChecks :: [ScriptCheck] -> Either BlockError ()
+runScriptChecks = mapM_ one
+  where
+    one :: ScriptCheck -> Either BlockError ()
+    one c = either (Left . BlockTx c.txid . BlockScriptVerifyFlagFailed c.input) Right c.result
 
 -- | Apply a block below the anchor to the coins, given the coins of
 -- earlier blocks that it spends and its height: no rule is checked but its

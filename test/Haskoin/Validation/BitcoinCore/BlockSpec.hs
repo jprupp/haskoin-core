@@ -85,7 +85,7 @@ coinOf v h = Utxo (TxOut v opTrue) h False
 -- | The reject string of a validation at a height with some coins.
 verdict :: Word32 -> [(OutPoint, Utxo)] -> Block -> Either T.Text ()
 verdict h coins block =
-  either (Left . rejectReason) (const (Right ())) (validateBlock net (chainAt h) (viewOf coins) block)
+  either (Left . rejectReason) (const (Right ())) (validateBlockWithoutScripts net (chainAt h) (viewOf coins) block)
 
 subsidy :: Word64
 subsidy = 5000000000
@@ -222,7 +222,7 @@ connectSpec = describe "connectBlock" $ do
   it "takes a good block, with its coins, fees and scripts" $ do
     let block = blockOf [cb (subsidy + 300), a, b]
     verdict h coins block `shouldBe` Right ()
-    case validateBlock net (chainAt h) (viewOf coins) block of
+    case validateBlockWithoutScripts net (chainAt h) (viewOf coins) block of
       Left e -> expectationFailure (show e)
       Right r -> do
         r.fees `shouldBe` 300
@@ -279,8 +279,9 @@ connectSpec = describe "connectBlock" $ do
     bip30Enforced btc 91842 "00000000000a4d0a398161ffc163c503763b1f4360639393e0e4c8e300e0caec" `shouldBe` False
     bip30Enforced btc 91880 "00000000000743f190a18c5577a3c2d2a1f610ae9601ac046a38084ccb7cd721" `shouldBe` False
     bip30Enforced net 800000 anyHash `shouldBe` True
-  it "connects the genesis block with no coins" $
-    fmap (.coins) (validateBlock net (chainAt 0) (const Nothing) (Block net.genesisHeader [net.genesisTx]))
+  it "connects the genesis block with no coins" $ do
+    let genesis = Block net.genesisHeader [net.genesisTx]
+    fmap (.coins) (validateBlockWithoutScripts net (chainAt 0) (const Nothing) genesis)
       `shouldBe` Right (BlockCoins [] [])
   it "gives the classes of the node" $ do
     blockResult BadTxnMrklRoot `shouldBe` BlockMutated

@@ -17,6 +17,7 @@ import Data.Text (Text)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Crypto (doubleSHA256)
 import Haskoin.Transaction.Common
+import Haskoin.Validation.BitcoinCore.Interpreter (ScriptError (..))
 import Haskoin.Validation.BitcoinCore.Policy
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common
@@ -244,11 +245,11 @@ inputsSpec = describe "validateInputsStandardness" $ do
     check B.empty p2sh `shouldBe` Left (NonStandardInputs (RedeemScriptMissing 0))
   it "refuses a P2SH input script that cannot run to a stack" $ do
     check (B.singleton 0x50) p2sh
-      `shouldBe` Left (NonStandardInputs (P2shScriptSigMalformed 0 "Opcode missing or not understood"))
+      `shouldBe` Left (NonStandardInputs (P2shScriptSigMalformed 0 ErrBadOpcode))
     check (push (B.replicate 521 0)) p2sh
-      `shouldBe` Left (NonStandardInputs (P2shScriptSigMalformed 0 "Push value size limit exceeded"))
+      `shouldBe` Left (NonStandardInputs (P2shScriptSigMalformed 0 ErrPushSize))
     check (B.replicate 1001 0x51) p2sh
-      `shouldBe` Left (NonStandardInputs (P2shScriptSigMalformed 0 "Stack size limit exceeded"))
+      `shouldBe` Left (NonStandardInputs (P2shScriptSigMalformed 0 ErrStackSize))
     check (B.replicate 1000 0x51) p2sh `shouldBe` Right ()
   it "takes a push of 520 bytes as a redeem script" $
     check (push (B.replicate 520 0)) p2sh `shouldBe` Right ()

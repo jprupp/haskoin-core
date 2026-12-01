@@ -5,6 +5,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -22,17 +23,24 @@
 -- when it may be mined ('isFinalTx' and the sequence locks of BIP 68 and
 -- 113), and what its signature operations cost ('transactionSigOpCost').
 --
--- = Why apart from the script interpreter
+-- = Two passes, as in the node
 --
 -- A node checks a transaction in two passes: first everything that needs
--- no script, which is cheap, and then the script of every input. This
--- module is the first pass. The second is
--- @Haskoin.Validation.BitcoinCore.Interpreter@, and the functions that
--- check a whole transaction or block ("Haskoin.Validation.BitcoinCore.Policy"
--- and "Haskoin.Validation.BitcoinCore.Block") hand back what the second
--- pass needs (@PendingScripts@) instead of running it. That keeps each
--- function a port of one function of the node, and lets each pass be
--- read and tested against the node on its own.
+-- no script, which is cheap, and then the script of every input
+-- (@CheckInputScripts@ of @validation.cpp@), which is where the time goes.
+-- Both are here: the rules without scripts, and 'scriptChecks' and
+-- 'checkInputScripts', which run the interpreter of
+-- "Haskoin.Validation.BitcoinCore.Interpreter" on each input. The functions
+-- that check a whole transaction or block
+-- ("Haskoin.Validation.BitcoinCore.Policy" and
+-- "Haskoin.Validation.BitcoinCore.Block") run the first pass, then the
+-- second, in the order of the node.
+--
+-- The script checks of a transaction are independent of each other, and a
+-- 'ScriptCheck' is one of them, a pure value whose result is computed only
+-- when asked for. A caller can evaluate a list of them in parallel, as the
+-- node hands its @CScriptCheck@ objects to a queue of threads: see
+-- 'ScriptCheck'.
 --
 -- = Only the rules of today
 --
@@ -45,8 +53,8 @@
 -- = Errors
 --
 -- 'TxError' has one constructor for each reason of refusal that the node
--- can give for a transaction without running a script, block rules and
--- relay rules alike, so that "Haskoin.Validation.BitcoinCore.Policy" and
+-- can give for a transaction, block rules and relay rules alike, the
+-- failure of a script included, so that "Haskoin.Validation.BitcoinCore.Policy" and
 -- "Haskoin.Validation.BitcoinCore.Block" share it. 'rejectReason' gives
 -- the string of the node (@bad-txns-vin-empty@) and 'txResult' its class
 -- of failure (@TxValidationResult@), which tells a caller whether to blame
@@ -57,11 +65,10 @@
 -- Counting signature operations reads scripts as the node does, one
 -- operation at a time with @GetOp@, and stops at the first that cannot be
 -- read; the parser of "Haskoin.Script.Common" refuses such a script whole,
--- which would count differently. So this module has its own reader of raw
--- script bytes ('getRawOp' and the tests built on it, such as
--- 'isPayToScriptHash'). The interpreter has one too; the two are to become
--- one when the modules are joined, and this one is kept in one place, at
--- the end of this module, to make that easy.
+-- which would count differently. So this module reads scripts with the
+-- reader of the interpreter
+-- ('Haskoin.Validation.BitcoinCore.Interpreter.Script.readOp'), the one
+-- reader of raw script bytes of the Bitcoin rules.
 module Haskoin.Validation.BitcoinCore.Transaction
   ( -- * Errors
     TxError (..),
@@ -93,7 +100,6 @@ module Haskoin.Validation.BitcoinCore.Transaction
     -- * The coins it spends
     CheckedInputs (..),
     checkTxInputs,
-    PendingScripts (..),
 
     -- * When it may be mined
     isFinalTx,
@@ -116,20 +122,22 @@ module Haskoin.Validation.BitcoinCore.Transaction
     transactionWeight,
     inputWitnesses,
 
+    -- * The scripts of the inputs
+    PendingScripts (..),
+    ScriptCheck (..),
+    scriptChecks,
+    checkInputScripts,
+    standardNotMandatoryFlags,
+
     -- * Scripts as bytes
-    RawOp (..),
-    getRawOp,
-    isPushOnly,
     lastPushData,
-    isPayToScriptHash,
-    isPayToAnchor,
-    witnessProgram,
+    isPayToAnchorScript,
     isUnspendable,
   )
 where
 
 import Control.Monad (foldM, unless, when)
-import Data.Bits (shiftL, (.&.), (.|.))
+import Data.Bits (complement, shiftL, (.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Serial (serialize)
@@ -141,13 +149,43 @@ import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Transaction.Common
   ( OutPoint (..),
     Tx (..),
+    TxHash,
     TxIn (..),
     TxOut (..),
     WitnessStack,
     nullOutPoint,
+    txHash,
     txWeight,
+    txWitnessHash,
   )
 import Haskoin.Util.Direct (sizeDirect)
+import Haskoin.Validation.BitcoinCore.Interpreter
+  ( ScriptError (..),
+    ScriptFlags,
+    consensusFlags,
+    scriptErrorString,
+    standardFlags,
+    txContext,
+    verifyScript,
+  )
+import Haskoin.Validation.BitcoinCore.Interpreter.Flags (flagsFromWord, flagsToWord)
+import Haskoin.Validation.BitcoinCore.Interpreter.Script
+  ( OpResult (..),
+    isPayToAnchor,
+    isPayToScriptHash,
+    isPushOnly,
+    isWitnessProgram,
+    maxPubKeysPerMultisig,
+    maxScriptSize,
+    readOp,
+    pattern OP_1,
+    pattern OP_16,
+    pattern OP_CHECKMULTISIG,
+    pattern OP_CHECKMULTISIGVERIFY,
+    pattern OP_CHECKSIG,
+    pattern OP_CHECKSIGVERIFY,
+    pattern OP_RETURN,
+  )
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
 -- | Why the node refuses a transaction, for every reason that it can tell
@@ -245,6 +283,22 @@ data TxError
   | -- | @TRUC-violation@: a transaction of version 3 larger than the TRUC
     -- limit, with its virtual size
     TrucTooBig !Int64
+  | -- | @mempool-script-verify-flag-failed (...)@: the script of the input
+    -- of this index fails, under flags that hold a relay rule
+    -- ('checkInputScripts' with 'standardFlags'), with the error of the
+    -- interpreter, whose message is in the parentheses. The transaction
+    -- may still be valid in a block.
+    MempoolScriptVerifyFlagFailed !Int !ScriptError
+  | -- | @mempool-script-verify-flag-failed (...)@ as well, for a transaction
+    -- with no witness at all that spends a witness program: its witness may
+    -- have been stripped on the way, so that the transaction with it may be
+    -- good (@PolicyScriptChecks@, @TX_WITNESS_STRIPPED@)
+    ScriptWitnessStripped !Int !ScriptError
+  | -- | @block-script-verify-flag-failed (...)@: the script of the input of
+    -- this index fails under the flags of a block ('checkInputScripts' with
+    -- 'consensusFlags'), with the error of the interpreter. No block may
+    -- hold the transaction.
+    BlockScriptVerifyFlagFailed !Int !ScriptError
   deriving (Eq, Show)
 
 -- | Why an input is not standard (@ValidateInputsStandardness@). The node
@@ -260,8 +314,9 @@ data NonStandardInput
     -- has no meaning yet
     UndefinedWitnessProgram !Int
   | -- | the input script of this index, for a P2SH output, cannot be run to
-    -- a stack, with the message of the script error
-    P2shScriptSigMalformed !Int !Text
+    -- a stack, with the error of the interpreter (the node writes its
+    -- message in its debug message)
+    P2shScriptSigMalformed !Int !ScriptError
   | -- | the input script of this index, for a P2SH output, leaves nothing
     -- on the stack
     RedeemScriptMissing !Int
@@ -340,6 +395,11 @@ instance RejectReason TxError where
     TooManySigOps _ -> "bad-txns-too-many-sigops"
     MinRelayFeeNotMet _ _ -> "min relay fee not met"
     TrucTooBig _ -> "TRUC-violation"
+    MempoolScriptVerifyFlagFailed _ err -> withError "mempool-script-verify-flag-failed" err
+    ScriptWitnessStripped _ err -> withError "mempool-script-verify-flag-failed" err
+    BlockScriptVerifyFlagFailed _ err -> withError "block-script-verify-flag-failed" err
+    where
+      withError prefix err = prefix <> " (" <> scriptErrorString err <> ")"
 
 -- | The class of a refusal, as the node gives it with its reject string.
 txResult :: TxError -> TxValidationResult
@@ -363,6 +423,9 @@ txResult e = case e of
   WitnessNonStandard -> TxWitnessMutated
   MinRelayFeeNotMet _ _ -> TxReconsiderable
   TrucTooBig _ -> TxMempoolPolicy
+  MempoolScriptVerifyFlagFailed _ _ -> TxNotStandard
+  ScriptWitnessStripped _ _ -> TxWitnessStripped
+  BlockScriptVerifyFlagFailed _ _ -> TxConsensus
   VinEmpty -> TxConsensus
   VoutEmpty -> TxConsensus
   Oversize -> TxConsensus
@@ -437,16 +500,6 @@ sequenceLocktimeMask = 0x0000ffff
 sequenceLocktimeGranularity :: Int
 sequenceLocktimeGranularity = 9
 
--- | @MAX_PUBKEYS_PER_MULTISIG@: what an @OP_CHECKMULTISIG@ counts when the
--- number of its keys is not known.
-maxPubKeysPerMultisig :: Int
-maxPubKeysPerMultisig = 20
-
--- | @MAX_SCRIPT_SIZE@: an output script larger than this can never be
--- spent.
-maxScriptSize :: Int
-maxScriptSize = 10000
-
 -- | @CTransaction::IsCoinBase@: one input, which spends the null outpoint.
 isCoinBase :: Tx -> Bool
 isCoinBase tx = case tx.inputs of
@@ -502,17 +555,120 @@ data CheckedInputs = CheckedInputs
   }
   deriving (Eq, Show)
 
--- | The scripts of a transaction that are still to run: the transaction
--- and the output that each of its inputs spends, in order. The script check
--- of input @i@ is @verifyScript flags context i@ of
--- @Haskoin.Validation.BitcoinCore.Interpreter@, for each input, with one
--- context built from these for the whole transaction, as the node builds
--- @PrecomputedTransactionData@ once for it.
+-- | A transaction and the output that each of its inputs spends, in
+-- order: what its scripts need ('scriptChecks'). The functions of a whole
+-- transaction or block find the spent outputs as they check the inputs,
+-- and give them back in this form.
 data PendingScripts = PendingScripts
   { tx :: !Tx,
     spent :: ![TxOut]
   }
   deriving (Eq, Show)
+
+-- | The check of the script of one input: @CScriptCheck@ of
+-- @validation.cpp@. It names the input, and holds the verdict of the
+-- interpreter ('verifyScript') on it, which is not computed until it is
+-- asked for: a list of checks costs nothing to build, and each check can be
+-- run on its own.
+--
+-- = Running checks in parallel
+--
+-- The checks of a block do not depend on each other, and the node runs
+-- them on a queue of threads (@CCheckQueue@). Here the field 'result' is
+-- lazy, so a caller that wants the same evaluates the results with the
+-- sparks of GHC, which @base@ has in "GHC.Conc", before it reads them in
+-- order:
+--
+-- > import GHC.Conc (par, pseq)
+-- >
+-- > runParallel :: [ScriptCheck] -> [ScriptCheck]
+-- > runParallel checks = foldr (\c rest -> c.result `par` rest) () checks `pseq` checks
+--
+-- and then hands the list to the function that reports the first failure
+-- ('checkInputScripts' does it for a transaction,
+-- @Haskoin.Validation.BitcoinCore.Block.runScriptChecks@ for a block).
+-- A check takes some tens of microseconds, which is more than a spark
+-- costs; group them in chunks of some tens when there are thousands. The
+-- program must be built with @-threaded@ and run with @+RTS -N@. The
+-- digests that the inputs of a transaction share are computed once, by
+-- whichever check needs them first.
+data ScriptCheck = ScriptCheck
+  { -- | the id of the transaction
+    txid :: !TxHash,
+    -- | its witness id, by which a caller knows the transactions whose
+    -- scripts it has verified already (as the script cache of the node)
+    wtxid :: !TxHash,
+    -- | the index of the input
+    input :: !Int,
+    -- | the flags it is verified with
+    flags :: !ScriptFlags,
+    -- | the verdict of the interpreter, computed when first asked for. Lazy
+    -- on purpose: see the comment of the type.
+    result :: Either ScriptError ()
+  }
+
+-- | The checks of the scripts of a transaction, one for each input, in
+-- order, given the output that each input spends: @CheckInputScripts@ of
+-- @validation.cpp@ with a vector for the checks (@pvChecks@). A coinbase
+-- has none. The digests that the inputs share are computed once for the
+-- transaction, by the first check that needs them, as the node computes
+-- @PrecomputedTransactionData@ once.
+--
+-- Each input is checked whatever the result of the others. With fewer or
+-- more spent outputs than inputs, which a caller of the rules of this
+-- module cannot reach, every check fails with 'ErrUnknownError'.
+scriptChecks :: ScriptFlags -> Tx -> [TxOut] -> [ScriptCheck]
+scriptChecks flags tx spent
+  | isCoinBase tx = []
+  | otherwise = zipWith check [0 ..] tx.inputs
+  where
+    context = txContext tx spent
+    txid = txHash tx
+    wtxid = txWitnessHash tx
+    check :: Int -> TxIn -> ScriptCheck
+    check i _ =
+      ScriptCheck
+        { txid,
+          wtxid,
+          input = i,
+          flags,
+          result = maybe (Left ErrUnknownError) (\ctx -> verifyScript flags ctx i) context
+        }
+
+-- | @CheckInputScripts@ of @validation.cpp@: the script of every input of a
+-- transaction, in order, under a set of flags, given the outputs that the
+-- inputs spend. The first that fails is the error, with the reject string
+-- that the node gives for those flags:
+--
+-- * flags with a rule of relay that is not a rule of blocks
+--   ('standardNotMandatoryFlags'), as 'standardFlags':
+--   'MempoolScriptVerifyFlagFailed', which does not say that the
+--   transaction is invalid in a block;
+-- * flags of blocks only, as 'consensusFlags': 'BlockScriptVerifyFlagFailed'.
+--
+-- Bitcoin Core 32.1 does not run a failed check again with fewer flags to
+-- tell the two apart, as versions before 30 did (@non-mandatory-script-verify-flag@
+-- and @mandatory-script-verify-flag-failed@): the reject string follows the
+-- flags of the check alone. A coinbase passes.
+checkInputScripts :: ScriptFlags -> Tx -> [TxOut] -> Either TxError ()
+checkInputScripts flags tx spent = go (scriptChecks flags tx spent)
+  where
+    go :: [ScriptCheck] -> Either TxError ()
+    go [] = Right ()
+    go (c : cs) = case c.result of
+      Right () -> go cs
+      Left err
+        | flagsToWord flags .&. flagsToWord standardNotMandatoryFlags /= 0 ->
+            Left (MempoolScriptVerifyFlagFailed c.input err)
+        | otherwise -> Left (BlockScriptVerifyFlagFailed c.input err)
+
+-- | @STANDARD_NOT_MANDATORY_VERIFY_FLAGS@ of @policy\/policy.h@: the flags
+-- of 'standardFlags' that are not in 'consensusFlags', the rules of relay
+-- alone. A script that fails with one of them set may still be valid in a
+-- block.
+standardNotMandatoryFlags :: ScriptFlags
+standardNotMandatoryFlags =
+  flagsFromWord (flagsToWord standardFlags .&. complement (flagsToWord consensusFlags))
 
 -- | @Consensus::CheckTxInputs@ of @consensus\/tx_verify.cpp@: every input
 -- spends an output that is there; an output of a coinbase is
@@ -642,11 +798,11 @@ p2shSigOpCount tx spent
 -- hash. The node with @SCRIPT_VERIFY_WITNESS@ set, as it is today.
 countWitnessSigOps :: ByteString -> ByteString -> WitnessStack -> Int
 countWitnessSigOps scriptSig scriptPubKey witness =
-  case witnessProgram scriptPubKey of
+  case isWitnessProgram scriptPubKey of
     Just (version, program) -> witnessSigOps version program
     Nothing
       | isPayToScriptHash scriptPubKey && isPushOnly scriptSig ->
-          case lastPushData scriptSig >>= witnessProgram of
+          case lastPushData scriptSig >>= isWitnessProgram of
             Just (version, program) -> witnessSigOps version program
             Nothing -> 0
       | otherwise -> 0
@@ -688,15 +844,16 @@ scriptSigOpCount :: Bool -> ByteString -> Int
 scriptSigOpCount accurate = go 0 0xff
   where
     go :: Int -> Word8 -> ByteString -> Int
-    go !n lastOp s = case getRawOp s of
-      Nothing -> n
-      Just (op, rest)
-        | op.opcode == 0xac || op.opcode == 0xad -> go (n + 1) op.opcode rest
-        | op.opcode == 0xae || op.opcode == 0xaf -> go (n + multisig lastOp) op.opcode rest
-        | otherwise -> go n op.opcode rest
+    -- each step drops at least one byte, so the loop ends
+    go !n lastOp s = case readOp s of
+      OpNext op _ used
+        | op == OP_CHECKSIG || op == OP_CHECKSIGVERIFY -> go (n + 1) op (B.drop used s)
+        | op == OP_CHECKMULTISIG || op == OP_CHECKMULTISIGVERIFY -> go (n + multisig lastOp) op (B.drop used s)
+        | otherwise -> go n op (B.drop used s)
+      _ -> n
     multisig :: Word8 -> Int
     multisig lastOp
-      | accurate && lastOp >= 0x51 && lastOp <= 0x60 = fromIntegral (lastOp - 0x50)
+      | accurate && lastOp >= OP_1 && lastOp <= OP_16 = fromIntegral (lastOp - OP_1 + 1)
       | otherwise = maxPubKeysPerMultisig
 
 -- | @CScript::GetSigOpCount(const CScript&)@ of @script\/script.cpp@: the
@@ -730,56 +887,6 @@ transactionWeight = txWeight
 inputWitnesses :: Tx -> [WitnessStack]
 inputWitnesses tx = zipWith const (tx.witness ++ repeat []) tx.inputs
 
--- | One operation of a script as @GetScriptOp@ of @script\/script.cpp@ reads
--- it: its opcode, and the data it pushes, empty for an opcode that pushes
--- none.
-data RawOp = RawOp
-  { opcode :: !Word8,
-    push :: !ByteString
-  }
-  deriving (Eq, Show)
-
--- | @GetScriptOp@ of @script\/script.cpp@: the first operation of a script
--- and the rest of it, or 'Nothing' at the end of the script or when the
--- operation cannot be read (a push longer than what is left). Each step
--- takes at least one byte, so a loop over it ends.
-getRawOp :: ByteString -> Maybe (RawOp, ByteString)
-getRawOp s = do
-  (op, rest) <- B.uncons s
-  if op > 0x4e
-    then Just (RawOp op B.empty, rest)
-    else do
-      (size, body) <- pushSize op rest
-      if toInteger (B.length body) < size
-        then Nothing
-        else
-          let n = fromInteger size
-           in Just (RawOp op (B.take n body), B.drop n body)
-  where
-    pushSize :: Word8 -> ByteString -> Maybe (Integer, ByteString)
-    pushSize op rest
-      | op < 0x4c = Just (toInteger op, rest)
-      | op == 0x4c = littleEndian 1 rest
-      | op == 0x4d = littleEndian 2 rest
-      | otherwise = littleEndian 4 rest
-    littleEndian :: Int -> ByteString -> Maybe (Integer, ByteString)
-    littleEndian n rest
-      | B.length rest < n = Nothing
-      | otherwise =
-          let (bytes, body) = B.splitAt n rest
-              value = B.foldr' (\b acc -> acc * 256 .|. toInteger b) 0 bytes
-           in Just (value, body)
-
--- | @CScript::IsPushOnly@ of @script\/script.cpp@: every operation of the
--- script can be read and pushes data or a number. @OP_RESERVED@ counts as a
--- push here, as in the node.
-isPushOnly :: ByteString -> Bool
-isPushOnly s
-  | B.null s = True
-  | otherwise = case getRawOp s of
-      Nothing -> False
-      Just (op, rest) -> op.opcode <= 0x60 && isPushOnly rest
-
 -- | The data of the last operation of a script that only pushes, empty if
 -- that operation is a number or the script is empty: what the node takes as
 -- the redeem script of a P2SH input. 'Nothing' if an operation cannot be
@@ -787,41 +894,23 @@ isPushOnly s
 lastPushData :: ByteString -> Maybe ByteString
 lastPushData = go B.empty
   where
+    -- each step drops at least one byte, so the loop ends
     go :: ByteString -> ByteString -> Maybe ByteString
-    go lastData s
-      | B.null s = Just lastData
-      | otherwise = case getRawOp s of
-          Nothing -> Nothing
-          Just (op, rest)
-            | op.opcode > 0x60 -> Nothing
-            | otherwise -> go op.push rest
+    go lastData s = case readOp s of
+      OpEnd -> Just lastData
+      OpBad _ -> Nothing
+      OpNext op pushed used
+        | op > OP_16 -> Nothing
+        | otherwise -> go pushed (B.drop used s)
 
--- | @CScript::IsPayToScriptHash@: @OP_HASH160@, a push of 20 bytes,
--- @OP_EQUAL@.
-isPayToScriptHash :: ByteString -> Bool
-isPayToScriptHash s =
-  B.length s == 23
-    && B.take 2 s == B.pack [0xa9, 0x14]
-    && B.drop 22 s == B.singleton 0x87
-
--- | @CScript::IsPayToAnchor@: the output of a fee bump, @OP_1@ and a push
--- of the two bytes @4e73@.
-isPayToAnchor :: ByteString -> Bool
-isPayToAnchor s = s == B.pack [0x51, 0x02, 0x4e, 0x73]
-
--- | @CScript::IsWitnessProgram@: a script of 4 to 42 bytes that is a
--- version opcode (@OP_0@, @OP_1@ to @OP_16@) and one direct push of the
--- rest. Gives the version and the program.
-witnessProgram :: ByteString -> Maybe (Int, ByteString)
-witnessProgram s
-  | B.length s < 4 || B.length s > 42 = Nothing
-  | otherwise = case B.unpack (B.take 2 s) of
-      [v, n]
-        | (v == 0 || (v >= 0x51 && v <= 0x60)) && fromIntegral n + 2 == B.length s ->
-            Just (if v == 0 then 0 else fromIntegral v - 0x50, B.drop 2 s)
-      _ -> Nothing
+-- | @CScript::IsPayToAnchor()@: the output of a fee bump, @OP_1@ and a push
+-- of the two bytes @4e73@. The interpreter has the form of the node that
+-- takes the version and the program of a witness program
+-- ('Haskoin.Validation.BitcoinCore.Interpreter.Script.isPayToAnchor').
+isPayToAnchorScript :: ByteString -> Bool
+isPayToAnchorScript s = maybe False (uncurry isPayToAnchor) (isWitnessProgram s)
 
 -- | @CScript::IsUnspendable@: a script that starts with @OP_RETURN@, or is
 -- larger than 'maxScriptSize'.
 isUnspendable :: ByteString -> Bool
-isUnspendable s = B.take 1 s == B.singleton 0x6a || B.length s > maxScriptSize
+isUnspendable s = B.take 1 s == B.singleton OP_RETURN || B.length s > maxScriptSize

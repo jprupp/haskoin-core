@@ -296,25 +296,25 @@ sigOpSpec = describe "signature operations" $ do
 
 rawScriptSpec :: Spec
 rawScriptSpec = describe "scripts as bytes" $ do
-  it "reads pushes of each kind, and fails on a short one" $ do
-    getRawOp (B.pack [0x02, 1, 2, 3]) `shouldBe` Just (RawOp 2 (B.pack [1, 2]), B.singleton 3)
-    getRawOp (B.pack [0x4c, 1, 7]) `shouldBe` Just (RawOp 0x4c (B.singleton 7), B.empty)
-    getRawOp (B.pack [0x4d, 1, 0, 7]) `shouldBe` Just (RawOp 0x4d (B.singleton 7), B.empty)
-    getRawOp (B.pack [0x4e, 1, 0, 0, 0, 7]) `shouldBe` Just (RawOp 0x4e (B.singleton 7), B.empty)
-    getRawOp (B.pack [0x4e, 1, 0, 0]) `shouldBe` Nothing
-    getRawOp (B.pack [0x4e, 0xff, 0xff, 0xff, 0xff]) `shouldBe` Nothing
-    getRawOp (B.pack [0x03, 1, 2]) `shouldBe` Nothing
-    getRawOp B.empty `shouldBe` Nothing
-  it "counts OP_RESERVED as a push, and OP_NOP not" $ do
-    isPushOnly (B.pack [0x50, 0x60, 0x4f, 0x00]) `shouldBe` True
-    isPushOnly (B.pack [0x61]) `shouldBe` False
-    isPushOnly (B.pack [0x01]) `shouldBe` False
-  it "recognises witness programs from 2 to 40 bytes" $ do
-    witnessProgram (B.pack [0, 2, 1, 2]) `shouldBe` Just (0, B.pack [1, 2])
-    witnessProgram (B.pack [0x60, 40] <> B.replicate 40 0) `shouldBe` Just (16, B.replicate 40 0)
-    witnessProgram (B.pack [0x60, 41] <> B.replicate 41 0) `shouldBe` Nothing
-    witnessProgram (B.pack [0x4f, 2, 1, 2]) `shouldBe` Nothing
-    witnessProgram (B.pack [0, 1, 1]) `shouldBe` Nothing
+  it "takes the data of the last push as the redeem script" $ do
+    lastPushData (B.pack [0x02, 1, 2, 0x01, 7]) `shouldBe` Just (B.singleton 7)
+    lastPushData (B.pack [0x4c, 1, 7]) `shouldBe` Just (B.singleton 7)
+    -- a number pushes no data
+    lastPushData (B.pack [0x01, 7, 0x51]) `shouldBe` Just B.empty
+    lastPushData B.empty `shouldBe` Just B.empty
+  it "takes no redeem script from a script that does more than push, or is cut short" $ do
+    lastPushData (B.pack [0x01, 7, 0x61]) `shouldBe` Nothing
+    lastPushData (B.pack [0x02, 1]) `shouldBe` Nothing
+    lastPushData (B.pack [0x4e, 1, 0, 0]) `shouldBe` Nothing
+  it "counts signature operations up to the first operation that cannot be read" $ do
+    scriptSigOpCount True (B.pack [0xac, 0x02, 1, 0xac]) `shouldBe` 1
+    scriptSigOpCount True (B.pack [0xac, 0x4e, 0xff, 0xff, 0xff, 0xff, 0xac]) `shouldBe` 1
+    scriptSigOpCount True (B.pack [0x52, 0xae, 0xad]) `shouldBe` 3
+    scriptSigOpCount False (B.pack [0x52, 0xae, 0xad]) `shouldBe` 21
+  it "knows the pay-to-anchor output by its four bytes" $ do
+    isPayToAnchorScript (B.pack [0x51, 0x02, 0x4e, 0x73]) `shouldBe` True
+    isPayToAnchorScript (B.pack [0x52, 0x02, 0x4e, 0x73]) `shouldBe` False
+    isPayToAnchorScript (B.pack [0x51, 0x02, 0x4e, 0x74]) `shouldBe` False
   it "takes a script over 10000 bytes or starting with OP_RETURN as unspendable" $ do
     isUnspendable (B.singleton 0x6a) `shouldBe` True
     isUnspendable (B.replicate 10000 0x51) `shouldBe` False

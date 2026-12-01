@@ -4,6 +4,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -20,10 +21,13 @@
 -- a transaction must meet these rules, or no node passes it on.
 --
 -- The rules are ports of @policy\/policy.cpp@, @policy\/policy.h@,
--- @script\/solver.cpp@ and of the checks of @MemPoolAccept::PreChecks@
+-- @script\/solver.cpp@ and of the checks of @MemPoolAccept@
 -- (@validation.cpp@) that look at the transaction, the coins it spends and
--- the chain only. 'preChecks' runs them in the order of the node, so that
--- the first refusal is the one that @testmempoolaccept@ reports.
+-- the chain only. 'acceptTransaction' runs them in the order of the node,
+-- so that the first refusal is the one that @testmempoolaccept@ reports:
+-- 'preChecks', which runs no script, then the script of every input, with
+-- the flags of relay and then with those of a block
+-- (@PolicyScriptChecks@, @ConsensusScriptChecks@).
 --
 -- = Settings
 --
@@ -49,12 +53,10 @@
 --   the rule that a transaction with dust pays no fee is checked;
 -- * packages.
 --
--- What waits for the script interpreter: the scripts of the inputs, run
--- with the standard flags and then the mandatory ones
--- (@PolicyScriptChecks@, @ConsensusScriptChecks@). 'preChecks' returns them
--- as @PendingScripts@. The input scripts of P2SH inputs are turned into a
--- stack here by a small evaluator of pushes (@scriptSigStack@), which
--- stands in for @EvalScript@ and is to be replaced by the interpreter.
+-- The script interpreter is that of
+-- "Haskoin.Validation.BitcoinCore.Interpreter": the input scripts that the
+-- standard rules look into (@ValidateInputsStandardness@,
+-- @IsWitnessStandard@) are run by its @EvalScript@, as in the node.
 module Haskoin.Validation.BitcoinCore.Policy
   ( -- * Settings
     Policy (..),
@@ -104,6 +106,10 @@ module Haskoin.Validation.BitcoinCore.Policy
     -- * The checks before the mempool
     RelayResult (..),
     preChecks,
+    acceptTransaction,
+    policyScriptChecks,
+    consensusScriptChecks,
+    spendsNonAnchorWitnessProg,
   )
 where
 
@@ -112,10 +118,35 @@ import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Int (Int64)
-import Data.Maybe (fromMaybe)
-import Data.Text (Text)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Word (Word32, Word8)
 import Haskoin.Transaction.Common (Tx (..), TxIn (..), TxOut (..), hasWitness)
+import Haskoin.Validation.BitcoinCore.Interpreter
+  ( ScriptError,
+    SigVersion (..),
+    consensusFlags,
+    emptyExecData,
+    evalScript,
+    noFlags,
+    nullChecker,
+    standardFlags,
+  )
+import Haskoin.Validation.BitcoinCore.Interpreter.Number (decodeNum)
+import Haskoin.Validation.BitcoinCore.Interpreter.Script
+  ( OpResult (..),
+    annexTag,
+    checkMinimalPush,
+    isPayToScriptHash,
+    isPushOnly,
+    isWitnessProgram,
+    readOp,
+    pattern OP_0,
+    pattern OP_1,
+    pattern OP_16,
+    pattern OP_CHECKMULTISIG,
+    pattern OP_PUSHDATA4,
+    pattern OP_RETURN,
+  )
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 
@@ -271,8 +302,8 @@ data TxoutType
 solver :: ByteString -> (TxoutType, [ByteString])
 solver s
   | isPayToScriptHash s = (ScriptHash, [B.take 20 (B.drop 2 s)])
-  | Just (version, program) <- witnessProgram s = witness version program
-  | B.take 1 s == B.singleton 0x6a && isPushOnly (B.drop 1 s) = (NullData, [])
+  | Just (version, program) <- isWitnessProgram s = witness version program
+  | B.take 1 s == B.singleton OP_RETURN && isPushOnly (B.drop 1 s) = (NullData, [])
   | Just key <- matchPayToPubKey = (PubKey, [key])
   | Just hash <- matchPayToPubKeyHash = (PubKeyHash, [hash])
   | Just (required, keys) <- matchMultisig s =
@@ -284,7 +315,7 @@ solver s
       | version == 0 && B.length program == 20 = (WitnessV0KeyHash, [program])
       | version == 0 && B.length program == 32 = (WitnessV0ScriptHash, [program])
       | version == 1 && B.length program == 32 = (WitnessV1Taproot, [program])
-      | isPayToAnchor s = (Anchor, [])
+      | isPayToAnchorScript s = (Anchor, [])
       | version /= 0 = (WitnessUnknown, [B.singleton (fromIntegral version), program])
       | otherwise = (NonStandard, [])
     matchPayToPubKey
@@ -318,63 +349,41 @@ validPubKeySize k = case B.uncons k of
 -- keys.
 matchMultisig :: ByteString -> Maybe (Int, [ByteString])
 matchMultisig s = do
-  unless (B.drop (B.length s - 1) s == B.singleton 0xae) Nothing
-  (first, rest) <- getRawOp s
-  required <- scriptNumber first 1 maxPubKeysPerMultisig
-  (keys, lastOp, after) <- Just (collect [] rest)
-  op <- lastOp
-  count <- scriptNumber op required maxPubKeysPerMultisig
+  unless (B.drop (B.length s - 1) s == B.singleton OP_CHECKMULTISIG) Nothing
+  (firstOp, firstData, used) <- case readOp s of
+    OpNext op pushed n -> Just (op, pushed, n)
+    _ -> Nothing
+  required <- scriptNumber firstOp firstData 1 maxPubKeysPerMultisig
+  (keys, lastOp, after) <- Just (collect [] (B.drop used s))
+  (op, pushed) <- lastOp
+  count <- scriptNumber op pushed required maxPubKeysPerMultisig
   unless (length keys == count) Nothing
   unless (B.length after == 1) Nothing
   return (required, keys)
   where
     -- the keys, then the operation after them ('Nothing' if it could not
-    -- be read), and what follows it
-    collect :: [ByteString] -> ByteString -> ([ByteString], Maybe RawOp, ByteString)
-    collect acc r = case getRawOp r of
-      Nothing -> (reverse acc, Nothing, r)
-      Just (op, r')
-        | validPubKeySize op.push -> collect (op.push : acc) r'
-        | otherwise -> (reverse acc, Just op, r')
+    -- be read), and what follows it. Each step drops at least one byte.
+    collect :: [ByteString] -> ByteString -> ([ByteString], Maybe (Word8, ByteString), ByteString)
+    collect acc r = case readOp r of
+      OpNext op pushed used
+        | validPubKeySize pushed -> collect (pushed : acc) (B.drop used r)
+        | otherwise -> (reverse acc, Just (op, pushed), B.drop used r)
+      _ -> (reverse acc, Nothing, r)
 
 -- | @GetScriptNumber@ of @script\/solver.cpp@: a number from @OP_1@ to
 -- @OP_16@, or pushed in its shortest form in at most four bytes, within a
--- range.
-scriptNumber :: RawOp -> Int -> Int -> Maybe Int
-scriptNumber op low high = do
+-- range. Given the opcode and the data it pushes.
+scriptNumber :: Word8 -> ByteString -> Int -> Int -> Maybe Int
+scriptNumber op pushed low high = do
   n <- value
   if n < low || n > high then Nothing else Just n
   where
     value
-      | op.opcode >= 0x51 && op.opcode <= 0x60 = Just (fromIntegral op.opcode - 0x50)
-      | op.opcode > 0 && op.opcode <= 0x4e = do
-          unless (minimalPush op) Nothing
-          decodeMinimalNumber op.push
+      | op >= OP_1 && op <= OP_16 = Just (fromIntegral (op - OP_1) + 1)
+      | op > OP_0 && op <= OP_PUSHDATA4 = do
+          unless (checkMinimalPush pushed op) Nothing
+          either (const Nothing) (Just . fromIntegral) (decodeNum True 4 pushed)
       | otherwise = Nothing
-
--- | @CheckMinimalPush@ of @script\/script.cpp@, for an opcode that pushes.
-minimalPush :: RawOp -> Bool
-minimalPush op = case B.unpack op.push of
-  [] -> op.opcode == 0
-  [b] | b >= 1 && b <= 16 -> False
-  [0x81] -> False
-  _
-    | n <= 75 -> fromIntegral op.opcode == n
-    | n <= 255 -> op.opcode == 0x4c
-    | n <= 65535 -> op.opcode == 0x4d
-    | otherwise -> True
-  where
-    n = B.length op.push
-
--- | @CScriptNum@ of at most four bytes in its shortest form, as an 'Int'.
-decodeMinimalNumber :: ByteString -> Maybe Int
-decodeMinimalNumber bytes = case B.unsnoc bytes of
-  Nothing -> Just 0
-  Just (front, top) -> do
-    let shortest = top .&. 0x7f /= 0 || maybe False (\(_, b) -> b .&. 0x80 /= 0) (B.unsnoc front)
-    unless (B.length bytes <= 4 && shortest) Nothing
-    let magnitude = B.foldr (\b acc -> acc * 256 + toInteger b) 0 (B.snoc front (top .&. 0x7f))
-    Just (fromInteger (if top .&. 0x80 /= 0 then negate magnitude else magnitude))
 
 -- | @IsStandard@ of @policy\/policy.cpp@: the form of an output script, if
 -- it is a standard one. A bare multisig is standard up to three keys.
@@ -402,7 +411,7 @@ dustThreshold rate o
   where
     len = B.length o.script
     outputSize = 8 + compactSize len + len
-    inputSize = case witnessProgram o.script of
+    inputSize = case isWitnessProgram o.script of
       Just _ -> 32 + 4 + 1 + (107 `div` witnessScaleFactor) + 4
       Nothing -> 32 + 4 + 1 + 107 + 4
     compactSize :: Int -> Int
@@ -448,10 +457,9 @@ isStandardTx policy tx = do
 -- | @ValidateInputsStandardness@ of @policy\/policy.cpp@, given the outputs
 -- that the inputs spend, in order: the signature operations outside the
 -- witness within the limit of BIP 54, every spent output of a known form,
--- and a redeem script of at most 'maxP2shSigOps' for P2SH.
---
--- The input scripts must have passed 'isStandardTx', which makes them push
--- data only, as 'preChecks' does: see @scriptSigStack@.
+-- and a redeem script of at most 'maxP2shSigOps' for P2SH. The redeem
+-- script is the top of the stack that the input script leaves when the
+-- interpreter runs it with no flag and no transaction (@scriptSigStack@).
 validateInputsStandardness :: Tx -> [TxOut] -> Either TxError ()
 validateInputsStandardness tx spent
   | isCoinBase tx = Right ()
@@ -470,7 +478,7 @@ validateInputsStandardness tx spent
       NonStandard -> bad (UnknownScript n)
       WitnessUnknown -> bad (UndefinedWitnessProgram n)
       ScriptHash -> case scriptSigStack i.script of
-        Left why -> bad (P2shScriptSigMalformed n why)
+        Left err -> bad (P2shScriptSigMalformed n err)
         Right stack -> case lastOf stack of
           Nothing -> bad (RedeemScriptMissing n)
           Just redeem -> do
@@ -490,13 +498,13 @@ isWitnessStandard tx spent =
     standard :: TxIn -> TxOut -> [ByteString] -> Bool
     standard _ _ [] = True
     standard input prev stack
-      | isPayToAnchor prev.script = False
+      | isPayToAnchorScript prev.script = False
       | isPayToScriptHash prev.script = case scriptSigStack input.script of
           Right items | Just redeem <- lastOf items -> program True redeem stack
           _ -> False
       | otherwise = program False prev.script stack
     program :: Bool -> ByteString -> [ByteString] -> Bool
-    program p2sh script stack = case witnessProgram script of
+    program p2sh script stack = case isWitnessProgram script of
       Nothing -> False
       Just (version, prog)
         | version == 0 && B.length prog == 32 -> p2wsh stack
@@ -511,7 +519,7 @@ isWitnessStandard tx spent =
           && all ((<= maxStandardP2wshStackItemSize) . B.length) items
     taproot :: [ByteString] -> Bool
     taproot stack = case reverse stack of
-      (annex : _ : _) | B.take 1 annex == B.singleton 0x50 -> False
+      (annex : _ : _) | B.take 1 annex == B.singleton annexTag -> False
       (control : _script : items) -> case B.uncons control of
         Nothing -> False
         Just (leaf, _)
@@ -524,37 +532,12 @@ isWitnessStandard tx spent =
 lastOf :: [a] -> Maybe a
 lastOf = foldl (\_ x -> Just x) Nothing
 
--- | The stack that @EvalScript@ of @script\/interpreter.cpp@ leaves after it
--- runs an input script with no flags, for an input script that only pushes
--- data: the node checks the size of the script, of each push and of the
--- stack, and refuses @OP_RESERVED@. 'Left' holds the message of the script
--- error, as the node writes it in its debug message.
---
--- This stands in for the script interpreter, which is ported apart, and is
--- to be replaced by it when the two are joined. It does not run an
--- operation other than a push: for such an input script, which
--- 'isStandardTx' refuses first, it answers 'Left' where the node would run
--- the script.
-scriptSigStack :: ByteString -> Either Text [ByteString]
-scriptSigStack script
-  | B.length script > maxScriptSize = Left "Script is too big"
-  | otherwise = go [] (0 :: Int) script
-  where
-    go :: [ByteString] -> Int -> ByteString -> Either Text [ByteString]
-    go stack depth s
-      | B.null s = Right (reverse stack)
-      | otherwise = case getRawOp s of
-          Nothing -> Left "Opcode missing or not understood"
-          Just (op, rest)
-            | B.length op.push > 520 -> Left "Push value size limit exceeded"
-            | op.opcode <= 0x4e -> pushed (op.push : stack) depth rest
-            | op.opcode == 0x4f -> pushed (B.singleton 0x81 : stack) depth rest
-            | op.opcode == 0x50 -> Left "Opcode missing or not understood"
-            | op.opcode <= 0x60 -> pushed (B.singleton (op.opcode - 0x50) : stack) depth rest
-            | otherwise -> Left "not a push: the script interpreter decides (not joined yet)"
-    pushed stack depth rest
-      | depth + 1 > 1000 = Left "Stack size limit exceeded"
-      | otherwise = go stack (depth + 1) rest
+-- | The stack that an input script leaves, bottom first, as the standard
+-- rules of the node read it: @EvalScript@ with no flag
+-- (@SCRIPT_VERIFY_NONE@), no transaction (@BaseSignatureChecker@) and the
+-- rules of a script outside a witness (@SigVersion::BASE@).
+scriptSigStack :: ByteString -> Either ScriptError [ByteString]
+scriptSigStack script = fst <$> evalScript noFlags nullChecker SigBase emptyExecData [] script
 
 -- | @GetSigOpsAdjustedWeight@ of @policy\/policy.cpp@: the weight, or the
 -- signature operation cost times the bytes for each, whichever is more.
@@ -588,7 +571,8 @@ data RelayResult = RelayResult
     vsize :: !Int64,
     -- | the signature operation cost
     sigOpCost :: !Int,
-    -- | the scripts still to run, with the standard flags of the node
+    -- | the transaction and the outputs it spends, for its scripts:
+    -- 'preChecks' has not run them, 'acceptTransaction' has
     scripts :: !PendingScripts
   }
   deriving (Eq, Show)
@@ -610,8 +594,9 @@ data RelayResult = RelayResult
 --
 -- The standard rules (2, 6 and the dust rule) apply when
 -- 'requireStandard' is set. What needs a mempool is left out, as the
--- header of this module lists. The scripts are not run: they are in the
--- result, for the script interpreter.
+-- header of this module lists. The scripts are not run: 'acceptTransaction'
+-- runs them after these checks, as the node does, because they cost the
+-- most.
 preChecks :: Policy -> ChainContext -> UtxoView -> Tx -> Either TxError RelayResult
 preChecks policy ctx view tx = do
   checkTransaction tx
@@ -646,3 +631,65 @@ preChecks policy ctx view tx = do
         sigOpCost,
         scripts = PendingScripts {tx, spent}
       }
+
+-- | Whether a node with no mempool would take a transaction into its
+-- mempool: the checks of @MemPoolAccept::AcceptSingleTransactionInternal@
+-- (@validation.cpp@) that need no mempool, in the order of the node, as
+-- @testmempoolaccept@ runs them for a transaction whose inputs are all in
+-- the chain:
+--
+-- 1. 'preChecks', the rules that run no script;
+-- 2. 'policyScriptChecks': every input script with 'standardFlags';
+-- 3. 'consensusScriptChecks': every input script with 'consensusFlags'.
+--
+-- The context and the coins are those of the next block, as for
+-- 'preChecks'. A refusal by the second step is
+-- @mempool-script-verify-flag-failed (...)@, which leaves the transaction
+-- valid in a block, or not: the node does not run the scripts again to
+-- tell. The third cannot refuse what the second takes, since the flags of
+-- relay include those of a block; the node runs it to fill its cache of
+-- scripts, and reports a failure there as a bug of its flags
+-- (@block-script-verify-flag-failed (...)@).
+acceptTransaction :: Policy -> ChainContext -> UtxoView -> Tx -> Either TxError RelayResult
+acceptTransaction policy ctx view tx = do
+  result <- preChecks policy ctx view tx
+  policyScriptChecks result.scripts
+  consensusScriptChecks result.scripts
+  return result
+
+-- | @MemPoolAccept::PolicyScriptChecks@ of @validation.cpp@: the script of
+-- every input with 'standardFlags', whatever the setting
+-- 'requireStandard'. A transaction that fails, has no witness at all, and
+-- spends a witness program ('spendsNonAnchorWitnessProg') gets the same
+-- reject string with the class of a witness that may have been stripped
+-- ('ScriptWitnessStripped').
+policyScriptChecks :: PendingScripts -> Either TxError ()
+policyScriptChecks pending = case checkInputScripts standardFlags pending.tx pending.spent of
+  Left (MempoolScriptVerifyFlagFailed i err)
+    | not (hasWitness pending.tx) && spendsNonAnchorWitnessProg pending.tx pending.spent ->
+        Left (ScriptWitnessStripped i err)
+  other -> other
+
+-- | @MemPoolAccept::ConsensusScriptChecks@ of @validation.cpp@: the script
+-- of every input again, with the flags of the next block, which are
+-- 'consensusFlags' for every block that this library validates.
+consensusScriptChecks :: PendingScripts -> Either TxError ()
+consensusScriptChecks pending = checkInputScripts consensusFlags pending.tx pending.spent
+
+-- | @SpendsNonAnchorWitnessProg@ of @policy\/policy.cpp@, given the outputs
+-- that the inputs spend, in order: whether an input spends a witness
+-- program, of any version but the pay-to-anchor output, directly or as the
+-- redeem script of P2SH (the top of the stack that the input script leaves,
+-- 'scriptSigStack'). False for a coinbase.
+spendsNonAnchorWitnessProg :: Tx -> [TxOut] -> Bool
+spendsNonAnchorWitnessProg tx spent
+  | isCoinBase tx = False
+  | otherwise = or (zipWith spends tx.inputs spent)
+  where
+    spends :: TxIn -> TxOut -> Bool
+    spends input prev
+      | Just _ <- isWitnessProgram prev.script, not (isPayToAnchorScript prev.script) = True
+      | isPayToScriptHash prev.script = case scriptSigStack input.script of
+          Right items | Just redeem <- lastOf items -> isJust (isWitnessProgram redeem)
+          _ -> False
+      | otherwise = False
