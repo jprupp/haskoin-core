@@ -144,6 +144,13 @@ module Haskoin.Validation
     processBlockSkipping,
     processBlockParallel,
 
+    -- * Hybrid validation
+    -- $hybrid
+    hybridDepth,
+    ValidationLevel (..),
+    validationLevel,
+    processBlockHybrid,
+
     -- * A block in steps
     PreparedBlock,
     prepareBlock,
@@ -490,8 +497,12 @@ data ProcessedBlock = ProcessedBlock
     fees :: !Word64,
     -- | the state to hand to 'processBlock' for its child
     state :: !ChainState,
-    -- | whether its rules were checked: 'False' below the anchor
-    validated :: !Bool
+    -- | whether every rule of the block was checked, its scripts included:
+    -- @'level' == 'AllRules'@. 'False' below the anchor, and for a block
+    -- whose scripts 'processBlockHybrid' did not run
+    validated :: !Bool,
+    -- | which checks were made: see t'ValidationLevel'
+    level :: !ValidationLevel
   }
   deriving (Eq, Show)
 
@@ -620,7 +631,7 @@ prepareBlock known net (ChainState parent carried) ctx view block = do
     Nothing -> PreparedBlock done pending (Right ())
     Just h ->
       let h' = connectCoins ctx.height hash done.changes h
-          tracked = ProcessedBlock done.changes done.fees (withUtxoHash h' done.state) done.validated
+          tracked = ProcessedBlock done.changes done.fees (withUtxoHash h' done.state) done.validated done.level
        in PreparedBlock tracked pending (checkPinned net ctx.height hash h')
 
 -- | Whether the set after the block at this height, of this hash, is the
@@ -647,18 +658,18 @@ prepareRules ::
   Either InvalidBlock (ProcessedBlock, Pending)
 prepareRules known net parent ctx view block
   | headerHash block.header == headerHash net.genesisHeader =
-      Right (ProcessedBlock (CoinChanges [] []) 0 (genesisState net) True, NoScripts)
+      Right (ProcessedBlock (CoinChanges [] []) 0 (genesisState net) True AllRules, NoScripts)
   | isBelowAnchor net ctx.height = case net.chain of
       Bitcoin -> do
         coins <- either (Left . InvalidBitcoinBlock) Right (Core.applyBlock view ctx.height block)
         let changes = CoinChanges coins.spent coins.created
-            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState Nothing Nothing) False
+            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState Nothing Nothing) False CoinsOnly
         return (done, NoScripts)
       BitcoinCash -> do
         ch <- either (Left . InvalidBitcoinCashBlock) Right (Cash.applyBlockBelowAnchor ctx.height view block)
         let changes = CoinChanges ch.spent ch.created
             next = blockAblaState net ctx.height parent (Cash.blockSize block)
-            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState next Nothing) False
+            done = ProcessedBlock changes (feesBelowAnchor changes block) (ChainState next Nothing) False CoinsOnly
         return (done, NoScripts)
   | otherwise = case net.chain of
       Bitcoin -> do
@@ -666,7 +677,7 @@ prepareRules known net parent ctx view block
         let skip = HashSet.fromList [txWitnessHash t | t <- block.txs, isJust (known t)]
             changes = CoinChanges r.coins.spent r.coins.created
         return
-          ( ProcessedBlock changes r.fees (ChainState Nothing Nothing) True,
+          ( ProcessedBlock changes r.fees (ChainState Nothing Nothing) True AllRules,
             BitcoinScripts (Core.blockScriptChecks skip r)
           )
       BitcoinCash -> do
@@ -678,7 +689,7 @@ prepareRules known net parent ctx view block
         let changes = CoinChanges r.changes.spent r.changes.created
             next = blockAblaState net ctx.height parent r.size
         return
-          ( ProcessedBlock changes r.fees (ChainState next Nothing) True,
+          ( ProcessedBlock changes r.fees (ChainState next Nothing) True AllRules,
             BitcoinCashScripts r (Cash.scriptChecks r)
           )
 
@@ -695,6 +706,119 @@ finishPreparedBlock p = do
     BitcoinCashScripts r rs -> either (Left . InvalidBitcoinCashBlock) (const (Right ())) (Cash.finishBlock r rs)
   p.pinned
   return p.processed
+
+-- $hybrid
+-- A program that imports a chain whose blocks are long buried (Haskoin
+-- Store importing from the files of a node) may choose to run no script
+-- where the chain itself vouches for them. The rule of this library, which
+-- its owner set: __no validation of the scripts of a block under more than
+-- 'hybridDepth' (100) blocks of valid proof of work__. Every other check
+-- stays: such a block keeps its header chain and proof of work (checked
+-- before, by 'Haskoin.Block.Headers.connectBlocks'), its Merkle root,
+-- every rule of the block and of its transactions that runs no script (the
+-- sizes, the coinbase, the lock times, the fees and the amounts, the
+-- signature operations counted from the scripts on Bitcoin), the coin flow
+-- (every input spends a coin that exists and is unspent), and the check of
+-- a pinned commitment to the coin set for a caller that carries its hash.
+-- 'validationLevel' says which checks apply to a block, and
+-- 'processBlockHybrid' applies them.
+--
+-- __What it accepts that a fully validating node would not.__ A block,
+-- buried under more than 100 blocks of the best valid header chain, whose
+-- scripts would fail: a spend without a valid signature, or of a coin
+-- whose script it does not satisfy. For that, miners with the majority of
+-- the work would have had to build 100 blocks on a block that every node
+-- refuses, at the cost of their rewards: the attack that the work of the
+-- chain makes expensive, and that a node following this rule notices only
+-- if it later sees a valid chain with more work. On Bitcoin Cash the limits
+-- on signature checks of a transaction and of a block are counted while
+-- the scripts run, so a buried block is not held to them either (no count
+-- is taken from the caller's cache of scripts, so that the verdict does
+-- not depend on it); on Bitcoin the limit on signature operations is
+-- counted from the scripts without running them, and holds.
+--
+-- __How it compares with assumevalid.__ Bitcoin Core skips the scripts of
+-- the blocks below a block named in its source (@-assumevalid@), when that
+-- block is in the best header chain and buried under two weeks of work,
+-- and its chain has the minimum work of the network; everything else is
+-- checked. Its trust rests on the reviewers of the source, and it stops at
+-- a fixed block. This rule names no block: it skips the scripts of every
+-- block deep enough, so it follows the chain however long, and trusts only
+-- the work on top of a block, 100 blocks (the maturity of a coinbase,
+-- about 17 hours on Bitcoin) where assumevalid asks for a block that
+-- reviewers saw and two weeks. It is weaker against a miner with the
+-- majority of the work, and needs no release to move. Bitcoin Cash Node
+-- has the same @-assumevalid@. Below the anchor this library checks less
+-- again, the coins only (see 'processBlock').
+--
+-- The tip is that of the best header chain whose headers are valid, as the
+-- caller's 'Haskoin.Block.Headers.connectBlocks' keeps it: not a height
+-- that a peer claims. A chain of headers without the work would not bury
+-- anything.
+
+-- | The depth beyond which the scripts of a block are not run by
+-- 'processBlockHybrid': 100 blocks of valid proof of work on top of it.
+hybridDepth :: BlockHeight
+hybridDepth = 100
+
+-- | Which checks a block gets, from the weakest to the strongest.
+data ValidationLevel
+  = -- | Below the anchor ('isBelowAnchor'): the Merkle root, and the coins
+    -- applied (every input spends a coin that exists); no other rule. The
+    -- work of the chain that reaches the anchor vouches for the rest.
+    CoinsOnly
+  | -- | At or above the anchor and under more than 'hybridDepth' blocks:
+    -- every rule of 'processBlock' but running the scripts, and on Bitcoin
+    -- Cash the limits on signature checks, which are counted by running
+    -- them. See the section "Hybrid validation".
+    AllButScripts
+  | -- | Every rule, the scripts included, in the order of the node.
+    AllRules
+  deriving (Eq, Ord, Show, Read, Enum, Bounded)
+
+-- | The checks for a block at this height, given the height of the tip of
+-- the best valid header chain of the caller: 'CoinsOnly' below the anchor
+-- of the network; 'AllButScripts' at or above it when more than
+-- 'hybridDepth' blocks are on top of the block (the tip at least 101
+-- above it); 'AllRules' otherwise, a tip below the block included.
+--
+-- The depth counts the blocks on top of the block, not the block itself:
+-- with the tip 100 above, the block is under 100 blocks and gets every
+-- rule; with the tip 101 above, under 101, and its scripts are not run.
+-- Of the two readings of "buried by more than 100 blocks", this is the one
+-- that checks more.
+validationLevel :: Network -> BlockHeight -> BlockHeight -> ValidationLevel
+validationLevel net height tip
+  | isBelowAnchor net height = CoinsOnly
+  | toInteger tip - toInteger height > toInteger hybridDepth = AllButScripts
+  | otherwise = AllRules
+
+-- | 'processBlock' by the rule of hybrid validation: given, before the
+-- other arguments of 'processBlock', the height of the tip of the best
+-- valid header chain, it checks the block at the 'validationLevel' of its
+-- height ('ChainContext' gives it) and says which in 'level'. At
+-- 'CoinsOnly' and 'AllRules' it is 'processBlock'. At 'AllButScripts' it
+-- is 'prepareBlock' with no script cache, then the check of a pinned
+-- commitment for a caller that carries the hash of its coins, and no
+-- script; 'validated' is then 'False'. The refusals are those of
+-- 'processBlock', in the same order, but those of a script and of a limit
+-- on signature checks of Bitcoin Cash.
+processBlockHybrid ::
+  Network ->
+  -- | the height of the tip of the best valid header chain
+  BlockHeight ->
+  ChainState ->
+  ChainContext ->
+  UtxoView ->
+  Block ->
+  Either InvalidBlock ProcessedBlock
+processBlockHybrid net tip st ctx view block = case validationLevel net ctx.height tip of
+  AllButScripts -> do
+    p <- prepareBlock noKnownScripts net st ctx view block
+    p.pinned
+    let done = p.processed
+    return done {validated = False, level = AllButScripts}
+  _ -> processBlock net st ctx view block
 
 -- | The fees of a block below the anchor, whose rules are not checked: what
 -- the inputs of its transactions but the coinbase spend, less what their
