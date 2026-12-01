@@ -288,6 +288,7 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.PolicySpec
       Haskoin.Validation.BitcoinCore.TransactionSpec
       Haskoin.Validation.BitcoinCore.UtxoHashSpec
+      Haskoin.Validation.UtxoHashSpec
       Paths_haskoin_core
   hs-source-dirs:
       test
