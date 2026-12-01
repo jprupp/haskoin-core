@@ -24,8 +24,15 @@
 --
 -- 'toMoney' returns an amount equal to its argument and between zero and
 -- 'maxMoney'. Since 'maxMoney' is below 2^64, the conversion to 'Word64'
--- is exact: a fee that the rules return never wrapped around. In
--- 'signedAmount' a value of @2^63@ or more is negative, as in the node.
+-- is exact: a fee that the rules return never wrapped around. A property
+-- of the tests (@InvariantSpec@) checks both, on the whole 'Integer'
+-- domain and at each bound. In 'signedAmount' a value of @2^63@ or more is
+-- negative, as in the node.
+--
+-- The result stays a plain 'Word64', not a type of money that only this
+-- module could build: the fees it makes are fields of public results
+-- ('Word64', as in a transaction), so such a type would be unwrapped at
+-- once, at each of the four places that call 'toMoney'.
 module Haskoin.Validation.Amount
   ( maxMoney,
     moneyRange,
@@ -34,6 +41,7 @@ module Haskoin.Validation.Amount
   )
 where
 
+import Data.Int (Int64)
 import Data.Word (Word64)
 
 -- | @MAX_MONEY@: 21 million coins, in satoshis. No amount above it is
@@ -48,9 +56,7 @@ moneyRange v = v >= 0 && v <= maxMoney
 -- | The value of an output as the node reads it: the 'Word64' of the
 -- transaction taken as an @int64_t@, so that @0xffffffffffffffff@ is -1.
 signedAmount :: Word64 -> Integer
-signedAmount w
-  | w < 0x8000000000000000 = toInteger w
-  | otherwise = toInteger w - 0x10000000000000000
+signedAmount w = toInteger (fromIntegral w :: Int64)
 
 -- | An amount in 'moneyRange' as a 'Word64', or 'Nothing' when it is out
 -- of range. Use it for every amount that the rules give back as a
