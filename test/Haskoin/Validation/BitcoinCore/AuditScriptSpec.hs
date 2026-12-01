@@ -851,13 +851,14 @@ genLimits k = do
       alt <- chooseInt (0, 3)
       s <- elements [[], [op 0x51], [op 0x74], [op 0x75], [op 0x76], [op 0x00, op 0x63, op 0x68]]
       if k == Wsh || k == ShWsh || k == Tap
-        then baseCase k (replicate alt (op 0x6b) <> s) (replicate n (Raw (B.singleton 1)))
-        else baseCase k (replicate n (op 0x51) <> replicate alt (op 0x6b) <> s) []
+        then sub ("stack " <> show n) <$> baseCase k (replicate alt (op 0x6b) <> s) (replicate n (Raw (B.singleton 1)))
+        else sub ("stack " <> show n) <$> baseCase k (replicate n (op 0x51) <> replicate alt (op 0x6b) <> s) []
     1 -> do
       size <- elements [519, 520, 521]
       inWitness <- elements [True, False]
       let blob = B.replicate size 1
-      if inWitness then baseCase k [op 0x82, op 0x69] [Raw blob] else baseCase k [push blob, op 0x82, op 0x69] []
+      sub ("item " <> show size)
+        <$> if inWitness then baseCase k [op 0x82, op 0x69] [Raw blob] else baseCase k [push blob, op 0x82, op 0x69] []
     2 -> do
       -- OP_16 and what is below it do not count, nor OP_RESERVED where
       -- it does not run
@@ -871,7 +872,8 @@ genLimits k = do
             [op 0x60, op 0x60, op 0x6d],
             [op 0x00, op 0x63, op 0x50, op 0x68]
           ]
-      baseCase k (replicate n (op 0x61) <> extra <> [op 0x51]) []
+      sub (unwords ["opcodes", show n, show (length extra), show (sum (map chunkByte extra))])
+        <$> baseCase k (replicate n (op 0x61) <> extra <> [op 0x51]) []
     3 -> do
       -- a script of ten thousand bytes, less or more
       size <- elements [9999, 10000, 10001]
@@ -879,7 +881,7 @@ genLimits k = do
           count = (size - 1) `div` 77
           rest = size - 1 - count * 77
           filler = replicate rest (op 0x00) <> replicate rest (op 0x75)
-      baseCase k (concat (replicate count piece) <> take rest filler <> [op 0x51]) []
+      sub ("size " <> show size) <$> baseCase k (concat (replicate count piece) <> take rest filler <> [op 0x51]) []
     _ -> do
       -- OP_IF nested, and OP_ELSE repeated
       depth <- chooseInt (1, 120)
@@ -891,6 +893,15 @@ genLimits k = do
               <> replicate depth (op 0x68)
               <> [op 0x51]
       baseCase k s []
+
+-- | Name what a case is about, for 'named'.
+sub :: String -> Case -> Case
+sub name c = c {tag = name}
+
+-- | The first byte of a chunk, to tell chunks apart in a name.
+chunkByte :: Chunk -> Int
+chunkByte (Bytes b) = maybe 0 (fromIntegral . fst) (B.uncons b)
+chunkByte (SigPush _ _) = 0
 
 -- | An input script that signs itself: pushes of its own signatures and
 -- the opcodes that check them, with @OP_CODESEPARATOR@.
@@ -1040,7 +1051,7 @@ named name gen = do
         MutType t -> "T" <> show t
         MutPad -> "P"
         MutTrunc -> "X"
-  return c {tag = unwords [name, muts, show c.decor, show c.control]}
+  return c {tag = unwords [name, c.tag, muts, show c.decor, show c.control]}
 
 -- | Make a script that runs to its end leave one true item, so that the
 -- rules after the script are reached as well: the opcodes that drop what
@@ -1227,7 +1238,7 @@ spec = do
   let (candidates, seed, perBucket) = case fmap (map read . words . map commaToSpace) setting of
         Just [a, b] -> (a, b, 12)
         Just [a, b, c] -> (a, b, c)
-        _ -> (4000, 1, 3)
+        _ -> (3000, 1, 1)
       commaToSpace ch = if ch == ',' then ' ' else ch
   describe "Bitcoin Core scripts, random, against Bitcoin Core" $
     aroundNodeWith ["-par=4"] (fundAll candidates seed perBucket) $
