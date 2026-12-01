@@ -393,7 +393,7 @@ mallocUsage alloc
 -- | @RecursiveDynamicUsage@ of a shared transaction (@core_memusage.h@),
 -- as a node on 64-bit Linux counts it for a transaction that it read from
 -- its bytes: 144 for the object and 48 for its reference count, then the
--- inputs at 104 bytes each and the outputs at 48 each, the scripts longer
+-- inputs at 112 bytes each and the outputs at 48 each, the scripts longer
 -- than the 36 bytes that a script holds in place, and for each input with
 -- a witness its stack at 24 bytes an item and the bytes of each item.
 -- Every allocation is rounded as the allocator of the node rounds it.
@@ -401,7 +401,7 @@ txMemoryUsage :: Tx -> Word64
 txMemoryUsage t =
   mallocUsage 128
     + mallocUsage 24
-    + mallocUsage (104 * len t.inputs)
+    + mallocUsage (112 * len t.inputs)
     + mallocUsage (48 * len t.outputs)
     + sum [scriptUsage i.script | i <- t.inputs]
     + sum [scriptUsage o.script | o <- t.outputs]
