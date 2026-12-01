@@ -49,6 +49,10 @@ and what is exact, are in that page: read it first.
   `-limitclustersize`, in bytes, or the node does not start.
 - A funding transaction larger than `-limitclustersize` is refused with
   `too-large-cluster`: 480 outputs fit in 20 kvB.
+- A unit test of Core after `SeedRandomForTest(SeedRand::ZEROS)`: `m_rng` is
+  ChaCha20 keyed with the first 32 bytes of ChaCha20 of a zero key, and each
+  later `GetRandHash` (a new `FastRandomContext`) takes the next 32 bytes.
+  `coreRandom` of `RollingSpec` does it; Bitcoin Cash Node's tests differ.
 
 ## Writing code here
 
