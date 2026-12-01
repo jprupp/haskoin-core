@@ -75,6 +75,21 @@ extra-source-files:
     data/test_vectors_aserti3-2d_run10.txt
     data/test_vectors_aserti3-2d_run11.txt
     data/test_vectors_aserti3-2d_run12.txt
+    data/regtest/chain.json
+    data/regtest/files.json
+    data/regtest/stale.json
+    data/regtest/README.md
+    data/regtest/blocks/blk00000.dat
+    data/regtest/blocks/blk00001.dat
+    data/regtest/blocks/blk00002.dat
+    data/regtest/blocks/blk00003.dat
+    data/regtest/blocks/blk00004.dat
+    data/regtest/blocks/rev00000.dat
+    data/regtest/blocks/rev00001.dat
+    data/regtest/blocks/rev00002.dat
+    data/regtest/blocks/rev00003.dat
+    data/regtest/blocks/rev00004.dat
+    data/regtest/blocks/xor.dat
     README.md
     CHANGELOG.md
     doc/protocol/bitcoin-cash-node.md
@@ -201,6 +216,9 @@ library
       Haskoin.Validation.Common
       Haskoin.Validation.Merkle
       Haskoin.Validation.NodeFiles
+      Haskoin.Validation.NodeFiles.BlockTable
+      Haskoin.Validation.NodeFiles.ChainMap
+      Haskoin.Validation.NodeFiles.HashIndex
       Haskoin.Validation.Snapshot
       Haskoin.Validation.Snapshot.Compress
       Haskoin.Validation.UtxoHash
@@ -307,6 +325,9 @@ test-suite spec
       Haskoin.Validation.BitcoinCore.SnapshotSpec
       Haskoin.Validation.BitcoinCore.TransactionSpec
       Haskoin.Validation.BitcoinCore.UtxoHashSpec
+      Haskoin.Validation.NodeFiles.BlockTableSpec
+      Haskoin.Validation.NodeFiles.ChainMapSpec
+      Haskoin.Validation.NodeFiles.HashIndexSpec
       Haskoin.Validation.NodeFilesSpec
       Haskoin.Validation.PinnedSpec
       Haskoin.Validation.SnapshotSpec

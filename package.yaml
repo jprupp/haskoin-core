@@ -14,6 +14,9 @@ extra-source-files:
   - data/*.hex
   - data/*.json
   - data/*.txt
+  - data/regtest/*.json
+  - data/regtest/*.md
+  - data/regtest/blocks/*.dat
   - README.md
   - CHANGELOG.md
   - doc/protocol/*.md
