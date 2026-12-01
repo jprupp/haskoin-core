@@ -383,7 +383,13 @@ checkMempoolRules :: Policy -> Network -> ChainContext -> UtxoView -> Tx -> Eith
 checkMempoolRules policy net ctx view tx = do
   checkRegularTransaction tx
   when policy.requireStandard $ isStandardTx policy tx
-  contextualCheckTransaction ctx tx
+  -- the node gives these the reject code of a transaction that is not
+  -- standard, whatever the policy
+  case contextualCheckTransaction ctx tx of
+    Left TxNonFinal -> Left TxRelayNonFinal
+    Left (TxUndersize n) -> Left (TxRelayUndersize n)
+    Left (TxVersion v) -> Left (TxRelayVersion v)
+    other -> other
   coins0 <- mapM (\i -> maybe (Left (TxMissingInputs i.outpoint)) Right (view i.outpoint)) tx.inputs
   case sequenceLocks ctx tx coins0 of
     Left TxSequenceLocked -> Left TxNotBip68Final

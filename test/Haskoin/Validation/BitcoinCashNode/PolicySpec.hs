@@ -159,4 +159,4 @@ mempoolSpec = describe "checkMempoolRules" $ do
   it "skips the standard rules when not required" $ do
     let odd' = tx {version = 3}
     accept defaultPolicy odd' `shouldBe` Left (TxNonstandardVersion 3)
-    accept defaultPolicy {requireStandard = False} odd' `shouldBe` Left (TxVersion 3)
+    accept defaultPolicy {requireStandard = False} odd' `shouldBe` Left (TxRelayVersion 3)

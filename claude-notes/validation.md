@@ -60,3 +60,19 @@ are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
 - `Haskoin.Validation.Merkle` and `Haskoin.Block.Merkle` both compute a
   Merkle root; validation uses its own, which reports the mutation that the
   nodes refuse.
+
+## The audit cases of Bitcoin Cash (`AuditSpec`, `AuditNodeSpec`)
+
+- A case added or changed in `AuditSpec.hs`: record the node again with
+  `HASKOIN_AUDIT_RECORD="$PWD/data/bchn_audit_verdicts.json" haskell-dev test AuditNode`
+  (18 s), then run `haskell-dev test BitcoinCashNode.Audit`. A mismatch
+  there is a difference with the node, not a stale file.
+- A change of the library that moves a result or a cost of a script fails
+  `AuditSpec` on the digest of the input scripts, kept as the third field of
+  each verdict: record again only once the change is known to be the node's.
+- Regtest of Bitcoin Cash Node starts BIP 68 and the median time past at
+  height 576, `OP_CHECKLOCKTIMEVERIFY` at 1351, and never asks for the
+  height in the coinbase; the library does from block 1. A differential test
+  of a block must be above 1351 (`AuditNodeSpec` mines 1401 blocks first).
+- A transaction of at most 201 bytes of locking script and under 65 bytes
+  in all is refused (`bad-txns-undersize`): pay to a key hash in a test.

@@ -1142,6 +1142,35 @@ instances besides `Serial`.
 - The constructor of `Word5`, from the exports, and its `Ix` instance, so
   that a five-bit word is always below 32.
 
+
+### Audit of the Bitcoin Cash rules against the node
+
+An audit of the port of Bitcoin Cash Node 29.2.0, by reading and against a
+real node (`doc/validation/audit-bitcoin-cash-node.md`), found and fixed two
+differences, in `Haskoin.Validation.BitcoinCashNode`:
+
+- **A transaction with a witness is refused as the node refuses its
+  bytes.** Bitcoin Cash has no witness: the bytes that Bitcoin reads as a
+  transaction with one are, to its nodes, a transaction with no input. The
+  rules judged such a transaction as if the witness were not there, and
+  could accept in a block what the network refuses. Now `txId` is the hash
+  of all its bytes, as the node computes it, `txSize` counts all of them
+  (it left the witness out), `isCoinbase` is false for it, and
+  `checkRegularTransaction` gives `TxInputsEmpty` (`bad-txns-vin-empty`).
+- **Three refusals of the mempool have the class the node gives them.** A
+  lock time that has not passed, a size under 65 bytes and a version other
+  than 1 and 2 come out of `checkMempoolRules` and `acceptToMemoryPool` as
+  the new `TxRelayNonFinal`, `TxRelayUndersize` and `TxRelayVersion`: the
+  reject strings of `TxNonFinal`, `TxUndersize` and `TxVersion`, with
+  `RejectNonstandard` and a `dosScore` of 0, where they had
+  `RejectInvalid` and 10 or 100. A caller that matched the old three on a
+  result of the mempool matches the new ones. Blocks give the old three.
+
+New tests: `data/bchn_audit_verdicts.json`, the verdicts of the node on
+1,541 transactions and blocks, with `BitcoinCashNode.AuditSpec` (the library
+against them, and properties) and `BitcoinCashNode.AuditNodeSpec` (the node
+against them, in Podman).
+
 ## [3.0.1] - 2026-11-30
 
 ### Fixed

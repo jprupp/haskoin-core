@@ -131,6 +131,7 @@ import Data.Bits (shiftL, testBit, (.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Short qualified as SBS
+import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (serialize)
 import Data.Int (Int32, Int64)
 import Data.Map.Strict (Map)
@@ -139,7 +140,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Crypto.Hash (Hash256 (..))
+import Haskoin.Crypto.Hash (Hash256 (..), doubleSHA256)
 import Haskoin.Network.Data (Network (..))
 import Data.Text qualified as T
 import Haskoin.Script.CashToken
@@ -153,6 +154,7 @@ import Haskoin.Transaction.Common
     TxHash (..),
     TxIn (..),
     TxOut (..),
+    hasWitness,
     nullOutPoint,
     txHash,
   )
@@ -212,6 +214,16 @@ data TxError
     TxSequenceLocked
   | -- | @non-BIP68-final@ (relay): the same, for the next block.
     TxNotBip68Final
+  | -- | @bad-txns-nonfinal@ (relay): 'TxNonFinal' from the mempool. The
+    -- node gives the three checks of 'contextualCheckTransaction' the
+    -- reject code of a transaction that is not standard there, and does
+    -- not punish the peer (@AcceptToMemoryPoolWorker@).
+    TxRelayNonFinal
+  | -- | @bad-txns-undersize@ (relay): 'TxUndersize' from the mempool.
+    TxRelayUndersize !Int
+  | -- | @bad-txns-version@ (relay): 'TxVersion' from the mempool, which
+    -- only gives it when it takes transactions that are not standard.
+    TxRelayVersion !Word32
   | -- | NOT a reason of the node. A relative lock time in seconds counts
     -- from the block at this height, whose median time past 'medianTimeAt'
     -- of the caller's t'ChainContext' does not know. The node always knows
@@ -319,6 +331,9 @@ rejectReason = \case
   TxVersion _ -> "bad-txns-version"
   TxSequenceLocked -> "bad-txns-nonfinal"
   TxNotBip68Final -> "non-BIP68-final"
+  TxRelayNonFinal -> "bad-txns-nonfinal"
+  TxRelayUndersize _ -> "bad-txns-undersize"
+  TxRelayVersion _ -> "bad-txns-version"
   TxUnknownMedianTime _ -> "haskoin-unknown-median-time-past"
   TxInputsMissingOrSpent _ -> "bad-txns-inputs-missingorspent"
   TxPrematureCoinbaseSpend _ _ -> "bad-txns-premature-spend-of-coinbase"
@@ -391,6 +406,9 @@ rejectCode = \case
   TxNonstandardInputs -> RejectNonstandard
   TxScriptNonMandatory _ _ -> RejectNonstandard
   TxNotBip68Final -> RejectNonstandard
+  TxRelayNonFinal -> RejectNonstandard
+  TxRelayUndersize _ -> RejectNonstandard
+  TxRelayVersion _ -> RejectNonstandard
   TxMissingInputs _ -> RejectNone
   TxUnknownMedianTime _ -> RejectNone
   TxMinRelayFeeNotMet _ _ -> RejectInsufficientFee
@@ -452,14 +470,28 @@ maxConsensusCommitmentLength = 128
 sequenceFinal :: Word32
 sequenceFinal = 0xffffffff
 
--- | The size of the transaction as the node writes it: the old format, with
--- no witness (@GetSerializeSize@).
+-- | The size of the transaction as the node reads it (@GetSerializeSize@):
+-- the size of its bytes. Bitcoin Cash has one format, the old one. A
+-- transaction with a witness is counted with it: see 'txId'.
 txSize :: Tx -> Int
-txSize tx = sizeDirect (serialize (tx {witness = []} :: Tx))
+txSize tx = sizeDirect (serialize tx)
 
--- | The transaction id.
+-- | The transaction id, as the node computes it: the hash of the bytes of
+-- the transaction.
+--
+-- Bitcoin Cash has no witness. The bytes that Bitcoin reads as a transaction
+-- with a witness (a zero where the count of inputs is, then a one) are, to a
+-- node of Bitcoin Cash, a transaction with no input, which it refuses. The
+-- reader of t'Tx' is the one of Bitcoin on every network, so such bytes
+-- reach this module as a transaction that has inputs and a witness. To give
+-- the answers of the node, the rules here take a transaction with a witness
+-- for what the node sees: its id is the hash of all its bytes, the witness
+-- included, as the node hashes them, its size is that of all its bytes, it
+-- is no coinbase, and it has no input ('TxInputsEmpty').
 txId :: Tx -> TxHash
-txId = txHash
+txId tx
+  | hasWitness tx = TxHash (doubleSHA256 (runPutS (serialize tx)))
+  | otherwise = txHash tx
 
 -- | A key that sorts transaction ids as the node does: as numbers, the most
 -- significant byte first, which is the order of their hexadecimal form
@@ -476,13 +508,14 @@ valueOut tx = sum (map (signedAmount . (.value)) tx.outputs)
 -- | @IsCoinBase@: one input, which spends the null output.
 isCoinbase :: Tx -> Bool
 isCoinbase tx = case tx.inputs of
-  [i] -> i.outpoint == nullOutPoint
+  [i] -> i.outpoint == nullOutPoint && not (hasWitness tx)
   _ -> False
 
 -- | @CheckTransactionCommon@ of @tx_check.cpp@.
 checkTransactionCommon :: Tx -> Either TxError ()
 checkTransactionCommon tx = do
-  when (null tx.inputs) $ Left TxInputsEmpty
+  -- a transaction with a witness has no input for the node: see 'txId'
+  when (null tx.inputs || hasWitness tx) $ Left TxInputsEmpty
   when (null tx.outputs) $ Left TxOutputsEmpty
   let size = txSize tx
   when (size > maxTxSize) $ Left (TxOversize size)

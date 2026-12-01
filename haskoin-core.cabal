@@ -19,6 +19,7 @@ build-type:     Simple
 extra-source-files:
     data/block_100000.hex
     data/bchn_abla_test_vectors.json
+    data/bchn_audit_verdicts.json
     data/bchn_bigint_mul_tests.json
     data/bchn_bigint_shift_tests.json
     data/bchn_bigint_sum_tests.json
@@ -96,6 +97,7 @@ extra-source-files:
     doc/protocol/bitcoin-cash-node.md
     doc/protocol/bitcoin-core.md
     doc/protocol/README.md
+    doc/validation/audit-bitcoin-cash-node.md
     doc/validation/liquid-haskell.md
     doc/validation/mempool-bitcoin-core-policy.md
     doc/validation/README.md
@@ -323,6 +325,8 @@ test-suite spec
       Haskoin.UtilSpec
       Haskoin.Validation.AnchorSpec
       Haskoin.Validation.BitcoinCashNode.AblaSpec
+      Haskoin.Validation.BitcoinCashNode.AuditNodeSpec
+      Haskoin.Validation.BitcoinCashNode.AuditSpec
       Haskoin.Validation.BitcoinCashNode.BlockSpec
       Haskoin.Validation.BitcoinCashNode.EdgeSpec
       Haskoin.Validation.BitcoinCashNode.InterpreterSpec

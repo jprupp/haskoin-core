@@ -960,3 +960,21 @@ reorganisation, against the node's best chain and its replay.
 
 **Liquid Haskell** proofs, which are not tests but are checked by
 `scripts/liquid.sh`: see [liquid-haskell.md](liquid-haskell.md).
+
+## The audit of the Bitcoin Cash rules
+
+[audit-bitcoin-cash-node.md](audit-bitcoin-cash-node.md) records an audit of
+the port of Bitcoin Cash Node 29.2.0: every check of the node set beside the
+Haskell that makes it, and 1,541 transactions and blocks at the edges of the
+rules, each with the verdict that a real node gave for it. It found three
+differences, of which it fixed two, and it says what it could not settle
+against a node. Two specs keep it alive: `BitcoinCashNode.AuditSpec` holds
+the library to the recorded verdicts (`data/bchn_audit_verdicts.json`) and
+runs properties that set two paths against each other, and
+`BitcoinCashNode.AuditNodeSpec` asks the node again, in Podman.
+
+One of the differences is a limit of the library to know of: on the regtest
+of Bitcoin Cash Node, the node starts some rules late (relative lock times
+and the median time past at height 576, `OP_CHECKLOCKTIMEVERIFY` at 1,351,
+and never the height in the coinbase), where the library applies them from
+the first block.
