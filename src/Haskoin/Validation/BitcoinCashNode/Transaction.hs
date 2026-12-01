@@ -1,0 +1,787 @@
+{-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
+{-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
+
+-- |
+-- Module      : Haskoin.Validation.BitcoinCashNode.Transaction
+-- Copyright   : No rights reserved
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- The rules of Bitcoin Cash for one transaction that do not run a script,
+-- as Bitcoin Cash Node 29.2.0 enforces them in a block since the upgrade of
+-- May 2026 (upgrade 12).
+--
+-- Each function ports one function of the node, check by check and in the
+-- order of the node, so that the first refusal is the one the node gives:
+--
+-- * 'checkRegularTransaction' and 'checkCoinbase': @consensus/tx_check.cpp@,
+--   the rules that need nothing but the transaction.
+-- * 'contextualCheckTransaction' and 'isFinalTx': @consensus/tx_verify.cpp@,
+--   the rules that need the height and the median time past.
+-- * 'sequenceLocks': BIP 68 relative lock times (@SequenceLocks@).
+-- * 'checkTxInputs': @Consensus::CheckTxInputs@, the coins spent: there,
+--   mature, spendable, and worth at least what is paid out.
+-- * 'checkTxTokens': @consensus/tokens.cpp@, the CashTokens rules.
+--
+-- = Only the rules of today
+--
+-- The node switches each rule on at the height of its upgrade. Here every
+-- rule of upgrade 12 is always on: a transaction is held to the minimum size
+-- of 65 bytes, to versions 1 and 2, to commitments of at most 128 bytes, to
+-- BIP 68 and BIP 113. See @doc\/validation\/README.md@ for why. One rule
+-- still looks back: a coin with tokens made before tokens existed cannot be
+-- spent ('firstTokenHeight'), and such coins are still in the set of coins.
+--
+-- = What is not here
+--
+-- The script of each input. The node runs it after the rules of this module
+-- ('ScriptInput' is what the script check needs), and only then counts the
+-- signature checks of the transaction against 'maxTxSigChecks'. The relay
+-- rules are in "Haskoin.Validation.BitcoinCashNode.Policy", and the rules of
+-- a block in "Haskoin.Validation.BitcoinCashNode.Block".
+--
+-- = Errors
+--
+-- 'TxError' has one constructor for each reject reason of the node, relay
+-- reasons included, and 'rejectReason' gives the string of the node.
+-- Reasons that no transaction can reach once its outputs are read by
+-- "Haskoin.Script.CashToken" have no constructor: a token amount that is
+-- negative or zero, a bit field that does not match the data. The reader of
+-- the prefix refuses those, and the node reads such an output as one with an
+-- unreadable prefix, which 'TxVoutTokenPrefix' and 'TxVinTokenPrefix' cover.
+module Haskoin.Validation.BitcoinCashNode.Transaction
+  ( -- * Errors
+    TxError (..),
+    rejectReason,
+    RejectCode (..),
+    rejectCode,
+    dosScore,
+
+    -- * Rules of the transaction alone
+    checkRegularTransaction,
+    checkCoinbase,
+    isCoinbase,
+
+    -- * Rules of height and time
+    contextualCheckTransaction,
+    isFinalTx,
+    sequenceLocks,
+    calculateSequenceLocks,
+
+    -- * Rules of the coins spent
+    checkTxInputs,
+
+    -- * Tokens
+    checkTxTokens,
+    firstTokenHeight,
+    OutputTokens (..),
+    outputTokens,
+    lockingScript,
+    isUnspendable,
+
+    -- * The script check, left to the interpreter
+    ScriptInput (..),
+    scriptInputs,
+    firstOverLimit,
+
+    -- * Sizes and amounts
+    txSize,
+    txId,
+    txIdKey,
+    valueOut,
+
+    -- * Constants of the node
+    maxTxSize,
+    minTxSize,
+    maxMoney,
+    coinbaseMaturity,
+    maxCoinbaseScriptSigSize,
+    maxTxSigChecks,
+    locktimeThreshold,
+    minConsensusVersion,
+    maxConsensusVersion,
+    maxConsensusCommitmentLength,
+    maxScriptSize,
+    sequenceFinal,
+  )
+where
+
+import Control.Monad (forM_, unless, when)
+import Data.Bits (shiftL, testBit, (.&.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.ByteString.Short qualified as SBS
+import Data.Bytes.Serial (serialize)
+import Data.Int (Int32, Int64)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Word (Word32, Word64)
+import Haskoin.Block.Common (BlockHeight)
+import Haskoin.Crypto.Hash (Hash256 (..))
+import Haskoin.Network.Data (Network (..))
+import Haskoin.Script.CashToken
+  ( NFToken (..),
+    TokenCapability (..),
+    TokenData (..),
+    hasTokenPrefix,
+    splitTokenData,
+  )
+import Haskoin.Transaction.Common
+  ( OutPoint (..),
+    Tx (..),
+    TxHash (..),
+    TxIn (..),
+    TxOut (..),
+    nullOutPoint,
+    txHash,
+  )
+import Haskoin.Util.Direct (sizeDirect)
+import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
+
+-- | Why the node refuses a transaction. One constructor for each reject
+-- reason; 'rejectReason' gives the string of the node.
+data TxError
+  = -- | @bad-txns-vin-empty@: no input.
+    TxInputsEmpty
+  | -- | @bad-txns-vout-empty@: no output.
+    TxOutputsEmpty
+  | -- | @bad-txns-oversize@: over 'maxTxSize' bytes. Holds the size.
+    TxOversize !Int
+  | -- | @bad-txns-vout-negative@: an output worth 2^63 or more, which the
+    -- node reads as a negative amount. Holds the index of the output.
+    TxOutputNegative !Int
+  | -- | @bad-txns-vout-toolarge@: an output worth more than 'maxMoney'.
+    TxOutputTooLarge !Int
+  | -- | @bad-txns-txouttotal-toolarge@: outputs worth more than 'maxMoney'
+    -- together.
+    TxOutputTotalTooLarge
+  | -- | @bad-cb-missing@: 'checkCoinbase' of a transaction that is not a
+    -- coinbase.
+    TxNotCoinbase
+  | -- | @bad-cb-length@: a coinbase script under 2 or over 100 bytes.
+    TxCoinbaseLength !Int
+  | -- | @bad-tx-coinbase@: 'checkRegularTransaction' of a coinbase.
+    TxIsCoinbase
+  | -- | @bad-txns-prevout-null@: an input spends the null output.
+    TxPrevoutNull !Int
+  | -- | @bad-txns-inputs-duplicate@: two inputs spend the same output.
+    TxInputsDuplicate !OutPoint
+  | -- | @bad-txns-nonfinal@: the lock time has not passed.
+    TxNonFinal
+  | -- | @bad-txns-undersize@: under 'minTxSize' bytes. Holds the size.
+    TxUndersize !Int
+  | -- | @bad-txns-version@: a version other than 1 or 2.
+    TxVersion !Word32
+  | -- | @bad-txns-nonfinal@ in a block, @non-BIP68-final@ in the mempool:
+    -- a relative lock time (BIP 68) has not passed. The node does not say
+    -- which input.
+    TxSequenceLocked
+  | -- | @unknown-median-time-past@: a relative lock time in seconds counts
+    -- from a block whose median time past 'medianTimeAt' does not know. The
+    -- node always knows its own chain and has no such reason: this one is
+    -- the caller's to fix.
+    TxUnknownMedianTime !BlockHeight
+  | -- | @bad-txns-inputs-missingorspent@: a coin that is not there.
+    TxInputsMissingOrSpent !OutPoint
+  | -- | @bad-txns-premature-spend-of-coinbase@: a coin of a coinbase spent
+    -- before 'coinbaseMaturity' blocks. Holds the depth.
+    TxPrematureCoinbaseSpend !OutPoint !Int64
+  | -- | @bad-txns-input-scriptpubkey-unspendable@: a coin whose script can
+    -- never run ('isUnspendable').
+    TxInputUnspendable !OutPoint
+  | -- | @bad-txns-inputvalues-outofrange@: a coin, or all coins together,
+    -- worth more than 'maxMoney'.
+    TxInputValuesOutOfRange
+  | -- | @bad-txns-in-belowout@: outputs worth more than the coins.
+    TxInBelowOut
+  | -- | @bad-txns-fee-outofrange@: a fee over 'maxMoney'.
+    TxFeeOutOfRange
+  | -- | @bad-txns-vout-tokenprefix@: an output starts with the token prefix
+    -- byte but has no valid token prefix.
+    TxVoutTokenPrefix
+  | -- | @bad-txns-coinbase-has-tokens@
+    TxCoinbaseHasTokens
+  | -- | @bad-txns-vin-tokenprefix@: a coin with an unreadable token prefix.
+    TxVinTokenPrefix
+  | -- | @bad-txns-vin-token-created-pre-activation@: a coin with tokens
+    -- made before tokens existed.
+    TxVinTokenPreActivation
+  | -- | @bad-txns-token-commitment-oversized@: a commitment over
+    -- 'maxConsensusCommitmentLength' bytes.
+    TxTokenCommitmentOversized
+  | -- | @bad-txns-token-dupe-genesis@: a new category equal to one spent.
+    TxTokenDupeGenesis
+  | -- | @bad-txns-token-invalid-category@: tokens of a category that no
+    -- input holds or creates.
+    TxTokenInvalidCategory
+  | -- | @bad-txns-token-in-belowout@: more fungible tokens out than in.
+    TxTokenInBelowOut
+  | -- | @bad-txns-token-nft-ex-nihilo@: a non-fungible token that no input
+    -- allows.
+    TxTokenNftExNihilo
+  | -- | @bad-txns-token-amount-overflow@: token amounts that add up to over
+    -- 2^63 - 1.
+    TxTokenAmountOverflow
+  | -- | @version@ (relay): a version other than 1 or 2.
+    TxNonstandardVersion !Word32
+  | -- | @tx-size@ (relay): over 100,000 bytes.
+    TxNonstandardSize !Int
+  | -- | @scriptsig-size@ (relay)
+    TxScriptSigSize !Int
+  | -- | @scriptsig-not-pushonly@ (relay)
+    TxScriptSigNotPushOnly !Int
+  | -- | @scriptpubkey@ (relay): an output of no standard form.
+    TxScriptPubKeyNonstandard !Int
+  | -- | @bare-multisig@ (relay)
+    TxBareMultisig !Int
+  | -- | @dust@ (relay)
+    TxDust !Int
+  | -- | @oversize-op-return@ (relay)
+    TxOversizeOpReturn
+  | -- | @bad-txns-nonstandard-inputs@ (relay)
+    TxNonstandardInputs
+  | -- | @missing-inputs@ (relay): a coin is not known. The mempool of the
+    -- node keeps such a transaction as an orphan, with no reject reason;
+    -- this is the string of its RPC @testmempoolaccept@.
+    TxMissingInputs !OutPoint
+  | -- | @min relay fee not met@ (relay). Holds the fee and the minimum.
+    TxMinRelayFeeNotMet !Word64 !Word64
+  | -- | @non-mandatory-script-verify-flag (Validation resources exceeded
+    -- (SigChecks))@ (relay): over 'maxTxSigChecks'.
+    TxSigChecksLimit
+  deriving (Eq, Show)
+
+-- | The reject reason of the node, as its log, its peers and its RPC show
+-- it.
+rejectReason :: TxError -> Text
+rejectReason = \case
+  TxInputsEmpty -> "bad-txns-vin-empty"
+  TxOutputsEmpty -> "bad-txns-vout-empty"
+  TxOversize _ -> "bad-txns-oversize"
+  TxOutputNegative _ -> "bad-txns-vout-negative"
+  TxOutputTooLarge _ -> "bad-txns-vout-toolarge"
+  TxOutputTotalTooLarge -> "bad-txns-txouttotal-toolarge"
+  TxNotCoinbase -> "bad-cb-missing"
+  TxCoinbaseLength _ -> "bad-cb-length"
+  TxIsCoinbase -> "bad-tx-coinbase"
+  TxPrevoutNull _ -> "bad-txns-prevout-null"
+  TxInputsDuplicate _ -> "bad-txns-inputs-duplicate"
+  TxNonFinal -> "bad-txns-nonfinal"
+  TxUndersize _ -> "bad-txns-undersize"
+  TxVersion _ -> "bad-txns-version"
+  TxSequenceLocked -> "bad-txns-nonfinal"
+  TxUnknownMedianTime _ -> "unknown-median-time-past"
+  TxInputsMissingOrSpent _ -> "bad-txns-inputs-missingorspent"
+  TxPrematureCoinbaseSpend _ _ -> "bad-txns-premature-spend-of-coinbase"
+  TxInputUnspendable _ -> "bad-txns-input-scriptpubkey-unspendable"
+  TxInputValuesOutOfRange -> "bad-txns-inputvalues-outofrange"
+  TxInBelowOut -> "bad-txns-in-belowout"
+  TxFeeOutOfRange -> "bad-txns-fee-outofrange"
+  TxVoutTokenPrefix -> "bad-txns-vout-tokenprefix"
+  TxCoinbaseHasTokens -> "bad-txns-coinbase-has-tokens"
+  TxVinTokenPrefix -> "bad-txns-vin-tokenprefix"
+  TxVinTokenPreActivation -> "bad-txns-vin-token-created-pre-activation"
+  TxTokenCommitmentOversized -> "bad-txns-token-commitment-oversized"
+  TxTokenDupeGenesis -> "bad-txns-token-dupe-genesis"
+  TxTokenInvalidCategory -> "bad-txns-token-invalid-category"
+  TxTokenInBelowOut -> "bad-txns-token-in-belowout"
+  TxTokenNftExNihilo -> "bad-txns-token-nft-ex-nihilo"
+  TxTokenAmountOverflow -> "bad-txns-token-amount-overflow"
+  TxNonstandardVersion _ -> "version"
+  TxNonstandardSize _ -> "tx-size"
+  TxScriptSigSize _ -> "scriptsig-size"
+  TxScriptSigNotPushOnly _ -> "scriptsig-not-pushonly"
+  TxScriptPubKeyNonstandard _ -> "scriptpubkey"
+  TxBareMultisig _ -> "bare-multisig"
+  TxDust _ -> "dust"
+  TxOversizeOpReturn -> "oversize-op-return"
+  TxNonstandardInputs -> "bad-txns-nonstandard-inputs"
+  TxMissingInputs _ -> "missing-inputs"
+  TxMinRelayFeeNotMet _ _ -> "min relay fee not met"
+  TxSigChecksLimit ->
+    "non-mandatory-script-verify-flag (Validation resources exceeded (SigChecks))"
+
+-- | The class of a refusal, as the node sends it in a @reject@ message
+-- (@consensus/validation.h@).
+data RejectCode
+  = -- | @REJECT_INVALID@: against the rules of the chain.
+    RejectInvalid
+  | -- | @REJECT_NONSTANDARD@: against the rules of relay only.
+    RejectNonstandard
+  | -- | @REJECT_INSUFFICIENTFEE@
+    RejectInsufficientFee
+  | -- | No reject at all: the transaction waits for its parents.
+    RejectNone
+  deriving (Eq, Show, Enum, Bounded)
+
+-- | The class of the refusal where the node gives it in the function this
+-- module ports. The mempool of the node reports the failures of
+-- 'contextualCheckTransaction' as 'RejectNonstandard', since they may pass
+-- later; and a failure of 'sequenceLocks' there is @non-BIP68-final@,
+-- 'RejectNonstandard' too.
+rejectCode :: TxError -> RejectCode
+rejectCode = \case
+  TxNonstandardVersion _ -> RejectNonstandard
+  TxNonstandardSize _ -> RejectNonstandard
+  TxScriptSigSize _ -> RejectNonstandard
+  TxScriptSigNotPushOnly _ -> RejectNonstandard
+  TxScriptPubKeyNonstandard _ -> RejectNonstandard
+  TxBareMultisig _ -> RejectNonstandard
+  TxDust _ -> RejectNonstandard
+  TxOversizeOpReturn -> RejectNonstandard
+  TxNonstandardInputs -> RejectNonstandard
+  TxSigChecksLimit -> RejectNonstandard
+  TxMissingInputs _ -> RejectNone
+  TxMinRelayFeeNotMet _ _ -> RejectInsufficientFee
+  _ -> RejectInvalid
+
+-- | How much the node holds the refusal against the peer that sent the
+-- transaction (its @DoS@ score; 100 disconnects). Relay refusals score 0.
+dosScore :: TxError -> Int
+dosScore = \case
+  TxInputsEmpty -> 10
+  TxOutputsEmpty -> 10
+  TxPrevoutNull _ -> 10
+  TxNonFinal -> 10
+  TxPrematureCoinbaseSpend _ _ -> 0
+  TxUnknownMedianTime _ -> 0
+  e
+    | rejectCode e == RejectInvalid -> 100
+    | otherwise -> 0
+
+-- | @MAX_TX_SIZE@: the largest transaction, in bytes.
+maxTxSize :: Int
+maxTxSize = 1000000
+
+-- | @MIN_TX_SIZE_UPGRADE9@: the smallest transaction, in bytes, since May
+-- 2023.
+minTxSize :: Int
+minTxSize = 65
+
+-- | @MAX_MONEY@: 21 million coins, in satoshis.
+maxMoney :: Integer
+maxMoney = 21000000 * 100000000
+
+-- | @COINBASE_MATURITY@
+coinbaseMaturity :: Int64
+coinbaseMaturity = 100
+
+-- | @MAX_COINBASE_SCRIPTSIG_SIZE@
+maxCoinbaseScriptSigSize :: Int
+maxCoinbaseScriptSigSize = 100
+
+-- | @MAX_TX_SIGCHECKS@: signature checks of one transaction, in a block
+-- and in the mempool.
+maxTxSigChecks :: Int
+maxTxSigChecks = 3000
+
+-- | @LOCKTIME_THRESHOLD@: a lock time below is a height, above a time.
+locktimeThreshold :: Word32
+locktimeThreshold = 500000000
+
+-- | @CTransaction::MIN_CONSENSUS_VERSION@
+minConsensusVersion :: Int64
+minConsensusVersion = 1
+
+-- | @CTransaction::MAX_CONSENSUS_VERSION@
+maxConsensusVersion :: Int64
+maxConsensusVersion = 2
+
+-- | @token::MAX_CONSENSUS_COMMITMENT_LENGTH_UPGRADE12@
+maxConsensusCommitmentLength :: Int
+maxConsensusCommitmentLength = 128
+
+-- | @MAX_SCRIPT_SIZE@
+maxScriptSize :: Int
+maxScriptSize = 10000
+
+-- | @CTxIn::SEQUENCE_FINAL@
+sequenceFinal :: Word32
+sequenceFinal = 0xffffffff
+
+-- | The size of the transaction as the node writes it: the old format, with
+-- no witness (@GetSerializeSize@).
+txSize :: Tx -> Int
+txSize tx = sizeDirect (serialize (tx {witness = []} :: Tx))
+
+-- | The transaction id.
+txId :: Tx -> TxHash
+txId = txHash
+
+-- | A key that sorts transaction ids as the node does: as numbers, the most
+-- significant byte first, which is the order of their hexadecimal form
+-- (@base_blob::Compare@). The derived 'Ord' of 'TxHash' compares the bytes
+-- in the order they are stored, least significant first, and is not the
+-- order of the canonical transaction order.
+txIdKey :: TxHash -> ByteString
+txIdKey (TxHash h) = B.reverse (SBS.fromShort h.get)
+
+-- | An amount as the node reads it: a signed 64-bit number.
+signedAmount :: Word64 -> Integer
+signedAmount w = toInteger (fromIntegral w :: Int64)
+
+-- | The sum of the outputs (@GetValueOut@), as an unbounded number.
+valueOut :: Tx -> Integer
+valueOut tx = sum (map (signedAmount . (.value)) tx.outputs)
+
+-- | @IsCoinBase@: one input, which spends the null output.
+isCoinbase :: Tx -> Bool
+isCoinbase tx = case tx.inputs of
+  [i] -> i.outpoint == nullOutPoint
+  _ -> False
+
+-- | @CheckTransactionCommon@ of @tx_check.cpp@.
+checkTransactionCommon :: Tx -> Either TxError ()
+checkTransactionCommon tx = do
+  when (null tx.inputs) $ Left TxInputsEmpty
+  when (null tx.outputs) $ Left TxOutputsEmpty
+  let size = txSize tx
+  when (size > maxTxSize) $ Left (TxOversize size)
+  -- the running total is checked after each output, as the node does
+  let go :: Integer -> (Int, TxOut) -> Either TxError Integer
+      go total (i, o) = do
+        let v = signedAmount o.value
+        when (v < 0) $ Left (TxOutputNegative i)
+        when (v > maxMoney) $ Left (TxOutputTooLarge i)
+        let total' = total + v
+        when (total' > maxMoney) $ Left TxOutputTotalTooLarge
+        return total'
+  _ <- foldlM' go 0 (zip [0 ..] tx.outputs)
+  return ()
+
+-- | A strict left fold in 'Either' that stops at the first 'Left'.
+foldlM' :: (b -> a -> Either e b) -> b -> [a] -> Either e b
+foldlM' f = go
+  where
+    go !acc [] = Right acc
+    go !acc (x : xs) = f acc x >>= \acc' -> go acc' xs
+
+-- | @CheckCoinbase@ of @tx_check.cpp@: the first transaction of a block.
+checkCoinbase :: Tx -> Either TxError ()
+checkCoinbase tx = do
+  unless (isCoinbase tx) $ Left TxNotCoinbase
+  checkTransactionCommon tx
+  case tx.inputs of
+    [i] -> do
+      let n = B.length i.script
+      when (n < 2 || n > maxCoinbaseScriptSigSize) $ Left (TxCoinbaseLength n)
+    _ -> return ()
+
+-- | @CheckRegularTransaction@ of @tx_check.cpp@: any transaction but the
+-- coinbase. The node checks for duplicate inputs pair by pair under 120
+-- inputs and by sorting above; both give the same answer, and so does the
+-- set here. The null output is checked for each input before any
+-- duplicate is, as in the node below 120 inputs; above, the node checks
+-- every input for the null output first, which gives the same first error
+-- since a null input is refused before any pair is compared.
+checkRegularTransaction :: Tx -> Either TxError ()
+checkRegularTransaction tx = do
+  when (isCoinbase tx) $ Left TxIsCoinbase
+  checkTransactionCommon tx
+  let outs = map (.outpoint) tx.inputs
+  forM_ (zip [0 ..] outs) $ \(i, o) ->
+    when (o == nullOutPoint) $ Left (TxPrevoutNull i)
+  mapM_ (Left . TxInputsDuplicate) (firstDuplicate outs)
+
+-- | The first value seen twice, in the order of the second sight.
+firstDuplicate :: (Ord a) => [a] -> Maybe a
+firstDuplicate = go Set.empty
+  where
+    go _ [] = Nothing
+    go seen (x : xs)
+      | x `Set.member` seen = Just x
+      | otherwise = go (Set.insert x seen) xs
+
+-- | @IsFinalTx@ of @tx_verify.cpp@: the lock time has passed at this height
+-- and time, or every input has the final sequence number.
+isFinalTx :: BlockHeight -> Int64 -> Tx -> Bool
+isFinalTx height time tx
+  | tx.locktime == 0 = True
+  | lockTime < limit = True
+  | otherwise = all ((== sequenceFinal) . (.sequence)) tx.inputs
+  where
+    lockTime = fromIntegral tx.locktime :: Int64
+    limit
+      | tx.locktime < locktimeThreshold = fromIntegral height
+      | otherwise = time
+
+-- | @ContextualCheckTransaction@ of @tx_verify.cpp@, as it is since upgrade
+-- 9: the lock time against the height and the median time past of the
+-- parent (BIP 113), the minimum size, and the version. The mempool calls
+-- it with the height of the next block and the median time past of the
+-- tip, which is what a 'ChainContext' for a transaction holds.
+contextualCheckTransaction :: ChainContext -> Tx -> Either TxError ()
+contextualCheckTransaction ctx tx = do
+  unless (isFinalTx ctx.height (fromIntegral ctx.medianTimePast) tx) $ Left TxNonFinal
+  let size = txSize tx
+  when (size < minTxSize) $ Left (TxUndersize size)
+  -- the version is a signed 32-bit number in the node
+  let v = fromIntegral (fromIntegral tx.version :: Int32) :: Int64
+  when (v > maxConsensusVersion || v < minConsensusVersion) $ Left (TxVersion tx.version)
+
+-- | @CalculateSequenceLocks@ of @tx_verify.cpp@, with BIP 68 on: the last
+-- height and the last median time past at which the transaction is not yet
+-- final, -1 for none. Takes the height of the coin of each input.
+calculateSequenceLocks :: ChainContext -> Tx -> [BlockHeight] -> Either TxError (Int64, Int64)
+calculateSequenceLocks ctx tx heights
+  -- the version is compared as an unsigned number, as the node does
+  | tx.version < 2 = Right (-1, -1)
+  | otherwise = foldlM' step (-1, -1) (zip tx.inputs heights)
+  where
+    step :: (Int64, Int64) -> (TxIn, BlockHeight) -> Either TxError (Int64, Int64)
+    step (!minHeight, !minTime) (i, coinHeight)
+      | testBit i.sequence 31 = Right (minHeight, minTime)
+      | testBit i.sequence 22 = do
+          let at = fromIntegral (max (fromIntegral coinHeight - 1 :: Int64) 0)
+          coinTime <- maybe (Left (TxUnknownMedianTime at)) Right (ctx.medianTimeAt at)
+          let t =
+                fromIntegral coinTime
+                  + (fromIntegral (i.sequence .&. 0xffff) `shiftL` 9)
+                  - 1
+          Right (minHeight, max minTime t)
+      | otherwise = do
+          let h = fromIntegral coinHeight + fromIntegral (i.sequence .&. 0xffff) - 1
+          Right (max minHeight h, minTime)
+
+-- | @SequenceLocks@ of @tx_verify.cpp@: the relative lock times (BIP 68) of
+-- the inputs have passed at the height of the context, against the median
+-- time past of its parent. Takes the coins spent, in the order of the
+-- inputs.
+sequenceLocks :: ChainContext -> Tx -> [Utxo] -> Either TxError ()
+sequenceLocks ctx tx coins = do
+  (h, t) <- calculateSequenceLocks ctx tx (map (.height) coins)
+  when (h >= fromIntegral ctx.height || t >= fromIntegral ctx.medianTimePast) $
+    Left TxSequenceLocked
+
+-- | @Consensus::CheckTxInputs@ of @tx_verify.cpp@, for a transaction that
+-- is not a coinbase: each coin is there, mature at the height given (the
+-- height of the block that would hold the transaction), spendable, and in
+-- range; then the coins are worth at least the outputs. Returns the coins,
+-- in the order of the inputs, and the fee.
+checkTxInputs :: UtxoView -> BlockHeight -> Tx -> Either TxError ([Utxo], Word64)
+checkTxInputs view height tx = do
+  (coinsRev, valueIn) <- foldlM' step ([], 0) tx.inputs
+  let out = valueOut tx
+  when (valueIn < out) $ Left TxInBelowOut
+  let fee = valueIn - out
+  when (fee < 0 || fee > maxMoney) $ Left TxFeeOutOfRange
+  return (reverse coinsRev, fromInteger fee)
+  where
+    step :: ([Utxo], Integer) -> TxIn -> Either TxError ([Utxo], Integer)
+    step (acc, !total) i = do
+      let op = i.outpoint
+      coin <- maybe (Left (TxInputsMissingOrSpent op)) Right (view op)
+      let depth = fromIntegral height - fromIntegral coin.height :: Int64
+      when (coin.coinbase && depth < coinbaseMaturity) $
+        Left (TxPrematureCoinbaseSpend op depth)
+      when (isUnspendable (lockingScript coin.output)) $ Left (TxInputUnspendable op)
+      let v = signedAmount coin.output.value
+          total' = total + v
+      when (v < 0 || v > maxMoney || total' < 0 || total' > maxMoney) $
+        Left TxInputValuesOutOfRange
+      return (coin : acc, total')
+
+-- | What the output script field of an output holds besides its locking
+-- script, as the node reads it (@token::UnwrapScriptPubKey@).
+data OutputTokens
+  = -- | no token prefix
+    NoTokens
+  | -- | a valid token prefix
+    Tokens !TokenData
+  | -- | the token prefix byte, with no valid prefix after it. The node then
+    -- takes the whole field as the locking script.
+    BadTokenPrefix
+  deriving (Eq, Show)
+
+-- | The tokens of an output, as the node reads them.
+outputTokens :: TxOut -> OutputTokens
+outputTokens o = fst (unwrap o)
+
+-- | The locking script of an output: the script field without its token
+-- prefix, or all of it when the prefix cannot be read.
+lockingScript :: TxOut -> ByteString
+lockingScript o = snd (unwrap o)
+
+unwrap :: TxOut -> (OutputTokens, ByteString)
+unwrap o
+  | hasTokenPrefix o.script = case splitTokenData o.script of
+      Right (Just t, s) -> (Tokens t, s)
+      Right (Nothing, s) -> (NoTokens, s)
+      Left _ -> (BadTokenPrefix, o.script)
+  | otherwise = (NoTokens, o.script)
+
+-- | @CScript::IsUnspendable@: a locking script that starts with
+-- @OP_RETURN@, or is over 'maxScriptSize' bytes. No input can spend it, and
+-- the node does not even add such an output to its set of coins
+-- (@CCoinsViewCache::AddCoin@).
+isUnspendable :: ByteString -> Bool
+isUnspendable s = B.take 1 s == B.singleton 0x6a || B.length s > maxScriptSize
+
+-- | The height of the first block where a coin may hold tokens, one above
+-- the height @upgrade9Height@ of the node, on each network of the library.
+-- A coin with valid tokens from a lower block cannot be spent. Networks
+-- without tokens give 0.
+firstTokenHeight :: Network -> BlockHeight
+firstTokenHeight net = case net.name of
+  "bch" -> 792773
+  "bchtest3" -> 1552788
+  "bchtest4" -> 148044
+  "bchreg" -> 1
+  _ -> 0
+
+-- | @CheckTxTokens@ of @consensus/tokens.cpp@, with tokens on and the
+-- limit of upgrade 12 on commitments. Takes the height of the first block
+-- with tokens ('firstTokenHeight') and the coins spent, in the order of
+-- the inputs (none for a coinbase).
+checkTxTokens :: BlockHeight -> Tx -> [Utxo] -> Either TxError ()
+checkTxTokens firstHeight tx coins = do
+  let outs = map outputTokens tx.outputs
+  when (BadTokenPrefix `elem` outs) $ Left TxVoutTokenPrefix
+  if isCoinbase tx
+    then when (any isTokens outs) $ Left TxCoinbaseHasTokens
+    else do
+      ins <- foldlM' scanInput emptyInputs (zip tx.inputs coins)
+      _ <- foldlM' scanOutput (ins, Map.empty) [t | Tokens t <- outs]
+      return ()
+  where
+    isTokens = \case
+      Tokens _ -> True
+      _ -> False
+    scanInput :: InputTokens -> (TxIn, Utxo) -> Either TxError InputTokens
+    scanInput acc (i, coin) = do
+      tokens <- case outputTokens coin.output of
+        BadTokenPrefix -> Left TxVinTokenPrefix
+        Tokens t -> do
+          when (coin.height < firstHeight) $ Left TxVinTokenPreActivation
+          return (Just t)
+        NoTokens -> return Nothing
+      genesis <-
+        if i.outpoint.index == 0
+          then do
+            let h = i.outpoint.hash
+            when (h `Set.member` acc.genesis) $ Left (TxInputsDuplicate i.outpoint)
+            return (Set.insert h acc.genesis)
+          else return acc.genesis
+      case tokens of
+        Nothing -> return acc {genesis}
+        Just t -> do
+          checkTokenData t
+          let c = t.category
+              old = Map.findWithDefault 0 c acc.amounts
+              new = old + toInteger t.amount
+          when (new > maxTokenTotal) $ Left TxTokenAmountOverflow
+          let acc' = acc {genesis, amounts = Map.insert c new acc.amounts}
+          return $ case t.nft of
+            Nothing -> acc'
+            Just n -> case n.capability of
+              NoCapability ->
+                acc' {immutables = Map.insertWith (+) (c, n.commitment) (1 :: Int) acc'.immutables}
+              MutableCapability ->
+                acc' {mutables = Map.insertWith (+) c (1 :: Int) acc'.mutables}
+              MintingCapability ->
+                acc' {minting = Set.insert c acc'.minting}
+    scanOutput ::
+      (InputTokens, Map TxHash Integer) ->
+      TokenData ->
+      Either TxError (InputTokens, Map TxHash Integer)
+    scanOutput (ins, genesisAmounts) t = do
+      checkTokenData t
+      let c = t.category
+          amt = toInteger t.amount
+          spent = Map.lookup c ins.amounts
+          isGenesis = c `Set.member` ins.genesis
+      (ins', genesisAmounts') <- case (spent, isGenesis) of
+        (Just _, True) -> Left TxTokenDupeGenesis
+        (Nothing, True) -> do
+          let total = Map.findWithDefault 0 c genesisAmounts + amt
+          when (total > maxTokenTotal) $ Left TxTokenAmountOverflow
+          return (ins, Map.insert c total genesisAmounts)
+        (Just left, False) -> do
+          let left' = left - amt
+          when (left' < 0) $ Left TxTokenInBelowOut
+          return (ins {amounts = Map.insert c left' ins.amounts}, genesisAmounts)
+        (Nothing, False) -> Left TxTokenInvalidCategory
+      case t.nft of
+        Just n | not isGenesis -> do
+          ins'' <- spendNft ins' c n
+          return (ins'', genesisAmounts')
+        _ -> return (ins', genesisAmounts')
+    -- immutable tokens first, then mutable ones, then minting ones, as the
+    -- node spends them
+    spendNft :: InputTokens -> TxHash -> NFToken -> Either TxError InputTokens
+    spendNft ins c n
+      | n.capability == NoCapability,
+        Just k <- Map.lookup (c, n.commitment) ins.immutables,
+        k > 0 =
+          Right ins {immutables = Map.insert (c, n.commitment) (k - 1) ins.immutables}
+      | n.capability /= MintingCapability,
+        Just k <- Map.lookup c ins.mutables,
+        k > 0 =
+          Right ins {mutables = Map.insert c (k - 1) ins.mutables}
+      | c `Set.member` ins.minting = Right ins
+      | otherwise = Left TxTokenNftExNihilo
+
+-- | The largest sum of token amounts (@token::SafeAmount@).
+maxTokenTotal :: Integer
+maxTokenTotal = toInteger (maxBound :: Int64)
+
+-- | @CheckTokenData@ of @tokens.cpp@: of its checks, only the length of the
+-- commitment can fail for a 'TokenData' that "Haskoin.Script.CashToken"
+-- read. A fungible token holds no commitment, so the node does not check it.
+checkTokenData :: TokenData -> Either TxError ()
+checkTokenData t = case t.nft of
+  Just n
+    | B.length n.commitment > maxConsensusCommitmentLength ->
+        Left TxTokenCommitmentOversized
+  _ -> Right ()
+
+-- | What the inputs of a transaction hold, as @CheckTxTokens@ tallies it.
+data InputTokens = InputTokens
+  { genesis :: !(Set.Set TxHash),
+    amounts :: !(Map TxHash Integer),
+    immutables :: !(Map (TxHash, ByteString) Int),
+    mutables :: !(Map TxHash Int),
+    minting :: !(Set.Set TxHash)
+  }
+
+emptyInputs :: InputTokens
+emptyInputs = InputTokens Set.empty Map.empty Map.empty Map.empty Set.empty
+
+-- | What the script check of one input needs: the transaction, the index
+-- of the input, and every coin the transaction spends, in the order of the
+-- inputs (the introspection opcodes and the signature hash with
+-- @SIGHASH_UTXOS@ read them all). This module does not run it; the
+-- interpreter does, and gives the signature checks of the input.
+data ScriptInput = ScriptInput
+  { tx :: !Tx,
+    index :: !Int,
+    coins :: ![Utxo]
+  }
+  deriving (Eq, Show)
+
+-- | One 'ScriptInput' for each input of the transaction.
+scriptInputs :: Tx -> [Utxo] -> [ScriptInput]
+scriptInputs tx coins = [ScriptInput {tx, index = i, coins} | i <- [0 .. length tx.inputs - 1]]
+
+-- | The index of the first count at which the running total goes over the
+-- limit, as @CheckInputsLimiter@ consumes it one input after the other.
+firstOverLimit :: Int -> [Int] -> Maybe Int
+firstOverLimit limit = go 0 0
+  where
+    go :: Int -> Int -> [Int] -> Maybe Int
+    go _ _ [] = Nothing
+    go !i !total (x : xs)
+      | total + x > limit = Just i
+      | otherwise = go (i + 1) (total + x) xs
+
