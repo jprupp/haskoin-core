@@ -154,6 +154,14 @@ cereal and binary instances of its type. See "Changed" below.
   63 and 65 bytes that hold the numbers of a valid signature. The property
   "WIF binary identity" is gone: it tested the binary form of a private key,
   which `testSerial` already tests, and no WIF.
+- **Tests of the normal form of a mnemonic sentence, of the last bit of its
+  checksum, and of a passphrase that starts with combining characters.** A
+  sentence in fullwidth letters with ideographic spaces, as a Japanese or
+  Chinese input method types it, gives the seed of the first vector of
+  BIP-39. For each length of sentence, a sentence whose checksum is wrong in
+  its last bit only is refused. A passphrase of 30 combining characters with
+  nothing before them gives its seed, and 31 are refused. Each of these rules
+  could be taken out with every test passing.
 
 ### Changed
 
@@ -452,6 +460,22 @@ cereal and binary instances of its type. See "Changed" below.
 
 ### Fixed
 
+- **`mnemonicToSeed` gives the same seed for a passphrase in every build: it
+  refuses a passphrase with a code point that Unicode does not assign.**
+  The passphrase is normalised with the Unicode data of the build, from the
+  package `unicode-data`, which the bounds of this package let be any version
+  from Unicode 14 on. A code point that a version leaves unassigned can get a
+  decomposition or a combining class in a later one: Unicode 17 made U+A7F1
+  a modifier letter whose NFKD form is S, and added 34 combining marks. A passphrase
+  with such a code point gave one seed with the older data and another with
+  the newer, so a program built again could show none of the funds of its
+  wallet. An assigned character keeps its NFKD form in every later version,
+  so a seed that `mnemonicToSeed` gives now stays the same. The refusal is
+  stricter than BIP-39, which promises a seed for every passphrase, as the
+  limit of 30 combining characters is: a refusal is seen when the
+  passphrase is chosen, a changed seed is not. Noncharacters such as U+FDD0
+  are refused too. Private use characters are assigned, and are taken. The
+  README now states both limits of a passphrase.
 - **`decodePsbt` names the PSBT of Bitcoin Cash Node when it refuses one,
   and the documentation says that the two formats differ.** Bitcoin Cash
   Node writes the coin of an input under the key 0x00 as an output, where

@@ -218,6 +218,46 @@ spec =
         toMnemonic ent `shouldBe` Right mnem
         fmap encodeHex (mnemonicToSeed "TREZOR" mnem) `shouldBe` Right seedTxt
         fmap (xPrvExport btc . makeXPrvKey) (mnemonicToSeed "TREZOR" mnem) `shouldBe` Right xprvTxt
+    it "gives the seed of the first vector for its sentence in fullwidth letters with ideographic spaces" $
+      -- NFKD turns the fullwidth letters (U+FF41...) into ASCII and U+3000
+      -- into a space, as a Japanese or Chinese input method types them. The
+      -- seed is the one of the first published vector, with "TREZOR".
+      fmap encodeHex (mnemonicToSeed "TREZOR" (T.intercalate "\x3000" (replicate 11 fullAbandon ++ [fullAbout])))
+        `shouldBe` Right
+          "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e5349553\
+          \1f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04"
+    it "refuses a sentence whose checksum is wrong in its last bit only, at each length" $
+      -- For 16, 20, 24, 28 and 32 zero bytes the last word is about,
+      -- address, agent, admit and art (indices 3, 27, 39, 29 and 102). With
+      -- the last bit of the index flipped it is able, addict, age, adjust
+      -- and artefact (2, 26, 38, 28 and 103).
+      forM_ [(11, "able"), (14, "addict"), (17, "age"), (20, "adjust"), (23, "artefact")] $ \(abandons, lastWord) ->
+        fromMnemonic (T.unwords (replicate abandons "abandon" ++ [lastWord]))
+          `shouldBe` Left "fromMnemonic: checksum failed"
+    it "accepts a passphrase of 30 combining characters with nothing before them, and refuses 31" $ do
+      -- U+0301 alone, 30 times: the seed of python-mnemonic 0.21
+      fmap encodeHex (mnemonicToSeed (T.replicate 30 "\x0301") abandon12)
+        `shouldBe` Right
+          "6389a1031d29d1ba10f07ca251ff5d6ba3920a83222e77567e835aa6dc1892d3\
+          \0e920f751a4d57bdc586dc4c06ff9930799e4f4e467c0d3bb890a7a792a42694"
+      mnemonicToSeed (T.replicate 31 "\x0301") abandon12
+        `shouldBe` Left "mnemonicToSeed: the passphrase has more than 30 combining characters in a row"
+    it "refuses a passphrase with a code point that Unicode does not assign" $ do
+      -- U+FDD0 is a noncharacter, which Unicode never assigns. Plane 4,
+      -- from U+40000, has no character in any version so far.
+      mnemonicToSeed "a\xfdd0" abandon12 `shouldBe` Left unassignedRefusal
+      mnemonicToSeed "\x40000" abandon12 `shouldBe` Left unassignedRefusal
+    it "accepts a passphrase with a private use character, which Unicode assigns" $
+      -- U+E000 between two letters: the seed of PBKDF2-HMAC-SHA512 of
+      -- hashlib, with the salt "mnemonic" ++ "a\xe000b" in UTF-8
+      fmap encodeHex (mnemonicToSeed "a\xe000\&b" abandon12)
+        `shouldBe` Right
+          "039595a70074e10fa581b33092f8e5f226477a94510dd4379d51745f1a359c52\
+          \0dc133ffdb235f2a8379593d1eed348b495c7d0fe110682edecb28d15ba75b42"
+  where
+    fullAbandon = "\xff41\xff42\xff41\xff4e\xff44\xff4f\xff4e"
+    fullAbout = "\xff41\xff42\xff4f\xff55\xff54"
+    unassignedRefusal = "mnemonicToSeed: the passphrase holds a code point that Unicode does not assign"
 
 -- | The value in normal form, or nothing when computing it takes more than
 -- a second.

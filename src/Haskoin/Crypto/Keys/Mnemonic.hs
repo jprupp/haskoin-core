@@ -15,7 +15,9 @@
 -- The sentence and the passphrase may come from an untrusted source, so the
 -- work done on them is bounded. A word longer than any word of the list is
 -- never normalised, and a passphrase must be in the Stream-Safe Text Format
--- of Unicode. No error text holds a word of the sentence.
+-- of Unicode. A passphrase must also hold only characters that Unicode
+-- assigns, so that its seed stays the same in every later build. No error
+-- text holds a word of the sentence.
 module Haskoin.Crypto.Keys.Mnemonic
   ( -- * Mnemonic Sentences
     Entropy,
@@ -65,8 +67,9 @@ type Entropy = ByteString
 -- the sentence in full, so keep it out of logs and error messages.
 type Mnemonic = Text
 
--- | Optional passphrase for mnemnoic sentence. It may hold any text that
--- is in the Stream-Safe Text Format of Unicode, see 'mnemonicToSeed'.
+-- | Optional passphrase for mnemonic sentence. It may hold any text of
+-- assigned characters that is in the Stream-Safe Text Format of Unicode,
+-- see 'mnemonicToSeed'.
 type Passphrase = Text
 
 -- | Seed for a private key from a mnemonic sentence. A plain 'ByteString',
@@ -192,6 +195,20 @@ normalizedToSeed pf ms =
 -- (Unicode Standard Annex 15, UAX15-D3). Without it the time to normalise
 -- such a run grows with the square of its length, so that 32 KB of text
 -- from an untrusted source took half a minute.
+--
+-- The passphrase is also refused when it holds a code point to which the
+-- Unicode data of this build assigns no character. That data comes from the
+-- package @unicode-data@, and @Unicode.Char.unicodeVersion@ gives its
+-- version. BIP39 names no version of Unicode, and a later one may give such
+-- a code point a decomposition. A later build of the same program would then
+-- give another seed for the same passphrase, and the wallet would show none
+-- of its funds. An assigned character keeps its NFKD form in every later
+-- version, by the normalization stability policy of Unicode, so a seed that
+-- this function gives stays the same in every later build. A wallet that
+-- another program made with a character newer than the data of this build
+-- is refused here, where it would otherwise get another seed. A pin of
+-- @unicode-data@ would not do: the seed would then change on the day the pin
+-- moves.
 mnemonicToSeed :: Passphrase -> Mnemonic -> Either String Seed
 mnemonicToSeed pf ms = do
   ent <- fromMnemonic ms
@@ -201,18 +218,29 @@ mnemonicToSeed pf ms = do
   pf_nfkd <- normalizePassphrase pf
   return $ normalizedToSeed pf_nfkd mnm
 
--- | The NFKD form of a passphrase, or an error when the passphrase is not
--- in the Stream-Safe Text Format.
+-- | The NFKD form of a passphrase, or an error when the passphrase holds a
+-- code point that Unicode does not assign, or is not in the Stream-Safe
+-- Text Format.
 normalizePassphrase :: Passphrase -> Either String Passphrase
 normalizePassphrase pf
-  -- NFKD leaves ASCII as it is
+  -- NFKD leaves ASCII as it is, and Unicode assigns every ASCII code point
   | T.all isAscii pf = Right pf
+  | T.any unassigned pf =
+      Left "mnemonicToSeed: the passphrase holds a code point that Unicode does not assign"
   | exceedsCombiningRun maxCombiningRun pf =
       Left $
         "mnemonicToSeed: the passphrase has more than "
           ++ show maxCombiningRun
           ++ " combining characters in a row"
   | otherwise = Right (normalize NFKD pf)
+
+-- | Whether the Unicode data of this build assigns no character to a code
+-- point. A later version of Unicode may give such a code point a
+-- decomposition or a combining class, which changes the NFKD form of a text
+-- that holds it. An assigned character keeps its NFKD form in every later
+-- version, by the normalization stability policy of Unicode.
+unassigned :: Char -> Bool
+unassigned c = UC.generalCategory c == UC.NotAssigned
 
 -- | Whether the NFKD form of a text holds more combining characters in a
 -- row than the limit. The text is not normalised as a whole to find out,
