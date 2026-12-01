@@ -766,18 +766,22 @@ snapshotBenchmarks =
 -- | A snapshot of 100,000 coins of pay to public key hash, one or two to a
 -- transaction, in the order of the node.
 snapshotFile :: Network -> ByteString
-snapshotFile net = header <> L.toStrict (toLazyByteString (body <> either (error . show) id (Snapshot.finishSnapshotWriter w1)))
+snapshotFile net = header <> L.toStrict (toLazyByteString (body <> end))
   where
     coins =
       SnapList.sortOn
         (\(op, _) -> (op.hash, op.index))
-        [ (OutPoint (TxHash (sha256 (runPutS (serialize (i :: Word32))))) j, Utxo (TxOut (fromIntegral i * 1000) (p2pkh i)) 700000 False)
+        [ (OutPoint (txid i) j, Utxo (TxOut (fromIntegral i * 1000) (p2pkh i)) 700000 False)
         | i <- [1 .. 66667],
           j <- if even i then [0, 1] else [0],
           i < 66667 || j == 0
         ]
-    p2pkh i = B.pack [0x76, 0xa9, 0x14] <> B.take 20 (runPutS (serialize (sha256 (runPutS (serialize i))))) <> B.pack [0x88, 0xac]
-    meta = Snapshot.snapshotMetadata net "0000000000000000000000000000000000000000000000000000000000000001" (fromIntegral (length coins)) Nothing
+    txid i = TxHash (sha256 (runPutS (serialize (i :: Word32))))
+    p2pkh i = B.pack [0x76, 0xa9, 0x14] <> B.take 20 (runPutS (serialize (sha256 (runPutS (serialize i))))) <> end'
+    end' = B.pack [0x88, 0xac]
+    base = "0000000000000000000000000000000000000000000000000000000000000001"
+    meta = Snapshot.snapshotMetadata net base (fromIntegral (length coins)) Nothing
+    end = either (error . show) id (Snapshot.finishSnapshotWriter w1)
     (w0, header) = Snapshot.newSnapshotWriter net 800000 meta
     step (w, acc) c = either (error . show) (\(w', b) -> (w', acc <> b)) (Snapshot.writeSnapshotCoin w c)
     (w1, body) = foldl step (w0, mempty) coins

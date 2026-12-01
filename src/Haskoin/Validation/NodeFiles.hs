@@ -148,10 +148,19 @@ module Haskoin.Validation.NodeFiles
     blockUndoChanges,
     checkTxIds,
     rangeDelta,
+
+    -- * Writing records
+    blockRecordBytes,
+    undoBytes,
+    undoRecordBytes,
+    undoFromChanges,
   )
 where
 
-import Control.Monad (replicateM, unless, when)
+import Control.Monad (forM, replicateM, unless, when)
+import Data.Bits (shiftL, (.|.))
+import Data.ByteString.Builder (Builder, byteString, toLazyByteString, word32BE, word32LE, word8)
+import Data.ByteString.Lazy qualified as BL
 import Data.Bits (xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -164,7 +173,8 @@ import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..), BlockHeigh
 import Haskoin.Crypto.Hash (Hash256, doubleSHA256)
 import Haskoin.Network.Data (Chain (..), Network (..))
 import Haskoin.Script.CashToken (splitTokenData)
-import Haskoin.Transaction.Common (Tx (..), TxHash (..), TxIn (..))
+import Haskoin.Network.Common (VarInt (..))
+import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), TxOut (..), txHash)
 import Haskoin.Validation.BitcoinCashNode.Block (BlockChanges (..), applyBlockBelowAnchor)
 import Haskoin.Validation.BitcoinCore.Block (BlockCoins (..), applyBlock)
 import Haskoin.Validation.BitcoinCore.Transaction (isCoinBase)
@@ -172,6 +182,9 @@ import Haskoin.Validation.Common (CoinChanges (..), Utxo (..), UtxoView)
 import Haskoin.Validation.Merkle (computeMerkleRoot)
 import Haskoin.Validation.Snapshot.Compress
   ( CoinScript (..),
+    putCompressedScript,
+    putDiskVarInt,
+    compressAmount,
     Parse,
     RawCoin (..),
     Step (..),
@@ -329,8 +342,8 @@ walkRecords startSize tailSize decode magic key number from file = go [] from fr
     -- the offset grows with each record, by at least its frame
     go found before start = do
       masked <- file.range start (8 + startSize)
-      let (frame, content) = B.splitAt 8 (unmask key start masked)
-      case runParse ((,) <$> parseWord32be <*> parseWord32le) frame 0 of
+      let (header, content) = B.splitAt 8 (unmask key start masked)
+      case runParse ((,) <$> parseWord32be <*> parseWord32le) header 0 of
         Done (m, len) _
           | m == magic ->
               let place = Place {file = number, offset = start + 8, size = fromIntegral len}
@@ -355,7 +368,10 @@ blockRecords :: (Monad m) => Word32 -> XorKey -> Int -> Int -> File m -> m (Eith
 blockRecords = walkRecords (80 + 9) 0 blockStart
   where
     blockStart place bytes = case runParse ((,) <$> parseBytes 80 <*> parseCompactSize) bytes 0 of
-      Done (h, n) _ | n > 0 -> either (const Nothing) (\header -> Just (BlockRecord place header (fromIntegral n))) (runGetS deserialize h)
+      Done (h, n) _
+        | n > 0 ->
+            let record header = Just (BlockRecord place header (fromIntegral n))
+             in either (const Nothing) record (runGetS deserialize h)
       _ -> Nothing
 
 -- | The undo records of an undo file from an offset, in the order the node
@@ -388,7 +404,10 @@ readBlock key file place expected = do
 readUndo :: (Monad m) => XorKey -> File m -> Place -> BlockHash -> m (Either String ByteString)
 readUndo key file place parent = do
   bytes <- unmask key place.offset <$> file.range place.offset (place.size + 32)
-  return $ if B.length bytes /= place.size + 32 then Left "the undo record is not whole in the file" else checkUndo parent bytes
+  return $
+    if B.length bytes /= place.size + 32
+      then Left "the undo record is not whole in the file"
+      else checkUndo parent bytes
 
 -------------------------------------------------------------------------------
 -- Undo data
@@ -508,7 +527,11 @@ blockUndoChanges net height block undo = do
     ]
   let view = undoView block undo
   case net.chain of
-    Bitcoin -> either (Left . UndoBlockRefused . show) (\c -> Right (CoinChanges c.spent c.created)) (applyBlock view height block)
+    Bitcoin ->
+      either
+        (Left . UndoBlockRefused . show)
+        (\c -> Right (CoinChanges c.spent c.created))
+        (applyBlock view height block)
     BitcoinCash ->
       either
         (Left . UndoBlockRefused . show)
@@ -544,3 +567,67 @@ checkTxIds header ids
 -- spends.
 rangeDelta :: Network -> [(BlockHeight, BlockHash, CoinChanges)] -> UtxoDelta
 rangeDelta net = foldMap (\(h, b, c) -> utxoDelta net h b c)
+
+-------------------------------------------------------------------------------
+-- Writing records
+-------------------------------------------------------------------------------
+
+-- | A record of a block file as the node writes it (@WriteBlock@,
+-- @WriteBlockToDisk@): the disk magic ('diskMagic'), the length of the
+-- block in four bytes, the block (with its witnesses on Bitcoin). Unmasked:
+-- a writer of a file of Bitcoin Core masks it with 'unmask' at the offset
+-- where the record starts, since the mask is its own inverse.
+blockRecordBytes :: Word32 -> Block -> ByteString
+blockRecordBytes magic block = frame magic body <> body
+  where
+    body = runPutS (serialize block)
+
+-- | The magic and the length of a record.
+frame :: Word32 -> ByteString -> ByteString
+frame magic body = BL.toStrict (toLazyByteString (word32BE magic <> word32LE (fromIntegral (B.length body))))
+
+-- | The undo data of a block (@CBlockUndo@): for each transaction but the
+-- coinbase, the coins its inputs spend, each as @TxInUndoFormatter::Ser@
+-- writes it (the code of height and coinbase flag, a byte 0 for a height
+-- above zero, the amount and the script compressed). The inverse of
+-- 'decodeUndo'.
+undoBytes :: [[Utxo]] -> ByteString
+undoBytes undo = BL.toStrict (toLazyByteString (list (list coin) undo))
+  where
+    list :: (a -> Builder) -> [a] -> Builder
+    list item xs = byteString (runPutS (serialize (VarInt (fromIntegral (length xs))))) <> foldMap item xs
+    coin :: Utxo -> Builder
+    coin u =
+      putDiskVarInt (fromIntegral ((u.height `shiftL` 1) .|. (if u.coinbase then 1 else 0)))
+        <> (if u.height > 0 then word8 0 else mempty)
+        <> putDiskVarInt (compressAmount u.output.value)
+        <> putCompressedScript u.output.script
+
+-- | A record of an undo file as the node writes it (@WriteBlockUndo@,
+-- @UndoWriteToDisk@): the disk magic, the length of the undo data, the undo
+-- data, and the checksum over the hash of the parent of the block and the
+-- undo data ('undoChecksum'). Unmasked, as 'blockRecordBytes'.
+undoRecordBytes :: Word32 -> BlockHash -> [[Utxo]] -> ByteString
+undoRecordBytes magic parent undo = frame magic body <> body <> runPutS (serialize (undoChecksum parent body))
+  where
+    body = undoBytes undo
+
+-- | The undo data of a block from what connecting it gave: its height, the
+-- block, and its t'CoinChanges' (from 'Haskoin.Validation.processBlock').
+-- The coins of earlier blocks come from @spent@; a coin that the block
+-- makes and spends itself, which t'CoinChanges' leaves out, is built from
+-- the block, at its height (the node writes it so). Everything the node
+-- writes comes from these: nothing else is needed. 'Left' with the
+-- transaction index and the input of an input whose coin is in neither.
+undoFromChanges :: BlockHeight -> Block -> CoinChanges -> Either (Int, Int) [[Utxo]]
+undoFromChanges height block changes =
+  forM (zip [1 ..] (filter (not . isCoinBase) block.txs)) $ \(k, t) ->
+    forM (zip [0 ..] t.inputs) $ \(j, i) ->
+      maybe (Left (k, j)) Right (HashMap.lookup i.outpoint table)
+  where
+    own =
+      [ (OutPoint (txHash t) n, Utxo {output = o, height, coinbase = isCoinBase t})
+      | t <- block.txs,
+        (n, o) <- zip [0 ..] t.outputs
+      ]
+    table = HashMap.fromList (own <> changes.spent)

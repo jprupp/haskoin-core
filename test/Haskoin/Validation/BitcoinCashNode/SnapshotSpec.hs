@@ -41,7 +41,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Haskoin.Address (addrToText, p2pkhAddr)
-import Haskoin.Block.Common (Block (..), BlockHeader (..), headerHash)
+import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..), headerHash)
 import Haskoin.Crypto.Hash (addressHash)
 import Haskoin.Network.Constants (bchRegTest)
 import Haskoin.Network.Data (Network (..))
@@ -131,6 +131,30 @@ spec = describe "snapshots and node files, against Bitcoin Cash Node" $
       forM_ [101, 102, 103, snapHeight, run.tip] $ \upTo -> do
         let total = mconcat (map snd (sortOn (\(h, _) -> (h * 7919) `mod` 104729) [d | d@(h, _) <- deltas, h <= upTo]))
         (upTo, commitmentToHex . utxoCommitment <$> deltaUtxoHash bchRegTest total) `shouldBe` (upTo, Map.lookup upTo run.ecmhs)
+    it "writes the block and undo records of the node byte for byte, from processBlock, masked as on disk" $ \run -> do
+      let mask = noXorKey
+      magic <- maybe (fail "magic") return (diskMagic bchRegTest)
+      blockPlaces <- recordPlaces run "blk" (\n b -> blockRecords magic mask n 0 (bytesFile b))
+      undoPlaces <- recordPlaces run "rev" (\n b -> undoRecords magic mask n 0 (bytesFile b))
+      forM_ run.blocks $ \(h, b) -> do
+        -- the block record: the bytes of the file at its place
+        let hash = headerHash b.header
+            onDisk = [(r.place, recordOnDisk file r.place 0) | (file, r) <- blockPlaces, recordHash r == hash]
+            ours = blockRecordBytes magic b
+        (h, map (== ours) [unmask mask (offsetOf p) d | (p, d) <- onDisk]) `shouldSatisfy` (\(_, xs) -> or xs)
+        -- the undo record, from the changes of processBlock
+        unless (h == 0) $ do
+          changes <- maybe (fail "no changes") return (Map.lookup h run.changes)
+          undo <- either (fail . show) return (undoFromChanges h b changes)
+          let record = undoRecordBytes magic b.header.prev undo
+              matching =
+                [ unmask mask (r.place.offset - 8) record == recordOnDisk file r.place 32
+                | (file, r) <- undoPlaces,
+                  r.txCount == length b.txs - 1,
+                  isRight (checkUndo b.header.prev (B.drop 8 (unmask mask (r.place.offset - 8) (recordOnDisk file r.place 32))))
+                ]
+          (h, or matching) `shouldBe` (h, True)
+          decodeUndo bchRegTest (B.take (B.length record - 40) (B.drop 8 record)) `shouldBe` Right undo
     it "fails the commitment when an undo record lies about an amount or a token" $ \run -> do
       undos <- fileUndos run
       case [(h, b) | (h, b) <- run.blocks, h == 103] of
@@ -186,6 +210,29 @@ fileUndos run = do
   fmap concat . forM [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber "rev" name]] $ \(n, bytes) -> do
     walk <- either (fail . show) return =<< undoRecords magic noXorKey n 0 (bytesFile bytes)
     return [(r, B.take (r.place.size + 32) (B.drop r.place.offset bytes)) | r <- walk.records]
+
+-- | The records of every file of a kind, with the bytes of their file.
+recordPlaces ::
+  Run ->
+  String ->
+  (Int -> ByteString -> Maybe (Either FileError (Walk a))) ->
+  IO [(ByteString, a)]
+recordPlaces run prefix walk =
+  fmap concat . forM [(n, b) | (name, b) <- Map.toList run.files, Just n <- [fileNumber prefix name]] $ \(n, bytes) ->
+    case walk n bytes of
+      Just (Right w) -> return [(bytes, r) | r <- w.records]
+      other -> fail ("walk: " <> show (fmap (fmap (.end)) other))
+
+-- | The bytes of a record as they are on disk: its frame, its content and
+-- a tail of so many bytes.
+recordOnDisk :: ByteString -> Place -> Int -> ByteString
+recordOnDisk file p tl = B.take (8 + p.size + tl) (B.drop (p.offset - 8) file)
+
+recordHash :: BlockRecord -> BlockHash
+recordHash r = headerHash r.header
+
+offsetOf :: Place -> Int
+offsetOf p = p.offset - 8
 
 fileNumber :: String -> String -> Maybe Int
 fileNumber prefix name

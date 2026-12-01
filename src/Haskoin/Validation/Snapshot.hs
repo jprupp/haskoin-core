@@ -405,7 +405,8 @@ defaultReadOptions net =
 -- | The base block must be one of these entries (@AssumeutxoForBlockhash@
 -- of @ActivateSnapshot@); its height is that of the entry.
 assumeutxoBase :: [AssumeutxoData] -> SnapshotMetadata -> Either SnapshotFileError BlockHeight
-assumeutxoBase table m = maybe (Left (UnknownBase m.baseHash)) (\d -> Right d.height) (assumeutxoForHash table m.baseHash)
+assumeutxoBase table m =
+  maybe (Left (UnknownBase m.baseHash)) (\d -> Right d.height) (assumeutxoForHash table m.baseHash)
 
 -- | The base block must be one at which the network pins a commitment
 -- ('Haskoin.Network.Data.utxoCommitments').
@@ -554,7 +555,8 @@ items r buf off acc = case r.phase of
     Right Nothing -> short (B.length buf + 1)
     Right (Just (m, off')) -> do
       h <- r.options.baseHeight m
-      let r' = r {metadata = Just m, base = h, left = m.coinCount, phase = if m.coinCount == 0 then AtEnd else InGroups}
+      let phase = if m.coinCount == 0 then AtEnd else InGroups
+          r' = r {metadata = Just m, base = h, left = m.coinCount, phase}
       items r' buf off' acc
   InGroups -> case runParse groupHeader buf off of
     Short n -> short n
@@ -697,7 +699,8 @@ readMetadata net buf off = case runParse metadataParse buf off of
                   baseHash <- BlockHash <$> parseHash256
                   coinCount <- parseWord64le
                   abla <- if version == cashSnapshotVersion then cashAbla else return (Right Nothing)
-                  return $ (\ablaState -> Just SnapshotMetadata {version, networkMagic, baseHash, coinCount, ablaState}) <$> abla
+                  let meta ablaState = Just SnapshotMetadata {version, networkMagic, baseHash, coinCount, ablaState}
+                  return (meta <$> abla)
     cashAbla = do
       flag <- parseByte
       case flag of
@@ -914,7 +917,11 @@ verifyCashSnapshot :: Network -> ReadSummary -> Either SnapshotFileError Snapsho
 verifyCashSnapshot net = verifyCashSnapshotWith (pinnedAblaState net) net
 
 -- | 'verifyCashSnapshot' with these pinned states of the size limit.
-verifyCashSnapshotWith :: (BlockHeight -> Maybe AblaState) -> Network -> ReadSummary -> Either SnapshotFileError SnapshotStart
+verifyCashSnapshotWith ::
+  (BlockHeight -> Maybe AblaState) ->
+  Network ->
+  ReadSummary ->
+  Either SnapshotFileError SnapshotStart
 verifyCashSnapshotWith ablaPins net s = do
   let h = s.baseHeight
   (pinnedHash, pinned) <- maybe (Left (NoPinnedCommitmentAt h)) Right (pinnedCommitment net h)
