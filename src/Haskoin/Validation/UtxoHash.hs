@@ -109,6 +109,7 @@ module Haskoin.Validation.UtxoHash
 
     -- * A whole set
     hashCoins,
+    unionUtxoHash,
 
     -- * The commitment
     UtxoCommitment (..),
@@ -285,6 +286,17 @@ kept height hash created
 -- height the two agree.
 hashCoins :: (Foldable f) => Network -> f (OutPoint, Utxo) -> UtxoHash
 hashCoins net = foldl' add (emptyUtxoHash net)
+
+-- | The hash of two multisets together: the coins of both, less the coins
+-- that either removed. Since the hash ignores order, the coins of a large
+-- set can be hashed in parts, on several cores, and the parts put
+-- together; and the changes of many blocks ('connectCoins' from
+-- @'emptyUtxoHash' net@) can be hashed apart and combined in any order.
+-- 'Nothing' for two hashes of different kinds.
+unionUtxoHash :: UtxoHash -> UtxoHash -> Maybe UtxoHash
+unionUtxoHash (MuHashState a) (MuHashState b) = Just (MuHashState (a <> b))
+unionUtxoHash (EcmhState a) (EcmhState b) = Just (EcmhState (a <> b))
+unionUtxoHash _ _ = Nothing
 
 -- | The two blocks of the main chain whose coinbases later coinbases
 -- repeated, and which are therefore not in the set of the node

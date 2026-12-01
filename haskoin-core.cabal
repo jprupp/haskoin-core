@@ -185,6 +185,7 @@ library
       Haskoin.Validation.BitcoinCashNode.Interpreter.Stack
       Haskoin.Validation.BitcoinCashNode.Policy
       Haskoin.Validation.BitcoinCashNode.Transaction
+      Haskoin.Validation.BitcoinCore.Assumeutxo
       Haskoin.Validation.BitcoinCore.Block
       Haskoin.Validation.BitcoinCore.Interpreter
       Haskoin.Validation.BitcoinCore.Interpreter.Error
@@ -199,6 +200,8 @@ library
       Haskoin.Validation.BitcoinCore.Transaction
       Haskoin.Validation.Common
       Haskoin.Validation.Merkle
+      Haskoin.Validation.Snapshot
+      Haskoin.Validation.Snapshot.Compress
       Haskoin.Validation.UtxoHash
       Haskoin.Validation.UtxoMap
   other-modules:
