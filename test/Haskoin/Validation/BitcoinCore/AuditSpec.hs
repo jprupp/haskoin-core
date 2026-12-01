@@ -148,7 +148,12 @@ modelDecode bytes =
 
 numberModelSpec :: Spec
 numberModelSpec = describe "script numbers, against a model on Integer" $ do
-  let wide = oneof [arbitrary, choose (minBound, maxBound), (\k s -> s * (2 ^ k) + 1) <$> choose (0, 62 :: Int) <*> elements [1, -1]]
+  let wide =
+        oneof
+          [ arbitrary,
+            choose (minBound, maxBound),
+            (\k s -> s * (2 ^ k) + 1) <$> choose (0, 62 :: Int) <*> elements [1, -1]
+          ]
       edges = [s * (2 ^ k) + d | k <- [0 .. 63 :: Int], s <- [1, -1], d <- [-1, 0, 1]] :: [Integer]
       inRange n = n >= toInteger (minBound :: Int64) && n <= toInteger (maxBound :: Int64)
   prop "writes any number of 64 bits as the model" $
@@ -161,7 +166,8 @@ numberModelSpec = describe "script numbers, against a model on Integer" $ do
     forAll (chooseInt (0, 8) >>= \k -> vectorOf k arbitrary) $ \bytes ->
       fmap toInteger (decodeNum False 8 (B.pack bytes)) === Right (modelDecode bytes)
   prop "takes as minimal exactly what the model writes" $
-    forAll (chooseInt (0, 5) >>= \k -> vectorOf k (frequency [(3, elements [0, 0x80, 0x7f, 0xff, 1]), (1, arbitrary)])) $ \bytes ->
+    let byte = frequency [(3, elements [0, 0x80, 0x7f, 0xff, 1]), (1, arbitrary)]
+     in forAll (chooseInt (0, 5) >>= (`vectorOf` byte)) $ \bytes ->
       let minimal = modelEncode (modelDecode bytes) == bytes
        in either (const False) (const True) (decodeNum True 5 (B.pack bytes)) === minimal
   prop "refuses a number longer than the limit, whatever its value" $
@@ -172,7 +178,7 @@ numberModelSpec = describe "script numbers, against a model on Integer" $ do
     forAll wide $ \n ->
       toInteger (numToInt n) === max (-2147483648) (min 2147483647 (toInteger n))
   prop "CastToBool: false for zero bytes and a last byte of 0x80 only" $
-    forAll (chooseInt (0, 6) >>= \k -> vectorOf k (frequency [(4, pure 0), (1, pure 0x80), (1, arbitrary)])) $ \bytes ->
+    forAll (chooseInt (0, 6) >>= (`vectorOf` frequency [(4, pure 0), (1, pure 0x80), (1, arbitrary)])) $ \bytes ->
       let model = case reverse bytes of
             [] -> False
             (l : rest) -> any (/= 0) rest || (l /= 0 && l /= 0x80)
@@ -441,7 +447,8 @@ unknownProgram :: ByteString
 unknownProgram = B.pack [0x00, 0x20] <> B.replicate 32 0x33
 
 descriptorOf :: Node -> IO Text
-descriptorOf node = rpc node "getdescriptorinfo" [String ("raw(" <> encodeHex anyoneScript <> ")")] >>= textAt "descriptor"
+descriptorOf node =
+  rpc node "getdescriptorinfo" [String ("raw(" <> encodeHex anyoneScript <> ")")] >>= textAt "descriptor"
 
 -- | Mine, pay every output the cases spend in one transaction that is not
 -- standard, mined in a block of its own, and mine five blocks more.
@@ -558,7 +565,12 @@ paying f fee outs = Tx 2 [anyoneIn (matureCoin f 2)] (TxOut change anyoneScript 
 -- output, with a fee of 5000.
 spendNamed :: Funded -> Text -> ByteString -> [ByteString] -> Tx
 spendNamed f name scriptSig witness =
-  Tx 2 [TxIn (coin f name) scriptSig 0xfffffffe] [TxOut (coinValue - 5000) anyoneScript] [witness | not (null witness)] 0
+  Tx
+    2
+    [TxIn (coin f name) scriptSig 0xfffffffe]
+    [TxOut (coinValue - 5000) anyoneScript]
+    [witness | not (null witness)]
+    0
 
 mem :: Text -> Expect
 mem e = Refused ("mempool-script-verify-flag-failed (" <> e <> ")")
@@ -592,10 +604,13 @@ transactionSpec = do
         nonStandard = Refused "scriptpubkey"
         hybrid = B.cons (6 + (B.last (pubUOf 1) .&. 1)) (B.drop 1 (pubUOf 1))
     form "P2PK of a hybrid key" Taken (pushData hybrid <> B.singleton 0xac)
-    form "P2PK of 65 bytes that start with 5" nonStandard (pushData (B.cons 5 (B.drop 1 (pubUOf 1))) <> B.singleton 0xac)
-    form "P2PK of 33 bytes that start with 4" nonStandard (pushData (B.cons 4 (B.drop 1 (pubOf 1))) <> B.singleton 0xac)
+    form "P2PK of 65 bytes that start with 5" nonStandard $
+      pushData (B.cons 5 (B.drop 1 (pubUOf 1))) <> B.singleton 0xac
+    form "P2PK of 33 bytes that start with 4" nonStandard $
+      pushData (B.cons 4 (B.drop 1 (pubOf 1))) <> B.singleton 0xac
     form "P2PK pushed with OP_PUSHDATA1" nonStandard (B.pack [0x4c, 33] <> pubOf 1 <> B.singleton 0xac)
-    form "P2PKH with an opcode more" nonStandard (B.pack [0x76, 0xa9, 20] <> B.replicate 20 1 <> B.pack [0x88, 0xac, 0x61])
+    form "P2PKH with an opcode more" nonStandard $
+      B.pack [0x76, 0xa9, 20] <> B.replicate 20 1 <> B.pack [0x88, 0xac, 0x61]
     form "P2SH with a hash of 21 bytes" nonStandard (B.pack [0xa9, 21] <> B.replicate 21 1 <> B.singleton 0x87)
     form "multisig, 3 of 3" Taken (multisig 3 [pubOf 1, pubOf 2, pubOf 3])
     form "multisig, 1 of 4" nonStandard (multisig 1 [pubOf 1, pubOf 2, pubOf 3, pubOf 4])
@@ -624,6 +639,9 @@ transactionSpec = do
     form "OP_1NEGATE and a push" nonStandard (B.pack [0x4f, 2, 1, 2])
     form "version 1 and 32 bytes pushed with OP_PUSHDATA1" nonStandard (B.pack [0x51, 0x4c, 32] <> B.replicate 32 1)
     form "an empty script" nonStandard B.empty
+    sameTx "two OP_RETURN outputs" Taken $ \f ->
+      paying f 10000 [TxOut 0 (B.pack [0x6a, 0x01, 0x01]), TxOut 0 (B.pack [0x6a, 0x01, 0x02])]
+    sameTx "an OP_RETURN output with a value" Taken $ \f -> paying f 10000 [TxOut 1000 (B.pack [0x6a, 0x01, 0x01])]
     form "OP_TRUE" nonStandard (B.singleton 0x51)
   describe "the transaction on its own" $ do
     let big = 0x8000000000000000 :: Word64
@@ -676,7 +694,9 @@ transactionSpec = do
     sameTx "version 3 of 10000 virtual bytes" Taken (padded 3 10000)
     sameTx "version 3 of 10001 virtual bytes" (Refused "TRUC-violation") (padded 3 10001)
     let longSig n f =
-          let filler = B.concat (replicate 21 (pushData (B.replicate 75 1))) <> pushData (B.replicate (n - 21 * 76 - 1 - 2) 1)
+          let filler =
+                B.concat (replicate 21 (pushData (B.replicate 75 1)))
+                  <> pushData (B.replicate (n - 21 * 76 - 1 - 2) 1)
            in Tx 2 [TxIn (matureCoin f 2) (filler <> anyoneSig) 0xfffffffe] [TxOut (subsidy - 10000) anyoneScript] [] 0
     sameTx "an input script of 1650 bytes" (mem "Stack size must be exactly one after execution") (longSig 1650)
     sameTx "an input script of 1651 bytes" (Refused "scriptsig-size") (longSig 1651)
@@ -706,8 +726,10 @@ transactionSpec = do
       spendNamed f "redeemMs16" (pushData redeemMs16) []
     sameTx "a redeem script of a pushed 15 and OP_CHECKMULTISIG, which counts 20" nonStandard $ \f ->
       spendNamed f "redeemMsPush" (pushData redeemMsPush) []
-    sameTx "a redeem script that is a Taproot program: no Taproot in P2SH" (mem "Witness version reserved for soft-fork upgrades") $
-      \f -> spendNamed f "p2shOfV1" (pushData (B.pack [0x51, 32] <> B.replicate 32 7)) []
+    sameTx
+      "a redeem script that is a Taproot program: no Taproot in P2SH"
+      (mem "Witness version reserved for soft-fork upgrades")
+      (\f -> spendNamed f "p2shOfV1" (pushData (B.pack [0x51, 32] <> B.replicate 32 7)) [])
     let many :: Int -> Funded -> Tx
         many n f =
           Tx
@@ -754,7 +776,8 @@ transactionSpec = do
         mtp f = (nextBlock f.chain).medianTimePast
     sameTx "a lock time of the height of the next block" (Refused "non-final") (locked [0] (\f -> tipOf f + 1))
     sameTx "a lock time of the height of the tip" Taken (locked [0] tipOf)
-    sameTx "a lock time not passed, with every sequence final" Taken (locked [0xffffffff, 0xffffffff] (\f -> tipOf f + 1))
+    sameTx "a lock time not passed, with every sequence final" Taken $
+      locked [0xffffffff, 0xffffffff] (\f -> tipOf f + 1)
     sameTx "a lock time not passed, with one sequence not final" (Refused "non-final") $
       locked [0xffffffff, 0xfffffffe] (\f -> tipOf f + 1)
     sameTx "a lock time of the median time past of the tip" (Refused "non-final") (locked [0] mtp)
@@ -837,7 +860,8 @@ blockSpec = do
     let withScript s f = build f (plan f 0 []) {coinbaseScript = s f}
         prefix :: Funded -> ByteString
         prefix f = coinbaseHeightPrefix (f.chain.tip + 1)
-    sameBlock "an input script of 100 bytes" Taken $ withScript (\f -> prefix f <> B.replicate (100 - B.length (prefix f)) 0)
+    sameBlock "an input script of 100 bytes" Taken $
+      withScript (\f -> prefix f <> B.replicate (100 - B.length (prefix f)) 0)
     sameBlock "an input script of 101 bytes" (Refused "bad-cb-length") $
       withScript (\f -> prefix f <> B.replicate (101 - B.length (prefix f)) 0)
     sameBlock "an input script that is the height and nothing else" Taken (withScript prefix)
@@ -849,7 +873,8 @@ blockSpec = do
     sameBlock "the height of the block after" (Refused "bad-cb-height") $
       withScript (\f -> coinbaseHeightPrefix (f.chain.tip + 2) <> B.pack [0, 0])
     sameBlock "a claim of the subsidy and the fees" Taken $ \f -> build f (plan f 10000 [paying f 10000 []])
-    sameBlock "a claim of one satoshi more" (Refused "bad-cb-amount") $ \f -> build f (plan f 10001 [paying f 10000 []])
+    sameBlock "a claim of one satoshi more" (Refused "bad-cb-amount") $ \f ->
+      build f (plan f 10001 [paying f 10000 []])
     sameBlock "a claim of less" Taken $ \f -> build f (plan f 0 [paying f 10000 []])
     sameBlock "a negative output" (Refused "bad-txns-vout-negative") $ \f ->
       build f (plan f 0 []) {extraOutputs = [TxOut 0x8000000000000000 anyoneScript]}
@@ -900,7 +925,7 @@ blockSpec = do
     sameBlock "a commitment to the witnesses in another order" (Refused "bad-witness-merkle-match") $ \f ->
       let p = committedPlan f zeros32 (plan f 15000 [witnessTx f, paying f 10000 []])
        in build f p {body = reverse p.body}
-    sameBlock "a witness left out of a transaction that the commitment covers" (Refused "bad-witness-merkle-match") $ \f ->
+    sameBlock "a witness left out of a transaction that is committed to" (Refused "bad-witness-merkle-match") $ \f ->
       let p = committed zeros32 f
           Tx v i o _ l = witnessTx f
        in build f p {body = [Tx v i o [] l]}
@@ -928,16 +953,28 @@ blockSpec = do
     sameBlock "20000 signature operations, 90 of them in the input script of the coinbase" Taken (countedBoth 19910)
     sameBlock "20001 signature operations, 90 of them in the input script of the coinbase" (Refused "bad-blk-sigops") $
       countedBoth 19911
+    -- the Merkle tree pairs the hashes of the third and the fourth pair
+    -- (CVE-2012-2459 one level above the leaves)
+    let spendAnyone :: Int -> Funded -> Tx
+        spendAnyone k f = case drop k f.anyoneCoins of
+          (o : _) -> Tx 2 [anyoneIn o] [TxOut (coinValue - 5000) anyoneScript] [] 0
+          [] -> error "no coin"
+    sameBlock "two transactions repeated as a pair" (Refused "bad-txns-duplicate") $ \f ->
+      let each = map (`spendAnyone` f) [0 .. 4]
+       in build f (plan f 0 (each <> drop 3 each))
+    sameBlock "the same transactions, each once" Taken $ \f -> build f (plan f 0 (map (`spendAnyone` f) [0 .. 4]))
     sameBlock "a transaction of 64 bytes" Taken $ \f ->
       build f (plan f 0 [Tx 2 [anyoneIn (matureCoin f 2)] [TxOut 0 (B.pack [0x6a, 0x00])] [] 0])
   describe "the coins of the block itself" $ do
     let first f = paying f 10000 []
-        second sequence' f = Tx 2 [TxIn (OutPoint (txHash (first f)) 0) anyoneSig sequence'] [TxOut 1000 anyoneScript] [] 0
+        second sequence' f =
+          Tx 2 [TxIn (OutPoint (txHash (first f)) 0) anyoneSig sequence'] [TxOut 1000 anyoneScript] [] 0
     sameBlock "a coin spent after the transaction that makes it" Taken $ \f ->
       build f (plan f 10000 [first f, second 0xffffffff f])
     sameBlock "a coin spent before the transaction that makes it" (Refused "bad-txns-inputs-missingorspent") $ \f ->
       build f (plan f 10000 [second 0xffffffff f, first f])
-    sameBlock "a coin of the block spent with no relative lock" Taken $ \f -> build f (plan f 10000 [first f, second 0 f])
+    sameBlock "a coin of the block spent with no relative lock" Taken $ \f ->
+      build f (plan f 10000 [first f, second 0 f])
     sameBlock "a coin of the block spent with a relative lock of one block" (Refused "bad-txns-nonfinal") $ \f ->
       build f (plan f 10000 [first f, second 1 f])
     sameBlock "a coin of the block spent with a relative lock in time of no second" Taken $ \f ->
@@ -1165,7 +1202,7 @@ bytesSpec = do
               ("a block and bytes after it", header <> B.singleton 1 <> coinbase <> B.pack [1, 2, 3], Right Nothing),
               ("a count of transactions in three bytes", header <> B.pack [0xfd, 1, 0] <> coinbase, Left ()),
               ("a count of two for one transaction", header <> B.singleton 2 <> coinbase, Left ()),
-              ("a count of none, before a transaction", header <> B.singleton 0 <> coinbase, Right (Just "bad-txnmrklroot")),
+              ("a count of none", header <> B.singleton 0 <> coinbase, Right (Just "bad-txnmrklroot")),
               ("no transaction, and the root of none", empty <> B.singleton 0, Right (Just "bad-blk-length")),
               ("a header alone", header, Left ()),
               ("a header cut short", B.take 79 header, Left ())
@@ -1173,7 +1210,8 @@ bytesSpec = do
       found <- forM cases $ \(name, bytes, expected) -> do
         n <- nodeBytes f bytes
         let n' = either (const (Left ())) Right n
-        return [name <> ": node " <> show n <> ", library " <> show (library bytes) | n' /= expected || library bytes /= expected]
+        let l = library bytes
+        return [name <> ": node " <> show n <> ", library " <> show l | n' /= expected || l /= expected]
       concat found `shouldBe` []
     it "reads transactions changed at random as the node" $ \f -> do
       let cases =
@@ -1227,7 +1265,9 @@ genNearStandard = do
     oneof
       [ pure (B.pack [0x76, 0xa9, 20] <> B.replicate 20 1 <> B.pack [0x88, 0xac]),
         pure anyoneScript,
-        (\v n -> B.pack [v, fromIntegral n] <> B.replicate n 1) <$> elements (0 : [0x4f .. 0x61]) <*> chooseInt (0, 42),
+        (\v n -> B.pack [v, fromIntegral n] <> B.replicate n 1)
+          <$> elements (0 : [0x4f .. 0x61])
+          <*> chooseInt (0, 42),
         pure anchorScript,
         (\k -> pushData k <> B.singleton 0xac) <$> genKey,
         genMultisigScript,
@@ -1247,7 +1287,12 @@ genNearStandard = do
           B.take 32 (pubOf 1),
           B.cons 2 (B.replicate 32 0)
         ]
-    genCount = oneof [B.singleton . (0x50 +) <$> choose (0, 16), pushData . encodeNum <$> choose (0, 22), pure (B.pack [1, 1])]
+    genCount =
+      oneof
+        [ B.singleton . (0x50 +) <$> choose (0, 16),
+          pushData . encodeNum <$> choose (0, 22),
+          pure (B.pack [1, 1])
+        ]
     genMultisigScript = do
       n <- chooseInt (0, 4)
       m <- frequency [(5, B.singleton . (0x50 +) <$> choose (1, fromIntegral (max 1 n))), (1, genCount)]
@@ -1282,8 +1327,10 @@ timeSpec =
         verdicts c = do
           let block = onTip c [coinbaseFor c (blockSubsidy btcRegTest (c.tip + 1)), tx]
           view <- viewFor c [i.outpoint | i <- tx.inputs]
-          let inPool = either (Just . rejectReason) (const Nothing) (acceptTransaction defaultPolicy (nextBlock c) view tx)
-              inBlock = either (Just . rejectReason) (const Nothing) (validateBlock btcRegTest (nextBlock c) view block)
+          let reason :: (RejectReason e) => Either e a -> Maybe Text
+              reason = either (Just . rejectReason) (const Nothing)
+              inPool = reason (acceptTransaction defaultPolicy (nextBlock c) view tx)
+              inBlock = reason (validateBlock btcRegTest (nextBlock c) view block)
           n <- nodeTx c tx
           nb <- nodeBlock c block
           return ((n, inPool), (nb, inBlock))

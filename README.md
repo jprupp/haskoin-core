@@ -1502,6 +1502,12 @@ one that depends on a random seed, in the node and here.
 says what a cluster mempool is, the rules of acceptance, the calls a
 program makes when a transaction or a block arrives, what is exact and
 what is not, and how it is tested.
+The rules of Bitcoin were audited against Bitcoin Core 32.1: the source of
+the node read beside the port, check by check, and random scripts,
+transactions at every limit, blocks and changed bytes run against a regtest
+node, which found none that the two judge differently.
+[`doc/validation/audit-bitcoin-core.md`](doc/validation/audit-bitcoin-core.md)
+says what was compared and what was not.
 
 ### Peer-to-peer messages
 

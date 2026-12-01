@@ -98,6 +98,7 @@ extra-source-files:
     doc/protocol/bitcoin-core.md
     doc/protocol/README.md
     doc/validation/audit-bitcoin-cash-node.md
+    doc/validation/audit-bitcoin-core.md
     doc/validation/liquid-haskell.md
     doc/validation/mempool-bitcoin-cash-node.md
     doc/validation/mempool-bitcoin-core.md

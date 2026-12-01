@@ -402,6 +402,19 @@ instances besides `Serial`.
   node loads a `peers.dat` that the library wrote, and writes one the
   library loads. The test helpers `copyToNode` and `execNode` start a second
   node in the container of the first.
+- **An audit of the rules of Bitcoin beside Bitcoin Core 32.1, and its
+  tests.** `doc/validation/audit-bitcoin-core.md` is its record: the C++ of
+  the node read beside the port, check by check (330 of them), and every
+  area run against a regtest node. It found no transaction and no block
+  that the two judge differently. Its tests stay: `AuditScriptSpec` spends
+  random scripts in eleven kinds of output and compares both reject strings
+  with the node, and `AuditSpec` has each limit of a transaction and of a
+  block at and above it, the witness commitment in every form, bytes
+  changed at random in the place of a transaction, the count of signature
+  operations of random scripts, and models of the script numbers and of
+  the reader of opcodes. One cost came out of it: the interpreter counted
+  the alternate stack after every opcode, a thousand steps each for a
+  tapscript that fills it, and now keeps its size.
 - **Tests of what the generators make.** The properties of every spec draw
   their cases from `Haskoin.Util.Arbitrary`, and they pass as well on a
   generator that never makes a kind of value: with no witness in any

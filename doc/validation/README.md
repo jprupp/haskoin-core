@@ -6,6 +6,8 @@ who knows Bitcoin but has not read this code. Its pages:
 
 - this one: what validation does, how to call it, how it is laid out, and how
   it is tested;
+- [audit-bitcoin-core.md](audit-bitcoin-core.md): the audit of the rules of
+  Bitcoin beside Bitcoin Core 32.1, what it compared and what it found;
 - [liquid-haskell.md](liquid-haskell.md): which facts about the code a
   machine has proved, and which it has not;
 - [mempool-bitcoin-core.md](mempool-bitcoin-core.md): the mempool of
@@ -947,6 +949,14 @@ scenarios of `ScenarioSpec`), and the `UtxoHashSpec` of each chain (the
 commitment at every height of a chain, before and after its blocks are
 undone, against `gettxoutsetinfo`). The README of the package says how to
 run them, and how to leave them out.
+
+**The audit of the rules of Bitcoin**, `AuditSpec` and `AuditScriptSpec`:
+random scripts in eleven kinds of output, the limits of a transaction and
+of a block each at and above it, bytes changed at random in the place of a
+transaction, and the count of signature operations of random scripts, all
+compared with the node, and models of the script numbers and of the reader
+of opcodes. [audit-bitcoin-core.md](audit-bitcoin-core.md) says what was
+compared, how, and what was found.
 
 **Unit tests** of each rule, ported from the unit tests of the nodes or
 written at each limit (`EdgeSpec`, `InterpreterEdgeSpec`), and of the

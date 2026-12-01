@@ -204,6 +204,9 @@ data Case = Case
     -- @OP_NOP@ before the input script; 5 the last item of the witness
     -- changed
     decor :: !Int,
+    -- | what made the case, and what is wrong with its signatures: cases
+    -- are chosen for the node by this and by the verdicts of the library
+    tag :: !String,
     version :: !Word32,
     locktime :: !Word32,
     sequence :: !Word32,
@@ -419,6 +422,19 @@ realise c own others = (tx, spent)
         (if null witness then [] else [if k == i then witness else [] | k <- [0 .. n - 1]])
         c.locktime
 
+-- | The size of the witness of the input under test, as it is written: its
+-- count, and each item with its length.
+witnessSize :: Case -> Int
+witnessSize c = compact (length stack) + sum [compact (B.length item) + B.length item | item <- stack]
+  where
+    (tx, _) = realise c dummyOwn dummyOthers
+    stack = concat (take 1 (drop (min (max 1 c.inputs - 1) (max 0 c.index)) tx.witness))
+    compact :: Int -> Int
+    compact n
+      | n < 253 = 1
+      | n <= 0xffff = 3
+      | otherwise = 5
+
 -- | The bytes of an item of a case.
 signature :: Case -> TxContext -> Int -> ByteString -> Item -> ByteString
 signature c ctx i plain item = case item of
@@ -494,8 +510,12 @@ genBlob = do
   B.pack <$> vectorOf n (frequency [(3, elements [0, 1, 0x80, 0xff]), (1, choose (0, 255))])
 
 genPubKey :: Kind -> Gen ByteString
-genPubKey k = do
-  n <- elements [1, 1, 2, 3]
+genPubKey k = elements [1, 1, 2, 3] >>= genPubKeyOf k
+
+-- | A public key of a secret key, in a form that the rules of the kind
+-- take most of the time.
+genPubKeyOf :: Kind -> Word8 -> Gen ByteString
+genPubKeyOf k n =
   frequency
     [ (if k == Tap then 1 else 8, pure (pub n)),
       (if k == Tap then 8 else 1, pure (xonly n)),
@@ -511,7 +531,12 @@ genPubKey k = do
 -- digest is the hash of one.
 genForeignSig :: Kind -> Gen ByteString
 genForeignSig k
-  | k == Tap = oneof [pure B.empty, (`schnorrOver` oneHash) <$> elements [1, 2], B.pack <$> vectorOf 64 (choose (0, 255))]
+  | k == Tap =
+      oneof
+        [ pure B.empty,
+          (`schnorrOver` oneHash) <$> elements [1, 2],
+          B.pack <$> vectorOf 64 (choose (0, 255))
+        ]
   | otherwise = do
       n <- elements [1, 2]
       ht <- genHashType k
@@ -524,7 +549,12 @@ genForeignSig k
 
 genHashType :: Kind -> Gen Word8
 genHashType k
-  | k == Tap = frequency [(6, pure 0), (6, elements [1, 2, 3, 0x81, 0x82, 0x83]), (1, elements [4, 0x80, 0x41, 0x84, 0xff])]
+  | k == Tap =
+      frequency
+        [ (6, pure 0),
+          (6, elements [1, 2, 3, 0x81, 0x82, 0x83]),
+          (1, elements [4, 0x80, 0x41, 0x84, 0xff])
+        ]
   | otherwise =
       frequency
         [ (6, pure 1),
@@ -580,7 +610,7 @@ genChunk k =
       (1, op <$> choose (0, 255)),
       -- a push that the script may cut short
       (1, do n <- chooseInt (1, 75); m <- chooseInt (0, n); pure (Bytes (B.cons (fromIntegral n) (B.replicate m 1)))),
-      (1, elements [Bytes (B.pack [0x4c]), Bytes (B.pack [0x4d, 1]), Bytes (B.pack [0x4e, 1, 0, 0]), Bytes (B.pack [0x4c, 3, 1])])
+      (1, Bytes . B.pack <$> elements [[0x4c], [0x4d, 1], [0x4e, 1, 0, 0], [0x4c, 3, 1]])
     ]
 
 genRandomScript :: Kind -> Gen [Chunk]
@@ -607,13 +637,18 @@ genSig k chunks
       n <- elements [1, 1, 2, 3]
       ht <- genHashType k
       pos <- frequency [(6, pure 0xffffffff), (3, fromIntegral <$> chooseInt (0, max 0 chunks))]
-      Schnorr n ht pos <$> genMut
+      Schnorr n ht pos <$> genSchnorrMut
   | otherwise = do
       n <- elements [1, 1, 2, 3]
       ht <- genHashType k
       start <- frequency [(6, pure 0), (3, chooseInt (0, max 0 chunks))]
       one <- frequency [(12, pure False), (1, pure True)]
       Ecdsa n ht start one <$> genMut
+
+-- | 'genMut', and more often a hash type byte of zero after 64 bytes, which
+-- no signature may have.
+genSchnorrMut :: Gen SigMut
+genSchnorrMut = frequency [(12, genMut), (1, pure (MutType 0))]
 
 genTxShape :: Gen (Word32, Word32, Word32, Int, Int, Int)
 genTxShape = do
@@ -646,7 +681,13 @@ baseCase k s its = do
   let hash = B.pack <$> vectorOf 32 (choose (0, 255))
   path <-
     if k == Tap
-      then frequency [(10, pure []), (4, chooseInt (1, 3) >>= (`vectorOf` hash)), (1, vectorOf 128 hash), (1, vectorOf 129 hash)]
+      then
+        frequency
+          [ (10, pure []),
+            (4, chooseInt (1, 3) >>= (`vectorOf` hash)),
+            (1, vectorOf 128 hash),
+            (1, vectorOf 129 hash)
+          ]
       else pure []
   decor <- frequency [(25, pure 0), (1, elements [1, 2, 3, 4, 5])]
   return
@@ -660,6 +701,7 @@ baseCase k s its = do
         control,
         path,
         decor,
+        tag = "",
         version,
         locktime,
         sequence = sequence',
@@ -680,25 +722,44 @@ genRandom k = do
 -- @OP_CODESEPARATOR@ before, between and in branches not taken.
 genChecksig :: Kind -> Gen Case
 genChecksig k = do
-  count <- frequency [(6, pure 1), (3, pure 2), (1, pure 3)]
+  count <- frequency [(6, pure (1 :: Int)), (3, pure 2), (1, pure 3)]
   parts <- forM [1 .. count] $ \j -> do
-    pk <- genPubKey k
+    n <- elements [1, 1, 2, 3]
+    pk <- genPubKeyOf k n
+    -- the chunks, where the script code starts after them, counted from
+    -- their first, and which of them is the last separator that runs
     sep <-
       frequency
-        [ (6, pure []),
-          (3, pure [op 0xab]),
+        [ (6, pure ([], Nothing)),
+          (3, pure ([op 0xab], Just (1, 0))),
           -- in a branch not taken, and in one taken
-          (1, pure [op 0x00, op 0x63, op 0xab, op 0x68]),
-          (1, pure [op 0x51, op 0x63, op 0xab, op 0x68]),
-          (1, pure [op 0xab, op 0xab])
+          (1, pure ([op 0x00, op 0x63, op 0xab, op 0x68], Nothing)),
+          (1, pure ([op 0x51, op 0x63, op 0xab, op 0x68], Just (3, 2))),
+          (1, pure ([op 0xab, op 0xab], Just (2, 1)))
         ]
     check <- if j == count then elements [[op 0xac], [op 0xac], [op 0xad, op 0x51]] else pure [op 0xad]
     pkPush <- genPushOf pk
-    return (sep <> [pkPush] <> check)
+    return (n, sep, [pkPush] <> check)
   noise <- frequency [(6, pure []), (1, replicateM 2 (genChunk k))]
-  let s = concat parts <> noise
-  sigs <- replicateM count (frequency [(8, genSig k (length s)), (1, Raw <$> genForeignSig k), (1, pure (Raw B.empty))])
-  baseCase k s sigs
+  let s = concat [fst sep <> rest | (_, sep, rest) <- parts] <> noise
+      -- for each part, the start of the script code and the position of
+      -- the last separator when its signature is checked
+      places = drop 1 (scanl place (0, 0, 0xffffffff) parts)
+      place :: (Int, Int, Word32) -> (Word8, ([Chunk], Maybe (Int, Int)), [Chunk]) -> (Int, Int, Word32)
+      place (at', start, pos) (_, (chunks, moved), rest) =
+        let next = at' + length chunks + length rest
+         in case moved of
+              Nothing -> (next, start, pos)
+              Just (begin, separator) -> (next, at' + begin, fromIntegral (at' + separator))
+  sigs <- forM (zip parts places) $ \((n, _, _), (_, start, pos)) -> do
+    ht <- genHashType k
+    right <-
+      if k == Tap
+        then Schnorr n ht pos <$> genSchnorrMut
+        else Ecdsa n ht start False <$> genMut
+    frequency [(10, pure right), (2, genSig k (length s)), (1, Raw <$> genForeignSig k), (1, pure (Raw B.empty))]
+  -- the first check takes the top of the stack
+  baseCase k s (reverse sigs)
 
 -- | @OP_CHECKMULTISIG@: the counts, the order of the signatures, the dummy,
 -- and opcodes before it up to the limit.
@@ -715,7 +776,9 @@ genMultisig k = do
   sep <- frequency [(8, pure []), (1, pure [op 0xab])]
   let s = replicate nops (op 0x61) <> sep <> [mPush] <> keyPushes <> [nPush] <> verify
   sigCount <- frequency [(8, pure m), (1, pure (max 0 (m - 1))), (1, pure (m + 1))]
-  sigs <- replicateM sigCount (frequency [(10, genSig k (length s)), (1, pure (Raw B.empty)), (1, Raw <$> genForeignSig k)])
+  sigs <-
+    replicateM sigCount $
+      frequency [(10, genSig k (length s)), (1, pure (Raw B.empty)), (1, Raw <$> genForeignSig k)]
   dummy <- frequency [(10, pure [Raw B.empty]), (1, pure [Raw (B.singleton 1)]), (1, pure [])]
   baseCase k s (dummy <> sigs)
 
@@ -726,12 +789,20 @@ genTapBudget = do
   variant <- chooseInt (0, 2)
   case variant of
     0 -> do
-      n <- chooseInt (6, 14)
+      -- each check of a signature that is not empty takes 50 from a budget
+      -- of the size of the witness and 50: a push that is dropped brings
+      -- the size to where the last check takes the budget to zero, or one
+      -- under, or leaves one
+      n <- chooseInt (9, 15)
       pk <- frequency [(6, pure (xonly 1)), (1, pure (pub 1)), (1, pure (B.singleton 1))]
-      let body = concat (replicate n [op 0x76, push pk, op 0xad])
-      pad <- frequency [(4, pure []), (1, do z <- chooseInt (1, 40); pure [push (B.replicate z 0), op 0x75])]
+      spare <- elements [-1, 0, 1]
+      exact <- frequency [(4, pure True), (1, pure False)]
       sig <- genSig Tap 0
-      baseCase Tap (pad <> body <> [op 0x75, op 0x51]) [sig]
+      let body = concat (replicate n [op 0x76, push pk, op 0xad])
+          padded z = [push (B.replicate z 0), op 0x75] <> body <> [op 0x75, op 0x51]
+      c <- baseCase Tap (padded 20) [sig]
+      let z = 20 + 50 * n - 50 + spare - witnessSize c
+      return (if exact && z >= 0 && z <= 75 then c {code = padded z} else c)
     1 -> do
       n <- chooseInt (1, 5)
       t <- chooseInt (0, n)
@@ -788,8 +859,18 @@ genLimits k = do
       let blob = B.replicate size 1
       if inWitness then baseCase k [op 0x82, op 0x69] [Raw blob] else baseCase k [push blob, op 0x82, op 0x69] []
     2 -> do
-      n <- elements [199, 200, 201, 202]
-      extra <- elements [[], [op 0x51, op 0x50], [op 0x00, op 0x63, op 0x61, op 0x68]]
+      -- OP_16 and what is below it do not count, nor OP_RESERVED where
+      -- it does not run
+      n <- chooseInt (197, 202)
+      extra <-
+        elements
+          [ [],
+            [op 0x51, op 0x50],
+            [op 0x00, op 0x63, op 0x61, op 0x68],
+            [op 0x60, op 0x75],
+            [op 0x60, op 0x60, op 0x6d],
+            [op 0x00, op 0x63, op 0x50, op 0x68]
+          ]
       baseCase k (replicate n (op 0x61) <> extra <> [op 0x51]) []
     3 -> do
       -- a script of ten thousand bytes, less or more
@@ -804,7 +885,11 @@ genLimits k = do
       depth <- chooseInt (1, 120)
       elses <- chooseInt (0, 3)
       arg <- elements [op 0x51, op 0x00, push (B.singleton 2), push (B.pack [1, 0]), push (B.singleton 0x80)]
-      let s = concat (replicate depth [arg, op 0x63]) <> replicate elses (op 0x67) <> replicate depth (op 0x68) <> [op 0x51]
+      let s =
+            concat (replicate depth [arg, op 0x63])
+              <> replicate elses (op 0x67)
+              <> replicate depth (op 0x68)
+              <> [op 0x51]
       baseCase k s []
 
 -- | An input script that signs itself: pushes of its own signatures and
@@ -906,7 +991,14 @@ genSingleBug k = do
   ht <- frequency [(6, elements [0x03, 0x83, 0x23, 0x43, 0xc3, 0xe3]), (1, elements [0x01, 0x02, 0x13])]
   mut <- frequency [(8, pure MutNone), (1, genMut)]
   c <- baseCase k [push (pub n), op 0xac] [Ecdsa n ht 0 True mut]
-  shape <- frequency [(6, pure (3, 2, 1)), (3, pure (2, 1, 1)), (1, pure (2, 1, 2)), (1, pure (2, 0, 1)), (1, pure (3, 2, 3))]
+  shape <-
+    frequency
+      [ (6, pure (3, 2, 1)),
+        (3, pure (2, 1, 1)),
+        (1, pure (2, 1, 2)),
+        (1, pure (2, 0, 1)),
+        (1, pure (3, 2, 3))
+      ]
   return (reshape shape c)
   where
     reshape :: (Int, Int, Int) -> Case -> Case
@@ -914,22 +1006,41 @@ genSingleBug k = do
 
 genCase :: Kind -> Gen Case
 genCase k
-  | k == Wpkh || k == ShWpkh = genWpkh k
-  | k == TapKey = genTapKey
-  | k == Program || k == ShProgram = genProgram k
+  | k == Wpkh || k == ShWpkh = named "wpkh" (genWpkh k)
+  | k == TapKey = named "key" genTapKey
+  | k == Program || k == ShProgram = named "program" (genProgram k)
   | otherwise = do
       c <-
         frequency $
-          [ (10, genRandom k),
-            (5, genChecksig k),
-            (3, genArithmetic k),
-            (2, genLimits k),
-            (1, genSingleBug k)
+          [ (10, named "random" (genRandom k)),
+            (5, named "checksig" (genChecksig k)),
+            (3, named "arithmetic" (genArithmetic k)),
+            (2, named "limits" (genLimits k)),
+            (1, named "single" (genSingleBug k))
           ]
-            <> [(4, genMultisig k) | k /= Tap]
-            <> [(4, genTapBudget) | k == Tap]
-            <> [(8, genSelfSig) | k == SelfSig]
+            <> [(4, named "multisig" (genMultisig k)) | k /= Tap]
+            <> [(4, named "budget" genTapBudget) | k == Tap]
+            <> [(8, named "self" genSelfSig) | k == SelfSig]
       complete c
+
+-- | Name a case after what made it, what was done to its signatures, and
+-- what was done to its input script, its witness and its control block.
+named :: String -> Gen Case -> Gen Case
+named name gen = do
+  c <- gen
+  let items = c.items <> [i | SigPush _ i <- c.code]
+      muts = concatMap mutOf items
+      mutOf (Raw _) = ""
+      mutOf (Ecdsa _ _ _ one m) = (if one then "1" else "") <> mutName m
+      mutOf (Schnorr _ _ _ m) = mutName m
+      mutName m = case m of
+        MutNone -> ""
+        MutHighS -> "H"
+        MutFlip -> "F"
+        MutType t -> "T" <> show t
+        MutPad -> "P"
+        MutTrunc -> "X"
+  return c {tag = unwords [name, muts, show c.decor, show c.control]}
 
 -- | Make a script that runs to its end leave one true item, so that the
 -- rules after the script are reached as well: the opcodes that drop what
@@ -1012,7 +1123,7 @@ select chain candidates seed perBucket = reverse picked
     (_, picked) = foldl' pick (Map.empty, []) cases
     pick (seen, acc) c =
       let verdict = libraryVerdicts ctx chain.tip chain c dummyOwn dummyOthers
-          bucket = (c.kind, verdict)
+          bucket = (c.kind, c.tag, verdict)
           count = Map.findWithDefault 0 bucket seen :: Int
        in if count >= perBucket then (seen, acc) else (Map.insert bucket (count + 1) seen, c : acc)
 
@@ -1038,7 +1149,8 @@ fundCases node chain cases = concat <$> mapM fundGroup (zip [1 ..] (groups cases
     fundGroup (j, group) = do
       let outs = concatMap outputsOf group
           paid = sum (map (.value) outs)
-          tx = Tx 2 [TxIn (coinbaseOut chain j) anyoneSig 0xffffffff] (outs <> [TxOut (subsidy - paid - 100000) anyoneScript]) [] 0
+          change = TxOut (subsidy - paid - 100000) anyoneScript
+          tx = Tx 2 [TxIn (coinbaseOut chain j) anyoneSig 0xffffffff] (outs <> [change]) [] 0
           txid = txHash tx
       info <- rpc node "getdescriptorinfo" [String ("raw(" <> encodeHex anyoneScript <> ")")]
       descriptor <- textAt "descriptor" info

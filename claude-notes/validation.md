@@ -76,3 +76,23 @@ are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
   of a block must be above 1351 (`AuditNodeSpec` mines 1401 blocks first).
 - A transaction of at most 201 bytes of locking script and under 65 bytes
   in all is refused (`bad-txns-undersize`): pay to a key hash in a test.
+## The audit against Bitcoin Core (`AuditSpec`, `AuditScriptSpec`)
+
+- What was compared and found: `doc/validation/audit-bitcoin-core.md`. More
+  random scripts: `HASKOIN_AUDIT_FUZZ=30000,7,8` (candidates, seed, cases of
+  each verdict; 9 minutes) and `HASKOIN_AUDIT_LOG=file` for every verdict.
+- An output that is not standard: pay it in a transaction given to
+  `generateblock`, which takes what the mempool refuses (`fundCases`).
+- Regtest halves the subsidy at height 150: a coinbase built for a block
+  above it claims `blockSubsidy`, or the node answers `bad-cb-amount`.
+- A block with two inputs whose scripts fail: the node with `-par=4` reports
+  either. Compare only that the refusal is of a script (`countedBlock`).
+- The time of a block is the clock or the median time past and a second,
+  whichever is more: after `setmocktime`, six blocks have that time and the
+  seventh a second more. `timeSpec` sets the clock every six blocks.
+- `testmempoolaccept` refuses a high fee rate as `max-fee-exceeded`, which
+  is no rule of the mempool: pass 0 as its second argument (`nodeVerdict`).
+- `getblocktemplate` in proposal mode ignores bytes after the block, and
+  answers an RPC error when it cannot read it (`nodeBytes`).
+- `script_assets_test.json` (9 MB, 2,244 cases) is at
+  `raw.githubusercontent.com/bitcoin-core/qa-assets/main/unit_test_data/`.
