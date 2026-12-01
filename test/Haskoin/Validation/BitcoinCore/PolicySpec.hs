@@ -15,7 +15,9 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Text (Text)
 import Data.Word (Word32, Word64, Word8)
-import Haskoin.Crypto (doubleSHA256)
+import Data.Bytes.Put (runPutS)
+import Data.Bytes.Serial (serialize)
+import Haskoin.Crypto (addressHash, doubleSHA256)
 import Haskoin.Transaction.Common
 import Haskoin.Validation.BitcoinCore.Interpreter (ScriptError (..))
 import Haskoin.Validation.BitcoinCore.Policy
@@ -83,6 +85,7 @@ spec = describe "Bitcoin Core relay rules" $ do
   witnessSpec
   sizeSpec
   preChecksSpec
+  acceptSpec
 
 solverSpec :: Spec
 solverSpec = describe "solver" $ do
@@ -349,3 +352,57 @@ preChecksSpec = describe "preChecks" $ do
         verdict = either (Left . rejectReason) (const (Right ())) . preChecks defaultPolicy ctx view
     verdict big `shouldBe` Left "TRUC-violation"
     verdict (versioned 2 big) `shouldBe` Right ()
+
+acceptSpec :: Spec
+acceptSpec = describe "acceptTransaction" $ do
+  let -- P2SH of a redeem script, with the real hash
+      p2shOf redeem = B.concat [B.pack [0xa9, 0x14], runPutS (serialize (addressHash redeem)), B.singleton 0x87]
+      p2wsh = B.pack [0, 32] <> B.replicate 32 3
+      anchor = B.pack [0x51, 0x02, 0x4e, 0x73]
+      ctx = ChainContext {height = 200, medianTimePast = 1000000, medianTimeAt = \h -> Just (h * 10)}
+      spending redeem = Tx 2 [TxIn (point 1 1) (push redeem) sequenceFinal] [TxOut 90000 p2pkh] [] 0
+      accept spk tx = acceptTransaction defaultPolicy ctx view tx
+        where
+          view o = if o == point 1 1 then Just (Utxo (TxOut 100000 spk) 50 False) else Nothing
+      verdict spk = either (Left . rejectReason) (const (Right ())) . accept spk
+  it "takes a spend whose scripts pass, with its fee" $
+    fmap (.fee) (accept (p2shOf (B.singleton 0x51)) (spending (B.singleton 0x51))) `shouldBe` Right 10000
+  it "refuses a script that fails, under the flags of relay" $ do
+    let redeem = B.singleton 0
+    verdict (p2shOf redeem) (spending redeem)
+      `shouldBe` Left
+        "mempool-script-verify-flag-failed \
+        \(Script evaluated without error but finished with a false/empty top stack element)"
+    fmap (const ()) (accept (p2shOf redeem) (spending redeem))
+      `shouldBe` Left (MempoolScriptVerifyFlagFailed 0 ErrEvalFalse)
+  it "refuses a spend that only a rule of relay refuses, which the flags of a block take" $ do
+    let redeem = B.pack [0x51, 0x51]
+        tx = spending redeem
+        scripts = PendingScripts tx [TxOut 100000 (p2shOf redeem)]
+    verdict (p2shOf redeem) tx
+      `shouldBe` Left "mempool-script-verify-flag-failed (Stack size must be exactly one after execution)"
+    policyScriptChecks scripts `shouldBe` Left (MempoolScriptVerifyFlagFailed 0 ErrCleanStack)
+    consensusScriptChecks scripts `shouldBe` Right ()
+  it "gives the failures of the flags of a block as a block does" $ do
+    let scripts = PendingScripts (spending (B.singleton 0)) [TxOut 100000 (p2shOf (B.singleton 0))]
+    consensusScriptChecks scripts `shouldBe` Left (BlockScriptVerifyFlagFailed 0 ErrEvalFalse)
+  it "tells a witness that may have been stripped" $ do
+    let tx = Tx 2 [TxIn (point 1 1) B.empty sequenceFinal] [TxOut 90000 p2pkh] [] 0
+        stripped = policyScriptChecks (PendingScripts tx [TxOut 100000 p2wsh])
+    stripped `shouldBe` Left (ScriptWitnessStripped 0 ErrWitnessProgramWitnessEmpty)
+    either rejectReason (const "") stripped
+      `shouldBe` "mempool-script-verify-flag-failed (Witness program was passed an empty witness)"
+    either txResult (const TxUnknown) stripped `shouldBe` TxWitnessStripped
+    -- with a witness, nothing was stripped
+    let withWitness = Tx 2 [TxIn (point 1 1) B.empty sequenceFinal] [TxOut 90000 p2pkh] [[B.singleton 0x51]] 0
+    policyScriptChecks (PendingScripts withWitness [TxOut 100000 p2wsh])
+      `shouldBe` Left (MempoolScriptVerifyFlagFailed 0 ErrWitnessProgramMismatch)
+  it "knows a spend of a witness program, directly or in P2SH, and not of an anchor" $ do
+    let one s = Tx 2 [TxIn (point 1 1) s sequenceFinal] [TxOut 90000 p2pkh] [] 0
+    spendsNonAnchorWitnessProg (one B.empty) [TxOut 1 p2wsh] `shouldBe` True
+    spendsNonAnchorWitnessProg (one B.empty) [TxOut 1 anchor] `shouldBe` False
+    spendsNonAnchorWitnessProg (one B.empty) [TxOut 1 p2pkh] `shouldBe` False
+    spendsNonAnchorWitnessProg (one (push p2wsh)) [TxOut 1 (p2shOf p2wsh)] `shouldBe` True
+    spendsNonAnchorWitnessProg (one (push p2pkh)) [TxOut 1 (p2shOf p2pkh)] `shouldBe` False
+    -- an input script that cannot run gives no redeem script
+    spendsNonAnchorWitnessProg (one (B.singleton 0x50)) [TxOut 1 (p2shOf p2wsh)] `shouldBe` False

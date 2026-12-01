@@ -5,8 +5,10 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | The rules of one transaction that run no script, against the vectors
--- and the unit tests of Bitcoin Core 32.1, and at every limit.
+-- | The rules of one transaction, against the vectors and the unit tests of
+-- Bitcoin Core 32.1, and at every limit, and the script checks of its
+-- inputs ('checkInputScripts'), which the vectors of the interpreter test
+-- further ("Haskoin.Validation.BitcoinCore.InterpreterSpec").
 module Haskoin.Validation.BitcoinCore.TransactionSpec (spec) where
 
 import Data.Aeson (Value (..), eitherDecodeStrict)
@@ -18,6 +20,13 @@ import Data.Word (Word32, Word64, Word8)
 import Haskoin.Crypto (doubleSHA256)
 import Haskoin.Transaction
 import Haskoin.Util (decodeHex)
+import Haskoin.Validation.BitcoinCore.Interpreter
+  ( ScriptError (..),
+    ScriptFlag (..),
+    consensusFlags,
+    hasFlag,
+    standardFlags,
+  )
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common
 import Test.Hspec
@@ -102,13 +111,14 @@ spec = describe "Bitcoin Core rules of a transaction" $ do
   lockTimeSpec
   sigOpSpec
   rawScriptSpec
+  scriptCheckSpec
 
 vectorSpec :: Spec
 vectorSpec = describe "the vectors of Bitcoin Core" $ do
   -- data/core_tx_valid.json and data/core_tx_invalid.json are
   -- src/test/data/tx_valid.json and tx_invalid.json of Bitcoin Core 32.1.
-  -- Their scripts wait for the interpreter: here only what
-  -- CheckTransaction decides is compared.
+  -- Here only what CheckTransaction decides is compared, with its reject
+  -- strings; InterpreterSpec runs them end to end, with their scripts.
   it "passes every transaction of tx_valid.json through CheckTransaction" $ do
     vectors <- coreVectors "data/core_tx_valid.json"
     length vectors `shouldBe` 121
@@ -319,3 +329,41 @@ rawScriptSpec = describe "scripts as bytes" $ do
     isUnspendable (B.singleton 0x6a) `shouldBe` True
     isUnspendable (B.replicate 10000 0x51) `shouldBe` False
     isUnspendable (B.replicate 10001 0x51) `shouldBe` True
+
+scriptCheckSpec :: Spec
+scriptCheckSpec = describe "checkInputScripts" $ do
+  let tx = simpleTx [point 1 0, point 2 0] [1000]
+      true = TxOut 2000 (B.singleton 0x51)
+      false = TxOut 2000 (B.singleton 0x00)
+      -- two items left on the stack: valid, but not under CLEANSTACK
+      two = TxOut 2000 (B.pack [0x51, 0x51])
+  it "takes inputs whose scripts pass" $ do
+    checkInputScripts standardFlags tx [true, true] `shouldBe` Right ()
+    checkInputScripts consensusFlags tx [true, true] `shouldBe` Right ()
+  it "gives the first input that fails, with the reject string of the flags" $ do
+    let relay = checkInputScripts standardFlags tx [true, false]
+        block = checkInputScripts consensusFlags tx [false, false]
+    relay `shouldBe` Left (MempoolScriptVerifyFlagFailed 1 ErrEvalFalse)
+    block `shouldBe` Left (BlockScriptVerifyFlagFailed 0 ErrEvalFalse)
+    either rejectReason (const "") relay
+      `shouldBe` "mempool-script-verify-flag-failed \
+                 \(Script evaluated without error but finished with a false/empty top stack element)"
+    either rejectReason (const "") block
+      `shouldBe` "block-script-verify-flag-failed \
+                 \(Script evaluated without error but finished with a false/empty top stack element)"
+    either txResult (const TxUnknown) relay `shouldBe` TxNotStandard
+    either txResult (const TxUnknown) block `shouldBe` TxConsensus
+  it "tells a rule of relay from a rule of blocks by the flags alone" $ do
+    checkInputScripts standardFlags tx [two, true] `shouldBe` Left (MempoolScriptVerifyFlagFailed 0 ErrCleanStack)
+    checkInputScripts consensusFlags tx [two, true] `shouldBe` Right ()
+    hasFlag VerifyCleanStack standardNotMandatoryFlags `shouldBe` True
+    hasFlag VerifyP2SH standardNotMandatoryFlags `shouldBe` False
+    hasFlag VerifyNullDummy standardNotMandatoryFlags `shouldBe` False
+  it "passes a coinbase without a look" $
+    checkInputScripts consensusFlags (coinbaseTx (B.pack [1, 1])) [] `shouldBe` Right ()
+  it "gives one check for each input, which fails without a spent output for each" $ do
+    let checks = scriptChecks consensusFlags tx [true, false]
+    map (.input) checks `shouldBe` [0, 1]
+    map (.result) checks `shouldBe` [Right (), Left ErrEvalFalse]
+    map (.txid) checks `shouldBe` [txHash tx, txHash tx]
+    map (.result) (scriptChecks consensusFlags tx [true]) `shouldBe` [Left ErrUnknownError, Left ErrUnknownError]

@@ -603,9 +603,11 @@ data ScriptCheck = ScriptCheck
     -- | the flags it is verified with
     flags :: !ScriptFlags,
     -- | the verdict of the interpreter, computed when first asked for. Lazy
-    -- on purpose: see the comment of the type.
+    -- on purpose: see the comment of the type. Comparing or showing a check
+    -- computes it.
     result :: Either ScriptError ()
   }
+  deriving (Eq, Show)
 
 -- | The checks of the scripts of a transaction, one for each input, in
 -- order, given the output that each input spends: @CheckInputScripts@ of

@@ -5,9 +5,11 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | The rules of a block that run no script, on hand-built blocks of
--- regtest that break one rule at a time, and the bookkeeping of coins on
--- the real block 100,000.
+-- | The rules of a block, on hand-built blocks of regtest that break one
+-- rule at a time, and the bookkeeping of coins on the real block 100,000.
+-- The scripts of these blocks are trivial: the rules without scripts are
+-- tested with 'validateBlockWithoutScripts', and the script pass with
+-- coins whose scripts fail ("scripts" below).
 module Haskoin.Validation.BitcoinCore.BlockSpec (spec) where
 
 import Data.ByteString (ByteString)
@@ -15,6 +17,7 @@ import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (deserialize, serialize)
+import Data.HashSet qualified as HashSet
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.String.Conversions (cs)
@@ -27,6 +30,7 @@ import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common
 import Haskoin.Util (decodeHex)
 import Haskoin.Validation.BitcoinCore.Block
+import Haskoin.Validation.BitcoinCore.Interpreter (ScriptError (..))
 import Haskoin.Validation.BitcoinCore.Transaction
 import Haskoin.Validation.Common
 import Test.Hspec
@@ -96,6 +100,7 @@ spec = describe "Bitcoin Core rules of a block" $ do
   checkBlockSpec
   contextualSpec
   connectSpec
+  scriptsSpec
   belowAnchorSpec
 
 merkleSpec :: Spec
@@ -320,3 +325,41 @@ belowAnchorSpec = describe "applyBlock" $ do
     c2.spent `shouldBe` []
     Map.toList (undo store2 c2) `shouldBe` []
     isJust (Map.lookup out (connect store0 c1)) `shouldBe` True
+
+scriptsSpec :: Spec
+scriptsSpec = describe "scripts" $ do
+  let h = 140
+      cb claim = coinbaseAt h [TxOut claim opTrue]
+      -- the first coin is locked by OP_0, which no input script can spend
+      coins = [(point 1 0, Utxo (TxOut 1000 (B.singleton 0)) 100 False), (point 2 0, coinOf 2000 100)]
+      bad = spend [point 1 0] [900]
+      good = spend [point 2 0] [1800]
+      full skip block = either (Left . rejectReason) (const (Right ())) $
+        validateBlockSkipping skip net (chainAt h) (viewOf coins) block
+      evalFalse =
+        "block-script-verify-flag-failed \
+        \(Script evaluated without error but finished with a false/empty top stack element)"
+  it "refuses a block with a script that fails, with the reject string of the node" $ do
+    let block = blockOf [cb (subsidy + 300), good, bad]
+    verdict h coins block `shouldBe` Right ()
+    full HashSet.empty block `shouldBe` Left evalFalse
+    fmap (const ()) (validateBlock net (chainAt h) (viewOf coins) block)
+      `shouldBe` Left (BlockTx (txHash bad) (BlockScriptVerifyFlagFailed 0 ErrEvalFalse))
+  it "takes it when the caller has verified that transaction" $ do
+    let block = blockOf [cb (subsidy + 300), good, bad]
+    full (HashSet.singleton (txWitnessHash bad)) block `shouldBe` Right ()
+    full (HashSet.singleton (txWitnessHash good)) block `shouldBe` Left evalFalse
+  it "reports a failed script after every other refusal, as a node with threads" $ do
+    full HashSet.empty (blockOf [cb (subsidy + 301), bad, good]) `shouldBe` Left "bad-cb-amount"
+  it "gives one check for each input, in the order of the block, and the first failure" $ do
+    let two = spend [point 1 0, point 2 0] [2800]
+        block = blockOf [cb (subsidy + 200), two]
+    case validateBlockWithoutScripts net (chainAt h) (viewOf coins) block of
+      Left e -> expectationFailure (show e)
+      Right r -> do
+        let checks = blockScriptChecks HashSet.empty r
+        map (\c -> (c.txid, c.input)) checks `shouldBe` [(txHash two, 0), (txHash two, 1)]
+        map (.result) checks `shouldBe` [Left ErrEvalFalse, Right ()]
+        runScriptChecks checks `shouldBe` Left (BlockTx (txHash two) (BlockScriptVerifyFlagFailed 0 ErrEvalFalse))
+        runScriptChecks (drop 1 checks) `shouldBe` Right ()
+        blockScriptChecks (HashSet.singleton (txWitnessHash two)) r `shouldSatisfy` null
