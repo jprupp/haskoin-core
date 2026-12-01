@@ -133,7 +133,7 @@ data Options = Options
     -- | whether the machine schedules the requests of transactions that
     -- this peer announced itself, one peer at a time (default true). The
     -- node schedules them across peers (@TxRequestTracker@): a program that
-    -- runs "Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest" over its
+    -- runs @Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest@ over its
     -- peers turns this off, feeds it the 'AnnouncedTx' hand-offs, and asks
     -- with 'RequestTx'.
     ownTxDownload :: !Bool
@@ -236,7 +236,7 @@ localServices o perms =
 offersBloom :: Options -> Permissions 'Bchn -> Bool
 offersBloom o perms = o.peerBloomFilters || PermBloomFilter `Set.member` perms
 
--- | The sub-version string that the node puts in its @version@: 'userAgent'
+-- | The sub-version string that the node puts in its @version@: @userAgent@
 -- if the options give one, otherwise built as @FormatSubVersion@ does (@src\/clientversion.cpp:103-118@): the client
 -- name and release between slashes, with the @-uacomment@ values in
 -- parentheses.

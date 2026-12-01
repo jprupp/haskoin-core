@@ -420,7 +420,7 @@ deriving instance Show (Action n)
 -- the transaction download (Bitcoin Core's @TxRequestTracker@ and
 -- @TxDownloadManager@, "Haskoin.Validation.BitcoinCore.Mempool.TxRequest"
 -- and "Haskoin.Validation.BitcoinCore.Mempool.TxDownload"; Bitcoin Cash
--- Node's "Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest") and the
+-- Node's @Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest@) and the
 -- relay of addresses. A program that runs the machines feeds each
 -- t'Handoff' to those, and brings their decisions back as notifications:
 -- 'RequestTx' to the peer chosen for a transaction, 'RelayAddress' to the
