@@ -325,6 +325,8 @@ tokensSpec = describe "checkTxTokens" $ do
       `shouldBe` Right ()
     check [(op 2 1, tcoin (ft (cat 1) 100))] [tokenOut 1000 (ft (cat 1) 60), tokenOut 1000 (ft (cat 1) 41)]
       `shouldBe` Left TxTokenInBelowOut
+  it "refuses two inputs of the same output 0, as checkRegularTransaction does first" $
+    check [(op 1 0, coin 10 5), (op 1 0, coin 10 5)] [pay 1] `shouldBe` Left (TxInputsDuplicate (op 1 0))
   it "refuses a new category equal to a spent one" $
     check [(op 1 0, tcoin (ft (cat 1) 5))] [tokenOut 1000 (ft (cat 1) 5)] `shouldBe` Left TxTokenDupeGenesis
   it "spends immutable, then mutable, then minting tokens" $ do
