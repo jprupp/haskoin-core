@@ -28,7 +28,7 @@
 -- The count of signature checks (SigChecks) is kept too: the node limits it
 -- for an input ('Haskoin.Validation.BitcoinCashNode.Interpreter.Flags.verifyInputSigChecks'),
 -- and for a transaction and a block, which are checked outside the
--- interpreter from the 'ScriptMetrics' it returns.
+-- interpreter from the t'ScriptMetrics' it returns.
 module Haskoin.Validation.BitcoinCashNode.Interpreter.Metrics
   ( -- * Metrics
     ScriptMetrics (..),

@@ -12,7 +12,7 @@
 -- The opcodes of Bitcoin Cash Node 29.2.0 as bytes (@opcodetype@ of
 -- @script.h@), with the names that the node gives them.
 --
--- The interpreter works on bytes, not on 'Haskoin.Script.Common.ScriptOp':
+-- The interpreter works on bytes, not on t'Haskoin.Script.Common.ScriptOp':
 -- the node compares opcodes as numbers (@opcode > OP_16@, @OP_IF <= opcode
 -- && opcode <= OP_ENDIF@), and an opcode that is read but not executed
 -- must cost nothing more than a byte. Each opcode is a pattern synonym of

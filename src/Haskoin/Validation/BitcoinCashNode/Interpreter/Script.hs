@@ -15,7 +15,7 @@
 -- (@script.cpp@), and of @FindAndDelete@ (@interpreter.cpp@).
 --
 -- A script here is the raw 'ByteString' and a position in it, as in the
--- node, and not a list of 'Haskoin.Script.Common.ScriptOp'. Consensus
+-- node, and not a list of t'Haskoin.Script.Common.ScriptOp'. Consensus
 -- depends on what happens to a script that does not parse: the interpreter
 -- runs it up to the bad byte and only then fails, the signature hash of a
 -- legacy input writes the bytes up to where the reader stopped, and a

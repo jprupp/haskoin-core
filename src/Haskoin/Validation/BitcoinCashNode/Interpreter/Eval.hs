@@ -44,7 +44,7 @@
 --
 -- A loop can run again and again, but every opcode costs at least 100
 -- against a budget that is fixed when the input starts, so the run is
--- bounded by the budget: the loop of 'run' counts down a fuel computed from
+-- bounded by the budget: the loop of @run@ counts down a fuel computed from
 -- it. Before upgrade 11 there is no budget, but every opcode above
 -- @OP_16@, including each @OP_UNTIL@ that loops and each @OP_INVOKE@,
 -- counts toward the limit of 201 operations, and between two of them the

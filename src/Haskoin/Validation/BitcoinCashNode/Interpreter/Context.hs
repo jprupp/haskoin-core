@@ -26,7 +26,7 @@
 -- spends it, and every coin that transaction spends (native introspection),
 -- and since 2023 a signature can commit to all those coins
 -- (@SIGHASH_UTXOS@). So the interpreter needs the transaction and all its
--- coins, not one coin. A 'TxContext' holds them, with the outputs and coins
+-- coins, not one coin. A t'TxContext' holds them, with the outputs and coins
 -- split into their token prefix and their script once, and the hashes that
 -- the digests of all inputs share, computed the first time one is needed
 -- and then kept, as @PrecomputedTransactionData@ keeps them: without that,

@@ -12,9 +12,9 @@
 -- Bitcoin Cash Node 29.2.0 and of what it needs, with the rules in force
 -- since the upgrade of May 2026.
 --
--- To check an input, build the 'TxContext' of its transaction with the
+-- To check an input, build the t'TxContext' of its transaction with the
 -- coins it spends, and call 'verifyScript' with 'blockFlags' (a block) or
--- 'standardFlags' (relay). The 'ScriptMetrics' it returns carry the
+-- 'standardFlags' (relay). The t'ScriptMetrics' it returns carry the
 -- SigChecks of the input, which the limits of a transaction and of a block
 -- count:
 --
