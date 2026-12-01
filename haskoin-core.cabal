@@ -214,10 +214,12 @@ library
       Haskoin.Validation.BitcoinCore.Interpreter.Verify
       Haskoin.Validation.BitcoinCore.Mempool.Accept
       Haskoin.Validation.BitcoinCore.Mempool.Ephemeral
+      Haskoin.Validation.BitcoinCore.Mempool.FeeFrac
       Haskoin.Validation.BitcoinCore.Mempool.Feerate
       Haskoin.Validation.BitcoinCore.Mempool.Interface
       Haskoin.Validation.BitcoinCore.Mempool.Orphanage
       Haskoin.Validation.BitcoinCore.Mempool.Packages
+      Haskoin.Validation.BitcoinCore.Mempool.Pool
       Haskoin.Validation.BitcoinCore.Mempool.Rbf
       Haskoin.Validation.BitcoinCore.Mempool.Reorg
       Haskoin.Validation.BitcoinCore.Mempool.RollingBloom
