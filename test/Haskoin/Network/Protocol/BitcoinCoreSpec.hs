@@ -26,7 +26,6 @@ import Haskoin.Network
 import Haskoin.Network.Protocol.BitcoinCore
 import Haskoin.Network.Protocol.Types
 import Haskoin.Transaction
-import Network.Socket (SockAddr (..))
 import Test.Hspec
 
 -- * Fixtures
@@ -67,7 +66,7 @@ setup ct ps =
     }
 
 zeroAddr :: NetworkAddress
-zeroAddr = NetworkAddress 0 (sockToHostAddress (SockAddrInet6 0 0 (0, 0, 0, 0) 0))
+zeroAddr = NetworkAddress 0 (inet6HostAddress 0 (0, 0, 0, 0))
 
 fullServices :: Word64
 fullServices = nodeNetwork + nodeWitness

@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingStrategies #-}
@@ -40,6 +41,8 @@ module Haskoin.Network.Common
     HostAddress,
     hostToSockAddr,
     sockToHostAddress,
+    inet6HostAddress,
+    inetHostAddress,
     NetworkAddress (..),
     NotFound (..),
     Ping (..),
@@ -92,7 +95,7 @@ where
 import Control.DeepSeq
 import Control.Monad (forM_, liftM2, unless, when)
 import Data.Binary (Binary (..))
-import Data.Bits (shiftL, shiftR, (.|.))
+import Data.Bits (Bits, shiftL, shiftR, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get
@@ -105,7 +108,8 @@ import Data.String.Conversions (cs)
 import Data.Word (Word16, Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
-import Network.Socket (SockAddr (..))
+import Network.Socket (HostAddress6, PortNumber, SockAddr (..), tupleToHostAddress)
+import Network.Socket qualified
 import Text.Read as R
 
 -- | Network address with a timestamp.
@@ -298,9 +302,7 @@ toNetworkAddressV2 (t, NetworkAddress s (HostAddress bs)) =
   NetworkAddressV2 {time = t, services = s, network, address, port}
   where
     ip = B.take 16 bs
-    port =
-      (fromIntegral (B.index bs 16) `shiftL` 8)
-        .|. fromIntegral (B.index bs 17)
+    port = B.foldl' (\acc b -> acc `shiftL` 8 .|. fromIntegral b) 0 (B.take 2 (B.drop 16 bs))
     (network, address)
       | B.take 12 ip == ipv4Prefix = (AddrIPv4, B.drop 12 ip)
       | B.take 6 ip == onionCatPrefix = (AddrTorV2, B.drop 6 ip)
@@ -545,48 +547,52 @@ data NetworkAddress = NetworkAddress
   deriving (Eq, Show, Generic, NFData)
 
 -- | The socket address of a 'HostAddress': IPv4 for an IPv4-mapped address,
--- IPv6 otherwise.
+-- IPv6 otherwise. A 'HostAddress' always has its 18 bytes: the constructor
+-- is not exported, and every function that makes one writes 18.
 hostToSockAddr :: HostAddress -> SockAddr
-hostToSockAddr (HostAddress bs) =
-  case runGetS getSockAddr bs of
-    Left e -> error e
-    Right x -> x
+hostToSockAddr (HostAddress bs)
+  | (a, b, c) == (0x00000000, 0x00000000, 0x0000ffff) =
+      SockAddrInet port (tupleToHostAddress (byte 12, byte 13, byte 14, byte 15))
+  | otherwise = SockAddrInet6 port 0 (a, b, c, d) 0
+  where
+    bigEndian :: (Num a, Bits a) => Int -> Int -> a
+    bigEndian from n = B.foldl' (\acc x -> acc `shiftL` 8 .|. fromIntegral x) 0 (B.take n (B.drop from bs))
+    a = bigEndian 0 4
+    b = bigEndian 4 4
+    c = bigEndian 8 4
+    d = bigEndian 12 4
+    byte i = bigEndian i 1
+    port = fromIntegral (bigEndian 16 2 :: Word16)
 
--- | The 'HostAddress' of an IPv4 or IPv6 socket address. Any other kind of
--- socket address, such as a Unix socket, is an error: check the address
--- first when it does not come from a TCP connection.
-sockToHostAddress :: SockAddr -> HostAddress
-sockToHostAddress = HostAddress . runPutS . putSockAddr
+-- | The 'HostAddress' of an IPv4 or IPv6 socket address. 'Nothing' for any
+-- other kind of socket address, such as a Unix socket, which version 3.0.0
+-- refused with an error.
+sockToHostAddress :: SockAddr -> Maybe HostAddress
+sockToHostAddress = \case
+  SockAddrInet6 p _ addr _ -> Just (inet6HostAddress p addr)
+  SockAddrInet p addr -> Just (inetHostAddress p addr)
+  _ -> Nothing
 
-putSockAddr :: (MonadPut m) => SockAddr -> m ()
-putSockAddr (SockAddrInet6 p _ (a, b, c, d) _) = do
-  putWord32be a
-  putWord32be b
-  putWord32be c
-  putWord32be d
-  putWord16be (fromIntegral p)
-putSockAddr (SockAddrInet p a) = do
-  putWord32be 0x00000000
-  putWord32be 0x00000000
-  putWord32be 0x0000ffff
-  putWord32host a
-  putWord16be (fromIntegral p)
-putSockAddr _ = error "Invalid address type"
+-- | The 'HostAddress' of an IPv6 address and a port.
+inet6HostAddress :: PortNumber -> HostAddress6 -> HostAddress
+inet6HostAddress p (a, b, c, d) =
+  HostAddress . runPutS $ do
+    putWord32be a
+    putWord32be b
+    putWord32be c
+    putWord32be d
+    putWord16be (fromIntegral p)
 
-getSockAddr :: (MonadGet m) => m SockAddr
-getSockAddr = do
-  a <- getWord32be
-  b <- getWord32be
-  c <- getWord32be
-  if a == 0x00000000 && b == 0x00000000 && c == 0x0000ffff
-    then do
-      d <- getWord32host
-      p <- getWord16be
-      return $ SockAddrInet (fromIntegral p) d
-    else do
-      d <- getWord32be
-      p <- getWord16be
-      return $ SockAddrInet6 (fromIntegral p) 0 (a, b, c, d) 0
+-- | The 'HostAddress' of an IPv4 address and a port: the IPv4-mapped IPv6
+-- address of BIP 155.
+inetHostAddress :: PortNumber -> Network.Socket.HostAddress -> HostAddress
+inetHostAddress p addr =
+  HostAddress . runPutS $ do
+    putWord32be 0x00000000
+    putWord32be 0x00000000
+    putWord32be 0x0000ffff
+    putWord32host addr
+    putWord16be (fromIntegral p)
 
 instance Serial NetworkAddress where
   deserialize = NetworkAddress <$> getWord64le <*> deserialize

@@ -85,7 +85,7 @@ import Haskoin.Network.Common
     nodeNetwork,
     nodeNetworkLimited,
     nodeWitness,
-    sockToHostAddress,
+    inet6HostAddress,
   )
 import Haskoin.Network.CompactBlock (SendCompact (..))
 import Haskoin.Network.Data (Network (..))
@@ -95,7 +95,6 @@ import Haskoin.Network.Protocol.BitcoinCore.Machine
 import Haskoin.Network.Protocol.BitcoinCore.State
 import Haskoin.Network.Protocol.Types
 import Haskoin.Transaction.Common (TxHash (..), txHash)
-import Network.Socket (SockAddr (..))
 
 -- | Bytes from the peer that are not a message the node accepts
 -- (@V1Transport::readHeader@, @V1Transport::GetReceivedMessage@,
@@ -138,7 +137,7 @@ pushNodeVersion = do
   e <- env
   rejects <- rejectIncomingTxs
   let pb = s.connectionType == PrivateBroadcast
-      zeroAddr = sockToHostAddress (SockAddrInet6 0 0 (0, 0, 0, 0) 0)
+      zeroAddr = inet6HostAddress 0 (0, 0, 0, 0)
       services = if pb then 0 else s.ourServices
       v =
         Version

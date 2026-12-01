@@ -18,7 +18,6 @@ import Data.Word (Word16, Word32)
 import Haskoin.Network
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Util
-import Network.Socket (SockAddr (..))
 import Test.QuickCheck
 
 -- | Arbitrary 'VarInt'.
@@ -41,16 +40,15 @@ arbitraryNetworkAddress = do
   s <- arbitrary
   a <- arbitrary
   p <- arbitrary
-  d <-
+  n <-
     oneof
       [ do
           b <- arbitrary
           c <- arbitrary
           d <- arbitrary
-          return $ SockAddrInet6 (fromIntegral p) 0 (a, b, c, d) 0,
-        return $ SockAddrInet (fromIntegral (p :: Word16)) a
+          return $ inet6HostAddress (fromIntegral p) (a, b, c, d),
+        return $ inetHostAddress (fromIntegral (p :: Word16)) a
       ]
-  let n = sockToHostAddress d
   return $ NetworkAddress s n
 
 -- | Arbitrary 'NetworkAddressTime'.

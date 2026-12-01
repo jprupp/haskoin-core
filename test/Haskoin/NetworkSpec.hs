@@ -80,7 +80,7 @@ bh1Hex = T.replicate 32 "11"
 
 -- | 10.0.0.1 port 8333 as an IPv4-mapped IPv6 address.
 ipv4Host :: HostAddress
-ipv4Host = sockToHostAddress (SockAddrInet 8333 (tupleToHostAddress (10, 0, 0, 1)))
+ipv4Host = fromJust (sockToHostAddress (SockAddrInet 8333 (tupleToHostAddress (10, 0, 0, 1))))
 
 -- | Ten zero bytes, two 0xff bytes, the four address bytes, then the port in
 -- network byte order.
@@ -89,14 +89,14 @@ ipv4Bytes = "00000000000000000000ffff0a000001208d"
 
 -- | 2001:db8::1 port 8333.
 ipv6Host :: HostAddress
-ipv6Host = sockToHostAddress (SockAddrInet6 8333 0 (0x20010db8, 0, 0, 1) 0)
+ipv6Host = fromJust (sockToHostAddress (SockAddrInet6 8333 0 (0x20010db8, 0, 0, 1) 0))
 
 ipv6Bytes :: Text
 ipv6Bytes = "20010db8000000000000000000000001208d"
 
 -- | 0.0.0.0 port 0, the address of the documentation's version message.
 zeroHost :: HostAddress
-zeroHost = sockToHostAddress (SockAddrInet 0 (tupleToHostAddress (0, 0, 0, 0)))
+zeroHost = fromJust (sockToHostAddress (SockAddrInet 0 (tupleToHostAddress (0, 0, 0, 0))))
 
 -- | The sample version message of the Bitcoin wiki protocol documentation,
 -- sent with protocol 60002, before the relay flag existed.
@@ -542,6 +542,11 @@ addressSpec = describe "network addresses" $ do
   it "reads an IPv6 address back" $
     fmap hostToSockAddr (parse (hex ipv6Bytes))
       `shouldBe` Right (SockAddrInet6 8333 0 (0x20010db8, 0, 0, 1) 0)
+  it "gives no host address to a Unix socket" $
+    sockToHostAddress (SockAddrUnix "/tmp/socket") `shouldBe` Nothing
+  it "builds the host addresses of IPv4 and IPv6 directly" $ do
+    inetHostAddress 8333 (tupleToHostAddress (10, 0, 0, 1)) `shouldBe` ipv4Host
+    inet6HostAddress 8333 (0x20010db8, 0, 0, 1) `shouldBe` ipv6Host
   it "refuses an address shorter than 18 bytes" $
     (parse (hex "00000000000000000000ffff0a000001") :: Either String HostAddress)
       `failsWith` "too few bytes"

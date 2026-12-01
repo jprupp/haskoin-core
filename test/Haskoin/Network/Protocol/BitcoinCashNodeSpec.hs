@@ -21,7 +21,6 @@ import Haskoin.Network
 import Haskoin.Network.Protocol.BitcoinCashNode qualified as BCHN
 import Haskoin.Network.Protocol.Types
 import Haskoin.Transaction
-import Network.Socket (SockAddr (..))
 import System.Timeout (timeout)
 import Test.Hspec
 
@@ -66,7 +65,7 @@ setupOf ct ps =
 
 -- | The null address of a @version@.
 nullAddress :: NetworkAddress
-nullAddress = NetworkAddress 0 (sockToHostAddress (SockAddrInet6 0 0 (0, 0, 0, 0) 0))
+nullAddress = NetworkAddress 0 (inet6HostAddress 0 (0, 0, 0, 0))
 
 -- | The @version@ of a peer of protocol 70016 that serves the chain.
 peerVersion :: Version
@@ -756,7 +755,7 @@ relaySpec = describe "relay" $ do
     BCHN.relaysTransactions p.st `shouldBe` False
     BCHN.relaysTransactions p1.st `shouldBe` True
   it "scores an addr of more than 1000" $ do
-    let a = (1700000000, NetworkAddress 1 (sockToHostAddress (SockAddrInet 8333 0x01020304)))
+    let a = (1700000000, NetworkAddress 1 (inetHostAddress 8333 0x01020304))
         m = Receive (MAddr (Addr (replicate 1001 a)))
     scores (snd (feed 2 m (inboundReady bch []))) `shouldBe` [20]
   it "takes addrv2 and disconnects an address fetch after it" $ do

@@ -81,7 +81,7 @@ import Haskoin.Network.Common
     VarInt (..),
     VarString (..),
     Version (..),
-    sockToHostAddress,
+    inet6HostAddress,
   )
 import Haskoin.Network.CompactBlock (SendCompact (..))
 import Haskoin.Network.Message (Message (..))
@@ -89,7 +89,6 @@ import Haskoin.Network.Protocol.BitcoinCashNode.Constants
 import Haskoin.Network.Protocol.BitcoinCashNode.Options
 import Haskoin.Network.Protocol.BitcoinCashNode.State
 import Haskoin.Network.Protocol.Types
-import Network.Socket (SockAddr (..))
 import Numeric (showHex)
 
 -- | Send our @version@ to a peer that the node connected to, which upstream
@@ -112,7 +111,7 @@ pushNodeVersion c = do
   o <- options
   e <- env
   s <- get
-  let none = sockToHostAddress (SockAddrInet6 0 0 (0, 0, 0, 0) 0)
+  let none = inet6HostAddress 0 (0, 0, 0, 0)
       v =
         Version
           { version = fromIntegral protocolVersion,
