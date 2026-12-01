@@ -936,7 +936,7 @@ signingSpec =
     it "finds the key an extended private key derives, by its own fingerprint or by the origin given" $ do
       let root = either error id (makeXPrvKey "PSBT signer test")
           rootFingerprint = xPubFP (deriveXPubKey root)
-          account = either error id (derivePath (Deriv :| 444 :: HardPath) root)
+          account = either error id (derivePath (Deriv :| idx 444 :: HardPath) root)
           accountFingerprint = xPubFP (deriveXPubKey account)
           secretAt path = (either error id (derivePath (path :: DerivPath) root)).key
           publicOf secret = PublicKey (derivePubKey secret) True

@@ -25,7 +25,8 @@ ghc-options:
 dependencies:
   - aeson >= 1.4.6.0
   - array >= 0.5.4.0
-  - base >=4.9 && <5
+  # 4.20 is GHC 9.10, the first with RequiredTypeArguments, which idx needs
+  - base >=4.20 && <5
   - base16 >= 2.0
   - base64 >= 1.0
   - binary >= 0.8.8
@@ -66,7 +67,8 @@ flags:
 library:
   source-dirs: src
   other-modules:
-    Haskoin.Crypto.Keys.Extended.Internal
+    - Haskoin.Crypto.Keys.Extended.Internal
+    - Haskoin.Crypto.Keys.Extended.PathIndex
   when:
     - condition: false
       other-modules: Paths_haskoin_core

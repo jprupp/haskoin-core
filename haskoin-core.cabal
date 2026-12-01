@@ -188,6 +188,7 @@ library
       Haskoin.Validation.Common
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
+      Haskoin.Crypto.Keys.Extended.PathIndex
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
@@ -195,7 +196,7 @@ library
       QuickCheck >=2.13.2
     , aeson >=1.4.6.0
     , array >=0.5.4.0
-    , base >=4.9 && <5
+    , base >=4.20 && <5
     , base16 >=2.0
     , base64 >=1.0
     , binary >=0.8.8
@@ -290,7 +291,7 @@ test-suite spec
     , QuickCheck >=2.13.2
     , aeson >=1.4.6.0
     , array >=0.5.4.0
-    , base >=4.9 && <5
+    , base >=4.20 && <5
     , base16 >=2.0
     , base64
     , binary >=0.8.8
@@ -340,7 +341,7 @@ benchmark bench
       QuickCheck >=2.13.2
     , aeson >=1.4.6.0
     , array >=0.5.4.0
-    , base >=4.9 && <5
+    , base >=4.20 && <5
     , base16 >=2.0
     , base64 >=1.0
     , binary >=0.8.8
