@@ -282,7 +282,7 @@ rawCoinHashBytes kind op value script height coinbase = case kind of
 -- | Bytes of an exact length, written by an action on a pointer to them.
 --
 -- The hashes of the coin set write tens of millions of coins, a few dozen
--- bytes each. 'runPutS' starts a builder whose first buffer of about 4 kB
+-- bytes each. @runPutS@ starts a builder whose first buffer of about 4 kB
 -- GHC allocates as a large object, under the global lock of its storage
 -- manager: with every core hashing coins, the cores queue on that lock,
 -- and a coin costs 4 kB of allocation for 60 bytes of output. Here a coin

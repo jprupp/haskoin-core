@@ -178,6 +178,8 @@ Read a file before any work on what its line names.
   forms, the limit of a P2SH redeem script, and their tests.
 - `claude-notes/bloom.md`: Bloom filters (`Haskoin.Network.Bloom`): the match
   of a transaction and of a block on each chain, `bloomCreate`, their tests.
+- `claude-notes/coin-hashes.md`: the hashes of the coin set (MuHash3072 and
+  its C kernel, the EC multiset hash, `UtxoHash`): their cost, its bench, tests.
 - `claude-notes/difficulty.md`: the work a new header must show, on Bitcoin
   or on Bitcoin Cash (EDA, DAA, aserti3-2d), and the tests of those rules.
 - `claude-notes/keys.md`: `fromWif`, `fromMiniKey`, the Base58 importers of

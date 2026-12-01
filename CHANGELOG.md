@@ -503,6 +503,19 @@ instances besides `Serial`.
   adds the points of many items in one call of libsecp256k1, which
   `connectCoins` and `disconnectCoins` use for the EC multiset hash. The
   values are the same.
+- **Coin-set hashes that allocate little.** `rawCoinHashBytes` (and so
+  `addCoin`, `addRawCoin` and the block functions) writes the bytes of a
+  coin in one allocation of their size instead of a builder, whose first
+  buffer of 4 kB GHC allocated as a large object under a global lock, on
+  which all the cores of a loader queued. MuHash3072 does its ChaCha20
+  stream and its products modulo the prime in a small C kernel
+  (`cbits/muhash.c`, no library), on numbers kept as 384 bytes;
+  `MuHash.insertMany` and `MuHash.removeMany` (new) take a list in one
+  call, and `connectCoins` and `disconnectCoins` use them. Per coin, on the
+  release build of one loaded machine: MuHash3072 from 6.4 µs and 11 kB
+  allocated to 3.9 µs and 2 kB (3.7 µs and 1 kB in the list of a block);
+  the EC multiset hash from 25 µs and 12 kB to 19 µs and 7 kB. The values
+  are the same.
 - **The encrypted transport of BIP 324, `Haskoin.Network.Transport`.** A
   pure machine translated from `V2Transport` and `BIP324Cipher` of Bitcoin
   Core 32.1, in both roles: the key exchange with ElligatorSwift, the

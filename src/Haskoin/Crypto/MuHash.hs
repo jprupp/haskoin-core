@@ -52,14 +52,16 @@
 -- of items, and keep the number in the limbs of the kernel in
 -- between.
 --
--- Until 4.0.0 the numbers were 'Integer's (GMP). A product of GMP is
--- twice as fast as that of the kernel, but around it the 'Integer' code
--- spent more than the product: the keystream of crypton allocates a state
--- with a finalizer for each item, the bytes of the stream become an
--- 'Integer', and the reduction modulo the prime allocates five
--- intermediate numbers. That was 6 kB and 4 µs for each coin, against
--- 0.4 kB and 2 µs now. Calling GMP from C would need the bignum backend of
--- GHC to be GMP, which it need not be.
+-- Before, the numbers were 'Integer's (GMP), and the keystream that of
+-- crypton. A product of GMP alone is twice as fast as that of the kernel
+-- (0.9 against 1.7 µs, measured in C), but the 'Integer' code allocated
+-- around it: 3.3 kB for a product and its reduction, 2.7 kB for the
+-- number of an item (keystream, conversion), against the 384 bytes of the
+-- result now. On the release build, on a loaded machine, adding a coin
+-- ('Haskoin.Validation.UtxoHash.addCoin', its bytes included) went from
+-- 4.5 µs and 6.5 kB to 4 µs and 2 kB, and to 3.7 µs and 1 kB in the list
+-- of a block ('insertMany'). Calling GMP from C would tie the library to
+-- the GMP backend of GHC's bignum, which a build need not use.
 --
 -- The rare operations stay on 'Integer': the inverse of 'finalize', and
 -- the reduction of a state read from bytes.

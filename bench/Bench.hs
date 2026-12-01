@@ -733,6 +733,9 @@ utxoHashBenchmarks :: [Benchmark]
 utxoHashBenchmarks =
   [ bench "MuHash3072, 100 coins" $ nf (addAll UtxoHash.UtxoMuHash) utxoHashCoins,
     bench "EC multiset hash, 100 coins" $ nf (addAll UtxoHash.UtxoEcmh) utxoHashCoins,
+    -- the same coins as made by one block, in one call of each hash
+    bench "MuHash3072, 100 coins of a block" $ nf (connect UtxoHash.UtxoMuHash) utxoHashCoins,
+    bench "EC multiset hash, 100 coins of a block" $ nf (connect UtxoHash.UtxoEcmh) utxoHashCoins,
     bench "MuHash3072, commitment" $ nf (commit UtxoHash.UtxoMuHash) (take 1 utxoHashCoins),
     bench "EC multiset hash, commitment" $ nf (commit UtxoHash.UtxoEcmh) (take 1 utxoHashCoins),
     -- the parts of the cost of a coin for MuHash3072, 100 coins each
@@ -745,6 +748,7 @@ utxoHashBenchmarks =
     muHashItems = map (coinBytes UtxoHash.UtxoMuHash) utxoHashCoins
     muHashSingles = map MuHash.muHashOf muHashItems
     commit kind = UtxoHash.utxoCommitment . addAll kind
+    connect kind cs = UtxoHash.connectCoins 1 blockid (Validation.CoinChanges [] cs) (UtxoHash.emptyUtxoHashOf kind)
     addAll kind = foldl (\h (op, c) -> UtxoHash.addCoin op c h) (UtxoHash.emptyUtxoHashOf kind)
 
 -- | 100 coins of pay to public key hash, each of its own transaction.
