@@ -13,6 +13,7 @@ who knows Bitcoin but has not read this code. Its pages:
 - [mempool-bitcoin-core.md](mempool-bitcoin-core.md): the mempool of
   Bitcoin Core: the pool, which keeps transactions in the order they would
   be mined, the rules of acceptance, and how a program drives them.
+- [fuzzing.md](fuzzing.md): the differential fuzzer against the nodes.
 
 ## What it does
 
@@ -958,6 +959,13 @@ compared with the node, and models of the script numbers and of the reader
 of opcodes. Both specs start nodes of their own in Podman, as the six
 above. [audit-bitcoin-core.md](audit-bitcoin-core.md) says what was
 compared, how, and what was found.
+
+**A differential fuzzer** generates cases by the grammar of transactions,
+scripts and blocks, funds their coins on the node, and compares the answers
+of both sides for each: 1,000 cases of each kind and chain in the test
+suite (the `FuzzSpec` of each chain), and long runs from
+`scripts/fuzz.sh`. See [fuzzing.md](fuzzing.md): what it generates, what it
+compares, the rules that exclude a difference, and how to run a case again.
 
 **Unit tests** of each rule, ported from the unit tests of the nodes or
 written at each limit (`EdgeSpec`, `InterpreterEdgeSpec`), and of the

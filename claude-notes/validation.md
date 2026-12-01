@@ -100,3 +100,16 @@ are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
   answers an RPC error when it cannot read it (`nodeBytes`).
 - `script_assets_test.json` (9 MB, 2,244 cases) is at
   `raw.githubusercontent.com/bitcoin-core/qa-assets/main/unit_test_data/`.
+
+## The differential fuzzer (`Fuzz`, `FuzzSpec`, `scripts/fuzz.sh`)
+
+- `doc/validation/fuzzing.md` says how it works and its rules. A difference
+  of a run: the log names case and seed; `scripts/fuzz.sh CHAIN KIND 1 SEED N`
+  runs it alone. Long runs: copy the spec binary first, or a rebuild changes it.
+- The spec hangs with no CPU (threaded RTS): a header whose Merkle root is
+  computed from a `Block` of that same header loops. Use `merkleOf`.
+- The regtest of Bitcoin Cash Node enforces BIP 65, 66 and 68 only from 1351,
+  1251 and 576, and BIP 34 never: below 1351 its blocks differ from the library.
+- A node never stores a coin whose script begins with `OP_RETURN` or is over
+  10,000 bytes: a view that holds one gives `input-scriptpubkey-unspendable`
+  where the node says `missing-inputs`.

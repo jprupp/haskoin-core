@@ -1918,7 +1918,13 @@ Some tests check the library against a real node on regtest, Bitcoin Core
   (`Validation.BitcoinCore.CoreSpec` and `CoreScriptSpec`,
   `Validation.BitcoinCashNode.NodeSpec`);
 - the commitment to the coin set is the one that the node prints at every
-  height of a chain (the `UtxoHashSpec` of each chain).
+  height of a chain (the `UtxoHashSpec` of each chain);
+- a differential fuzzer generates transactions and blocks by the grammar of
+  scripts, coins and blocks, and compares the verdict and the reason of the
+  library with those of the node, for 1,000 cases of each kind in the test
+  suite (the `FuzzSpec` of each chain), and as many as asked with
+  `scripts/fuzz.sh core mempool 100000` (see
+  [doc/validation/fuzzing.md](doc/validation/fuzzing.md)).
 
 They need rootless [Podman](https://podman.io/) on Linux: each group of
 these tests starts a node of its own in a container, through

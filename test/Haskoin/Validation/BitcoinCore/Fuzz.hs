@@ -696,10 +696,11 @@ insertAt i x xs = let k = i `mod` (length xs + 1) in take k xs <> [x] <> drop k 
 -- the curve less S: valid, but not low S.
 highS :: ByteString -> ByteString
 highS sigWithType = case B.unsnoc sigWithType of
-  Just (der, ht) | Just compact <- (.get) . exportCompactSig <$> importSig der ->
-    let (r, s) = B.splitAt 32 compact
-        s' = integerBytes (order - bytesInteger s)
-     in B.snoc (maybe der exportSig (compactSig (r <> s') >>= importCompactSig)) ht
+  Just (der, ht)
+    | Just compact <- (.get) . exportCompactSig <$> importSig der ->
+        let (r, s) = B.splitAt 32 compact
+            s' = integerBytes (order - bytesInteger s)
+         in B.snoc (maybe der exportSig (compactSig (r <> s') >>= importCompactSig)) ht
   _ -> sigWithType
   where
     order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
@@ -960,7 +961,10 @@ planFunding st0 cases = (reverse blocks, stEnd, map snd (Map.toAscList (Map.from
             Tx
               2
               [TxIn op anyoneSig 0xffffffff | op <- walletIns]
-              (TxOut (inValue - total) anyoneScript : [TxOut (sum (map (.value) outs)) anyoneScript | (_, _, outs) <- needs])
+              ( TxOut (inValue - total) anyoneScript
+                  : [ TxOut (sum (map (.value) outs)) anyoneScript | (_, _, outs) <- needs
+                    ]
+              )
               []
               0
           splitId = txHash split
@@ -978,7 +982,7 @@ planFunding st0 cases = (reverse blocks, stEnd, map snd (Map.toAscList (Map.from
           txs = cb : split : [f | (_, _, f) <- funders]
           block = minedBlock st.tipHash (st0.tipTime + 600 * k) txs
           funded =
-            [ ((c, t), [(OutPoint (txHash f) (fromIntegral i), Utxo o h False) | (i, o) <- zip [0 :: Int ..] f.outputs])
+            [ ((c, t), [(OutPoint (txHash f) i, Utxo o h False) | (i, o) <- zip [0 ..] f.outputs])
             | (c, t, f) <- funders
             ]
           st' =
@@ -1069,7 +1073,9 @@ assembleBlock st cb muts built = Block header {merkle = root} finalTxs
       3 -> pushWith PushData1 (scriptNum (toInteger h))
       _ -> coinbaseHeightPrefix h
     cbScript = heightPart <> B.replicate cb.padding 0
-    extras = [TxOut v o.script | o@(OutSpec (VExact v) _) <- cb.extra] <> [TxOut 0 o.script | o <- cb.extra, notExact o]
+    extras =
+      [TxOut v o.script | o@(OutSpec (VExact v) _) <- cb.extra]
+        <> [TxOut 0 o.script | o <- cb.extra, notExact o]
     notExact o = case o.value of
       VExact _ -> False
       _ -> True
@@ -1308,7 +1314,15 @@ genHashType ctx =
 genTx :: Kind -> Gen TxSpec
 genTx kind = do
   shape <-
-    frequency [(55, pure Clean), (30, pure Normal), (5, pure Tiny), (4, pure Wide), (3, pure LargeTx), (3, pure Truc)]
+    frequency
+      [ (55, pure Clean),
+        (30, pure Normal),
+        (5, pure Tiny),
+        (4, pure Wide),
+        (3, pure LargeTx),
+        (3, pure Truc),
+        (2, pure SigOps)
+      ]
   let clean = shape == Clean
   case shape of
     Tiny -> genTiny
@@ -1325,6 +1339,12 @@ genTx kind = do
       outs <- vectorOf nOut (if clean then genCleanOutput else genOutput)
       large <- case shape of
         LargeTx -> (: []) <$> genLargeOutput
+        -- bare multisig outputs, 80 of signature operation cost each,
+        -- around the standard limit of 16,000
+        SigOps -> do
+          n <- elements [195, 199, 200, 201]
+          k <- genKey
+          return (replicate n (OutSpec VShare (B.singleton 0x51 <> pushMinimal (pubBytes k) <> B.pack [0x51, 0xae])))
         _ -> pure []
       version <- case shape of
         Truc -> pure 3
@@ -1369,7 +1389,7 @@ genCleanOutput = do
       ]
   return (OutSpec VShare script)
 
-data Shape = Clean | Normal | Tiny | Wide | LargeTx | Truc
+data Shape = Clean | Normal | Tiny | Wide | LargeTx | Truc | SigOps
   deriving (Eq)
 
 -- | A transaction of 64 or 65 bytes without its witness, around the
@@ -1393,7 +1413,13 @@ genTiny = do
       }
 
 genVersion :: Gen Word32
-genVersion = frequency [(12, pure 2), (4, pure 1), (2, pure 3), (1, elements [0, 4, 0x7fffffff, 0x80000000, 0xffffffff])]
+genVersion =
+  frequency
+    [ (12, pure 2),
+      (4, pure 1),
+      (2, pure 3),
+      (1, elements [0, 4, 0x7fffffff, 0x80000000, 0xffffffff])
+    ]
 
 genLockTime :: Gen LockSpec
 genLockTime =
@@ -1456,7 +1482,12 @@ genInput _ clean k = do
 
 genFund :: Gen Fund
 genFund = do
-  value <- frequency [(8, choose (10000, 2000000)), (1, elements [0, 1, 294, 330, 546, 547]), (1, choose (5000000, 100000000))]
+  value <-
+    frequency
+      [ (8, choose (10000, 1000000)),
+        (1, elements [0, 1, 294, 330, 546, 547]),
+        (1, choose (2000000, 10000000))
+      ]
   Fund value <$> genLock
 
 genLock :: Gen Lock
@@ -1579,7 +1610,11 @@ genMultisigOut = do
   n <- frequency [(5, choose (1, 3)), (1, pure 4)]
   m <- choose (1, n)
   keys <- vectorOf n genKey
-  return (B.singleton (0x50 + fromIntegral m) <> B.concat (map (pushMinimal . pubBytes) keys) <> B.pack [0x50 + fromIntegral n, 0xae])
+  return
+    ( B.singleton (0x50 + fromIntegral m)
+        <> B.concat (map (pushMinimal . pubBytes) keys)
+        <> B.pack [0x50 + fromIntegral n, 0xae]
+    )
 
 genNullData :: Gen ByteString
 genNullData = do
@@ -1601,7 +1636,7 @@ genFutureOut = do
 genLargeOutput :: Gen OutSpec
 genLargeOutput =
   frequency
-    [ (2, OutSpec (VExact 0) . (\n -> B.singleton 0x6a <> pushWith PushShortest (B.replicate n 0x5a)) <$> elements [99996, 99997, 100000, 100001, 399000]),
+    [ (2, OutSpec (VExact 0) . nullData <$> elements [99996, 99997, 100000, 100001, 399000]),
       (2, OutSpec VShare . (`B.replicate` 0xae) <$> elements [199, 200, 201, 1000]),
       (1, OutSpec VShare . (`B.replicate` 0xac) <$> elements [3999, 4000, 4001])
     ]
@@ -1690,7 +1725,15 @@ multiSnip ctx = do
   verify <- frequency [(4, pure False), (1, pure True)]
   let op = if verify then [TOp 0xaf, TOp 0x51] else [TOp 0xae]
       sigs = [ISig k ht 0 | k <- signers]
-  return (Snippet ([TPush (INum (toInteger m))] <> map (TPush . IPub) keys <> [TPush (INum (toInteger n))] <> op) (dummy : sigs))
+  return
+    ( Snippet
+        ( [TPush (INum (toInteger m))]
+            <> map (TPush . IPub) keys
+            <> [TPush (INum (toInteger n))]
+            <> op
+        )
+        (dummy : sigs)
+    )
   where
     -- the signers in the order of the keys, as the opcode wants them
     shuffle' ks = do
@@ -1827,7 +1870,7 @@ stackSnip = do
   frequency
     [ (2, pure (Snippet [TOp 0x82, TPush (INum (toInteger (B.length x))), TOp 0x88, TOp 0x75, TOp 0x51] [IData x])),
       (2, pure (Snippet [TOp 0x76, TOp 0x6b, TOp 0x6c, TOp 0x87] [IData x])),
-      (2, (\op -> Snippet [TOp op, TOp 0x75, TOp 0x6d, TOp 0x51] [IData x, IData y, INum idx]) <$> elements [0x79, 0x7a]),
+      (2, (\op -> pickRoll op [IData x, IData y, INum idx]) <$> elements [0x79, 0x7a]),
       (2, shuffleSnip)
     ]
 
@@ -1897,10 +1940,26 @@ limitSnip :: SigCtx -> Gen Snippet
 limitSnip ctx =
   frequency $
     [ (2, (\k -> Snippet (replicate k (TOp 0x61) <> [TOp 0x51]) []) <$> elements [195, 199, 200, 201, 202]),
-      (1, (\k -> Snippet (replicate k (TOp 0x51) <> [TOp 0x74, TPush (INum (toInteger k)), TOp 0x9c]) []) <$> elements [997, 998, 999, 1000])
+      ( 1,
+        ( \k ->
+            Snippet
+              ( replicate k (TOp 0x51)
+                  <> [TOp 0x74, TPush (INum (toInteger k)), TOp 0x9c]
+              )
+              []
+        )
+          <$> elements [997, 998, 999, 1000]
+      )
     ]
       <> [(1, tapSigs <$> elements [1, 2, 3, 6]) | ctx == CtxTap]
+      <> [(1, reuse <$> elements [6, 8, 9, 10, 12, 20]) | ctx == CtxTap]
   where
+    -- one signature checked again and again: each check costs 50 of the
+    -- budget of the witness, which grows by less than that
+    reuse k =
+      Snippet
+        (concat (replicate k [TOp 0x76, TPush (IXOnly 1), TOp 0xad]) <> [TPush (IXOnly 1), TOp 0xac])
+        [ISig (KeyRef 1 True) 0 0]
     tapSigs k =
       Snippet
         (concat (replicate k [TPush (IXOnly 1), TOp 0xad]) <> [TOp 0x51])
@@ -1912,7 +1971,11 @@ limitSnip ctx =
 genProgMut :: SigCtx -> Prog -> Gen Prog
 genProgMut ctx p = do
   i <- choose (0, max 0 (length p.toks))
-  op <- frequency [(5, elements [0x61, 0x75, 0x76, 0x69, 0x87, 0xab, 0x00, 0x51, 0x63, 0x67, 0x68, 0xac, 0xae]), (1, choose (0, 255))]
+  op <-
+    frequency
+      [ (5, elements [0x61, 0x75, 0x76, 0x69, 0x87, 0xab, 0x00, 0x51, 0x63, 0x67, 0x68, 0xac, 0xae]),
+        (1, choose (0, 255))
+      ]
   item <- frequency [(3, IData <$> (edgeLength >>= bytesOf)), (1, INum <$> edgeNumber)]
   frequency
     [ (3, pure (withToks p (insertAt i (TOp op) p.toks))),
@@ -1922,7 +1985,14 @@ genProgMut ctx p = do
       (2, pure (withStack p (dropAt i p.stack))),
       (1, pure (withStack p (swapAt i p.stack))),
       (1, pure (withToks p (map nonMin p.toks))),
-      (1, (\b -> withToks p (p.toks <> [TBytes b])) <$> elements [B.singleton 0x4c, B.pack [0x05, 1, 2], B.pack [0x4d, 0xff]]),
+      ( 1,
+        (\b -> withToks p (p.toks <> [TBytes b]))
+          <$> elements
+            [ B.singleton 0x4c,
+              B.pack [0x05, 1, 2],
+              B.pack [0x4d, 0xff]
+            ]
+      ),
       (1, pure (withToks p ([TOp 0xab] <> p.toks)))
     ]
   where
@@ -1930,6 +2000,14 @@ genProgMut ctx p = do
     nonMin = \case
       TPush (INum n) | n > 16 || n < -1 -> TPush (INonMinimal n)
       t -> t
+
+-- | An output of data, of one push of this many bytes.
+nullData :: Int -> ByteString
+nullData n = B.singleton 0x6a <> pushWith PushShortest (B.replicate n 0x5a)
+
+-- | @OP_PICK@ or @OP_ROLL@ of the index on top of two items, then drops.
+pickRoll :: Word8 -> [Item] -> Snippet
+pickRoll op = Snippet [TOp op, TOp 0x75, TOp 0x6d, TOp 0x51]
 
 {- Blocks -}
 

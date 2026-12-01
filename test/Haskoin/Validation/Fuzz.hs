@@ -69,9 +69,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as T
 import Data.Time.Clock (diffUTCTime, getCurrentTime)
+import Haskoin.Util (encodeHex)
 import System.Environment (lookupEnv)
 import System.IO (Handle, IOMode (..), hFlush, stdout, withFile)
-import Haskoin.Util (encodeHex)
 import Test.QuickCheck (Gen, choose, elements, frequency, vectorOf)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
@@ -190,8 +190,16 @@ runTarget cfg t = withLog cfg.logFile $ \say -> do
   let numbers = [cfg.from .. cfg.from + cfg.cases - 1]
       batches = chunks cfg.batch numbers
       emptyReport = Report t.name cfg.seed 0 0 Map.empty Map.empty [] 0
-  say ("fuzz " <> t.name <> ": seed " <> tshow cfg.seed <> ", cases " <> tshow cfg.from <> " to "
-         <> tshow (cfg.from + cfg.cases - 1))
+  say
+    ( "fuzz "
+        <> t.name
+        <> ": seed "
+        <> tshow cfg.seed
+        <> ", cases "
+        <> tshow cfg.from
+        <> " to "
+        <> tshow (cfg.from + cfg.cases - 1)
+    )
   report <- foldM (runBatch say found) emptyReport batches
   end <- getCurrentTime
   ms <- reverse <$> readIORef found
@@ -213,8 +221,16 @@ runTarget cfg t = withLog cfg.logFile $ \say -> do
           say ("  shrunk: " <> t.describeCase small)
           say ("  node: " <> smallRes.node <> "\n  library: " <> smallRes.library <> "\n  hex: " <> smallRes.raw)
           modifyIORef' found ((n, t.describeCase small, smallRes) :)
-      say (t.name <> ": " <> tshow r'.ran <> " cases, " <> tshow r'.accepted <> " taken by both, "
-             <> tshow (sum r'.exclusions) <> " excluded")
+      say
+        ( t.name
+            <> ": "
+            <> tshow r'.ran
+            <> " cases, "
+            <> tshow r'.accepted
+            <> " taken by both, "
+            <> tshow (sum r'.exclusions)
+            <> " excluded"
+        )
       return r'
     count r res =
       r
@@ -246,9 +262,21 @@ runTarget cfg t = withLog cfg.logFile $ \say -> do
 -- | The lines of a report: the counts, then each difference.
 reportLines :: Report -> [Text]
 reportLines r =
-  [ "== " <> r.target <> ", seed " <> tshow r.seed <> ": " <> tshow r.ran <> " cases in "
-      <> tshow (round r.seconds :: Int) <> " s, " <> tshow r.accepted <> " taken by both, "
-      <> tshow (length r.mismatches) <> " differences, " <> tshow (sum r.exclusions) <> " excluded",
+  [ "== "
+      <> r.target
+      <> ", seed "
+      <> tshow r.seed
+      <> ": "
+      <> tshow r.ran
+      <> " cases in "
+      <> tshow (round r.seconds :: Int)
+      <> " s, "
+      <> tshow r.accepted
+      <> " taken by both, "
+      <> tshow (length r.mismatches)
+      <> " differences, "
+      <> tshow (sum r.exclusions)
+      <> " excluded",
     "  answers alike:"
   ]
     <> ["    " <> tshow n <> "  " <> k | (k, n) <- sortOn (Down . snd) (Map.toList r.reasons)]
