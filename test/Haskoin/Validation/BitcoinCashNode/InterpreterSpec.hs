@@ -13,6 +13,7 @@
 module Haskoin.Validation.BitcoinCashNode.InterpreterSpec
   ( spec,
     parseScript,
+    parseFlags,
     creditingTx,
     spendingTx,
   )

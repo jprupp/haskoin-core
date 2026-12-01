@@ -38,15 +38,26 @@ import Haskoin.Crypto.Hash (sha256)
 import Haskoin.Network.Constants (bch, bchRegTest, btc)
 import Haskoin.Network.Data (getNetworkTx)
 import Haskoin.Script.CashToken (NFToken (..), TokenCapability (..), TokenData (..), encodeTokenPrefix)
-import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), TxOut (..), nullOutPoint)
+import Haskoin.Transaction.Common
+  ( OutPoint (..),
+    Tx (..),
+    TxHash (..),
+    TxIn (..),
+    TxOut (..),
+    hexToTxHash,
+    nullOutPoint,
+  )
 import Haskoin.Util.Helpers (decodeHex)
+import Haskoin.Validation.BitcoinCashNode.InterpreterSpec (parseFlags, parseScript)
 import Haskoin.Validation.BitcoinCashNode.Transaction
+import Haskoin.Validation.BitcoinCashNode.Interpreter (ScriptFlags)
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..), UtxoView)
 import Test.Hspec
 
 spec :: Spec
 spec = describe "BCHN transaction rules" $ do
   vectorsSpec
+  endToEndSpec
   checkSpec
   contextualSpec
   sequenceSpec
@@ -149,6 +160,68 @@ vectorsSpec = describe "tx_valid.json and tx_invalid.json of the node" $ do
       `shouldBe` [ ("Coinbase of size 1", Left (TxCoinbaseLength 1)),
                    ("Coinbase of size 101", Left (TxCoinbaseLength 101))
                  ]
+
+-- | @transaction_tests.cpp@ whole: the rules of the transaction alone,
+-- then the script of each input with the flags of the vector, through
+-- 'scriptInputs' and 'checkScriptInput'. Each coin is at height 1 and worth
+-- the amount of the vector, or zero. Every valid vector passes both; every
+-- invalid one fails one of them. No vector is skipped.
+endToEndSpec :: Spec
+endToEndSpec = describe "tx_valid.json and tx_invalid.json end to end" $ do
+  valid <- runIO (readFullVectors "data/bchn_tx_valid.json")
+  invalid <- runIO (readFullVectors "data/bchn_tx_invalid.json")
+  it "passes every valid transaction, rules and scripts" $ do
+    length valid `shouldBe` 88
+    let failures =
+          [ (c, i, e)
+          | (c, coins, tx, flags) <- valid,
+            (i, Left e) <- zip [0 :: Int ..] (map (checkScriptInput flags) (scriptInputs tx coins))
+          ]
+    failures `shouldBe` []
+    [c | (c, _, tx, _) <- valid, isRight (if isCoinbase tx then checkRegularTransaction tx else checkCoinbase tx)]
+      `shouldBe` []
+  it "refuses every invalid transaction, by its rules or by a script" $ do
+    length invalid `shouldBe` 63
+    let verdict (_, coins, tx, flags) = case checkRegularTransaction tx of
+          Left _ -> "rules"
+          Right ()
+            | any (either (const True) (const False) . checkScriptInput flags) (scriptInputs tx coins) ->
+                "script"
+            | otherwise -> "valid" :: String
+        verdicts = map verdict invalid
+    [c | ((c, _, _, _), "valid") <- zip invalid verdicts] `shouldBe` []
+    (length (filter (== "rules") verdicts), length (filter (== "script") verdicts)) `shouldBe` (11, 52)
+
+-- | The vectors of a file with their coins and flags, each with the first
+-- line of the comment before it.
+readFullVectors :: FilePath -> IO [(T.Text, [Utxo], Tx, ScriptFlags)]
+readFullVectors path = do
+  rows <- either error id <$> eitherDecodeFileStrict' path
+  return (go True "" (rows :: [Value]))
+  where
+    go :: Bool -> T.Text -> [Value] -> [(T.Text, [Utxo], Tx, ScriptFlags)]
+    go _ _ [] = []
+    go afterTest comment (Array a : rest) = case toList a of
+      [String c] -> go False (if afterTest then c else comment) rest
+      [Array prevs, String hex, String flags] ->
+        let bytes = fromMaybe (error "hex") (decodeHex hex)
+            tx = either error id (runGet (getNetworkTx bch) bytes)
+            known = Map.fromList (map prevout (toList prevs))
+            coinOf i = fromMaybe (error "no coin") (Map.lookup i.outpoint known)
+         in (comment, map coinOf tx.inputs, tx, parseFlags (T.unpack flags)) : go True comment rest
+      _ -> go afterTest comment rest
+    go afterTest comment (_ : rest) = go afterTest comment rest
+    prevout :: Value -> (OutPoint, Utxo)
+    prevout v = case v of
+      Array p -> case toList p of
+        String h : Number n : String asm : more ->
+          let op = OutPoint (fromMaybe (error "txid") (hexToTxHash h)) (fromIntegral (round n :: Integer))
+              amount = case more of
+                [Number k] -> fromIntegral (round k :: Integer)
+                _ -> 0
+           in (op, Utxo {output = TxOut amount (parseScript (T.unpack asm)), height = 1, coinbase = False})
+        _ -> error "prevout"
+      _ -> error "prevout"
 
 bip143 :: T.Text -> T.Text
 bip143 h = "BIP143: wrong sighash (with FindAndDelete) = " <> h
