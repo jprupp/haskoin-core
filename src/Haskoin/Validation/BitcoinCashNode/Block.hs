@@ -210,7 +210,7 @@ blockSize b = 80 + varIntSize (length b.txs) + sum (map (fromIntegral . txSize) 
       | toInteger n <= 0xffffffff = 5
       | otherwise = 9
 
--- | @ComputeMerkleRoot@ of @consensus/merkle.cpp@: the root over the ids of
+-- | @ComputeMerkleRoot@ of @consensus\/merkle.cpp@: the root over the ids of
 -- the transactions, and whether some level pairs two equal hashes
 -- (mutation). The root of no transaction is zero, as in the node.
 blockMerkleRoot :: [Tx] -> (Hash256, Bool)

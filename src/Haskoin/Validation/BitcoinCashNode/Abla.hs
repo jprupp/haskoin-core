@@ -14,7 +14,7 @@
 -- Portability : POSIX
 --
 -- The adaptive block size limit of Bitcoin Cash (ABLA, CHIP-2023-04), a
--- port of @consensus/abla.cpp@ of Bitcoin Cash Node 29.2.0.
+-- port of @consensus\/abla.cpp@ of Bitcoin Cash Node 29.2.0.
 --
 -- Since May 2024 the largest block that the next block may be depends on
 -- the sizes of the blocks before it: a control size follows the sizes
@@ -24,7 +24,7 @@
 --
 -- The algorithm is a state that one block hands to the next. The node
 -- keeps it in its index of blocks; this library keeps nothing, so the state
--- is a plain value ('AblaState') and every function here is pure: a caller
+-- is a plain value, t'AblaState', and every function here is pure: a caller
 -- stores the state of each block with the block, and hands the state of the
 -- parent to 'nextBlockSizeLimit' to learn the limit of a new block.
 --
@@ -37,7 +37,7 @@
 -- parent and its own size. The first block whose limit comes from the
 -- state is the one above the activation block.
 --
--- While no block is larger than the control size times 1 / 1.5 (10,666,667
+-- While no block is larger than the control size times 1 \/ 1.5 (10,666,667
 -- bytes on the main network, where the control size starts at 16 MB), the
 -- control size stays at its floor and the buffer decays to its floor, so
 -- the state is the initial one with the size of the last block, and the
@@ -115,7 +115,7 @@ defaultConsensusBlockSize = 32000000
 maxConsensusBlockSize :: Word64
 maxConsensusBlockSize = 2000000000
 
--- | @muldiv@ of @abla.cpp@: @x * y / z@ in 128 bits. The node asserts that
+-- | @muldiv@ of @abla.cpp@: @x * y \/ z@ in 128 bits. The node asserts that
 -- the result fits in 64 bits and that @z@ is not zero; a valid
 -- configuration makes both true, and here a zero divisor gives zero.
 muldiv :: Word64 -> Word64 -> Word64 -> Word64

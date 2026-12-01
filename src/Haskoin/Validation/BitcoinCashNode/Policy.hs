@@ -21,8 +21,8 @@
 --
 -- The ports, in the order the node applies them:
 --
--- * 'isStandardTx' and 'areInputsStandard': @policy/policy.cpp@, with the
---   output forms of 'solver' (@script/standard.cpp@): pay to public key or
+-- * 'isStandardTx' and 'areInputsStandard': @policy\/policy.cpp@, with the
+--   output forms of 'solver' (@script\/standard.cpp@): pay to public key or
 --   to its hash, pay to script hash with a 20 or a 32-byte hash, bare
 --   multisig of at most 3 keys, data carrier, and since May 2026 any other
 --   locking script of at most 201 bytes (pay to script).
@@ -31,7 +31,7 @@
 --   the rules of "Haskoin.Validation.BitcoinCashNode.Transaction" between
 --   them.
 --
--- Every setting of the node that these rules read is a field of 'Policy',
+-- Every setting of the node that these rules read is a field of t'Policy',
 -- and 'defaultPolicy' holds the defaults of the node, each a constant named
 -- after the constant of the node.
 --
@@ -404,7 +404,7 @@ data Relay = Relay
 -- | The rules of @AcceptToMemoryPoolWorker@ that need no mempool, in the
 -- order of the node, up to the script check. The view holds the coins of
 -- the chain and of the mempool of the caller; a coin of the mempool has
--- the height of the next block (see 'Utxo'). The context is that of the
+-- the height of the next block (see t'Utxo'). The context is that of the
 -- next block.
 --
 -- The script check comes next, with the flags of relay: run it on each of

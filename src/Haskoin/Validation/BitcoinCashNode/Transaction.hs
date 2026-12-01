@@ -23,14 +23,14 @@
 -- Each function ports one function of the node, check by check and in the
 -- order of the node, so that the first refusal is the one the node gives:
 --
--- * 'checkRegularTransaction' and 'checkCoinbase': @consensus/tx_check.cpp@,
+-- * 'checkRegularTransaction' and 'checkCoinbase': @consensus\/tx_check.cpp@,
 --   the rules that need nothing but the transaction.
--- * 'contextualCheckTransaction' and 'isFinalTx': @consensus/tx_verify.cpp@,
+-- * 'contextualCheckTransaction' and 'isFinalTx': @consensus\/tx_verify.cpp@,
 --   the rules that need the height and the median time past.
 -- * 'sequenceLocks': BIP 68 relative lock times (@SequenceLocks@).
 -- * 'checkTxInputs': @Consensus::CheckTxInputs@, the coins spent: there,
 --   mature, spendable, and worth at least what is paid out.
--- * 'checkTxTokens': @consensus/tokens.cpp@, the CashTokens rules.
+-- * 'checkTxTokens': @consensus\/tokens.cpp@, the CashTokens rules.
 --
 -- = Only the rules of today
 --
@@ -43,9 +43,10 @@
 --
 -- = What is not here
 --
--- The script of each input. The node runs it after the rules of this module
--- ('ScriptInput' is what the script check needs), and only then counts the
--- signature checks of the transaction against 'maxTxSigChecks'. The relay
+-- The script of each input. The node runs it after the rules of this module,
+-- and a t'ScriptInput' holds what that check needs; only then does the node
+-- count the signature checks of the transaction against 'maxTxSigChecks'.
+-- The relay
 -- rules are in "Haskoin.Validation.BitcoinCashNode.Policy", and the rules of
 -- a block in "Haskoin.Validation.BitcoinCashNode.Block".
 --
@@ -315,7 +316,7 @@ rejectReason = \case
     "non-mandatory-script-verify-flag (Validation resources exceeded (SigChecks))"
 
 -- | The class of a refusal, as the node sends it in a @reject@ message
--- (@consensus/validation.h@).
+-- (@consensus\/validation.h@).
 data RejectCode
   = -- | @REJECT_INVALID@: against the rules of the chain.
     RejectInvalid
@@ -423,7 +424,7 @@ txId = txHash
 
 -- | A key that sorts transaction ids as the node does: as numbers, the most
 -- significant byte first, which is the order of their hexadecimal form
--- (@base_blob::Compare@). The derived 'Ord' of 'TxHash' compares the bytes
+-- (@base_blob::Compare@). The derived 'Ord' of t'TxHash' compares the bytes
 -- in the order they are stored, least significant first, and is not the
 -- order of the canonical transaction order.
 txIdKey :: TxHash -> ByteString
@@ -522,7 +523,7 @@ isFinalTx height time tx
 -- 9: the lock time against the height and the median time past of the
 -- parent (BIP 113), the minimum size, and the version. The mempool calls
 -- it with the height of the next block and the median time past of the
--- tip, which is what a 'ChainContext' for a transaction holds.
+-- tip, which is what a t'ChainContext' for a transaction holds.
 contextualCheckTransaction :: ChainContext -> Tx -> Either TxError ()
 contextualCheckTransaction ctx tx = do
   unless (isFinalTx ctx.height (fromIntegral ctx.medianTimePast) tx) $ Left TxNonFinal
@@ -642,7 +643,7 @@ firstTokenHeight net = case net.name of
   "bchreg" -> 1
   _ -> 0
 
--- | @CheckTxTokens@ of @consensus/tokens.cpp@, with tokens on and the
+-- | @CheckTxTokens@ of @consensus\/tokens.cpp@, with tokens on and the
 -- limit of upgrade 12 on commitments. Takes the height of the first block
 -- with tokens ('firstTokenHeight') and the coins spent, in the order of
 -- the inputs (none for a coinbase).
@@ -739,7 +740,7 @@ maxTokenTotal :: Integer
 maxTokenTotal = toInteger (maxBound :: Int64)
 
 -- | @CheckTokenData@ of @tokens.cpp@: of its checks, only the length of the
--- commitment can fail for a 'TokenData' that "Haskoin.Script.CashToken"
+-- commitment can fail for a t'TokenData' that "Haskoin.Script.CashToken"
 -- read. A fungible token holds no commitment, so the node does not check it.
 checkTokenData :: TokenData -> Either TxError ()
 checkTokenData t = case t.nft of
@@ -772,7 +773,7 @@ data ScriptInput = ScriptInput
   }
   deriving (Eq, Show)
 
--- | One 'ScriptInput' for each input of the transaction.
+-- | One t'ScriptInput' for each input of the transaction.
 scriptInputs :: Tx -> [Utxo] -> [ScriptInput]
 scriptInputs tx coins = [ScriptInput {tx, index = i, coins} | i <- [0 .. length tx.inputs - 1]]
 
