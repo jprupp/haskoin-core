@@ -160,3 +160,14 @@ mempoolSpec = describe "checkMempoolRules" $ do
     let odd' = tx {version = 3}
     accept defaultPolicy odd' `shouldBe` Left (TxNonstandardVersion 3)
     accept defaultPolicy {requireStandard = False} odd' `shouldBe` Left (TxRelayVersion 3)
+  -- found by the differential fuzzer: the node gives "64: bad-txns-nonfinal"
+  -- for a lock time of the next block, and "64: bad-txns-undersize"
+  it "reports the rules of the next block as nonstandard, with no penalty" $ do
+    let locked = tx {locktime = 1000, inputs = [(spend (op 1)) {sequence = 0}]}
+        e = TxRelayNonFinal
+    accept defaultPolicy locked `shouldBe` Left e
+    (rejectCode e, rejectReason e, dosScore e) `shouldBe` (RejectNonstandard, "bad-txns-nonfinal", 0)
+    accept defaultPolicy locked {locktime = 999} `shouldSatisfy` isRight
+    let small = TxRelayUndersize 64
+    (rejectCode small, rejectReason small, dosScore small) `shouldBe` (RejectNonstandard, "bad-txns-undersize", 0)
+    (rejectCode TxNonFinal, dosScore TxNonFinal) `shouldBe` (RejectInvalid, 10)

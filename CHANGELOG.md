@@ -195,9 +195,10 @@ instances besides `Serial`.
   release: `checkRegularTransaction` now walks the inputs as the node does
   under 120 of them, so a pair of duplicates before a null input is
   `bad-txns-inputs-duplicate`; and `acceptToMemoryPool` gives the refusals
-  of `contextualCheckTransaction` for the next block in the new
-  `TxContextualRelay`, nonstandard (`64:`) and with no penalty, as the node
-  does.
+  of `contextualCheckTransaction` for the next block as nonstandard (`64:`)
+  and with no penalty, as the node does (`TxRelayNonFinal`,
+  `TxRelayUndersize`, `TxRelayVersion`; the audit of the port found the
+  same).
 - **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
   a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
   constant memory. A snapshot is verified against the hashes that the node

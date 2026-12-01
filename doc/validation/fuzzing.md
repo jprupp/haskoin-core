@@ -248,8 +248,9 @@ of the library, each now fixed with its case as a test:
   the failures of `ContextualCheckTransaction` for the next block
   (`bad-txns-nonfinal`, `bad-txns-undersize`, `bad-txns-version`) as
   nonstandard (`64:`) with no penalty for the peer. The library gave them
-  as invalid (`16:`); `acceptToMemoryPool` now wraps them in
-  `TxContextualRelay` (`PolicySpec`).
+  as invalid (`16:`); `acceptToMemoryPool` now gives `TxRelayNonFinal`,
+  `TxRelayUndersize` and `TxRelayVersion` (`PolicySpec`). The audit of the
+  port by reading found the same, with the same fix.
 
 ## What it does not reach
 
