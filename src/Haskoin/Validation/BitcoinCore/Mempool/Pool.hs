@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -196,8 +197,7 @@ module Haskoin.Validation.BitcoinCore.Mempool.Pool
   )
 where
 
-import Control.Monad (foldM, forM, forM_, unless, when)
-import Control.Monad.State.Strict (State, evalState, gets, modify', runState, state)
+import Control.Monad (ap, foldM, forM, forM_, liftM, unless, when)
 import Data.ByteString qualified as B
 import Data.HashMap.Strict (HashMap)
 import Data.HashMap.Strict qualified as HM
@@ -527,7 +527,42 @@ data Pool = Pool
     rollingMinimumFeeRate :: !Double
   }
 
-type P = State Pool
+-- | The computations on a pool: a function from the pool before to a
+-- result and the pool after. It does what a state monad would, written out
+-- so that the library needs no monad transformer.
+newtype P a = P (Pool -> (a, Pool))
+
+instance Functor P where
+  fmap = liftM
+
+instance Applicative P where
+  pure a = P (\s -> (a, s))
+  (<*>) = ap
+
+instance Monad P where
+  P f >>= k = P $ \s -> case f s of
+    (a, s') -> case k a of
+      P g -> g s'
+
+-- | A step that reads and changes the state.
+state :: (Pool -> (a, Pool)) -> P a
+state = P
+
+-- | A part of the state.
+gets :: (Pool -> a) -> P a
+gets f = P (\s -> (f s, s))
+
+-- | Change the state, forcing the new one.
+modify' :: (Pool -> Pool) -> P ()
+modify' f = P (\s -> let !s' = f s in ((), s'))
+
+-- | Run on a pool: the result and the pool after.
+runState :: P a -> Pool -> (a, Pool)
+runState (P f) = f
+
+-- | Run on a pool: the result.
+evalState :: P a -> Pool -> a
+evalState m = fst . runState m
 
 -- | @CTxMemPool::CTxMemPool@. Refuses a size under 40 times the cluster
 -- size limit, as the node does at startup (a size of 0 is taken), and a

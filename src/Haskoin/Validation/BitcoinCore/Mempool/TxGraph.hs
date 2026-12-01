@@ -125,8 +125,7 @@ module Haskoin.Validation.BitcoinCore.Mempool.TxGraph
   )
 where
 
-import Control.Monad (forM, forM_, unless, when)
-import Control.Monad.State.Strict (State, gets, modify', runState, state)
+import Control.Monad (ap, forM, forM_, liftM, unless, when)
 import Data.Int (Int32, Int64)
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IM
@@ -313,7 +312,34 @@ data TxGraph k = TxGraph
     unlinked :: ![Int]
   }
 
-type G k = State (TxGraph k)
+-- | The computations on a graph: a function from the graph before to a
+-- result and the graph after. It does what a state monad would, written
+-- out so that the library needs no monad transformer.
+newtype G k a = G (TxGraph k -> (a, TxGraph k))
+
+instance Functor (G k) where
+  fmap = liftM
+
+instance Applicative (G k) where
+  pure a = G (\s -> (a, s))
+  (<*>) = ap
+
+instance Monad (G k) where
+  G f >>= k = G $ \s -> case f s of
+    (a, s') -> case k a of
+      G g -> g s'
+
+-- | A step that reads and changes the state.
+state :: (TxGraph k -> (a, TxGraph k)) -> G k a
+state = G
+
+-- | A part of the state.
+gets :: (TxGraph k -> a) -> G k a
+gets f = G (\s -> (f s, s))
+
+-- | Change the state, forcing the new one.
+modify' :: (TxGraph k -> TxGraph k) -> G k ()
+modify' f = G (\s -> let !s' = f s in ((), s'))
 
 -- | @MakeTxGraph@: an empty graph with a limit on the transactions of a
 -- cluster (taken between 1 and 64), a limit on the sum of their sizes, the
@@ -975,10 +1001,10 @@ makeAllAcceptableAt level = do
 -- The interface
 
 run :: G k a -> TxGraph k -> (a, TxGraph k)
-run = runState
+run (G f) = f
 
 run_ :: G k () -> TxGraph k -> TxGraph k
-run_ m g = snd (runState m g)
+run_ m g = snd (run m g)
 
 -- | @AddTransaction@: a new transaction with a key, a fee and a size (the
 -- size must be positive), in a cluster of its own. With a staging graph
