@@ -244,6 +244,11 @@ Read a file before any work on what its line names.
   `git archive`: run `git init` in the copy. No commit is needed.
 - A run under a memory limit: a clean `haskell-dev build` needs 1.2 GB for
   GHC, and each of the eight test processes about 100 MB.
+- A refactor that should change no compiled code, such as of an `INLINE`
+  writer: in a copy, run `stack build` before and after with `--ghc-options`
+  set to `-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file`,
+  and `cmp` the `.dump-simpl` files under `.stack-work/dist`. Equal files
+  need no timing.
 - A test of a cost: `timeout` around `evaluate`, as `taprootCostSpec` of
   `PsbtSpec.hs`. Size it so that the old code is 4 times over the limit and
   the right code takes a tenth of it at most, both built with `stack test`

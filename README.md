@@ -1449,6 +1449,11 @@ and keeps the objects of the other build: a plain `stack build` right after
 this folder uses it, such as the tests: a package that depends on haskoin-core
 builds its own copy. After the next change to a source, everything compiles
 again. Never time the library with `haskell-dev`: see [Benchmarks](#benchmarks).
+GHC also applies rewrite rules only with optimisation, so `haskell-dev test`
+runs the code that a rule replaces, never the code that it puts in its place.
+The rules of `putShortBytes` in `Haskoin.Util.Direct` write every hash of an
+optimised build, and `encodeShortDirect` runs their code in either build for
+the tests: give a new rule such a function and a test of it.
 
 `package.yaml` is the source of the package description. Change it rather than
 `haskoin-core.cabal`, which [hpack](https://github.com/sol/hpack) generates. Stack

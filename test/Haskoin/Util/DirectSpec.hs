@@ -13,13 +13,14 @@
 -- with 'runPutS' or 'runGetS', which is the code that the library ran
 -- before and that nothing here replaced. The first half checks the three
 -- monads operation by operation, on programs made of every method of
--- 'MonadPut' and 'MonadGet'. The second half checks the types: that
--- cereal, binary, 'Serial', 'encodeSerial' and 'decodeSerial' agree on the
--- bytes, read them back, and report the same error for bytes that are cut
--- short, changed or followed by others.
+-- 'MonadPut' and 'MonadGet' and chained in every way of 'Monad', on input
+-- that is whole, that arrives in pieces and that is lazy. The second half
+-- checks the types: that cereal, binary, 'Serial', 'encodeSerial' and
+-- 'decodeSerial' agree on the bytes, read them back, and report the same
+-- error for bytes that are cut short, changed or followed by others.
 module Haskoin.Util.DirectSpec (spec) where
 
-import Control.Monad (replicateM, unless)
+import Control.Monad (filterM, forM_, replicateM, unless)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Data.Binary qualified as Binary
 import Data.ByteArray qualified as BA
@@ -27,12 +28,14 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
+import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial (Serial (..))
 import Data.Serialize qualified as Cereal
 import Data.Typeable (Proxy (..), Typeable, typeRep)
 import Data.Word (Word16, Word32, Word64, Word8)
+import Foreign.Ptr (plusPtr)
 import Haskoin.Block
 import Haskoin.Crypto
 import Haskoin.Transaction
@@ -63,6 +66,14 @@ spec = do
           L.toStrict (runPutL (putShortBytes s)) `shouldBe` fromShort s
           encodeDirect (putShortBytes s) `shouldBe` fromShort s
           sizeDirect (putShortBytes s) `shouldBe` B.length (fromShort s)
+      -- Without optimisation the rules of putShortBytes do not fire, and
+      -- the test above runs the general code in every monad
+      prop "the code that the rewrite rules of putShortBytes run writes the bytes of a short byte string" $
+        forAll arbitraryBSS $ \s -> encodeShortDirect s === fromShort s
+      prop "encodeDirect and sizeDirect agree with runPutS on a serializer that binds, maps and applies" $
+        forAll (listOf arbitraryOp) $ \ops -> do
+          sizeDirect (passOn ops) `shouldBe` B.length (runPutS (passOn ops))
+          encodeDirect (passOn ops) `shouldBe` runPutS (passOn ops)
     describe "reading" $ do
       prop "decodeDirect gives the result of runGetS on the bytes that were written" $
         forAll arbitraryProgram $ \(steps, bytes) ->
@@ -80,6 +91,29 @@ spec = do
       prop "getDirect reads input that arrives in pieces as cereal does" $
         forAll arbitraryProgram $ \(steps, bytes) -> forAll (pieces bytes) $ \chunks ->
           feed (getDirect (mapM look steps)) chunks === feed (mapM look steps) chunks
+      prop "getDirect reads a lazy input of several pieces as cereal does" $
+        forAll arbitraryProgram $ \(steps, bytes) -> forAll arbitraryBS1 $ \more ->
+          forAll (lazyPieces bytes more) $ \chunks ->
+            Cereal.runGetLazyState (getDirect (mapM look steps)) (L.fromChunks chunks)
+              === Cereal.runGetLazyState (mapM look steps) (L.fromChunks chunks)
+      it "inside getDirect, remaining and isEmpty count the pieces of a lazy input after the first" $ do
+        let twoPieces = L.fromChunks [B.pack [1, 2], B.pack [3, 4, 5]]
+        -- two bytes read of five: the three of the second piece are left
+        Cereal.runGetLazyState (getDirect (getWord16le *> (toInteger <$> remaining))) twoPieces
+          `shouldBe` Right (3, L.pack [3, 4, 5])
+        Cereal.runGetLazyState (getDirect (getWord16le *> isEmpty)) twoPieces
+          `shouldBe` Right (False, L.pack [3, 4, 5])
+      it "getByteString gives a copy that holds no part of the input, in decodeDirect and in getDirect" $ do
+        let input = B.pack [1 .. 100]
+            tenAfterOne :: (MonadGet m) => m ByteString
+            tenAfterOne = skip 1 *> getByteString 10
+        -- the check itself sees bytes that lie in the input
+        filterM (inMemoryOf input) [B.drop 1 input] `shouldReturn` [B.drop 1 input]
+        direct <- either fail return (decodeDirect tenAfterOne input)
+        inCereal <- either fail return (Cereal.runGet (getDirect tenAfterOne) input)
+        direct `shouldBe` B.pack [2 .. 11]
+        inCereal `shouldBe` B.pack [2 .. 11]
+        filterM (inMemoryOf input) [direct, inCereal] `shouldReturn` []
       prop "getShortBytes reads what getByteString reads" $
         forAll arbitraryBS $ \bytes -> forAll (choose (-1, B.length bytes + 1)) $ \n -> do
           runGetS (getShortBytes n) bytes `shouldBe` toShort <$> runGetS (getByteString n) bytes
@@ -108,6 +142,13 @@ spec = do
         decodeSerial (runPutS (serialize tx)) `shouldBe` Right tx
         decodeTx (runPutS (serialize tx)) `shouldBe` Right tx
         decodeTx (runPutS (serialize tx) <> B.singleton 0) `shouldBe` Left trailing
+    -- a script that kept its bytes would keep a whole block in memory
+    prop "a transaction read from bytes holds none of them: its scripts and witness items are copies" $
+      forAll (arbitraryTx =<< arbitraryNetwork) $ \tx -> do
+        let bytes = runPutS (serialize tx)
+        forM_ [decodeTx bytes, Cereal.decode bytes, decodeSerial bytes] $ \result -> do
+          decoded <- either fail return result
+          filterM (inMemoryOf bytes) (scriptsAndItems decoded) `shouldReturn` []
     prop "encodeSerial and decodeSerial of an outpoint, compiled for it" $
       forAll arbitraryOutPoint $ \o -> do
         encodeSerial o `shouldBe` runPutS (serialize o)
@@ -136,6 +177,15 @@ spec = do
     trailing = "Failed reading: Trailing bytes after transaction\nEmpty call stack\n"
     stripped :: Tx -> Tx
     stripped (Tx v i o _ l) = Tx v i o [] l
+    scriptsAndItems :: Tx -> [ByteString]
+    scriptsAndItems tx = map (.script) tx.inputs <> map (.script) tx.outputs <> concat tx.witness
+
+-- | Whether the second bytes start in the memory of the first.
+inMemoryOf :: ByteString -> ByteString -> IO Bool
+inMemoryOf input part =
+  unsafeUseAsCStringLen input $ \(start, len) ->
+    unsafeUseAsCStringLen part $ \(at, _) ->
+      return (at >= start && at < start `plusPtr` len)
 
 -- | Two rounds of SHA-256 through the pure interface of crypton, as
 -- 'doubleSHA256' was written before it called the C code itself.
@@ -201,6 +251,18 @@ write op = case op of
   Lazy bs -> putLazyByteString (L.fromChunks bs)
   Short s -> putShortBytes s
   Flush -> flush
+
+-- | The operations written by a serializer that hands a number from each
+-- write to the next, through '>>=', '<*>' and 'fmap' in turn, and then
+-- writes the last number: the count of the operations. The serializers of
+-- the library chain their writes with '>>' alone.
+passOn :: (MonadPut m) => [Op] -> m ()
+passOn ops = foldl next (pure 0) (zip (cycle [0 :: Int, 1, 2]) ops) >>= putWord64le
+  where
+    next counted (way, op) = case way of
+      0 -> counted >>= \n -> (n + 1) <$ write op
+      1 -> (\n () -> n + 1) <$> counted <*> write op
+      _ -> fmap (+ 1) (counted <* write op)
 
 -- | One step of a parser: a method of 'MonadGet', or a few of them inside
 -- one of the methods that look ahead.
@@ -302,6 +364,16 @@ pieces bytes
   | otherwise = do
       n <- choose (1, B.length bytes)
       (B.take n bytes :) <$> pieces (B.drop n bytes)
+
+-- | The bytes and more after them, cut into pieces at random places. Half
+-- the time the first piece holds all the bytes: a parser that reads them
+-- then ends in the first piece, with input after it.
+lazyPieces :: ByteString -> ByteString -> Gen [ByteString]
+lazyPieces bytes more = do
+  n <- oneof [choose (1, B.length input), choose (B.length bytes, B.length input)]
+  (B.take n input :) <$> pieces (B.drop n input)
+  where
+    input = bytes <> more
 
 -- | Run a cereal parser on input that arrives in pieces and then ends. The
 -- result is the value with the input left over, or the error.

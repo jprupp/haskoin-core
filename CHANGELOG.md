@@ -128,6 +128,21 @@ cereal and binary instances of its type. See "Changed" below.
   form: one output in about 5,000. The properties on outputs, and the
   outputs of every generated transaction, almost never had one. On Bitcoin
   one output in nine is now a Taproot output.
+- **Tests of the direct reader and writer, and `encodeShortDirect`.** Four
+  parts of `Haskoin.Util.Direct` could change with every test passing, and
+  each has a test now. Inside `getDirect`, `isEmpty` and `remaining` answer
+  for the whole input, and only cereal knows whether more input follows the
+  piece at hand. Cereal knows it for a lazy input, and no test read one. No
+  serializer of the library binds a value, so no test ran `>>=`, `<*>` or
+  `fmap` of the two monads that write, and a fault there makes the buffer of
+  `encodeDirect` too short. `getByteString` copies its bytes, so that a
+  script kept from a block does not keep the whole block in memory: no test
+  looked. A test now checks it in `decodeTx`, `decodeSerial` and `decode` of
+  cereal. The rewrite rules of `putShortBytes` fire only in an optimised
+  build, so a build without optimisation never ran the code that writes
+  every hash of an optimised build: the new `encodeShortDirect` runs that
+  code in any build, for the tests. No byte that the library writes or reads
+  changed.
 
 ### Changed
 
