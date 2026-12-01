@@ -120,25 +120,26 @@ addConnection node addr kind = go (50 :: Int)
 
 spec :: Spec
 spec =
-  describe "Bitcoin Core 32.1 protocol, against the node" $
-    forM_ groups $ \g ->
-      describe g.label $
-        aroundPeerNode g.options (target g) $ do
-          forM_ g.scenarios $ \sc -> it sc.title $ \tg -> do
-            r <- timeout 180000000 (runScenario tg sc {envWith = coreVerdicts . sc.envWith})
-            case r of
-              Nothing -> expectationFailure "The scenario took more than three minutes"
-              Just (nodeSide, machineSide) -> machineSide `shouldBe` nodeSide
-          when (g.label == "a tip of six transactions") $
-            it "short ids of the library, as the node makes them" $ \tg -> do
-              (cb, blk) <- compactOfNode peer tg
-              let ours = compactBlock (shortIdKind net) <$> fmap (.nonce) cb <*> blk
-              fmap (.shortIds) ours `shouldBe` fmap (.shortIds) cb
-              fmap length (fmap (.shortIds) cb) `shouldBe` Just 5
-          when (null g.options) $
-            it "a connection to itself" $ \tg -> do
-              (nodeClosed, machineClosed) <- selfConnection tg full "outbound-full-relay"
-              (nodeClosed, machineClosed) `shouldBe` (True, True)
+  -- each group at the top, so that the test processes of haskell-dev
+  -- share them (slow-specs)
+  forM_ groups $ \g ->
+    describe ("Bitcoin Core 32.1 protocol, against the node: " <> g.label) $
+      aroundPeerNode g.options (target g) $ do
+        forM_ g.scenarios $ \sc -> it sc.title $ \tg -> do
+          r <- timeout 180000000 (runScenario tg sc {envWith = coreVerdicts . sc.envWith})
+          case r of
+            Nothing -> expectationFailure "The scenario took more than three minutes"
+            Just (nodeSide, machineSide) -> machineSide `shouldBe` nodeSide
+        when (g.label == "a tip of six transactions") $
+          it "short ids of the library, as the node makes them" $ \tg -> do
+            (cb, blk) <- compactOfNode peer tg
+            let ours = compactBlock (shortIdKind net) <$> fmap (.nonce) cb <*> blk
+            fmap (.shortIds) ours `shouldBe` fmap (.shortIds) cb
+            fmap length (fmap (.shortIds) cb) `shouldBe` Just 5
+        when (null g.options) $
+          it "a connection to itself" $ \tg -> do
+            (nodeClosed, machineClosed) <- selfConnection tg full "outbound-full-relay"
+            (nodeClosed, machineClosed) `shouldBe` (True, True)
 
 peer :: Peer
 peer = Peer {network = net, services = full, miner = minerAddress}

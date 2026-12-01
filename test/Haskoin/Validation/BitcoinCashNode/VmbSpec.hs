@@ -85,12 +85,13 @@ import Test.Hspec
 
 spec :: Spec
 spec = do
-  it "runs the sample of the VMB vectors of 2026 shipped in data/" $ do
-    sample <- either error id <$> A.eitherDecodeFileStrict' "data/bchn_vmb_sample.json"
-    tally <- runSample sample
-    report "sample" tally
-    tally.mismatches `shouldBe` []
-    (tally.checked, tally.passed, tally.outOfScope) `shouldBe` (887, 887, 0)
+  describe "the sample of the VMB vectors" $
+    it "runs the sample of the VMB vectors of 2026 shipped in data/" $ do
+      sample <- either error id <$> A.eitherDecodeFileStrict' "data/bchn_vmb_sample.json"
+      tally <- runSample sample
+      report "sample" tally
+      tally.mismatches `shouldBe` []
+      (tally.checked, tally.passed, tally.outOfScope) `shouldBe` (887, 887, 0)
   -- a group of its own for each pack, so that the test processes of
   -- haskell-dev share them (slow-specs)
   forM_ ["2026", "2025", "2023", "2022"] $ \p ->
