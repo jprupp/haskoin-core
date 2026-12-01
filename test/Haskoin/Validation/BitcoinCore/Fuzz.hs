@@ -1339,6 +1339,9 @@ genTx kind = do
       outs <- vectorOf nOut (if clean then genCleanOutput else genOutput)
       large <- case shape of
         LargeTx -> (: []) <$> genLargeOutput
+        -- a transaction of version 3 around its limit of 10,000 virtual
+        -- bytes
+        Truc -> frequency [(1, pure []), (1, (\n -> [OutSpec (VExact 0) (nullData n)]) <$> choose (9750, 9950))]
         -- bare multisig outputs, 80 of signature operation cost each,
         -- around the standard limit of 16,000
         SigOps -> do
@@ -1636,7 +1639,7 @@ genFutureOut = do
 genLargeOutput :: Gen OutSpec
 genLargeOutput =
   frequency
-    [ (2, OutSpec (VExact 0) . nullData <$> elements [99996, 99997, 100000, 100001, 399000]),
+    [ (2, OutSpec (VExact 0) . nullData <$> elements [99996, 99997, 100000, 100001, 399000, 999950]),
       (2, OutSpec VShare . (`B.replicate` 0xae) <$> elements [199, 200, 201, 1000]),
       (1, OutSpec VShare . (`B.replicate` 0xac) <$> elements [3999, 4000, 4001])
     ]

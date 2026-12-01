@@ -1125,7 +1125,9 @@ genTx _ = do
     _ -> do
       nIn <- case shape of
         Wide -> choose (5, 30)
-        _ -> frequency [(6, pure 1), (3, pure 2), (1, choose (3, 5))]
+        Clean -> frequency [(6, pure 1), (3, pure 2), (1, choose (3, 5))]
+        -- no input at all: Bitcoin Cash Node reads such a transaction
+        _ -> frequency [(60, pure 1), (30, pure 2), (10, choose (3, 5)), (1, pure 0)]
       inputsAndFunds <- mapM (genInput clean) [0 .. nIn - 1]
       let funds = concat [maybe [] pure f | (_, f) <- inputsAndFunds]
           hasTokens = any (isJust . (.token)) funds
