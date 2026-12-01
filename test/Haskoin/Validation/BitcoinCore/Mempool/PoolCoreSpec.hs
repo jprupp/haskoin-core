@@ -552,7 +552,12 @@ evictionSpec = describe "Full pool against Bitcoin Core" $
     -- Without the consistency check that a regtest node runs after every
     -- transaction, and which orders every cluster as a side effect: the
     -- node is then as lazy as on the main network, and so must the pool be.
-    ["-maxmempool=1", "-limitclustersize=20", "-limitancestorcount=100", "-limitdescendantcount=100", "-checkmempool=0"]
+    [ "-maxmempool=1",
+      "-limitclustersize=20",
+      "-limitancestorcount=100",
+      "-limitdescendantcount=100",
+      "-checkmempool=0"
+    ]
     (start small 480)
     $ it "evicts the same transactions when the mempool is full, and asks the same fee after"
     $ \s0 -> do
