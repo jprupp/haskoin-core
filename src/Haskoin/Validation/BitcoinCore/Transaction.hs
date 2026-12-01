@@ -76,6 +76,8 @@ module Haskoin.Validation.BitcoinCore.Transaction
     TxValidationResult (..),
     RejectReason (..),
     txResult,
+    rejectDetails,
+    txStateString,
 
     -- * Constants of the node
     maxBlockWeight,
@@ -144,6 +146,7 @@ import Data.Bytes.Serial (serialize)
 import Data.HashSet qualified as HashSet
 import Data.Int (Int64)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common (BlockHeight)
 import Haskoin.Transaction.Common
@@ -155,6 +158,7 @@ import Haskoin.Transaction.Common
     WitnessStack,
     nullOutPoint,
     txHash,
+    txHashToHex,
     txWeight,
     txWitnessHash,
   )
@@ -300,6 +304,54 @@ data TxError
     -- 'consensusFlags'), with the error of the interpreter. No block may
     -- hold the transaction.
     BlockScriptVerifyFlagFailed !Int !ScriptError
+  | -- | @txn-already-in-mempool@: the mempool holds this transaction, of the
+    -- same witness id (@MemPoolAccept::PreChecks@)
+    TxnAlreadyInMempool
+  | -- | @txn-same-nonwitness-data-in-mempool@: the mempool holds a
+    -- transaction of the same id and another witness
+    TxnSameNonwitnessDataInMempool
+  | -- | @txn-already-known@: an input is missing, and an output of the
+    -- transaction is in the coin set, which says it is in the chain
+    TxnAlreadyKnown
+  | -- | @bip125-replacement-disallowed@: the transaction spends what one of
+    -- the mempool spends where no replacement is allowed (a package given
+    -- to @testmempoolaccept@)
+    Bip125ReplacementDisallowed
+  | -- | @mempool min fee not met@: the fee, then the fee that the rate of a
+    -- full mempool asks for the size
+    MempoolMinFeeNotMet !Int64 !Int64
+  | -- | @TRUC-violation@: a rule of version 3 transactions that needs the
+    -- mempool, with the debug message of the node
+    MempoolTrucViolation !Text
+  | -- | @too many potential replacements@, with @ (including sibling
+    -- eviction)@ when the replacement is of a sibling: rule 5 of BIP 125
+    -- (whether it is, and the debug message)
+    TooManyPotentialReplacements !Bool !Text
+  | -- | @insufficient fee@, with @ (including sibling eviction)@ when the
+    -- replacement is of a sibling: rules 3 and 4 of BIP 125 (whether it
+    -- is, and the debug message)
+    InsufficientFee !Bool !Text
+  | -- | @too-large-cluster@: a cluster of the mempool would be over its
+    -- limits of count or size
+    TooLargeCluster
+  | -- | @replacement-failed@: the replacement does not improve the feerate
+    -- diagram, with the debug message
+    ReplacementFailed !Text
+  | -- | @bad-txns-spends-conflicting-tx@: the transaction spends an output
+    -- of one it replaces, with the debug message
+    SpendsConflictingTx !Text
+  | -- | @max feerate exceeded@: over the fee rate the caller allows
+    -- (@submitpackage@ with @maxfeerate@)
+    MaxFeerateExceeded
+  | -- | @missing-ephemeral-spends@: a child leaves the dust of a parent
+    -- unspent, with the debug message
+    EphemeralSpendsMissing !Text
+  | -- | @mempool full@: the transaction entered, and was trimmed out at
+    -- once (@AcceptSingleTransaction@: it may pass in a package)
+    MempoolFullReconsiderable
+  | -- | @mempool full@: a transaction of a package that was trimmed out at
+    -- once (@AcceptPackage@)
+    MempoolFull
   deriving (Eq, Show)
 
 -- | Why an input is not standard (@ValidateInputsStandardness@). The node
@@ -399,7 +451,23 @@ instance RejectReason TxError where
     MempoolScriptVerifyFlagFailed _ err -> withError "mempool-script-verify-flag-failed" err
     ScriptWitnessStripped _ err -> withError "mempool-script-verify-flag-failed" err
     BlockScriptVerifyFlagFailed _ err -> withError "block-script-verify-flag-failed" err
+    TxnAlreadyInMempool -> "txn-already-in-mempool"
+    TxnSameNonwitnessDataInMempool -> "txn-same-nonwitness-data-in-mempool"
+    TxnAlreadyKnown -> "txn-already-known"
+    Bip125ReplacementDisallowed -> "bip125-replacement-disallowed"
+    MempoolMinFeeNotMet _ _ -> "mempool min fee not met"
+    MempoolTrucViolation _ -> "TRUC-violation"
+    TooManyPotentialReplacements sibling _ -> "too many potential replacements" <> siblingNote sibling
+    InsufficientFee sibling _ -> "insufficient fee" <> siblingNote sibling
+    TooLargeCluster -> "too-large-cluster"
+    ReplacementFailed _ -> "replacement-failed"
+    SpendsConflictingTx _ -> "bad-txns-spends-conflicting-tx"
+    MaxFeerateExceeded -> "max feerate exceeded"
+    EphemeralSpendsMissing _ -> "missing-ephemeral-spends"
+    MempoolFullReconsiderable -> "mempool full"
+    MempoolFull -> "mempool full"
     where
+      siblingNote sibling = if sibling then " (including sibling eviction)" else ""
       withError prefix err = prefix <> " (" <> scriptErrorString err <> ")"
 
 -- | The class of a refusal, as the node gives it with its reject string.
@@ -440,6 +508,86 @@ txResult e = case e of
   InBelowOut _ _ -> TxConsensus
   FeeOutOfRange -> TxConsensus
   LooseCoinbase -> TxConsensus
+  TxnAlreadyInMempool -> TxConflict
+  TxnSameNonwitnessDataInMempool -> TxConflict
+  TxnAlreadyKnown -> TxConflict
+  Bip125ReplacementDisallowed -> TxMempoolPolicy
+  MempoolMinFeeNotMet _ _ -> TxReconsiderable
+  MempoolTrucViolation _ -> TxMempoolPolicy
+  TooManyPotentialReplacements _ _ -> TxMempoolPolicy
+  InsufficientFee _ _ -> TxReconsiderable
+  TooLargeCluster -> TxMempoolPolicy
+  ReplacementFailed _ -> TxReconsiderable
+  SpendsConflictingTx _ -> TxConsensus
+  MaxFeerateExceeded -> TxMempoolPolicy
+  EphemeralSpendsMissing _ -> TxMempoolPolicy
+  MempoolFullReconsiderable -> TxReconsiderable
+  MempoolFull -> TxMempoolPolicy
+
+-- | The debug message that the node gives with a refusal of this
+-- transaction, empty where it gives none: what @testmempoolaccept@ shows
+-- after the reject string in @reject-details@, and @sendrawtransaction@ in
+-- its error. Amounts are written by @FormatMoney@.
+rejectDetails :: Tx -> TxError -> Text
+rejectDetails tx e = case e of
+  PrematureSpendOfCoinbase depth -> "tried to spend coinbase at depth " <> showT depth
+  InBelowOut vin vout -> "value in (" <> money vin <> ") < value out (" <> money vout <> ")"
+  NonStandardInputs why -> case why of
+    Bip54SigOps -> "non-witness sigops exceed bip54 limit"
+    UnknownScript i -> "input " <> showT i <> " script unknown"
+    UndefinedWitnessProgram i -> "input " <> showT i <> " witness program is undefined"
+    P2shScriptSigMalformed i err -> "p2sh scriptsig malformed (input " <> showT i <> ": " <> scriptErrorString err <> ")"
+    RedeemScriptMissing i -> "input " <> showT i <> " P2SH redeemscript missing"
+    RedeemScriptSigOps i n -> "p2sh redeemscript sigops exceed limit (input " <> showT i <> ": " <> showT n <> " > 15)"
+  DustWithFee -> "tx with dust output must be 0-fee"
+  TooManySigOps n -> showT n
+  MinRelayFeeNotMet fee needed -> showT fee <> " < " <> showT needed
+  MempoolMinFeeNotMet fee needed -> showT fee <> " < " <> showT needed
+  TrucTooBig size ->
+    "version=3 tx " <> txHashToHex (txHash tx) <> " (wtxid=" <> txHashToHex (txWitnessHash tx)
+      <> ") is too big: " <> showT size <> " > 10000 virtual bytes"
+  MempoolScriptVerifyFlagFailed i _ -> inputNote i
+  ScriptWitnessStripped i _ -> inputNote i
+  BlockScriptVerifyFlagFailed i _ -> inputNote i
+  MempoolTrucViolation m -> m
+  TooManyPotentialReplacements _ m -> m
+  InsufficientFee _ m -> m
+  ReplacementFailed m -> m
+  SpendsConflictingTx m -> m
+  EphemeralSpendsMissing m -> m
+  _ -> ""
+  where
+    showT :: (Show a) => a -> Text
+    showT = T.pack . show
+    inputNote i = case drop i tx.inputs of
+      input : _ ->
+        T.concat
+          [ "input ",
+            showT i,
+            " of ",
+            txHashToHex (txHash tx),
+            " (wtxid ",
+            txHashToHex (txWitnessHash tx),
+            "), spending ",
+            txHashToHex input.outpoint.hash,
+            ":",
+            showT input.outpoint.index
+          ]
+      [] -> ""
+    money :: Integer -> Text
+    money n =
+      let q = abs n `div` 100000000
+          r = abs n `mod` 100000000
+          digits = T.justifyRight 8 '0' (showT r)
+          trimmed = T.dropWhileEnd (== '0') (T.drop 2 digits)
+       in (if n < 0 then "-" else "") <> showT q <> "." <> T.take 2 digits <> trimmed
+
+-- | @ValidationState::ToString@: the reject string, then the debug message
+-- after a comma if there is one.
+txStateString :: Tx -> TxError -> Text
+txStateString tx e = case rejectDetails tx e of
+  "" -> rejectReason e
+  d -> rejectReason e <> ", " <> d
 
 -- | @MAX_BLOCK_WEIGHT@: the most that a block may weigh (BIP 141).
 maxBlockWeight :: Int
