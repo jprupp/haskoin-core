@@ -207,6 +207,7 @@ readFullVectors path = do
         let bytes = fromMaybe (error "hex") (decodeHex hex)
             tx = either error id (runGet (getNetworkTx bch) bytes)
             known = Map.fromList (map prevout (toList prevs))
+            coinOf :: TxIn -> Utxo
             coinOf i = fromMaybe (error "no coin") (Map.lookup i.outpoint known)
          in (comment, map coinOf tx.inputs, tx, parseFlags (T.unpack flags)) : go True comment rest
       _ -> go afterTest comment rest
