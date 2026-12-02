@@ -196,6 +196,9 @@ validChecksums =
       "A12UEL5L"
     ),
     ( Bech32,
+      "a12uel5l"
+    ),
+    ( Bech32,
       "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs"
     ),
     ( Bech32,
@@ -244,10 +247,14 @@ invalidChecksums =
     "li1dgmt3",
     "de1lg7wt\xFF",
     -- The rest of the invalid strings of BIP 173
+    "\x80\&1eym55h",
     "A1G7SGD8",
     "10a06t8",
     "1qzzfhee",
     -- The invalid strings of BIP 350
+    " 1xj0phk",
+    "\DEL1g6xzxy",
+    "\x80\&1vctc34",
     "an84characterslonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11d6pts4",
     "qyrz8wqd2c9m",
     "1qyrz8wqd2c9m",

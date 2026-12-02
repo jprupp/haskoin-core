@@ -20,6 +20,7 @@ extra-source-files:
     data/block_100000.hex
     data/bip341.json
     data/bip39_vectors.json
+    data/cashaddr_token_types.json
     data/cashtokens_prefix_invalid.json
     data/cashtokens_prefix_valid.json
     data/complex_psbt.json

@@ -20,6 +20,7 @@ import Data.List (isInfixOf)
 import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Word (Word8)
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
@@ -469,8 +470,7 @@ spec = do
       -- a standard script with one byte changed, or one too many or too few
       forAll ((,,) <$> arbitraryNetwork <*> elements standardShapes <*> arbitrary) $ \(net, hex, (i, w, cut)) -> do
         let good = fromJust (decodeHex hex)
-            k = i `mod` B.length good
-            changed = B.take k good <> B.singleton w <> B.drop (k + 1) good
+            changed = withByte (i `mod` B.length good) w good
             bytes = case cut `mod` (3 :: Int) of
               0 -> changed
               1 -> changed <> "\x00"
@@ -497,6 +497,23 @@ spec = do
         `shouldBe` Left "Could not decode address"
     it "fails on a script that is not standard" $
       scriptToAddressBS btc (fromJust (decodeHex "51")) `shouldSatisfy` isLeft
+    it "has no address for a standard script with one byte of its template changed" $
+      -- Each byte of the four templates in turn, but the hash: an opcode
+      -- becomes OP_NOP (61), and the length of the push one less (13 for
+      -- 14, 1f for 20), so that the script still parses. Bitcoin Core's
+      -- Solver gives such a script no kind, and so no address.
+      forM_ (zip standardShapes templateBytes) $ \(hex, changes) ->
+        forM_ changes $ \(i, w) ->
+          assertEqual (T.unpack hex <> ", byte " <> show i) Nothing $
+            eitherToMaybe (scriptToAddressBS btc (withByte i w (fromJust (decodeHex hex))))
+    it "has no address for a standard script with a byte more at its end, or without its last byte" $
+      forM_ standardShapes $ \hex -> do
+        let bytes = fromJust (decodeHex hex)
+        -- 61 is OP_NOP
+        assertEqual (T.unpack hex <> " and 61") Nothing $
+          eitherToMaybe (scriptToAddressBS btc (bytes <> "\x61"))
+        assertEqual (T.unpack hex <> " less a byte") Nothing $
+          eitherToMaybe (scriptToAddressBS btc (B.take (B.length bytes - 1) bytes))
     it "outputAddress has no address for a pay-to-public-key output" $
       outputAddress btc (PayPK compressedKey) `shouldBe` Nothing
     it "a script of the 256-bit script hash shape has no address on Bitcoin" $ do
@@ -907,6 +924,24 @@ base58Vectors =
     ("ecac89cad93923c02321", "EJDM8drfXA6uyA"),
     ("10c8511e", "Rt5zm"),
     ("00000000000000000000", "1111111111"),
+    -- 40 zero bytes, then 39 and a one
+    ( "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "1111111111111111111111111111111111111111"
+    ),
+    ( "00000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "1111111111111111111111111111111111111112"
+    ),
+    -- 86 zero bytes, then 12 more
+    ( "0000000000000000000000000000000000000000000000000\
+      \0000000000000000000000000000000000000000000000000\
+      \0000000000000000000000000000000000000000000000000\
+      \0000000000000000000000000ec39d04c37e71e5d591881f6",
+      "111111111111111111111111111111111111111111111111111111111111111111111111111111111111115TYzLYH1udmLdzCLM"
+    ),
+    ("271f359e", "zzzzy"),
+    ("271f359f", "zzzzz"),
+    ("271f35a0", "211111"),
+    ("271f35a1", "211112"),
     ( "000111d38e5fc9071ffcd20b4a763cc9ae4f252bb4e48fd66a835e252a\
       \da93ff480d6dd43dc62a641155a5",
       "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -1040,3 +1075,21 @@ standardShapes =
     "001476a04053bda0a88bda5177b86a15c3b29f559873",
     "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
   ]
+
+-- | For each script of 'standardShapes', each byte of its template that is
+-- not the hash, with a value that the template does not have there.
+templateBytes :: [[(Int, Word8)]]
+templateBytes =
+  [ -- OP_DUP OP_HASH160, a push of 20 bytes, OP_EQUALVERIFY OP_CHECKSIG
+    [(0, 0x61), (1, 0x61), (2, 0x13), (23, 0x61), (24, 0x61)],
+    -- OP_HASH160, a push of 20 bytes, OP_EQUAL
+    [(0, 0x61), (1, 0x13), (22, 0x61)],
+    -- OP_0 and a push of 20 bytes
+    [(0, 0x61), (1, 0x13)],
+    -- OP_0 and a push of 32 bytes
+    [(0, 0x61), (1, 0x1f)]
+  ]
+
+-- | The bytes with the byte at an index replaced.
+withByte :: Int -> Word8 -> ByteString -> ByteString
+withByte i w bytes = B.take i bytes <> B.singleton w <> B.drop (i + 1) bytes
