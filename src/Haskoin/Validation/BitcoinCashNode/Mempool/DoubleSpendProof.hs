@@ -92,6 +92,7 @@ import Data.Bytes.Serial (deserialize, serialize)
 import Data.Hashable (Hashable)
 import Data.String (fromString)
 import Data.List (findIndex)
+import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64)
 import Haskoin.Crypto.Hash (Hash256, addressHash, doubleSHA256)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), TxOut (..), txHash)
@@ -273,7 +274,10 @@ isPayToPubKeyHash s =
     && B.index s 23 == 0x88
     && B.index s 24 == 0xac
 
--- | The hash type of a signature: its last byte.
+-- | The hash type of a signature: its last byte, or 0 for the empty
+-- signature, as @GetHashType@ of @src/script/sigencoding.h@ in Bitcoin
+-- Cash Node 29.2.0, which the proof code calls. Every caller here tests
+-- for the empty signature first, as the node does.
 hashTypeOf :: ByteString -> Word32
 hashTypeOf sig = maybe 0 (fromIntegral . snd) (B.unsnoc sig)
 
@@ -334,7 +338,7 @@ spenderOf :: Tx -> Int -> ByteString -> Spender
 spenderOf tx i sig =
   Spender
     { txVersion = tx.version,
-      outSequence = maybe 0 (.sequence) (lookupList i tx.inputs),
+      outSequence = (input :: TxIn).sequence,
       lockTime = tx.locktime,
       hashPrevOutputs = if anyoneCanPay then zeroHash else hashOf (mapM_ (serialize . (.outpoint)) tx.inputs),
       hashSequence =
@@ -345,7 +349,12 @@ spenderOf tx i sig =
       pushData = [sig]
     }
   where
-    h = hashTypeOf sig
+    -- the node takes @tx.vin[inputIndex]@ of an index that it found
+    input = fromMaybe (error ("spenderOf: the transaction has no input " <> show i)) (lookupList i tx.inputs)
+    -- the node asserts that the signature is not empty (@hashTx@)
+    h = case B.unsnoc sig of
+      Just (_, b) -> fromIntegral b :: Word32
+      Nothing -> error "spenderOf: an empty signature"
     base = h .&. 0x1f
     anyoneCanPay = h .&. 0x80 /= 0
     single = base == 3
@@ -536,6 +545,8 @@ proofPossible view tx
       Just coin
         | not (isPayToPubKeyHash (snd (unwrapScriptPubKey coin.output.script))) -> (False, False)
         | otherwise ->
+            -- a signature that cannot be had counts as the hash type 0, as
+            -- @checkIsProofPossibleForAllInputsOfTx@ of @dsproof_validate.cpp@
             let h = either (const 0) hashTypeOf (p2pkhSignature tx n coin.output)
              in if h .&. 0x40 == 0
                   then (False, False)

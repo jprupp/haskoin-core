@@ -41,10 +41,12 @@ module Haskoin.Validation.BitcoinCashNode.Interpreter.Signature
 where
 
 import Crypto.Secp256k1 (compactSig, importCompactSig, importPubKey, normalizeSig, verifySig)
+import Control.Monad (guard, when)
 import Data.Bits (shiftL, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Word (Word32, Word8)
+import Data.Maybe (isJust)
+import Data.Word (Word32)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Crypto.Signature (hashToMsg, verifyCashSchnorr)
 import Haskoin.Util.Helpers (bsToInteger)
@@ -52,39 +54,45 @@ import Haskoin.Validation.BitcoinCashNode.Interpreter.Error
 import Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
 
 -- | The hash type of a signature: its last byte, or 0 for the empty
--- signature (@GetHashType@).
+-- signature, as the node does (@GetHashType@ of
+-- @src/script/sigencoding.h@ in Bitcoin Cash Node 29.2.0).
 sigHashTypeOf :: ByteString -> Word32
 sigHashTypeOf sig = maybe 0 (fromIntegral . snd) (B.unsnoc sig)
-
--- | The byte at a position, or 0 past the end. Every read of
--- 'isValidDERSignatureEncoding' is inside the string once the lengths are
--- checked, as in the node; the default only keeps the function total.
-at :: ByteString -> Int -> Word8
-at bytes i = maybe 0 fst (B.uncons (B.drop i bytes))
 
 -- | Is the signature, without its hash type, in strict DER
 -- (@IsValidDERSignatureEncoding@, BIP 66)?
 isValidDERSignatureEncoding :: ByteString -> Bool
-isValidDERSignatureEncoding sig =
-  size >= 8
-    && size <= 72
-    && at sig 0 == 0x30
-    && fromIntegral (at sig 1) == size - 2
-    && at sig 2 == 0x02
-    && lenR /= 0
-    && at sig 4 .&. 0x80 == 0
-    && lenR <= size - 7
-    && not (lenR > 1 && at sig 4 == 0 && at sig 5 .&. 0x80 == 0)
-    && at sig startS == 0x02
-    && lenS /= 0
-    && at sig (startS + 2) .&. 0x80 == 0
-    && startS + lenS + 2 == size
-    && not (lenS > 1 && at sig (startS + 2) == 0 && at sig (startS + 3) .&. 0x80 == 0)
-  where
-    size = B.length sig
-    lenR = fromIntegral (at sig 3)
-    startS = lenR + 4
-    lenS = fromIntegral (at sig (startS + 1))
+isValidDERSignatureEncoding sig = isJust $ do
+  -- the checks of the node, in its order: once the lengths are checked,
+  -- every byte read is inside the string, and a missing one fails the test
+  let size = B.length sig
+      byte = B.indexMaybe sig
+  guard (size >= 8 && size <= 72)
+  b0 <- byte 0
+  guard (b0 == 0x30)
+  b1 <- byte 1
+  guard (fromIntegral b1 == size - 2)
+  b2 <- byte 2
+  guard (b2 == 0x02)
+  lenR <- fromIntegral <$> byte 3
+  guard (lenR /= (0 :: Int))
+  b4 <- byte 4
+  guard (b4 .&. 0x80 == 0)
+  guard (lenR <= size - 7)
+  when (lenR > 1 && b4 == 0) $ do
+    b5 <- byte 5
+    guard (b5 .&. 0x80 /= 0)
+  let startS = lenR + 4
+  sTag <- byte startS
+  guard (sTag == 0x02)
+  lenS <- fromIntegral <$> byte (startS + 1)
+  guard (lenS /= (0 :: Int))
+  s0 <- byte (startS + 2)
+  guard (s0 .&. 0x80 == 0)
+  guard (startS + lenS + 2 == size)
+  when (lenS > 1 && s0 == 0) $ do
+    s1 <- byte (startS + 3)
+    guard (s1 .&. 0x80 /= 0)
 
 -- | Read an ECDSA signature as loosely as Bitcoin Core does
 -- (@ecdsa_signature_parse_der_lax@), to its 64 bytes of r and s. 'Nothing'
@@ -111,19 +119,18 @@ parseDerLax input = do
     slice from n = B.take n (B.drop from input)
     stripZeros = B.dropWhile (== 0)
     pad b = B.replicate (32 - B.length b) 0 <> b
-    tag t pos
-      | pos == inputlen || at input pos /= t = Nothing
-      | otherwise = Just (pos + 1)
-    seqLength pos
-      | pos == inputlen = Nothing
+    -- a position at the end of the input has no byte, which fails the parse
+    tag t pos = case B.indexMaybe input pos of
+      Just b | b == t -> Just (pos + 1)
+      _ -> Nothing
+    seqLength pos = B.indexMaybe input pos >>= seqLengthFrom pos
+    seqLengthFrom pos lenbyte
       | lenbyte .&. 0x80 /= 0 =
           let n = fromIntegral (lenbyte - 0x80)
            in if n > inputlen - (pos + 1) then Nothing else Just (pos + 1 + n)
       | otherwise = Just (pos + 1)
-      where
-        lenbyte = at input pos
-    intLength pos
-      | pos == inputlen = Nothing
+    intLength pos = B.indexMaybe input pos >>= intLengthFrom pos
+    intLengthFrom pos lenbyte
       | lenbyte .&. 0x80 /= 0 = do
           let n = fromIntegral (lenbyte - 0x80) :: Int
               start = pos + 1
@@ -142,8 +149,6 @@ parseDerLax input = do
           let len = fromIntegral lenbyte
               dataPos = pos + 1
            in if len > inputlen - dataPos then Nothing else Just (len, dataPos)
-      where
-        lenbyte = at input pos
 
 -- | The order of the curve.
 order :: Integer

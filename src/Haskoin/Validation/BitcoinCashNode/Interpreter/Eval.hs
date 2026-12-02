@@ -197,16 +197,22 @@ evalScript ::
 evalScript flags ctx nIn metrics0 stack0 script
   | B.length script > maxScriptSize = Left ErrScriptSize
   | otherwise = do
-      vm <- run env fuel 0 (newFrame 0 script) [] vm0
+      metrics1 <- limited
+      let vm0 = VM (Stack.fromList stack0) Stack.empty Map.empty metrics1 0
+      vm <- run env (fuelOf metrics1) 0 (newFrame 0 script) [] vm0
       return (Stack.toList vm.stack, vm.metrics)
   where
     vmLimitsOn = hasFlag flags enableMay2025
-    metrics1
-      | vmLimitsOn, Nothing <- metrics0.limits =
-          metrics0 {limits = Just (scriptLimits (hasFlag flags vmLimitsStandard) scriptSigSize)}
-      | otherwise = metrics0
-    scriptSigSize = maybe 0 (B.length . (.script)) (ctx.inputs V.!? nIn)
-    vm0 = VM (Stack.fromList stack0) Stack.empty Map.empty metrics1 0
+    -- The limits come from the size of the input script (@SetScriptLimits@
+    -- with @context->scriptSig().size()@); an index with no input in the
+    -- context fails with 'ErrUnknown', as in 'verifyScript', where a size
+    -- of 0 would have set made-up limits.
+    limited
+      | vmLimitsOn, Nothing <- metrics0.limits = case ctx.inputs V.!? nIn of
+          Just input ->
+            Right metrics0 {limits = Just (scriptLimits (hasFlag flags vmLimitsStandard) (B.length input.script))}
+          Nothing -> Left ErrUnknown
+      | otherwise = Right metrics0
     env =
       Env
         { flags = flags,
@@ -221,7 +227,8 @@ evalScript flags ctx nIn metrics0 stack0 script
           rangeError = if vmLimitsOn then ErrInvalidNumberRangeBigInt else ErrInvalidNumberRange64Bit
         }
     -- See "Why it ends" in the header.
-    fuel = case metrics1.limits of
+    fuelOf :: ScriptMetrics -> Int
+    fuelOf m = case m.limits of
       Just l | vmLimitsOn -> 2 * (fromIntegral (l.opCostLimit `quot` opcodeCost) + 2)
       _ -> 2 * (maxOpsPerScriptLegacy + 1) * (maxControlStackDepth + 1) * (maxScriptSize + 1)
 
