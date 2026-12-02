@@ -86,16 +86,17 @@ arbitraryWitnessAddress = do
   len <- choose (2, 40)
   ws <- vectorOf len arbitrary
   let bs = B.pack ws
-  -- the version and the length are always valid, so the other address
-  -- is never taken
-  maybe arbitraryWitnessScriptAddress return (witnessAddress ver bs)
+  -- the version and the length drawn are always valid: a refusal is a bug
+  -- of the generator or of 'witnessAddress', and must not be hidden by an
+  -- address of another kind
+  maybe (error ("arbitraryWitnessAddress: no address of version " <> show ver)) return (witnessAddress ver bs)
 
 -- | Arbitrary Taproot address: witness version 1 with a 32-byte program.
 -- 'arbitraryWitnessAddress' almost never draws that combination.
 arbitraryTaprootAddress :: Gen Address
 arbitraryTaprootAddress = do
   bs <- B.pack <$> vectorOf 32 arbitrary
-  maybe arbitraryWitnessScriptAddress return (witnessAddress 1 bs)
+  maybe (error "arbitraryTaprootAddress: no address of version 1 for 32 bytes") return (witnessAddress 1 bs)
 
 -- | Arbitrary pay-to-script-hash address with a 32-byte hash, the P2SH32 of
 -- Bitcoin Cash.
@@ -108,7 +109,7 @@ arbitraryTokenAddress :: Gen Address
 arbitraryTokenAddress = do
   (ver, len) <- elements [(2, 20), (3, 20), (3, 32)]
   bs <- B.pack <$> vectorOf len arbitrary
-  maybe arbitraryScript32Address return (cashAddress ver bs)
+  maybe (error ("arbitraryTokenAddress: no address of type " <> show ver)) return (cashAddress ver bs)
 
 -- | Arbitrary CashAddr of any type from 0 to 15 and any hash length that the
 -- CashAddr spec allows, from 20 to 64 bytes, to test the encoding beyond the
@@ -119,4 +120,4 @@ arbitraryCashAddress = do
   lbs <- elements [20, 24, 28, 32, 40, 48, 56, 64]
   ws <- vectorOf lbs arbitrary
   let bs = B.pack ws
-  maybe arbitraryScript32Address return (cashAddress ver bs)
+  maybe (error ("arbitraryCashAddress: no address of type " <> show ver)) return (cashAddress ver bs)

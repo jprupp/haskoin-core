@@ -320,7 +320,7 @@ arbitraryMSSigInputWith keyPair params net = do
   let out = PayMulSig (map snd ks) m
   (val, op, sh) <- arbitraryInputStuff net
   perm <- choose (0, n - 1)
-  let ksPerm = map fst . take m . concat . take 1 . drop perm $ permutations ks
+  let ksPerm = map fst . take m $ permutationAt "arbitraryMSSigInputWith" perm ks
   return (SigInput out val op sh Nothing, ksPerm)
 
 -- | Arbitrary t'SigInput' with 'ScriptOutput' of type 'PayScriptHash' and a
@@ -387,7 +387,7 @@ arbitrarySigningDataOf net sigis = do
   outs <- arbitraryOutputsWithin net (sum (map ((.value) . fst) uSigis)) no
   l <- arbitrary
   perm <- choose (0, length inps - 1)
-  let tx = Tx v (concat (take 1 (drop perm (permutations inps)))) outs [] l
+  let tx = Tx v (permutationAt "arbitrarySigningDataOf" perm inps) outs [] l
       keys = concatMap snd uSigis
   return (tx, map fst uSigis, keys)
 
@@ -453,7 +453,7 @@ arbitraryPartialTxs net = do
       keys <- vectorOf n arbitraryKeyPair
       perm <- choose (0, length keys - 1)
       let pubKeys = map snd keys
-          prvKeys = take nPrv . concat . take 1 . drop perm $ permutations (map fst keys)
+          prvKeys = take nPrv $ permutationAt "arbitraryPartialTxs" perm (map fst keys)
       let so = PayMulSig pubKeys m
       let h =
             fromMaybe
@@ -604,3 +604,12 @@ arbitraryPsbt net = do
         [ (\script -> [TapLeaf 0 0xc0 script]) <$> arbitraryScript,
           (\a b -> [TapLeaf 1 0xc0 a, TapLeaf 1 0xc0 b]) <$> arbitraryScript <*> arbitraryScript
         ]
+
+-- | The permutation of a list at a position of 'permutations', for a
+-- position drawn below the length of the list, which is at most the number
+-- of its permutations. A position past them is a bug of the generator that
+-- names itself, and raises an error rather than give an empty list.
+permutationAt :: String -> Int -> [a] -> [a]
+permutationAt caller perm xs = case drop perm (permutations xs) of
+  p : _ -> p
+  [] -> error (caller <> ": no permutation at position " <> show perm)
