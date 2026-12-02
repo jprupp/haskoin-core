@@ -279,13 +279,13 @@ buildMerkleRoot (t : ts)
     (root, mutated) = computeMerkleRoot t.get (map (.get) ts)
 
 -- | The root of a Merkle tree over its leaves, the first one given apart so
--- that there is always one, and whether
--- the tree is mutated: a port of @ComputeMerkleRoot@ of
--- @src/consensus/merkle.cpp@ in Bitcoin Core. Like it, it writes each level
--- over the one below in a single array, so it allocates that array and the
--- 32 bytes of each new hash, and nothing for the shape of the tree. A block
--- of 2,000 transactions takes 2,000 hashes; 'merkleTree' would also build a
--- node for each of them, which the root does not need.
+-- that there is always one, and whether the tree is mutated: a port of
+-- @ComputeMerkleRoot@ of @src\/consensus\/merkle.cpp@ in Bitcoin Core.
+-- Like it, it writes each level over the one below in a single array, so it
+-- allocates that array and the 32 bytes of each new hash, and nothing for
+-- the shape of the tree. A block of 2,000 transactions takes 2,000 hashes;
+-- 'merkleTree' would also build a node for each of them, which the root does
+-- not need.
 --
 -- Every level is checked for two equal siblings, as Core does when it is
 -- asked for the mutation flag: equal pairs can appear above the leaves. The
