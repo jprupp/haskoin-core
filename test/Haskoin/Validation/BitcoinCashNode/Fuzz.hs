@@ -98,7 +98,9 @@ import Haskoin.Validation.BitcoinCashNode.Transaction
   )
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
 import Haskoin.Validation.Fuzz
+import System.Environment (lookupEnv)
 import Test.QuickCheck (Gen, choose, elements, frequency, vectorOf)
+import Text.Read (readMaybe)
 
 {- The kinds of case -}
 
@@ -361,24 +363,26 @@ startTime = 1700000000
 walletAge :: Word32
 walletAge = 200
 
--- | The height of the chain the harness starts from. The regtest of Bitcoin
--- Cash Node enforces some old rules only from a height (@BIP65Height@ 1351,
--- @BIP66Height@ 1251, @CSVHeight@ 576 of its @chainparams.cpp@), where the
--- library enforces them from block 1 (its anchor of regtest is the genesis
--- block): the cases start above all of them. @BIP34Height@ is 100,000,000:
--- the node never asks a coinbase of regtest for its height (see the rules
--- of exclusion).
-startHeight :: Int
-startHeight = 1400
+-- | The height of the chain the harness starts from, by default. The
+-- regtest of Bitcoin Cash Node enforces some old rules only from a height
+-- (@CSVHeight@ 576, @BIP66Height@ 1251, @BIP65Height@ 1351 of its
+-- @chainparams.cpp@), and BIP 34 never; the library follows those heights
+-- ('lateRules' of 'bchRegTest'). @HASKOIN_FUZZ_START@ sets another start,
+-- to fuzz the chain below a height (it must be 250 or more, for the coins
+-- of the harness): the cases of a run are at heights from the start up,
+-- one more for each batch.
+defaultStartHeight :: Int
+defaultStartHeight = 1400
 
--- | Mine 'startHeight' blocks to 'anyoneScript' on a fixed clock, and read
--- them.
+-- | Mine the blocks to the start height to 'anyoneScript' on a fixed clock,
+-- and read them.
 startHarness :: Node -> IO Harness
 startHarness node = do
+  start <- maybe defaultStartHeight (max 250) . (>>= readMaybe) <$> lookupEnv "HASKOIN_FUZZ_START"
   _ <- rpc node "setmocktime" [Number (fromIntegral startTime)]
   addr <- maybe (fail "no address") return (addrToText bchRegTest (p2shAddr (addressHash (B.singleton 0x51))))
-  _ <- rpc node "generatetoaddress" [Number (fromIntegral startHeight), String addr]
-  hashes <- rpcBatch node [("getblockhash", [Number (fromIntegral h)]) | h <- [0 .. startHeight]]
+  _ <- rpc node "generatetoaddress" [Number (fromIntegral start), String addr]
+  hashes <- rpcBatch node [("getblockhash", [Number (fromIntegral h)]) | h <- [0 .. start]]
   blocks <- rpcBatch node [("getblock", [h]) | Right h <- hashes]
   rows <- forM (zip [0 ..] blocks) $ \(h, b) -> case b of
     Right v -> do
@@ -1155,7 +1159,8 @@ buildCase st kind c coins = case (kind, c) of
   (_, CBlock b) ->
     let built = buildAll [] (zip b.txs (coins <> repeat []))
         ids = Set.fromList [txHash tx | (tx, _) <- built]
-        view = Map.filterWithKey (\op _ -> not (Set.member op.hash ids)) (Map.unions [viewOf ss | (_, ss) <- built])
+        spentView = Map.unions [viewOf ss | (_, ss) <- built]
+        view = Map.filterWithKey (\op _ -> not (Set.member op.hash ids)) (Map.union spentView (chainCoinbases st))
      in BuiltBlock (assembleBlock st b.coinbase b.muts built) view
   where
     firstOr = \case
@@ -1164,6 +1169,18 @@ buildCase st kind c coins = case (kind, c) of
     buildAll acc [] = reverse acc
     buildAll acc ((spec, cs) : rest) =
       let r = buildTx st cs (map fst (reverse acc)) spec in buildAll (r : acc) rest
+
+-- | The coins of the coinbases of the chain that are still unspent, as the
+-- node holds them. A block of cases is checked against them too: a coinbase
+-- that repeats one of the chain has its transaction id, and the node, which
+-- checks BIP 30 on every block of regtest, refuses it (@bad-txns-BIP30@).
+chainCoinbases :: State -> Map.Map OutPoint Utxo
+chainCoinbases st =
+  Map.fromList
+    [ (op, Utxo (TxOut v anyoneScript) h True)
+    | (h, (op, v)) <- Map.toAscList st.coinbases,
+      not (Set.member h st.spent)
+    ]
 
 defaultCb :: CbSpec
 defaultCb = CbSpec {heightForm = 0, claimDelta = 0, padding = 2, extra = []}
@@ -1189,6 +1206,8 @@ libraryAnswer st = \case
       RejectInvalid -> "16"
       RejectNonstandard -> "64"
       RejectInsufficientFee -> "66"
+      RejectDuplicate -> "18"
+      RejectHighFee -> "256"
       RejectNone -> "0"
 
 nodeCall :: Built -> (Text, [Value])
@@ -1222,14 +1241,11 @@ nodeAnswer b = \case
       other -> T.pack (show other)
 
 -- | The rules that exclude a difference, each documented in
--- @doc/validation/fuzzing.md@.
+-- @doc/validation/fuzzing.md@: none on Bitcoin Cash. (BIP 34, which the
+-- node never asks of a block of regtest, was excluded until the library
+-- took the heights of regtest from 'lateRules' of the network.)
 exclusion :: Text -> Text -> Maybe Text
-exclusion _ libV
-  -- BIP 34 is never active on the regtest of the node (@BIP34Height@ is
-  -- 100,000,000), and always in the library; the node then checks BIP 30
-  -- instead, which the library leaves out where BIP 34 holds.
-  | libV == "bad-cb-height" = Just "BIP 34 is not active on the regtest of Bitcoin Cash Node"
-  | otherwise = Nothing
+exclusion _ _ = Nothing
 
 {- The target -}
 

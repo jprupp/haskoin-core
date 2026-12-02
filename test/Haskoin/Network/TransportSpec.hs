@@ -20,7 +20,7 @@
 module Haskoin.Network.TransportSpec (spec) where
 
 import Control.Monad (forM_, unless, when)
-import Control.Monad.State.Strict (StateT, evalStateT, get, gets, lift, modify', put)
+import StateT (StateT, evalStateT, get, gets, lift, modify', put)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.Secp256k1 (SecKey, secKey)
 import Crypto.Secp256k1.EllSwift (EllSwift (..), ellSwift, ellSwiftCreate)

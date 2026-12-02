@@ -478,7 +478,7 @@ stepMine ref = do
   hashes <- case mined of
     Right v -> return v
     Left (e :: RpcError) -> do
-      logLines <- nodeLog m.node 30
+      logLines <- nodeLogTail m.node 30
       fail ("the node mined no block: " <> show e <> "\n" <> logLines)
   hash <- case hashes of
     Array a | Just (String h) <- a V.!? 0 -> return h

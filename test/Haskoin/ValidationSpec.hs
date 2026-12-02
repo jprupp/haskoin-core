@@ -22,7 +22,7 @@ module Haskoin.ValidationSpec
   )
 where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 
 import Data.Bits (xor)
 import Data.ByteString (ByteString)
@@ -30,8 +30,9 @@ import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (deserialize, serialize)
-import Data.Either (isRight)
+import Data.Either (isLeft, isRight)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8)
 import Data.Word (Word32, Word64, Word8)
@@ -234,6 +235,8 @@ regtestSpec net = describe ("a regtest chain of " <> net.name) $ do
             fmap (const ()) (ctx.medianTimeAt 100) `shouldBe` Just ()
             ctx.medianTimeAt 99 `shouldBe` Nothing
             ctx.height `shouldBe` 103
+  -- the rules of today: the regtest of Bitcoin Cash starts BIP 68 only at
+  -- 576 ('lateRules'), so its case is the network without its late rules
   it "refuses the relative lock without the median time past it counts from" $
     case connectAll net atTop [b101, b102] of
       Left e -> expectationFailure e
@@ -244,7 +247,12 @@ regtestSpec net = describe ("a regtest chain of " <> net.name) $ do
                   medianTimePast = ctx102.medianTimePast + 1200,
                   medianTimeAt = const Nothing
                 }
-        processBlock net n.state ctx (utxoMapView n.coins) b103 `shouldSatisfy` either (const True) (const False)
+            today = net {lateRules = Nothing}
+        processBlock today n.state ctx (utxoMapView n.coins) b103 `shouldSatisfy` isLeft
+        -- below 576 on the regtest of Bitcoin Cash, as in the node, the
+        -- relative lock is not a rule of the block, and it is accepted
+        when (isJust net.lateRules) $
+          processBlock net n.state ctx (utxoMapView n.coins) b103 `shouldSatisfy` isRight
       Right _ -> expectationFailure "no block"
   it "gives the same result with the scripts in parallel, in steps, or known" $ do
     let ctx0 = ChainContext {height = 101, medianTimePast = top.header.timestamp, medianTimeAt = const Nothing}

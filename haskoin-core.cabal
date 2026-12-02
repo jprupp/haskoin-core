@@ -492,6 +492,7 @@ test-suite spec
       PeerWire
       ProtocolDiff
       ProtocolScenarios
+      StateT
       NodeFilesTool
       Paths_haskoin_core
   hs-source-dirs:

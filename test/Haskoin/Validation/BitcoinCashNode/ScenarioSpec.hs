@@ -154,7 +154,7 @@ schnorr n h
     k = if powMod ry ((fieldP - 1) `div` 2) fieldP == 1 then k0 else order - k0
     e = bsToInteger (bytesOf (sha256 (word256 rx <> pubOf n <> m))) `mod` order
     sig = word256 rx <> word256 ((k + e * x) `mod` order)
-    word256 v = let b = integerToBS v in B.replicate (32 - B.length b) 0 <> b
+    word256 v = let b = integerToBS (fromInteger v) in B.replicate (32 - B.length b) 0 <> b
     powMod :: Integer -> Integer -> Integer -> Integer
     powMod _ 0 _ = 1
     powMod b p md
@@ -551,7 +551,7 @@ ctorOrder = sortOn (txIdKey . txId)
 -- the canonical order.
 blockAt :: Network -> BlockHeader -> BlockHeight -> Word64 -> [Tx] -> Block
 blockAt network parent h fees txs =
-  Block {header = mineBlock network 0 header, txs = all'}
+  Block {header = fromMaybe (error "mineBlock") (mineBlock network 0 header), txs = all'}
   where
     all' = coinbaseAt h (blockSubsidy network h + fees) : ctorOrder txs
     header =

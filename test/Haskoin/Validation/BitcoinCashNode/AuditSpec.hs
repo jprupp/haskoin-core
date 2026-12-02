@@ -306,6 +306,8 @@ mempoolVerdictOf mtp coins tx =
       RejectInvalid -> "16"
       RejectNonstandard -> "64"
       RejectInsufficientFee -> "66"
+      RejectDuplicate -> "18"
+      RejectHighFee -> "256"
       RejectNone -> "0"
 
 -- | Block 103 with the transaction, over a tip.

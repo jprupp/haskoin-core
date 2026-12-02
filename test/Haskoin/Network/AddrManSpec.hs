@@ -14,7 +14,7 @@ module Haskoin.Network.AddrManSpec (spec) where
 import Control.Monad (forM, forM_, replicateM_, when)
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.ByteArray qualified as BA
-import Control.Monad.State.Strict (StateT, evalStateT, get, lift, modify, put, state)
+import StateT (StateT, evalStateT, get, lift, modify, put, state)
 import Data.Bits (shiftR)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B

@@ -1,4 +1,3 @@
-{-# OPTIONS_GHC -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints #-}
 
 -- |
 -- Module      : Haskoin.Validation.BitcoinCashNode.Interpreter

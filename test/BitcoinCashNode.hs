@@ -29,7 +29,6 @@ module BitcoinCashNode
     aroundPeerNode,
     peerAddress,
     listenForNode,
-    nodeLog,
 
     -- * Files of the node
     copyFromNode,
@@ -37,6 +36,7 @@ module BitcoinCashNode
     execNode,
     nodeName,
     nodeLog,
+    nodeLogTail,
 
     -- * Calls
     RpcError (..),
@@ -299,8 +299,8 @@ execNode (Node _ p) = exec p "bchnd"
 
 -- | The last lines that the node printed (its debug log, on its console):
 -- for the message of a failure that the node explains only there.
-nodeLog :: Node -> Int -> IO String
-nodeLog (Node _ p) n = podman ["logs", "--tail", show n, containerName p "bchnd"]
+nodeLogTail :: Node -> Int -> IO String
+nodeLogTail (Node _ p) n = podman ["logs", "--tail", show n, containerName p "bchnd"]
 
 -- | An error that the node gave for a call: the method, and the error.
 data RpcError = RpcError !Text !Value

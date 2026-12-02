@@ -161,20 +161,21 @@ numberModelSpec = describe "script numbers, against a model on Integer" $ do
     forAll wide $ \n -> B.unpack (encodeNum n) === modelEncode (toInteger (n :: Int64))
   it "writes every power of two, one less and one more, of both signs, as the model" $
     forM_ (filter inRange edges) $ \n -> B.unpack (encodeNum (fromInteger n)) `shouldBe` modelEncode n
-  prop "reads back what it writes, up to 8 bytes" $
-    forAll wide $ \n -> n /= minBound ==> decodeNum True 8 (encodeNum n) === Right n
-  prop "reads any bytes as the model, up to 8" $
-    forAll (chooseInt (0, 8) >>= \k -> vectorOf k arbitrary) $ \bytes ->
-      fmap toInteger (decodeNum False 8 (B.pack bytes)) === Right (modelDecode bytes)
+  prop "reads back what it writes, up to 5 bytes" $
+    forAll (choose (-(2 ^ (39 :: Int)) + 1, 2 ^ (39 :: Int) - 1)) $ \n ->
+      decodeNum True NumSize5 (encodeNum n) === Right n
+  prop "reads any bytes as the model, up to 5" $
+    forAll (chooseInt (0, 5) >>= \k -> vectorOf k arbitrary) $ \bytes ->
+      fmap toInteger (decodeNum False NumSize5 (B.pack bytes)) === Right (modelDecode bytes)
   prop "takes as minimal exactly what the model writes" $
     let byte = frequency [(3, elements [0, 0x80, 0x7f, 0xff, 1]), (1, arbitrary)]
      in forAll (chooseInt (0, 5) >>= (`vectorOf` byte)) $ \bytes ->
       let minimal = modelEncode (modelDecode bytes) == bytes
-       in either (const False) (const True) (decodeNum True 5 (B.pack bytes)) === minimal
+       in either (const False) (const True) (decodeNum True NumSize5 (B.pack bytes)) === minimal
   prop "refuses a number longer than the limit, whatever its value" $
-    forAll ((,) <$> chooseInt (0, 6) <*> chooseInt (0, 9)) $ \(limit, size) ->
+    forAll ((,) <$> arbitraryBoundedEnum <*> chooseInt (0, 9)) $ \(limit, size) ->
       let bytes = B.replicate size 1
-       in either (const False) (const True) (decodeNum False limit bytes) === (size <= limit)
+       in either (const False) (const True) (decodeNum False limit bytes) === (size <= numSizeBytes limit)
   prop "clamps to 32 bits as getint" $
     forAll wide $ \n ->
       toInteger (numToInt n) === max (-2147483648) (min 2147483647 (toInteger n))

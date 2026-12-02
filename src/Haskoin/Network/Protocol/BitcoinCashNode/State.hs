@@ -62,6 +62,7 @@ module Haskoin.Network.Protocol.BitcoinCashNode.State
     modify',
     options,
     env,
+    local,
     nowM,
     emit,
     send,
@@ -497,6 +498,11 @@ options = M (\(o, _) s es -> (o, s, es))
 -- | The environment.
 env :: M (Env 'Bchn)
 env = M (\(_, e) s es -> (e, s, es))
+
+-- | Run a handler with other options and environment, as @ProcessNewBlockHeaders@
+-- adds headers to the block index for the rest of a message.
+local :: ((Options, Env 'Bchn) -> (Options, Env 'Bchn)) -> M a -> M a
+local g (M f) = M (\r s es -> f (g r) s es)
 
 -- | The current time.
 nowM :: M Micros
