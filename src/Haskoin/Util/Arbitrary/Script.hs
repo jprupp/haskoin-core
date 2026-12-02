@@ -26,7 +26,7 @@ import Haskoin.Util.Arbitrary.Keys
 import Haskoin.Util.Arbitrary.Util
 import Test.QuickCheck
 
--- | Arbitrary 'Script' with random script ops.
+-- | Arbitrary t'Script' with random script ops.
 arbitraryScript :: Gen Script
 arbitraryScript = Script <$> listOf arbitraryScriptOp
 
@@ -228,11 +228,11 @@ arbitraryIntScriptOp =
 arbitraryPushDataType :: Gen PushDataType
 arbitraryPushDataType = elements [OPCODE, OPDATA1, OPDATA2, OPDATA4]
 
--- | Arbitrary 'SigHash' (including invalid/unknown sighash codes).
+-- | Arbitrary t'SigHash' (including invalid or unknown sighash codes).
 arbitrarySigHash :: Gen SigHash
 arbitrarySigHash = fromIntegral <$> (arbitrary :: Gen Word32)
 
--- | Arbitrary valid 'SigHash'. On a network with a fork id, the
+-- | Arbitrary valid t'SigHash'. On a network with a fork id, the
 -- 'SIGHASH_FORKID' flag is always set, since every signature there must
 -- carry it.
 arbitraryValidSigHash :: Network -> Gen SigHash
@@ -244,6 +244,8 @@ arbitraryValidSigHash net = do
   f2 <- elements [id, setAnyoneCanPay]
   return $ f1 $ f2 sh
 
+-- | Arbitrary t'SigHashFlag': one of the five flags, each alone, for the
+-- tests of the flag functions. 'arbitrarySigHash' draws whole sighash types.
 arbitrarySigHashFlag :: Gen SigHashFlag
 arbitrarySigHashFlag =
   elements
@@ -254,7 +256,7 @@ arbitrarySigHashFlag =
       SIGHASH_ANYONECANPAY
     ]
 
--- | Arbitrary message hash, private key and corresponding 'TxSignature'. The
+-- | Arbitrary message hash, private key and corresponding t'TxSignature'. The
 -- signature is generated deterministically using a random message and a random
 -- private key.
 arbitraryTxSignature :: Network -> Gen (TxHash, SecKey, TxSignature)
@@ -342,7 +344,7 @@ arbitraryScriptOutput net =
       -- have CashAddr.
       ++ [arbitrarySH32Output | isJust net.cashAddrPrefix]
 
--- | Arbitrary 'ScriptOutput' of type 'PayPK', 'PayPKHash' or 'PayMS'
+-- | Arbitrary 'ScriptOutput' of type 'PayPK', 'PayPKHash' or 'PayMulSig'
 -- (Not 'PayScriptHash', 'DataCarrier', or SegWit)
 arbitrarySimpleOutput :: Gen ScriptOutput
 arbitrarySimpleOutput =
@@ -384,14 +386,14 @@ arbitraryWitOutput = do
   let bs = B.pack ws
   return $ PayWitness ver bs
 
--- | Arbitrary 'ScriptOutput' of type 'PayMS'.
+-- | Arbitrary 'ScriptOutput' of type 'PayMulSig'.
 arbitraryMSOutput :: Gen ScriptOutput
 arbitraryMSOutput = do
   (m, n) <- arbitraryMSParam
   keys <- map snd <$> vectorOf n arbitraryKeyPair
   return $ PayMulSig keys m
 
--- | Arbitrary 'ScriptOutput' of type 'PayMS', only using compressed keys.
+-- | Arbitrary 'ScriptOutput' of type 'PayMulSig', only using compressed keys.
 arbitraryMSOutputC :: Gen ScriptOutput
 arbitraryMSOutputC = do
   (m, n) <- arbitraryMSParam
@@ -531,21 +533,22 @@ arbitraryMulSigSHInput net = do
   return $ ScriptHashInput (SpendMulSig sigs) (PayMulSig keys m)
 
 -- | Arbitrary 'ScriptInput' of type 'ScriptHashInput' containing a
--- 'RedeemScript' of type 'PayMulSig' and an input of type 'SpendMulSig'.
+-- 'RedeemScript' of type 'PayMulSig' and an input of type 'SpendMulSig',
+-- only using compressed keys.
 arbitraryMulSigSHInputC :: Network -> Gen ScriptInput
 arbitraryMulSigSHInputC net = do
   (keys, m) <- p2shMultisigC
   sigs <- vectorOf m (arbitraryTxSignatureEmpty net)
   return $ ScriptHashInput (SpendMulSig sigs) (PayMulSig keys m)
 
--- | Like 'arbitraryMulSigSHCInput' with no empty signatures.
+-- | Like 'arbitraryMulSigSHInput' with no empty signatures.
 arbitraryMulSigSHInputFull :: Network -> Gen ScriptInput
 arbitraryMulSigSHInputFull net = do
   (keys, m) <- p2shMultisig
   sigs <- map lst3 <$> vectorOf m (arbitraryTxSignature net)
   return $ ScriptHashInput (SpendMulSig sigs) (PayMulSig keys m)
 
--- | Like 'arbitraryMulSigSHCInput' with no empty signatures.
+-- | Like 'arbitraryMulSigSHInputC' with no empty signatures.
 arbitraryMulSigSHInputFullC :: Network -> Gen ScriptInput
 arbitraryMulSigSHInputFullC net = do
   (keys, m) <- p2shMultisigC

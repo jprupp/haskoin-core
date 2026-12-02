@@ -9,6 +9,14 @@
 -- Maintainer  : jprupp@protonmail.ch
 -- Stability   : experimental
 -- Portability : POSIX
+--
+-- Generators of the basic values that the other generators build on, and
+-- the identity tests that every spec runs on its types: a value must read
+-- back from what each of its encodings writes. 'testIdentity' takes the
+-- generators boxed by encoding, so that a spec states once which encodings a
+-- type has, and the compiler checks that the type has them. These are in the
+-- library and not in the test suite so that the packages built on it test
+-- their own types the same way.
 module Haskoin.Util.Arbitrary.Util
   ( arbitraryBS,
     arbitraryBS1,
@@ -71,15 +79,15 @@ arbitraryBS1 = pack <$> listOf1 arbitrary
 arbitraryBSn :: Int -> Gen ByteString
 arbitraryBSn n = pack <$> vectorOf n arbitrary
 
--- | Arbitrary 'ShortByteString'.
+-- | Arbitrary 'BSS.ShortByteString'.
 arbitraryBSS :: Gen BSS.ShortByteString
 arbitraryBSS = BSS.pack <$> arbitrary
 
--- | Arbitrary non-empty 'ShortByteString'
+-- | Arbitrary non-empty 'BSS.ShortByteString'
 arbitraryBSS1 :: Gen BSS.ShortByteString
 arbitraryBSS1 = BSS.pack <$> listOf1 arbitrary
 
--- | Arbitrary 'ShortByteString' of a given length
+-- | Arbitrary 'BSS.ShortByteString' of a given length
 arbitraryBSSn :: Int -> Gen BSS.ShortByteString
 arbitraryBSSn n = BSS.pack <$> vectorOf n arbitrary
 
@@ -103,16 +111,24 @@ arbitraryNetwork = elements allNets
 
 -- Helpers for creating Serial and JSON Identity tests
 
+-- | A generator of a type with 'Read' and 'Show', for 'testRead': the type
+-- must read back what it shows. A box hides the type, so that a spec lists
+-- generators of many types in one 'IdentityTests'.
 data ReadBox
   = forall a.
     (Read a, Show a, Eq a, T.Typeable a) =>
     ReadBox (Gen a)
 
+-- | A generator of a type with 'A.ToJSON' and 'A.FromJSON', for 'testJson':
+-- the type must read back its value and its encoding.
 data JsonBox
   = forall a.
     (Show a, Eq a, T.Typeable a, A.ToJSON a, A.FromJSON a) =>
     JsonBox (Gen a)
 
+-- | A generator of a network, or another parameter, and a value of a type
+-- with 'MarshalJSON', for @testMarshalJson@. It draws the two together
+-- because a value may have a JSON form on some networks only.
 data MarshalJsonBox
   = forall s a.
     (Show a, Show s, Eq a, T.Typeable a, MarshalJSON s a) =>
@@ -130,11 +146,17 @@ data SerialBox
     (Show a, Eq a, T.Typeable a, Serial a, Cereal.Serialize a, Binary.Binary a) =>
     SerialBox (Gen a)
 
+-- | A generator of a parameter and a value of a type with 'Marshal', for
+-- @testMarshal@, drawn together as for t'MarshalJsonBox'.
 data MarshalBox
   = forall s a.
     (Show a, Show s, Eq a, T.Typeable a, Marshal s a) =>
     MarshalBox (Gen (s, a))
 
+-- | The identity tests of the types of a spec, one list of boxes for each
+-- encoding, for 'testIdentity'. Start from 'def', which has no test, and
+-- fill the lists the types need, so that a new encoding of a type is one
+-- box more and not a new test to write.
 data IdentityTests = IdentityTests
   { readTests :: [ReadBox],
     jsonTests :: [JsonBox],
@@ -174,7 +196,7 @@ testIdentity t = do
     forM_ t.marshalTests $
       \(MarshalBox g) -> testMarshal g
 
--- | Generate Read/Show identity tests
+-- | Generate Read\/Show identity tests
 testRead ::
   (Eq a, Read a, Show a, T.Typeable a) => Gen a -> Spec
 testRead gen =

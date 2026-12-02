@@ -40,6 +40,8 @@ arbitraryKeyPairC = do
   k <- wrapSecKey True <$> arbitrary
   return (k, derivePublicKey k)
 
+-- | Arbitrary t'Fingerprint': any four bytes, as the fingerprint of a parent
+-- key or of a master key in a derivation record may be.
 arbitraryFingerprint :: Gen Fingerprint
 arbitraryFingerprint = Fingerprint <$> arbitrary
 

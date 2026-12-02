@@ -45,6 +45,9 @@ arbitraryBitcoinAddress =
       arbitraryWitnessAddress
     ]
 
+-- | Arbitrary address that the network given can have: one of
+-- 'arbitraryBitcoinCashAddress' on a network with a CashAddr prefix, and one
+-- of 'arbitraryBitcoinAddress' on any other.
 arbitraryAddress :: Network -> Gen Address
 arbitraryAddress net =
   if isJust net.cashAddrPrefix
@@ -74,6 +77,9 @@ arbitraryWitnessPubKeyAddress = witnessPubKeyAddress <$> arbitraryHash160
 arbitraryWitnessScriptAddress :: Gen Address
 arbitraryWitnessScriptAddress = witnessScriptAddress <$> arbitraryHash256
 
+-- | Arbitrary SegWit address of a version from 1 to 16 and a program of 2 to
+-- 40 bytes, any that BIP 141 allows for those versions, mostly of no known
+-- meaning, to test that unknown versions pass through.
 arbitraryWitnessAddress :: Gen Address
 arbitraryWitnessAddress = do
   ver <- choose (1, 16)
@@ -91,6 +97,8 @@ arbitraryTaprootAddress = do
   bs <- B.pack <$> vectorOf 32 arbitrary
   maybe arbitraryWitnessScriptAddress return (witnessAddress 1 bs)
 
+-- | Arbitrary pay-to-script-hash address with a 32-byte hash, the P2SH32 of
+-- Bitcoin Cash.
 arbitraryScript32Address :: Gen Address
 arbitraryScript32Address = script32Address <$> arbitraryHash256
 
@@ -102,6 +110,9 @@ arbitraryTokenAddress = do
   bs <- B.pack <$> vectorOf len arbitrary
   maybe arbitraryScript32Address return (cashAddress ver bs)
 
+-- | Arbitrary CashAddr of any type from 0 to 15 and any hash length that the
+-- CashAddr spec allows, from 20 to 64 bytes, to test the encoding beyond the
+-- types in use.
 arbitraryCashAddress :: Gen Address
 arbitraryCashAddress = do
   ver <- choose (0, 15)
