@@ -342,11 +342,13 @@ spec = do
       tapTreeLeaves (MASTBranch (MASTBranch a b) c) `shouldBe` Just [leafOf 2 a, leafOf 2 b, leafOf 1 c]
       tapTreeLeaves a `shouldBe` Just [leafOf 0 a]
       tapTreeLeaves (MASTBranch a (MASTCommitment (mastCommitment b))) `shouldBe` Nothing
-    it "builds the tree back from its leaves, with the same commitment" $ do
-      let tree = MASTBranch (MASTBranch a b) c
-      fmap mastCommitment (tapTreeFromLeaves [leafOf 2 a, leafOf 2 b, leafOf 1 c]) `shouldBe` Just (mastCommitment tree)
-      fmap mastCommitment (tapTreeFromLeaves [leafOf 0 a]) `shouldBe` Just (mastCommitment a)
-      fmap mastCommitment (tapTreeFromLeaves [leafOf 1 a, leafOf 2 b, leafOf 2 c]) `shouldBe` Just (mastCommitment (MASTBranch a (MASTBranch b c)))
+    it "builds the tree back from its leaves, the older of two nodes on the left" $ do
+      -- As TaprootBuilder::Insert of Bitcoin Core joins them. The commitment
+      -- of a branch sorts its two children, so it cannot show their order.
+      tapTreeFromLeaves [leafOf 2 a, leafOf 2 b, leafOf 1 c] `shouldBe` Just (MASTBranch (MASTBranch a b) c)
+      tapTreeFromLeaves [leafOf 0 a] `shouldBe` Just a
+      tapTreeFromLeaves [leafOf 1 a, leafOf 2 b, leafOf 2 c] `shouldBe` Just (MASTBranch a (MASTBranch b c))
+      tapTreeFromLeaves [leafOf 1 c, leafOf 2 b, leafOf 2 a] `shouldBe` Just (MASTBranch c (MASTBranch b a))
     it "refuses leaves that do not make one tree" $ do
       tapTreeFromLeaves [] `shouldBe` Nothing
       tapTreeFromLeaves [leafOf 1 a] `shouldBe` Nothing
@@ -477,7 +479,7 @@ spec = do
               === (leafDepths tree, map (const True) proofs)
     prop "without a commitment is built back from the list of its leaves" $
       forAll (arbitraryMAST False) $ \tree ->
-        fmap mastCommitment (tapTreeFromLeaves =<< tapTreeLeaves tree) === Just (mastCommitment tree)
+        (tapTreeFromLeaves =<< tapTreeLeaves tree) === Just tree
     prop "lists its leaves with the depths they have" $
       forAll (arbitraryMAST False) $ \tree ->
         fmap (map (fromIntegral . (.depth))) (tapTreeLeaves tree) === Just (leafDepths tree)
@@ -967,7 +969,7 @@ testTreeLeaves testData =
   forM_ (tspkGiven testData).mast $ \theMAST -> do
     let leaves = tapTreeLeaves theMAST
     leaves `shouldSatisfy` isJust
-    fmap mastCommitment (tapTreeFromLeaves =<< leaves) `shouldBe` Just (mastCommitment theMAST)
+    (tapTreeFromLeaves =<< leaves) `shouldBe` Just theMAST
 
 newtype SpkGiven = SpkGiven {unSpkGiven :: TaprootOutput}
 

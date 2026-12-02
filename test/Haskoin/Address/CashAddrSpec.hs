@@ -6,6 +6,8 @@ module Haskoin.Address.CashAddrSpec (spec) where
 
 import Control.Exception (evaluate)
 import Control.Monad
+import Data.Aeson (Value, withObject, (.:))
+import Data.Aeson.Types (Parser, listParser)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as Char8
@@ -133,6 +135,19 @@ spec = do
   describe "cashaddr larger test vectors" $
     forM_ (zip [0 ..] vectors) $ \(i, vec) ->
       it ("cashaddr test vector " <> show (i :: Int)) $ testCashAddr vec
+  describe "the token types file of Bitcoin Cash Node" $ do
+    -- src/test/data/cashaddr_token_types.json of Bitcoin Cash Node 29.2.0.
+    -- The types 0 and 1 are P2PKH and P2SH, 2 and 3 their token-aware
+    -- forms, and 15 a type that no address has.
+    tokenVectors <- runIO (readTestFileParser (listParser tokenVector) "cashaddr_token_types.json")
+    it "has the 67 addresses of the file" $
+      length tokenVectors `shouldBe` 67
+    it "reads each address to its prefix, type and payload, and writes them back to the address" $
+      forM_ tokenVectors $ \(addr, typ, hex) -> do
+        let payload = fromJust (decodeHex hex)
+            prefix = T.takeWhile (/= ':') addr
+        assertEqual (T.unpack addr) (Just (prefix, typ, payload)) (cash32decodeType addr)
+        assertEqual (T.unpack addr) (Just addr) (cash32encodeType prefix typ payload)
   describe "cashAddrDecode" $ do
     it "decodes a lowercase address with its prefix" $
       cashAddrDecode bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
@@ -312,9 +327,14 @@ testCashAddr (len, typ, addr, hex) = do
   assertEqual "Length doesn't match" len (Char8.length pay)
   assertEqual "Version doesn't match" typ ver
   assertEqual "Payload doesn't match" bs pay
+  assertEqual "Encoding doesn't match" (Just addr) (cash32encodeType (T.takeWhile (/= ':') addr) typ bs)
   where
     Just bs = decodeHex hex
     Just (_, ver, pay) = cash32decodeType addr
+
+-- | A vector of the token types file: the address, its type and its payload.
+tokenVector :: Value -> Parser (Text, CashVersion, Text)
+tokenVector = withObject "vector" $ \o -> (,,) <$> o .: "cashaddr" <*> o .: "type" <*> o .: "payload"
 
 -- | All vectors starting with @pref@ had the wrong version in the spec
 -- document.

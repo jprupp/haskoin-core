@@ -162,6 +162,22 @@ cereal and binary instances of its type. See "Changed" below.
   its last bit only is refused. A passphrase of 30 combining characters with
   nothing before them gives its seed, and 31 are refused. Each of these rules
   could be taken out with every test passing.
+- **Tests of the bytes that `scriptToAddressBS` reads, of the order of the
+  leaves of a Taproot tree, and the vectors that the specs had left out.**
+  `scriptToAddressBS` reads P2PKH, P2SH, P2WPKH and P2WSH by their bytes
+  before it parses a script. Only a property that changes one random byte
+  tested those checks: it changed byte 23 of P2PKH in about one case of 300,
+  so the suite passed most of the time with that check taken out. Fixed
+  tests now change each byte of the four templates in turn, and add or take
+  off a byte, and expect no address. `tapTreeFromLeaves` puts the older of
+  two nodes on the left, as Bitcoin Core does; its tests compared the
+  commitments of the trees, which sort the two children of a branch, and now
+  compare the trees. The specs now hold every vector of BIP 173 and BIP 350
+  (five strings were missing) and of the Base58 file of Bitcoin Core (seven
+  were missing). The 67 addresses of the token types file of Bitcoin Cash
+  Node are in `data/cashaddr_token_types.json`, and each is read and written
+  back; the vectors of the CashAddr specification are written back too,
+  where they were only read.
 
 ### Changed
 
