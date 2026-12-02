@@ -1337,7 +1337,7 @@ signerChecksSpec =
         otherPublic = compressedKey secretTwo
         (psbt, coins) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
         parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
-        coin = fromMaybe (TxOut 0 B.empty) (listToMaybe parent.outputs)
+        coin = firstOf "the outputs of the parent" parent.outputs
         withInput m = withInputs [m] psbt
         signer = keySigner secret.key
         signed m = signPsbt btc signer (withInput (recordOf public m))
@@ -2144,7 +2144,7 @@ signerScopeSpec =
         otherScript = encodeSerial (PayPKHash (addressHash (encodeSerial otherPublic)))
         (psbt, _) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
         parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
-        coin = fromMaybe (TxOut 0 B.empty) (listToMaybe parent.outputs)
+        coin = firstOf "the outputs of the parent" parent.outputs
         signatureCounts = mapM (fmap length . partialSignatures) . (.inputs)
 
     -- BIP 32 gives a key a depth of one byte, so no key is 256 steps below
@@ -2756,7 +2756,7 @@ inputByInputSpec =
           MASTBranch (MASTLeaf 0xc0 near) (MASTBranch (MASTLeaf 0xc0 far) (MASTLeaf 0xc0 (Script [OP_RETURN])))
         deepOutput = TaprootOutput publicThree.point (Just twoDepths)
         controlOf script =
-          mconcat . take 1 $
+          firstOf "the proofs of the leaf" $
             [ encodeControlBlock (0xc0 + keyParity (forceRight (taprootOutputKey deepOutput))) publicThree.point proof
             | (_, s, proof) <- getMerkleProofs twoDepths,
               s == script
@@ -2830,7 +2830,7 @@ inputByInputSpec =
                 (MASTBranch (MASTLeaf 0xc0 far) (MASTLeaf 0xc0 (Script [OP_RETURN])))
             output = TaprootOutput publicThree.point (Just tree)
             control script =
-              mconcat . take 1 $
+              firstOf "the proofs of the leaf" $
                 [ encodeControlBlock (0xc0 + keyParity (forceRight (taprootOutputKey output))) publicThree.point proof
                 | (_, s, proof) <- getMerkleProofs tree,
                   s == script
@@ -3130,7 +3130,7 @@ coinsSpec =
         program = PayWitnessPKHash (addressHash (encodeSerial public))
         (psbt, _) = spendingPsbt program
         parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
-        output = fromMaybe (TxOut 0 B.empty) (listToMaybe parent.outputs)
+        output = firstOf "the outputs of the parent" parent.outputs
         witnessOnly = withInputs [insertWitnessUtxo output Map.empty] psbt
         signatureCounts = mapM (fmap length . partialSignatures) . (.inputs)
         overTheLimit = "The coins hold more than 2100000000000000 satoshi, the most that the network has"
@@ -3263,3 +3263,11 @@ version2FieldsSpec =
       (encodeHex . encodePsbt <$> psbtOfMaps globals [] []) `shouldBe` Right "70736274ff01020402000000010401000105010001fb040200000000"
       psbtOfMaps globals [Map.empty] [] `shouldBe` Left "The PSBT has 1 inputs, and its global map counts 0"
       psbtOfMaps globals [] [Map.empty] `shouldBe` Left "The PSBT has 1 outputs, and its global map counts 0"
+
+-- | The first element of a fixture that must have one. An empty fixture
+-- raises an error that names it, so that each example that uses it fails
+-- there, rather than run on a value made up for the purpose.
+firstOf :: String -> [a] -> a
+firstOf what xs = case xs of
+  x : _ -> x
+  [] -> error ("PsbtSpec: " <> what <> " are empty")

@@ -240,8 +240,10 @@ spec = do
         tree = MASTBranch (MASTLeaf tapscriptLeafVersion leaf) (MASTLeaf tapscriptLeafVersion (Script [OP_1]))
         output = TaprootOutput internalKey (Just tree)
         outputKey = either error id (taprootOutputKey output)
-        -- empty when the tree has no leaf, which the test would then show
-        proof = concat [p' | (_, _, p') <- take 1 (getMerkleProofs tree)]
+        -- the tree has two leaves, and the proof is that of the first
+        proof = case getMerkleProofs tree of
+          [(_, _, p'), _] -> p'
+          other -> error ("TaprootSpec: the tree has " <> show (length other) <> " leaves, not two")
         spend = ScriptPathData {annex = Nothing, stack = ["aa", "bbbb"], script = leaf, extIsOdd = odd (keyParity outputKey), leafVersion = tapscriptLeafVersion, internalKey, control = proof, opaqueScript = Nothing}
         control = encodeControlBlock (tapscriptLeafVersion + keyParity outputKey) internalKey proof
         scriptBytes = runPutS (serialize leaf)
@@ -846,8 +848,9 @@ scriptOf = either error id . runGetS deserialize . hexBytes
 -- | The coin of 100,000 satoshi that the first input of a transaction
 -- spends, with the output script given in hex
 oneCoin :: Tx -> Text -> [(ScriptOutput, Word64, OutPoint)]
-oneCoin tx script =
-  [(either error id (decodeSerial (hexBytes script)), 100000, input.outpoint) | input <- take 1 tx.inputs]
+oneCoin tx script = case tx.inputs of
+  input : _ -> [(either error id (decodeSerial (hexBytes script)), 100000, input.outpoint)]
+  [] -> error "oneCoin: the transaction has no input"
 
 txOf :: Text -> Tx
 txOf = either error id . S.decode . hexBytes

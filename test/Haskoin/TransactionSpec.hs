@@ -389,8 +389,9 @@ testDetSignTx net (tx, sigis, prv) =
     verify1 = verifyStdTx net tx verData
     verify2 = verifyStdTx net txSigP verData
     verify3 = verifyStdTx net txSigC verData
-    txSigP = either error id $ signTx net tx sigis (map (.key) (drop 1 prv))
-    txSigC = either error id $ signTx net txSigP sigis (map (.key) (take 1 prv))
+    (firstKey, otherKeys) = splitKeys "testDetSignTx" prv
+    txSigP = either error id $ signTx net tx sigis (map (.key) otherKeys)
+    txSigC = either error id $ signTx net txSigP sigis [firstKey.key]
     sigData SigInput {..} = (script, value, outpoint)
     verData = map sigData sigis
 
@@ -403,10 +404,11 @@ testDetSignNestedTx net (tx, sigis, prv) =
     verify3 = verifyStdTx net txSigC verData
     txSigP =
       either error id $
-        signNestedWitnessTx net tx sigis ((.key) <$> drop 1 prv)
+        signNestedWitnessTx net tx sigis ((.key) <$> otherKeys)
     txSigC =
       either error id $
-        signNestedWitnessTx net txSigP sigis ((.key) <$> take 1 prv)
+        signNestedWitnessTx net txSigP sigis [firstKey.key]
+    (firstKey, otherKeys) = splitKeys "testDetSignNestedTx" prv
     verData = handleSegwit <$> sigis
     handleSegwit (SigInput s v o _ _)
       | isSegwit s = (either error id (toP2SH =<< encodeOutput s), v, o)
@@ -1887,3 +1889,10 @@ signerSpec =
       signTx btc (withWitness two [[]]) [sigi] [k1.key] `shouldBe` Left "Invalid number of witness stacks"
       signTx btc (withWitness two [[]]) [SigInput wsh 100000 (coinAt 1) sigHashAll (Just ms)] [k1.key] `shouldBe` Left "Invalid number of witness stacks"
       signTx btc two [sigi] [k1.key] `shouldSatisfy` isRight
+
+-- | The first key of a generated list and the others. The generators give
+-- one key at least; an empty list raises an error that names the test.
+splitKeys :: String -> [PrivateKey] -> (PrivateKey, [PrivateKey])
+splitKeys name keys = case keys of
+  k : ks -> (k, ks)
+  [] -> error (name <> ": no private key")

@@ -835,9 +835,12 @@ spec = do
           where
             leaf =
               Script $
-                [op | key <- take 1 keys, op <- [opPushData (xOnly key), OP_CHECKSIG]]
-                  <> concat [[opPushData (xOnly s), OP_CHECKSIGADD] | s <- drop 1 keys]
+                [opPushData (xOnly firstKey), OP_CHECKSIG]
+                  <> concat [[opPushData (xOnly s), OP_CHECKSIGADD] | s <- otherKeys]
                   <> [asked, OP_NUMEQUAL]
+            (firstKey, otherKeys) = case keys of
+              first : rest -> (first, rest)
+              [] -> error "multisigCoin: no key"
             coinTree = TaprootOutput {internalKey = internal, mast = Just (MASTLeaf tapscriptLeafVersion leaf)}
             coinOut = TxOut value (encodeSerial (either error id (taprootScriptOutput coinTree)))
             leafOf = Just (leafHash tapscriptLeafVersion leaf, 0xffffffff)
@@ -1149,8 +1152,8 @@ spec = do
     -- signature. The digest of a Taproot signature covers the annex (BIP
     -- 341), so no block holds this one.
     it "do not verify a Taproot input with an annex that its signature does not cover" $ do
-      let annexed = [stack <> ["\x50hello"] | stack <- take 1 taprootKeySpend.witness]
-          withAnnex = taprootKeySpend {witness = annexed} :: Tx
+      stack : _ <- return taprootKeySpend.witness
+      let withAnnex = taprootKeySpend {witness = [stack <> ["\x50hello"]]} :: Tx
       verdicts btcRegTest taprootKeyCoin withAnnex `shouldBe` (False, [InputUndecided])
     -- No node takes a signature that does not verify, in any form
     it "say forged of a coin of one key spent in such a form with a signature that does not verify" $ do
