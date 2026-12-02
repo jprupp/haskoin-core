@@ -89,6 +89,7 @@ import qualified Data.List.NonEmpty as NE
 import Data.Bits ((.&.))
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
+import qualified Data.Vector as V
 import Haskoin.Block.Common
   ( Block (..),
     BlockHash (..),
@@ -198,10 +199,20 @@ compactOf h = do
         _ -> Nothing
   case (e.compactBlockOf h, e.blockData h <|> recent) of
     (Just cb, _) -> return (Just cb)
-    (Nothing, Just blk) -> do
-      nonce <- randomWord
-      return (Just (compactBlock ByTxId nonce blk))
+    (Nothing, Just blk) -> Just <$> compactOfBlock h blk
     (Nothing, Nothing) -> return Nothing
+
+-- | 'compactOf' for a block whose data the caller holds: the compact block
+-- that the program gave for its hash, or one built from the data, with a
+-- random nonce. It always has an answer, so no caller needs a fallback.
+compactOfBlock :: BlockHash -> Block -> M CompactBlock
+compactOfBlock h blk = do
+  e <- env
+  case e.compactBlockOf h of
+    Just cb -> return cb
+    Nothing -> do
+      nonce <- randomWord
+      return (compactBlock ByTxId nonce blk)
 
 -- | @FindNextBlocksToDownload@ (@src\/net_processing.cpp:646-750@): the
 -- blocks of the best chain of the peer that the node lacks and nobody is
@@ -672,11 +683,12 @@ receiveGetBlockTxn g
             | bi.status == HaveData -> getBlockData (InvVector InvBlock g.hash.get)
           _ -> ignore (netProcessing 2761 "getblocktxn for a block we don't have")
   where
-    sendBlockTransactions b
-      | any (\i -> fromIntegral i >= length b.txs) g.indexes =
-          misbehaving 100 (netProcessing 1592 "out-of-bound-tx-index")
-      | otherwise =
-          send (MBlockTxn (BlockTxn g.hash [tx | i <- g.indexes, tx <- take 1 (drop (fromIntegral i) b.txs)])) $
+    -- each index finds its transaction, or the request is out of bounds
+    sendBlockTransactions b =
+      case mapM (\i -> V.fromList b.txs V.!? fromIntegral i) g.indexes of
+        Nothing -> misbehaving 100 (netProcessing 1592 "out-of-bound-tx-index")
+        Just txs ->
+          send (MBlockTxn (BlockTxn g.hash txs)) $
             netProcessing 1603 "BLOCKTXN"
 
 -- | One block entry of a @getdata@ (@ProcessGetBlockData@,
@@ -713,7 +725,7 @@ getBlockData inv = do
         InvMerkleBlock -> filtered blk
         InvCompactBlock
           | canDirectFetch e && b.height + maxCmpctBlockDepth >= e.tip.height -> do
-              cb <- fromMaybe (compactBlock ByTxId 0 blk) <$> compactOf b.hash
+              cb <- compactOfBlock b.hash blk
               send (MCompactBlock cb) (netProcessing 1445 "CMPCTBLOCK in reply to getdata")
         _ -> send (MBlock blk) (netProcessing 1379 "BLOCK in reply to getdata")
       hc <- gets (.blocks.hashContinue)

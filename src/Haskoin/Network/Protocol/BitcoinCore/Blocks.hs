@@ -98,6 +98,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as NE
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Word (Word32)
+import qualified Data.Vector as V
 import Haskoin.Block.Common
   ( Block (..),
     BlockHash (..),
@@ -931,17 +932,17 @@ handleGetBlockTxn req = do
   if fromIntegral bi.height >= (fromIntegral e.tip.height - maxBlockTxnDepth :: Int)
     then case e.blockData req.hash of
       Nothing -> ignore $ netProcessing 4595 "getblocktxn for a block we don't have"
-      Just blk -> do
-        let n = fromIntegral (length blk.txs) :: Word32
-        if any (>= n) req.indexes
-          then do
-            let c = netProcessing 2849 "getblocktxn with out-of-bounds tx indices"
-            misbehaving c
-            ignore c
-          else do
-            let txs = [tx | i <- req.indexes, tx <- take 1 (drop (fromIntegral i) blk.txs)]
-            send (MBlockTxn (BlockTxn req.hash txs)) $
-              netProcessing 2860 "blocktxn"
+      Just blk ->
+        -- each index finds its transaction, or the request is out of bounds
+        let byIndex = V.fromList blk.txs
+         in case mapM (\i -> byIndex V.!? fromIntegral i) req.indexes of
+              Nothing -> do
+                let c = netProcessing 2849 "getblocktxn with out-of-bounds tx indices"
+                misbehaving c
+                ignore c
+              Just txs ->
+                send (MBlockTxn (BlockTxn req.hash txs)) $
+                  netProcessing 2860 "blocktxn"
     else getBlockData (InvVector InvWitnessBlock req.hash.get)
 
 -- | @blocktxn@ (line 5049) and @ProcessCompactBlockTxns@ (line 3697).
