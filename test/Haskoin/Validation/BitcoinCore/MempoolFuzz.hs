@@ -38,7 +38,7 @@ module Haskoin.Validation.BitcoinCore.MempoolFuzz
 where
 
 import BitcoinCore (Node)
-import Control.Exception (SomeException, evaluate, try)
+import Control.Exception (evaluate, try)
 import Control.Monad (foldM)
 import Data.IORef
 import Data.Int (Int64)
@@ -50,6 +50,7 @@ import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxOut (..), txHash)
 import Haskoin.Validation.BitcoinCore.CoreSpec (subsidy)
 import Haskoin.Validation.BitcoinCore.Mempool.NodeSpec
 import Haskoin.Validation.Fuzz
+import Test.HUnit.Lang (HUnitFailure)
 import Test.QuickCheck (Gen, choose, elements, frequency, listOf1, vectorOf)
 
 -- | A node, and the world of "Haskoin.Validation.BitcoinCore.Mempool.NodeSpec".
@@ -237,14 +238,16 @@ stateDiff ref = do
       return ("", "")
 
 -- | A step whose comparison fails inside (the pool against its model, or
--- the information of the pool, which the steps check themselves) is a
--- difference of the library: its message is the answer of the library.
+-- the information of the pool, which the steps check themselves with
+-- assertions) is a difference of the library: its message is the answer of
+-- the library. Any other exception, such as a node that went away, stops
+-- the run: it is no answer of the library.
 guarded :: IO (Text, Text) -> IO (Text, Text)
 guarded act = do
   r <- try (act >>= \x -> evaluate x)
   return $ case r of
     Right x -> x
-    Left (e :: SomeException) -> ("", T.take 3000 ("check failed: " <> T.pack (show e)))
+    Left (e :: HUnitFailure) -> ("", T.take 3000 ("check failed: " <> T.pack (show e)))
 
 coreMempoolTarget :: CoreMempoolHarness -> Target Scenario
 coreMempoolTarget (CoreMempoolHarness ref) =
