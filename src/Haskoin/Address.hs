@@ -564,7 +564,7 @@ addrFromJSON net =
       Just x -> return x
 
 -- | Convert address to human-readable string. Uses 'CashAddr' on Bitcoin Cash
--- networks, and 'Base58' or 'Bech32' on Bitcoin networks.
+-- networks, and 'Base58' or t'Bech32' on Bitcoin networks.
 addrToText :: Network -> Address -> Maybe Text
 addrToText net a
   | isJust net.cashAddrPrefix = addrToCash net a
@@ -600,7 +600,7 @@ addrToBase58 net = \case
 hasScript32 :: Network -> Bool
 hasScript32 net = isJust net.cashAddrPrefix
 
--- | Encode a SegWit address in the 'Bech32' or 'Bech32m' format of the
+-- | Encode a SegWit address in the v'Bech32' or 'Bech32m' format of the
 -- network. Fails on networks without SegWit and for other address kinds.
 addrToBech32 :: Network -> Address -> Maybe Bech32
 addrToBech32 net a = do
@@ -621,7 +621,7 @@ addrToCash net = \case
   OtherCashAddress v b -> cashAddrEncode net v b
   _ -> Nothing
 
--- | Parse 'Base58', 'Bech32' or 'CashAddr' address, depending on network.
+-- | Parse 'Base58', t'Bech32' or 'CashAddr' address, depending on network.
 -- A Bitcoin Cash network reads CashAddr and the legacy 'Base58' form, that
 -- of a P2SH32 address included ('addrToBase58').
 --
@@ -638,9 +638,17 @@ textToAddr :: Network -> Text -> Maybe Address
 textToAddr net txt =
   cashToAddr net txt <|> bech32ToAddr net txt <|> base58ToAddr net txt
 
+-- | Parse a CashAddr of the network, with or without its prefix, as
+-- 'cashAddrDecode' reads it. 'Nothing' on a network without CashAddr, and
+-- for text that is not a CashAddr of the network. One of the three readers
+-- that 'textToAddr' tries.
 cashToAddr :: Network -> Text -> Maybe Address
 cashToAddr net txt = uncurry cashAddress =<< cashAddrDecode net txt
 
+-- | Parse a SegWit address in the Bech32 or Bech32m format of the network,
+-- as 'segwitDecode' reads it, which checks that the checksum is the one
+-- that the witness version must use (BIP 350). 'Nothing' on a network
+-- without SegWit. One of the three readers that 'textToAddr' tries.
 bech32ToAddr :: Network -> Text -> Maybe Address
 bech32ToAddr net txt = do
   hrp <- net.bech32Prefix
