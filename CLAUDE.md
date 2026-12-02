@@ -270,7 +270,8 @@ Read a file before any work on what its line names.
   -p MemorySwapMax=0 --`): a failing one can take tens of GB (validation.md).
 - The release build of the benchmarks, apart from `haskell-dev`:
   `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`.
-  Git ignores that folder; `stack sdist` takes the same `--work-dir`.
+  Git ignores that folder; `stack sdist` takes the same `--work-dir`. Under
+  `systemd-run`, a pattern `-p '$2 == "x"'` must be written `$$2`.
 - A refactor that should change no compiled code (an `INLINE` writer): in a copy, `cmp` the `.dump-simpl` files of
   `stack build --ghc-options '-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file'` before and after.
 - A test of a cost: `timeout` around `evaluate`, as `taprootCostSpec` of
