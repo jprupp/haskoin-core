@@ -681,8 +681,10 @@ unlockOf env ctx i amount = \case
   LFuture _ _ -> ([], [])
   LRaw _ pushes -> (pushes, [])
   where
-    legacy (KeyRef n _) ht code = B.snoc (ecdsa (secretOf n) (legacySigHash ctx i code (fromIntegral ht))) ht
-    v0 (KeyRef n _) ht code = B.snoc (ecdsa (secretOf n) (witnessV0SigHash ctx i code amount (fromIntegral ht))) ht
+    legacy (KeyRef n _) ht code = B.snoc (ecdsa (secretOf n) (inRange (legacySigHash ctx i code (fromIntegral ht)))) ht
+    v0 (KeyRef n _) ht code =
+      B.snoc (ecdsa (secretOf n) (inRange (witnessV0SigHash ctx i code amount (fromIntegral ht)))) ht
+    inRange = fromMaybe (error ("Fuzz: the context has no input " <> show i))
 
 -- | The unlocking of an input as data, to change before it is written.
 data Unlocked = Unlocked

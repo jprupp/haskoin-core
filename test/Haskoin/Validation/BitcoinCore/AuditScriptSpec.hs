@@ -449,8 +449,9 @@ signature c ctx i plain item = case item of
           _ -> B.drop (offsetOf start) plain
         digest
           | one = oneHash
-          | isV0 c.kind = hashBytes (witnessV0SigHash ctx i code amount (fromIntegral ht))
-          | otherwise = hashBytes (legacySigHash ctx i code (fromIntegral ht))
+          | isV0 c.kind = hashBytes (inRange (witnessV0SigHash ctx i code amount (fromIntegral ht)))
+          | otherwise = hashBytes (inRange (legacySigHash ctx i code (fromIntegral ht)))
+        inRange = fromMaybe (error ("AuditScriptSpec: the context has no input " <> show i))
      in mutateEcdsa mut (B.snoc (ecdsaOver k digest) ht)
   Schnorr k ht pos mut ->
     let leaf
@@ -1098,7 +1099,10 @@ complete c = do
         ShWsh -> SigWitnessV0
         Tap -> SigTapscript
         _ -> SigBase
-      run = evalScript consensusFlags (txChecker ctx i) sigVersion emptyExecData first plain
+      checker = case txChecker ctx i of
+        Just ch -> ch
+        Nothing -> error ("AuditScriptSpec: the context has no input " <> show i)
+      run = evalScript consensusFlags checker sigVersion emptyExecData first plain
   return $ case (how, run, c.kind) of
     (1, Right (stack, _), k) | k /= SelfSig -> c {code = c.code <> replicate (length stack) (op 0x75) <> [op 0x51]}
     _ -> c

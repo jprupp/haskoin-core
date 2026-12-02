@@ -403,7 +403,7 @@ sigHashSpec = describe "sighash.json" $
               i <- toBoundedInteger idx :: Maybe Int
               hashType <- toBoundedInteger ht :: Maybe Int64
               ctx <- txContext t (map (const (TxOut 0 B.empty)) t.inputs)
-              return (legacySigHash ctx i script (fromIntegral hashType))
+              legacySigHash ctx i script (fromIntegral hashType)
         case parsed of
           Nothing -> assertFailure ("bad vector " <> T.unpack txHex)
           Just h -> encodeHex (B.reverse (fromShort h.get)) @?= expected

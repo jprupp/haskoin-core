@@ -81,7 +81,7 @@ import Haskoin.Validation.BitcoinCore.Interpreter.Signature
 verifyScript :: ScriptFlags -> TxContext -> Int -> Either ScriptError ()
 verifyScript flags ctx i = case (contextInput ctx i, contextSpent ctx i) of
   (Just input, Just coin) ->
-    verifyScriptWith flags (txChecker ctx i) input.script coin.script (contextWitness ctx i)
+    verifyScriptWith flags (checkerFor ctx i input coin) input.script coin.script (contextWitness ctx i)
   _ -> Left ErrUnknownError
 
 -- | @VerifyScript@ with a checker of your own: the input script, the
@@ -192,26 +192,26 @@ verifyTaproot flags checker witness program
         Nothing -> Left ErrWitnessProgramWitnessEmpty
         Just (stack1, control) -> case unsnocList stack1 of
           Nothing -> Left ErrWitnessProgramWitnessEmpty
-          Just (rest, script)
-            | controlSize < 33
-                || controlSize > 33 + 32 * 128
-                || (controlSize - 33) `mod` 32 /= 0 ->
-                Left ErrTaprootWrongControlSize
-            | otherwise -> do
-                let leafVersion = controlByte .&. 0xfe
-                    leaf = tapleafHash leafVersion script
-                when (not (verifyTaprootCommitment control program leaf)) $
-                  Left ErrWitnessProgramMismatch
-                let execData' = execData {tapleafHash = Just leaf}
-                if
-                  | leafVersion == 0xc0 ->
-                      executeWitnessScript flags checker SigTapscript execData' rest script
-                  | hasFlag VerifyDiscourageUpgradableTaprootVersion flags ->
-                      Left ErrDiscourageUpgradableTaprootVersion
-                  | otherwise -> Right ()
+          Just (rest, script) -> case B.uncons control of
+            -- the first byte is there whenever the size is right
+            Just (controlByte, _)
+              | controlSize >= 33
+                  && controlSize <= 33 + 32 * 128
+                  && (controlSize - 33) `mod` 32 == 0 -> do
+                  let leafVersion = controlByte .&. 0xfe
+                      leaf = tapleafHash leafVersion script
+                  when (not (verifyTaprootCommitment control program leaf)) $
+                    Left ErrWitnessProgramMismatch
+                  let execData' = execData {tapleafHash = Just leaf}
+                  if
+                    | leafVersion == 0xc0 ->
+                        executeWitnessScript flags checker SigTapscript execData' rest script
+                    | hasFlag VerifyDiscourageUpgradableTaprootVersion flags ->
+                        Left ErrDiscourageUpgradableTaprootVersion
+                    | otherwise -> Right ()
+            _ -> Left ErrTaprootWrongControlSize
             where
               controlSize = B.length control
-              controlByte = fromMaybe 0 (B.indexMaybe control 0)
   where
     -- The annex: a last item that starts with 0x50, when there are two
     -- items or more
@@ -305,7 +305,8 @@ verifyTaprootCommitment control program leaf = fromMaybe False $ do
   let internal = B.take 32 (B.drop 1 control)
       nodes = chunks32 (B.drop 33 control)
       root = foldl tapbranchHash (BA.convert leaf) nodes
-      parity = fromMaybe 0 (B.indexMaybe control 0) .&. 1
+  (controlByte, _) <- B.uncons control
+  let parity = controlByte .&. 1
   internalKey <- importXOnlyPubKey internal
   t <- tweak (taggedHash "TapTweak" (internal <> root))
   outputKey <- tweakAddXOnlyPubKey internalKey t
@@ -323,9 +324,15 @@ unsnocList xs = case reverse xs of
 
 -- | The checker of input @i@ of a transaction:
 -- @GenericTransactionSignatureChecker@ with the precomputed data of the
--- context.
-txChecker :: TxContext -> Int -> Checker
-txChecker ctx nIn =
+-- context. 'Nothing' for an index that has no input, or no output spent, in
+-- the context: the node asserts that the index is that of an input, and a
+-- checker of no input would sign an amount and a sequence made up.
+txChecker :: TxContext -> Int -> Maybe Checker
+txChecker ctx nIn = checkerFor ctx nIn <$> contextInput ctx nIn <*> contextSpent ctx nIn
+
+-- | 'txChecker' for the input at the index and the output it spends.
+checkerFor :: TxContext -> Int -> TxIn -> TxOut -> Checker
+checkerFor ctx nIn input coin =
   Checker
     { checkEcdsa = ecdsa,
       checkSchnorr = schnorr,
@@ -334,9 +341,8 @@ txChecker ctx nIn =
     }
   where
     tx = contextTx ctx
-    input = contextInput ctx nIn
-    amount = maybe 0 (.value) (contextSpent ctx nIn)
-    inputSequence = maybe 0 (.sequence) input
+    amount = coin.value
+    inputSequence = input.sequence
     -- CheckECDSASignature
     ecdsa :: ByteString -> ByteString -> ByteString -> SigVersion -> Bool
     ecdsa sig key code sigVersion
@@ -345,8 +351,8 @@ txChecker ctx nIn =
           Nothing -> False
           Just (body, hashType) ->
             let digest = case sigVersion of
-                  SigWitnessV0 -> witnessV0SigHash ctx nIn code amount (fromIntegral hashType)
-                  _ -> legacySigHash ctx nIn code (fromIntegral hashType)
+                  SigWitnessV0 -> witnessV0SigHashOf ctx nIn input code amount (fromIntegral hashType)
+                  _ -> legacySigHashOf ctx nIn input code (fromIntegral hashType)
              in verifyEcdsa body key (hashBytes digest)
     -- CheckSchnorrSignature
     schnorr :: ByteString -> ByteString -> SigVersion -> ExecData -> Either ScriptError ()

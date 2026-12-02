@@ -292,11 +292,15 @@ ecdsa k h = exportSig (signMsg k (fromMaybe (error "msg") (msg (hashBytes h))))
 -- | A legacy signature of input 0 over a script code, with the hash type
 -- byte that the digest is made with.
 legacySig :: SecKey -> ByteString -> Word8 -> TxContext -> ByteString
-legacySig k code ht ctx = B.snoc (ecdsa k (legacySigHash ctx 0 code (fromIntegral ht))) ht
+legacySig k code ht ctx = B.snoc (ecdsa k (inputZero (legacySigHash ctx 0 code (fromIntegral ht)))) ht
 
 -- | A signature of BIP 143 of input 0.
 v0Sig :: SecKey -> ByteString -> Word8 -> TxContext -> ByteString
-v0Sig k code ht ctx = B.snoc (ecdsa k (witnessV0SigHash ctx 0 code amount (fromIntegral ht))) ht
+v0Sig k code ht ctx = B.snoc (ecdsa k (inputZero (witnessV0SigHash ctx 0 code amount (fromIntegral ht)))) ht
+
+-- | The digest of input 0, which every transaction of these tests has.
+inputZero :: Maybe Hash256 -> Hash256
+inputZero = fromMaybe (error "CoreScriptSpec: the transaction has no input 0")
 
 -- | A signature of BIP 341 of input 0: of the key path, or of a leaf.
 schnorr :: SecKey -> Word8 -> Maybe ByteString -> Maybe (Word8, ByteString) -> TxContext -> ByteString

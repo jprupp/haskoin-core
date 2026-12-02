@@ -45,7 +45,9 @@ module Haskoin.Validation.BitcoinCore.Interpreter.SigHash
 
     -- * Digests
     legacySigHash,
+    legacySigHashOf,
     witnessV0SigHash,
+    witnessV0SigHashOf,
     schnorrSigHash,
     serializeScriptCode,
   )
@@ -57,7 +59,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Put (MonadPut, putByteString, putWord32le, putWord64le, runPutS)
 import Data.Bytes.Serial (serialize)
-import Data.Foldable (forM_)
 import Data.Maybe (fromMaybe)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
@@ -153,17 +154,24 @@ oneHash = "0100000000000000000000000000000000000000000000000000000000000000"
 -- @SignatureHash@ with @SigVersion::BASE@ and
 -- @CTransactionSignatureSerializer@. The hash type is the @int32_t@ of the
 -- node, as bits: in a script it is the last byte of the signature, but the
--- function takes any value, as the test vectors of the node do. The input index must be
--- that of an input; for any other, the digest is of no input.
-legacySigHash :: TxContext -> Int -> ByteString -> Word32 -> Hash256
-legacySigHash ctx nIn scriptCode hashType
+-- function takes any value, as the test vectors of the node do. 'Nothing'
+-- for an index that is not that of an input, where the node asserts: a
+-- digest of no input would be a value made up.
+legacySigHash :: TxContext -> Int -> ByteString -> Word32 -> Maybe Hash256
+legacySigHash ctx nIn scriptCode hashType =
+  (\signed -> legacySigHashOf ctx nIn signed scriptCode hashType) <$> ctx.inputs V.!? nIn
+
+-- | 'legacySigHash' with the input at the index, which the caller has
+-- found: it always has a digest.
+legacySigHashOf :: TxContext -> Int -> TxIn -> ByteString -> Word32 -> Hash256
+legacySigHashOf ctx nIn signed scriptCode hashType
   | single && nIn >= V.length ctx.outputs = oneHash
   | otherwise = doubleSHA256 . runPutS $ do
       putWord32le ctx.tx.version
       if anyoneCanPay
         then do
           putVarInt (1 :: Int)
-          forM_ (ctx.inputs V.!? nIn) (putInput nIn)
+          putInput nIn signed
         else do
           putVarInt (V.length ctx.inputs)
           V.imapM_ putInput ctx.inputs
@@ -223,18 +231,24 @@ serializeScriptCode scriptCode = do
 
 -- | The digest of BIP 143, of witness scripts of version 0:
 -- @SignatureHash@ with @SigVersion::WITNESS_V0@. The script code is
--- hashed whole, and the amount is that of the output spent.
-witnessV0SigHash :: TxContext -> Int -> ByteString -> Word64 -> Word32 -> Hash256
-witnessV0SigHash ctx nIn scriptCode amount hashType = doubleSHA256 . runPutS $ do
+-- hashed whole, and the amount is that of the output spent. 'Nothing' for
+-- an index that is not that of an input, as 'legacySigHash'.
+witnessV0SigHash :: TxContext -> Int -> ByteString -> Word64 -> Word32 -> Maybe Hash256
+witnessV0SigHash ctx nIn scriptCode amount hashType =
+  (\signed -> witnessV0SigHashOf ctx nIn signed scriptCode amount hashType) <$> ctx.inputs V.!? nIn
+
+-- | 'witnessV0SigHash' with the input at the index, which the caller has
+-- found: it always has a digest.
+witnessV0SigHashOf :: TxContext -> Int -> TxIn -> ByteString -> Word64 -> Word32 -> Hash256
+witnessV0SigHashOf ctx nIn input scriptCode amount hashType = doubleSHA256 . runPutS $ do
   putWord32le ctx.tx.version
   serialize hashPrevouts
   serialize hashSequence
-  forM_ (ctx.inputs V.!? nIn) $ \input -> do
-    serialize input.outpoint
-    putVarInt (B.length scriptCode)
-    putByteString scriptCode
-    putWord64le amount
-    putWord32le input.sequence
+  serialize input.outpoint
+  putVarInt (B.length scriptCode)
+  putByteString scriptCode
+  putWord64le amount
+  putWord32le input.sequence
   serialize hashOutputs
   putWord32le ctx.tx.locktime
   putWord32le hashType
