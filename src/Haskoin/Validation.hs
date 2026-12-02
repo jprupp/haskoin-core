@@ -847,18 +847,24 @@ processBlockHybrid net tip st ctx view block = case validationLevel net ctx.heig
 -- | The fees of a block below the anchor, whose rules are not checked: what
 -- the inputs of its transactions but the coinbase spend, less what their
 -- outputs pay. The coins come from those it spent of earlier blocks and
--- from its own outputs.
+-- from its own outputs. The coins were applied without a missing one, and
+-- the anchor vouches for the block, so a missing coin or a negative total
+-- is a broken invariant: an error, where 0 would have been a fee made up.
 feesBelowAnchor :: CoinChanges -> Block -> Word64
-feesBelowAnchor changes block = fromInteger (max 0 (sum (map fee block.txs)))
+feesBelowAnchor changes block
+  | total < 0 = error "feesBelowAnchor: a block below the anchor pays out more than it spends"
+  | otherwise = fromInteger total
   where
+    total = sum (map fee block.txs)
     own = [(OutPoint (txHash t) i, o.value) | t <- block.txs, (i, o) <- zip [0 ..] t.outputs]
     values = HashMap.fromList ([(op, u.output.value) | (op, u) <- changes.spent] <> own)
+    valueOf op = case HashMap.lookup op values of
+      Just v -> toInteger v
+      Nothing -> error ("feesBelowAnchor: the coin " <> show op <> " that the block spent is not among its changes")
     fee :: Tx -> Integer
     fee t
       | CoreTx.isCoinBase t = 0
-      | otherwise =
-          sum [maybe 0 toInteger (HashMap.lookup i.outpoint values) | i <- t.inputs]
-            - sum (map (toInteger . (.value)) t.outputs)
+      | otherwise = sum [valueOf i.outpoint | i <- t.inputs] - sum (map (toInteger . (.value)) t.outputs)
 
 -- | The hash of the coins of a t'UtxoMap', of the kind of the network
 -- ('hashCoins').
