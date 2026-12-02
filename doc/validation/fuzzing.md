@@ -330,5 +330,8 @@ of any input (index 0 or not), of no category; fungible amounts summing to
 2^63 - 1 and one more in a genesis, or past the inputs; NFTs of each
 capability with commitments of 0 to 200 bytes around 40 and 128.
 
-**What they found.** See the campaign log in the hand-over of the fuzzer;
-no difference so far.
+**What they found.** No difference: Bitcoin `limits` 10,000 cases (seed
+7001), Bitcoin Cash `tokens` 300,000 in a block and 300,000 through the
+mempool (seed 7002), Bitcoin Cash `limits` 500 (seed 7003). The short run
+of the suite has 40 cases of `limits` on Bitcoin (15 s), 10 on Bitcoin Cash
+(about a minute) and 300 of each kind of `tokens`.
