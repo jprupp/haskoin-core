@@ -39,6 +39,9 @@ import Text.Read (readPrec)
 newtype Fingerprint = Fingerprint {get :: Word32}
   deriving (Eq, Ord, Hashable, Generic, NFData)
 
+-- | The eight hexadecimal digits of a fingerprint, its four bytes most
+-- significant first, as BIP 32 and the derivation records of descriptors and
+-- PSBTs write it. 'textToFingerprint' reads it back.
 fingerprintToText :: Fingerprint -> Text
 fingerprintToText = encodeHex . S.encode
 

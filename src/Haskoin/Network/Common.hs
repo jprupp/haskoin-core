@@ -912,6 +912,11 @@ instance Serialize VarInt where
   put = serialize
   get = deserialize
 
+-- | Write a count or a length as a compact size, the t'VarInt' of the
+-- protocol: one byte below 0xfd, then 0xfd, 0xfe or 0xff and two, four or
+-- eight bytes, little-endian. The number is converted to 'Word64' first, so
+-- a negative one wraps; pass only counts. It saves wrapping the number in
+-- t'VarInt' at every list and string a serializer writes.
 putVarInt :: (MonadPut m, Integral a) => a -> m ()
 putVarInt = serialize . VarInt . fromIntegral
 {-# INLINE putVarInt #-}

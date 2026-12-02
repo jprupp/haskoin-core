@@ -323,9 +323,13 @@ parseSkip n = Parse $ \b i -> if B.length b - i >= n then Done () (i + n) else S
 littleEndian :: Int -> Parse Word64
 littleEndian n = foldr (\w acc -> acc * 256 + fromIntegral w) 0 . B.unpack <$> parseBytes n
 
+-- | Two bytes, least significant first, as the node writes the version of a
+-- snapshot.
 parseWord16le :: Parse Word16
 parseWord16le = fromIntegral <$> littleEndian 2
 
+-- | Four bytes, least significant first, as the node writes the size of a
+-- record in its block and undo files.
 parseWord32le :: Parse Word32
 parseWord32le = fromIntegral <$> littleEndian 4
 
@@ -334,6 +338,8 @@ parseWord32le = fromIntegral <$> littleEndian 4
 parseWord32be :: Parse Word32
 parseWord32be = foldl (\acc w -> acc * 256 + fromIntegral w) 0 . B.unpack <$> parseBytes 4
 
+-- | Eight bytes, least significant first, as the node writes the count of
+-- coins of a snapshot.
 parseWord64le :: Parse Word64
 parseWord64le = littleEndian 8
 

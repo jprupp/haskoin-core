@@ -127,9 +127,9 @@ data Network = Network
     name :: !String,
     -- | the chain of the network, whose rules it follows
     chain :: !ChainFamily,
-    -- | prefix for 'Base58' P2PKH addresses
+    -- | prefix for Base58 P2PKH addresses
     addrPrefix :: !Word8,
-    -- | prefix for 'Base58' P2SH addresses
+    -- | prefix for Base58 P2SH addresses
     scriptPrefix :: !Word8,
     -- | prefix for WIF private key
     secretPrefix :: !Word8,
@@ -296,9 +296,9 @@ data Network = Network
     asertAnchorBlock :: !(Maybe (BlockHeight, BlockHash)),
     -- | segregated witness active
     segWit :: !Bool,
-    -- | 'CashAddr' prefix (for Bitcoin Cash)
+    -- | CashAddr prefix (for Bitcoin Cash)
     cashAddrPrefix :: !(Maybe Text),
-    -- | 'Bech32' prefix (for SegWit network)
+    -- | Bech32 prefix (for SegWit network)
     bech32Prefix :: !(Maybe Text),
     -- | Subsidy halving interval
     halvingInterval :: !Word32
