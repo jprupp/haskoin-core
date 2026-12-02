@@ -685,6 +685,29 @@ instances besides `Serial`.
   README says, and so do the writer of a push of data too long for any
   script and the writer of a compact block whose short ids do not fit six
   bytes or whose positions do not increase.
+- **No silent default where a check or a constant guarantees the answer.**
+  Where the rewrites above replaced a partial function by a default value
+  that a check earlier in the function never lets through (a zero byte past
+  the end, an empty list, `Nothing`, the null address), a later change that
+  dropped the check would have given a wrong answer without a sign. Each
+  such place now reads the value from the check itself (`HostAddress` holds
+  its 18 bytes as two words and a port; the fee buckets and the CashAddr
+  hash sizes are `NonEmpty`; the DER checks of PSBT and the interpreter read
+  their bytes in `Maybe`; `getblocktxn`, `mergeTxInput`, `setInputSequence`
+  and `SIGHASH_ANYONECANPAY` take the input or transaction that the check of
+  the index found), or gives `Maybe` or `Either` (`txChecker`,
+  `legacySigHash` and `witnessV0SigHash` of the Bitcoin Core interpreter,
+  for an index with no input, where the node asserts; `getAncestorEither`;
+  the score of `recursiveProofSearch` without a view), or raises an error
+  that names the invariant: the hex constants of the genesis coinbases and
+  of the final alert, the source of the fixed seeds, `getAncestor` for a
+  store that lacks a block, a Bloom bit past the filter, a CashAddr group
+  above 31, a negative number in `verifyCashSchnorr`, an opcode that writes
+  no byte, `itemPoint` after 2^64 trials, an accepted transaction without
+  an entry id on Bitcoin Cash Node (the node asserts), and the generators
+  of `Haskoin.Util.Arbitrary`, which no longer switch to another kind of
+  address or an empty permutation (`permutationAt`). `indicesToBS`
+  refuses a negative index.
 - **The types of the protocol machines name their node.** The verdicts,
   notifications, actions, connection types, permissions and transports that
   only one reference node has are typed for that node, by a parameter of
