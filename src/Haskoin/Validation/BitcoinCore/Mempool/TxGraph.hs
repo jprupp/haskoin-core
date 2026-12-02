@@ -374,17 +374,37 @@ clusterTotalSize c = case c.body of
   Singleton idx f -> if idx >= 0 then fromIntegral f.size else 0
   Generic g _ lin -> VU.foldl' (\acc i -> acc + fromIntegral (L.feeRate g i).size) 0 lin
 
+-- | The transaction at a position of a generic cluster. The mapping has an
+-- entry for every position below the range of the graph, and every caller
+-- passes a position of the graph (of its linearization, of a chunk, of a
+-- component): a position past the mapping is a broken invariant, which
+-- raises an error where -1 would have read as a hole.
+mappingAt :: VU.Vector Int -> Int -> Int
+mappingAt mapping pos = case mapping VU.!? pos of
+  Just idx -> idx
+  Nothing -> error ("TxGraph: the position " <> show pos <> " is past the mapping of " <> show (VU.length mapping))
+{-# INLINE mappingAt #-}
+
+-- | A lookup in a map that the caller has filled with every key it asks
+-- for: a missing key raises an error that names the function, where a
+-- default would have stood for a transaction or a count that is not there.
+known :: String -> Int -> IntMap a -> a
+known what k m = case IM.lookup k m of
+  Just v -> v
+  Nothing -> error (what <> ": no entry for " <> show k)
+{-# INLINE known #-}
+
 -- | The transactions of a cluster in its order, each with its position.
 clusterTxs :: Cluster -> [(Int, Int)]
 clusterTxs c = case c.body of
   Singleton idx _ -> [(0, idx) | idx >= 0]
-  Generic _ mapping lin -> [(pos, fromMaybe (-1) (mapping VU.!? pos)) | pos <- VU.toList lin]
+  Generic _ mapping lin -> [(pos, mappingAt mapping pos) | pos <- VU.toList lin]
 
 -- | @GetClusterEntry@.
 clusterEntryAt :: Cluster -> Int -> Int
 clusterEntryAt c pos = case c.body of
   Singleton idx _ -> idx
-  Generic _ mapping _ -> fromMaybe (-1) (mapping VU.!? pos)
+  Generic _ mapping _ -> mappingAt mapping pos
 
 clusterFeerateAt :: Cluster -> Int -> FeeFrac
 clusterFeerateAt c pos = case c.body of
@@ -435,13 +455,17 @@ specifiedLevel Main = pure 0
 specifiedLevel Top = topLevel
 
 getSet :: Int -> G k ClusterSet
-getSet level = gets (\g -> if level == 0 then g.mainSet else fromMaybe emptyClusterSet g.stagingSet)
+getSet level = gets $ \g -> case g.stagingSet of
+  _ | level == 0 -> g.mainSet
+  Just s -> s
+  -- the node only assumes that the staging set is there
+  Nothing -> error "getSet: the staging level, with no staging set"
 
 modifySet :: Int -> (ClusterSet -> ClusterSet) -> G k ()
-modifySet level f = modify' $ \g ->
-  if level == 0
-    then g {mainSet = f g.mainSet}
-    else g {stagingSet = f <$> g.stagingSet}
+modifySet level f = modify' $ \g -> case g.stagingSet of
+  _ | level == 0 -> g {mainSet = f g.mainSet}
+  Just s -> g {stagingSet = Just (f s)}
+  Nothing -> error "modifySet: the staging level, with no staging set"
 
 getEntry :: Int -> G k (Maybe (Entry k))
 getEntry idx = gets (IM.lookup idx . (.entries))
@@ -526,7 +550,8 @@ clusterLevel sq = gets $ \g -> case g.stagingSet of
 fallbackOrder :: (Ord k) => IntMap (Entry k) -> Int -> Int -> Ordering
 fallbackOrder es a b = case (IM.lookup a es, IM.lookup b es) of
   (Just ea, Just eb) -> compare ea.key eb.key
-  _ -> compare a b
+  -- the transactions of a cluster are entries of the graph
+  _ -> error ("fallbackOrder: no entry for " <> show (a, b))
 
 -- ---------------------------------------------------------------------------
 -- The chunk index
@@ -576,7 +601,7 @@ updated level c = do
       es <- gets (.entries)
       let chunks = chunkLinearizationInfo g (VU.toList lin)
           numChunks = length chunks
-          at pos = fromMaybe (-1) (mapping VU.!? pos)
+          at pos = mappingAt mapping pos
           go _ _ _ [] = pure ()
           go !chunkNo !linPos equalRate ((chunk :: SetInfo) : rest) = do
             let count = BS.count chunk.transactions
@@ -751,14 +776,15 @@ splitCluster sq level = do
           forM_ comps $ \comp -> do
             sq' <- newSequence
             let members = [pos | pos <- VU.toList lin, BS.member pos comp]
-                idxOf pos = fromMaybe (-1) (mapping VU.!? pos)
+                idxOf pos = mappingAt mapping pos
                 body' = case members of
                   [pos] | BS.count comp == 1 -> Singleton (idxOf pos) (L.feeRate g pos)
                   _ ->
                     let -- Positions are given in the order of the old
                         -- linearization.
                         remap = IM.fromList (zip members [0 ..])
-                        to pos = fromMaybe 0 (IM.lookup pos remap)
+                        -- the parents of a member are in its component
+                        to pos = known "splitCluster: a parent outside the component" pos remap
                         g1 = foldl' (\acc pos -> snd (L.addTransaction (L.feeRate g pos) acc)) emptyDepGraph members
                         g2 =
                           foldl'
@@ -867,14 +893,17 @@ mergeClusters sqs level = do
               [] -> after
               (firstOne : mid) -> mid ++ [firstOne] ++ after
             (before, []) -> before
-      (into, toMerge) <- case largest.body of
-        Generic {} -> pure (largest, others)
+      -- the cluster that takes the others in is generic, with its parts
+      (into, (g0, mapping0, lin0), toMerge) <- case largest.body of
+        Generic g m l -> pure (largest, (g, m, l), others)
         Singleton {} -> do
           sq <- newSequence
-          pure (Cluster {sequence = sq, quality = Optimal, body = Generic emptyDepGraph VU.empty VU.empty}, cs)
-      let absorb acc other = case acc.body of
-            Singleton {} -> acc
-            Generic g mapping lin ->
+          pure
+            ( Cluster {sequence = sq, quality = Optimal, body = Generic emptyDepGraph VU.empty VU.empty},
+              (emptyDepGraph, VU.empty, VU.empty),
+              cs
+            )
+      let absorb (g, mapping, lin) other =
               let txs = clusterTxs other
                   (g1, placed) =
                     foldl'
@@ -886,19 +915,18 @@ mergeClusters sqs level = do
                       txs
                   placedInOrder = reverse placed
                   remap = IM.fromList [(pos, new) | (pos, _, new) <- placedInOrder]
-                  to pos = fromMaybe 0 (IM.lookup pos remap)
+                  -- the parents of a transaction are in its cluster
+                  to pos = known "mergeClusters: a parent outside the cluster" pos remap
                   parentsOf pos = case other.body of
                     Singleton {} -> BS.empty
                     Generic og _ _ -> BS.fromList (map to (BS.toList (L.reducedParents og pos)))
                   g2 = foldl' (\gr (pos, _, new) -> L.addDependencies (parentsOf pos) new gr) g1 placedInOrder
-               in acc
-                    { body =
-                        Generic
-                          g2
-                          (mapping VU.++ VU.fromList [idx | (_, idx, _) <- placedInOrder])
-                          (lin VU.++ VU.fromList [new | (_, _, new) <- placedInOrder])
-                    }
-          merged = foldl' absorb into toMerge
+               in ( g2,
+                    mapping VU.++ VU.fromList [idx | (_, idx, _) <- placedInOrder],
+                    lin VU.++ VU.fromList [new | (_, _, new) <- placedInOrder]
+                  )
+          (gM, mappingM, linM) = foldl' absorb (g0, mapping0, lin0) toMerge
+          merged = into {body = Generic gM mappingM linM}
       forM_ toMerge $ \other -> deleteCluster level other.sequence
       putCluster level merged
       -- The locators of every transaction; the chunks follow when the
@@ -918,7 +946,7 @@ applyDependencies level = do
     groupClusters level
     s <- getSet level
     unless (null s.depsToAdd || s.oversized == Just True) $ do
-      forM_ (fromMaybe [] s.groupData) $ \grp -> do
+      forM_ (fromMaybe (error "applyDependencies: no groups after groupClusters") s.groupData) $ \grp -> do
         members <-
           if level == 1
             then forM grp.members $ \sq -> clusterLevel sq >>= pullIn sq
@@ -950,7 +978,8 @@ relinearize :: (Ord k) => Int -> Int -> Word64 -> G k (Word64, Bool)
 relinearize sq level maxCost = do
   mc <- lookupCluster level sq
   case mc of
-    Nothing -> pure (0, False)
+    -- the callers pass a cluster of the set, of a queue of the set
+    Nothing -> error ("relinearize: no cluster " <> show sq <> " at level " <> show level)
     Just c -> case c.body of
       Singleton {} -> pure (0, False)
       Generic g mapping lin
@@ -959,7 +988,7 @@ relinearize sq level maxCost = do
             seed <- state (\gr -> let (x, r) = rand64 gr.rng in (x, gr {rng = r}))
             es <- gets (.entries)
             acceptableCost <- gets (.acceptable)
-            let at pos = fromMaybe (-1) (mapping VU.!? pos)
+            let at pos = mappingAt mapping pos
                 fallback a b = fallbackOrder es (at a) (at b)
                 (lin1, optimal, cost) = linearize g maxCost seed fallback (VU.toList lin) (isTopological c)
                 lin2 = postLinearize g lin1
@@ -1157,7 +1186,9 @@ doWork maxCost = run (go [(q, l) | q <- [NeedsFix, NeedsRelinearize, Acceptable]
             else do
               pos <- state (\g -> let (x, r) = randRange (fromIntegral (IS.size members)) g.rng in (x, g {rng = r}))
               acceptableCost <- gets (.acceptable)
-              let sq = fromMaybe (IS.findMin members) (lookupNth (fromIntegral pos) members)
+              -- pos is below the size of the queue
+              let sq = fromMaybe (error "makeAcceptable: a draw below the size of the queue past it") $
+                    lookupNth (fromIntegral pos) members
                   left = maxCost - done
                   costNow = if q == Acceptable then left else min left acceptableCost
               (cost, improved) <- relinearize sq level costNow
@@ -1437,7 +1468,7 @@ makeAllAcceptable = run_ (makeAllAcceptableAt 0)
 chunkRefs :: TxGraph k -> ChunkData -> [Ref]
 chunkRefs g (ChunkData idx count)
   | count == -1 || count == 1 = [Ref idx]
-  | otherwise = fromMaybe [Ref idx] $ do
+  | otherwise = fromMaybe (error "chunkRefs: a chunk of several transactions outside a generic cluster") $ do
       e <- IM.lookup idx g.entries
       sq <- case e.locMain of
         Present sq _ -> Just sq
@@ -1447,7 +1478,7 @@ chunkRefs g (ChunkData idx count)
         Singleton {} -> Nothing
         Generic _ mapping lin ->
           Just
-            [ Ref (fromMaybe (-1) (mapping VU.!? pos))
+            [ Ref (mappingAt mapping pos)
             | pos <- VU.toList (VU.take count (VU.drop (e.linIndex + 1 - count) lin))
             ]
 
@@ -1489,7 +1520,8 @@ trim = run $ do
       if s.oversized /= Just True
         then pure []
         else do
-          out <- fmap concat $ forM (fromMaybe [] s.groupData) $ \grp -> do
+          let groups = fromMaybe (error "trim: no groups after groupClusters") s.groupData
+          out <- fmap concat $ forM groups $ \grp -> do
             cs <- fmap (mapMaybe id) $ forM grp.members $ \sq -> do
               clevel <- clusterLevel sq
               makeAcceptable sq clevel
@@ -1515,7 +1547,7 @@ trimGroup limitCount limitSize cs explicit
     perCluster (c :: Cluster) = case c.body of
       Singleton idx f -> ([(idx, f, f.size) | idx >= 0], [])
       Generic g mapping lin ->
-        let at pos = fromMaybe (-1) (mapping VU.!? pos)
+        let at pos = mappingAt mapping pos
             chunks = chunkLinearizationInfo g (VU.toList lin)
             ordered = VU.toList lin
             rates = concat [replicate (BS.count ch.transactions) ch.feerate | ch <- chunks]
@@ -1532,12 +1564,13 @@ trimGroup limitCount limitSize cs explicit
     depsLeft0 = IM.fromList [(idx, length (IM.findWithDefault [] idx parentsOf)) | (idx, _, _) <- txs]
     -- The heap: by chunk fee rate from the best, the smaller chunk first,
     -- then the older transaction.
-    heapKey idx = let (r, _) = IM.findWithDefault (emptyFeeFrac, 0) idx info in HeapKey r idx
+    -- every transaction of a dependency is one of the group
+    heapKey idx = let (r, _) = known "trimGroup: a transaction outside the group" idx info in HeapKey r idx
     ready0 =
       S.fromList
         [ heapKey idx
         | (idx, _, sz) <- txs,
-          IM.findWithDefault 0 idx depsLeft0 == 0,
+          known "trimGroup: a transaction without a count" idx depsLeft0 == 0,
           fromIntegral sz <= limitSize
         ]
     included = go ready0 depsLeft0 IM.empty IM.empty IS.empty
@@ -1548,9 +1581,10 @@ trimGroup limitCount limitSize cs explicit
     go ready depsLeft parents stats done = case S.minView ready of
       Nothing -> done
       Just (HeapKey _ idx, ready') ->
-        let (_, sz) = IM.findWithDefault (emptyFeeFrac, 0) idx info
+        let (_, sz) = known "trimGroup: a transaction outside the group" idx info
             reps = IS.toList (IS.fromList (map (find parents) (IM.findWithDefault [] idx parentsOf)))
-            statOf r = IM.findWithDefault (0 :: Int, 0 :: Word64) r stats
+            -- a transaction is ready only when every parent was taken
+            statOf r = known "trimGroup: a parent that was not taken" r stats
             newCount = 1 + sum (map (fst . statOf) reps)
             newSize = fromIntegral sz + sum (map (snd . statOf) reps)
          in if newCount > limitCount || newSize > limitSize
@@ -1561,7 +1595,7 @@ trimGroup limitCount limitSize cs explicit
                     (depsLeft', ready'') =
                       foldl'
                         ( \(dl, rd) chl ->
-                            let left = IM.findWithDefault 0 chl dl - 1
+                            let left = known "trimGroup: a child outside the group" chl dl - 1
                              in (IM.insert chl left dl, if left == 0 then S.insert (heapKey chl) rd else rd)
                         )
                         (depsLeft, ready')
@@ -1602,7 +1636,8 @@ getBlockBuilder g0 = (BlockBuilder g (M.elems g.chunkIndex) IS.empty, g)
 chunkCluster :: TxGraph k -> ChunkData -> Int
 chunkCluster g (ChunkData idx _) = case (.locMain) <$> IM.lookup idx g.entries of
   Just (Present sq _) -> sq
-  _ -> -1
+  -- a chunk of the index is of an entry present in the main graph
+  _ -> error ("chunkCluster: the chunk of the entry " <> show idx <> ", absent from the main graph")
 
 -- | @GetCurrentChunk@: the chunk to consider, parents first, with its fee
 -- and size; 'Nothing' at the end.
@@ -1610,7 +1645,7 @@ builderCurrentChunk :: BlockBuilder k -> Maybe ([Ref], FeeFrac)
 builderCurrentChunk b = case b.left of
   [] -> Nothing
   (cd@(ChunkData idx _) : _) ->
-    Just (chunkRefs b.graph cd, maybe emptyFeeFrac (.chunkFeerate) (IM.lookup idx b.graph.entries))
+    Just (chunkRefs b.graph cd, (known "builderCurrentChunk: the chunk of no entry" idx b.graph.entries).chunkFeerate)
 
 -- | @Next@: moves to the next chunk whose cluster is not excluded.
 builderNext :: BlockBuilder k -> BlockBuilder k
@@ -1627,10 +1662,9 @@ builderSkip b = case b.left of
   [] -> b
   (cd@(ChunkData idx count) : _) ->
     let sq = chunkCluster b.graph cd
-        endOfCluster = fromMaybe True $ do
-          e <- IM.lookup idx b.graph.entries
-          c <- IM.lookup sq b.graph.mainSet.clusters
-          Just (count == -1 || e.linIndex + 1 == clusterTxCount c)
+        e = known "builderSkip: the chunk of no entry" idx b.graph.entries
+        c = known "builderSkip: the chunk of no cluster" sq b.graph.mainSet.clusters
+        endOfCluster = count == -1 || e.linIndex + 1 == clusterTxCount c
      in builderNext (if endOfCluster then b else b {excluded = IS.insert sq b.excluded})
 
 -- ---------------------------------------------------------------------------
@@ -1729,7 +1763,7 @@ sanityCheck g = case filter (not . snd) checks of
                         (BS.empty, True)
                         linL
                   ends = scanl1 (+) (map (BS.count . (.transactions)) chunks)
-                  entryOf pos = IM.lookup (fromMaybe (-1) (mapping VU.!? pos)) g.entries
+                  entryOf pos = (mapping VU.!? pos) >>= \idx -> IM.lookup idx g.entries
                   mainOk =
                     and
                       [ maybe

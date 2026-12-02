@@ -167,9 +167,16 @@ instance Show DepGraph where
       showString "DepGraph "
         . shows [(i, feeRate g i, BS.toList (reducedParents g i)) | i <- BS.toList g.used]
 
-at64 :: VU.Vector Word64 -> Int -> Word64
-at64 v i = fromMaybe 0 (v VU.!? i)
-{-# INLINE at64 #-}
+-- | The entry of a position in a vector of the graph. Each vector has an
+-- entry for every position below 'positionRange', and the callers pass a
+-- position of the graph; past the range the node reads past its vector,
+-- so this raises an error where a zero would have been an empty set or a
+-- free transaction.
+atPos :: (VU.Unbox a) => String -> VU.Vector a -> Int -> a
+atPos what v i = case v VU.!? i of
+  Just x -> x
+  Nothing -> error (what <> ": the position " <> show i <> " is past the graph of " <> show (VU.length v))
+{-# INLINE atPos #-}
 
 -- | The graph with no transaction.
 emptyDepGraph :: DepGraph
@@ -189,31 +196,34 @@ txCount g = BS.count g.used
 
 -- | @FeeRate(i)@: the fee and size of a transaction.
 feeRate :: DepGraph -> Int -> FeeFrac
-feeRate g i = FeeFrac (fromMaybe 0 (g.fees VU.!? i)) (fromMaybe 0 (g.sizes VU.!? i))
+feeRate g i = FeeFrac (atPos "feeRate" g.fees i) (atPos "feeRate" g.sizes i)
 {-# INLINE feeRate #-}
 
--- | Changes the fee of a transaction (the mutable @FeeRate(i)@).
+-- | Changes the fee of a transaction (the mutable @FeeRate(i)@). A
+-- position past the graph raises an error, as in 'feeRate'.
 setFee :: Int -> Int64 -> DepGraph -> DepGraph
 setFee i fee g
   | i >= 0 && i < VU.length g.fees = g {fees = g.fees VU.// [(i, fee)]}
-  | otherwise = g
+  | otherwise = error ("setFee: the position " <> show i <> " is past the graph of " <> show (VU.length g.fees))
 
 -- | @Ancestors(i)@, with the transaction itself.
 ancestors :: DepGraph -> Int -> BitSet
-ancestors g i = BitSet (at64 g.anc i)
+ancestors g i = BitSet (atPos "ancestors" g.anc i)
 {-# INLINE ancestors #-}
 
 -- | @Descendants(i)@, with the transaction itself.
 descendants :: DepGraph -> Int -> BitSet
-descendants g i = BitSet (at64 g.desc i)
+descendants g i = BitSet (atPos "descendants" g.desc i)
 {-# INLINE descendants #-}
 
 -- | @AddTransaction@: puts a transaction with no dependency at the first
 -- free position, and answers that position. A graph that has all 64
--- positions in use is returned as it is, with position 64.
+-- positions in use raises an error: the node only assumes a free position
+-- (@Assume(available.Any())@), and the callers never add a 65th, as the
+-- cluster limit is 64.
 addTransaction :: FeeFrac -> DepGraph -> (Int, DepGraph)
 addTransaction f g
-  | new >= BS.capacity = (new, g)
+  | new >= BS.capacity = error "addTransaction: all 64 positions of the graph are in use"
   | new == VU.length g.fees =
       ( new,
         DepGraph
@@ -358,8 +368,11 @@ remapDepGraph g mappingList posRange = foldl' link placed (BS.toList g.used)
   where
     range = max 0 (min BS.capacity posRange)
     mapping = VU.fromList mappingList
-    target i = fromMaybe 0 (mapping VU.!? i) .&. 63
-    olds = [(target i, i) | i <- BS.toList g.used, target i < range]
+    -- the node assumes that the list maps every position to one below the range
+    target i = case mapping VU.!? i of
+      Just t | t >= 0 && t < range -> t
+      _ -> error ("remapDepGraph: the position " <> show i <> " is not mapped below " <> show range)
+    olds = [(target i, i) | i <- BS.toList g.used]
     self i = let BitSet w = BS.singleton i in w
     placed =
       DepGraph
@@ -450,20 +463,39 @@ regSubLen = 4
 regMinHead = 5
 regMinLen = 6
 
+-- | The entry of a position in a vector of 64 of the forest. Every index
+-- is a position of the cluster, below 64; 'VUM.read' raises an error past
+-- the vector, where a mask would have read another position.
 rd :: (VUM.Unbox a) => VUM.MVector s a -> Int -> ST s a
-rd v i = VUM.read v (i .&. 63)
+rd = VUM.read
 {-# INLINE rd #-}
 
+-- | Writes the entry of a position, as 'rd' reads it.
 wr :: (VUM.Unbox a) => VUM.MVector s a -> Int -> a -> ST s ()
-wr v i = VUM.write v (i .&. 63)
+wr = VUM.write
 {-# INLINE wr #-}
 
+-- | The entry at an index of a ring of 64, the queues of the forest: the
+-- index wraps around, as a ring does, so a head and a length add up past
+-- 63.
+rdRing :: VUM.MVector s Int -> Int -> ST s Int
+rdRing v i = VUM.read v (i .&. 63)
+{-# INLINE rdRing #-}
+
+-- | Writes the entry at an index of a ring of 64, as 'rdRing' reads it.
+wrRing :: VUM.MVector s Int -> Int -> Int -> ST s ()
+wrRing v i = VUM.write v (i .&. 63)
+{-# INLINE wrRing #-}
+
+-- | A register of the forest: the index is one of the constants above,
+-- below 8.
 getReg :: Forest s -> Int -> ST s Word64
-getReg f i = VUM.read f.reg (i .&. 7)
+getReg f = VUM.read f.reg
 {-# INLINE getReg #-}
 
+-- | Writes a register, as 'getReg' reads it.
 putReg :: Forest s -> Int -> Word64 -> ST s ()
-putReg f i = VUM.write f.reg (i .&. 7)
+putReg f = VUM.write f.reg
 {-# INLINE putReg #-}
 
 addCost :: Forest s -> Int -> ST s ()
@@ -507,8 +539,13 @@ putSetInfo f i (SetInfo (BitSet t) (FeeFrac fee size)) = do
   wr f.setSize i size
 {-# INLINE putSetInfo #-}
 
+-- | The index of the dependency of a child on a parent in the table of 64
+-- by 64. Both are positions of the cluster, below 64; any other raises an
+-- error, where a mask would have named another dependency.
 depIndex :: Int -> Int -> Int
-depIndex parent child = ((parent .&. 63) `shiftL` 6) .|. (child .&. 63)
+depIndex parent child
+  | parent >= 0 && parent < 64 && child >= 0 && child < 64 = (parent `shiftL` 6) .|. child
+  | otherwise = error ("depIndex: the dependency " <> show (parent, child) <> " is not of two positions")
 {-# INLINE depIndex #-}
 
 rdTop :: Forest s -> Int -> Int -> ST s Int
@@ -521,14 +558,14 @@ subPush :: Forest s -> Int -> ST s ()
 subPush f x = do
   h <- getReg f regSubHead
   n <- getReg f regSubLen
-  wr f.subQ (fromIntegral (h + n)) x
+  wrRing f.subQ (fromIntegral (h + n)) x
   putReg f regSubLen (n + 1)
 
 subPop :: Forest s -> ST s Int
 subPop f = do
   h <- getReg f regSubHead
   n <- getReg f regSubLen
-  x <- rd f.subQ (fromIntegral h)
+  x <- rdRing f.subQ (fromIntegral h)
   putReg f regSubHead ((h + 1) .&. 63)
   putReg f regSubLen (n - 1)
   pure x
@@ -544,15 +581,15 @@ pushShuffled f q regHead regLen x = do
   n <- getReg f regLen
   let size = n + 1
       back = fromIntegral (h + n)
-  wr q back x
+  wrRing q back x
   putReg f regLen size
   j <- draw f (randRange size)
   when (j /= size - 1) $ do
     let other = fromIntegral (h + j)
-    a <- rd q back
-    b <- rd q other
-    wr q back b
-    wr q other a
+    a <- rdRing q back
+    b <- rdRing q other
+    wrRing q back b
+    wrRing q other a
 
 -- | Adds a chunk to the queue of chunks to improve, unless it is there.
 markSuboptimal :: Forest s -> Int -> ST s ()
@@ -564,14 +601,20 @@ markSuboptimal f chunk = do
 
 -- Queue of possibly non-minimal chunks: chunk, pivot and flags in one Int.
 
+-- | A chunk and a pivot, positions below 64, and two bits of flags, in one
+-- 'Int'. Anything else raises an error, where a mask would have queued
+-- another chunk.
 packMin :: Int -> Int -> Int -> Int
-packMin chunk pivot flags = (chunk .&. 63) .|. ((pivot .&. 63) `shiftL` 6) .|. ((flags .&. 3) `shiftL` 12)
+packMin chunk pivot flags
+  | chunk >= 0 && chunk < 64 && pivot >= 0 && pivot < 64 && flags >= 0 && flags < 4 =
+      chunk .|. (pivot `shiftL` 6) .|. (flags `shiftL` 12)
+  | otherwise = error ("packMin: not two positions and two bits: " <> show (chunk, pivot, flags))
 
 minPush :: Forest s -> Int -> Int -> Int -> ST s ()
 minPush f chunk pivot flags = do
   h <- getReg f regMinHead
   n <- getReg f regMinLen
-  wr f.minQ (fromIntegral (h + n)) (packMin chunk pivot flags)
+  wrRing f.minQ (fromIntegral (h + n)) (packMin chunk pivot flags)
   putReg f regMinLen (n + 1)
 
 -- | @Activate@: makes the dependency of a child on a parent active, which
@@ -705,7 +748,8 @@ mergeChunks f topIdx bottomIdx = do
                   Just chl -> do
                     addCost f (3 * steps + 5)
                     activate f tx chl
-                  Nothing -> pure (-1)
+                  -- pick is below cnt, the number of these children
+                  Nothing -> error "pickDependencyToSplit: a draw below the count of children past them"
             | otherwise = go (steps + 1) (pick - cnt) rest
       go (1 :: Int) (fromIntegral pick0 :: Int) (zip topList counts)
 
@@ -963,7 +1007,8 @@ optimizeStep f = do
 pickRandomTx :: Forest s -> BitSet -> ST s Int
 pickRandomTx f txs = do
   pos <- draw f (randRange (fromIntegral (BS.count txs)))
-  pure (fromMaybe (BS.first txs) (BS.nth (fromIntegral pos) txs))
+  -- pos is below the count of the set
+  pure (fromMaybe (error "pickRandomTx: a draw below the count of the set past it") (BS.nth (fromIntegral pos) txs))
 
 -- | @StartMinimizing@: queues every chunk for splitting into parts of
 -- equal rate. The state must be optimal; 'optimizeStep' is not to be
@@ -990,7 +1035,7 @@ minimizeStep f = do
     then pure False
     else do
       h <- getReg f regMinHead
-      packed <- rd f.minQ (fromIntegral h)
+      packed <- rdRing f.minQ (fromIntegral h)
       putReg f regMinHead ((h + 1) .&. 63)
       putReg f regMinLen (n - 1)
       let chunk = packed .&. 63
@@ -1052,10 +1097,10 @@ minimizeStep f = do
                 n' <- getReg f regMinLen
                 let i1 = fromIntegral (h' + n' - 1)
                     i2 = fromIntegral (h' + n' - 2)
-                a <- rd f.minQ i1
-                b <- rd f.minQ i2
-                wr f.minQ i1 b
-                wr f.minQ i2 a
+                a <- rdRing f.minQ i1
+                b <- rdRing f.minQ i2
+                wrRing f.minQ i1 b
+                wrRing f.minQ i2 a
               addCost f 24
           pure True
 
@@ -1243,11 +1288,11 @@ forestSanityCheck f = do
       activeDeps
   subN <- subLen f
   subH <- getReg f regSubHead
-  subItems <- mapM (\i -> rd f.subQ (fromIntegral subH + i)) [0 .. subN - 1]
+  subItems <- mapM (\i -> rdRing f.subQ (fromIntegral subH + i)) [0 .. subN - 1]
   subIdxs <- getSet f regSubIdxs
   minN <- fromIntegral <$> getReg f regMinLen
   minH <- getReg f regMinHead
-  minItems <- mapM (\i -> rd f.minQ (fromIntegral minH + i)) [0 .. minN - 1 :: Int]
+  minItems <- mapM (\i -> rdRing f.minQ (fromIntegral minH + i)) [0 .. minN - 1 :: Int]
   minPivots <- mapM (\p -> rd f.txChunk ((p `shiftR` 6) .&. 63)) minItems
   let minChunks = map (.&. 63) minItems
       overlapping =
