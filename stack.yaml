@@ -1,11 +1,7 @@
 resolver: nightly-2026-10-28
 extra-deps:
   - base16-2.0
-  # secp256k1-haskell 3.1.0, with ElligatorSwift for BIP 324, from the branch
-  # ellswift of the local repository: this must become the Hackage release
-  # secp256k1-haskell-3.1.0 before haskoin-core is released.
-  - git: /home/jprupp/Source/secp256k1-haskell
-    commit: 9d34172c3fec1804f295e68609a340853d440099
+  - secp256k1-haskell-3.1.1
   - podman-test-0.1.0
 nix:
   packages:

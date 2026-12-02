@@ -12,16 +12,12 @@ packages:
   original:
     hackage: base16-2.0
 - completed:
-    commit: 9d34172c3fec1804f295e68609a340853d440099
-    git: /home/jprupp/Source/secp256k1-haskell
-    name: secp256k1-haskell
+    hackage: secp256k1-haskell-3.1.1@sha256:c2b902d7080331223534c7fbb6b631f161de5b6b648e3f29c05e9d0cc030b181,4331
     pantry-tree:
-      sha256: 100eac1de77169d263124e05e1dfbedb49c7c1409d4a782adf0472beb23317eb
-      size: 2415
-    version: 3.1.0
+      sha256: 5854e488e1cbbde41b11bec40c5485cb5f0b29207c6432b5b0ca12c20e6d7d1b
+      size: 2043
   original:
-    commit: 9d34172c3fec1804f295e68609a340853d440099
-    git: /home/jprupp/Source/secp256k1-haskell
+    hackage: secp256k1-haskell-3.1.1
 - completed:
     hackage: podman-test-0.1.0@sha256:7924870e8ee773a6546f11abaca9c36c59a44e02164385548fa4c48e7df170b6,2801
     pantry-tree:
