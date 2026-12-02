@@ -371,7 +371,7 @@ deriveXPubKey (XPrvKey d p i c k) = XPubKey d p i c (derivePubKey k)
 -- | Compute a private, soft child key derivation. A private soft derivation
 -- will allow the equivalent extended public key to derive the public key for
 -- this child. Given a parent key /m/ and a derivation index /i/, this function
--- will compute /m\/i/.
+-- will compute @m\/i@.
 --
 -- Soft derivations allow for more flexibility such as read-only wallets.
 -- However, care must be taken not the leak both the parent extended public key
@@ -401,7 +401,7 @@ prvSubKey xkey index = do
     (a, c) = split512 $ hmac512 (runPutS $ serialize xkey.chain) m
 
 -- | Compute a public, soft child key derivation. Given a parent key /M/
--- and a derivation index /i/, this function will compute /M\/i/.
+-- and a derivation index /i/, this function will compute @M\/i@.
 --
 -- 'Left' for a parent at depth 255 and for the child that BIP 32 calls
 -- invalid (see the module header).
@@ -428,7 +428,7 @@ pubSubKey xKey index = do
 -- derive the child public keys. However, they are safer as a breach of the
 -- parent public key and child private keys does not lead to a breach of the
 -- parent private key. Given a parent key /m/ and a derivation index /i/, this
--- function will compute /m\/i'/.
+-- function will compute @m\/i'@.
 --
 -- 'Left' for a parent at depth 255 and for the child that BIP 32 calls
 -- invalid (see the module header). The index is given without the hard
@@ -796,7 +796,7 @@ instance AnyOrSoft AnyDeriv
 instance AnyOrSoft SoftDeriv
 
 -- | Data type representing a derivation path. Two constructors are provided
--- for specifying soft or hard derivations. The path /\/0\/1'\/2/ for example
+-- for specifying soft or hard derivations. The path @\/0\/1'\/2@ for example
 -- can be expressed as @'Deriv' :\/ idx 0 :| idx 1 :\/ idx 2@. The 'HardOrAny'
 -- and 'AnyOrSoft' type classes are used to constrain the valid values for
 -- the phantom type /t/. If you mix hard @(:|)@ and soft @(:\/)@ steps, the
@@ -1109,8 +1109,8 @@ instance ToJSON ParsedPath where
 
 {- Parsing derivation paths of the form m/1/2'/3 or M/1/2'/3 -}
 
--- | Type for parsing derivation paths of the form /m\/1\/2'\/3/ or
--- /M\/1\/2'\/3/.
+-- | Type for parsing derivation paths of the form @m\/1\/2'\/3@ or
+-- @M\/1\/2'\/3@.
 data ParsedPath
   = ParsedPrv {get :: !DerivPath}
   | ParsedPub {get :: !DerivPath}
@@ -1133,7 +1133,7 @@ instance Read ParsedPath where
     maybe pfail return $ parsePath str
 
 -- | Parse derivation path string for extended key.
--- Forms: /m\/0'\/2/, /M\/2\/3\/4/.
+-- Forms: @m\/0'\/2@, @M\/2\/3\/4@.
 parsePath :: String -> Maybe ParsedPath
 parsePath str = do
   x : xs <- Just (splitOn "/" str)

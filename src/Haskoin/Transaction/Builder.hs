@@ -106,7 +106,7 @@ class Coin c where
   coinInputKind :: c -> InputKind
 
 -- | The weight above which nodes do not relay a transaction: the
--- @MAX_STANDARD_TX_WEIGHT@ of Bitcoin Core (@policy/policy.h@). A Bitcoin
+-- @MAX_STANDARD_TX_WEIGHT@ of Bitcoin Core (@policy\/policy.h@). A Bitcoin
 -- Cash transaction has no witness, so its weight is four times its size,
 -- and the limit is the 100,000 bytes of @MAX_STANDARD_TX_SIZE@ in Bitcoin
 -- Cash Node.
@@ -240,7 +240,7 @@ selectionWeight outputBytes sel = 4 * base + witness
       | sel.hasStack = 2 + sel.stackBytes
       | otherwise = 0
 
--- | Select coins greedily by starting from an empty solution. If the 'continue'
+-- | Select coins greedily by starting from an empty solution. If the @continue@
 -- flag is set, the algorithm will try to find a better solution in the stream
 -- after a solution is found. If the next solution found is not strictly better
 -- than the previously found solution, the algorithm stops and returns the
@@ -404,7 +404,7 @@ guessTxWeight inputs outputs = 4 * base + witness
 -- Bitcoin Core charges for signature operations as well: its size for fee
 -- purposes is the larger of this size and 5 virtual bytes per signature
 -- operation (@GetVirtualTransactionSize@ with @DEFAULT_BYTES_PER_SIGOP@ of
--- 20, in @policy/policy.cpp@). That only exceeds the size for transactions
+-- 20, in @policy\/policy.cpp@). That only exceeds the size for transactions
 -- dense in signature operations, such as one that pays to many bare
 -- multisig outputs. This estimate, like 'txVirtualSize', leaves it out.
 guessTxSize :: [InputKind] -> [OutputKind] -> Int
@@ -430,7 +430,7 @@ guessTxFee feeRate inputs outputs = do
 -- the default dust relay fee of Bitcoin Core, 3,000 satoshi per 1,000
 -- virtual bytes: three satoshi for each byte of the output and of the
 -- smallest input that spends it. This is @GetDustThreshold@ of Bitcoin
--- Core (@policy/policy.cpp@), which counts 148 bytes for the input of an
+-- Core (@policy\/policy.cpp@), which counts 148 bytes for the input of an
 -- output without a witness and 67 for the input of a witness program. It
 -- gives 546 satoshi for pay-to-public-key-hash, 294 for
 -- pay-to-witness-public-key-hash, and 330 for pay-to-witness-script-hash
@@ -512,7 +512,7 @@ push n
   | n <= 0xffff = 3 + n
   | otherwise = 5 + n
 
--- | The bytes of a count as a 'VarInt'
+-- | The bytes of a count as a t'Haskoin.Network.Common.VarInt'
 varIntSize :: Int -> Int
 varIntSize n
   | n < 0xfd = 1

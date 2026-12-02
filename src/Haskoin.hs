@@ -2,7 +2,7 @@
 
 -- |
 -- Module      : Haskoin
--- Description : Bitcoin (BTC/BCH) Libraries for Haskell
+-- Description : Bitcoin (BTC and BCH) Libraries for Haskell
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

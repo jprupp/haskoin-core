@@ -232,7 +232,7 @@ txWeight tx = 3 * sizeDirect (putLegacyTx tx) + sizeDirect (serialize tx)
 --
 -- Bitcoin Core charges a transaction that is dense in signature operations
 -- for 5 virtual bytes per operation when that is more than this size
--- (@GetVirtualTransactionSize@ in @policy/policy.cpp@). This function does
+-- (@GetVirtualTransactionSize@ in @policy\/policy.cpp@). This function does
 -- not count signature operations.
 txVirtualSize :: Tx -> Int
 txVirtualSize tx = (txWeight tx + 3) `div` 4
@@ -572,7 +572,7 @@ instance ToJSON TxOut where
           "outputscript" `E.pair` hexEncoding (BL.fromStrict s)
         ]
 
--- | The 'OutPoint' refers to a transaction output being spent.
+-- | The t'OutPoint' refers to a transaction output being spent.
 data OutPoint = OutPoint
   { -- | hash of previous transaction
     hash :: !TxHash,
@@ -594,7 +594,7 @@ instance Binary OutPoint where
   get = deserialize
 
 -- | Read on a buffer directly, and written through the builder of cereal,
--- like a 'TxOut'.
+-- like a t'TxOut'.
 instance Serialize OutPoint where
   put = serialize
   get = getDirect deserialize

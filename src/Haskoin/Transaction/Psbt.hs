@@ -1118,7 +1118,7 @@ isXpubBytes bytes = B.length bytes == 78 && isCompressedKeyBytes (B.drop 45 byte
 
 -- | Whether the bytes are a signature as a script holds one: in the
 -- encoding BIP 66 requires, with its sighash byte last. This is
--- @IsValidSignatureEncoding@ of Bitcoin Core (script/interpreter.cpp),
+-- @IsValidSignatureEncoding@ of Bitcoin Core (@script\/interpreter.cpp@),
 -- line for line. It checks the shape of the bytes, not the range of the
 -- two numbers.
 isSignatureEncoding :: ByteString -> Bool

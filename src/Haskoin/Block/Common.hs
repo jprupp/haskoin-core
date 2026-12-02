@@ -85,7 +85,7 @@ instance Serial Block where
   {-# INLINEABLE serialize #-}
 
 -- | Through cereal a block is written and read on a buffer directly, like
--- its transactions: see the instance of 'Tx'.
+-- its transactions: see the instance of t'Tx'.
 instance Serialize Block where
   get = getDirect deserialize
   put b = putDirect (serialize b)
@@ -158,7 +158,7 @@ instance ToJSON BlockHash where
 blockHashToHex :: BlockHash -> Text
 blockHashToHex (BlockHash h) = reversedHex h
 
--- | Convert a human-readable hex block hash into a 'BlockHash'. Bytes are
+-- | Convert a human-readable hex block hash into a t'BlockHash'. Bytes are
 -- reversed as normal. The text must hold exactly 32 bytes of hex.
 hexToBlockHash :: Text -> Maybe BlockHash
 hexToBlockHash = fmap BlockHash . hexToReversedHash
@@ -180,12 +180,12 @@ hexToReversedHash hex = do
   guard (B.length bs == 32)
   eitherToMaybe $ runGetS deserialize $ B.reverse bs
 
--- | Data type recording information of a 'Block'. The hash of a block is
+-- | Data type recording information of a t'Block'. The hash of a block is
 -- defined as the hash of this data structure, serialized. The block mining
 -- process involves finding a partial hash collision by varying the nonce in the
--- 'BlockHeader' and/or additional entropy in the coinbase 'Transaction' of this
--- 'Block'. Variations in the coinbase will result in different merkle roots in
--- the 'BlockHeader'.
+-- t'BlockHeader' or additional entropy in the coinbase transaction of this
+-- t'Block'. Variations in the coinbase will result in different merkle roots in
+-- the t'BlockHeader'.
 --
 -- The JSON form shows the previous block hash and the Merkle root in display
 -- order, like the @getblockheader@ RPC call of Bitcoin Core.
@@ -280,7 +280,7 @@ instance Serialize BlockHeader where
   put h = putDirect (serialize h)
   get = getDirect deserialize
 
--- | Compute hash of 'BlockHeader'.
+-- | Compute hash of t'BlockHeader'.
 headerHash :: BlockHeader -> BlockHash
 headerHash h = BlockHash (doubleSHA256 (encodeDirect (serialize h)))
 
@@ -293,7 +293,7 @@ type BlockLocator = [BlockHash]
 
 -- | Data type representing a getblocks message request. It is used in the
 -- bitcoin protocol to retrieve blocks from a peer by providing it a
--- 'BlockLocator' object. The response to a 'GetBlocks' message is an 'Inv'
+-- 'BlockLocator' object. The response to a t'GetBlocks' message is an t'Inv'
 -- message containing a list of block hashes that the peer believes this node is
 -- missing. The number of block hashes in that inv message will end at the stop
 -- block hash, at at the tip of the chain, or after 500 entries, whichever comes
@@ -329,10 +329,10 @@ instance Binary GetBlocks where
   put = serialize
   get = deserialize
 
--- | Similar to the 'GetBlocks' message type but for retrieving block headers
--- only. The response to a 'GetHeaders' request is a 'Headers' message
+-- | Similar to the t'GetBlocks' message type but for retrieving block headers
+-- only. The response to a t'GetHeaders' request is a t'Headers' message
 -- containing a list of block headers. A maximum of 2000 block headers can be
--- returned. 'GetHeaders' is used by simplified payment verification (SPV)
+-- returned. t'GetHeaders' is used by simplified payment verification (SPV)
 -- clients to exclude block contents when synchronizing the block chain.
 data GetHeaders = GetHeaders
   { version :: !Word32,
@@ -365,11 +365,11 @@ instance Binary GetHeaders where
   put = serialize
   get = deserialize
 
--- | 'BlockHeader' type with a transaction count as 'VarInt'
+-- | t'BlockHeader' type with a transaction count as t'VarInt'
 type BlockHeaderCount = (BlockHeader, VarInt)
 
--- | The 'Headers' type is used to return a list of block headers in
--- response to a 'GetHeaders' message.
+-- | The t'Headers' type is used to return a list of block headers in
+-- response to a t'GetHeaders' message.
 newtype Headers = Headers
   { -- | list of block headers with transaction count
     list :: [BlockHeaderCount]
