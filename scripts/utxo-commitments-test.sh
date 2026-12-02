@@ -34,6 +34,10 @@ failures=0
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# The recorded answer of gettxoutsetinfo is named after the block hash of a
+# height, as the script asks by hash.
+at() { tr -d ' \n"' <"$work/copy/getblockhash_$1.txt"; }
+
 pass() { echo "ok: $1"; }
 fail() {
   echo "FAILED: $1" >&2
@@ -109,16 +113,16 @@ copy
 echo '{}' >"$work/copy/getindexinfo_coinstatsindex.txt"
 INTERVAL=50 MARGIN=10 expect_refusal "no index" "missing or not synced" "$work/copy" btcreg
 copy
-sed -i 's/"bestblock": "./"bestblock": "f/' "$work/copy/gettxoutsetinfo_muhash_50.txt"
+sed -i 's/"bestblock": "./"bestblock": "f/' "$work/copy/gettxoutsetinfo_muhash_$(at 50).txt"
 INTERVAL=50 MARGIN=10 expect_refusal "an answer for another block" "answered for block" "$work/copy" btcreg
 copy
-sed -i 's/"height": 100/"height": 101/' "$work/copy/gettxoutsetinfo_muhash_100.txt"
+sed -i 's/"height": 100/"height": 101/' "$work/copy/gettxoutsetinfo_muhash_$(at 100).txt"
 INTERVAL=50 MARGIN=10 expect_refusal "an answer for another height" "answered for height" "$work/copy" btcreg
 copy
-sed -i 's/"muhash": "\(.\{10\}\)/"muhash": "\1zz/' "$work/copy/gettxoutsetinfo_muhash_150.txt"
+sed -i 's/"muhash": "\(.\{10\}\)/"muhash": "\1zz/' "$work/copy/gettxoutsetinfo_muhash_$(at 150).txt"
 INTERVAL=50 MARGIN=10 expect_refusal "a value that is not 64 hex digits" "not a commitment" "$work/copy" btcreg
 copy
-rm "$work/copy/gettxoutsetinfo_muhash_200.txt"
+rm "$work/copy/gettxoutsetinfo_muhash_$(at 200).txt"
 INTERVAL=50 MARGIN=10 expect_refusal "a call the node refuses" "the node refused" "$work/copy" btcreg
 
 if [ "$failures" -gt 0 ]; then

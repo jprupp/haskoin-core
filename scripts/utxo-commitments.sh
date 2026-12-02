@@ -194,7 +194,9 @@ for h in "${heights[@]}"; do
   if [ -n "${snapshot_hash[$h]:-}" ] && [ "${snapshot_hash[$h]}" != "$hash" ]; then
     die "block $h of the node is $hash, not that of the snapshot of Bitcoin Core, ${snapshot_hash[$h]}"
   fi
-  stats="$(call gettxoutsetinfo "$kind" "$h")"
+  # by block hash: bitcoin-cli of Bitcoin Core 32.1 sends a bare height as a
+  # string, which the node refuses ("hash_or_height must be of length 64")
+  stats="$(call gettxoutsetinfo "$kind" "$hash")"
   their_height="$(jq -er '.height' <<<"$stats")" || die "no height in gettxoutsetinfo $kind $h"
   their_block="$(jq -er '.bestblock' <<<"$stats")" || die "no bestblock in gettxoutsetinfo $kind $h"
   value="$(jq -er ".$kind" <<<"$stats")" || die "no $kind in gettxoutsetinfo $kind $h"
