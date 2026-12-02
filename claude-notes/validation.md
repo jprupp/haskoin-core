@@ -96,8 +96,9 @@ are in `doc/validation/README.md`: read its "Layout" and "Tests" first.
   runs it alone. Long runs: copy the spec binary first, or a rebuild changes it.
 - The spec hangs with no CPU (threaded RTS): a header whose Merkle root is
   computed from a `Block` of that same header loops. Use `merkleOf`.
-- The regtest of Bitcoin Cash Node enforces BIP 65, 66 and 68 only from 1351,
-  1251 and 576, and BIP 34 never: below 1351 its blocks differ from the library.
+- A case at an exact size or count: build it, measure with the library, then
+  rewrite a padding transaction that needs no signature (`tunePad` of the Core
+  harness, `tuneSize` of BCHN); check with a `Debug.Trace` of the measure.
 - A node never stores a coin whose script begins with `OP_RETURN` or is over
   10,000 bytes: a view that holds one gives `input-scriptpubkey-unspendable`
   where the node says `missing-inputs`.

@@ -1637,7 +1637,9 @@ genTokenTx = do
         (1, pure (reverse [0 .. nFund - 1]))
       ]
   coinbase <- frequency [(5, pure []), (1, (: []) . SCoinbase <$> choose (100, 150))]
-  let inputs = [InSpec (SFund k) (SeqAbs 0xffffffff) [] | k <- order] <> [InSpec c (SeqAbs 0xffffffff) [] | c <- coinbase]
+  let inputs =
+        [InSpec (SFund k) (SeqAbs 0xffffffff) [] | k <- order]
+          <> [InSpec c (SeqAbs 0xffffffff) [] | c <- coinbase]
   nOut <- frequency [(3, pure 1), (3, pure 2), (2, pure 3), (1, pure 5)]
   outs <- vectorOf nOut genTokenEdge
   plain <- frequency [(3, pure [OutSpec VShare anyoneScript Nothing Nothing]), (1, pure [])]

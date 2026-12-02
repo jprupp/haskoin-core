@@ -17,13 +17,13 @@ of a fixed seed in every `haskell-dev test`, and long runs from one command.
 ```sh
 scripts/fuzz.sh core mempool 100000          # 100,000 transactions through testmempoolaccept
 scripts/fuzz.sh bchn block 20000 7           # 20,000 blocks, seed 7
-scripts/fuzz.sh core all 50000 3             # the three kinds, one after the other
+scripts/fuzz.sh core all 50000 3             # every kind, one after the other
 scripts/fuzz.sh core mempool 1 7 1234        # case 1234 of seed 7, alone
 ```
 
 The arguments are the chain (`core`, `bchn`), the kind of case (`mempool`,
-`intx`, `block`, `all`), the number of cases of each kind, the seed (1 by
-default) and the number of the first case (0 by default). The script builds
+`intx`, `block`, `limits`, `tokens` (`bchn` only), `all`), the number of
+cases of each kind, the seed (1 by default) and the number of the first case (0 by default). The script builds
 with `haskell-dev build` and runs the spec binary with `--match` on the
 right group and the settings in the environment, which can also be set by
 hand:
@@ -260,13 +260,75 @@ of the library, each now fixed with its case as a test:
 
 - Rules that need a mempool, a peer or a header: they are outside the
   library or checked elsewhere (`connectBlocks` checks the headers).
-- Blocks near the size and weight limits (32 MB on Bitcoin Cash, 4,000,000
-  of weight on Bitcoin): each case would cost megabytes, so only the limit
-  of signature operations is reached.
+- Blocks near the size and weight limits outside the kind `limits` (see
+  [Blocks at the limits](#blocks-at-the-limits-and-tokens)).
 - The error of a script in a block of Bitcoin Cash: the node gives only
   `blk-bad-inputs`.
-- BIP 30 of a repeated coinbase on Bitcoin (BIP 34 makes it impossible
-  where the library applies it), and fee sums out of range in a block (the
-  coins of a case cannot hold that much).
+- BIP 30 of a repeated coinbase on Bitcoin (BIP 34 makes it impossible:
+  regtest of Bitcoin Core asks for the height from block 1; the kind
+  `limits` repeats other transactions instead), and fee sums out of range
+  in a block (the coins of a case cannot hold that much).
+- `bad-txns-token-dupe-genesis` and an overflow of the fungible amounts of
+  the inputs: the category of a token is the id of a transaction whose
+  output 0 is spent, and the amounts of one category never add up past
+  2^63 - 1, so no coin can be funded for either.
 - Rules that apply below the anchor or before an upgrade: the chains of the
   harness are regtest chains where every rule of today applies.
+
+## Blocks at the limits and tokens
+
+Three kinds of case reach rules that the kinds above leave out
+(`scripts/fuzz.sh CHAIN limits N` and `scripts/fuzz.sh bchn tokens N`):
+
+- `limits` on Bitcoin: the weight 4,000,000 and the size without witness
+  1,000,000 (each -2 to 2), the signature operation cost 80,000 (-4 to 4),
+  BIP 30, transactions of no input;
+- `limits` on Bitcoin Cash: the size 32,000,000 (the limit of regtest), the
+  signature checks of a block (226,950) and of a transaction (3,000), each
+  -2 to 2;
+- `tokens` on Bitcoin Cash: transactions of CashTokens, in a block and
+  through the mempool.
+
+**Reaching a limit exactly.** A block of `limits` holds a padding
+transaction that needs no signature; once the block is built, the harness
+measures it with the library (`blockWeight`, `blockStrippedSize`,
+`transactionSigOpCost`, `blockSize`) and rewrites the padding: an output of
+`OP_RETURN` and zeros fills the size four units of weight a byte, the item
+that a P2WSH `OP_DROP OP_TRUE` drops fills the witness one unit a byte, an
+output of bare `OP_CHECKMULTISIG` and `OP_CHECKSIG` adds 80 and 4 of
+signature operation cost, and P2WSH inputs with `OP_CHECKSIG` in a branch
+that does not run add 1. On Bitcoin Cash 33 padding transactions share the
+32 MB, each under the 1,000,000 bytes of a transaction. The signature
+checks are counted, not measured: the block holds only inputs whose
+redeem script checks one signature by `OP_CHECKMULTISIGVERIFY` against 20
+copies of one key (20 checks, `nKeysCount`, for one verification) and by
+`OP_CHECKSIGVERIFY`, with an item of padding that brings the input script
+near 10,000 bytes for the budget of operation cost; 280 checks an input,
+ten inputs a transaction.
+
+**BIP 30 on Bitcoin.** Regtest of Bitcoin Core pins no block of BIP 34
+(`BIP34Hash` is zero), so the node checks BIP 30 on every block. Its
+coinbases hold their height from block 1, so a coinbase cannot repeat
+another; the cases repeat at the end of the block a funding transaction of
+the batch (its outputs unspent: `bad-txns-BIP30`), the last split (its
+change unspent), or the split of the batch before (every output spent: the
+check passes and the inputs are missing). The library is given the
+unspent outputs of those transactions as the node holds them.
+
+**A transaction of no input on Bitcoin.** The RPC cannot decode one alone,
+but `submitblock` and the proposals read a block that holds one: the zero
+after its version is the marker of BIP 144, so with no output it is read
+as itself (`bad-txns-vin-empty`), and with outputs it is read otherwise or
+not at all (`Block decode failed`). The library now answers every block
+case from the bytes the node got (`deserialize` of `Block`), not from the
+block the harness built.
+
+**Tokens.** Coins of one category, spent all or but the coin at output 0
+of their funding transaction, and at times a mature coinbase; outputs of
+the category of the coins, of a genesis from the transaction of the coin
+of any input (index 0 or not), of no category; fungible amounts summing to
+2^63 - 1 and one more in a genesis, or past the inputs; NFTs of each
+capability with commitments of 0 to 200 bytes around 40 and 128.
+
+**What they found.** See the campaign log in the hand-over of the fuzzer;
+no difference so far.
