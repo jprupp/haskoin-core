@@ -666,12 +666,15 @@ settle :: Int -> SnapshotReader -> SnapshotReader
 settle n r = case Seq.viewl r.waiting of
   part Seq.:< rest
     | Seq.length r.waiting > n ->
-        let running' = (\acc -> combine acc part) <$> r.running
+        let running' = combine part <$> r.running
          in maybe () (`seq` ()) running' `seq` settle n r {waiting = rest, running = running'}
   _ -> r
   where
-    -- both hashes are of the kind of the network
-    combine acc part = fromMaybe acc (unionUtxoHash acc part)
+    -- both hashes are of the kind of the network: two kinds are a broken
+    -- invariant, which must not drop the part from the hash
+    combine part acc =
+      fromMaybe (error "settle: a part of the hash of another kind than the running hash") $
+        unionUtxoHash acc part
 
 -- | Read the metadata at an offset, check by check as
 -- @SnapshotMetadata::Unserialize@: 'Right' 'Nothing' if the bytes end

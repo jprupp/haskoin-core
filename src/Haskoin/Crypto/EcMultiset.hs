@@ -142,17 +142,17 @@ emptyEcMultiset = EcMultiset Nothing
 
 -- | The multiset of one item.
 ecMultisetOf :: ByteString -> EcMultiset
-ecMultisetOf item = EcMultiset (itemPoint True item)
+ecMultisetOf item = EcMultiset (Just (itemPoint True item))
 
 -- | Add an item (@secp256k1_multiset_add@).
 insert :: ByteString -> EcMultiset -> EcMultiset
-insert item m = m <> EcMultiset (itemPoint True item)
+insert item m = m <> EcMultiset (Just (itemPoint True item))
 
 -- | Remove an item (@secp256k1_multiset_remove@): add the opposite of its
 -- point. An item that was never added is removed all the same, and comes
 -- back when it is added.
 remove :: ByteString -> EcMultiset -> EcMultiset
-remove item m = m <> EcMultiset (itemPoint False item)
+remove item m = m <> EcMultiset (Just (itemPoint False item))
 
 -- | The multiset of the items of the first list less those of the second:
 -- the same as 'insert' and 'remove' of each item from the empty multiset,
@@ -163,7 +163,7 @@ remove item m = m <> EcMultiset (itemPoint False item)
 -- The points of the items, by trial and rehash, are most of the cost.
 changeItems :: [ByteString] -> [ByteString] -> EcMultiset
 changeItems added removed =
-  EcMultiset (combinePubKeys (mapMaybe (itemPoint True) added <> mapMaybe (itemPoint False) removed))
+  EcMultiset (combinePubKeys (map (itemPoint True) added <> map (itemPoint False) removed))
 
 -- | Whether the multiset is empty (@secp256k1_multiset_is_empty@).
 isEmpty :: EcMultiset -> Bool
@@ -179,12 +179,13 @@ finalize (EcMultiset Nothing) =
 finalize (EcMultiset (Just p)) = sha256 (B.drop 1 (exportPubKey False p))
 
 -- | The point of an item, with @y@ even ('True') or odd ('False'), by
--- trial and rehash. 'Nothing' would mean that 2^64 trials failed, each
--- with a chance of one half: the item would then count for nothing.
-itemPoint :: Bool -> ByteString -> Maybe PubKey
+-- trial and rehash. Each trial fails with a chance of one half, so 2^64 of
+-- them never all fail; if they did, this raises an error, where a 'Nothing'
+-- would have made the item count for nothing in the hash.
+itemPoint :: Bool -> ByteString -> PubKey
 itemPoint even' item = case mapMaybe trial [0 .. maxBound] of
-  p : _ -> Just p
-  [] -> Nothing
+  p : _ -> p
+  [] -> error "itemPoint: 2^64 trials found no point of the curve"
   where
     digest = fromShort (sha256 item).get
     prefix = B.singleton (if even' then 0x02 else 0x03)

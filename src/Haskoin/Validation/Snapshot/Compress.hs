@@ -217,18 +217,20 @@ specialScriptSize n
 -- which starts with @0xef@ and so matches none.
 compressScript :: ByteString -> Maybe ByteString
 compressScript s
-  | len == 25 && at 0 == 0x76 && at 1 == 0xa9 && at 2 == 20 && at 23 == 0x88 && at 24 == 0xac =
+  | len == 25 && is 0 0x76 && is 1 0xa9 && is 2 20 && is 23 0x88 && is 24 0xac =
       Just (B.cons 0 (slice 3 20))
-  | len == 23 && at 0 == 0xa9 && at 1 == 20 && at 22 == 0x87 =
+  | len == 23 && is 0 0xa9 && is 1 20 && is 22 0x87 =
       Just (B.cons 1 (slice 2 20))
-  | len == 35 && at 0 == 33 && at 34 == 0xac && (at 1 == 2 || at 1 == 3) =
-      Just (B.cons (at 1) (slice 2 32))
-  | len == 67 && at 0 == 65 && at 66 == 0xac && at 1 == 4 && fullyValid =
-      Just (B.cons (4 .|. (at 65 .&. 1)) (slice 2 32))
+  | len == 35 && is 0 33 && is 34 0xac, Just p <- at 1, p == 2 || p == 3 =
+      Just (B.cons p (slice 2 32))
+  | len == 67 && is 0 65 && is 66 0xac && is 1 4 && fullyValid, Just y <- at 65 =
+      Just (B.cons (4 .|. (y .&. 1)) (slice 2 32))
   | otherwise = Nothing
   where
     len = B.length s
-    at i = fromMaybe 0 (B.indexMaybe s i)
+    -- a byte past the end is 'Nothing', which no test takes for a byte
+    at = B.indexMaybe s
+    is i b = at i == Just b
     slice i n = B.take n (B.drop i s)
     fullyValid = isJust (importPubKey (slice 1 65))
 
