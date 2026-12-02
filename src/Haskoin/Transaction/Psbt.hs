@@ -517,8 +517,10 @@ hasSignatures m = hasPartialSignatures m || isFinal m || any ((`elem` [tapKeySig
 setInputSequence :: Int -> Word32 -> Psbt -> Either String Psbt
 setInputSequence i sequence' psbt = do
   unless (psbt.version == Version2) $ Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
-  unless (i >= 0 && i < length psbt.inputs) $ Left ("The PSBT has no input " <> show i)
-  when (any hasSignatures (take 1 (drop i psbt.inputs))) $
+  input <- case drop i psbt.inputs of
+    m : _ | i >= 0 -> Right m
+    _ -> Left ("The PSBT has no input " <> show i)
+  when (hasSignatures input) $
     Left ("Input " <> show i <> " is signed already: its sequence may not change")
   let inputs = [if j == i then insertPlainField sequenceType (word32le sequence') m else m | (j, m) <- zip [0 ..] psbt.inputs]
   tx <- transactionOf psbt.globals inputs psbt.outputs
@@ -1111,10 +1113,13 @@ isCompressedKeyBytes bytes = B.length bytes == 33 && isPublicKeyBytes bytes
 -- a master key, which has no parent fingerprint and the child number 0:
 -- Bitcoin Core reads no other key of depth 0 (@CExtPubKey::Decode@).
 isXpubBytes :: ByteString -> Bool
-isXpubBytes bytes = B.length bytes == 78 && isCompressedKeyBytes (B.drop 45 bytes) && (depth /= 0 || B.all (== 0) parentAndChild)
-  where
-    depth = fromMaybe 0 (B.indexMaybe bytes 4)
-    parentAndChild = B.take 8 (B.drop 5 bytes)
+isXpubBytes bytes = case B.uncons (B.drop 4 bytes) of
+  Just (depth, rest) ->
+    B.length bytes == 78
+      && isCompressedKeyBytes (B.drop 45 bytes)
+      && (depth /= 0 || B.all (== 0) (B.take 8 rest))
+  -- too short to be an extended key, as the test of its length says too
+  Nothing -> False
 
 -- | Whether the bytes are a signature as a script holds one: in the
 -- encoding BIP 66 requires, with its sighash byte last. This is
@@ -1122,35 +1127,41 @@ isXpubBytes bytes = B.length bytes == 78 && isCompressedKeyBytes (B.drop 45 byte
 -- line for line. It checks the shape of the bytes, not the range of the
 -- two numbers.
 isSignatureEncoding :: ByteString -> Bool
-isSignatureEncoding sig =
+isSignatureEncoding sig = isJust $ do
+  let size = B.length sig
+      -- a byte past the end gives 'Nothing', so that the encoding is
+      -- invalid, never a byte made up; the size bounds come first anyway
+      byte = B.indexMaybe sig
   -- Minimum and maximum size
-  size >= 9
-    && size <= 73
-    -- A signature is of type 0x30 (compound)
-    && at 0 == 0x30
-    -- The length covers the entire signature, without the sighash byte
-    && fromIntegral (at 1) == size - 3
-    -- The length of the S element is still inside the signature
-    && 5 + lenR < size
-    -- The lengths of the two elements add up to the signature
-    && lenR + lenS + 7 == size
-    -- R is an integer, not empty, not negative, with no needless zero byte
-    && at 2 == 0x02
-    && lenR /= 0
-    && at 4 .&. 0x80 == 0
-    && not (lenR > 1 && at 4 == 0x00 && at 5 .&. 0x80 == 0)
-    -- S is an integer, not empty, not negative, with no needless zero byte
-    && at (lenR + 4) == 0x02
-    && lenS /= 0
-    && at (lenR + 6) .&. 0x80 == 0
-    && not (lenS > 1 && at (lenR + 6) == 0x00 && at (lenR + 7) .&. 0x80 == 0)
-  where
-    size = B.length sig
-    -- the size bounds are checked first, so every index read is in the
-    -- signature; the zero past its end is never read
-    at = fromMaybe 0 . B.indexMaybe sig
-    lenR = fromIntegral (at 3) :: Int
-    lenS = fromIntegral (at (5 + lenR)) :: Int
+  guard (size >= 9 && size <= 73)
+  -- A signature is of type 0x30 (compound)
+  b0 <- byte 0
+  guard (b0 == 0x30)
+  -- The length covers the entire signature, without the sighash byte
+  b1 <- byte 1
+  guard (fromIntegral b1 == size - 3)
+  -- The length of the S element is still inside the signature
+  lenR <- fromIntegral <$> byte 3
+  guard (5 + lenR < size)
+  -- The lengths of the two elements add up to the signature
+  lenS <- fromIntegral <$> byte (5 + lenR)
+  guard (lenR + lenS + 7 == size)
+  -- R is an integer, not empty, not negative, with no needless zero byte
+  b2 <- byte 2
+  guard (b2 == 0x02)
+  guard (lenR /= (0 :: Int))
+  b4 <- byte 4
+  b5 <- byte 5
+  guard (b4 .&. 0x80 == 0)
+  guard (not (lenR > 1 && b4 == 0x00 && b5 .&. 0x80 == 0))
+  -- S is an integer, not empty, not negative, with no needless zero byte
+  sTag <- byte (lenR + 4)
+  guard (sTag == 0x02)
+  guard (lenS /= (0 :: Int))
+  s0 <- byte (lenR + 6)
+  s1 <- byte (lenR + 7)
+  guard (s0 .&. 0x80 == 0)
+  guard (not (lenS > 1 && s0 == 0x00 && s1 .&. 0x80 == 0))
 
 -- The unsigned transaction is checked apart, by 'unsignedTxOf', and the
 -- version by 'versionOf'

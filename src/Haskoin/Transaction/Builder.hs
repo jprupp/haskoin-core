@@ -715,9 +715,13 @@ mergeTxInput ::
   ((ScriptOutput, Word64), Int) ->
   Either String Tx
 mergeTxInput net txs tx ((so, val), i) = do
-  when (i < 0 || any ((<= i) . length . (.inputs)) (tx : txs)) $
-    Left "mergeTxInput: input index out of range"
-  merged <- mergeScripts net (txSigHashes tx) so val i [inp.script | t <- txs, inp <- take 1 (drop i t.inputs)]
+  -- the input at the index in each transaction, or the refusal of the index
+  let inputAt t = case drop i t.inputs of
+        inp : _ | i >= 0 -> Right inp
+        _ -> Left "mergeTxInput: input index out of range"
+  _ <- inputAt tx
+  scripts <- mapM (fmap (.script) . inputAt) txs
+  merged <- mergeScripts net (txSigHashes tx) so val i scripts
   return $ case merged of
     Nothing -> tx
     Just script -> tx {inputs = updateIndex i tx.inputs (withScript script)}

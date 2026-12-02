@@ -305,14 +305,19 @@ txSigHashWith ::
   -- | hash to be signed
   Either String Hash256
 txSigHashWith net hashes out v i sh
-  | i < 0 || i >= V.length hashes.inputs =
-      Left "txSigHash: input index out of range"
-  | isJust net.sigHashForkId && not (hasForkIdFlag sh) =
-      Left "txSigHash: SIGHASH_FORKID is required on this network"
-  | isJust net.sigHashForkId =
-      txSigHashForkIdWith net hashes out v i sh
-  | otherwise = do
-      let newIn = buildInputs tx.inputs fout i sh
+  | i < 0 = Left "txSigHash: input index out of range"
+  | otherwise = case hashes.inputs V.!? i of
+      Nothing -> Left "txSigHash: input index out of range"
+      Just signed -> withInput signed
+  where
+    withInput signed
+      | isJust net.sigHashForkId && not (hasForkIdFlag sh) =
+          Left "txSigHash: SIGHASH_FORKID is required on this network"
+      | isJust net.sigHashForkId =
+          txSigHashForkIdWith net hashes out v i sh
+      | otherwise = legacy signed
+    legacy signed = do
+      let newIn = buildInputs tx.inputs signed fout i sh
       -- When SigSingle and input index > outputs, then sign integer 1
       return . fromMaybe one $ do
         newOut <- buildOutputs tx.outputs i sh
@@ -320,7 +325,6 @@ txSigHashWith net hashes out v i sh
         return . doubleSHA256 $ encodeDirect $ do
           serialize newTx
           putWord32le $ fromIntegral sh
-  where
     tx = hashes.tx
     fout = Script $ filter (/= OP_CODESEPARATOR) out.ops
     one = "0100000000000000000000000000000000000000000000000000000000000000"
@@ -330,9 +334,12 @@ txSigHashWith net hashes out v i sh
 -- or 'SIGHASH_SINGLE' the sequence numbers of the other inputs are zero. Any
 -- other base type, including the undefined ones, behaves as 'SIGHASH_ALL',
 -- as in Bitcoin Core.
-buildInputs :: [TxIn] -> Script -> Int -> SigHash -> [TxIn]
-buildInputs txins out i sh
-  | anyoneCanPay sh = map serialOut (take 1 (drop i txins))
+--
+-- The input at the index is passed apart, so that 'SIGHASH_ANYONECANPAY'
+-- has it by the type: 'txSigHashWith' finds it, or refuses the index.
+buildInputs :: [TxIn] -> TxIn -> Script -> Int -> SigHash -> [TxIn]
+buildInputs txins signed out i sh
+  | anyoneCanPay sh = [serialOut signed]
   | isSigHashNone sh || isSigHashSingle sh = zipWith noSeq single [0 ..]
   | otherwise = single
   where
