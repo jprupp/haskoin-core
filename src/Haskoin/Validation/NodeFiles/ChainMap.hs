@@ -719,7 +719,8 @@ pairByOrder tree blocks records
   | otherwise = Nothing
   where
     -- the trunk has a cell for every row
-    onTrunk b = fromMaybe (error ("pairByOrder: no trunk cell for the row " <> show b.number)) (tree.trunk VU.!? b.number)
+    onTrunk b =
+      fromMaybe (error ("pairByOrder: no trunk cell for the row " <> show b.number)) (tree.trunk VU.!? b.number)
     lowest = sortOn (.height) blocks
     fits b record = record.txCount == entries b
 
