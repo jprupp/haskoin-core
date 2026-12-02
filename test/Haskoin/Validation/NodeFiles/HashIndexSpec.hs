@@ -4,6 +4,7 @@
 -- made-up hashes. Ported from the spec of haskoin-indexer.
 module Haskoin.Validation.NodeFiles.HashIndexSpec (spec) where
 
+import Control.Exception (evaluate)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Haskoin.Validation.NodeFiles.HashIndex
@@ -37,9 +38,11 @@ spec = do
   describe "hashAt" $ do
     it "gives the 32 bytes of the hash of a row" $
       hashAt (indexHashes (hash 0xaa <> hash 0xbb <> hash 0xcc)) 1 `shouldBe` hash 0xbb
-    it "gives nothing for a row out of the index" $ do
+    it "raises an error for a row out of the index" $ do
       let index = indexHashes (hash 0xaa)
-      (hashAt index (-1), hashAt index 1, hashCount index) `shouldBe` (B.empty, B.empty, 1)
+      hashCount index `shouldBe` 1
+      evaluate (hashAt index (-1)) `shouldThrow` anyErrorCall
+      evaluate (hashAt index 1) `shouldThrow` anyErrorCall
 
 -- | A made-up hash: 32 times this byte.
 hash :: Int -> ByteString

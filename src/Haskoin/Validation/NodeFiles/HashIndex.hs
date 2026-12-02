@@ -145,12 +145,14 @@ rowHash hashes row = B.take hashSize (B.drop (hashSize * row) hashes)
 hashCount :: HashIndex -> Int
 hashCount index = B.length index.hashes `div` hashSize
 
--- | The 32 bytes of the hash of a row; empty for a row that is not one.
--- They are a slice of the index, and keep all of it alive: copy them
+-- | The 32 bytes of the hash of a row. A row that is not one raises an
+-- error: rows are numbers that the index gave, and empty bytes would have
+-- read as a hash that no block has. They are a slice of the index, and keep all of it alive: copy them
 -- (@Data.ByteString.copy@) before they are kept without it.
 hashAt :: HashIndex -> Int -> ByteString
 hashAt index row
-  | row < 0 || row >= hashCount index = B.empty
+  | row < 0 || row >= hashCount index =
+      error ("hashAt: the row " <> show row <> " is out of an index of " <> show (hashCount index))
   | otherwise = rowHash index.hashes row
 
 -- | The first row that holds these 32 bytes, if one does.

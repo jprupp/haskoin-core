@@ -167,27 +167,30 @@ fileAt table row = table.files VU.!? row
 txCountAt :: BlockTable -> Int -> Maybe Int
 txCountAt table row = table.txCounts VU.!? row
 
--- | The 80 bytes of the header of a row, empty for a row out of the table.
--- They are a slice of the table, and keep all of it alive: copy them
+-- | The 80 bytes of the header of a row. A row out of the table raises an
+-- error, as 'Data.Vector.!' does: rows are numbers that the table gave,
+-- and empty bytes would have read as a header that fails to decode. They
+-- are a slice of the table, and keep all of it alive: copy them
 -- before they are kept without it.
 headerBytesAt :: BlockTable -> Int -> ByteString
-headerBytesAt table = slice headerSize table.headers (rowCount table)
+headerBytesAt table = slice "headerBytesAt" headerSize table.headers (rowCount table)
 
--- | The 32 bytes of the hash of the header of a row, as a header holds it,
--- empty for a row out of the table. A slice of the table, as
--- 'headerBytesAt'.
+-- | The 32 bytes of the hash of the header of a row, as a header holds it.
+-- A row out of the table raises an error, and the bytes are a slice of the
+-- table, as with 'headerBytesAt'.
 hashBytesAt :: BlockTable -> Int -> ByteString
-hashBytesAt table = slice hashSize table.hashes (rowCount table)
+hashBytesAt table = slice "hashBytesAt" hashSize table.hashes (rowCount table)
 
 -- | The hashes of all the rows, 32 bytes each, one after the other: what
 -- 'Haskoin.Validation.NodeFiles.HashIndex.indexHashes' takes.
 tableHashes :: BlockTable -> ByteString
 tableHashes table = table.hashes
 
--- | Bytes of row N of a column of rows of a width, out of so many rows.
-slice :: Int -> ByteString -> Int -> Int -> ByteString
-slice width bytes count row
-  | row < 0 || row >= count = B.empty
+-- | Bytes of row N of a column of rows of a width, out of so many rows; an
+-- error, that names the caller, for a row out of them.
+slice :: String -> Int -> ByteString -> Int -> Int -> ByteString
+slice caller width bytes count row
+  | row < 0 || row >= count = error (caller <> ": the row " <> show row <> " is out of a table of " <> show count)
   | otherwise = B.take width (B.drop (width * row) bytes)
 
 -- | The same records, by place: the order of the files, then the order in

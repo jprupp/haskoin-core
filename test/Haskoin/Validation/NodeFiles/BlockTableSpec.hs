@@ -7,6 +7,7 @@
 -- haskoin-indexer.
 module Haskoin.Validation.NodeFiles.BlockTableSpec (spec) where
 
+import Control.Exception (evaluate)
 import Control.Monad (forM)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (serialize)
@@ -39,9 +40,11 @@ spec = do
                          runPutS (serialize (headerHash r.header))
                        )
         [] -> expectationFailure "no row 131"
-    it "gives nothing for a row out of the table" $ do
+    it "gives nothing for a row out of the table, or an error for its bytes" $ do
       table <- blockTable <$> loadBlockRecords 0
-      (recordAt table 132, placeAt table (-1), headerBytesAt table 132) `shouldBe` (Nothing, Nothing, mempty)
+      (recordAt table 132, placeAt table (-1)) `shouldBe` (Nothing, Nothing)
+      evaluate (headerBytesAt table 132) `shouldThrow` anyErrorCall
+      evaluate (hashBytesAt table (-1)) `shouldThrow` anyErrorCall
 
   describe "mconcat" $
     it "puts the tables of the five block files one after the other: 250 rows, block 131 at row 132" $ do

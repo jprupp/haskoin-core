@@ -397,7 +397,7 @@ linkBlocks net records = case firstRow hashes (encoded (headerHash net.genesisHe
               parents,
               heights,
               levels = groupRows heights,
-              files = groupRows (VU.generate count (fromMaybe none . fileAt table)),
+              files = groupRows (VU.generate count fileOf),
               first,
               trunk = VU.empty
             }
@@ -407,6 +407,8 @@ linkBlocks net records = case firstRow hashes (encoded (headerHash net.genesisHe
     table = inFileOrder records
     count = rowCount table
     hashes = indexHashes (tableHashes table)
+    -- every row below the count has a file
+    fileOf row = fromMaybe (error ("linkBlocks: no file for the row " <> show row)) (fileAt table row)
     -- The first block has no parent, whatever its header says, and a later
     -- copy of a block has none, so that it is in no chain
     parentOf first row
@@ -470,13 +472,24 @@ trunkOf tree =
   VU.replicate (rowCount tree.table) False
     VU.// [(row, True) | row <- VU.toList (lineage tree (heaviest (const True) tree tree.first))]
 
--- | The height of a row, or 'none'.
+-- | The height of a row, or 'none' for a row that does not link to the
+-- first block. A row out of the table raises an error: rows are numbers
+-- that the table gave, and 'none' would have called it unlinked.
 heightOf :: BlockTree -> Int -> Int
-heightOf tree row = fromMaybe none (tree.heights VU.!? row)
+heightOf tree row = cellOf "heightOf" tree.heights row
 
--- | The row before a row, or 'none'.
+-- | The row before a row, or 'none' (see 'parents'). A row out of the
+-- table raises an error, as in 'heightOf'.
 parentOfRow :: BlockTree -> Int -> Int
-parentOfRow tree row = fromMaybe none (tree.parents VU.!? row)
+parentOfRow tree row = cellOf "parentOfRow" tree.parents row
+
+-- | The cell of a row in a column of the tree, which has one for every
+-- row of the table.
+cellOf :: String -> VU.Vector Int -> Int -> Int
+cellOf caller column row = case column VU.!? row of
+  Just cell -> cell
+  Nothing -> error (caller <> ": the row " <> show row <> " is out of a table of " <> show (VU.length column))
+{-# INLINE cellOf #-}
 
 -- | The rows of the chain that ends with a linked row, from the first
 -- block: as many as its height and one more, each the parent of the next.
@@ -705,7 +718,8 @@ pairByOrder tree blocks records
       Just (Pairing (undoPlaces (zip lowest (map (.place) records))) [] [])
   | otherwise = Nothing
   where
-    onTrunk b = fromMaybe False (tree.trunk VU.!? b.number)
+    -- the trunk has a cell for every row
+    onTrunk b = fromMaybe (error ("pairByOrder: no trunk cell for the row " <> show b.number)) (tree.trunk VU.!? b.number)
     lowest = sortOn (.height) blocks
     fits b record = record.txCount == entries b
 
