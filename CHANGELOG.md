@@ -707,7 +707,16 @@ instances besides `Serial`.
   an entry id on Bitcoin Cash Node (the node asserts), and the generators
   of `Haskoin.Util.Arbitrary`, which no longer switch to another kind of
   address or an empty permutation (`permutationAt`). `indicesToBS`
-  refuses a negative index.
+  refuses a negative index. The cluster graph of the Bitcoin Core mempool
+  (`Linearize`, `TxGraph`) reads its vectors and maps with an error that
+  names the invariant, where -1, 0 or an empty set stood in, and masks an
+  index only in its two rings; the readers of the node files
+  (`headerBytesAt`, `hashBytesAt`, `hashAt`, `heightOf`) raise an error for
+  a row out of the table, where they gave empty bytes or "no row"; the
+  Bitcoin Cash Node `evalScript` fails with `ErrUnknown` for an index with
+  no input. Defaults that the reference node has too stay, with the
+  function of the node named beside them: the hash type 0 of an empty
+  signature (`GetHashType`), and no data carrier bytes when no limit is set.
 - **The types of the protocol machines name their node.** The verdicts,
   notifications, actions, connection types, permissions and transports that
   only one reference node has are typed for that node, by a parameter of
