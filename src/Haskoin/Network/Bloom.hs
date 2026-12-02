@@ -97,7 +97,7 @@ maxBloomSize = 36000
 maxHashFuncs :: Word32
 maxHashFuncs = 50
 
--- | Largest data element a 'FilterAdd' message may carry, in bytes. It is
+-- | Largest data element a t'FilterAdd' message may carry, in bytes. It is
 -- the largest element a script can push (@MAX_SCRIPT_ELEMENT_SIZE@).
 maxFilterAddSize :: Int
 maxFilterAddSize = 520

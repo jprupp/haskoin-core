@@ -234,7 +234,7 @@ instance Serialize GetBlockTxn where
   put = serialize
   get = deserialize
 
--- | The @blocktxn@ message, the answer to 'GetBlockTxn'.
+-- | The @blocktxn@ message, the answer to t'GetBlockTxn'.
 data BlockTxn = BlockTxn
   { -- | hash of the block
     hash :: !BlockHash,

@@ -235,7 +235,7 @@ drainGetData = do
 --
 -- The one exception is the first frame: bytes 4 to 16 that spell
 -- @version@ after another magic are a v1 peer of another network, which
--- the node disconnects (line 1140). A t'WrongMagic' carries no command, so
+-- the node disconnects (line 1140). A v'WrongMagic' carries no command, so
 -- the machine takes it for a @version@, the message a v1 peer opens with.
 detectV2 :: Input 'Core -> M ()
 detectV2 input = do

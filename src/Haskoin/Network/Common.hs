@@ -115,8 +115,8 @@ import Text.Read as R
 -- | Network address with a timestamp.
 type NetworkAddressTime = (Word32, NetworkAddress)
 
--- | Provides information about known nodes in the bitcoin network. An 'Addr'
--- type is sent inside a 'Message' as a response to a 'GetAddr' message.
+-- | Provides information about known nodes in the bitcoin network. An t'Addr'
+-- type is sent inside a t'Haskoin.Network.Message.Message' as a response to a @getaddr@ message.
 newtype Addr = Addr
   { -- List of addresses of other nodes on the network with timestamps.
     list :: [NetworkAddressTime]
@@ -142,7 +142,7 @@ instance Serialize Addr where
   get = deserialize
   put = serialize
 
--- | Network that an 'addrv2' address belongs to (BIP 155).
+-- | Network that an @addrv2@ address belongs to (BIP 155).
 data AddressNetwork
   = -- | IPv4, 4 address bytes
     AddrIPv4
@@ -195,11 +195,11 @@ addressNetworkLength AddrCJDNS = Just 16
 addressNetworkLength AddrYggdrasil = Just 16
 addressNetworkLength (AddrUnknown _) = Nothing
 
--- | Longest address that an 'addrv2' entry may carry, in bytes (BIP 155).
+-- | Longest address that an @addrv2@ entry may carry, in bytes (BIP 155).
 maxAddrV2Size :: Word64
 maxAddrV2Size = 512
 
--- | An entry of an 'addrv2' message (BIP 155).
+-- | An entry of an @addrv2@ message (BIP 155).
 data NetworkAddressV2 = NetworkAddressV2
   { -- | time this node was last seen
     time :: !Word32,
@@ -261,7 +261,7 @@ instance Serialize NetworkAddressV2 where
   get = deserialize
   put = serialize
 
--- | The 'addrv2' message (BIP 155). It replaces 'Addr' once both peers have
+-- | The @addrv2@ message (BIP 155). It replaces t'Addr' once both peers have
 -- sent @sendaddrv2@, and can carry Tor, I2P and CJDNS addresses.
 newtype AddrV2 = AddrV2
   { list :: [NetworkAddressV2]
@@ -283,16 +283,16 @@ instance Serialize AddrV2 where
   get = deserialize
   put = serialize
 
--- | Prefix of an IPv4-mapped IPv6 address, @::ffff:0:0/96@.
+-- | Prefix of an IPv4-mapped IPv6 address, @::ffff:0:0\/96@.
 ipv4Prefix :: ByteString
 ipv4Prefix = B.replicate 10 0 <> B.pack [0xff, 0xff]
 
 -- | Prefix of a Tor v2 address wrapped in IPv6 by OnionCat,
--- @fd87:d87e:eb43::/48@.
+-- @fd87:d87e:eb43::\/48@.
 onionCatPrefix :: ByteString
 onionCatPrefix = B.pack [0xfd, 0x87, 0xd8, 0x7e, 0xeb, 0x43]
 
--- | The 'addrv2' form of an 'addr' entry. An IPv4-mapped address becomes an
+-- | The @addrv2@ form of an @addr@ entry. An IPv4-mapped address becomes an
 -- 'AddrIPv4' entry with four address bytes, and an OnionCat address an
 -- 'AddrTorV2' entry with ten, since BIP 155 forbids sending either under the
 -- IPv6 network. Any other address is IPv6. Tor v2 is no longer in use, and
@@ -308,13 +308,13 @@ toNetworkAddressV2 (t, NetworkAddress s (HostAddress bs)) =
       | B.take 6 ip == onionCatPrefix = (AddrTorV2, B.drop 6 ip)
       | otherwise = (AddrIPv6, ip)
 
--- | The 'addr' form of an 'addrv2' entry. Only IPv4 and IPv6 entries have
--- one. Tor, I2P and CJDNS addresses do not fit the 'addr' message. An IPv6
+-- | The @addr@ form of an @addrv2@ entry. Only IPv4 and IPv6 entries have
+-- one. Tor, I2P and CJDNS addresses do not fit the @addr@ message. An IPv6
 -- entry that holds an IPv4-mapped or an OnionCat address has none either:
 -- BIP 155 says to ignore those on receive, and Bitcoin Core reads them as
 -- invalid addresses, because the same peer would otherwise be known under
 -- two networks. An entry whose address does not have the length of its
--- network has no 'addr' form.
+-- network has no @addr@ form.
 fromNetworkAddressV2 :: NetworkAddressV2 -> Maybe NetworkAddressTime
 fromNetworkAddressV2 a =
   case a.network of
@@ -353,7 +353,7 @@ instance Serialize Alert where
   put = serialize
   get = deserialize
 
--- | The 'feefilter' message (BIP 133). The peer asks not to be sent
+-- | The @feefilter@ message (BIP 133). The peer asks not to be sent
 -- transactions that pay less than this fee rate.
 newtype FeeFilter = FeeFilter
   { -- | minimum fee rate in satoshi per 1000 bytes
@@ -375,12 +375,12 @@ instance Serialize FeeFilter where
   put = serialize
   get = deserialize
 
--- | The 'GetData' type is used to retrieve information on a specific object
--- ('Block' or 'Tx') identified by the objects hash. The payload of a 'GetData'
--- request is a list of 'InvVector' which represent all the hashes of objects
--- that a node wants. The response to a 'GetBlock' message will be either a
--- 'Block' or a 'Tx' message depending on the type of the object referenced by
--- the hash. Usually, 'GetData' messages are sent after a node receives an 'Inv'
+-- | The t'GetData' type is used to retrieve information on a specific object
+-- (a block or a transaction) identified by the objects hash. The payload of a t'GetData'
+-- request is a list of t'InvVector' which represent all the hashes of objects
+-- that a node wants. The response to a @getdata@ message will be either a
+-- @block@ or a @tx@ message depending on the type of the object referenced by
+-- the hash. Usually, t'GetData' messages are sent after a node receives an t'Inv'
 -- message that contains unknown object hashes.
 newtype GetData = GetData
   { -- | list of object hashes
@@ -406,9 +406,9 @@ instance Serialize GetData where
   get = deserialize
   put = serialize
 
--- | 'Inv' messages are used by nodes to advertise their knowledge of new
--- objects by publishing a list of hashes to a peer. 'Inv' messages can be sent
--- unsolicited or in response to a 'GetBlocks' message.
+-- | t'Inv' messages are used by nodes to advertise their knowledge of new
+-- objects by publishing a list of hashes to a peer. t'Inv' messages can be sent
+-- unsolicited or in response to a t'Haskoin.Block.Common.GetBlocks' message.
 newtype Inv = Inv
   { -- | inventory
     list :: [InvVector]
@@ -434,7 +434,7 @@ instance Serialize Inv where
   put = serialize
 
 -- | Data type identifying the type of an inventory vector. SegWit types are
--- only used in 'GetData' messages, not 'Inv'.
+-- only used in t'GetData' messages, not t'Inv'.
 data InvType
   = -- | error
     InvError
@@ -497,8 +497,8 @@ instance Serialize InvType where
   get = deserialize
   put = serialize
 
--- | Invectory vectors represent hashes identifying objects such as a 'Block' or
--- a 'Tx'. They notify other peers about new data or data they have otherwise
+-- | Invectory vectors represent hashes identifying objects such as a block or
+-- a transaction. They notify other peers about new data or data they have otherwise
 -- requested.
 data InvVector = InvVector
   { -- | type of object
@@ -522,7 +522,7 @@ instance Serialize InvVector where
   put = serialize
 
 -- | Sixteen address bytes followed by a big-endian port, the 18-byte address
--- of the 'addr' and 'version' messages.
+-- of the @addr@ and @version@ messages.
 newtype HostAddress
   = HostAddress ByteString
   deriving (Eq, Show, Ord, Generic)
@@ -551,8 +551,8 @@ data NetworkAddress = NetworkAddress
   }
   deriving (Eq, Show, Generic, NFData)
 
--- | The socket address of a 'HostAddress': IPv4 for an IPv4-mapped address,
--- IPv6 otherwise. A 'HostAddress' always has its 18 bytes: the constructor
+-- | The socket address of a t'HostAddress': IPv4 for an IPv4-mapped address,
+-- IPv6 otherwise. A t'HostAddress' always has its 18 bytes: the constructor
 -- is not exported, and every function that makes one writes 18.
 hostToSockAddr :: HostAddress -> SockAddr
 hostToSockAddr (HostAddress bs)
@@ -569,7 +569,7 @@ hostToSockAddr (HostAddress bs)
     byte i = bigEndian i 1
     port = fromIntegral (bigEndian 16 2 :: Word16)
 
--- | The 'HostAddress' of an IPv4 or IPv6 socket address. 'Nothing' for any
+-- | The t'HostAddress' of an IPv4 or IPv6 socket address. 'Nothing' for any
 -- other kind of socket address, such as a Unix socket, which version 3.0.0
 -- refused with an error.
 sockToHostAddress :: SockAddr -> Maybe HostAddress
@@ -578,7 +578,7 @@ sockToHostAddress = \case
   SockAddrInet p addr -> Just (inetHostAddress p addr)
   _ -> Nothing
 
--- | The 'HostAddress' of an IPv6 address and a port.
+-- | The t'HostAddress' of an IPv6 address and a port.
 inet6HostAddress :: PortNumber -> HostAddress6 -> HostAddress
 inet6HostAddress p (a, b, c, d) =
   HostAddress . runPutS $ do
@@ -588,7 +588,7 @@ inet6HostAddress p (a, b, c, d) =
     putWord32be d
     putWord16be (fromIntegral p)
 
--- | The 'HostAddress' of an IPv4 address and a port: the IPv4-mapped IPv6
+-- | The t'HostAddress' of an IPv4 address and a port: the IPv4-mapped IPv6
 -- address of BIP 155.
 inetHostAddress :: PortNumber -> Network.Socket.HostAddress -> HostAddress
 inetHostAddress p addr =
@@ -611,7 +611,7 @@ instance Serialize NetworkAddress where
   get = deserialize
   put = serialize
 
--- | A 'NotFound' message is returned as a response to a 'GetData' message
+-- | A t'NotFound' message is returned as a response to a t'GetData' message
 -- whe one of the requested objects could not be retrieved. This could happen,
 -- for example, if a tranasaction was requested and was not available in the
 -- memory pool of the receiving node.
@@ -638,7 +638,7 @@ instance Serialize NotFound where
   get = deserialize
   put = serialize
 
--- | A 'Ping' message is sent to bitcoin peers to check if a connection is still
+-- | A t'Ping' message is sent to bitcoin peers to check if a connection is still
 -- open.
 newtype Ping = Ping
   { -- | A random nonce used to identify the recipient of the ping
@@ -650,7 +650,7 @@ newtype Ping = Ping
 
 -- | A Pong message is sent as a response to a ping message.
 newtype Pong = Pong
-  { -- | nonce from corresponding 'Ping'
+  { -- | nonce from corresponding t'Ping'
     nonce :: Word64
   }
   deriving (Eq, Show, Read, Generic)
@@ -682,7 +682,7 @@ instance Serialize Pong where
   get = deserialize
   put = serialize
 
--- | The 'Reject' message is sent when messages are rejected by a peer. It
+-- | The t'Reject' message is sent when messages are rejected by a peer. It
 -- only informs: the reference nodes act on none of its fields. Bitcoin Core
 -- stopped sending it in version 0.20 and ignores it. Bitcoin Cash Node sends
 -- it and logs the ones it receives.
@@ -704,7 +704,7 @@ data Reject = Reject
   }
   deriving (Eq, Show, Read, Generic, NFData)
 
--- | The code of a 'Reject' message: one byte that says why a message was
+-- | The code of a t'Reject' message: one byte that says why a message was
 -- refused. BIP 61 defines it as a @uint8_t@ in three ranges: 0x01 to 0x0f for
 -- the syntax of the protocol, 0x10 to 0x1f for its meaning, and 0x40 to 0x4f
 -- for the policy of the node. It names eight values, which are the patterns
@@ -801,7 +801,7 @@ instance Serialize RejectCode where
   put = serialize
   get = deserialize
 
--- | Convenience function to build a 'Reject' message without a hash.
+-- | Convenience function to build a t'Reject' message without a hash.
 reject :: MessageCommand -> RejectCode -> ByteString -> Reject
 reject cmd code reason =
   Reject cmd code (VarString reason) Nothing
@@ -833,7 +833,7 @@ instance Serialize Reject where
   put = serialize
   get = deserialize
 
--- | The 'sendtxrcncl' message (BIP 330). It announces support for
+-- | The @sendtxrcncl@ message (BIP 330). It announces support for
 -- transaction reconciliation.
 data SendTxRcncl = SendTxRcncl
   { -- | reconciliation protocol version
@@ -855,7 +855,7 @@ instance Serialize SendTxRcncl where
   put = serialize
   get = deserialize
 
--- | Data type representing a variable-length integer. The 'VarInt' type
+-- | Data type representing a variable-length integer. The t'VarInt' type
 -- usually precedes an array or a string that can vary in length.
 newtype VarInt = VarInt {get :: Word64}
   deriving (Eq, Show, Read, Generic)
@@ -927,7 +927,7 @@ putVarInt = serialize . VarInt . fromIntegral
 maxListSize :: Word64
 maxListSize = 0x02000000
 
--- | Read a list that starts with its element count as a 'VarInt'. A count
+-- | Read a list that starts with its element count as a t'VarInt'. A count
 -- above 'maxListSize' fails the parse. Without this check a huge count would
 -- wrap around to a negative 'Int' and read as an empty list.
 getVarIntList :: (MonadGet m) => m a -> m [a]
@@ -985,14 +985,14 @@ maxLocatorSize = 101
 maxFilterHashes :: Word64
 maxFilterHashes = 2000
 
--- | Write a list with its element count as a 'VarInt' in front.
+-- | Write a list with its element count as a t'VarInt' in front.
 putVarIntList :: (MonadPut m) => (a -> m ()) -> [a] -> m ()
 putVarIntList element xs = do
   putVarInt (length xs)
   mapM_ element xs
 {-# INLINEABLE putVarIntList #-}
 
--- | Read bytes that start with their count as a 'VarInt'. A count above
+-- | Read bytes that start with their count as a t'VarInt'. A count above
 -- 'maxListSize' fails the parse. A count of zero gives the one shared empty
 -- byte string, so that a long run of empty items, as a peer can put in a
 -- witness, costs a list cell each and no more.
@@ -1006,7 +1006,7 @@ getVarIntBytes = do
     else getByteString (fromIntegral count)
 {-# INLINEABLE getVarIntBytes #-}
 
--- | Write bytes with their count as a 'VarInt' in front.
+-- | Write bytes with their count as a t'VarInt' in front.
 putVarIntBytes :: (MonadPut m) => ByteString -> m ()
 putVarIntBytes bs = do
   putVarInt (B.length bs)
@@ -1030,14 +1030,14 @@ instance Serialize VarString where
   put = serialize
   get = deserialize
 
--- | Longest user agent that a 'Version' message may carry, in bytes. Bitcoin
+-- | Longest user agent that a t'Version' message may carry, in bytes. Bitcoin
 -- Core disconnects a peer that sends a longer one (@MAX_SUBVERSION_LENGTH@).
 maxUserAgentLength :: Int
 maxUserAgentLength = 256
 
 -- | When a bitcoin node creates an outgoing connection to another node,
--- the first message it will send is a 'Version' message. The other node
--- will similarly respond with it's own 'Version' message.
+-- the first message it will send is a t'Version' message. The other node
+-- will similarly respond with it's own t'Version' message.
 data Version = Version
   { -- | protocol version. Signed, as @int nVersion@ in Bitcoin Core, so a
     -- peer that sends ffffffff has version -1 and not a huge one.
@@ -1119,10 +1119,10 @@ putBool :: (MonadPut m) => Bool -> m ()
 putBool True = putWord8 1
 putBool False = putWord8 0
 
--- | A 'MessageCommand' is included in a 'MessageHeader' in order to identify
+-- | A 'MessageCommand' is included in a t'Haskoin.Network.Message.MessageHeader' in order to identify
 -- the type of message present in the payload. This allows the message
 -- de-serialization code to know how to decode a particular message payload.
--- Every valid 'Message' constructor has a corresponding 'MessageCommand'
+-- Every valid t'Haskoin.Network.Message.Message' constructor has a corresponding 'MessageCommand'
 -- constructor.
 data MessageCommand
   = MCVersion
@@ -1169,7 +1169,7 @@ instance Show MessageCommand where
   showsPrec _ = shows . commandToString
 
 -- | Reads what 'Show' writes, for any bytes: the name as a byte string
--- literal. A 'Reject' message can name a command with bytes outside ASCII.
+-- literal. A t'Reject' message can name a command with bytes outside ASCII.
 instance Read MessageCommand where
   readPrec = stringToCommand <$> readPrec
 
@@ -1319,7 +1319,7 @@ nodeNone = 0
 nodeNetwork :: Word64
 nodeNetwork = 1
 
--- | Services indicate node allows to request 'UTXO' set.
+-- | Services indicate node allows to request UTXO set.
 nodeGetUTXO :: Word64
 nodeGetUTXO = 1 `shiftL` 1
 

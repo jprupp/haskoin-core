@@ -91,8 +91,8 @@ instance Serialize MessageHeader where
 -- sent between bitcoin peers. Only values of type 'Message' will be accepted
 -- by other bitcoin peers as bitcoin protocol messages need to be correctly
 -- serialized with message headers. Serializing a 'Message' value will
--- include the 'MessageHeader' with the correct checksum value automatically.
--- No need to add the 'MessageHeader' separately.
+-- include the t'MessageHeader' with the correct checksum value automatically.
+-- No need to add the t'MessageHeader' separately.
 data Message
   = MVersion !Version
   | MVerAck

@@ -128,7 +128,7 @@ instance Serialize GetCFHeaders where
   put = serialize
   get = deserialize
 
--- | The @cfheaders@ message, the answer to 'GetCFHeaders'. The filter header
+-- | The @cfheaders@ message, the answer to t'GetCFHeaders'. The filter header
 -- of each block is the double SHA-256 of its filter hash and the previous
 -- filter header.
 data CFHeaders = CFHeaders
@@ -190,7 +190,7 @@ instance Serialize GetCFCheckpt where
   put = serialize
   get = deserialize
 
--- | The @cfcheckpt@ message, the answer to 'GetCFCheckpt'.
+-- | The @cfcheckpt@ message, the answer to t'GetCFCheckpt'.
 data CFCheckpt = CFCheckpt
   { -- | kind of filter
     filterType :: !FilterType,
