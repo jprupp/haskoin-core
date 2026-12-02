@@ -420,24 +420,41 @@ spentCount p = Map.size p.spends
 -- | The entries in the order of their ids, a topological order
 -- (@queryHashes@, @infoAll@, @getrawmempool@).
 entriesInOrder :: Pool -> [Entry]
-entriesInOrder p = mapMaybe (`HM.lookup` p.entries) (IM.elems p.byId)
+entriesInOrder p = map (indexedEntry "entriesInOrder" p) (IM.elems p.byId)
 
 -- | The entries by modified fee rate, the highest first, ties to the
 -- lower id: the order of mining.
 entriesByFeeRate :: Pool -> [Entry]
-entriesByFeeRate p = mapMaybe (`HM.lookup` p.entries) (Map.elems p.byRate)
+entriesByFeeRate p = map (indexedEntry "entriesByFeeRate" p) (Map.elems p.byRate)
+
+-- | The entry of a hash that an index of the pool holds. Every index holds
+-- the hashes of the entries and no other (the pool keeps them together),
+-- so a missing entry is a broken invariant: an error that names the
+-- caller, where dropping it would have hidden a transaction.
+indexedEntry :: String -> Pool -> TxHash -> Entry
+indexedEntry caller p h =
+  fromMaybe (error (caller <> ": an index of the pool names a transaction that it does not hold")) $
+    HM.lookup h p.entries
 
 -- | The entry of an id.
 entryById :: Int -> Pool -> Maybe Entry
 entryById i p = IM.lookup i p.byId >>= (`HM.lookup` p.entries)
 
+-- | The entry of an id that a link or a set of the pool holds: the links
+-- of an entry and the sets that the pool walks name entries of the pool,
+-- so a missing one raises an error that names the caller.
+linkedEntry :: String -> Pool -> Int -> Entry
+linkedEntry caller p i =
+  fromMaybe (error (caller <> ": no entry for the id " <> show i <> ", which the pool links")) $
+    entryById i p
+
 -- | The parents of an entry in the pool, by entry id.
 parentsOf :: Entry -> Pool -> [Entry]
-parentsOf e p = mapMaybe (`entryById` p) (IS.toList e.parents)
+parentsOf e p = map (linkedEntry "parentsOf" p) (IS.toList e.parents)
 
 -- | The children of an entry in the pool, by entry id.
 childrenOf :: Entry -> Pool -> [Entry]
-childrenOf e p = mapMaybe (`entryById` p) (IS.toList e.children)
+childrenOf e p = map (linkedEntry "childrenOf" p) (IS.toList e.children)
 
 -- | @CalculateMemPoolAncestors@ of a transaction in the pool or not: the
 -- entry ids of its ancestors in the pool, without itself.
@@ -449,7 +466,7 @@ ancestorsOf tx p = go IS.empty start
       Nothing -> acc
       Just (i, rest) ->
         let acc' = IS.insert i acc
-            ps = maybe IS.empty (.parents) (entryById i p)
+            ps = (linkedEntry "ancestorsOf" p i).parents
          in go acc' (IS.union rest (IS.difference ps acc'))
 
 -- | @CalculateDescendants@: the entry and its descendants, added to a set
@@ -463,7 +480,7 @@ descendantsOf e p known
       Nothing -> acc
       Just (i, rest) ->
         let acc' = IS.insert i acc
-            cs = maybe IS.empty (.children) (entryById i p)
+            cs = (linkedEntry "descendantsOf" p i).children
          in go acc' (IS.union rest (IS.difference cs acc'))
 
 -- | The fee deltas (@mapDeltas@).
@@ -570,7 +587,7 @@ adjustById i f p = case IM.lookup i p.byId of
 removeStaged :: Int64 -> RemovalReason -> IS.IntSet -> Pool -> (Removed, Pool)
 removeStaged now reason stage p0 = (removed, p2)
   where
-    staged = mapMaybe (`entryById` p0) (IS.toList stage)
+    staged = map (linkedEntry "removeStaged" p0) (IS.toList stage)
     removed = [(e, reason) | e <- staged]
     -- cut the links of the entries that stay
     p1 = foldl' cut p0 staged
@@ -794,7 +811,7 @@ trimToSize now limit = go [] []
             let rate = modifiedFeeRate worst + memFullFeeIncrement
                 p1 = trackPackageRemoved rate p
                 stage = descendantsOf worst p1 IS.empty
-                staged = mapMaybe (`entryById` p1) (IS.toList stage)
+                staged = map (linkedEntry "trimToSize" p1) (IS.toList stage)
                 gone = [i.outpoint | e <- staged, i <- e.tx.inputs, not (member i.outpoint.hash p1)]
                 (r, p2) = removeStaged now RemovedSizeLimit stage p1
              in go (removed <> r) (noSpends <> gone) p2
@@ -926,15 +943,14 @@ recursiveProofSearch mview h p = case lookupEntry h p of
         go [] seen score = Right (Nothing, seen, score)
         go (pid : rest) seen score
           | IS.member pid seen = go rest seen score
-          | otherwise = case entryById pid p of
-              Nothing -> go rest seen score
-              Just pe -> do
-                (found, seen', score') <- search pe path' (IS.insert pid seen) score
-                case found of
-                  Just _ -> Right (found, seen', score')
-                  Nothing
-                    | maybe False (< 0.001) score' -> Right (Nothing, seen', score')
-                    | otherwise -> go rest seen' score'
+          | otherwise = do
+              let pe = linkedEntry "recursiveProofSearch" p pid
+              (found, seen', score') <- search pe path' (IS.insert pid seen) score
+              case found of
+                Just _ -> Right (found, seen', score')
+                Nothing
+                  | maybe False (< 0.001) score' -> Right (Nothing, seen', score')
+                  | otherwise -> go rest seen' score'
 
 -- | @DoubleSpendProof::validate@ against this pool: the coin from the pool
 -- over the chain (at this height), and the transaction of the pool that
