@@ -1359,8 +1359,9 @@ A network also pins commitments to its set of coins (`utxoCommitments`),
 with which a set loaded from elsewhere can be checked
 (`anchorStateFromSnapshot`, `verifySnapshot`). In this release the lists of
 Bitcoin (11 entries), Bitcoin Cash (the parent of the anchor) and testnet4
-are filled, each read from one node; the lists of the testnet3 networks and
-of the regtests are empty.
+are filled, each read from one node; the testnet4 values were also computed
+again from the node's block files by haskoin-core's own code, and agree. The
+lists of the testnet3 networks and of the regtests are empty.
 
 [`doc/validation`](doc/validation/README.md) describes the design: the
 anchors and where their hashes come from, the order of the checks of each

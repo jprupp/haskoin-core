@@ -318,8 +318,9 @@ btcTest4 =
       -- from scripts/utxo-commitments.sh btctest4: the parent of the anchor,
       -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
       -- up to 1000 below the tip (164254)
-      -- (read from one node, Jean-Pierre's, on 2026-12-01; no second node
-      -- has confirmed them yet)
+      -- (read from one node, Jean-Pierre's, on 2026-12-01; on 2026-12-02 the
+      -- tool haskoin-node-files computed each one above height 0 again from
+      -- the node's block and undo files, and every one was equal)
       utxoCommitments =
         [ ( 0,
             "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
@@ -688,8 +689,9 @@ bchTest4 =
       -- from scripts/utxo-commitments.sh bchtest4: the parent of the anchor,
       -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
       -- up to 1000 below the tip (334737)
-      -- (read from one node, Jean-Pierre's, on 2026-12-01; no second node
-      -- has confirmed them yet)
+      -- (read from one node, Jean-Pierre's, on 2026-12-01; on 2026-12-02 the
+      -- tool haskoin-node-files computed each one above height 0 again from
+      -- the node's block and undo files, and every one was equal)
       utxoCommitments =
         [ ( 305847,
             "00000000c45de7decceacab29002b82e454841dccf0a71db13b0572081d3cc8c",

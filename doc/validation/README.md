@@ -752,7 +752,11 @@ chain with `-coinstatsindex=1` (Bitcoin Core 32.1 and Bitcoin Cash Node
 29.2.0 for the main networks), each from one node only. A second check of
 the machinery, not of these heights: the Bitcoin value at 978,277, the end
 height of the bootstrap of haskoin-store, was reproduced independently by
-that bootstrap from the block files of the node. Bitcoin Cash has only the
+that bootstrap from the block files of the node. The testnet4 values were
+checked one by one on 2026-12-02: the tool `haskoin-node-files hash`
+computed each again from the node's block and undo files (height 0 is the
+empty set) and every one was equal, as was the block hash at each height.
+Bitcoin Cash has only the
 parent of its anchor so far. The lists of the two testnet3 networks are
 still empty: no node was at hand. Nothing here may be written by hand or
 computed another way. Where a list is empty, `anchorStateFromSnapshot` and

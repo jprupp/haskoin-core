@@ -343,9 +343,12 @@ instances besides `Serial`.
   `utxoCommitments`, of the new type `UtxoCommitment`, so that a set of
   coins loaded from elsewhere can be checked (`anchorStateFromSnapshot`,
   `verifySnapshot`), and so that `processBlock` checks the set of a caller
-  that carries its hash (`withUtxoHash`). Values are pinned on the two testnet4
-  networks, read from one node of each chain; the lists of the other
-  networks are still empty, and their values come later. `scripts/utxo-commitments.sh` reads them from a node.
+  that carries its hash (`withUtxoHash`). Values are pinned on Bitcoin
+  (11 heights), Bitcoin Cash (the parent of the anchor) and the two testnet4
+  networks, read from one node of each chain; the testnet4 values were
+  computed again from the block files by `haskoin-node-files` and agree.
+  The testnet3 and regtest lists are empty. `scripts/utxo-commitments.sh`
+  reads them from a node.
 - **`getSendCompact` reads a `sendcmpct` message as the node of a network
   does.** It is in `Haskoin.Network.CompactBlock`, beside `getCompactBlock`
   and `getGetBlockTxn`, and `getMessage` uses it. See "Fixed" below.
