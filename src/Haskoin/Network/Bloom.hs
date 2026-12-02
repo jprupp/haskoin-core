@@ -86,6 +86,7 @@ import Haskoin.Network.Data (ChainFamily (..), Network (..))
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common
+import Haskoin.Util.Marshal (encodeSerial)
 
 -- | Largest filter a peer may load, in bytes. 20,000 items with fp rate
 -- < 0.1% or 10,000 items and <0.0001%.
@@ -473,7 +474,7 @@ matchOutputs net b tx
   | otherwise = (hashFound || outputFound, updated)
   where
     hash = txHash tx
-    hashFound = bloomContains b (runPutS (serialize hash))
+    hashFound = bloomContains b (encodeSerial hash)
     (outputFound, updated) = foldl' step (False, b) (zip [0 ..] tx.outputs)
     step :: (Bool, BloomFilter) -> (Word32, TxOut) -> (Bool, BloomFilter)
     step (f, cur) (i, out)
@@ -489,7 +490,7 @@ matchOutputs net b tx
         BloomUpdateP2PubKeyOnly
           | paysToKeys net script -> bloomInsert cur (outpoint i)
         _ -> cur
-    outpoint i = runPutS $ serialize $ OutPoint {hash = hash, index = i}
+    outpoint i = encodeSerial OutPoint {hash = hash, index = i}
 
 -- | The second half of the match, @MatchInputs@ in Bitcoin Cash Node: does
 -- the filter contain an outpoint that the transaction spends, or a data
@@ -499,7 +500,7 @@ matchInputs b tx = any inputMatches tx.inputs
   where
     inputMatches :: TxIn -> Bool
     inputMatches input =
-      bloomContains b (runPutS (serialize input.outpoint))
+      bloomContains b (encodeSerial input.outpoint)
         || any (bloomContains b) (scriptPushData input.script)
 
 -- | The locking script of an output, which is what the filter is tested

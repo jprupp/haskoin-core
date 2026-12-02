@@ -112,6 +112,7 @@ import Haskoin.Script.SigHash
 import Haskoin.Script.Standard
 import Haskoin.Transaction.Common
 import Haskoin.Util
+import Haskoin.Util.Direct (encodeDirect)
 
 {- Keys -}
 
@@ -779,14 +780,12 @@ taprootTxHashes tx spent = do
         locktime = tx.locktime,
         inputs = V.fromList (zip tx.inputs spent),
         outputs = V.fromList tx.outputs,
-        shaPrevouts = hashOf (mapM_ (serialize . (.outpoint)) tx.inputs),
-        shaAmounts = hashOf (mapM_ (putWord64le . (.value)) spent),
-        shaScriptPubKeys = hashOf (mapM_ (putVarIntBytes . (.script)) spent),
-        shaSequences = hashOf (mapM_ (putWord32le . (.sequence)) tx.inputs),
-        shaOutputs = hashOf (mapM_ serialize tx.outputs)
+        shaPrevouts = sha256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
+        shaAmounts = sha256 (encodeDirect (mapM_ (putWord64le . (.value)) spent)),
+        shaScriptPubKeys = sha256 (encodeDirect (mapM_ (putVarIntBytes . (.script)) spent)),
+        shaSequences = sha256 (encodeDirect (mapM_ (putWord32le . (.sequence)) tx.inputs)),
+        shaOutputs = sha256 (encodeDirect (mapM_ serialize tx.outputs))
       }
-  where
-    hashOf = sha256 . runPutS
 
 -- | The digest of 'taprootSigHash' for one input, from the hashes that the
 -- inputs of the transaction share. It gives the digest that
@@ -815,7 +814,7 @@ taprootSigHashWith hashes i sh annexM leafM = do
       else Right Nothing
   forM_ annexM $ \annex ->
     unless (isAnnex annex) $ Left "taprootSigHash: an annex starts with 0x50"
-  return . taggedHash "TapSighash" . runPutS $ do
+  return . taggedHash "TapSighash" $ encodeDirect $ do
     putWord8 0x00 -- the epoch
     putWord8 (fromIntegral sh)
     putWord32le hashes.version
@@ -833,9 +832,9 @@ taprootSigHashWith hashes i sh annexM leafM = do
         putWord32le input.sequence
       else putWord32le (fromIntegral i)
     forM_ annexM $ \annex ->
-      serialize $ sha256 (runPutS (putVarIntBytes annex))
+      serialize $ sha256 (encodeDirect (putVarIntBytes annex))
     forM_ ownOutput $ \output ->
-      serialize $ sha256 (runPutS (serialize output))
+      serialize $ sha256 (encodeSerial output)
     forM_ leafM $ \(leaf, codeSeparatorPosition) -> do
       putByteString (BA.convert leaf)
       putWord8 0x00 -- the key version
@@ -848,4 +847,4 @@ taprootSigHashWith hashes i sh annexM leafM = do
 taggedHash :: ByteString -> ByteString -> Hash256
 taggedHash tag message = sha256 (tagHash <> tagHash <> message)
   where
-    tagHash = runPutS (serialize (sha256 tag))
+    tagHash = encodeSerial (sha256 tag)

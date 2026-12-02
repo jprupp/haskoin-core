@@ -87,6 +87,7 @@ import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common
 import Haskoin.Util
+import Haskoin.Util.Direct (encodeDirect)
 
 -- | Constant representing a SIGHASH flag that controls what is being signed.
 data SigHashFlag
@@ -316,7 +317,7 @@ txSigHashWith net hashes out v i sh
       return . fromMaybe one $ do
         newOut <- buildOutputs tx.outputs i sh
         let newTx = Tx tx.version newIn newOut [] tx.locktime
-        return . doubleSHA256 . runPutS $ do
+        return . doubleSHA256 $ encodeDirect $ do
           serialize newTx
           putWord32le $ fromIntegral sh
   where
@@ -335,7 +336,7 @@ buildInputs txins out i sh
   | isSigHashNone sh || isSigHashSingle sh = zipWith noSeq single [0 ..]
   | otherwise = single
   where
-    serialOut (TxIn o _ s) = TxIn o (runPutS $ serialize out) s
+    serialOut (TxIn o _ s) = TxIn o (encodeSerial out) s
     emptyIn (TxIn o _ s) = TxIn o B.empty s
     emptyIns = map emptyIn txins
     single = updateIndex i emptyIns serialOut
@@ -477,7 +478,7 @@ txSigHashCashTokenWith ::
   Either String Hash256
 txSigHashCashTokenWith net hashes prefix out v i sh = do
   input <- maybe (Left "txSigHashForkId: input index out of range") Right (hashes.inputs V.!? i)
-  return . doubleSHA256 . runPutS $ do
+  return . doubleSHA256 $ encodeDirect $ do
     putWord32le hashes.tx.version
     serialize hashPrevouts
     serialize hashSequence
@@ -501,10 +502,10 @@ txSigHashCashTokenWith net hashes prefix out v i sh = do
       | otherwise = zeros
     hashOutputs
       | not (isSigHashSingle sh || isSigHashNone sh) = hashes.hashOutputs
-      | isSigHashSingle sh, Just output <- hashes.outputs V.!? i = doubleSHA256 (runPutS (serialize output))
+      | isSigHashSingle sh, Just output <- hashes.outputs V.!? i = doubleSHA256 (encodeSerial output)
       | otherwise = zeros
     putScript s = do
-      let encodedScript = runPutS $ serialize s
+      let encodedScript = encodeSerial s
       putVarInt $ B.length encodedScript
       putByteString encodedScript
     zeros :: Hash256
@@ -550,12 +551,10 @@ txSigHashes tx =
     { tx = tx,
       inputs = V.fromList tx.inputs,
       outputs = V.fromList tx.outputs,
-      hashPrevouts = hashOf (mapM_ (serialize . (.outpoint)) tx.inputs),
-      hashSequence = hashOf (mapM_ (putWord32le . (.sequence)) tx.inputs),
-      hashOutputs = hashOf (mapM_ serialize tx.outputs)
+      hashPrevouts = doubleSHA256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
+      hashSequence = doubleSHA256 (encodeDirect (mapM_ (putWord32le . (.sequence)) tx.inputs)),
+      hashOutputs = doubleSHA256 (encodeDirect (mapM_ serialize tx.outputs))
     }
-  where
-    hashOf = doubleSHA256 . runPutS
 
 -- | The transaction that the hashes were made from
 sigHashesTx :: TxSigHashes -> Tx
