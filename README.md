@@ -2064,7 +2064,9 @@ difficulty rule, the case where a node syncing headers spends its time. The
 groups `validation` and `bchn-validation` validate whole blocks of the main
 networks of Bitcoin and of Bitcoin Cash, every script included, on one core,
 and `utxo-hash` times the commitment to the coin set: the cost of a coin in
-each multiset hash, and of a commitment.
+each multiset hash, and of a commitment. The group `merkle` times
+`buildMerkleRoot` over 2,000 transaction hashes, and `hash2`, the hash of one
+pair of nodes, next to the same hash written through `runPutS`.
 
 A function that fails at once on its input would be timed as fast, and
 nothing in the report would tell. So each benchmark of a function that can

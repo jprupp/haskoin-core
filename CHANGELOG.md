@@ -1030,6 +1030,21 @@ instances besides `Serial`.
   `BlockTxn`, `CompactBlock`, `Fingerprint`, `HostAddress`, `Sig` and
   `XOnlyPubKey`. `TxHash` gets one too. `Fingerprint`, `Sig` and
   `XOnlyPubKey` also get a `JsonBox`. No instance of the library differed.
+- **The Merkle root of a block allocates 20 times less and takes 43% less
+  time.** `hash2` wrote its two hashes through `runPutS`, which allocated
+  about 10 kB for 64 bytes; in haskoin-node it was the largest allocation of
+  the block download. It is now the new `doubleSHA256Pair` of
+  `Haskoin.Crypto.Hash`, which copies the two hashes next to the SHA-256
+  context and allocates only its result. `buildMerkleRoot` ports
+  `ComputeMerkleRoot` of Bitcoin Core: it writes each level over the one
+  below in one array instead of building a node for every hash. With the
+  release build, `hash2` takes 0.86 µs and 504 bytes, from 1.37 µs and
+  9.7 kB, and the root of 2,000 transactions 1.86 ms and 924 kB, from
+  3.27 ms and 20 MB (bench group `merkle`). The digests of signatures
+  (legacy, BIP 143 and Taproot, and the hashes their inputs share) and the
+  outpoints and transaction hashes that a Bloom filter is tested with are
+  written with `encodeDirect` instead of `runPutS` too. The results are the
+  same bytes.
 - **CI checks the length of the lines and the comments that a change adds,
   and the benchmarks check what they time.** The rules of the repository
   ask for lines under 120 characters and for no new problem in the comment
