@@ -59,7 +59,7 @@ import Data.HashSet qualified as HashSet
 import Data.List (sortBy)
 import Data.Ord (comparing)
 import Data.Text (Text)
-import Haskoin.Crypto.Hash (Hash256 (get), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), txHash, txWitnessHash)
 import Haskoin.Validation.BitcoinCore.Transaction (transactionWeight)
 

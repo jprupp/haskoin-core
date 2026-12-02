@@ -51,7 +51,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
 import Data.Vector qualified as V
 import Data.Word (Word64, Word8)
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Transaction.Common
 import Haskoin.Transaction.Taproot (keyParity)
 import Haskoin.Util.Helpers (decodeHex, encodeHex, readTestFile)

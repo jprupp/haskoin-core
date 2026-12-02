@@ -142,7 +142,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Crypto.Hash (Hash256 (..), doubleSHA256)
+import Haskoin.Crypto.Hash (doubleSHA256)
 import Haskoin.Network.Data (Network (..))
 import Data.Text qualified as T
 import Haskoin.Script.CashToken

@@ -88,7 +88,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Word (Word32, Word64)
-import Haskoin.Crypto.Hash (Hash256 (get))
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), hasWitness, txHash, txWitnessHash)
 import Haskoin.Validation.BitcoinCore.Mempool.Orphanage (NodeId, Orphanage)
 import Haskoin.Validation.BitcoinCore.Mempool.Orphanage qualified as Orphanage

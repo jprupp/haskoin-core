@@ -94,7 +94,7 @@ import Data.Bytes.Serial (Serial (..))
 import Data.Maybe (mapMaybe)
 import Data.Serialize (Serialize (..))
 import Data.Word (Word64)
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Util.Helpers (encodeHex)
 
 -- | The state of an elliptic curve multiset hash: the sum of the points of

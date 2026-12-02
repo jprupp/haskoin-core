@@ -84,7 +84,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Word (Word64)
-import Haskoin.Crypto.Hash (Hash256 (get))
 import Haskoin.Crypto.SipHash (sipHash24)
 import Haskoin.Transaction.Common (TxHash (..))
 

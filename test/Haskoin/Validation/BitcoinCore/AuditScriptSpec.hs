@@ -77,7 +77,7 @@ import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Block.Common
 import Haskoin.Crypto (addressHash, doubleSHA256)
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Transaction.Common
 import Haskoin.Transaction.Taproot (keyParity)

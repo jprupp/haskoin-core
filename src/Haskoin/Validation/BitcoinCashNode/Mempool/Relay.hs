@@ -78,7 +78,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Short qualified as SBS
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash)
-import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Network.Bloom.Rolling (RollingBloom, rollingBloom, rollingContains, rollingInsert, rollingReset)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..))
 import Haskoin.Validation.BitcoinCashNode.Mempool.Accept

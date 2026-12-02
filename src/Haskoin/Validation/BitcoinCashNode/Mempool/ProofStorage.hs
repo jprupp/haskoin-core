@@ -78,7 +78,6 @@ import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64)
-import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Network.Bloom.Rolling (RollingBloom, rollingBloom, rollingContains, rollingInsert, rollingReset)
 import Haskoin.Transaction.Common (OutPoint)
 import Haskoin.Validation.BitcoinCashNode.Mempool.DoubleSpendProof

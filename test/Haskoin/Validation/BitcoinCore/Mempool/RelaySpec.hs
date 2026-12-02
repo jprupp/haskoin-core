@@ -16,7 +16,6 @@ import Data.ByteString qualified as B
 import Data.ByteString.Short (fromShort)
 import Data.Maybe (fromMaybe)
 import Haskoin.Crypto (doubleSHA256, sha256)
-import Haskoin.Crypto.Hash (Hash256 (get))
 import Haskoin.Transaction.Common
 import Haskoin.Validation.BitcoinCore.Mempool.Feerate
 import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac (FeeFrac (..), compareChunks)

@@ -149,7 +149,6 @@ import Haskoin.Network.Data (ChainFamily (..), Network (..), UtxoCommitment (..)
 import Data.Word (Word64, Word8)
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (pokeByteOff)
-import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Transaction.Common (OutPoint (..), TxHash (..), TxOut (..))
 import Haskoin.Validation.Common (CoinChanges (..), Utxo (..))
 

@@ -144,7 +144,7 @@ import Data.Sequence qualified as Seq
 import Data.Word (Word16, Word32, Word64, Word8)
 import GHC.Conc (par)
 import Haskoin.Block.Common (BlockHash (..), BlockHeight)
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Constants (allNets)
 import Haskoin.Network.Data (ChainFamily (..), Network (..), UtxoCommitment (..))

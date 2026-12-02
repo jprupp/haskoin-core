@@ -25,7 +25,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Haskoin.Crypto.EcMultiset (EcMultiset, emptyEcMultiset, isEmpty)
 import Haskoin.Crypto.EcMultiset qualified as Ecmh
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Crypto.MuHash (MuHash, emptyMuHash, muHashModulus)
 import Haskoin.Crypto.MuHash qualified as MuHash
 import Haskoin.Util.Helpers (decodeHex, encodeHex)

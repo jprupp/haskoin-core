@@ -44,7 +44,7 @@ import Data.String (IsString (..))
 import Data.Text (Text)
 import Data.Word (Word64)
 import Haskoin.Block.Common (BlockHash (..), BlockHeight)
-import Haskoin.Crypto.Hash (Hash256 (..))
+import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Util.Helpers (encodeHex)
 

@@ -74,7 +74,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Word (Word64)
 import Haskoin.Transaction.Common (TxHash (..))
-import Haskoin.Crypto.Hash (Hash256 (..))
 import Haskoin.Validation.BitcoinCashNode.Mempool.ProofStorage (NodeId)
 
 -- | Microseconds.

@@ -62,7 +62,7 @@ import Haskoin.Block.Common
 import Haskoin.Block.Headers (isValidPOW)
 import Haskoin.Network.Constants (btcRegTest)
 import Haskoin.Crypto (addressHash, doubleSHA256)
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Transaction.Common
 import Haskoin.Transaction.Taproot (keyParity)
 import Haskoin.Util (encodeHex)

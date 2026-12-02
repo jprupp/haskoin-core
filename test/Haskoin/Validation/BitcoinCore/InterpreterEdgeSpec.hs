@@ -21,7 +21,7 @@ import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Word (Word8)
-import Haskoin.Crypto.Hash (Hash256 (..))
+import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Transaction.Common
 import Haskoin.Transaction.Taproot (taprootOutputSecKey)
 import Haskoin.Util.Helpers (decodeHex)

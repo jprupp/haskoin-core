@@ -114,7 +114,7 @@ import Data.Serialize (Serialize (..))
 import Data.Word (Word8)
 import Foreign.C.Types (CSize (..))
 import Foreign.Ptr (Ptr, plusPtr)
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Util.Helpers (encodeHex, integerToBS)
 
 -- | The state of a MuHash3072: the hash of a multiset of byte strings, as a

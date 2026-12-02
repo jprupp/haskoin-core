@@ -271,11 +271,8 @@ Read a file before any work on what its line names.
 - The release build of the benchmarks, apart from `haskell-dev`:
   `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`.
   Git ignores that folder; `stack sdist` takes the same `--work-dir`.
-- A refactor that should change no compiled code, such as of an `INLINE`
-  writer: in a copy, run `stack build` before and after with `--ghc-options`
-  set to `-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file`,
-  and `cmp` the `.dump-simpl` files under `.stack-work/dist`. Equal files
-  need no timing.
+- A refactor that should change no compiled code (an `INLINE` writer): in a copy, `cmp` the `.dump-simpl` files of
+  `stack build --ghc-options '-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file'` before and after.
 - A test of a cost: `timeout` around `evaluate`, as `taprootCostSpec` of
   `PsbtSpec.hs`. Size it so that the old code is 4 times over the limit and
   the right code takes a tenth of it at most, both built with `stack test`

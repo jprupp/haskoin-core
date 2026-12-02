@@ -48,7 +48,7 @@ import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Block.Common
-import Haskoin.Crypto.Hash (Hash256 (..))
+import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Transaction.Common (Tx, parseLegacyTx)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
 import Text.Read qualified as R

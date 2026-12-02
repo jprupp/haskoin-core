@@ -59,7 +59,7 @@ import Data.Maybe (fromMaybe)
 import Data.Word (Word8)
 import Data.Sequence (pattern Empty, pattern (:|>))
 import Data.Sequence qualified as Seq
-import Haskoin.Crypto.Hash (Hash256 (..), sha256)
+import Haskoin.Crypto.Hash (Hash256, sha256)
 import Haskoin.Network.Common (putVarInt)
 import Haskoin.Transaction.Common (Tx (..), TxIn (..), TxOut (..), WitnessStack)
 import Haskoin.Transaction.Taproot (keyParity, leafHashBytes)

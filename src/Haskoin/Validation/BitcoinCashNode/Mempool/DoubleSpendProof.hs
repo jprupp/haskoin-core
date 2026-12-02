@@ -93,7 +93,7 @@ import Data.Hashable (Hashable)
 import Data.String (fromString)
 import Data.List (findIndex)
 import Data.Word (Word32, Word64)
-import Haskoin.Crypto.Hash (Hash256 (..), addressHash, doubleSHA256)
+import Haskoin.Crypto.Hash (Hash256, addressHash, doubleSHA256)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash (..), TxIn (..), TxOut (..), txHash)
 import Haskoin.Validation.BitcoinCashNode.Interpreter
   ( OutputTokens (..),
