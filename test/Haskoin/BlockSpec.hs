@@ -1324,6 +1324,28 @@ checkpointSpec = describe "checkpoints and versions" $ do
     validVersion btc 800000 0x80000004 `shouldBe` False
     validVersion btc 0 0xffffffff `shouldBe` True
 
+-- | Distinct transaction hashes, for the leaves of a tree.
+merkleLeaves :: [TxHash]
+merkleLeaves = [TxHash (sha256 (B.pack [fromIntegral i, fromIntegral (i `div` 256)])) | i <- [0 :: Int ..]]
+
+-- | The result of 'buildMerkleRoot' computed one level at a time, from a list
+-- of the levels: each level is checked for equal siblings and then paired,
+-- the last node of an odd level with itself.
+referenceMerkleRoot :: [Hash256] -> Either String Hash256
+referenceMerkleRoot = go False
+  where
+    go _ [] = Left "buildMerkleRoot: a block needs at least one transaction"
+    go mutated [h]
+      | mutated = Left "buildMerkleRoot: duplicate transaction hashes (mutated tree)"
+      | otherwise = Right h
+    go mutated level = go (mutated || equalPair level) (parents level)
+    equalPair (a : b : rest) = a == b || equalPair rest
+    equalPair _ = False
+    parents (a : b : rest) = hashPair a b : parents rest
+    parents [a] = [hashPair a a]
+    parents [] = []
+    hashPair a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
+
 merkleSpec :: Spec
 merkleSpec = describe "merkle trees" $ do
   prop "builds tree of right width at height 1" testTreeWidth
@@ -1334,6 +1356,16 @@ merkleSpec = describe "merkle trees" $ do
         (listOf1 ((,) <$> arbitraryTxHash <*> arbitrary))
         (buildExtractTree net)
   it "merkle root test vectors" $ mapM_ runMerkleVector merkleVectors
+  prop "hashes a pair as the double SHA-256 of their bytes" $
+    forAll ((,) <$> arbitraryHash256 <*> arbitraryHash256) $ \(a, b) ->
+      hash2 a b `shouldBe` doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
+  prop "computes the root and the mutation of a tree level by level" $
+    -- leaves drawn from a few hashes, so that equal siblings are common
+    forAll (sized $ \n -> choose (1, n + 1) >>= \k -> vectorOf k (elements (take 3 merkleLeaves))) $ \leaves ->
+      buildMerkleRoot leaves `shouldBe` referenceMerkleRoot (map (.get) leaves)
+  prop "computes the root of a tree of distinct leaves level by level" $
+    forAll (choose (1, 300)) $ \k ->
+      buildMerkleRoot (take k merkleLeaves) `shouldBe` referenceMerkleRoot (map (.get) (take k merkleLeaves))
   it "computes tree heights" $
     map calcTreeHeight [0, 1, 2, 3, 4, 5, 8, 9, 1000] `shouldBe` [0, 0, 1, 2, 2, 3, 3, 4, 10]
   it "computes tree widths" $ do

@@ -36,6 +36,7 @@ module Haskoin.Crypto.Hash
     ripemd160,
     sha1,
     doubleSHA256,
+    doubleSHA256Pair,
     addressHash,
     checkSum32,
     hmac512,
@@ -59,6 +60,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
 import Data.ByteString.Short qualified as Short
+import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial (Serial (..))
@@ -256,6 +258,35 @@ doubleSHA256 b =
       Short.packCStringLen (castPtr digest, 32)
 {-# INLINEABLE doubleSHA256 #-}
 {-# SPECIALIZE doubleSHA256 :: ByteString -> Hash256 #-}
+
+-- | Two rounds of SHA-256 over two hashes written one after the other: the
+-- parent of two nodes of a Merkle tree. A block of @n@ transactions takes
+-- about @n@ of them, so a node computes one for nearly every transaction
+-- that it downloads.
+--
+-- It is 'doubleSHA256' of the 64 bytes of the two hashes, but it copies them
+-- into the memory that it holds for the call instead of building them as a
+-- 'ByteString' first. Writing them with 'runPutS', as this library did,
+-- allocates a buffer of the default size, about 15 kB, for each pair, and
+-- the garbage collector then spends more time on a block than the hashing.
+-- The only memory left on the heap is the 32 bytes of the result.
+doubleSHA256Pair :: Hash256 -> Hash256 -> Hash256
+doubleSHA256Pair (Hash256 a) (Hash256 b) =
+  Hash256 . unsafeDupablePerformIO $
+    -- the context, then the 64 bytes of input; the first digest is written
+    -- over the input once it is read, and the second over the first
+    allocaBytesAligned (size + 64) 16 $ \context -> do
+      let input = context `plusPtr` size
+          -- a hash is always 32 bytes; the lengths guard the copy all the same
+          la = min 32 (Short.length a)
+          lb = min 32 (Short.length b)
+      Short.copyToPtr a 0 input la
+      Short.copyToPtr b 0 (input `plusPtr` la) lb
+      hashSHA256 context input (la + lb) input
+      hashSHA256 context input 32 input
+      Short.packCStringLen (castPtr input, 32)
+  where
+    size = hashInternalContextSize SHA256
 
 -- | Memory for a SHA-256 context and, after it, for a digest of 32 bytes.
 --

@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
@@ -40,6 +41,7 @@ where
 
 import Control.DeepSeq
 import Control.Monad (replicateM, when)
+import Control.Monad.ST (ST, runST)
 import Data.Binary (Binary (..))
 import Data.Bits
 import qualified Data.ByteString as B
@@ -51,6 +53,8 @@ import Data.Hashable
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as NE
 import Data.Serialize (Serialize (..))
+import qualified Data.Vector as V
+import qualified Data.Vector.Mutable as MV
 import Data.Word (Word32, Word8)
 import GHC.Generics
 import Haskoin.Block.Common
@@ -270,13 +274,55 @@ buildMerkleRoot ::
 buildMerkleRoot [] = Left "buildMerkleRoot: a block needs at least one transaction"
 buildMerkleRoot (t : ts)
   | mutated = Left "buildMerkleRoot: duplicate transaction hashes (mutated tree)"
-  | otherwise = Right root.hash
+  | otherwise = Right root
   where
-    (root, mutated) = merkleTree (NE.map (\x -> (x.get, False)) (t :| ts))
+    (root, mutated) = computeMerkleRoot t.get (map (.get) ts)
 
--- | Concatenate and compute double SHA256.
+-- | The root of a Merkle tree over its leaves, the first one given apart so
+-- that there is always one, and whether
+-- the tree is mutated: a port of @ComputeMerkleRoot@ of
+-- @src/consensus/merkle.cpp@ in Bitcoin Core. Like it, it writes each level
+-- over the one below in a single array, so it allocates that array and the
+-- 32 bytes of each new hash, and nothing for the shape of the tree. A block
+-- of 2,000 transactions takes 2,000 hashes; 'merkleTree' would also build a
+-- node for each of them, which the root does not need.
+--
+-- Every level is checked for two equal siblings, as Core does when it is
+-- asked for the mutation flag: equal pairs can appear above the leaves. The
+-- last node of an odd level, paired with itself, does not count.
+computeMerkleRoot :: Hash256 -> [Hash256] -> (Hash256, Bool)
+computeMerkleRoot first rest = runST $ do
+  level <- V.thaw (V.fromList (first : rest))
+  go level (MV.length level) False
+  where
+    go :: MV.MVector s Hash256 -> Int -> Bool -> ST s (Hash256, Bool)
+    go level size !mutated
+      | size <= 1 = do
+          root <- MV.read level 0
+          return (root, mutated)
+      | otherwise = do
+          dup <- pairUp level size 0 False
+          go level ((size + 1) `div` 2) (mutated || dup)
+    -- write the parent of the nodes at pos and pos + 1 at pos / 2; the
+    -- writes stay behind the reads, so the level above takes the place of
+    -- the one below
+    pairUp :: MV.MVector s Hash256 -> Int -> Int -> Bool -> ST s Bool
+    pairUp level size pos !dup
+      | pos >= size = return dup
+      | otherwise = do
+          left <- MV.read level pos
+          right <- if pos + 1 < size then MV.read level (pos + 1) else return left
+          let !parent = hash2 left right
+              same = pos + 1 < size && left == right
+          MV.write level (pos `div` 2) parent
+          pairUp level size (pos + 2) (dup || same)
+
+-- | The parent of two nodes of a Merkle tree: two rounds of SHA-256 over
+-- the two hashes written one after the other. It is 'doubleSHA256Pair',
+-- which allocates nothing but its result.
 hash2 :: Hash256 -> Hash256 -> Hash256
-hash2 a b = doubleSHA256 $ runPutS (serialize a) <> runPutS (serialize b)
+hash2 = doubleSHA256Pair
+{-# INLINE hash2 #-}
 
 -- | Computes the hash of a specific node in a Merkle tree, or 'Nothing' when
 -- the tree has no node at that height and position. Builds the whole tree,
