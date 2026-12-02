@@ -714,9 +714,11 @@ instances besides `Serial`.
   (`headerBytesAt`, `hashBytesAt`, `hashAt`, `heightOf`) raise an error for
   a row out of the table, where they gave empty bytes or "no row"; the
   Bitcoin Cash Node `evalScript` fails with `ErrUnknown` for an index with
-  no input. Defaults that the reference node has too stay, with the
-  function of the node named beside them: the hash type 0 of an empty
-  signature (`GetHashType`), and no data carrier bytes when no limit is set.
+  no input; the Bitcoin Cash Node pool raises an error for a link to an
+  entry it does not hold, where it dropped it. Defaults that the reference
+  node has too stay, with the function of the node named beside them: the
+  hash type 0 of an empty signature (`GetHashType`), and no data carrier
+  bytes when no limit is set.
 - **The types of the protocol machines name their node.** The verdicts,
   notifications, actions, connection types, permissions and transports that
   only one reference node has are typed for that node, by a parameter of
