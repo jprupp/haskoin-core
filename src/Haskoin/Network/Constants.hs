@@ -100,12 +100,61 @@ btc =
         ),
       -- every rule of today from the anchor
       lateRules = Nothing,
-      -- TO BE FILLED: the commitments to the coin set pinned for this
-      -- network, none yet. Produce them with scripts/utxo-commitments.sh
-      -- btc against a node with -coinstatsindex=1, check them against a
-      -- second node, and paste the list here (doc/validation/README.md,
-      -- "Pinned commitments"). Never write a value by hand.
-      utxoCommitments = [],
+      -- from scripts/utxo-commitments.sh btc: the parent of the anchor,
+      -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
+      -- up to 1000 below the tip (978467)
+      -- Read on 2026-12-01 from the synced mainnet node of the owner (Bitcoin Core 32.1,
+      -- -coinstatsindex=1), one node only, and pasted unchanged.
+      -- The value at 978,277 (not in this list), the end height of the bootstrap
+      -- of haskoin-store, was reproduced independently by that bootstrap from
+      -- the block files of the node: a second check of the machinery, not of
+      -- these heights.
+      utxoCommitments =
+        [ ( 709631,
+            "000000000000000000013712fc242ee6dd28476d0e9c931c75f83e6974c6bccc",
+            "851d0019120dd7932c5b6917ffbe1ec62d6b16fd69e25ffc828523650c1a777b"
+          ),
+          ( 750000,
+            "0000000000000000000592a974b1b9f087cb77628bb4a097d5c2c11b3476a58e",
+            "ee94f06373ad38e366d04622e319f39eefc296d966275f76d2d94607647c5371"
+          ),
+          ( 800000,
+            "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+            "3e22f8ceab4ef25240bc7ae186d7dbc955ca13159759bacb0e3c878c7a62d730"
+          ),
+          ( 840000,
+            "0000000000000000000320283a032748cef8227873ff4872689bf23f1cda83a5",
+            "ba56574e1b9a9f64ff9091b1baec407b35c9c34634c923e60467bc5e4265a637"
+          ),
+          ( 850000,
+            "00000000000000000002a0b5db2a7f8d9087464c2586b546be7bce8eb53b8187",
+            "6629a3afc015c0722598a386fdc658c77b768f6990baaa0719b4cbbc467e58fe"
+          ),
+          ( 880000,
+            "000000000000000000010b17283c3c400507969a9c2afd1dcf2082ec5cca2880",
+            "57e57037855a126bbeafc788ae78b3c0cf35dbc027a1b552f25f9a23291fb097"
+          ),
+          ( 900000,
+            "000000000000000000010538edbfd2d5b809a33dd83f284aeea41c6d0d96968a",
+            "4cd4f4c121ce6ea215bfb5a01df6144466d1f429e139ac6ad49ed1a2b8c41b50"
+          ),
+          ( 910000,
+            "0000000000000000000108970acb9522ffd516eae17acddcb1bd16469194a821",
+            "bc2245fe34929609e212c355581a88fbb376383560bcc1bfa5e5ebed9c441f90"
+          ),
+          ( 935000,
+            "0000000000000000000147034958af1652b2b91bba607beacc5e72a56f0fb5ee",
+            "1ea5b8ebafcd8929fbedc23b180333a9a1610e2f13b88daedafa53af0fea3b35"
+          ),
+          ( 950000,
+            "000000000000000000010b93c9ea1c29fea277383f0f7d1f26de8b5802e885ff",
+            "0f6ca7d32462593fbe1ccabe4c2a2ecabb0ebb0f1653734eb367904b36de43a0"
+          ),
+          ( 965000,
+            "00000000000000000001595977e6000ce56129f5c9b4073e31ccc30b90b97da9",
+            "470693633245ed8224580c7ccc8676a279336abd83a71b02f8345d1cb3861b77"
+          )
+        ],
       -- Bitcoin Core 32.1 has no checkpoints: its minimum chain work and the
       -- low-work headers sync protect the sync instead.
       checkpoints = [],
@@ -432,12 +481,17 @@ bch =
         ),
       -- every rule of today from the anchor
       lateRules = Nothing,
-      -- TO BE FILLED: the commitments to the coin set pinned for this
-      -- network, none yet. Produce them with scripts/utxo-commitments.sh
-      -- bch against a node with -coinstatsindex=1, check them against a
-      -- second node, and paste the list here (doc/validation/README.md,
-      -- "Pinned commitments"). Never write a value by hand.
-      utxoCommitments = [],
+      -- from scripts/utxo-commitments.sh bch: the parent of the anchor,
+      -- every 50000 blocks, and the assumeutxo snapshots of Bitcoin Core,
+      -- up to 1000 below the tip (979944)
+      -- Read on 2026-12-01 from the synced mainnet node of the owner (Bitcoin Cash Node 29.2.0,
+      -- -coinstatsindex=1), one node only, and pasted unchanged.
+      utxoCommitments =
+        [ ( 951144,
+            "0000000000000000009647b105551f1776362ef92f08aa0312311ff0e9fdad3f",
+            "e64a9de6805ffe632e522a3675613caed7b1275231c5947b6ab76e04346fd70d"
+          )
+        ],
       -- mapCheckpoints of Bitcoin Cash Node 29.2.0, src/chainparams.cpp
       checkpoints =
         [ ( 11111,

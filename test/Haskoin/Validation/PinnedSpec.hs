@@ -3,6 +3,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
+{-# OPTIONS_GHC -Wno-deprecations #-}
 
 -- | The commitments to the coin set that a network pins, through
 -- "Haskoin.Validation" only: a network of the regtest family of each chain,
@@ -25,6 +26,7 @@ module Haskoin.Validation.PinnedSpec
 where
 
 import Control.Monad (forM_)
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -32,10 +34,11 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Word (Word32)
 import Haskoin.Block.Common (Block (..), BlockHash, BlockHeader (..), BlockHeight, headerHash)
-import Haskoin.Network.Constants (bchRegTest, btcRegTest)
+import Haskoin.Network.Constants (bch, bchRegTest, bchTest3, btc, btcRegTest, btcTest)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common (OutPoint (..), TxOut (..), txHash)
 import Haskoin.Validation
+import Haskoin.Validation.BitcoinCore.Assumeutxo (AssumeutxoData (..), assumeutxoData)
 import Haskoin.Validation.UtxoMap
 import Haskoin.ValidationSpec (blockOn, coinbaseCoin, emptyBlocks, opTrue, spend, spendWith, txCoin)
 import Test.Hspec
@@ -148,6 +151,26 @@ spec = describe "Haskoin.Validation, pinned commitments to the coin set" $ do
         `shouldBe` Right (Just (emptyUtxoHash bchRegTest))
     it "the regtest networks pin nothing" $
       map (.utxoCommitments) [btcRegTest, bchRegTest] `shouldBe` [[], []]
+    it "the testnet3 networks are the built-in networks that still pin nothing" $
+      map (.utxoCommitments) [btcTest, bchTest3] `shouldBe` [[], []]
+  describe "the built-in main networks" $ do
+    forM_ [btc, bch] $ \net -> describe net.name $ do
+      let heights = [h | (h, _, _) <- net.utxoCommitments]
+      it "pin entries, in strictly increasing order of height" $ do
+        null heights `shouldBe` False
+        and (zipWith (<) heights (drop 1 heights)) `shouldBe` True
+      it "pin the parent of the anchor first, and no entry below it" $
+        take 1 heights `shouldBe` [fst net.anchor - 1]
+      it "pin distinct block hashes and distinct commitments" $ do
+        let distinct xs = length (nubOrd xs) == length xs
+        distinct [b | (_, b, _) <- net.utxoCommitments] `shouldBe` True
+        distinct [c | (_, _, c) <- net.utxoCommitments] `shouldBe` True
+    it "Bitcoin pins the block hash of each snapshot of Bitcoin Core as Haskoin.Validation.BitcoinCore.Assumeutxo" $ do
+      let pinnedAt = [(h, b) | (h, b, _) <- btc.utxoCommitments]
+      forM_ (assumeutxoData btc) $ \d ->
+        lookup d.height pinnedAt `shouldBe` Just d.blockHash
+    it "Bitcoin Cash pins only the parent of its anchor so far" $
+      map (\(h, _, _) -> h) bch.utxoCommitments `shouldBe` [951144]
 
 pinnedSpec :: Network -> Spec
 pinnedSpec net = describe net.name $ do

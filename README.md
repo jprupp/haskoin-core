@@ -1357,10 +1357,10 @@ gives the runs and their results.
 
 A network also pins commitments to its set of coins (`utxoCommitments`),
 with which a set loaded from elsewhere can be checked
-(`anchorStateFromSnapshot`, `verifySnapshot`). In this release the list has
-values on the two testnet4 networks only, each read from one node of its
-chain, and is empty on the other networks: their values come in a later
-release.
+(`anchorStateFromSnapshot`, `verifySnapshot`). In this release the lists of
+Bitcoin (11 entries), Bitcoin Cash (the parent of the anchor) and testnet4
+are filled, each read from one node; the lists of the testnet3 networks and
+of the regtests are empty.
 
 [`doc/validation`](doc/validation/README.md) describes the design: the
 anchors and where their hashes come from, the order of the checks of each

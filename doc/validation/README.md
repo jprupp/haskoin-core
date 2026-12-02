@@ -746,23 +746,29 @@ Bitcoin Core are there so that a later reader of the snapshot files of
 set of such a snapshot against a pin of this library too, and carry it
 forward. Bitcoin Cash Node has no such snapshots.
 
-**The values: filled for the two testnet4 networks only.** They were read
-on 2026-12-01 with `scripts/utxo-commitments.sh` from one node of each chain
-with `-coinstatsindex=1`; no second node has confirmed them yet. The lists
-of the other real networks are still empty: the values of the two main
-networks are being read from nodes whose index is still building, and no
-node was at hand for the two testnet3 networks. Nothing here may be written
-by hand or computed another way. Where a list is empty,
-`anchorStateFromSnapshot` and `verifySnapshot` refuse every snapshot but
-those of a genesis block (`NoPinnedCommitment`), and `processBlock` checks
-nothing, whether or not the caller carries the hash.
+**The values: filled for the two main networks and testnet4.** They were
+read on 2026-12-01 with `scripts/utxo-commitments.sh` from one node of each
+chain with `-coinstatsindex=1` (Bitcoin Core 32.1 and Bitcoin Cash Node
+29.2.0 for the main networks), each from one node only. A second check of
+the machinery, not of these heights: the Bitcoin value at 978,277, the end
+height of the bootstrap of haskoin-store, was reproduced independently by
+that bootstrap from the block files of the node. Bitcoin Cash has only the
+parent of its anchor so far. The lists of the two testnet3 networks are
+still empty: no node was at hand. Nothing here may be written by hand or
+computed another way. Where a list is empty, `anchorStateFromSnapshot` and
+`verifySnapshot` refuse every snapshot but those of a genesis block
+(`NoPinnedCommitment`), and `processBlock` checks nothing, whether or not
+the caller carries the hash. `PinnedSpec` checks that the mainnet lists are
+well formed (heights strictly increasing, the parent of the anchor first)
+and that each assumeutxo height of Bitcoin carries the block hash of
+`Haskoin.Validation.BitcoinCore.Assumeutxo`.
 
 | Network          | Heights to pin                                         | Values        |
 |------------------|--------------------------------------------------------|---------------|
-| Bitcoin          | 709,631; 750,000, 800,000, ...; the snapshots of Core  | to be filled  |
+| Bitcoin          | 709,631; 750,000, 800,000, ...; the snapshots of Core  | filled (11)   |
 | Bitcoin testnet3 | 2,011,967; 2,050,000, 2,100,000, ...; the snapshots    | to be filled  |
 | Bitcoin testnet4 | 0; 50,000, 100,000; the snapshots 90,000 to 150,000    | filled        |
-| Bitcoin Cash     | 951,144; 1,000,000, ...                                | to be filled  |
+| Bitcoin Cash     | 951,144; 1,000,000, ...                                | 951,144 only  |
 | BCH testnet3     | 1,710,482; 1,750,000, 1,800,000, ...                   | to be filled  |
 | BCH testnet4     | 305,847; 350,000, 400,000, ...                         | 305,847 only  |
 | both regtests    | none: each regtest chain is made by its user           | none          |
