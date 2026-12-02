@@ -99,7 +99,7 @@ import Control.Monad.IO.Class (MonadIO, liftIO)
 import Crypto.Hash (SHA256)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac)
-import Data.Array.Unboxed (UArray, listArray, (!))
+import Data.Array.Unboxed (UArray, array, listArray, (!))
 import Data.Bits (shiftL, shiftR, testBit, xor, (.&.), (.|.))
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
@@ -263,13 +263,12 @@ expTable = listArray (0, 255) (map fromIntegral (take 256 (iterate timesGenerato
        in if testBit q 8 then q `xor` 0x11B else q
 
 -- | The logarithm of each non-zero byte to the base 3: the inverse of
--- 'expTable'. The entry of zero, which has no logarithm, is unused. Both
--- tables have an entry for each of the 256 bytes, so that a byte is always an
--- index in them.
+-- 'expTable', which gives each of them once for the exponents 0 to 254.
+-- Zero has no logarithm and no entry: the table runs from 1, so a read of
+-- zero raises the error of 'Data.Array.!' where an entry of 0 would have
+-- read as the logarithm of 1. 'gfMul' and 'gfInv' test for zero first.
 logTable :: UArray Word8 Int
-logTable = listArray (0, 255) [M.findWithDefault 0 b logs | b <- [0 .. 255]]
-  where
-    logs = M.fromList [(expTable ! i, fromIntegral i) | i <- [0 .. 254]]
+logTable = array (1, 255) [(expTable ! i, fromIntegral i) | i <- [0 .. 254]]
 
 -- | The product of two bytes in GF(256).
 gfMul :: Word8 -> Word8 -> Word8
