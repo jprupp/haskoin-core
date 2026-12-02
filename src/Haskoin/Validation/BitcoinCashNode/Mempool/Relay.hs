@@ -352,7 +352,9 @@ processOrphanTx env peer = go []
                     let o2 = snd (eraseTx h (addChildrenToWorkSet tx s'.orphanage))
                      in ( res.pool,
                           s' {orphanage = o2},
-                          acc <> [Evicted res.removed | not (null res.removed)] <> [RelayTx h (acceptedEntryId "processOrphanTx" a)]
+                          acc
+                            <> [Evicted res.removed | not (null res.removed)]
+                            <> [RelayTx h (acceptedEntryId "processOrphanTx" a)]
                         )
                   Left r
                     | isMissingInputs r.reason -> go acc res.pool s'
