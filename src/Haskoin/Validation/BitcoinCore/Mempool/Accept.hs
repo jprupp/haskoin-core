@@ -805,8 +805,9 @@ acceptPackage policy ctx args pool0 package = case isWellFormedPackage package o
       | Just e <- lookupTxid txid pool =
           (Map.insert wtxid (DifferentWitness e.wtxid) final, nonfinal, quit, qstate, toEval, pool)
       | otherwise =
-          let (single, pool') = acceptSubPackage policy ctx args pool [tx]
-              r = fromMaybe (Rejected InputsMissingOrSpent Nothing) (Map.lookup wtxid single.results)
+          -- 'acceptSubPackage' of one transaction is 'acceptSingle', whose
+          -- result is taken here as it is, with no lookup by witness id
+          let (r, pool') = acceptSingle policy ctx (singleInPackageAccept args) pool tx
            in case r of
                 Accepted {} -> (Map.insert wtxid r final, nonfinal, quit, qstate, toEval, pool')
                 Rejected {failure}
@@ -912,7 +913,11 @@ broadcastTransaction policy ctx maxFee pool0 tx
   | otherwise = submit pool0
   where
     txid = txHash tx
-    refusal r = BroadcastRejected (fromMaybe InputsMissingOrSpent (resultError r))
+    -- 'acceptSingle' answers 'Accepted' or 'Rejected' only: 'InMempool' and
+    -- 'DifferentWitness' are results of 'acceptPackage'
+    refusal r = case r of
+      Rejected {failure} -> BroadcastRejected failure
+      _ -> error ("broadcastTransaction: acceptToMemoryPool gave a result of a package: " <> show r)
     submit pool = case acceptToMemoryPool policy ctx False False pool tx of
       (Accepted {}, pool') -> (Right (txWitnessHash tx), pool')
       (r, pool') -> (Left (refusal r), pool')
