@@ -12,7 +12,13 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- This module defines various utility functions used across the library.
+-- This module defines various utility functions used across the library:
+-- hexadecimal and integer forms of bytes, small helpers of 'Maybe' and
+-- 'Either', the options of the JSON instances, and the binary encoding of
+-- the stored forms of the library and of haskoin-store, in which counts are
+-- 64-bit big-endian words. Those serialization helpers are not the Bitcoin
+-- protocol, which counts with a t'Haskoin.Network.Common.VarInt': use them
+-- for storage only.
 module Haskoin.Util.Helpers
   ( -- * ByteString Helpers
     bsToInteger,
@@ -448,12 +454,18 @@ convertBits pad frombits tobits i
 -- Serialization helpers
 --
 
+-- | Write a signed 32-bit number as four bytes, two's complement, most
+-- significant first. The serializers of the library write unsigned words;
+-- this is for the few stored numbers that can be negative, such as the
+-- short form of 'putInteger'. 'getInt32be' reads it back.
 putInt32be :: (MonadPut m) => Int32 -> m ()
 putInt32be n
   | n < 0 = putWord32be (complement (fromIntegral (abs n)) + 1)
   | otherwise = putWord32be (fromIntegral (abs n))
 {-# INLINEABLE putInt32be #-}
 
+-- | Read what 'putInt32be' wrote: four bytes, two's complement, most
+-- significant first.
 getInt32be :: (MonadGet m) => m Int32
 getInt32be = do
   n <- getWord32be
@@ -462,12 +474,16 @@ getInt32be = do
     else return (fromIntegral n)
 {-# INLINEABLE getInt32be #-}
 
+-- | Write a signed 64-bit number as eight bytes, two's complement, most
+-- significant first. 'getInt64be' reads it back.
 putInt64be :: (MonadPut m) => Int64 -> m ()
 putInt64be n
   | n < 0 = putWord64be (complement (fromIntegral (abs n)) + 1)
   | otherwise = putWord64be (fromIntegral (abs n))
 {-# INLINEABLE putInt64be #-}
 
+-- | Read what 'putInt64be' wrote: eight bytes, two's complement, most
+-- significant first.
 getInt64be :: (MonadGet m) => m Int64
 getInt64be = do
   n <- getWord64be
@@ -551,12 +567,18 @@ getMaybe f =
     _ -> fail "Not a Maybe"
 {-# INLINEABLE getMaybe #-}
 
+-- | Write bytes after their length as a 64-bit big-endian count. This is the
+-- form of the storage encodings of this library and of haskoin-store, not of
+-- the Bitcoin protocol, which counts with a t'Haskoin.Network.Common.VarInt'.
+-- 'getLengthBytes' reads it back.
 putLengthBytes :: (MonadPut m) => ByteString -> m ()
 putLengthBytes bs = do
   putWord64be (fromIntegral (B.length bs))
   putByteString bs
 {-# INLINEABLE putLengthBytes #-}
 
+-- | Read what 'putLengthBytes' wrote. A count that does not fit an 'Int' fails
+-- the parse (@getCount@).
 getLengthBytes :: (MonadGet m) => m ByteString
 getLengthBytes = getByteString =<< getCount
 {-# INLINEABLE getLengthBytes #-}
@@ -584,24 +606,37 @@ getIntMap i m = do
   return (IntMap.fromDistinctAscList entries)
 {-# INLINEABLE getIntMap #-}
 
+-- | Write a map as a 64-bit count and its pairs in ascending order of key,
+-- each key with the first function and each element with the second, the
+-- only order that 'getIntMap' accepts.
 putIntMap :: (MonadPut m) => (Int -> m ()) -> (a -> m ()) -> IntMap a -> m ()
 putIntMap f g = putList (putTwo f g) . IntMap.toAscList
 {-# INLINEABLE putIntMap #-}
 
+-- | Write a pair, the first element with the first function and the second
+-- with the second. 'getTwo' reads it back.
 putTwo :: (MonadPut m) => (a -> m ()) -> (b -> m ()) -> (a, b) -> m ()
 putTwo f g (x, y) = f x >> g y
 {-# INLINEABLE putTwo #-}
 
+-- | Read a pair that 'putTwo' wrote: the first element, then the second.
 getTwo :: (MonadGet m) => m a -> m b -> m (a, b)
 getTwo f g = (,) <$> f <*> g
 {-# INLINEABLE getTwo #-}
 
+-- | Write a list as a 64-bit big-endian count, then each element with the
+-- function given. This is the list of the storage encodings of this library,
+-- such as a derivation path; the Bitcoin protocol counts a list with a
+-- t'Haskoin.Network.Common.VarInt' instead. 'getList' reads it back.
 putList :: (MonadPut m) => (a -> m ()) -> [a] -> m ()
 putList f ls = do
   putWord64be (fromIntegral (length ls))
   mapM_ f ls
 {-# INLINEABLE putList #-}
 
+-- | Read what 'putList' wrote. A count that does not fit an 'Int' fails the
+-- parse (@getCount@), and so does a count of more elements than the input
+-- holds.
 getList :: (MonadGet m) => m a -> m [a]
 getList f = do
   l <- getCount
@@ -612,15 +647,24 @@ getList f = do
 -- Test Helpers
 --
 
+-- | Whether the putter and the getter of cereal given read a value back as
+-- it was written: the identity test of a serializer written by hand, for a
+-- property test. 'Haskoin.Util.Arbitrary.Util.testIdentity' covers the
+-- serializers of the classes.
 customCerealID :: (Eq a) => S.Get a -> S.Putter a -> a -> Bool
 customCerealID g p a = (S.runGet g . S.runPut . p) a == Right a
 
+-- | Read a JSON file of test vectors from the folder @data@ of the package,
+-- failing with the name of the file and the error of aeson. It is for the
+-- test suite, which runs from the root of the package.
 readTestFile :: (FromJSON a) => FilePath -> IO a
 readTestFile fp =
   eitherDecodeFileStrict ("data/" <> fp) >>= either (fail . message) return
   where
     message aesonErr = "Could not read test file " <> fp <> ": " <> aesonErr
 
+-- | Like 'readTestFile', reading the JSON with the parser given, for vectors
+-- whose layout no 'FromJSON' instance fits.
 readTestFileParser :: (Value -> Parser a) -> FilePath -> IO a
 readTestFileParser p fp = do
   v <- readTestFile fp
