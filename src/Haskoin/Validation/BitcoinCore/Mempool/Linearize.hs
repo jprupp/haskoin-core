@@ -467,12 +467,12 @@ regMinLen = 6
 -- is a position of the cluster, below 64; 'VUM.read' raises an error past
 -- the vector, where a mask would have read another position.
 rd :: (VUM.Unbox a) => VUM.MVector s a -> Int -> ST s a
-rd = VUM.read
+rd v i = VUM.read v i
 {-# INLINE rd #-}
 
 -- | Writes the entry of a position, as 'rd' reads it.
 wr :: (VUM.Unbox a) => VUM.MVector s a -> Int -> a -> ST s ()
-wr = VUM.write
+wr v i = VUM.write v i
 {-# INLINE wr #-}
 
 -- | The entry at an index of a ring of 64, the queues of the forest: the
@@ -490,12 +490,12 @@ wrRing v i = VUM.write v (i .&. 63)
 -- | A register of the forest: the index is one of the constants above,
 -- below 8.
 getReg :: Forest s -> Int -> ST s Word64
-getReg f = VUM.read f.reg
+getReg f i = VUM.read f.reg i
 {-# INLINE getReg #-}
 
 -- | Writes a register, as 'getReg' reads it.
 putReg :: Forest s -> Int -> Word64 -> ST s ()
-putReg f = VUM.write f.reg
+putReg f i = VUM.write f.reg i
 {-# INLINE putReg #-}
 
 addCost :: Forest s -> Int -> ST s ()
@@ -544,9 +544,16 @@ putSetInfo f i (SetInfo (BitSet t) (FeeFrac fee size)) = do
 -- error, where a mask would have named another dependency.
 depIndex :: Int -> Int -> Int
 depIndex parent child
-  | parent >= 0 && parent < 64 && child >= 0 && child < 64 = (parent `shiftL` 6) .|. child
-  | otherwise = error ("depIndex: the dependency " <> show (parent, child) <> " is not of two positions")
+  -- one test for both: the union of two numbers is in 0 to 63 when both are
+  | (fromIntegral (parent .|. child) :: Word) < 64 = (parent `shiftL` 6) .|. child
+  | otherwise = notPositions
 {-# INLINE depIndex #-}
+
+-- | The error of 'depIndex', a constant: a message that named the two
+-- numbers would be a closure built at each read of the hot loop.
+notPositions :: Int
+notPositions = error "depIndex: a dependency of a number that is not a position below 64"
+{-# NOINLINE notPositions #-}
 
 rdTop :: Forest s -> Int -> Int -> ST s Int
 rdTop f parent child = VUM.read f.depTop (depIndex parent child)
