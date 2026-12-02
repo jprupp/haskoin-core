@@ -1529,6 +1529,12 @@ and the hashing of transactions and headers. The group `headers` times
 holds, on top of a Bitcoin Cash chain of 100,000 that uses the aserti3-2d
 difficulty rule, the case where a node syncing headers spends its time.
 
+A function that fails at once on its input would be timed as fast, and
+nothing in the report would tell. So each benchmark of a function that can
+fail, such as a decoder or `connectBlocks`, first checks its result on its
+input, once and outside of the timing. A wrong result stops the run with the
+name of the benchmark.
+
 ```sh
 stack bench                                                 # at -O1, as the package builds by default
 stack bench --ghc-options -O2                               # at -O2
@@ -1587,6 +1593,11 @@ Pull requests are welcome.
   `haskell-format`, from [jprupp/tools](https://github.com/jprupp/tools),
   does this for every Haskell file in the repository.
 - Add tests for the behaviour you change.
+- Keep every line shorter than 120 characters, and add nothing to the
+  comment check of `haskell-dev docs`. CI checks both, on what a change
+  adds: `known-doc-problems.txt` lists the problems of the comments from
+  before. When you fix one, take its line out of the file; the check says
+  which ones are gone.
 - Describe the change under `[Unreleased]` in `CHANGELOG.md`. The file follows
   [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and versions follow
   [Semantic Versioning](https://semver.org/).
