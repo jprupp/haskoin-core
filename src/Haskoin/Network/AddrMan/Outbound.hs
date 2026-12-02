@@ -481,7 +481,10 @@ maybeAddFixedSeeds cfg now st m = case cfg.family of
       else (st, m)
   where
     nowS = now `div` 1000000
-    source = fromMaybe nullNetAddr (internalAddr (C.pack "fixedseeds"))
+    -- 'internalAddr' refuses only the empty name, and this one is a literal
+    source =
+      fromMaybe (error "Haskoin.Network.AddrMan.Outbound: no internal address for \"fixedseeds\"") $
+        internalAddr (C.pack "fixedseeds")
     addSeeds as = addAddresses nowS as source
 
 addAddresses :: Int64 -> [Address] -> NetAddr -> AddrMan -> (Bool, AddrMan)

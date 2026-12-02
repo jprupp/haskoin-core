@@ -374,9 +374,11 @@ finalAlert =
           \cf689bf71b50"
     }
 
--- | The bytes of a hex literal of this module. It is total by construction:
--- a literal that is not hex would give no bytes, and the spec of the machine
--- compares the alert it sends with the message of Bitcoin Core byte for
--- byte, which is the check a constant needs.
+-- | The bytes of a hex literal of this module. A literal that is not hex is
+-- a mistake in this module, not an input to handle: it raises an error, as
+-- the 'Data.String.IsString' instances of hashes do, rather than send an
+-- alert with other bytes. The spec of the machine compares the alert it
+-- sends with the message of Bitcoin Core byte for byte.
 literalHex :: Text -> ByteString
-literalHex = fromMaybe mempty . decodeHex
+literalHex t =
+  fromMaybe (error ("Haskoin.Network.Protocol.BitcoinCore.Constants: not hex: " <> show t)) (decodeHex t)
