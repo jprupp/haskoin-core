@@ -6,8 +6,11 @@
 # CHAIN is core (Bitcoin Core 32.1) or bchn (Bitcoin Cash Node 29.2.0).
 # KIND is mempool (transactions through testmempoolaccept), intx (each
 # transaction alone in a block, through getblocktemplate in proposal mode),
-# block (whole blocks, in proposal mode) or all (the three, one after the
-# other). CASES is the number of cases of each kind, SEED the seed of the
+# block (whole blocks, in proposal mode), limits (blocks at the limits of
+# size, weight, signature operations, BIP 30 and transactions of no input,
+# in proposal mode; one block to a request), tokens (bchn: transactions of
+# CashTokens at the edges of their rules, through testmempoolaccept) or all
+# (every kind, one after the other). CASES is the number of cases of each kind, SEED the seed of the
 # run (1 by default) and FROM the number of the first case (0 by default):
 # a difference found in case 1234 of seed 7 runs again alone with
 # `scripts/fuzz.sh core mempool 1 7 1234`.
@@ -19,7 +22,7 @@
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
-  sed -n '2,19p' "$0"
+  sed -n '2,22p' "$0"
   exit 2
 fi
 
@@ -38,7 +41,9 @@ esac
 case $kind in
   mempool) match="$prefix, transactions in the mempool" ;;
   intx) match="$prefix, transactions in a block" ;;
-  block) match="$prefix, blocks" ;;
+  block) match="$prefix, blocks/" ;;
+  limits) match="$prefix, blocks at the limits" ;;
+  tokens) match="$prefix, tokens" ;;
   all) match="$prefix" ;;
   *) echo "unknown kind: $kind" >&2; exit 2 ;;
 esac

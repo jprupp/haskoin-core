@@ -76,8 +76,9 @@ import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Short (fromShort)
+import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (serialize)
+import Data.Bytes.Serial (deserialize, serialize)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
@@ -105,7 +106,9 @@ import Haskoin.Transaction.Taproot (keyParity)
 import Haskoin.Util (encodeHex)
 import Haskoin.Validation.BitcoinCore.Block
   ( blockMerkleRoot,
+    blockStrippedSize,
     blockSubsidy,
+    blockWeight,
     blockWitnessMerkleRoot,
     coinbaseHeightPrefix,
     validateBlock,
@@ -117,8 +120,11 @@ import Haskoin.Validation.BitcoinCore.Policy (FeeRate (..), acceptTransaction, d
 import Haskoin.Validation.BitcoinCore.Transaction
   ( ScriptCheck (..),
     TxError (..),
+    maxBlockSigOpsCost,
+    maxBlockWeight,
     rejectReason,
     scriptChecks,
+    transactionSigOpCost,
     transactionWeight,
   )
 import Haskoin.Validation.Common (ChainContext (..), Utxo (..))
@@ -135,6 +141,10 @@ data Kind
     InBlock
   | -- | a block of several transactions
     WholeBlock
+  | -- | a block at a limit of the node: its weight, its size without the
+    -- witness, its signature operation cost, a transaction that repeats
+    -- one of the chain (BIP 30), a transaction of no input
+    Limits
   deriving (Eq, Show)
 
 {- Keys -}
@@ -363,6 +373,25 @@ data BlkMut
     BNoCoinbase
   | -- | another coinbase at the end
     BSecondCoinbase
+  | -- | the weight of the block made 4,000,000 plus this, by the outputs
+    -- and the witness of the transaction of 'padSpec'
+    BWeight !Int
+  | -- | the size of the block without its witness made 1,000,000 plus
+    -- this, by the transaction of 'padSpec' without its witness inputs
+    BBaseSize !Int
+  | -- | the signature operation cost of the block made 80,000 plus this,
+    -- by the outputs and the witness inputs of the transaction of
+    -- 'padSpec'
+    BSigOpCost !Int
+  | -- | a transaction of the chain again at the end: 0 a funding
+    -- transaction of the batch (its outputs unspent), 1 the last split of
+    -- the batch (its change unspent), 2 the last split of the batch before
+    -- (all spent); the number picks the funding transaction
+    BBip30 !Int !Int
+  | -- | a transaction of no input and this many outputs, at a place after
+    -- the coinbase: the node reads the zero after its version as the
+    -- marker of BIP 144
+    BZeroInput !Int !Int
   deriving (Eq, Show)
 
 data BlockSpec = BlockSpec {txs :: ![TxSpec], coinbase :: !CbSpec, muts :: ![BlkMut]}
@@ -387,7 +416,16 @@ data State = State
     -- | the coinbases the harness spent
     spent :: !(Set.Set Word32),
     -- | the change of the last funding transaction
-    change :: !(Maybe (OutPoint, Word64))
+    change :: !(Maybe (OutPoint, Word64)),
+    -- | the transactions of the last funding blocks but their coinbases,
+    -- and their height: the outputs of those that are not splits are
+    -- unspent
+    funders :: ![Tx],
+    fundedAt :: !Word32,
+    -- | the last split of the last funding, and of the one before it,
+    -- which the last funding spent whole
+    lastSplit :: !(Maybe Tx),
+    oldSplit :: !(Maybe Tx)
   }
 
 -- | A node and what the harness knows of its chain.
@@ -439,7 +477,11 @@ startHarness node = do
             times = Map.fromList [(h, t) | (h, _, t, _) <- rows],
             coinbases = Map.fromList [(h, (OutPoint c 0, blockSubsidy btcRegTest h)) | (h, _, _, c) <- rows, h > 0],
             spent = Set.empty,
-            change = Nothing
+            change = Nothing,
+            funders = [],
+            fundedAt = 0,
+            lastSplit = Nothing,
+            oldSplit = Nothing
           }
   -- the median time past the harness computes must be that of the node
   header <- rpc node "getblockheader" [String tipText]
@@ -944,7 +986,18 @@ planFunding st0 cases = (reverse blocks, stEnd, map snd (Map.toAscList (Map.from
     -- what the scripts resolve against: the chain after every block
     stFinal = st0 {tip = st0.tip + count, tipTime = st0.tipTime + 600 * count, times = Map.union newTimes st0.times}
     (blocks, stLast, coinsOf) = foldl fundGroup ([], st0, []) (zip [1 ..] groups)
-    stEnd = stLast {times = stFinal.times}
+    stEnd =
+      stLast
+        { times = stFinal.times,
+          funders = [t | b <- blocks, t <- drop 2 b.txs],
+          fundedAt = stLast.tip,
+          lastSplit = case blocks of
+            b : _ -> case drop 1 b.txs of
+              t : _ -> Just t
+              [] -> st0.lastSplit
+            [] -> st0.lastSplit,
+          oldSplit = st0.lastSplit
+        }
     fundGroup (bs, st, acc) (k, grp) =
       let h = st0.tip + k
           planned =
@@ -1059,8 +1112,13 @@ submitBlocks h st blocks = do
 
 -- | The coinbase of a block of cases, and its witness commitment, around
 -- the transactions after it (already changed by the changes of the block).
+-- A change that takes the block to a limit rewrites the transaction of
+-- 'padSpec' first ('tunePad').
 assembleBlock :: State -> CbSpec -> [BlkMut] -> [(Tx, [Spent])] -> Block
-assembleBlock st cb muts built = Block header {merkle = root} finalTxs
+assembleBlock st cb muts built = assembleWith st cb muts (tunePad st cb muts built)
+
+assembleWith :: State -> CbSpec -> [BlkMut] -> [(Tx, [Spent])] -> Block
+assembleWith st cb muts built = Block header {merkle = root} finalTxs
   where
     h = st.tip + 1
     fees = sum [feeOf ss tx | (tx, ss) <- built]
@@ -1079,7 +1137,7 @@ assembleBlock st cb muts built = Block header {merkle = root} finalTxs
       _ -> True
     base = Tx 2 [TxIn nullOutPoint cbScript 0xffffffff] (TxOut claim anyoneScript : extras) [] 0
     body0 = map fst built
-    body = foldl mutateBody body0 muts
+    body = foldl (mutateBody st) body0 muts
     anyWitness = any (not . null . (.witness)) body
     withCommitment
       | cb.commitment == 1 = base
@@ -1098,7 +1156,8 @@ assembleBlock st cb muts built = Block header {merkle = root} finalTxs
            in Tx base.version base.inputs (base.outputs <> outs) [[nonce]] base.locktime
     -- the commitment of a block with its last transaction repeated is that
     -- of the block before the repetition
-    bodyForCommitment = if BDupLast `elem` muts then foldl mutateBody body0 (filter (/= BDupLast) muts) else body
+    bodyForCommitment =
+      if BDupLast `elem` muts then foldl (mutateBody st) body0 (filter (/= BDupLast) muts) else body
     withCoinbase = withCommitment : body
     finalTxs
       | BNoCoinbase `elem` muts = body
@@ -1111,12 +1170,194 @@ assembleBlock st cb muts built = Block header {merkle = root} finalTxs
       | BDupLast `elem` muts = rootOf (take (length finalTxs - 1) finalTxs)
       | otherwise = rootOf finalTxs
 
+{- Blocks at the limits -}
+
+-- | The scripts of the coins of 'padSpec', none of which needs a
+-- signature: @OP_DROP OP_TRUE@ in P2WSH, whose dropped item fills the
+-- witness a byte at a time; one and two @OP_CHECKSIG@ in a branch that does
+-- not run, in P2WSH, a witness signature operation each; and in P2SH this
+-- many bare @OP_CHECKMULTISIG@ in such a branch, 20 signature operations
+-- each.
+padDropScript, padW1Script, padW2Script :: ByteString
+padDropScript = B.pack [0x75, 0x51]
+padW1Script = B.pack [0x00, 0x63, 0xac, 0x68, 0x51]
+padW2Script = B.pack [0x00, 0x63, 0xac, 0xac, 0x68, 0x51]
+
+padShScript :: Int -> ByteString
+padShScript a = B.pack ([0x00, 0x63] <> replicate a 0xae <> [0x68, 0x51])
+
+progOf :: ByteString -> [Item] -> Prog
+progOf script = Prog (map TOp (B.unpack script))
+
+padDropLock :: Lock
+padDropLock = LScript WP2wsh (progOf padDropScript [IData (B.singleton 1)])
+
+-- | The transaction that a change of 'BWeight', 'BBaseSize' or
+-- 'BSigOpCost' rewrites: it spends one coin of each script of
+-- 'padDropScript' and pays the harness. Unchanged, it is a valid
+-- transaction.
+padSpec :: Int -> TxSpec
+padSpec a =
+  TxSpec
+    { version = 2,
+      funds =
+        [ Fund 100000 padDropLock,
+          Fund 100000 (LScript WP2wsh (progOf padW1Script [])),
+          Fund 100000 (LScript WP2wsh (progOf padW2Script [])),
+          Fund 100000 (LScript WP2sh (progOf (padShScript a) []))
+        ],
+      inputs = [InSpec (SFund k) (SeqAbs 0xffffffff) [] | k <- [0 .. 3]],
+      outputs = [OutSpec VShare anyoneScript],
+      locktime = LtAbs 0,
+      fee = FeeAbs 1000,
+      post = []
+    }
+
+-- | How 'tunePad' rewrites the transaction of 'padSpec': whether it spends
+-- the coin of 'padDropScript' and those of one and two witness signature
+-- operations (it always spends the P2SH one), the bare @OP_CHECKMULTISIG@
+-- and @OP_CHECKSIG@ of its first output, the length of its second output
+-- (@OP_RETURN@ and zeros; none for 0), and the length of the item that
+-- 'padDropScript' drops.
+data Pad = Pad
+  { useDrop :: !Bool,
+    useW1 :: !Bool,
+    useW2 :: !Bool,
+    multis :: !Int,
+    checks :: !Int,
+    padLen :: !Int,
+    itemLen :: !Int
+  }
+
+-- | The transaction of 'padSpec' as a 'Pad' says, from its four coins.
+padTx :: Pad -> [Spent] -> (Tx, [Spent])
+padTx p spents = (normalize tx, map fst chosen)
+  where
+    flags = [p.useDrop, p.useW1, p.useW2, True]
+    chosen = [(s, k) | (s, k, True) <- zip3 spents [0 :: Int ..] flags]
+    total = sum [maybe 0 (.output.value) s.coin | (s, _) <- chosen]
+    unlock :: Int -> (ByteString, [ByteString])
+    unlock = \case
+      0 -> (B.empty, [B.replicate p.itemLen 0x01, padDropScript])
+      1 -> (B.empty, [padW1Script])
+      2 -> (B.empty, [padW2Script])
+      _ -> (pushMinimal shScript, [])
+    shScript = case drop 3 spents of
+      s : _ | LScript WP2sh pr <- s.lock -> progScript (ItemEnv 0 0 0 0) pr
+      _ -> B.empty
+    ins = [(TxIn s.outpoint (fst (unlock k)) 0xffffffff, snd (unlock k)) | (s, k) <- chosen]
+    sigScript = B.replicate p.multis 0xae <> B.replicate p.checks 0xac
+    outs =
+      TxOut (if total > 1000 then total - 1000 else 0) sigScript
+        : [TxOut 0 (B.cons 0x6a (B.replicate (p.padLen - 1) 0)) | p.padLen > 0]
+    tx = Tx 2 (map fst ins) outs (map snd ins) 0
+
+-- | The length of a script whose bytes and length prefix take this many
+-- bytes, if there is one.
+lengthFor :: Int -> Maybe Int
+lengthFor n = case [l | (l, w) <- [(n - 1, 1), (n - 3, 3), (n - 5, 5)], l >= 1, varIntLen l == w] of
+  l : _ -> Just l
+  [] -> Nothing
+  where
+    varIntLen :: Int -> Int
+    varIntLen l
+      | l < 0xfd = 1
+      | l <= 0xffff = 3
+      | otherwise = 5
+
+-- | Rewrite the transaction of 'padSpec' so that the block meets its limit
+-- as the change of the block asks: measured on the block with a first
+-- rewrite, by the size and the signature operation cost of the library.
+-- A block that is already past the limit without it, or a case without
+-- the transaction, is left as it is.
+tunePad :: State -> CbSpec -> [BlkMut] -> [(Tx, [Spent])] -> [(Tx, [Spent])]
+tunePad st cb muts built = case (limits, padAt) of
+  (m : _, Just i) -> tuned m i
+  _ -> built
+  where
+    limits = filter isLimit muts
+    isLimit = \case
+      BWeight _ -> True
+      BBaseSize _ -> True
+      BSigOpCost _ -> True
+      _ -> False
+    padAt = lookup True [(isPad ss, i) | (i, (_, ss)) <- zip [0 :: Int ..] built]
+    isPad ss = case ss of
+      s : _ -> s.lock == padDropLock && length ss == 4
+      [] -> False
+    with i p = [if j == i then padTx p ss else b | (j, b@(_, ss)) <- zip [0 ..] built]
+    blockOf i p = assembleWith st cb muts (with i p)
+    tuned m i = case m of
+      BWeight d ->
+        let p0 = Pad True True True 0 0 1 0
+            room = maxBlockWeight + d - blockWeight (blockOf i p0)
+            fits =
+              [ p0 {padLen = l, itemLen = k}
+              | k <- [room `mod` 4, room `mod` 4 + 4 .. 252],
+                room - k >= 0,
+                Just l <- [lengthFor ((room - k) `div` 4 + 2)]
+              ]
+         in with i (headOr p0 fits)
+      BBaseSize d ->
+        let p0 = Pad False False False 0 0 1 0
+            room = 1000000 + d - blockStrippedSize (blockOf i p0)
+         in with i (maybe p0 (\l -> p0 {padLen = l}) (lengthFor (room + 2)))
+      BSigOpCost d ->
+        let p0 = Pad False False False 0 0 0 0
+            room = maxBlockSigOpsCost + d - blockSigOpCost (with i p0) (blockOf i p0)
+            w = room `mod` 4
+            legacy = (room - w) `div` 4
+         in if room < 0
+              then with i p0
+              else with i p0 {useW1 = odd w, useW2 = w >= 2, multis = legacy `div` 20, checks = legacy `mod` 20}
+      _ -> built
+    headOr d = \case
+      x : _ -> x
+      [] -> d
+
+-- | The signature operation cost of a block by the library, with the coins
+-- that its transactions spend.
+blockSigOpCost :: [(Tx, [Spent])] -> Block -> Int
+blockSigOpCost built block = sum (map cost block.txs)
+  where
+    spentOuts = Map.fromList [(txHash tx, [maybe (TxOut 0 B.empty) (.output) s.coin | s <- ss]) | (tx, ss) <- built]
+    cost tx = transactionSigOpCost tx (fromMaybe [] (Map.lookup (txHash tx) spentOuts))
+
+-- | The transaction of the chain that 'BBip30' repeats, if there is one.
+bip30Tx :: State -> Int -> Int -> Maybe Tx
+bip30Tx st v j = case v of
+  0 -> case st.funders of
+    [] -> Nothing
+    fs -> Just (fs !! (j `mod` length fs))
+  1 -> st.lastSplit
+  _ -> st.oldSplit
+
+-- | The coins of the chain of the transactions that 'BBip30' repeats, as
+-- the node holds them: every output of a funding transaction (but those
+-- the node does not store), the change of the last split, nothing of the
+-- split before.
+bip30View :: State -> [BlkMut] -> Map.Map OutPoint Utxo
+bip30View st muts =
+  Map.fromList
+    [ (op, u)
+    | BBip30 v j <- muts,
+      Just t <- [bip30Tx st v j],
+      let txid = txHash t,
+      (i, o) <- zip [0 :: Word32 ..] t.outputs,
+      let op = OutPoint txid i
+          u = Utxo o st.fundedAt False,
+      stored u,
+      v == 0 || (v == 1 && fmap fst st.change == Just op)
+    ]
+
 -- | Another coinbase, which differs from the first.
 secondCoinbase :: Tx -> Tx
 secondCoinbase (Tx v _ o w l) = Tx v [TxIn nullOutPoint (B.pack [1, 2, 3]) 0] o w l
 
-mutateBody :: [Tx] -> BlkMut -> [Tx]
-mutateBody txs = \case
+mutateBody :: State -> [Tx] -> BlkMut -> [Tx]
+mutateBody st txs = \case
+  BBip30 v j -> txs <> maybe [] pure (bip30Tx st v j)
+  BZeroInput p n -> insertAt p (Tx 1 [] [TxOut 0 anyoneScript | _ <- [1 .. n]] [] 0) txs
   BDupLast -> case reverse txs of
     t : _ -> txs <> [t]
     [] -> txs
@@ -1147,7 +1388,10 @@ buildCase st kind c coins = case (kind, c) of
   (_, CBlock b) ->
     let built = buildAll [] (zip b.txs (coins <> repeat []))
         ids = Set.fromList [txHash tx | (tx, _) <- built]
-        view = Map.filterWithKey (\op _ -> not (Set.member op.hash ids)) (Map.unions [viewOf ss | (_, ss) <- built])
+        view =
+          Map.union
+            (Map.filterWithKey (\op _ -> not (Set.member op.hash ids)) (Map.unions [viewOf ss | (_, ss) <- built]))
+            (bip30View st b.muts)
      in BuiltBlock (assembleBlock st b.coinbase b.muts built) view built
   where
     firstOr = \case
@@ -1171,8 +1415,11 @@ libraryAnswer st = \case
           Right _ -> ""
           Left InputsMissingOrSpent -> "missing-inputs"
           Left e -> rejectReason e <> inputOf e
-  BuiltBlock block view _ ->
-    case validateBlock btcRegTest (nextContext st) (`Map.lookup` view) block of
+  -- the block as the node reads its bytes: a transaction of no input is
+  -- read otherwise, or not at all (@DecodeHexBlk@ ignores bytes after it)
+  BuiltBlock block view _ -> case runGetS deserialize (runPutS (serialize block)) of
+    Left _ -> "rpc-error: Block decode failed"
+    Right read' -> case validateBlock btcRegTest (nextContext st) (`Map.lookup` view) read' of
       Right _ -> ""
       Left e -> rejectReason e
   where
@@ -1271,6 +1518,7 @@ coreTarget h kind =
       Relay -> "transactions in the mempool"
       InBlock -> "transactions in a block"
       WholeBlock -> "blocks"
+      Limits -> "blocks at the limits"
 
 -- | Fund a batch, build its cases, and ask both sides.
 evaluateCases :: Harness -> Kind -> [Case] -> IO [Compared]
@@ -1279,7 +1527,11 @@ evaluateCases h kind cases = do
   let (blocks, st1, coins) = planFunding st0 (map caseSpecs cases)
   submitBlocks h st1 blocks
   let built = zipWith (buildCase st1 kind) cases coins
-  answers <- rpcBatch h.node (map nodeCall built)
+  -- a block at the limits is megabytes of hex: one to a request
+  answers <-
+    if kind == Limits
+      then concat <$> mapM (\b -> rpcBatch h.node [nodeCall b]) built
+      else rpcBatch h.node (map nodeCall built)
   return
     [ let n = nodeAnswer b a
           l = libraryAnswer st1 b
@@ -1292,6 +1544,7 @@ evaluateCases h kind cases = do
 genCase :: Kind -> Gen Case
 genCase = \case
   WholeBlock -> CBlock <$> genBlock
+  Limits -> CBlock <$> genLimitBlock
   kind -> CTx <$> genTx kind
 
 genKey :: Gen KeyRef
@@ -2036,6 +2289,34 @@ genBlock = do
                     specInputs (InSpec (SPrev t 0) (SeqAbs 0xffffffff) [] : tx.inputs) tx
                 )
             else return (specOutputs (OutSpec VShare anyoneScript : tx.outputs) tx)
+
+-- | A block at one limit of the node ('BWeight', 'BBaseSize',
+-- 'BSigOpCost', 'BBip30', 'BZeroInput'), with a few transactions of
+-- 'genTx' and, for the first three, the transaction of 'padSpec'. The
+-- limits are reached at, under and over: the weight and size a byte apart,
+-- the cost a unit apart (both a legacy or P2SH operation of four and a
+-- witness one of one).
+genLimitBlock :: Gen BlockSpec
+genLimitBlock = do
+  n <- frequency [(3, pure 0), (4, pure 1), (2, pure 2)]
+  txs0 <- vectorOf n (genTx WholeBlock)
+  let txs = [specOutputs (OutSpec VShare anyoneScript : t.outputs) t | t <- txs0]
+  limit <-
+    frequency
+      [ (3, BWeight <$> choose (-2, 2)),
+        (2, BBaseSize <$> choose (-1, 1)),
+        (3, BSigOpCost <$> choose (-4, 4)),
+        (2, BBip30 <$> elements [0, 1, 2] <*> choose (0, 9)),
+        (2, BZeroInput <$> choose (0, 4) <*> elements [0, 0, 1, 2, 3])
+      ]
+  a <- elements [0, 1, 3]
+  let pad = case limit of
+        BWeight _ -> [padSpec a]
+        BBaseSize _ -> [padSpec a]
+        BSigOpCost _ -> [padSpec a]
+        _ -> []
+  cb <- frequency [(6, pure defaultCb), (1, genCb)]
+  return BlockSpec {txs = txs <> pad, coinbase = cb, muts = [limit]}
 
 -- | A transaction whose outputs hold as many legacy signature operations as
 -- a block may (80,000 of cost, 1,000 @OP_CHECKMULTISIG@).

@@ -22,11 +22,23 @@ import Test.Hspec
 shortRun :: Int
 shortRun = 1000
 
+-- | The cases of the blocks at the limits in the short run: a block of
+-- 4,000,000 of weight costs a second or so.
+limitsRun :: Int
+limitsRun = 40
+
 spec :: Spec
 spec = do
   group' "transactions in the mempool" Relay
   group' "transactions in a block" InBlock
   group' "blocks" WholeBlock
+  -- megabytes a case: a short run of its own
+  describe "Bitcoin Core fuzzer, blocks at the limits" $
+    aroundNodeWith ["-par=4", "-maxmempool=5"] startHarness $
+      it "answers every case as the node does" $ \h -> do
+        cfg <- readConfig limitsRun
+        report <- runTarget cfg {batch = min cfg.batch 10} (coreTarget h Limits)
+        [(n, d) | (n, d, _) <- report.mismatches] `shouldBe` []
   -- the mempool, step by step: a case is a scenario of steps
   describe "Bitcoin Core fuzzer, the mempool step by step" $
     aroundNodeWith [] startCoreMempoolHarness $
