@@ -6,7 +6,7 @@
 module Haskoin.Crypto.HashSpec (spec) where
 
 import Control.Exception (evaluate)
-import Crypto.Hash (hashFinalize, hashUpdate)
+import Crypto.Hash (SHA256 (..), hashFinalize, hashUpdate, hashWith)
 import Data.Bits
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
@@ -95,6 +95,12 @@ spec =
       it "32-bit checksum is the first four bytes of the double SHA-256" $
         -- double SHA-256 of "" starts with 5d f6 e0 e2
         (checkSum32 ("" :: ByteString)).get `shouldBe` 0x5df6e0e2
+      prop "32-bit checksum is what crypton's pure interface gives" $
+        forAll arbitraryBS $ \bs ->
+          let viaCrypton =
+                foldl (\acc w -> acc `shiftL` 8 .|. fromIntegral w) 0 $
+                  take 4 (BA.unpack (hashWith SHA256 (hashWith SHA256 bs)))
+           in (checkSum32 bs).get === viaCrypton
       it "tagged hash is SHA-256 of the hashed tag twice and the message" $ do
         -- sha256(sha256("TapLeaf") || sha256("TapLeaf") || msg), as in BIP340
         taggedHex "TapLeaf" ""

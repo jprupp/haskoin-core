@@ -88,6 +88,7 @@ newtype CheckSum32 = CheckSum32
 
 instance Serial CheckSum32 where
   serialize (CheckSum32 c) = putWord32be c
+  {-# INLINEABLE serialize #-}
   deserialize = CheckSum32 <$> getWord32be
 
 instance Serialize CheckSum32 where
@@ -329,14 +330,18 @@ addressHash =
 -- | Computes a 32 bit checksum: the first four bytes of two rounds of
 -- SHA-256, read big-endian. It is read from the bytes directly rather than
 -- parsed, as it is part of every 'Haskoin.Address.Base58.encodeBase58Check'.
+--
+-- The hash is 'doubleSHA256', which allocates only its result. Through the
+-- pure interface of crypton the two rounds allocated about 3 kB, more than
+-- the rest of the frame of a small peer-to-peer message, whose payload is
+-- checked with this function.
 checkSum32 :: (ByteArrayAccess b) => b -> CheckSum32
-checkSum32 =
-  CheckSum32
-    . B.foldl' (\acc w -> acc `shiftL` 8 .|. fromIntegral w) 0
-    . B.take 4
-    . convert
-    . hashWith SHA256
-    . hashWith SHA256
+checkSum32 b =
+  CheckSum32 (Short.foldl' (\acc w -> acc `shiftL` 8 .|. fromIntegral w) 0 (Short.take 4 digest))
+  where
+    Hash256 digest = doubleSHA256 b
+{-# INLINEABLE checkSum32 #-}
+{-# SPECIALIZE checkSum32 :: ByteString -> CheckSum32 #-}
 
 {- HMAC -}
 

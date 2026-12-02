@@ -319,6 +319,7 @@ instance Serial GetBlocks where
     putWord32le v
     putVarIntList serialize xs
     serialize h
+  {-# INLINEABLE serialize #-}
 
 instance Serialize GetBlocks where
   put = serialize
@@ -354,6 +355,7 @@ instance Serial GetHeaders where
     putWord32le v
     putVarIntList serialize xs
     serialize h
+  {-# INLINEABLE serialize #-}
 
 instance Serialize GetHeaders where
   put = serialize
@@ -382,6 +384,7 @@ instance Serial Headers where
     Headers <$> getVarIntListMax "headers" maxHeadersSize (liftM2 (,) deserialize deserialize)
   serialize (Headers xs) =
     putVarIntList (\(a, b) -> serialize a >> serialize b) xs
+  {-# INLINEABLE serialize #-}
 
 instance Serialize Headers where
   put = serialize

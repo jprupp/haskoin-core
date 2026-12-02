@@ -365,6 +365,7 @@ newtype FeeFilter = FeeFilter
 instance Serial FeeFilter where
   deserialize = FeeFilter <$> getWord64le
   serialize (FeeFilter r) = putWord64le r
+  {-# INLINEABLE serialize #-}
 
 instance Binary FeeFilter where
   put = serialize
@@ -395,6 +396,7 @@ instance Serial GetData where
   serialize (GetData xs) = do
     putVarInt $ length xs
     forM_ xs serialize
+  {-# INLINEABLE serialize #-}
 
 instance Binary GetData where
   get = deserialize
@@ -421,6 +423,7 @@ instance Serial Inv where
   serialize (Inv xs) = do
     putVarInt $ length xs
     forM_ xs serialize
+  {-# INLINEABLE serialize #-}
 
 instance Binary Inv where
   get = deserialize
@@ -484,6 +487,7 @@ instance Serial InvType where
         InvWitnessBlock -> 1 `shiftL` 30 + 2
         InvWitnessMerkleBlock -> 1 `shiftL` 30 + 3
         InvType w -> w
+  {-# INLINEABLE serialize #-}
 
 instance Binary InvType where
   get = deserialize
@@ -507,6 +511,7 @@ data InvVector = InvVector
 instance Serial InvVector where
   deserialize = InvVector <$> deserialize <*> deserialize
   serialize (InvVector t h) = serialize t >> serialize h
+  {-# INLINEABLE serialize #-}
 
 instance Binary InvVector where
   get = deserialize
@@ -623,6 +628,7 @@ instance Serial NotFound where
   serialize (NotFound xs) = do
     putVarInt $ length xs
     forM_ xs serialize
+  {-# INLINEABLE serialize #-}
 
 instance Binary NotFound where
   get = deserialize
@@ -653,10 +659,12 @@ newtype Pong = Pong
 instance Serial Ping where
   deserialize = Ping <$> getWord64le
   serialize (Ping n) = putWord64le n
+  {-# INLINEABLE serialize #-}
 
 instance Serial Pong where
   deserialize = Pong <$> getWord64le
   serialize (Pong n) = putWord64le n
+  {-# INLINEABLE serialize #-}
 
 instance Binary Ping where
   get = deserialize
@@ -1170,6 +1178,7 @@ instance Serial MessageCommand where
     bs <- getByteString 12
     either fail (return . stringToCommand) (unpackCommand bs)
   serialize mc = putByteString $ packCommand $ commandToString mc
+  {-# INLINEABLE serialize #-}
 
 instance Binary MessageCommand where
   put = serialize

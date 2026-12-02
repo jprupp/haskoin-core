@@ -77,6 +77,7 @@ instance Serial MessageHeader where
     serialize c
     putWord32le l
     serialize chk
+  {-# INLINEABLE serialize #-}
 
 instance Binary MessageHeader where
   put = serialize
@@ -343,17 +344,22 @@ encodeMessage net msg = encodeDirect (serialize header) <> payload
 -- transport of BIP 324 sends these two in a packet of its own
 -- ("Haskoin.Network.Transport").
 --
--- Each payload is written with 'Haskoin.Util.Direct.encodeDirect', into a
--- buffer of its exact length: the same bytes as through cereal, which took
--- about 9 kB for a @getdata@ of 16 entries, most of it the buffer of its
--- builder.
+-- The payloads of the messages that a node sends most, @inv@, @getdata@,
+-- @notfound@, @getheaders@, @getblocks@, @headers@, @ping@, @pong@,
+-- @feefilter@, @tx@ and @block@, are written with
+-- 'Haskoin.Util.Direct.encodeDirect', into a buffer of their exact length:
+-- the same bytes as through cereal, which took about 9 kB for a @getdata@
+-- of 16 entries, most of it the buffer of its builder. Their serializers
+-- are @INLINABLE@ so that GHC compiles a copy of each for that monad;
+-- through a dictionary 'Haskoin.Util.Direct.encodeDirect' allocated twice
+-- as much as cereal. The other messages are rare and stay with cereal.
 messagePayload :: Network -> Message -> (MessageCommand, ByteString)
 messagePayload net msg =
   case carried net msg of
-    MVersion m -> (MCVersion, encodeDirect (serialize m))
+    MVersion m -> (MCVersion, runPutS $ serialize m)
     MVerAck -> (MCVerAck, B.empty)
-    MAddr m -> (MCAddr, encodeDirect (serialize m))
-    MAddrV2 m -> (MCAddrV2, encodeDirect (serialize m))
+    MAddr m -> (MCAddr, runPutS $ serialize m)
+    MAddrV2 m -> (MCAddrV2, runPutS $ serialize m)
     MSendAddrV2 -> (MCSendAddrV2, B.empty)
     MInv m -> (MCInv, encodeDirect (serialize m))
     MGetData m -> (MCGetData, encodeDirect (serialize m))
@@ -362,29 +368,29 @@ messagePayload net msg =
     MGetHeaders m -> (MCGetHeaders, encodeDirect (serialize m))
     MTx m -> (MCTx, encodeDirect (serialize m))
     MBlock m -> (MCBlock, encodeDirect (serialize m))
-    MMerkleBlock m -> (MCMerkleBlock, encodeDirect (serialize m))
+    MMerkleBlock m -> (MCMerkleBlock, runPutS $ serialize m)
     MHeaders m -> (MCHeaders, encodeDirect (serialize m))
     MGetAddr -> (MCGetAddr, B.empty)
-    MFilterLoad m -> (MCFilterLoad, encodeDirect (serialize m))
-    MFilterAdd m -> (MCFilterAdd, encodeDirect (serialize m))
+    MFilterLoad m -> (MCFilterLoad, runPutS $ serialize m)
+    MFilterAdd m -> (MCFilterAdd, runPutS $ serialize m)
     MFilterClear -> (MCFilterClear, B.empty)
     MPing m -> (MCPing, encodeDirect (serialize m))
     MPong m -> (MCPong, encodeDirect (serialize m))
-    MAlert m -> (MCAlert, encodeDirect (serialize m))
+    MAlert m -> (MCAlert, runPutS $ serialize m)
     MMempool -> (MCMempool, B.empty)
-    MReject m -> (MCReject, encodeDirect (serialize m))
+    MReject m -> (MCReject, runPutS $ serialize m)
     MSendHeaders -> (MCSendHeaders, B.empty)
     MFeeFilter m -> (MCFeeFilter, encodeDirect (serialize m))
-    MSendCompact m -> (MCSendCmpct, encodeDirect (serialize m))
-    MCompactBlock m -> (MCCmpctBlock, encodeDirect (serialize m))
-    MGetBlockTxn m -> (MCGetBlockTxn, encodeDirect (serialize m))
-    MBlockTxn m -> (MCBlockTxn, encodeDirect (serialize m))
-    MGetCFilters m -> (MCGetCFilters, encodeDirect (serialize m))
-    MCFilter m -> (MCCFilter, encodeDirect (serialize m))
-    MGetCFHeaders m -> (MCGetCFHeaders, encodeDirect (serialize m))
-    MCFHeaders m -> (MCCFHeaders, encodeDirect (serialize m))
-    MGetCFCheckpt m -> (MCGetCFCheckpt, encodeDirect (serialize m))
-    MCFCheckpt m -> (MCCFCheckpt, encodeDirect (serialize m))
+    MSendCompact m -> (MCSendCmpct, runPutS $ serialize m)
+    MCompactBlock m -> (MCCmpctBlock, runPutS $ serialize m)
+    MGetBlockTxn m -> (MCGetBlockTxn, runPutS $ serialize m)
+    MBlockTxn m -> (MCBlockTxn, runPutS $ serialize m)
+    MGetCFilters m -> (MCGetCFilters, runPutS $ serialize m)
+    MCFilter m -> (MCCFilter, runPutS $ serialize m)
+    MGetCFHeaders m -> (MCGetCFHeaders, runPutS $ serialize m)
+    MCFHeaders m -> (MCCFHeaders, runPutS $ serialize m)
+    MGetCFCheckpt m -> (MCGetCFCheckpt, runPutS $ serialize m)
+    MCFCheckpt m -> (MCCFCheckpt, runPutS $ serialize m)
     MWtxidRelay -> (MCWtxidRelay, B.empty)
-    MSendTxRcncl m -> (MCSendTxRcncl, encodeDirect (serialize m))
+    MSendTxRcncl m -> (MCSendTxRcncl, runPutS $ serialize m)
     MOther c p -> (MCOther c, p)
