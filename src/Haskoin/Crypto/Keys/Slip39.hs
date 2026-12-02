@@ -681,7 +681,7 @@ roundIterations iterExponent = 2500 `shiftL` iterExponent
 {- Generating shares -}
 
 -- | The shares of a master secret under a scheme, with the random values
--- given: the identifier, then one 'SplitRandom' for the split among the
+-- given: the identifier, then one t'SplitRandom' for the split among the
 -- groups and one for each group's split among its members, in that order.
 -- GenerateShares of the specification, with the identifier and the
 -- extendable flag as arguments. The shares come as one list per group.

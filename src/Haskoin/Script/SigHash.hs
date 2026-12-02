@@ -134,7 +134,7 @@ sigHashFlags =
 
 -- | Data type representing the different ways a transaction can be signed.
 -- When producing a signature, a hash of the transaction is used as the message
--- to be signed. The 'SigHash' parameter controls which parts of the
+-- to be signed. The t'SigHash' parameter controls which parts of the
 -- transaction are used or ignored to produce the transaction hash. The idea is
 -- that if some part of a transaction is not used to produce the transaction
 -- hash, then you can change that part of the transaction after producing a
@@ -199,15 +199,15 @@ hasForkIdFlag = (/= 0) . (.&. sigHashForkId)
 anyoneCanPay :: SigHash -> Bool
 anyoneCanPay = (/= 0) . (.&. sigHashAnyoneCanPay)
 
--- | Returns 'True' if the 'SigHash' has the value 'SIGHASH_ALL'.
+-- | Returns 'True' if the t'SigHash' has the value 'SIGHASH_ALL'.
 isSigHashAll :: SigHash -> Bool
 isSigHashAll = (== sigHashAll) . (.&. 0x1f)
 
--- | Returns 'True' if the 'SigHash' has the value 'SIGHASH_NONE'.
+-- | Returns 'True' if the t'SigHash' has the value 'SIGHASH_NONE'.
 isSigHashNone :: SigHash -> Bool
 isSigHashNone = (== sigHashNone) . (.&. 0x1f)
 
--- | Returns 'True' if the 'SigHash' has the value 'SIGHASH_SINGLE'.
+-- | Returns 'True' if the t'SigHash' has the value 'SIGHASH_SINGLE'.
 isSigHashSingle :: SigHash -> Bool
 isSigHashSingle = (== sigHashSingle) . (.&. 0x1f)
 
@@ -223,16 +223,16 @@ isSigHashUnknown sh = base < sigHashAll || base > sigHashSingle
   where
     base = (sh .&. 0xff) .&. complement (sigHashAnyoneCanPay .|. sigHashForkId)
 
--- | Add a fork id to a 'SigHash'.
+-- | Add a fork id to a t'SigHash'.
 sigHashAddForkId :: SigHash -> Word32 -> SigHash
 sigHashAddForkId sh w = (fromIntegral w `shiftL` 8) .|. (sh .&. 0x000000ff)
 
--- | Add fork id of a particular network to a 'SigHash'.
+-- | Add fork id of a particular network to a t'SigHash'.
 sigHashAddNetworkId :: Network -> SigHash -> SigHash
 sigHashAddNetworkId net =
   (`sigHashAddForkId` fromMaybe 0 net.sigHashForkId)
 
--- | Get fork id from 'SigHash'.
+-- | Get fork id from t'SigHash'.
 sigHashGetForkId :: SigHash -> Word32
 sigHashGetForkId (SigHash n) = fromIntegral $ n `shiftR` 8
 
@@ -255,12 +255,12 @@ sigHashGetForkId (SigHash n) = fromIntegral $ n `shiftR` 8
 --
 -- The hash type is written as four bytes, as Bitcoin Core writes the
 -- @nHashType@ it is given. A signature only carries the low byte, so a
--- 'SigHash' above 0xff gives a digest that no signature can match.
+-- t'SigHash' above 0xff gives a digest that no signature can match.
 --
 -- On a network with a fork id, such as Bitcoin Cash, every signature must use
--- the fork id digest of 'txSigHashForkId', so the 'SigHash' must carry the
+-- the fork id digest of 'txSigHashForkId', so the t'SigHash' must carry the
 -- 'SIGHASH_FORKID' flag and the digest is computed by that function. A
--- 'SigHash' without the flag fails, instead of producing a digest no node
+-- t'SigHash' without the flag fails, instead of producing a digest no node
 -- accepts.
 --
 -- Fails when the input index is not an index of the transaction.
@@ -368,9 +368,9 @@ buildOutputs txos i sh
 -- from that part, as BIP 143 specifies.
 --
 -- The last field of the digest is the hash type as four bytes. On a network
--- without a fork id it is the 'SigHash' as given, which is what
+-- without a fork id it is the t'SigHash' as given, which is what
 -- @SignatureHash@ of Bitcoin Core writes. A signature only carries the low
--- byte, so a 'SigHash' above 0xff gives a digest that no signature can
+-- byte, so a t'SigHash' above 0xff gives a digest that no signature can
 -- match. On a network with a fork id it is the low byte with the fork id of
 -- the network in the three bytes above it.
 --
@@ -387,7 +387,7 @@ buildOutputs txos i sh
 --   digest is 'txSigHashCashToken', with the prefix that 'splitTokenPrefix'
 --   takes off the script. "Haskoin.Script.CashToken" reads the prefix.
 --
--- * Schnorr signatures as a 'TxSignature'. They are verified by
+-- * Schnorr signatures as a t'TxSignature'. They are verified by
 --   'Haskoin.Crypto.Signature.verifyCashSchnorr', and by
 --   'Haskoin.Transaction.Builder.judgeInputs' in an input.
 --
@@ -439,7 +439,7 @@ txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 --
 -- The outputs of the transaction need nothing done: on the wire the
 -- prefix of an output is part of its script field, and so it is in the
--- 'TxOut' that is hashed.
+-- t'TxOut' that is hashed.
 txSigHashCashToken ::
   Network ->
   -- | transaction to sign
@@ -573,9 +573,9 @@ splitTokenPrefix bytes = case splitTokenData bytes of
   Left _ -> Nothing
   Right (_, rest) -> Just (B.splitAt (B.length bytes - B.length rest) bytes)
 
--- | Data type representing a signature together with a 'SigHash'. The 'SigHash'
+-- | Data type representing a signature together with a t'SigHash'. The t'SigHash'
 -- is serialized as one byte at the end of an ECDSA 'Sig'. All signatures in
--- transaction inputs are of type 'TxSignature'.
+-- transaction inputs are of type t'TxSignature'.
 --
 -- This is the form of a signature that nodes relay. The binary and JSON
 -- forms, and 'decodeTxSig', apply the three signature rules of the standard
@@ -672,7 +672,7 @@ encodeTxSig :: Network -> TxSignature -> ByteString
 encodeTxSig net = runPutS . marshalPut net
 
 -- | Parse a signature with its hash type byte, under the rules listed at
--- 'TxSignature': strict DER, a low S, a defined hash type, the fork id
+-- t'TxSignature': strict DER, a low S, a defined hash type, the fork id
 -- flag that the network asks for, and on a network with a fork id a length
 -- other than 64 bytes, which is a Schnorr signature there. The empty string
 -- is 'TxSignatureEmpty'. A signature that is valid by consensus alone does

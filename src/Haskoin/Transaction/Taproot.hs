@@ -258,7 +258,7 @@ leafHash leafVersion = leafHashBytes leafVersion . runPutS . serialize
 
 -- | The tapleaf hash of a script given as its bytes, as it is in the
 -- witness of a script path spend. Use this for a script that is not a list
--- of opcodes, which a 'Script' cannot hold.
+-- of opcodes, which a t'Script' cannot hold.
 leafHashBytes :: TapLeafVersion -> ByteString -> Digest SHA256
 leafHashBytes leafVersion scriptBytes =
   hashFinalize
@@ -450,17 +450,17 @@ data ScriptPathData = ScriptPathData
     -- | the Merkle proof of the leaf, leaf to root
     control :: [Digest SHA256],
     -- | the bytes of the script, when they are not the serialization of a
-    -- 'Script'. A script path spend can be valid with such bytes: a
+    -- t'Script'. A script path spend can be valid with such bytes: a
     -- Tapscript that holds an @OP_SUCCESSx@ opcode succeeds even if later
     -- bytes do not decode, and a leaf of a version other than @0xc0@ is not
     -- looked at. 'Nothing' for every script that is a list of opcodes, in
-    -- which case 'script' holds it.
+    -- which case @script@ holds it.
     opaqueScript :: Maybe ByteString
   }
   deriving (Eq, Show)
 
 -- | The bytes of the script of a script path spend, as they are in the
--- witness: 'opaqueScript' when there is one, the serialization of 'script'
+-- witness: 'opaqueScript' when there is one, the serialization of @script@
 -- otherwise. The leaf hash is taken on these bytes.
 scriptPathScriptBytes :: ScriptPathData -> ByteString
 scriptPathScriptBytes d = fromMaybe (runPutS (serialize d.script)) d.opaqueScript
@@ -624,7 +624,7 @@ verifyScriptPathData outkey spd = fromMaybe False $ do
 --
 -- The hash type is always one that 'isTaprootSigHash' accepts. Build a
 -- value with 'taprootSignature' or 'decodeTaprootSig', which check it, and
--- take it apart with the pattern 'TaprootSignature' or with the fields
+-- take it apart with the pattern v'TaprootSignature' or with the fields
 -- @sig@ and @hash@, as in @signature.hash@. The fields cannot be updated.
 data TaprootSignature = MkTaprootSignature !SchnorrSig !SigHash
   deriving (Eq)
@@ -644,7 +644,7 @@ instance HasField "sig" TaprootSignature SchnorrSig where
 instance HasField "hash" TaprootSignature SigHash where
   getField (MkTaprootSignature _ h) = h
 
--- | The signature and the hash type of a 'TaprootSignature'. This pattern
+-- | The signature and the hash type of a t'TaprootSignature'. This pattern
 -- only matches. 'taprootSignature' builds a value.
 pattern TaprootSignature :: SchnorrSig -> SigHash -> TaprootSignature
 pattern TaprootSignature s h <- MkTaprootSignature s h
@@ -670,7 +670,7 @@ isTaprootSigHash sh = sh `elem` [0x00, 0x01, 0x02, 0x03, 0x81, 0x82, 0x83]
 -- | The bytes of a Taproot signature as they go in a witness: the 64 bytes
 -- of the signature, then the hash type byte unless it is 'sigHashDefault'.
 -- 'decodeTaprootSig' reads these bytes back to the same value, since a
--- 'TaprootSignature' only holds a hash type that Taproot defines.
+-- t'TaprootSignature' only holds a hash type that Taproot defines.
 encodeTaprootSig :: TaprootSignature -> ByteString
 encodeTaprootSig (MkTaprootSignature s h)
   | h == sigHashDefault = s.get

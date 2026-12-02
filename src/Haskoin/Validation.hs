@@ -819,7 +819,7 @@ validationLevel net height tip
 -- other arguments of 'processBlock', the tip of the best valid header
 -- chain, which holds the block, it checks the block at the
 -- 'validationLevel' of its
--- height ('ChainContext' gives it) and says which in 'level'. At
+-- height, which the t'ChainContext' gives, and says which in 'level'. At
 -- 'CoinsOnly' and 'AllRules' it is 'processBlock'. At 'AllButScripts' it
 -- is 'prepareBlock' with no script cache, then the check of a pinned
 -- commitment for a caller that carries the hash of its coins, and no

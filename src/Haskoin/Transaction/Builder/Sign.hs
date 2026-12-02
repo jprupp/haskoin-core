@@ -64,7 +64,7 @@ import Haskoin.Util
 -- by its key path, with 'sigHashDefault' or one of the hash types
 -- 'isTaprootSigHash' accepts.
 --
--- A 'SigInput' is an instruction to the signer, and the signer follows it.
+-- A t'SigInput' is an instruction to the signer, and the signer follows it.
 -- When it comes from someone else, for example as JSON, check it first:
 --
 -- * The hash type. Any type a node accepts is signed, including
@@ -119,7 +119,7 @@ instance FromJSON SigInput where
         <*> o .: "sighash"
         <*> (mapM parseJSON =<< o .:? "redeem")
 
--- | Sign a transaction by providing the 'SigInput' signing parameters and a
+-- | Sign a transaction by providing the t'SigInput' signing parameters and a
 -- list of private keys. The signature is computed deterministically as defined
 -- in RFC-6979.
 --
@@ -538,8 +538,8 @@ existingSigs net so (script, stack) = insSigs <> witSigs
 
 -- | Produce a structured representation of a deterministic (RFC-6979)
 -- signature over an input. On a network with a fork id, such as Bitcoin
--- Cash, the 'SIGHASH_FORKID' flag is added to the 'SigHash' of the
--- 'SigInput', since every signature there must carry it. Fails when the
+-- Cash, the 'SIGHASH_FORKID' flag is added to the t'SigHash' of the
+-- t'SigInput', since every signature there must carry it. Fails when the
 -- input index is out of range or the output script cannot be encoded.
 --
 -- The signer refuses what a node would refuse, with the reason:

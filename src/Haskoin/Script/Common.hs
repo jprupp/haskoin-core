@@ -122,7 +122,7 @@ data PushDataType
     OPDATA4
   deriving (Show, Read, Eq, Generic, Hashable, NFData)
 
--- | Data type representing an operator allowed inside a 'Script'.
+-- | Data type representing an operator allowed inside a t'Script'.
 --
 -- One type serves both chains, with one constructor for each byte. Bitcoin
 -- and Bitcoin Cash split a script into opcodes in the same way: the same

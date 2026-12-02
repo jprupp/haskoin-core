@@ -208,13 +208,13 @@ data HeaderMemory = HeaderMemory
 -- comparison that gives 'Either' ('firstGreaterOrEqualEither'), and an
 -- environment is an argument of the caller's own monad.
 class (Monad m) => BlockHeaders m where
-  -- | Add a new 'BlockNode' to the chain. Does not validate.
+  -- | Add a new t'BlockNode' to the chain. Does not validate.
   addBlockHeader :: BlockNode -> m ()
 
-  -- | Get a 'BlockNode' associated with a 'BlockHash'.
+  -- | Get a t'BlockNode' associated with a t'BlockHash'.
   getBlockHeader :: BlockHash -> m (Maybe BlockNode)
 
-  -- | Locate the 'BlockNode' for the highest block in the chain
+  -- | Locate the t'BlockNode' for the highest block in the chain
   getBestBlockHeader :: m BlockNode
 
   -- | Set the highest block in the chain.
@@ -316,7 +316,7 @@ addBlockToMap node =
     (headerHash node.header)
     (toShort $ runPutS $ serialize node)
 
--- | Get the ancestor of the provided 'BlockNode' at the specified
+-- | Get the ancestor of the provided t'BlockNode' at the specified
 -- 'BlockHeight'. 'Nothing' when the height is above the block, or when the
 -- store lacks a block on the way down, which a consistent store never does.
 getAncestor ::
@@ -344,12 +344,12 @@ getAncestor height node
                 else getBlockHeader walk.header.prev >>= maybe (return Nothing) go
       | otherwise = return $ Just walk
 
--- | Is the provided 'BlockNode' the Genesis block?
+-- | Is the provided t'BlockNode' the Genesis block?
 isGenesis :: BlockNode -> Bool
 isGenesis BlockNode {height = 0} = True
 isGenesis _ = False
 
--- | Build the genesis 'BlockNode' for the supplied 'Network'.
+-- | Build the genesis t'BlockNode' for the supplied t'Network'.
 genesisNode :: Network -> BlockNode
 genesisNode net =
   BlockNode
@@ -511,7 +511,7 @@ connectNewHeader net t cache best bh =
       | needsAnchor net = cachedAnchor net cache par
       | otherwise = return (Right (Nothing, cache))
 
--- | Validate this block header. Build a 'BlockNode' if successful. The checks
+-- | Validate this block header. Build a t'BlockNode' if successful. The checks
 -- follow @CheckBlockHeader@ and @ContextualCheckBlockHeader@ in Bitcoin Core.
 validBlock ::
   Network ->
@@ -607,7 +607,7 @@ mtp bn =
 
 -- | Calculate the height of the skip (magic) block that corresponds to the
 -- given height. The block hash of the ancestor at that height will be placed on
--- the 'BlockNode' structure to help locate ancestors at any height quickly.
+-- the t'BlockNode' structure to help locate ancestors at any height quickly.
 skipHeight :: BlockHeight -> BlockHeight
 skipHeight height
   | height < 2 = 0
@@ -758,7 +758,7 @@ minDiffGap net par bh =
 -- the rule of the node.
 --
 -- The result is 'Left' where a rule of Bitcoin Cash has no answer for the
--- parent, on a 'Network' made by hand: see 'nextEdaWorkRequired' and
+-- parent, on a t'Network' made by hand: see 'nextEdaWorkRequired' and
 -- 'nextDaaWorkRequired'. 'connectBlock' and 'connectBlocks' then refuse the
 -- header with that reason.
 nextWorkRequired ::
@@ -811,7 +811,7 @@ nextWorkRequiredWith net anchor par bh
 -- The rule compares the parent with the sixth block below it, so it has no
 -- answer for a parent below height 6 whose bits are not the limit: the result
 -- is then 'Left'. Bitcoin Cash Node stops on an assertion there. No network
--- of the library reaches that case; a 'Network' made by hand can.
+-- of the library reaches that case; a t'Network' made by hand can.
 nextEdaWorkRequired ::
   (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
 nextEdaWorkRequired net par bh
@@ -841,7 +841,7 @@ nextEdaWorkRequired net par bh
 
 -- | The compact form of a target of a block. 'Left' for a target with none,
 -- which needs a proof-of-work limit of more than 255 bytes: only a
--- 'Network' made by hand can have one.
+-- t'Network' made by hand can have one.
 targetBits :: Network -> Integer -> Either String Word32
 targetBits net = targetResult net . encodeCompact
 
@@ -866,7 +866,7 @@ ancestorOr reason height = orFail reason . getAncestor height
 --   below the new one.
 -- * The work of the window rounds down to zero ('computeTarget').
 --
--- No network of the library reaches either case. A 'Network' made by hand
+-- No network of the library reaches either case. A t'Network' made by hand
 -- can, and then a header from a peer chooses the case, so the caller must
 -- get an answer and not an exception.
 nextDaaWorkRequired ::
@@ -1372,7 +1372,7 @@ splitPoint l r =
                 getAncestor h lr >>=! \pr ->
                   f pl pr
 
--- | Generate the entire Genesis block for 'Network'.
+-- | Generate the entire Genesis block for t'Network'.
 genesisBlock :: Network -> Block
 genesisBlock net = Block net.genesisHeader [net.genesisTx]
 

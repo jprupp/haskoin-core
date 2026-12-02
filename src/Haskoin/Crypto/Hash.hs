@@ -355,14 +355,14 @@ hmac256 :: (ByteArrayAccess k, ByteArrayAccess m) => k -> m -> Hash256
 hmac256 key msg =
   Hash256 $ toShort $ convert (hmac key msg :: HMAC SHA256)
 
--- | Split a 'Hash512' into a pair of 'Hash256'.
+-- | Split a t'Hash512' into a pair of t'Hash256'.
 split512 :: Hash512 -> (Hash256, Hash256)
 split512 h =
   (Hash256 (toShort a), Hash256 (toShort b))
   where
     (a, b) = B.splitAt 32 $ fromShort h.get
 
--- | Join a pair of 'Hash256' into a 'Hash512'.
+-- | Join a pair of t'Hash256' into a t'Hash512'.
 join512 :: (Hash256, Hash256) -> Hash512
 join512 (a, b) = Hash512 (toShort (a.get `app` b.get))
   where
