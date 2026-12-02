@@ -118,7 +118,8 @@ main =
       bgroup "snapshot" snapshotBenchmarks,
       bgroup "bchn-mempool" mempoolBenchmarks,
       bgroup "mempool" coreMempoolBenchmarks,
-      bgroup "merkle" merkleBenchmarks
+      bgroup "merkle" merkleBenchmarks,
+      bgroup "framing" framingBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -1073,3 +1074,25 @@ merkleBenchmarks =
     pair = (sha256 (B.pack [1]), sha256 (B.pack [2]))
     txids = [TxHash (sha256 (B.pack [fromIntegral i, fromIntegral (i `shiftR` 8)])) | i <- [0 .. 1999 :: Int]]
     hashPairAsIn160 a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
+
+-- Framing
+
+-- | The work of a node for each message it sends or receives: the frame of a
+-- small message, which a builder made cost kilobytes whatever its size, the
+-- frame of a block of about 200 kB, the id of a transaction, and the read of
+-- a block of about 1.1 MB from its message.
+framingBenchmarks :: [Benchmark]
+framingBenchmarks =
+  [ bench "putMessage of a getdata of 16" (nf (runPutS . putMessage btc) getData),
+    bench "messagePayload of a getdata of 16" (nf (snd . messagePayload btc) getData),
+    bench "encodeMessage of a getdata of 16" (nf (encodeMessage btc) getData),
+    bench "encodeMessage of a block of 200 kB" (nf (encodeMessage btc) smallBlock),
+    bench "putMessage of a block of 200 kB" (nf (runPutS . putMessage btc) smallBlock),
+    bench "txHash of a typical transaction" (nf txHash typical),
+    bench "getMessage of a block of 1.1 MB" (nf (runGetS (getMessage btc)) blockMessage)
+  ]
+  where
+    getData = MGetData (GetData [InvVector InvBlock (doubleSHA256 (bytes i 32)) | i <- [1 .. 16]])
+    smallBlock = MBlock (Block blockHeader (take 550 blockTransactions))
+    typical = blockTransactions !! 1
+    blockMessage = runPutS (putMessage btc (MBlock block))
