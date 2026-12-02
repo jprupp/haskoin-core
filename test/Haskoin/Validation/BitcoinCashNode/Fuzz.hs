@@ -108,6 +108,11 @@ data Kind
     InBlock
   | -- | a block of several transactions
     WholeBlock
+  | -- | a transaction of CashTokens at the edges of their rules
+    -- ('genTokenTx'), alone in a block
+    Tokens
+  | -- | the same, through the mempool
+    TokensMempool
   deriving (Eq, Show)
 
 {- Keys -}
@@ -242,8 +247,10 @@ data OutVal = VExact !Word64 | VShare | VDust !Int
 
 -- | The category of the tokens of an output: that of the coins of the
 -- case, a new one (the id of the transaction whose output 0 the first
--- input that spends one spends), or one of nothing.
-data CatSpec = CatOwn | CatGenesis | CatOther
+-- input that spends one spends), one of nothing, or the id of the
+-- transaction of the coin of an input (a genesis when some input spends
+-- output 0 of that transaction, and no category otherwise).
+data CatSpec = CatOwn | CatGenesis | CatOther | CatInput !Int
   deriving (Eq, Show)
 
 -- | The fungible amount of a token output: what the inputs hold, plus
@@ -682,6 +689,9 @@ buildTx st funded before spec = (final, spents)
       CatOwn -> ownCat
       CatGenesis -> genesisCat
       CatOther -> TxHash (sha256 ("another category" :: ByteString))
+      CatInput k -> case spents of
+        [] -> TxHash (sha256 ("no input" :: ByteString))
+        ss -> (ss !! (k `mod` length ss)).outpoint.hash
     amountOf cat = \case
       AmtAll d -> clamp64 (sum [toInteger t.amount | t <- held, t.category == cat] + d)
       AmtExact a -> a
@@ -977,6 +987,7 @@ data Built
 buildCase :: State -> Kind -> Case -> [[(OutPoint, Utxo)]] -> Built
 buildCase st kind c coins = case (kind, c) of
   (Relay, CTx spec) -> let (tx, ss) = buildTx st (firstOr coins) [] spec in BuiltTx tx ss
+  (TokensMempool, CTx spec) -> let (tx, ss) = buildTx st (firstOr coins) [] spec in BuiltTx tx ss
   (_, CTx spec) ->
     let (tx, ss) = buildTx st (firstOr coins) [] spec
      in BuiltBlock (assembleBlock st defaultCb [] [(tx, ss)]) (viewOf ss)
@@ -1075,6 +1086,8 @@ cashTarget h kind =
       Relay -> "transactions in the mempool"
       InBlock -> "transactions in a block"
       WholeBlock -> "blocks"
+      Tokens -> "tokens in a block"
+      TokensMempool -> "tokens in the mempool"
 
 evaluateCases :: Harness -> Kind -> [Case] -> IO [Compared]
 evaluateCases h kind cases = do
@@ -1095,6 +1108,8 @@ evaluateCases h kind cases = do
 genCase :: Kind -> Gen Case
 genCase = \case
   WholeBlock -> CBlock <$> genBlock
+  Tokens -> CTx <$> genTokenTx
+  TokensMempool -> CTx <$> genTokenTx
   kind -> CTx <$> genTx kind
 
 genKey :: Gen KeyRef
@@ -1429,6 +1444,95 @@ genTokenOutput hasTokens = do
         (1, AmtExact <$> elements [0, 1, 0x7fffffffffffffff, 0x8000000000000000])
       ]
   nft <- frequency [(3, pure Nothing), (1, Just <$> genNft)]
+  return (OutSpec VShare anyoneScript (Just (OutTok cat amount nft)) Nothing)
+
+-- | A transaction of tokens at the edges of the rules of CashTokens
+-- (@CheckTxTokens@ of @consensus/tokens.cpp@): coins of one category
+-- (fungible amounts up to 2^63 - 1 in all, NFTs of each capability),
+-- spent all or but the coin at output 0 of their funding transaction, and
+-- at times a mature coinbase, so that a genesis can or cannot be made from
+-- the id of that transaction; outputs of the category of the coins, of a
+-- genesis from the id of the coin of an input (index 0 or not), of no
+-- category; fungible amounts whose sum in one category is 2^63 - 1, one
+-- more, or past the inputs; commitments of NFTs around 40 and 128 bytes.
+--
+-- A genesis whose category is that of a token among the inputs
+-- (@bad-txns-token-dupe-genesis@) cannot be made: the category of a token
+-- is the id of a transaction whose output 0 is spent.
+genTokenTx :: Gen TxSpec
+genTokenTx = do
+  nFund <- choose (1, 4)
+  funds <- vectorOf nFund genFundOfTokens
+  order <-
+    frequency
+      [ (4, pure [0 .. nFund - 1]),
+        (2, pure (if nFund > 1 then [1 .. nFund - 1] else [0])),
+        (1, pure (reverse [0 .. nFund - 1]))
+      ]
+  coinbase <- frequency [(5, pure []), (1, (: []) . SCoinbase <$> choose (100, 150))]
+  let inputs = [InSpec (SFund k) (SeqAbs 0xffffffff) [] | k <- order] <> [InSpec c (SeqAbs 0xffffffff) [] | c <- coinbase]
+  nOut <- frequency [(3, pure 1), (3, pure 2), (2, pure 3), (1, pure 5)]
+  outs <- vectorOf nOut genTokenEdge
+  plain <- frequency [(3, pure [OutSpec VShare anyoneScript Nothing Nothing]), (1, pure [])]
+  return
+    TxSpec
+      { version = 2,
+        funds,
+        inputs,
+        outputs = outs <> plain,
+        locktime = LtAbs 0,
+        fee = FeeAbs 2000,
+        post = []
+      }
+
+-- | A coin of 'genTokenTx': tokens mostly, at the edges of their amounts.
+genFundOfTokens :: Gen Fund
+genFundOfTokens = do
+  value <- choose (10000, 200000)
+  token <-
+    frequency
+      [ (1, pure Nothing),
+        ( 3,
+          do
+            amount <-
+              frequency
+                [ (2, choose (1, 1000000)),
+                  (2, elements [0, 1, 0x3fffffffffffffff, 0x4000000000000000, 0x7ffffffffffffffe, 0x7fffffffffffffff])
+                ]
+            nft <- frequency [(2, pure Nothing), (1, Just <$> genNftEdge)]
+            return (Just (if amount == 0 && nft == Nothing then FundTok 1 Nothing else FundTok amount nft))
+        )
+      ]
+  return (Fund value anyoneLock token)
+
+-- | An NFT, with a commitment around the limits of 40 and 128 bytes.
+genNftEdge :: Gen (TokenCapability, ByteString)
+genNftEdge = do
+  cap <- elements [NoCapability, MutableCapability, MintingCapability]
+  len <- elements [0, 1, 39, 40, 41, 127, 128, 129, 200]
+  c <- bytesOf len
+  return (cap, c)
+
+-- | An output of 'genTokenTx'.
+genTokenEdge :: Gen OutSpec
+genTokenEdge = do
+  cat <- frequency [(4, pure CatOwn), (3, CatInput <$> choose (0, 4)), (1, pure CatGenesis), (1, pure CatOther)]
+  nft <- frequency [(2, pure Nothing), (1, Just <$> genNftEdge)]
+  -- what the inputs hold is nothing of a new category: an amount then;
+  -- an output of no amount and no NFT has no prefix of tokens at all
+  -- (@bad-txns-vout-tokenprefix@), at times
+  let held = if cat == CatOwn then 6 else 0
+  amount <-
+    frequency
+      [ (held, pure (AmtAll 0)),
+        (held, AmtAll <$> elements [-1, 1]),
+        (if isJust nft then 2 else 0, pure (AmtExact 0)),
+        (1, pure (AmtAll 0)),
+        ( 6,
+          AmtExact
+            <$> elements [1, 1000, 0x3fffffffffffffff, 0x4000000000000000, 0x7ffffffffffffffe, 0x7fffffffffffffff]
+        )
+      ]
   return (OutSpec VShare anyoneScript (Just (OutTok cat amount nft)) Nothing)
 
 genLargeOutput :: Gen OutSpec

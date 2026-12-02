@@ -22,11 +22,17 @@ import Test.Hspec
 shortRun :: Int
 shortRun = 1000
 
+-- | The cases of each kind of tokens in the short run.
+tokensRun :: Int
+tokensRun = 300
+
 spec :: Spec
 spec = do
-  group' "transactions in the mempool" Relay
-  group' "transactions in a block" InBlock
-  group' "blocks" WholeBlock
+  group' "transactions in the mempool" Relay shortRun
+  group' "transactions in a block" InBlock shortRun
+  group' "blocks" WholeBlock shortRun
+  group' "tokens in a block" Tokens tokensRun
+  group' "tokens in the mempool" TokensMempool tokensRun
   -- the mempool, step by step: a case is a scenario of steps
   describe "Bitcoin Cash Node fuzzer, the mempool step by step" $
     aroundNodeWith ["-par=4"] startMempoolHarness $
@@ -37,10 +43,10 @@ spec = do
   where
     -- each kind against a node of its own, which checks the scripts of a
     -- block on several threads, as a node with several cores does
-    group' name kind =
+    group' name kind count =
       describe ("Bitcoin Cash Node fuzzer, " <> name) $
         aroundNodeWith ["-par=4"] startHarness $
           it "answers every case as the node does" $ \h -> do
-            cfg <- readConfig shortRun
+            cfg <- readConfig count
             report <- runTarget cfg (cashTarget h kind)
             [(n, d) | (n, d, _) <- report.mismatches] `shouldBe` []
