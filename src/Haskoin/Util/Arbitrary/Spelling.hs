@@ -239,7 +239,10 @@ highS item = do
   (r, s) <- B.splitAt 32 . (.get) . exportCompactSig <$> decodeStrictSig der
   let order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
       -- s is below the order, so the difference is not negative
-      other = integerToBS (integerToNatural (order - bsToInteger s))
+      high = order - bsToInteger s
+      other
+        | high < 0 = error "highS: an S value above the order of the curve"
+        | otherwise = integerToBS (integerToNatural high)
   flipped <- importCompactSig =<< compactSig (r <> B.replicate (32 - B.length other) 0 <> other)
   return (exportSig flipped `B.snoc` hashType)
 

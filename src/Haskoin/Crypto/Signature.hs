@@ -222,9 +222,12 @@ verifyCashSchnorr pub sig h
       points -> combinePubKeys points
     -- Euler's criterion
     isSquare y = powMod y ((fieldP - 1) `div` 2) fieldP == 1
-    -- every number written here is reduced modulo a positive one, so its
-    -- absolute value is the number
-    word256 n = let b = integerToBS (integerToNatural n) in BS.replicate (32 - BS.length b) 0 <> b
+    -- every number written here is reduced modulo a positive one; a
+    -- negative one is a broken invariant, not a number to take the
+    -- absolute value of
+    word256 n
+      | n < 0 = error "verifyCashSchnorr: a negative number where every number is reduced modulo a positive one"
+      | otherwise = let b = integerToBS (integerToNatural n) in BS.replicate (32 - BS.length b) 0 <> b
     fieldP = 2 ^ (256 :: Int) - 2 ^ (32 :: Int) - 977 :: Integer
     orderN = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
     powMod _ 0 _ = 1

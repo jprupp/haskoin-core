@@ -32,7 +32,7 @@ module Haskoin.Crypto.Keys.Mnemonic
   )
 where
 
-import GHC.Num (integerToNatural)
+import Numeric.Natural (Natural)
 import Control.Monad (unless, when)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA512)
@@ -305,9 +305,10 @@ wordsAt positions = case reverse (map show positions) of
 indicesToBS :: [Int] -> Either String ByteString
 indicesToBS is = do
   when lrg $ Left "indicesToBS: index larger or equal than 2048"
-  -- the indices are below 2048 and not negative, so the number is not
-  -- negative either
-  return . pad . integerToBS . integerToNatural $ foldl' f 0 is `shiftL` shift_width
+  when (any (< 0) is) $ Left "indicesToBS: negative index"
+  -- the number is built as a 'Natural', which has no negative value to
+  -- take the absolute value of
+  return . pad . integerToBS $ foldl' f (0 :: Natural) is `shiftL` shift_width
   where
     lrg = isJust $ find (>= 2048) is
     (q, r) = (length is * 11) `quotRem` 8
