@@ -3,7 +3,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- |
--- Module      : Haskoin.Test.Util
+-- Module      : Haskoin.Util.Arbitrary.Util
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

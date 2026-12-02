@@ -3,7 +3,7 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
--- Module      : Haskoin.Keys.Mnemonic
+-- Module      : Haskoin.Crypto.Keys.Mnemonic
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

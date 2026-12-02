@@ -2,7 +2,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 
 -- |
--- Module      : Haskoin.Test.Block
+-- Module      : Haskoin.Util.Arbitrary.Block
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

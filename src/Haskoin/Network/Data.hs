@@ -3,6 +3,25 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
+-- |
+-- Module      : Haskoin.Network.Data
+-- Copyright   : No rights reserved
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- The t'Network' record: what sets one chain apart from another, such as the
+-- prefixes of its addresses and keys, the magic bytes of its messages, its
+-- genesis block and the rules of its difficulty. The functions of the
+-- library that depend on the chain take a t'Network' as an argument, rather
+-- than a type for each chain, so that one program can serve several chains
+-- and choose one at run time.
+--
+-- "Haskoin.Network.Constants" defines the networks that the library knows.
+-- A program that needs other settings, such as a regtest with another
+-- activation height, takes one of them and changes its fields with a record
+-- update.
 module Haskoin.Network.Data
   ( Network (..),
     getNetworkTx,

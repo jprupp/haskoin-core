@@ -1,5 +1,5 @@
 -- |
--- Module      : Haskoin.Test.Keys
+-- Module      : Haskoin.Util.Arbitrary.Keys
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

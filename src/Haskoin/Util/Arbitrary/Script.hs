@@ -4,7 +4,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 
 -- |
--- Module      : Haskoin.Test.Script
+-- Module      : Haskoin.Util.Arbitrary.Script
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

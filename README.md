@@ -68,6 +68,10 @@ storage.
   them today. When the limit of the chain rises, set larger numbers in your
   copy of the network: see [Peer-to-peer messages](#peer-to-peer-messages).
 - **BIP-324 encrypted transport.**
+- **Short ids of BIP-152 and the filters of BIP-158.** The library reads and
+  writes the messages that carry them, but computes no short id of a
+  transaction, so it cannot rebuild a block from a `cmpctblock` message alone,
+  and it neither builds a filter nor tests a script against one.
 - **BIP-39 word lists other than English.**
 
 ## Installation
@@ -898,11 +902,15 @@ print $ do
 themselves: they hash the inputs and the outputs of a transaction once for all
 its Taproot inputs.
 
-`checkTapTree` tells whether every leaf of a tree can be spent. A leaf can be at
-most 128 levels deep, and its version must be one that BIP 341 allows.
+`checkTapTree` tells whether BIP 341 lets every leaf of a tree be spent. A leaf
+can be at most 128 levels deep, and its version must be even and not `0x50`.
 `taprootOutputKey` and `taprootScriptOutput` give `Left` for a tree that it
-refuses, so that no address is made for a leaf that can never be spent. Bitcoin
-Core builds no output for a tree deeper than 128 either.
+refuses, so that no address is made for a leaf whose spend no node relays.
+Bitcoin Core builds no output for a tree deeper than 128 either. A leaf deeper
+than 128, or of an odd version, can never be spent. A leaf of version `0x50`
+can, in a block: the consensus rules of Bitcoin Core take its spend when the
+control block starts with `0x51` or comes before an annex. BIP 341 does not
+allow that version, and the library builds no such spend.
 
 ### SLIP-39 secret sharing
 
@@ -1164,9 +1172,11 @@ print chain.best.height
 ```
 
 `buildMerkleRoot` and `buildPartialMerkle` compute Merkle trees.
-`extractMatches` checks a partial tree from a `merkleblock` message against its
-Merkle root. The header and the number of transactions are claims of the sender,
-which the caller must check.
+`merkleBlockTxs` checks a partial tree from a `merkleblock` message against the
+Merkle root of its header, and gives the matches. `extractMatches` compares the
+tree with nothing: it returns the root that the tree builds, for a caller that
+compares it with a root itself. The header and the number of transactions are
+claims of the sender, which the caller must check.
 
 ### Peer-to-peer messages
 

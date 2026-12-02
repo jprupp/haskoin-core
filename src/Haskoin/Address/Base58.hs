@@ -119,8 +119,8 @@ encodeBase58 bs =
 -- since the digits are accumulated into one big number. Bound the length
 -- before decoding text from an untrusted source. No Bitcoin address is
 -- longer than 35 characters and no extended key longer than 112;
--- 'Haskoin.Address.textToAddr', 'Haskoin.Crypto.Keys.fromWif' and
--- 'Haskoin.Crypto.Keys.xPrvImport' apply those bounds themselves.
+-- 'Haskoin.Address.textToAddr', 'Haskoin.Crypto.Keys.Common.fromWif' and
+-- 'Haskoin.Crypto.Keys.Extended.xPrvImport' apply those bounds themselves.
 decodeBase58 :: Base58 -> Maybe ByteString
 decodeBase58 t =
   B.append prefix <$> r

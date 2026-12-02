@@ -276,9 +276,9 @@ convertBits dat frombits tobits pad = concat . reverse <$> go dat 0 0 []
 -- | Convert from eight-bit to five-bit word string, adding padding as required.
 --
 -- Each five bits are read from the two bytes that hold them, as
--- "Haskoin.Address.CashAddr" does, rather than through 'convertBits', whose
+-- "Haskoin.Address.CashAddr" does, rather than through @convertBits@, whose
 -- lists made this most of the cost of writing a SegWit address. The tests
--- hold it to 'convertBits'.
+-- hold it to @convertBits@.
 toBase32 :: [Word8] -> [Word5]
 toBase32 dat = map UnsafeWord5 (B.unpack (fst (B.unfoldrN groups group 0)))
   where

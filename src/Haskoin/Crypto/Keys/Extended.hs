@@ -14,7 +14,7 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
--- Module      : Haskoin.Keys.Extended
+-- Module      : Haskoin.Crypto.Keys.Extended
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

@@ -1,5 +1,5 @@
 -- |
--- Module      : Haskoin.Test.Crypto
+-- Module      : Haskoin.Util.Arbitrary.Crypto
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

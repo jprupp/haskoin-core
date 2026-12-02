@@ -267,3 +267,6 @@ Read a file before any work on what its line names.
   `doc/protocol/` and `CHANGELOG.md`. With `grep -c` in place of `grep -n`
   it counts them for each file: compare the counts before and after the
   change.
+- A timing at `-O2` in a copy built at `-O1`: `stack bench --force-dirty
+  --ghc-options=-O2`. Without `--force-dirty` nothing compiles, and it times
+  the `-O1` objects again.

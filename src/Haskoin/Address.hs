@@ -863,10 +863,11 @@ scriptToAddress net script
 -- key is checked to be a point of the curve before the answer is no.
 --
 -- By the benchmark of this package, at @-O1@ as at @-O2@, one of the four
--- kinds takes a twelfth or less of the time it took in version 1.6.0, which
--- parsed every script, and a Taproot output or a data carrier takes about a
--- fifth. Versions 1.6.3 and 1.6.4 were as fast for the four kinds, and
--- nearly twice as slow as 1.6.0 for every script they parsed.
+-- kinds takes a twentieth or less of the time it took in version 1.6.0,
+-- which parsed every script, a Taproot output about a tenth, and a data
+-- carrier about an eighth. Versions 1.6.3 and 1.6.4 were as fast for the
+-- four kinds, and nearly twice as slow as 1.6.0 for every script they
+-- parsed.
 --
 -- On the Bitcoin Cash networks, the script field of an output that holds
 -- tokens (CashTokens) starts with a token prefix, which
