@@ -117,7 +117,8 @@ main =
       bgroup "utxo-hash" utxoHashBenchmarks,
       bgroup "snapshot" snapshotBenchmarks,
       bgroup "bchn-mempool" mempoolBenchmarks,
-      bgroup "mempool" coreMempoolBenchmarks
+      bgroup "mempool" coreMempoolBenchmarks,
+      bgroup "merkle" merkleBenchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -1058,3 +1059,17 @@ acceptPackage :: (Tx, Tx)
 acceptPackage = (parent, acceptTx 9100001 [OutPoint (txHash parent) 1] 195000)
   where
     parent = acceptTx 9100000 [] 100000
+
+-- | The Merkle root of a block, which a node computes for every block that
+-- it downloads, and the hash of a pair of nodes that it is made of. The
+-- reference writes the pair through 'runPutS', as haskoin-core 1.6.0 did,
+-- and allocates a buffer of the default size for 64 bytes.
+merkleBenchmarks :: [Benchmark]
+merkleBenchmarks =
+  [ versus ["merkle"] "hash2" (nf (uncurry hashPairAsIn160) pair) (nf (uncurry hash2) pair),
+    bench "buildMerkleRoot of 2,000 txids" (nf buildMerkleRoot txids)
+  ]
+  where
+    pair = (sha256 (B.pack [1]), sha256 (B.pack [2]))
+    txids = [TxHash (sha256 (B.pack [fromIntegral i, fromIntegral (i `shiftR` 8)])) | i <- [0 .. 1999 :: Int]]
+    hashPairAsIn160 a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
