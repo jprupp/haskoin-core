@@ -228,13 +228,21 @@ cash32encode prefix bs = do
       px = B.map (.&. 0x1f) (encodeUtf8 pfx)
       pd = px <> B.singleton 0 <> b32 <> B.replicate checkSumLength 0
       cs = cash32Polymod pd
-      c32 = B.map (\w -> BU.unsafeIndex charsetBytes (fromIntegral (w .&. 0x1f))) (b32 <> cs)
+      c32 = B.map charOf (b32 <> cs)
   return (pfx <> ":" <> decodeLatin1 c32)
 
 -- | 'charset' as bytes, to look up characters in constant time. It has 32
--- bytes: an index masked to five bits is always inside it.
+-- bytes, one for each five-bit group.
 charsetBytes :: ByteString
 charsetBytes = C.pack charset
+
+-- | The character of a five-bit group. 'toBase32' and 'cash32Polymod' give
+-- groups below 32 only; a larger value is a broken invariant, which raises
+-- an error rather than be masked into another character.
+charOf :: Word8 -> Word8
+charOf w
+  | w < 32 = BU.unsafeIndex charsetBytes (fromIntegral w)
+  | otherwise = error ("cash32encode: a five-bit group of value " <> show w)
 
 -- | Convert base of 'ByteString' from eight bits per byte to five bits per
 -- byte, adding padding as necessary.

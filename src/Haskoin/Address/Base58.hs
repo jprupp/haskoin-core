@@ -59,11 +59,11 @@ b58InvArray =
   where
     swap (i, c) = (c, Just i)
 
--- | Convert a number less than 58 into a 'Base58' character. The number is
--- taken modulo 58, so that every 'Word8' has a character and the index never
--- leaves the alphabet.
-b58 :: Word8 -> Word8
-b58 d = BU.unsafeIndex b58Data (fromIntegral (d `rem` 58))
+-- | The 'Base58' character of the remainder of a word divided by 58: the
+-- division and the lookup are one step, so that the index is below 58 by
+-- its construction and no other number can reach the table.
+b58Rem :: Word64 -> Word8
+b58Rem w = BU.unsafeIndex b58Data (fromIntegral (w `rem` 58))
 
 -- | The character of zero, which stands for a leading zero byte.
 b58Zero :: Word8
@@ -103,18 +103,19 @@ decodeBase58I = B.foldl' step (Just 0)
 -- for large data.
 encodeBase58 :: ByteString -> Base58
 encodeBase58 bs =
-  E.decodeLatin1 (B.replicate (B.length z) b58Zero <> B.pack (map b58 (dropWhile (== 0) (groups (bsToInteger b) []))))
+  E.decodeLatin1 (B.replicate (B.length z) b58Zero <> B.pack (dropWhile (== b58Zero) (groups (bsToInteger b) [])))
   where
     (z, b) = B.span (== 0) bs
-    -- the digits, most significant first, ten for each division; the
-    -- first group starts with zeroes that are not digits of the number
+    -- the characters of the digits, most significant first, ten for each
+    -- division; the first group starts with the characters of zeroes that
+    -- are not digits of the number
     groups :: Integer -> [Word8] -> [Word8]
     groups 0 acc = acc
     groups n !acc = let (q, r) = n `quotRem` chunk in groups q (ten (10 :: Int) (fromInteger r) acc)
     chunk = 430804206899405824 :: Integer
     ten :: Int -> Word64 -> [Word8] -> [Word8]
     ten 0 _ acc = acc
-    ten k !w acc = let !d = fromIntegral (w `rem` 58) in ten (k - 1) (w `quot` 58) (d : acc)
+    ten k !w acc = let !d = b58Rem w in ten (k - 1) (w `quot` 58) (d : acc)
 
 -- | Decode a 'Base58'-encoded 'Text' to a 'ByteString'. Returns 'Nothing' if
 -- the input contains any character outside the 'Base58' alphabet. White space
