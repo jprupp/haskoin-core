@@ -11,14 +11,17 @@
 #
 # The script calls itself as the stand-in: scripts/utxo-commitments-test.sh
 # --answer DIR METHOD [ARG...] prints DIR/METHOD_ARG....txt, or fails as the
-# node does for a call it does not know.
+# node does for a call it does not know. A block hash in the name is cut to
+# its first 16 digits, which keep the names apart and the file list of
+# haskoin-core.cabal within 120 columns.
 
 set -euo pipefail
 
 if [ "${1:-}" = "--answer" ]; then
   dir="$2"
   shift 2
-  file="$dir/$(echo "$*" | tr ' ' '_').txt"
+  name="$(echo "$*" | tr ' ' '_' | sed -E 's/([0-9a-f]{16})[0-9a-f]{48}/\1/g')"
+  file="$dir/$name.txt"
   if [ -f "$file" ]; then
     cat "$file"
     exit 0
@@ -35,8 +38,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # The recorded answer of gettxoutsetinfo is named after the block hash of a
-# height, as the script asks by hash.
-at() { tr -d ' \n"' <"$work/copy/getblockhash_$1.txt"; }
+# height, as the script asks by hash, cut to its first 16 digits.
+at() { tr -d ' \n"' <"$work/copy/getblockhash_$1.txt" | cut -c1-16; }
 
 pass() { echo "ok: $1"; }
 fail() {

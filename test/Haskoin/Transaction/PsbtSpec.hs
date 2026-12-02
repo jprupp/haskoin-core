@@ -1396,7 +1396,8 @@ signerChecksSpec =
         mapM (fmap length . partialSignatures) signedLegacy.inputs `shouldBe` Right [1, 0]
         -- The BIP 143 digest commits to the coin, so the SegWit signature is fine
         (signatureCount =<< signPsbt btc acceptingSingle (spendPsbt (parentOf witnessCoin))) `shouldBe` Right 1
-        (fmap length . partialSignatures . inputAt 1 =<< signPsbt btc acceptingSingle (spendPsbt (parentOf witnessCoin))) `shouldBe` Right 1
+        let signedWitness = signPsbt btc acceptingSingle (spendPsbt (parentOf witnessCoin))
+        (fmap length . partialSignatures . inputAt 1 =<< signedWitness) `shouldBe` Right 1
 
     -- BIP 174: "If a redeemScript is provided, the scriptPubKey must be
     -- for that redeemScript"

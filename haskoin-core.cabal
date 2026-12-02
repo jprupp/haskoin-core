@@ -110,10 +110,10 @@ extra-source-files:
     data/utxo-commitments/bchreg/getblockhash_200.txt
     data/utxo-commitments/bchreg/getblockhash_59.txt
     data/utxo-commitments/bchreg/getindexinfo_coinstatsindex.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_289c1f639f1d41ea608eb0ed3c04a36bd13f86c366f23c68fe43cc440624958a.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_5f59335235aadb9acb508359b0fa384f40d1c62781b725f1086c514053e008ec.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_6526bbff6a2035e838fce06c5ac7a7377190ce792d7640f2889cbe3a7d22ca82.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_65c88d120112594a00a0a3b72d2c19835ba07850e32ee9005a4f26d997be0760.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_289c1f639f1d41ea.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_5f59335235aadb9a.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_6526bbff6a2035e8.txt
+    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_65c88d120112594a.txt
     data/utxo-commitments/btcreg/getblockchaininfo.txt
     data/utxo-commitments/btcreg/getblockcount.txt
     data/utxo-commitments/btcreg/getblockhash_0.txt
@@ -123,12 +123,12 @@ extra-source-files:
     data/utxo-commitments/btcreg/getblockhash_200.txt
     data/utxo-commitments/btcreg/getblockhash_50.txt
     data/utxo-commitments/btcreg/getindexinfo_coinstatsindex.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_035246a3e1a36e8a139e347729dad9e3684726c79c418116f5521ebd184a0a95.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_36e66bef3aaa0dc13ac7436952899d6c5ad12d4787c7dce7f5deb9cf754b6105.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_46335548afb002e6b55945c68df76e510856173b9dff154fd067ff5be4b534b7.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_538e16a88209d7d6b1aff06c2f2b759a0e8cca744b54c09d40443e6bca0997ad.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_607fb821ff5beb767b3afbd87cb77db6baafbf86c2efa71461f5b3b9b4d167d9.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_035246a3e1a36e8a.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_0f9188f13cb7b2c7.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_36e66bef3aaa0dc1.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_46335548afb002e6.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_538e16a88209d7d6.txt
+    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_607fb821ff5beb76.txt
     README.md
     CHANGELOG.md
     doc/protocol/bip324.md
@@ -322,7 +322,7 @@ library
       Haskoin.Crypto.Keys.Extended.PathIndex
   hs-source-dirs:
       src
-  ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
+  ghc-options: -Wall -Wcompat -Wredundant-constraints
   cc-options: -O2 -funroll-loops
   c-sources:
       cbits/muhash.c
@@ -367,7 +367,7 @@ executable haskoin-node-files
   hs-source-dirs:
       tools/node-files
       tools/lib
-  ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-T"
+  ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-T"
   build-depends:
       base >=4.20 && <5
     , bytes >=0.17
@@ -498,7 +498,7 @@ test-suite spec
   hs-source-dirs:
       test
       tools/lib
-  ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
+  ghc-options: -Wall -Wcompat -Wredundant-constraints
   build-depends:
       HUnit >=1.6.0.0
     , QuickCheck >=2.13.2
@@ -540,7 +540,7 @@ benchmark bench
   main-is: Bench.hs
   hs-source-dirs:
       bench
-  ghc-options: -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints "-with-rtsopts=-A32m -T"
+  ghc-options: -Wall -Wcompat -Wredundant-constraints "-with-rtsopts=-A32m -T"
   build-depends:
       aeson >=1.4.6.0
     , base >=4.20 && <5

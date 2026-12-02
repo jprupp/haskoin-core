@@ -33,11 +33,12 @@ extra-source-files:
   - doc/protocol/*.md
   - doc/validation/*.md
   - scripts/*
+# -Wall holds -Wincomplete-uni-patterns and -Wincomplete-record-updates since
+# GHC 9.2 (base >= 4.20 means GHC 9.10 or later). Naming them again only made
+# the ghc-options lines of haskoin-core.cabal longer than 120 columns.
 ghc-options:
   - -Wall
   - -Wcompat
-  - -Wincomplete-uni-patterns
-  - -Wincomplete-record-updates
   - -Wredundant-constraints
 flags:
   tools:

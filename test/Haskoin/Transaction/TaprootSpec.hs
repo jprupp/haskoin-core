@@ -106,7 +106,8 @@ spec = do
         -- The signature of the vector was made with 32 zero bytes of
         -- auxiliary randomness, as signSchnorr signs
         sigHex : _ <- return c.witness
-        fmap (encodeHex . encodeTaprootSig) (taprootSignature (signSchnorr tweaked (hashToMsg digest)) c.hashType) `shouldBe` Right sigHex
+        let sig = taprootSignature (signSchnorr tweaked (hashToMsg digest)) c.hashType
+        fmap (encodeHex . encodeTaprootSig) sig `shouldBe` Right sigHex
 
     it "the digest of each input of the vector, from the hashes that its inputs share" $ do
       hashes <- expectRight (taprootTxHashes testKeyPath.unsignedTx testKeyPath.spent)
@@ -298,8 +299,10 @@ spec = do
       encodeTaprootWitness (ScriptPathSpend spend {control = replicate 129 node}) `shouldBe` Left "encodeTaprootWitness: a control block holds at most 128 nodes"
 
     it "a witness is not written with a leaf version that a control block cannot carry" $ do
-      encodeTaprootWitness (ScriptPathSpend spend {T.leafVersion = 0xc1}) `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 193"
-      encodeTaprootWitness (ScriptPathSpend spend {T.leafVersion = 0x50}) `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 80"
+      encodeTaprootWitness (ScriptPathSpend spend {T.leafVersion = 0xc1})
+        `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 193"
+      encodeTaprootWitness (ScriptPathSpend spend {T.leafVersion = 0x50})
+        `shouldBe` Left "encodeTaprootWitness: a control block cannot carry the leaf version 80"
 
     it "a script path spend verifies against its output key, and not with the other parity or another proof" $ do
       verifyScriptPathData outputKey spend `shouldBe` True

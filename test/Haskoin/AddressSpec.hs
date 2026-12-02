@@ -544,7 +544,8 @@ spec = do
       outputAddress btc (PayWitness 1 hash32Bytes) `shouldBe` Just p2tr
     it "the address of the mainnet 256-bit hash lock script is not written as JSON, because it has none" $
       -- This is the value an indexer encodes for that output
-      (addrToJSON btc =<< eitherToMaybe (scriptToAddressBS btc (fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087"))))
+      let script = fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087")
+       in (addrToJSON btc =<< eitherToMaybe (scriptToAddressBS btc script))
         `shouldBe` Nothing
   describe "Outputs that hold CashTokens" $ do
     it "have the plain address of their locking script on Bitcoin Cash" $

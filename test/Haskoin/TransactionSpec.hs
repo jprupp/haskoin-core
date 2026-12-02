@@ -1777,7 +1777,10 @@ signerSpec =
       signed <- either fail return (signWith bch (PayPKHash h1) 0x01)
       signedIn : _ <- return signed.inputs
       -- The signature is the first push of the input script, and its last byte the hash type
-      fmap (\si -> case si of RegularInput (SpendPKHash (TxSignature _ sh) _) -> Just sh; _ -> Nothing) (unmarshal bch signedIn.script)
+      let hashType si = case si of
+            RegularInput (SpendPKHash (TxSignature _ sh) _) -> Just sh
+            _ -> Nothing
+      fmap hashType (unmarshal bch signedIn.script)
         `shouldBe` Right (Just 0x41)
 
     it "refuses a pay-to-script-hash coin whose redeem script is over 520 bytes" $ do
