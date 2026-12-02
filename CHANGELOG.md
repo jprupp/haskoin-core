@@ -738,6 +738,27 @@ cereal and binary instances of its type. See "Changed" below.
   and the README says it for all three kinds of text. No code changed: a refusal cannot give a wrong key, and the
   caller trims the text. Tests of a WIF and of an extended key with white
   space around them hold the behaviour.
+- **Sentences of the README and the Haddocks that were false.** No code
+  changed.
+  - The README said that `extractMatches` checks a partial tree from a
+    `merkleblock` message against its Merkle root. It takes no root: it
+    returns the root that the tree builds, and a made-up tree gives `Right`.
+    `merkleBlockTxs` compares the root with the header, and the README now
+    names it.
+  - The Haddock of `scriptToAddressBS` said that a Taproot output takes about
+    a fifth of the time it took in 1.6.0. It takes about a tenth, and a data
+    carrier about an eighth.
+  - The documentation said that a Taproot leaf of version `0x50` can never be
+    spent. A node takes its spend in a block when the control block starts
+    with `0x51` or comes before an annex, and does not relay it. BIP 341 does
+    not allow the version, and `checkTapTree` and `encodeTaprootWitness`
+    still refuse it.
+  - The list of what the library does not include names the short ids of
+    BIP 152 and the filters of BIP 158: the library reads and writes their
+    messages, but cannot compute either.
+  - The message of the testnet4 genesis block lost its two slashes on its
+    page, five links of the Haddocks led nowhere, and 16 module headers
+    named their module by an old name. `Haskoin.Network.Data` has a header.
 
 ## [3.0.1] - 2026-11-30
 

@@ -112,8 +112,8 @@ singleCase t = T.all isAscii t && (T.toUpper t == t || T.toLower t == t)
 -- | High-Level: decode 'CashAddr' string if it is valid for the
 -- provided 'Network'. Prefix may be omitted from the string.
 --
--- A string longer than the prefix of the network, the colon and
--- 'maxCashAddrDataLength' characters is refused before any other work. No
+-- A string longer than the prefix of the network, the colon and 112
+-- characters is refused before any other work. No
 -- valid address is longer, since the largest hash the format has is 64 bytes.
 cashAddrDecode :: Network -> CashAddr -> Maybe (CashVersion, ByteString)
 cashAddrDecode net ca = do
@@ -138,9 +138,9 @@ cashAddrEncode net cv bs = do
 -- string must be the canonical encoding of its payload: padding bits must be
 -- zero and there must be fewer than five of them.
 --
--- A string with more than 'maxCashAddrDataLength' characters after its colon
--- is refused before any other work, in a time that does not depend on its
--- length. No such string is valid, since the largest hash that a version
+-- A string with more than 112 characters after its colon is refused
+-- before any other work, in a time that does not depend on its length. No
+-- such string is valid, since the largest hash that a version
 -- byte can name is 64 bytes, so the bound changes no answer. It is there for
 -- a string from outside: the conversion of the data to bytes holds hundreds
 -- of bytes for each character, which a megabyte of text would turn into
@@ -160,8 +160,8 @@ cash32decodeType ca = do
   return (dpfx, ver, pay)
 
 -- | Whether the part of a 'Cash32' string after its colon has at most
--- 'maxCashAddrDataLength' characters: whether the colon is among the last
--- 'maxCashAddrDataLength' + 1 characters. Only those are read, whatever the
+-- @maxCashAddrDataLength@ characters: whether the colon is among the last
+-- @maxCashAddrDataLength@ + 1 characters. Only those are read, whatever the
 -- length of the string. A string without a colon has no prefix, so it is no
 -- 'Cash32' string, and the answer is 'False' for it too.
 dataPartFits :: Cash32 -> Bool

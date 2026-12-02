@@ -3,7 +3,7 @@
 {-# LANGUAGE TupleSections #-}
 
 -- |
--- Module      : Haskoin.Test.Address
+-- Module      : Haskoin.Util.Arbitrary.Address
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

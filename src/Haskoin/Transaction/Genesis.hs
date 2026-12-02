@@ -54,7 +54,7 @@ mainnetGenesisTx =
     )
 
 -- | Coinbase of the Bitcoin testnet4 genesis block. The message is
--- @03/May/2024 000000000000000000001ebd58c244970b3aa9d783bb001011fbe8ea8e98e00e@
+-- @03\/May\/2024 000000000000000000001ebd58c244970b3aa9d783bb001011fbe8ea8e98e00e@
 -- and the output pays to a public key of 33 zero bytes. Its hash is
 -- @7aa0a7ae1e223414cb807e40cd57e667b718e42aaf9306db9102fe28912b7b4e@.
 testnet4GenesisTx :: Tx

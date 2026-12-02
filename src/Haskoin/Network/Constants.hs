@@ -5,7 +5,7 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
--- Module      : Haskoin.Constants
+-- Module      : Haskoin.Network.Constants
 -- Copyright   : No rights reserved
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch

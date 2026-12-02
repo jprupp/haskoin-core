@@ -269,15 +269,22 @@ leafHashBytes leafVersion scriptBytes =
       putWord8 leafVersion
       putVarIntBytes scriptBytes
 
--- | Whether every leaf of a tree can be spent by its script path, as far as
--- the shape of the tree tells. It fails, with the reason, when:
+-- | Whether BIP 341 lets every leaf of a tree be spent by its script path,
+-- as far as the shape of the tree tells. It fails, with the reason, when:
 --
 -- * a node is deeper than 'maxControlBlockNodes' (128). The control block
 --   of a leaf holds one hash per level, and BIP 341 allows at most 128.
 --   Bitcoin Core's @TaprootBuilder@ refuses such a tree.
 -- * a leaf version is odd or is @0x50@. A control block carries the leaf
 --   version in the bits @0xfe@ of its first byte, so an odd version cannot
---   be expressed, and @0x50@ would read as an annex.
+--   be expressed. BIP 341 does not allow @0x50@: a control block that
+--   starts with it would read as an annex when it comes last.
+--
+-- A leaf that fails the first two can never be spent. A leaf of version
+-- @0x50@ can, in a block: the consensus rules of Bitcoin Core take its
+-- spend when the control block starts with @0x51@ (an output key of odd y)
+-- or comes before an annex. No node relays that spend, and the library
+-- builds none ('encodeTaprootWitness').
 --
 -- 'taprootOutputKey' and 'taprootScriptOutput' make this check, and give
 -- no output for a tree that it refuses.
@@ -358,10 +365,12 @@ data TaprootOutput = TaprootOutput
 --
 -- It gives no key, with the reason, in two cases:
 --
--- * 'checkTapTree' refuses the tree: a leaf is deeper than 128, or has a
---   leaf version that a control block cannot carry. Coins paid to that leaf
---   alone could never be spent, so no output is made for it. Bitcoin Core
---   builds no output for a tree deeper than 128 either (@TaprootBuilder@).
+-- * 'checkTapTree' refuses the tree: a leaf is deeper than 128, or has an
+--   odd leaf version, which no control block can carry, or the version
+--   @0x50@, which BIP 341 does not allow. No node relays a spend of such a
+--   leaf, and the first two can never be spent, so no output is made for
+--   it. Bitcoin Core builds no output for a tree deeper than 128 either
+--   (@TaprootBuilder@).
 --   The functions gave an output for any tree up to version 2.0.1, and left
 --   the check to the caller.
 -- * The tweak is not below the order of the curve or gives the point at
@@ -533,13 +542,19 @@ viewTaprootWitness witnessStack =
 -- signature of a key path spend, or the stack, the script and the control
 -- block of a script path spend, and then the annex when there is one.
 --
--- It fails for a witness that no node reads back as the same spend:
+-- It fails for a witness that a node would not read back as the same
+-- spend, or that BIP 341 does not allow:
 --
 -- * an annex that is empty or does not start with @0x50@, which would be
 --   read as a signature, a script or a control block;
 -- * a proof of more than 'maxControlBlockNodes' hashes;
--- * a leaf version that is odd or is @0x50@, which a control block cannot
---   carry.
+-- * a leaf version that is odd, which a control block cannot carry;
+-- * the leaf version @0x50@, which BIP 341 does not allow. With an output
+--   key of even y its control block starts with @0x50@ and reads as an
+--   annex. With an odd y it starts with @0x51@, and a node takes the spend
+--   in a block but does not relay it. 'viewTaprootWitness' reads such a
+--   witness, so this function does not write back every witness that it
+--   reads.
 --
 -- @since 0.21.0
 encodeTaprootWitness :: TaprootWitness -> Either String WitnessStack
