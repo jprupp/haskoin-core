@@ -95,14 +95,14 @@ where
 import Control.DeepSeq
 import Control.Monad (forM_, liftM2, unless, when)
 import Data.Binary (Binary (..))
-import Data.Bits (Bits, shiftL, shiftR, (.|.))
+import Data.Bits (shiftL, shiftR, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Int (Int32, Int64)
-import Data.Serialize (Serialize (..))
+import Data.Serialize (Get, Serialize (..))
 import Data.String
 import Data.String.Conversions (cs)
 import Data.Word (Word16, Word32, Word64, Word8)
@@ -298,11 +298,10 @@ onionCatPrefix = B.pack [0xfd, 0x87, 0xd8, 0x7e, 0xeb, 0x43]
 -- IPv6 network. Any other address is IPv6. Tor v2 is no longer in use, and
 -- BIP 155 says such entries must not be relayed.
 toNetworkAddressV2 :: NetworkAddressTime -> NetworkAddressV2
-toNetworkAddressV2 (t, NetworkAddress s (HostAddress bs)) =
-  NetworkAddressV2 {time = t, services = s, network, address, port}
+toNetworkAddressV2 (t, NetworkAddress s (HostAddress high low hostPort)) =
+  NetworkAddressV2 {time = t, services = s, network, address, port = hostPort}
   where
-    ip = B.take 16 bs
-    port = B.foldl' (\acc b -> acc `shiftL` 8 .|. fromIntegral b) 0 (B.take 2 (B.drop 16 bs))
+    ip = runPutS (putWord64be high >> putWord64be low)
     (network, address)
       | B.take 12 ip == ipv4Prefix = (AddrIPv4, B.drop 12 ip)
       | B.take 6 ip == onionCatPrefix = (AddrTorV2, B.drop 6 ip)
@@ -318,17 +317,21 @@ toNetworkAddressV2 (t, NetworkAddress s (HostAddress bs)) =
 fromNetworkAddressV2 :: NetworkAddressV2 -> Maybe NetworkAddressTime
 fromNetworkAddressV2 a =
   case a.network of
-    AddrIPv4
-      | B.length a.address == 4 -> Just (entry (ipv4Prefix <> a.address))
+    AddrIPv4 -> do
+      ipv4 <- exactly 4 getWord32be
+      Just (entry 0 (0x0000ffff `shiftL` 32 .|. fromIntegral ipv4))
     AddrIPv6
-      | B.length a.address == 16
-          && B.take 12 a.address /= ipv4Prefix
-          && B.take 6 a.address /= onionCatPrefix ->
-          Just (entry a.address)
+      | B.take 12 a.address /= ipv4Prefix && B.take 6 a.address /= onionCatPrefix -> do
+          (high, low) <- exactly 16 ((,) <$> getWord64be <*> getWord64be)
+          Just (entry high low)
     _ -> Nothing
   where
-    entry ip = (a.time, NetworkAddress a.services (HostAddress (ip <> portBytes)))
-    portBytes = B.pack [fromIntegral (a.port `shiftR` 8), fromIntegral a.port]
+    entry high low = (a.time, NetworkAddress a.services (HostAddress high low a.port))
+    -- the address read whole by the parser, if it has this length
+    exactly :: Int -> Get w -> Maybe w
+    exactly n g
+      | B.length a.address == n = either (const Nothing) Just (runGetS g a.address)
+      | otherwise = Nothing
 
 -- | Data type describing signed messages that can be sent between bitcoin
 -- nodes to display important notifications to end users about the health of
@@ -522,15 +525,26 @@ instance Serialize InvVector where
   put = serialize
 
 -- | Sixteen address bytes followed by a big-endian port, the 18-byte address
--- of the @addr@ and @version@ messages.
-newtype HostAddress
-  = HostAddress ByteString
-  deriving (Eq, Show, Ord, Generic)
-  deriving newtype (NFData)
+-- of the @addr@ and @version@ messages. The type holds the sixteen bytes as
+-- two big-endian words and the port as a third, so that every value has its
+-- 18 bytes: a reader of the bytes needs no default for a short address.
+-- Version 3.0.0 held a 'ByteString' and raised an error for one.
+data HostAddress
+  = HostAddress
+      -- the first eight bytes of the address, big-endian
+      !Word64
+      -- the last eight bytes of the address, big-endian
+      !Word64
+      -- the port
+      !Word16
+  deriving (Eq, Show, Ord, Generic, NFData)
 
 instance Serial HostAddress where
-  serialize (HostAddress bs) = putByteString bs
-  deserialize = HostAddress <$> getByteString 18
+  serialize (HostAddress high low port) = do
+    putWord64be high
+    putWord64be low
+    putWord16be port
+  deserialize = HostAddress <$> getWord64be <*> getWord64be <*> getWord16be
 
 instance Binary HostAddress where
   get = deserialize
@@ -552,22 +566,21 @@ data NetworkAddress = NetworkAddress
   deriving (Eq, Show, Generic, NFData)
 
 -- | The socket address of a t'HostAddress': IPv4 for an IPv4-mapped address,
--- IPv6 otherwise. A t'HostAddress' always has its 18 bytes: the constructor
--- is not exported, and every function that makes one writes 18.
+-- IPv6 otherwise.
 hostToSockAddr :: HostAddress -> SockAddr
-hostToSockAddr (HostAddress bs)
+hostToSockAddr (HostAddress high low hostPort)
   | (a, b, c) == (0x00000000, 0x00000000, 0x0000ffff) =
-      SockAddrInet port (tupleToHostAddress (byte 12, byte 13, byte 14, byte 15))
+      SockAddrInet port (tupleToHostAddress (byte 24, byte 16, byte 8, byte 0))
   | otherwise = SockAddrInet6 port 0 (a, b, c, d) 0
   where
-    bigEndian :: (Num a, Bits a) => Int -> Int -> a
-    bigEndian from n = B.foldl' (\acc x -> acc `shiftL` 8 .|. fromIntegral x) 0 (B.take n (B.drop from bs))
-    a = bigEndian 0 4
-    b = bigEndian 4 4
-    c = bigEndian 8 4
-    d = bigEndian 12 4
-    byte i = bigEndian i 1
-    port = fromIntegral (bigEndian 16 2 :: Word16)
+    a = fromIntegral (high `shiftR` 32)
+    b = fromIntegral high
+    c = fromIntegral (low `shiftR` 32) :: Word32
+    d = fromIntegral low :: Word32
+    -- a byte of the last four of the address, by its shift
+    byte :: Int -> Word8
+    byte n = fromIntegral (d `shiftR` n)
+    port = fromIntegral hostPort
 
 -- | The t'HostAddress' of an IPv4 or IPv6 socket address. 'Nothing' for any
 -- other kind of socket address, such as a Unix socket, which version 3.0.0
@@ -581,23 +594,19 @@ sockToHostAddress = \case
 -- | The t'HostAddress' of an IPv6 address and a port.
 inet6HostAddress :: PortNumber -> HostAddress6 -> HostAddress
 inet6HostAddress p (a, b, c, d) =
-  HostAddress . runPutS $ do
-    putWord32be a
-    putWord32be b
-    putWord32be c
-    putWord32be d
-    putWord16be (fromIntegral p)
+  HostAddress (word64 a b) (word64 c d) (fromIntegral p)
+  where
+    word64 x y = fromIntegral x `shiftL` 32 .|. fromIntegral y
 
 -- | The t'HostAddress' of an IPv4 address and a port: the IPv4-mapped IPv6
 -- address of BIP 155.
 inetHostAddress :: PortNumber -> Network.Socket.HostAddress -> HostAddress
 inetHostAddress p addr =
-  HostAddress . runPutS $ do
-    putWord32be 0x00000000
-    putWord32be 0x00000000
-    putWord32be 0x0000ffff
-    putWord32host addr
-    putWord16be (fromIntegral p)
+  HostAddress 0 (0x0000ffff `shiftL` 32 .|. ipv4) (fromIntegral p)
+  where
+    -- the four bytes in the order of the network
+    (b1, b2, b3, b4) = Network.Socket.hostAddressToTuple addr
+    ipv4 = foldl' (\acc x -> acc `shiftL` 8 .|. fromIntegral x) 0 [b1, b2, b3, b4]
 
 instance Serial NetworkAddress where
   deserialize = NetworkAddress <$> getWord64le <*> deserialize

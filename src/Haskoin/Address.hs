@@ -101,7 +101,10 @@ import Data.Bytes.Get (MonadGet (getByteString, getWord64be, getWord8), runGetS)
 import Data.Bytes.Put (MonadPut (putByteString, putWord64be, putWord8), runPutS)
 import Data.Bytes.Serial (Serial (..))
 import Data.Hashable (Hashable)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust)
+import Data.Semigroup (Max (..), sconcat)
 import Data.Serialize (Serialize (..))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -258,9 +261,10 @@ maxWitnessProgramLength = 40
 maxCashAddrType :: Word8
 maxCashAddrType = 15
 
--- | Hash sizes that the CashAddr version byte can describe.
-cashAddrHashLengths :: [Int]
-cashAddrHashLengths = [20, 24, 28, 32, 40, 48, 56, 64]
+-- | Hash sizes that the CashAddr version byte can describe. The type says
+-- that there is one at least, so that the largest needs no default.
+cashAddrHashLengths :: NonEmpty Int
+cashAddrHashLengths = 20 :| [24, 28, 32, 40, 48, 56, 64]
 
 -- | CashAddr types for token-aware addresses, introduced with CashTokens.
 -- They lock coins with the same script as the plain P2PKH and P2SH types.
@@ -312,7 +316,7 @@ instance Serial Address where
       0x05 -> Script32Address <$> deserialize
       0x06 -> do
         v <- getWord8
-        d <- getSized (foldl' max 0 cashAddrHashLengths)
+        d <- getSized (getMax (sconcat (NE.map Max cashAddrHashLengths)))
         checked "CashAddr" (cashAddress v d)
       b ->
         fail . T.unpack $

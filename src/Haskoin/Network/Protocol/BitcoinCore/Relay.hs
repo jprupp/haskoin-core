@@ -75,6 +75,8 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.List (sortOn)
 import qualified Data.List as L
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NE
 import Data.Maybe (isJust, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
@@ -573,11 +575,16 @@ maybeSendAddr = do
 -- @src\/policy\/fees\/block_policy_estimator.cpp@): 0, then 50 satoshi per
 -- 1000 virtual bytes rising by a tenth up to 10,000,000.
 feeFilterBuckets :: [Double]
-feeFilterBuckets = 0 : takeWhile (<= 1e7) (iterate (* 1.1) 50)
+feeFilterBuckets = NE.toList feeFilterSet
+
+-- | 'feeFilterBuckets' as a list that is not empty, so that its last
+-- bucket needs no default.
+feeFilterSet :: NonEmpty Double
+feeFilterSet = 0 :| takeWhile (<= 1e7) (iterate (* 1.1) 50)
 
 -- | The highest bucket of 'feeFilterBuckets', the last one.
 feeFilterTop :: Double
-feeFilterTop = foldl' (\_ b -> b) 0 feeFilterBuckets
+feeFilterTop = NE.last feeFilterSet
 
 -- | @FeeFilterRounder::round@: the first bucket at or above the fee rate,
 -- or, two times in three, the bucket below it, so that the filter does not

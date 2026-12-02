@@ -329,10 +329,10 @@ bloomContains b bs
   | otherwise = all isSet (bloomBits b bs)
   where
     -- 'bloomBits' gives bits below the size of the filter, so each byte is
-    -- there; 'S.lookup' only keeps the function total
-    isSet i =
-      maybe False (\byte -> byte .&. bit (fromIntegral (7 .&. i)) /= 0) $
-        S.lookup (fromIntegral $ i `shiftR` 3) b.array
+    -- there: a bit past the filter is a broken invariant, not a bit unset
+    isSet i = case S.lookup (fromIntegral $ i `shiftR` 3) b.array of
+      Just byte -> byte .&. bit (fromIntegral (7 .&. i)) /= 0
+      Nothing -> error ("bloomContains: bloomBits gave the bit " <> show i <> ", past the filter")
 
 -- | Data elements pushed by a script, in order, without the empty ones. The
 -- scan stops at the first byte sequence that is not a valid operation, as

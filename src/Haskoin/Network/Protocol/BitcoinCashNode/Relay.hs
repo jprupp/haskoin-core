@@ -81,6 +81,9 @@ import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.List (sortOn)
+import qualified Data.List as L
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NE
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
@@ -751,14 +754,13 @@ sendFeeFilter = do
 roundFee :: Word64 -> M Word64
 roundFee fee = do
   w <- randomWord
-  let (below, above) = span (< fee) feeSet
-      -- 0 is the first bucket, so it is the bucket below when no other is
-      lastBelow = foldl' (\_ b -> b) 0 below
+  let (below, above) = span (< fee) (NE.toList feeSet)
       pick = case above of
-        [] -> lastBelow
-        x : _
-          | not (null below) && w `mod` 3 /= 0 -> lastBelow
-          | otherwise -> x
+        [] -> NE.last feeSet
+        x : _ -> case L.unsnoc below of
+          Just (_, b) | w `mod` 3 /= 0 -> b
+          _ -> x
   return pick
   where
-    feeSet = 0 : takeWhile (<= 10000000) (map floor (iterate (* 1.1) (500 :: Double)))
+    feeSet :: NonEmpty Word64
+    feeSet = 0 :| takeWhile (<= 10000000) (map floor (iterate (* 1.1) (500 :: Double)))
