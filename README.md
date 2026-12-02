@@ -1545,6 +1545,11 @@ the `maxPayloadSize` of its command. Read the 24-byte `MessageHeader` first to
 learn how many more bytes to take from the socket, and refuse a length above
 `maxPayloadSize net command` before you read them.
 
+To send a message, `encodeMessage btc msg` gives the same bytes as
+`runPutS (putMessage btc msg)` without the builder of cereal, which
+allocates several kilobytes for any message, a `ping` as much as a `getdata`.
+Keep `putMessage` to write a message into a larger output.
+
 Where the two reference nodes read a message in different ways, `getMessage`
 reads it as the node of the network does:
 
@@ -2067,7 +2072,9 @@ networks of Bitcoin and of Bitcoin Cash, every script included, on one core,
 and `utxo-hash` times the commitment to the coin set: the cost of a coin in
 each multiset hash, and of a commitment. The group `merkle` times
 `buildMerkleRoot` over 2,000 transaction hashes, and `hash2`, the hash of one
-pair of nodes, next to the same hash written through `runPutS`.
+pair of nodes, next to the same hash written through `runPutS`. The group
+`framing` times what a node does for each message: the frame of a `getdata`
+and of a block of 200 kB, the id of a transaction, and the read of a block.
 
 A function that fails at once on its input would be timed as fast, and
 nothing in the report would tell. So each benchmark of a function that can

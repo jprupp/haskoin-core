@@ -1048,6 +1048,19 @@ instances besides `Serial`.
   outpoints and transaction hashes that a Bloom filter is tested with are
   written with `encodeDirect` instead of `runPutS` too. The results are the
   same bytes.
+- **The frame of a peer-to-peer message allocates a fraction of what it
+  did.** `messagePayload` writes the payloads of `inv`, `getdata`,
+  `notfound`, `getheaders`, `getblocks`, `headers`, `ping`, `pong` and
+  `feefilter` with `encodeDirect` (their serializers are now `INLINEABLE`),
+  `checkSum32` hashes through `doubleSHA256` instead of the pure interface
+  of crypton, and the new `encodeMessage net msg` gives the bytes of
+  `runPutS (putMessage net msg)` without the builder of cereal. `getMessage`
+  no longer copies the payload before it parses it. With the release build
+  (bench group `framing`), for a `getdata` of 16 entries: `messagePayload`
+  260 ns and 710 B, from 1.20 µs and 9.3 kB; `runPutS . putMessage` 3.5 µs
+  and 7.7 kB, from 5.4 µs and 19 kB; `encodeMessage` 2.9 µs and 2.1 kB.
+  Reading a block of 1.1 MB from its message allocates 7.1 MB, from 8.3 MB.
+  The bytes are the same, tested against the old encoders.
 - **CI checks the length of the lines and the comments that a change adds,
   and the benchmarks check what they time.** The rules of the repository
   ask for lines under 120 characters and for no new problem in the comment

@@ -225,6 +225,8 @@ Read a file before any work on what its line names.
 - A function that calls `decodeDirect` (or `wholeTx`) without its bytes
   argument, and is not `INLINE`, is nine times slower on the release build,
   as `decodeTx` was. Write `f bytes = ... bytes`.
+- `encodeDirect (serialize x)` where the `serialize` of x's type is not `INLINEABLE` allocates twice what
+  `runPutS` does (a `getdata`: 18 kB). Add the pragma, and check with the bench group `framing`.
 - A new refusal of `signTx` or `signInput`: the generators of
   `Util/Arbitrary/Transaction.hs` and `Spelling.hs` sign with them, and the
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
