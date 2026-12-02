@@ -396,9 +396,11 @@ isStandard s = case solver s of
      in if n < 1 || n > 3 || m < 1 || m > n then Nothing else Just Multisig
   (t, _) -> Just t
   where
+    -- the solver gives a multisig with its counts first and last, a byte
+    -- each, which the node reads as @vSolutions.front()[0]@
     firstByte :: [ByteString] -> Word8
-    firstByte (x : _) = maybe 0 fst (B.uncons x)
-    firstByte [] = 0
+    firstByte (x : _) | Just (b, _) <- B.uncons x = b
+    firstByte _ = error "isStandard: a multisig solution without its counts"
 
 -- | @GetDustThreshold@ of @policy\/policy.cpp@: the value under which an
 -- output costs more to spend than it is worth, at a fee rate: the fee for
@@ -438,6 +440,7 @@ isStandardTx policy tx = do
   when (tx.version > txMaxStandardVersion || tx.version < txMinStandardVersion) $ Left NonStandardVersion
   when (transactionWeight tx > maxStandardTxWeight) $ Left NonStandardTxSize
   mapM_ scriptSig (zip [0 ..] tx.inputs)
+  -- no limit set is no data at all: @max_datacarrier_bytes.value_or(0)@
   foldM_ output (fromMaybe 0 policy.maxDatacarrierBytes) (zip [0 ..] tx.outputs)
   when (length (getDust policy.dustRelayFee tx) > maxDustOutputsPerTx) $ Left Dust
   where
