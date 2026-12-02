@@ -342,6 +342,7 @@ spec = do
   smallMessagesSpec
   rejectSpec
   framingSpec
+  directFramingSpec
   bloomSpec
   compactBlockSpec
   blockFilterSpec
@@ -779,6 +780,60 @@ framingSpec = describe "message framing" $ do
     msgType MWtxidRelay `shouldBe` MCWtxidRelay
     msgType MSendAddrV2 `shouldBe` MCSendAddrV2
     msgType (MOther "foo" "") `shouldBe` MCOther "foo"
+
+-- | 'messagePayload' and 'encodeMessage' write with 'encodeDirect' what
+-- they wrote through cereal: the same bytes, compared here with the payload
+-- written through 'runPutS' as before. On a network with SegWit the message
+-- is sent as it is, so the old payload is that of its value.
+directFramingSpec :: Spec
+directFramingSpec = describe "message framing without a builder" $ do
+  prop "messagePayload writes the bytes that runPutS wrote, on a network with SegWit" $
+    forAll (elements [btc, btcTest, btcTest4, btcRegTest]) $ \net ->
+      forAll (arbitraryMessage net) $ \m ->
+        messagePayload net m === (msgType m, cerealPayload m)
+  prop "encodeMessage writes the bytes of putMessage" $
+    forAll arbitraryNetwork $ \net ->
+      forAll (arbitraryMessage net) $ \m ->
+        encodeMessage net m === runPutS (putMessage net m)
+  prop "encodeMessage ends with the payload of messagePayload" $
+    forAll arbitraryNetwork $ \net ->
+      forAll (arbitraryMessage net) $ \m ->
+        B.drop 24 (encodeMessage net m) === snd (messagePayload net m)
+  where
+    cerealPayload :: Message -> ByteString
+    cerealPayload msg = case msg of
+      MVersion m -> runPutS (serialize m)
+      MAddr m -> runPutS (serialize m)
+      MAddrV2 m -> runPutS (serialize m)
+      MInv m -> runPutS (serialize m)
+      MGetData m -> runPutS (serialize m)
+      MNotFound m -> runPutS (serialize m)
+      MGetBlocks m -> runPutS (serialize m)
+      MGetHeaders m -> runPutS (serialize m)
+      MTx m -> runPutS (serialize m)
+      MBlock m -> runPutS (serialize m)
+      MMerkleBlock m -> runPutS (serialize m)
+      MHeaders m -> runPutS (serialize m)
+      MFilterLoad m -> runPutS (serialize m)
+      MFilterAdd m -> runPutS (serialize m)
+      MPing m -> runPutS (serialize m)
+      MPong m -> runPutS (serialize m)
+      MAlert m -> runPutS (serialize m)
+      MReject m -> runPutS (serialize m)
+      MFeeFilter m -> runPutS (serialize m)
+      MSendCompact m -> runPutS (serialize m)
+      MCompactBlock m -> runPutS (serialize m)
+      MGetBlockTxn m -> runPutS (serialize m)
+      MBlockTxn m -> runPutS (serialize m)
+      MGetCFilters m -> runPutS (serialize m)
+      MCFilter m -> runPutS (serialize m)
+      MGetCFHeaders m -> runPutS (serialize m)
+      MCFHeaders m -> runPutS (serialize m)
+      MGetCFCheckpt m -> runPutS (serialize m)
+      MCFCheckpt m -> runPutS (serialize m)
+      MSendTxRcncl m -> runPutS (serialize m)
+      MOther _ p -> p
+      _ -> B.empty
 
 -- Bloom filters ---------------------------------------------------------------
 
