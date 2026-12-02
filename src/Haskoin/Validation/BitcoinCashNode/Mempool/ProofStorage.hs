@@ -223,9 +223,12 @@ addOrphan now p peer onlyIfNotExists s0
   | otherwise = (True, final)
   where
     (_, s1) = add p s0
-    e = fromMaybe (Entry False p (-1) (-1) 0) (HM.lookup p.dspId s1.proofs)
+    -- 'add' stores every proof that is not empty, and 'incrementOrphans'
+    -- never drops the one it is told to keep: both lookups find the entry
+    stored what = fromMaybe (error ("addOrphan: no entry for the proof " <> what))
+    e = stored "after add" (HM.lookup p.dspId s1.proofs)
     s2 = incrementOrphans (if e.orphan then 0 else 1) p.dspId s1
-    e2 = fromMaybe e (HM.lookup p.dspId s2.proofs)
+    e2 = stored "after incrementOrphans" (HM.lookup p.dspId s2.proofs)
     update x =
       x
         { nodeId = if x.nodeId < 0 && peer > -1 then peer else x.nodeId,

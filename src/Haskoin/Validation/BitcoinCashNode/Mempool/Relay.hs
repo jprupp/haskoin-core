@@ -76,6 +76,7 @@ where
 import Data.Bits (shiftR, xor)
 import Data.ByteString (ByteString)
 import Data.ByteString.Short qualified as SBS
+import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHash)
 import Haskoin.Network.Bloom.Rolling (RollingBloom, rollingBloom, rollingContains, rollingInsert, rollingReset)
@@ -178,6 +179,14 @@ data PeerInfo = PeerInfo
   }
   deriving (Eq, Show)
 
+-- | The entry id of a transaction that the mempool took, not only tested.
+-- The node asserts that it has one (@*Assert(info.entryId)@ in
+-- @ProcessMessage@), and this raises an error where the node aborts: a
+-- made-up id would announce the transaction under the wrong entry.
+acceptedEntryId :: String -> Accepted -> Word64
+acceptedEntryId caller acc =
+  fromMaybe (error (caller <> ": the mempool took a transaction without an entry id")) acc.entryId
+
 -- | What the node does besides changing its state.
 data Effect
   = -- | announce the transaction to every peer, with its entry id
@@ -276,7 +285,7 @@ receiveTx env p tx pool0 s0 =
     else case res.outcome of
       Right acc ->
         let s3 = s2 {requests = forgetTxId h s2.requests, orphanage = addChildrenToWorkSet tx s2.orphanage}
-            relayed = [RelayTx h (maybe 0 id acc.entryId)]
+            relayed = [RelayTx h (acceptedEntryId "receiveTx" acc)]
             evicted = [Evicted res.removed | not (null res.removed)]
             (pool', s4, more) = processOrphanTx env p.peer res.pool s3
          in (TxAccepted, pool', s4, evicted <> concatMap announce res.events <> relayed <> more)
@@ -343,7 +352,7 @@ processOrphanTx env peer = go []
                     let o2 = snd (eraseTx h (addChildrenToWorkSet tx s'.orphanage))
                      in ( res.pool,
                           s' {orphanage = o2},
-                          acc <> [Evicted res.removed | not (null res.removed)] <> [RelayTx h (maybe 0 id a.entryId)]
+                          acc <> [Evicted res.removed | not (null res.removed)] <> [RelayTx h (acceptedEntryId "processOrphanTx" a)]
                         )
                   Left r
                     | isMissingInputs r.reason -> go acc res.pool s'

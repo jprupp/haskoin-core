@@ -883,16 +883,18 @@ listDoubleSpendProofs withOrphans p =
 -- pool, 0 when a proof is found or an ancestor cannot have one, 0.25 when
 -- an ancestor is not protected or the search is too deep (more than 1,000
 -- deep or 20,000 ancestors: the node then fails the call), 1 otherwise.
--- 'Left' is that failure, with the score.
+-- 'Left' is that failure (@RecursionLimitReached@), with the score when a
+-- view was given; without a view the node computes no score, and neither
+-- does this function.
 recursiveProofSearch ::
   Maybe UtxoView ->
   TxHash ->
   Pool ->
-  Either Double (Maybe (DoubleSpendProof, [TxHash]), Maybe Double)
+  Either (Maybe Double) (Maybe (DoubleSpendProof, [TxHash]), Maybe Double)
 recursiveProofSearch mview h p = case lookupEntry h p of
   Nothing -> Right (Nothing, (-1.0) <$ mview)
   Just e -> case search e [] IS.empty (1.0 <$ mview) of
-    Left sc -> Left (fromMaybe 0.25 sc)
+    Left sc -> Left sc
     Right (found, _, sc) -> Right (found, sc)
   where
     search ::
