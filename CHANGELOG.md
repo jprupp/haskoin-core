@@ -614,6 +614,10 @@ instances besides `Serial`.
   where they were only read.
 
 ### Changed
+- Every export has Haddock (each opcode of the Bitcoin Cash interpreter, the
+  PSBT field setters, the serialization helpers, the generators), and the
+  documentation check of `haskell-dev docs` finds no problem: the list of
+  known problems, `known-doc-problems.txt`, is empty.
 
 - **The library builds with `-Wall` and four more warning flags, with no
   warning.** The flags are `-Wall -Wcompat -Wincomplete-uni-patterns
