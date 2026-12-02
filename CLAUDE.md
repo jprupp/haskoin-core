@@ -229,11 +229,9 @@ Read a file before any work on what its line names.
 
 - A type and a constructor of the same name: write `t'Name'` in Haddock, or
   the check of `haskell-dev docs` counts it as ambiguous.
-- The check of `haskell-dev docs` reports 144 problems, all older than the
-  script: 93 ambiguous names, 27 names out of scope, 19 slashes and 5
-  links. Keep the lines after `Documentation check` in a file before the
-  change, and `diff` after it without the line numbers, which an edit
-  moves. The count is the same on each run.
+- `haskell-dev docs` fails only on a problem that `known-doc-problems.txt`
+  does not list, and CI runs the same check. A problem it reports as gone is
+  fixed: take its line out of the file in the same change.
 - A spec that becomes the longest share of `haskell-dev test`: add its module
   to `slow-specs` in `haskell-dev.toml`, and each top `describe` of it runs
   in a process of its own. Split a long `describe` to spread it further.
@@ -263,10 +261,6 @@ Read a file before any work on what its line names.
 - The seconds that `haskell-dev test` prints change with the load of the
   machine: 3 to 9 for one spec. To time examples, run the built `spec` of
   `.stack-work/dist` with `--match "/Module/" --times`.
-- The long-line check prints about 1450 lines, most of them test vectors,
-  `doc/protocol/` and `CHANGELOG.md`. With `grep -c` in place of `grep -n`
-  it counts them for each file: compare the counts before and after the
-  change.
-- A timing at `-O2` in a copy built at `-O1`: `stack bench --force-dirty
-  --ghc-options=-O2`. Without `--force-dirty` nothing compiles, and it times
-  the `-O1` objects again.
+- The long-line check of the whole tree prints about 1450 old lines. CI
+  checks the added lines only: `check-long-lines master` (jprupp/tools) does
+  the same on commits, `git diff -U0 | grep '^+' | awk 'length > 120'` before.

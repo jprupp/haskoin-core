@@ -102,6 +102,16 @@ versus groups name old new =
     field 0 s = "$NF == \"" <> s <> "\""
     field i s = "$(NF-" <> show i <> ") == \"" <> s <> "\""
 
+-- | The input of a benchmark, once the function gives the expected result on
+-- it, for 'env'. A function that fails at once on its input is timed as
+-- fast, and nothing in the report would tell. So a wrong result stops the
+-- run, with the name of the benchmark, before anything is timed. The check
+-- runs once, outside of the timing.
+expecting :: (Eq r) => String -> r -> (i -> r) -> i -> IO i
+expecting name want f input
+  | f input == want = return input
+  | otherwise = fail ("Bench: " <> name <> " does not give the expected result")
+
 -- Input
 
 -- | Bytes that look random and are the same in every run: the output of a
@@ -245,8 +255,9 @@ scripts =
 addressBenchmarks :: [Benchmark]
 addressBenchmarks =
   [ bgroup "scriptToAddressBS" $
-      [ versus ["address", "scriptToAddressBS"] name (nf (scriptToAddressBS160 net) script) $
-          nf (scriptToAddressBS net) script
+      [ env (expecting name (address160 net script) (eitherToMaybe . scriptToAddressBS net) script) $ \s ->
+          versus ["address", "scriptToAddressBS"] name (nf (scriptToAddressBS160 net) s) $
+            nf (scriptToAddressBS net) s
       | (name, net, script) <- scripts
       ],
     -- the text of an address, which a server writes after reading it
@@ -256,6 +267,10 @@ addressBenchmarks =
         Right address <- [scriptToAddressBS net script]
       ]
   ]
+  where
+    -- The function and its reference give the same address, or both none.
+    -- Their errors differ in their text.
+    address160 net = eitherToMaybe . scriptToAddressBS160 net
 
 -- | 'scriptToAddressBS' of haskoin-core 1.6.0: parse the script whatever it
 -- is, then decode the output, then find its address.
@@ -336,9 +351,12 @@ base58Benchmarks =
         let input = bytes 60 size
       ],
     bench "encodeBase58Check of 21 B" (nf encodeBase58Check (bytes 61 21)),
-    bench "decodeBase58Check of an address" (nf decodeBase58Check (encodeBase58Check (bytes 62 21)))
+    env (expecting decodeName (Just address) decodeBase58Check (encodeBase58Check address)) $
+      bench decodeName . nf decodeBase58Check
   ]
   where
+    decodeName = "decodeBase58Check of an address"
+    address = bytes 62 21
     -- an address with its checksum, an extended key with its checksum, and
     -- lengths that nothing in Bitcoin has, where the cost grows with the
     -- square of the length
@@ -396,8 +414,9 @@ serialBenchmarks =
     -- the time is the checksum of the payload
     bgroup
       ("Message with a block of " <> show blockSize <> " transactions")
-      [ bench "putMessage" (nf (runPutS . putMessage btc) (MBlock block)),
-        bench "getMessage" (nf (runGetS (getMessage btc)) (runPutS (putMessage btc (MBlock block))))
+      [ bench "putMessage" (nf (runPutS . putMessage btc) message),
+        env (expecting "getMessage" (Right message) getBlock (runPutS (putMessage btc message))) $
+          bench "getMessage" . nf getBlock
       ],
     bgroup "hash" $
       [ bgroup
@@ -416,9 +435,11 @@ serialBenchmarks =
   ]
   where
     outpoint = OutPoint txid 1
+    message = MBlock block
+    getBlock = runGetS (getMessage btc)
 
 -- | A value written and read through cereal and through the bytes package.
-codec :: (Serial a, Cereal.Serialize a, NFData a) => String -> a -> Benchmark
+codec :: (Serial a, Cereal.Serialize a, NFData a, Eq a) => String -> a -> Benchmark
 codec name x = bgroup name (codecs x)
 {-# INLINE codec #-}
 
@@ -426,24 +447,29 @@ codec name x = bgroup name (codecs x)
 -- type that they are used at, so that each one calls the library as a
 -- program that names the type does, not through a dictionary that only this
 -- file would have.
-codecs :: forall a. (Serial a, Cereal.Serialize a, NFData a) => a -> [Benchmark]
+--
+-- Each decoder is first checked to read the value back: see 'expecting'.
+codecs :: forall a. (Serial a, Cereal.Serialize a, NFData a, Eq a) => a -> [Benchmark]
 codecs x =
   [ bench "cereal encode" (nf Cereal.encode x),
-    bench "cereal decode" (nf (Cereal.decode :: ByteString -> Either String a) encoded),
+    decoder "cereal decode" Cereal.decode,
     bench "runPutS serialize" (nf (runPutS . serialize) x),
-    bench "runGetS deserialize" (nf (runGetS deserialize :: ByteString -> Either String a) encoded),
+    decoder "runGetS deserialize" (runGetS deserialize),
     bench "encodeSerial" (nf encodeSerial x),
-    bench "decodeSerial" (nf (decodeSerial :: ByteString -> Either String a) encoded)
+    decoder "decodeSerial" decodeSerial
   ]
   where
+    decoder :: String -> (ByteString -> Either String a) -> Benchmark
+    decoder name decode = env (expecting name (Right x) decode encoded) (bench name . nf decode)
     encoded = runPutS (serialize x)
 {-# INLINE codecs #-}
 
 -- | A value written and read through binary, which works on lazy bytes.
-binaryCodecs :: forall a. (Binary.Binary a, NFData a) => a -> [Benchmark]
+binaryCodecs :: forall a. (Binary.Binary a, NFData a, Eq a) => a -> [Benchmark]
 binaryCodecs x =
   [ bench "binary encode" (nf Binary.encode x),
-    bench "binary decode" (nf (Binary.decode :: L.ByteString -> a) (Binary.encode x))
+    env (expecting "binary decode" x Binary.decode (Binary.encode x)) $
+      bench "binary decode" . nf (Binary.decode :: L.ByteString -> a)
   ]
 {-# INLINE binaryCodecs #-}
 

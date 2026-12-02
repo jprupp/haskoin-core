@@ -473,6 +473,18 @@ cereal and binary instances of its type. See "Changed" below.
   `BlockTxn`, `CompactBlock`, `Fingerprint`, `HostAddress`, `Sig` and
   `XOnlyPubKey`. `TxHash` gets one too. `Fingerprint`, `Sig` and
   `XOnlyPubKey` also get a `JsonBox`. No instance of the library differed.
+- **CI checks the length of the lines and the comments that a change adds,
+  and the benchmarks check what they time.** The rules of the repository
+  ask for lines under 120 characters and for no new problem in the comment
+  check of `haskell-dev docs`, and CI checked neither. It now runs both,
+  through the shared workflow of jprupp/tools, on what a change adds only:
+  about 1450 long lines and 138 problems of the comments are older than the
+  rules, and `known-doc-problems.txt` lists those problems. The workflow
+  gets a token that can only read the repository. Each benchmark of a
+  function that can fail, such as the decoders of the group `serial`,
+  `getMessage`, `decodeBase58Check` and `scriptToAddressBS`, first checks
+  its result, and a wrong one stops the run: a decoder that failed at once
+  was timed as fast.
 
 ### Fixed
 
