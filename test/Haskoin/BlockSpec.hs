@@ -10,6 +10,7 @@ module Haskoin.BlockSpec
   )
 where
 
+import Control.Exception (ErrorCall (..), evaluate)
 import Control.Monad
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.Binary as Binary
@@ -834,20 +835,24 @@ validationSpec = describe "header validation" $ do
 
 -- | A store made by hand that lacks block 3 of a chain of 5, and another
 -- that holds the genesis blocks of two networks: the functions that walk down
--- a chain give Left or Nothing, where version 3.0.0 raised an error.
+-- a chain give Left, where version 3.0.0 raised an error, and those whose
+-- type has no room for the failure raise an error that names the missing
+-- block, never the answer of a block that is not there.
 gappedStoreSpec :: Spec
 gappedStoreSpec = describe "a store that lacks a block" $ do
   let full = execHeaderMemory (chain btcRegTest btcRegTest.genesisHeader 5) (initialChain btcRegTest)
       fullTip = full.best
-      gapped = case evalHeaderMemory (getAncestor 3 fullTip) full of
-        Just n -> full {blocks = HashMap.delete (headerHash n.header) full.blocks}
-        Nothing -> full
+      missing = case evalHeaderMemory (getAncestor 3 fullTip) full of
+        Just n -> n
+        Nothing -> error "gappedStoreSpec: the full chain has no block 3"
+      missingHash = headerHash missing.header
+      gapped = full {blocks = HashMap.delete missingHash full.blocks}
       (parents, past, locator, ancestor, minDiff) = flip evalHeaderMemory gapped $
         (,,,,)
           <$> getParents 10 fullTip
           <*> mtp fullTip
           <*> blockLocator fullTip
-          <*> getAncestor 3 fullTip
+          <*> getAncestorEither 3 fullTip
           <*> lastNoMinDiff btcTest fullTip
   it "gives Left for the parents" $
     parents `shouldSatisfy` isLeft
@@ -855,8 +860,17 @@ gappedStoreSpec = describe "a store that lacks a block" $ do
     past `shouldSatisfy` isLeft
   it "gives Left for the block locator" $
     locator `shouldSatisfy` isLeft
-  it "gives no ancestor at the height of the missing block" $
-    ancestor `shouldBe` Nothing
+  it "gives Left naming the missing block for the ancestor at its height" $
+    case ancestor of
+      Left e -> e `shouldSatisfy` (show missingHash `isInfixOf`)
+      Right a -> expectationFailure ("an ancestor where the store lacks it: " <> show (fmap (.height) a))
+  it "raises an error for the ancestor at that height, not Nothing" $
+    evaluate (evalHeaderMemory (getAncestor 3 fullTip) gapped) `shouldThrow` errorCall' (show missingHash)
+  it "still gives Nothing for a height above the block" $
+    evalHeaderMemory (getAncestorEither 6 fullTip) gapped `shouldBe` Right Nothing
+  it "raises an error in a search that needs the missing block" $
+    let found = evalHeaderMemory (firstGreaterOrEqual btcRegTest (\n -> return (compare n.height 3))) gapped
+     in evaluate (fmap (.height) found) `shouldThrow` errorCall' (show missingHash)
   it "gives the block itself as the last block without minimum difficulty" $
     -- block 5 of regtest is at the regtest limit, which is not the limit of
     -- testnet3, so the walk stops at once
@@ -868,6 +882,10 @@ gappedStoreSpec = describe "a store that lacks a block" $ do
           tip <- chain btcRegTest btcRegTest.genesisHeader 2 >> getBestBlockHeader
           splitPoint tip other
      in split `shouldBe` Nothing
+
+-- | An 'ErrorCall' whose message holds the text.
+errorCall' :: String -> Selector ErrorCall
+errorCall' t (ErrorCall m) = t `isInfixOf` m
 
 medianTimeSpec :: Spec
 medianTimeSpec = describe "median time past" $ do

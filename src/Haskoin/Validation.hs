@@ -191,7 +191,7 @@ import Data.Text (Text)
 import Data.Word (Word64)
 import GHC.Conc (par, pseq)
 import Haskoin.Block.Common (Block (..), BlockHash, BlockHeight, headerHash)
-import Haskoin.Block.Headers (BlockHeaders, BlockNode (..), genesisBlock, getAncestor, mtp)
+import Haskoin.Block.Headers (BlockHeaders, BlockNode (..), genesisBlock, getAncestorEither, mtp)
 import Haskoin.Network.Data (ChainFamily (..), Network (..), UtxoCommitment (..), commitmentToHex, hexToCommitment)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxIn (..), TxOut (..), txHash, txWitnessHash)
 import Haskoin.Validation.Anchor (anchorAblaState, anchorHash, anchorHeight, isBelowAnchor)
@@ -267,9 +267,10 @@ chainContextAt parent heights =
     -- the store lacks, or whose own median time past it cannot give, stops
     times acc [] = return (Right (reverse acc))
     times acc (h : hs) =
-      getAncestor h parent >>= \case
-        Nothing -> return (Left ("The store has no block at height " <> show h))
-        Just node ->
+      getAncestorEither h parent >>= \case
+        Left missing -> return (Left missing)
+        Right Nothing -> return (Left ("The store has no block at height " <> show h))
+        Right (Just node) ->
           mtp node >>= \case
             Left e -> return (Left e)
             Right t -> times ((h, t) : acc) hs

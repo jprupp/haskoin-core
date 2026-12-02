@@ -33,6 +33,7 @@ module Haskoin.Block.Headers
     parentBlock,
     getParents,
     getAncestor,
+    getAncestorEither,
     splitPoint,
     connectBlocks,
     connectBlock,
@@ -317,15 +318,34 @@ addBlockToMap node =
     (toShort $ runPutS $ serialize node)
 
 -- | Get the ancestor of the provided t'BlockNode' at the specified
--- 'BlockHeight'. 'Nothing' when the height is above the block, or when the
--- store lacks a block on the way down, which a consistent store never does.
+-- 'BlockHeight'. 'Nothing' when the height is above the block, and only
+-- then.
+--
+-- A store that lacks a block on the way down is inconsistent: every block
+-- of a consistent store has its parent and its skip block in it. This
+-- function raises an error then, naming the block that is missing, as
+-- version 3.0.0 did; it does not answer 'Nothing', which would read as a
+-- height above the block. A caller that must survive such a store, such as
+-- one being pruned, calls 'getAncestorEither', which tells the two apart.
 getAncestor ::
   (BlockHeaders m) =>
   BlockHeight ->
   BlockNode ->
   m (Maybe BlockNode)
-getAncestor height node
-  | height > node.height = return Nothing
+getAncestor height node = either (error . ("getAncestor: " <>)) id <$> getAncestorEither height node
+
+-- | 'getAncestor' for a store that may be inconsistent: 'Right' 'Nothing'
+-- when the height is above the block, and 'Left', naming the missing block
+-- and the block that points to it, when the store lacks a block on the way
+-- down. The difficulty rules, the locators and the contexts of validation
+-- use this form, and pass that 'Left' on.
+getAncestorEither ::
+  (BlockHeaders m) =>
+  BlockHeight ->
+  BlockNode ->
+  m (Either String (Maybe BlockNode))
+getAncestorEither height node
+  | height > node.height = return (Right Nothing)
   | otherwise = go node
   where
     go walk
@@ -340,9 +360,24 @@ getAncestor height node
               recurse_b = below_b && not far_enough
               cond = not_genesis && (is_b || recurse_b)
            in if cond
-                then getBlockHeader walk.skip >>= maybe (return Nothing) go
-                else getBlockHeader walk.header.prev >>= maybe (return Nothing) go
-      | otherwise = return $ Just walk
+                then step "skip block" walk.skip walk
+                else step "parent" walk.header.prev walk
+      | otherwise = return (Right (Just walk))
+    step what next walk =
+      getBlockHeader next >>= \case
+        Just n -> go n
+        Nothing ->
+          return . Left $
+            unwords
+              [ "the store has no block",
+                show next ++ ",",
+                "the",
+                what,
+                "of block",
+                show (headerHash walk.header),
+                "at height",
+                show walk.height
+              ]
 
 -- | Is the provided t'BlockNode' the Genesis block?
 isGenesis :: BlockNode -> Bool
@@ -498,9 +533,10 @@ connectNewHeader ::
 connectNewHeader net t cache best bh =
   orFail "Could not get parent block" (parentBlock bh) >>=? \par ->
     getParents 10 par >>=? \pars ->
-      orFail
+      ancestorOr
         ("BUG: Could not get skip for block " ++ show (headerHash par.header))
-        (getAncestor (skipHeight (par.height + 1)) par)
+        (skipHeight (par.height + 1))
+        par
         >>=? \skipNode ->
           anchorOf par >>=? \(anchor, cache') ->
             nextWorkRequiredWith net anchor par bh >>=? \requiredBits ->
@@ -593,11 +629,11 @@ medianTime ts =
     x :| xs -> nth (length ts `div` 2) x xs
   where
     -- the element at an index of a list that starts with the given one; the
-    -- index is below the length, so the last clause is never reached early
+    -- index, half the length, is below the length
     nth :: Int -> Timestamp -> [Timestamp] -> Timestamp
     nth 0 x _ = x
     nth k _ (y : ys) = nth (k - 1) y ys
-    nth _ x [] = x
+    nth _ _ [] = error "medianTime: half the length of a list is not below its length"
 
 -- | Median time past of a block: the median of the timestamps of the block and
 -- its ten closest ancestors, or fewer near genesis. This is
@@ -859,7 +895,11 @@ powLimitBits net = targetBits net net.powLimit
 -- | The ancestor of a block at a height, or the given reason when the store
 -- has none.
 ancestorOr :: (BlockHeaders m) => String -> BlockHeight -> BlockNode -> m (Either String BlockNode)
-ancestorOr reason height = orFail reason . getAncestor height
+ancestorOr reason height node =
+  getAncestorEither height node >>= \case
+    Left missing -> return (Left (reason ++ ": " ++ missing))
+    Right Nothing -> return (Left (reason ++ ": height " ++ show height ++ " is above the block"))
+    Right (Just a) -> return (Right a)
 
 -- | Find the next amount of work required according to the Difficulty
 -- Adjustment Algorithm (DAA) from Bitcoin Cash. This corresponds to
@@ -904,7 +944,8 @@ daaFirstParent net = max (diffInterval net) 147
 -- | The first block of the best chain at which the comparison is 'EQ' or
 -- 'GT', found by halves: the comparison must be monotonic along the chain
 -- ('LT' up to a height, then not). 'Nothing' when it is 'LT' at the best
--- block, or when the store lacks a block of the chain. The comparison runs
+-- block. A store that lacks a block of the chain raises the error of
+-- 'getAncestor', which a missing block is not mistaken for. The comparison runs
 -- in the monad of the store, so it can read it. A comparison that can fail,
 -- such as one of 'mtp', goes to 'firstGreaterOrEqualEither'.
 firstGreaterOrEqual ::
@@ -916,8 +957,8 @@ firstGreaterOrEqual net f = noError <$> binSearch False net (fmap Right . f)
 
 -- | The last block of the best chain at which the comparison is 'LT' or
 -- 'EQ', found by halves as 'firstGreaterOrEqual' finds its block.
--- 'Nothing' when it is 'GT' at the genesis block, or when the store lacks
--- a block of the chain.
+-- 'Nothing' when it is 'GT' at the genesis block. A store that lacks a
+-- block of the chain raises the error of 'getAncestor'.
 lastSmallerOrEqual ::
   (BlockHeaders m) =>
   Network ->
@@ -960,13 +1001,11 @@ binSearch top net f = do
   go a b
   where
     go a b =
-      middleBlock a b >>= \case
-        Nothing -> return (Right Nothing)
-        Just m ->
-          f a >>=? \a' ->
-            f b >>=? \b' ->
-              f m >>=? \m' ->
-                r (a, a') (b, b') (m, m')
+      middleBlock a b >>= \m ->
+        f a >>=? \a' ->
+          f b >>=? \b' ->
+            f m >>=? \m' ->
+              r (a, a') (b, b') (m, m')
     r (a, a') (b, b') (m, m')
       | out_of_bounds a' b' = found Nothing
       | select_first a' = found (Just a)
@@ -996,11 +1035,17 @@ extremes net = do
   b <- getBestBlockHeader
   return (genesisNode net, b)
 
--- | The block halfway between two blocks of a chain, the second above the
--- first. 'Nothing' when the store lacks it.
-middleBlock :: (BlockHeaders m) => BlockNode -> BlockNode -> m (Maybe BlockNode)
-middleBlock a b =
-  getAncestor h b
+-- | The block halfway between two blocks of a chain, the second at or above
+-- the first, as every call of 'binSearch' gives them. A store that lacks it
+-- raises the error of 'getAncestor'.
+middleBlock :: (BlockHeaders m) => BlockNode -> BlockNode -> m BlockNode
+middleBlock a b
+  | a.height > b.height = error "middleBlock: the first block is above the second"
+  | otherwise =
+      -- the middle height is at most that of b, so the ancestor exists
+      getAncestor h b >>= \case
+        Just m -> return m
+        Nothing -> error "middleBlock: no ancestor at a height below the block"
   where
     h = middleOf a.height b.height
 
@@ -1028,7 +1073,7 @@ asertAnchor net tip =
   case net.asertActivationTime of
     Nothing -> return (Right Nothing)
     Just activation ->
-      known >>= \case
+      known >>=? \case
         Just anchor -> return (Right (Just anchor))
         Nothing ->
           mtp tip >>=? \tipMtp ->
@@ -1042,10 +1087,9 @@ asertAnchor net tip =
     known = case net.asertAnchorBlock of
       Just (h, anchorHash)
         | h <= tip.height ->
-            getAncestor h tip >>= \case
-              Just a | headerHash a.header == anchorHash -> return (Just a)
-              _ -> return Nothing
-      _ -> return Nothing
+            ancestorOr "asertAnchor: could not get the block at the height of the anchor" h tip >>=? \a ->
+              return (Right (if headerHash a.header == anchorHash then Just a else Nothing))
+      _ -> return (Right Nothing)
     -- The median time past never decreases along a chain, so a binary search
     -- over the heights finds the first block that reaches the activation
     -- time. The upper bound always satisfies it.
@@ -1361,8 +1405,9 @@ appendBlocks net seed bh i
           }
 
 -- | Find the last common block ancestor between provided block headers.
--- 'Nothing' when the store lacks a block on the way down, or when the two
--- chains share no block, which two chains of one store never do.
+-- 'Nothing' when the two chains share no block, which two chains of one
+-- store never do. A store that lacks a block on the way down raises the
+-- error of 'getAncestor'.
 splitPoint :: (BlockHeaders m) => BlockNode -> BlockNode -> m (Maybe BlockNode)
 splitPoint l r =
   getAncestor h0 l >>=! \ll ->

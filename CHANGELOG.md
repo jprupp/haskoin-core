@@ -111,8 +111,13 @@ difficulty rules on a network made by hand, give an error value:
 - `mineBlock` and `appendBlocks` give `Maybe` of their header and list.
 - `type BlockMap = HashMap BlockHash ShortByteString`; `ShortBlockHash` and
   `shortBlockHash` are gone.
-- `getAncestor` keeps its type, and gives `Nothing` where it raised an
-  error.
+- `getAncestor` keeps its type and its error for a store that lacks a block
+  on the way down, now with the hash of the missing block in the message:
+  `Nothing` means a height above the block, and nothing else. The new
+  `getAncestorEither` gives `Left` for the missing block instead. The
+  searches `firstGreaterOrEqual` and `lastSmallerOrEqual`, and their
+  `Either` forms, raise the same error for a missing block, rather than
+  answer that no block matches.
 
 **Header rules: the anchor is a checkpoint.** `connectBlocks` holds each
 network's new field `anchor` as a checkpoint: it refuses a header at the
@@ -144,6 +149,14 @@ a program that defines a `Chain` of its own imports `Haskoin` without
 `derivePathMSAddrs` list the indices from the one given to 2^31 - 1, and
 end there: they went on from index 0, giving again the keys of the first
 indices. A caller that took a prefix of the list (`take`) sees no change.
+
+**Lists of children skip an invalid child.** In those lists, a child that
+BIP 32 calls invalid (the tweak is not below the order of the curve, or
+gives the point at infinity, with a chance below 2^-127) is left out, and
+the list goes on with the next index, as the text of BIP 32 says: "one
+should proceed with the next value for i". Version 3.0.1 raised
+`DerivationException` when such an element was used, as Bitcoin Core's
+descriptor wallet stops at that index. `deriveMSAddrs` skipped already.
 
 **`ProcessedBlock` has a field `level`** (`CoinsOnly`, `AllButScripts`,
 `AllRules`): code that matches it with its constructor adds the field.
