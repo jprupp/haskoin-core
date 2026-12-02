@@ -372,7 +372,10 @@ genesisNode net =
 -- What bounds the headers a peer can add to the store:
 --
 -- * Once the best block has reached a checkpoint, a new header at or below
---   that height is refused.
+--   that height is refused. The anchor of validation (@anchor@ of the
+--   t'Network') counts as a checkpoint here, on every network. On Bitcoin
+--   that is a deliberate departure from Bitcoin Core 32.1, which has no
+--   checkpoints. The reasons are in the Haddock of the field @anchor@.
 -- * Once the best block has the 'minimumChainWork' of the network, a new
 --   header whose chain has less work is refused. Such a header can only fork
 --   from far below the tip, where proof of work was cheap.
@@ -643,7 +646,11 @@ getParents = getpars []
 -- is: blocks below it are taken without their rules because the chain
 -- reaches it (see "Haskoin.Validation.Anchor"), so a chain that does not
 -- hold it is refused as early as one that misses a checkpoint. On Bitcoin
--- Cash the anchor is a checkpoint of the node already.
+-- Cash the anchor is a checkpoint of the node already. On Bitcoin it is a
+-- rule of this library alone: Bitcoin Core 32.1 has no checkpoints and
+-- would follow a chain that left the anchor, which means redoing all the
+-- work since the anchor was mined. The library refuses such a chain rather
+-- than apply its blocks below the anchor without the rules that judge them.
 pinnedBlocks :: Network -> [(BlockHeight, BlockHash)]
 pinnedBlocks net = net.anchor : net.checkpoints
 

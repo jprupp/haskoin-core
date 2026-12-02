@@ -114,6 +114,22 @@ difficulty rules on a network made by hand, give an error value:
 - `getAncestor` keeps its type, and gives `Nothing` where it raised an
   error.
 
+**Header rules: the anchor is a checkpoint.** `connectBlocks` holds each
+network's new field `anchor` as a checkpoint: it refuses a header at the
+anchor's height with another hash, and a header at or below that height
+once the best chain has passed it. On `btc` (block 709,632) and `btcTest`
+(block 2,011,968) this is a new rule, since the Bitcoin networks had no
+checkpoint, and Bitcoin Core 32.1 has none: a deliberate departure from it.
+Validation applies the blocks below the anchor without their scripts, on
+the strength of a chain that reaches it, so a chain that does not hold the
+anchor is refused at its first header instead of being trusted. It changes
+nothing on testnet4 and the regtests, whose anchor is the genesis block, nor
+on Bitcoin Cash, whose anchors were checkpoints already. A program that only
+syncs headers gets the rule too. A network made by a record update of `btc`
+or `btcTest` keeps the anchor: set `anchor` to the genesis block of a chain
+of its own. `validCP` now checks every pinned block at a height, not only
+the first.
+
 **Networks.** `Network` has four new fields, `chain`, `anchor`,
 `utxoCommitments` and `lateRules` (`Nothing` but on `bchRegTest`), and has
 lost `replaceByFee`. Code that builds a `Network` field by field, or with
@@ -325,9 +341,10 @@ instances besides `Serial`.
   of the adaptive block size limit after the parent of the anchor on the
   Bitcoin Cash networks. A block below the anchor is applied to the coins
   without its scripts, on the strength of the work of the chain that leads
-  to the anchor; `connectBlocks` holds the anchor as it holds a checkpoint,
-  so a chain without it is refused. The anchors, and where each hash comes
-  from, are in `doc/validation/README.md`.
+  to the anchor; `connectBlocks` holds the anchor as a checkpoint, so a
+  chain without it is refused: a change of the header rules, under
+  "Breaking changes". The anchors, and where each hash comes from, are in
+  `doc/validation/README.md`.
 - **The chain of a network is a field.** `Network` has a field `chain`, of
   the new type `ChainFamily` (`Bitcoin` or `BitcoinCash`), which says which
   node the network follows. The code that guessed it from `sigHashForkId`

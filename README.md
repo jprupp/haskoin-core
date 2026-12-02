@@ -225,9 +225,25 @@ Cash. Before 3.0.0 it was `bchTest` and `bchtest`. Its CashAddr prefix is still
 
 The constants of each network are those of the reference node: Bitcoin Core
 32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash, which the field
-`chain` names. Bitcoin Core has no checkpoints, so the Bitcoin networks have
-none either. Every network has an anchor of validation (`anchor`), which the
-header chain holds as it holds a checkpoint: see [Validation](#validation).
+`chain` names, with one deliberate exception. Bitcoin Core 32.1 has no
+checkpoints, and the field `checkpoints` of the Bitcoin networks is empty,
+but every network has an anchor of validation (`anchor`), and the header
+chain holds it as a checkpoint: `connectBlocks` refuses a header at its
+height with another hash, and a fork below it once the best chain has passed
+it. So the Bitcoin networks have one checkpoint, the anchor: block 709,632
+on mainnet and 2,011,968 on testnet3; testnet4 and the regtests anchor at
+the genesis block. Validation applies the blocks below the anchor without
+their scripts, on the strength of a chain that reaches it, so a chain that
+does not hold it is refused at its first header rather than trusted. A
+Bitcoin Core node would follow a reorganisation past the anchor and this
+library would not; one is out of reach, as it means redoing all the work of
+the chain since November 2021. On Bitcoin Cash the anchors are checkpoints
+of Bitcoin Cash Node already. See [Validation](#validation).
+
+A network made by a record update of one of the library's, such as
+`btc {name = "mynet", ...}`, keeps its `anchor`, and so its checkpoint: a
+chain of its own is refused at the anchor's height (709,632 for `btc`).
+Set `anchor` to the genesis block of the new chain, as the regtests do.
 
 ### Record fields
 

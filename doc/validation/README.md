@@ -71,8 +71,13 @@ so that its transactions are those of its header, and its transactions are
 applied to the set of unspent coins without running a script. The anchor
 and every block above it are validated in full.
 
-This is the same trust a node places in its `assumevalid` block and its
-checkpoints, moved to one fixed place. What it saves is the port, and the
+It skips scripts as a node does below its `assumevalid` block, but it is
+stricter in one way. Bitcoin Core's `assumevalid` never refuses a chain: on a
+chain without that block it checks every script. Bitcoin Core 32.1 also has
+no checkpoints. This library cannot check the old blocks in full, so it
+holds the anchor as a checkpoint (`connectBlocks`) and refuses a chain
+without it. On Bitcoin that is a deliberate departure from the node; on
+Bitcoin Cash the anchors are checkpoints of Bitcoin Cash Node already. What it saves is the port, and the
 upkeep, of twelve years of rules that nothing new can meet. What it costs:
 the library cannot tell a valid old block from an invalid one with valid
 work that leads to the anchor. No such chain exists, since the anchor is

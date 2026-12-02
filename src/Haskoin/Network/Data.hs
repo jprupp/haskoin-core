@@ -22,7 +22,9 @@
 -- "Haskoin.Network.Constants" defines the networks that the library knows.
 -- A program that needs other settings, such as a regtest with another
 -- activation height, takes one of them and changes its fields with a record
--- update.
+-- update. Such a copy keeps the field @anchor@, which the header chain holds
+-- as a checkpoint: a network with a chain of its own sets it to its genesis
+-- block.
 module Haskoin.Network.Data
   ( Network (..),
     ChainFamily (..),
@@ -213,6 +215,15 @@ data Network = Network
     -- reached it. Height 0, the genesis block, where the rules of today
     -- apply from the first block (testnet4 of Bitcoin and both regtests;
     -- on the regtest of Bitcoin Cash, but those of 'lateRules').
+    --
+    -- On Bitcoin this departs from Bitcoin Core 32.1 on purpose: Core has
+    -- no checkpoints, and a chain that left the anchor would be followed
+    -- there and refused here. The library chooses to refuse a chain early
+    -- rather than apply its old blocks without the rules that would judge
+    -- them. A network made by a record update of 'Haskoin.Network.Constants.btc'
+    -- or 'Haskoin.Network.Constants.btcTest' keeps their anchor, and refuses a
+    -- chain of its own at that height: set it to the genesis block of the
+    -- new chain, as the regtests do.
     --
     -- Not to be confused with 'asertAnchorBlock', the block from which the
     -- difficulty rule aserti3-2d of Bitcoin Cash counts.
