@@ -143,7 +143,7 @@ resolver: nightly-2026-10-28
 extra-deps:
   - haskoin-core-4.0.0
   - base16-2.0
-  - secp256k1-haskell-3.1.0
+  - secp256k1-haskell-3.1.1
 ```
 
 ## Quick start

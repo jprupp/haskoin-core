@@ -24,7 +24,7 @@ Every public signature that changed or went away, by area, and what to write
 instead. The sections "Changed" and "Removed" give the reasons.
 
 **Compiler and libraries.** GHC 9.10 or later (`base >= 4.20`), since `idx`
-takes a required type argument. secp256k1-haskell 3.1.0 or later, and
+takes a required type argument. secp256k1-haskell 3.1.1 or later (from Hackage), and
 libsecp256k1 0.4.0 or later with its `ellswift` module, for the key
 exchange of BIP 324: Ubuntu 24.04 ships libsecp256k1 0.2.0, which is too
 old; Ubuntu 26.04, Fedora, Homebrew and Nixpkgs ship versions with the
