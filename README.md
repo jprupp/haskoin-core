@@ -228,6 +228,10 @@ Many records share field names. `Tx` and `Psbt` both have `inputs`, for example.
 To update such a field, import the module qualified and name the field through
 it, as the [PSBT example](#psbt) does.
 
+The bytes of a `Hash512`, `Hash256` or `Hash160` are `h.get`, but `get` is not
+a field of these types: a record update such as `h {get = bytes}` does not
+compile. An update checks nothing, and a hash must keep the length of its type.
+
 ### Errors
 
 Functions that can fail return `Maybe` or `Either String`. The examples below

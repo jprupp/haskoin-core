@@ -181,6 +181,17 @@ cereal and binary instances of its type. See "Changed" below.
 
 ### Changed
 
+- **`Hash512`, `Hash256` and `Hash160` have no field `get`: `h.get` still
+  gives the bytes, and a record update of them no longer compiles.** The
+  constructors are hidden so that a hash always has the length of its type,
+  but the field was exported, and a record update such as
+  `hash {get = bytes}` replaced the bytes without any check. A `Hash256` of
+  three bytes made that way is written as three bytes in a transaction or a
+  message. `get` is now served by an instance of `HasField`, so `h.get` and
+  `(.get)` read the bytes as before. Only an update, or an import list that
+  names `Hash256 (get)`, has to change: import `Hash256` alone. `CheckSum32`
+  keeps its field, since every `Word32` is a checksum.
+
 - **The nested SegWit address functions take the network, and give no address
   on a network without SegWit.** A nested SegWit address (P2SH-P2WPKH or
   P2SH-P2WSH) is an ordinary pay-to-script-hash address. The functions that

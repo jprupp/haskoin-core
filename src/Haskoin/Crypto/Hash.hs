@@ -1,6 +1,8 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
@@ -19,11 +21,15 @@
 --
 -- Hashing functions and corresponding data types. Uses functions from the
 -- cryptonite library.
+--
+-- @h.get@ gives the bytes of a hash, with @OverloadedRecordDot@. For
+-- t'Hash512', t'Hash256' and t'Hash160' it is not a field: see the
+-- instances of 'GHC.Records.HasField' below for why.
 module Haskoin.Crypto.Hash
   ( -- * Hashes
-    Hash512 (get),
-    Hash256 (get),
-    Hash160 (get),
+    Hash512,
+    Hash256,
+    Hash160,
     CheckSum32 (get),
     sha512,
     sha256,
@@ -66,6 +72,7 @@ import Data.Word (Word32, Word8)
 import Foreign.Marshal.Alloc (allocaBytesAligned)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import GHC.Generics (Generic)
+import GHC.Records (HasField (..))
 import Haskoin.Util.Direct (getShortBytes, putShortBytes)
 import Haskoin.Util.Helpers
 import Haskoin.Util.Marshal
@@ -100,20 +107,42 @@ decodeHexBytes n str = do
   guard (B.length bs == n)
   return bs
 
--- | Type for 512-bit hashes.
-newtype Hash512 = Hash512 {get :: ShortByteString}
+-- | Type for 512-bit hashes: 64 bytes, read with @h.get@.
+newtype Hash512 = Hash512 ShortByteString
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
 
--- | Type for 256-bit hashes.
-newtype Hash256 = Hash256 {get :: ShortByteString}
+-- | Type for 256-bit hashes: 32 bytes, read with @h.get@.
+newtype Hash256 = Hash256 ShortByteString
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
 
--- | Type for 160-bit hashes.
-newtype Hash160 = Hash160 {get :: ShortByteString}
+-- | Type for 160-bit hashes: 20 bytes, read with @h.get@.
+newtype Hash160 = Hash160 ShortByteString
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
+
+-- | The bytes of a hash, read as @h.get@.
+--
+-- @get@ is not a field, on purpose. The constructors are hidden, so that
+-- every hash has the length of its type: the hash functions, the readers
+-- and the text forms make no other. A field that the module exports would
+-- read the bytes, but it would also let a record update replace them, as
+-- in @hash {get = bytes}@, and an update checks nothing. A t'Hash256' of
+-- three bytes would then be written as three bytes in a transaction or a
+-- message, which no reader takes back. These instances give the reading
+-- without the update. The one way around the length left is @to@ of
+-- 'GHC.Generics.Generic', which no program calls by accident.
+--
+-- t'CheckSum32' keeps its field: every 'Word32' is a checksum.
+instance HasField "get" Hash512 ShortByteString where
+  getField (Hash512 bytes) = bytes
+
+instance HasField "get" Hash256 ShortByteString where
+  getField (Hash256 bytes) = bytes
+
+instance HasField "get" Hash160 ShortByteString where
+  getField (Hash160 bytes) = bytes
 
 instance Show Hash512 where
   showsPrec _ = shows . encodeHex . fromShort . (.get)
