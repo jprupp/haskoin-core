@@ -81,6 +81,8 @@ import Haskoin.Util.Helpers (bsToInteger, integerToBS)
 import Haskoin.Validation.BitcoinCashNode.Block
   ( blockMerkleRoot,
     blockRejectReason,
+    blockSize,
+    maxBlockSigChecks,
     blockSubsidy,
     coinbaseHeightPrefix,
     validateBlock,
@@ -113,6 +115,10 @@ data Kind
     Tokens
   | -- | the same, through the mempool
     TokensMempool
+  | -- | a block at a limit of the node: its size (32,000,000 bytes on
+    -- regtest), the signature checks of a block (226,950 for that size) and
+    -- of a transaction (3,000)
+    Limits
   deriving (Eq, Show)
 
 {- Keys -}
@@ -312,6 +318,14 @@ data BlkMut
   | BSwap !Int !Int
   | BNoCoinbase
   | BSecondCoinbase
+  | -- | the size of the block made 32,000,000 plus this, by the outputs of
+    -- the transactions of 'sizePadSpec'
+    BSize !Int
+  | -- | a block of the transactions of 'sigCheckSpecs', of 226,950 plus
+    -- this signature checks in all
+    BSigChecks !Int
+  | -- | a transaction of 'sigCheckSpecs' of 3,000 plus this signature checks
+    BTxSigChecks !Int
   deriving (Eq, Show)
 
 data BlockSpec = BlockSpec {txs :: ![TxSpec], coinbase :: !CbSpec, muts :: ![BlkMut]}
@@ -925,8 +939,14 @@ submitBlocks h st blocks = do
 
 -- | The coinbase of a block of cases around its transactions, in the
 -- canonical order unless the case says otherwise.
+--
+-- A change of 'BSize' fills the transactions of 'sizePadSpec' first
+-- ('tuneSize').
 assembleBlock :: State -> CbSpec -> [BlkMut] -> [(Tx, [Spent])] -> Block
-assembleBlock st cb muts built = Block header {merkle = root} finalTxs
+assembleBlock st cb muts built = assembleWith st cb muts (tuneSize st cb muts built)
+
+assembleWith :: State -> CbSpec -> [BlkMut] -> [(Tx, [Spent])] -> Block
+assembleWith st cb muts built = Block header {merkle = root} finalTxs
   where
     h = st.tip + 1
     fees = sum [feeOf ss tx | (tx, ss) <- built]
@@ -959,6 +979,147 @@ assembleBlock st cb muts built = Block header {merkle = root} finalTxs
       | BBadRoot `elem` muts = rootOf (reverse finalTxs <> [base])
       | BDupLast `elem` muts = rootOf (take (length finalTxs - 1) finalTxs)
       | otherwise = rootOf finalTxs
+
+{- Blocks at the limits -}
+
+-- | The size limit of a block of regtest: @DEFAULT_CONSENSUS_BLOCK_SIZE@,
+-- which the adaptive limit keeps as its floor.
+regtestBlockLimit :: Int
+regtestBlockLimit = 32000000
+
+-- | The lock of the coins of 'sizePadSpec': @OP_DROP OP_TRUE@ in P2SH.
+sizePadLock :: Lock
+sizePadLock = LScript WP2sh20 (Prog [TOp 0x75, TOp 0x51] [IData (B.singleton 1)])
+
+-- | How many transactions of 'sizePadSpec' a block of 'BSize' holds: each
+-- under the 1,000,000 bytes of a transaction once filled.
+sizePads :: Int
+sizePads = 33
+
+-- | A transaction that 'tuneSize' fills with an output of @OP_RETURN@ and
+-- zeros; as generated, a valid transaction of one input and one output.
+sizePadSpec :: TxSpec
+sizePadSpec =
+  TxSpec
+    { version = 2,
+      funds = [Fund 20000 sizePadLock Nothing],
+      inputs = [InSpec (SFund 0) (SeqAbs 0xffffffff) []],
+      outputs = [OutSpec VShare anyoneScript Nothing Nothing],
+      locktime = LtAbs 0,
+      fee = FeeAbs 1000,
+      post = []
+    }
+
+-- | Fill the transactions of 'sizePadSpec' so that the block is of the
+-- size that 'BSize' asks, by the size of the library: an output of
+-- @OP_RETURN@ and zeros in each, the bytes shared between them. A block
+-- already past it is left as it is.
+tuneSize :: State -> CbSpec -> [BlkMut] -> [(Tx, [Spent])] -> [(Tx, [Spent])]
+tuneSize st cb muts built = case [d | BSize d <- muts] of
+  d : _ | not (null pads) ->
+    let size0 = fromIntegral (blockSize (assembleWith st cb muts (fill (const 1))))
+        room = regtestBlockLimit + d - size0
+        n = length pads
+        share = room `div` n
+        extra k = if k == n - 1 then room - share * (n - 1) else share
+        lens = Map.fromList [(i, fromMaybe 1 (lengthFor (extra k + 2))) | (k, i) <- zip [0 ..] pads]
+     in if room < 0 then built else fill (\i -> Map.findWithDefault 1 i lens)
+  _ -> built
+  where
+    pads = [i | (i, (_, [s])) <- zip [0 :: Int ..] built, s.lock == sizePadLock]
+    fill len = [if i `elem` pads then (padded (len i) tx, ss) else (tx, ss) | (i, (tx, ss)) <- zip [0 ..] built]
+    padded l tx = case tx.outputs of
+      o : _ -> Tx tx.version tx.inputs [o, TxOut 0 (B.cons 0x6a (B.replicate (l - 1) 0))] tx.witness tx.locktime
+      [] -> tx
+
+-- | The length of a script whose bytes and length prefix take this many
+-- bytes, if there is one.
+lengthFor :: Int -> Maybe Int
+lengthFor n = case [l | (l, w) <- [(n - 1, 1), (n - 3, 3), (n - 5, 5)], l >= 1, varIntLen l == w] of
+  l : _ -> Just l
+  [] -> Nothing
+  where
+    varIntLen :: Int -> Int
+    varIntLen l
+      | l < 0xfd = 1
+      | l <= 0xffff = 3
+      | otherwise = 5
+
+-- | The lock of a coin whose input makes this many signature checks: a
+-- redeem script of P2SH that keeps the signature of its input script and
+-- checks it by @OP_CHECKMULTISIGVERIFY@ against 20 copies of one key, 20
+-- checks each (@nKeysCount@, though one key is tried), then by
+-- @OP_CHECKSIGVERIFY@, one each. The input script holds an item of
+-- padding that the redeem script drops, so that it is near the 10,000
+-- bytes of a script, whose operation cost budget pays for the checks.
+sigCheckLock :: Int -> Int -> Lock
+sigCheckLock multis singles = LScript WP2sh20 (Prog toks [IData (B.replicate padLen 0), ISig signer 0x41 Ecdsa 0])
+  where
+    signer = KeyRef 1 True
+    multi =
+      [TOp 0x00, TOp 0x78, TOp 0x51, TPush (IPub signer)]
+        <> replicate 19 (TOp 0x76)
+        <> [TBytes (B.pack [0x01, 0x14]), TOp 0xaf]
+    single = [TOp 0x76, TPush (IPub signer), TOp 0xad]
+    toks = TOp 0x77 : concat (replicate multis multi) <> concat (replicate singles single)
+    redeemLen = 1 + 59 * multis + 36 * singles
+    padLen = max 0 (10000 - (redeemLen + 3) - 74 - 3 - 8)
+
+-- | The signature checks of an input of 'sigCheckLock' of the most
+-- @OP_CHECKMULTISIGVERIFY@: 14, since 15 would pass its budget of cost.
+inputChecks :: Int
+inputChecks = 280
+
+-- | Transactions whose inputs make this many signature checks in all,
+-- each input 'inputChecks' or fewer, ten inputs to a transaction (2,800
+-- checks, under the 3,000 of a transaction).
+sigCheckSpecs :: Int -> [TxSpec]
+sigCheckSpecs total = map specOf (chunks inputs)
+  where
+    (full, left) = total `divMod` inputChecks
+    inputs = replicate full (inputChecks `div` 20, 0) <> [left `divMod` 20 | left > 0]
+    chunks xs = case splitAt 10 xs of
+      ([], _) -> []
+      (c, rest) -> c : chunks rest
+
+-- | A transaction of the coins of 'sigCheckLock' of these checks.
+specOf :: [(Int, Int)] -> TxSpec
+specOf ins =
+  TxSpec
+    { version = 2,
+      funds = [Fund 20000 (sigCheckLock m r) Nothing | (m, r) <- ins],
+      inputs = [InSpec (SFund k) (SeqAbs 0xffffffff) [] | k <- [0 .. length ins - 1]],
+      outputs = [OutSpec VShare anyoneScript Nothing Nothing],
+      locktime = LtAbs 0,
+      fee = FeeAbs 2000,
+      post = []
+    }
+
+-- | A block at one limit of the node: 'BSize' (with a transaction of
+-- 'genTx' at times), 'BSigChecks' (the transactions of 'sigCheckSpecs'
+-- alone, so that the count is known), 'BTxSigChecks'; each at the limit,
+-- under and over it.
+genLimitBlock :: Gen BlockSpec
+genLimitBlock = do
+  d <- choose (-2, 2)
+  frequency
+    [ ( 3,
+        do
+          n <- frequency [(3, pure 0), (2, pure 1)]
+          txs0 <- vectorOf n (genTx WholeBlock)
+          let txs = [specOutputs (OutSpec VShare anyoneScript Nothing Nothing : t.outputs) t | t <- txs0]
+          return (BlockSpec (txs <> replicate sizePads sizePadSpec) defaultCb [BSize d])
+      ),
+      (2, pure (BlockSpec (sigCheckSpecs (fromIntegral (maxBlockSigChecks 32000000) + d)) defaultCb [BSigChecks d])),
+      ( 2,
+        pure
+          ( BlockSpec
+              [specOf (replicate 10 (inputChecks `div` 20, 0) <> [(200 + d) `divMod` 20])]
+              defaultCb
+              [BTxSigChecks d]
+          )
+      )
+    ]
 
 secondCoinbase :: Tx -> Tx
 secondCoinbase (Tx v _ o w l) = Tx v [TxIn nullOutPoint (B.pack [1, 2, 3]) 0] o w l
@@ -1088,6 +1249,7 @@ cashTarget h kind =
       WholeBlock -> "blocks"
       Tokens -> "tokens in a block"
       TokensMempool -> "tokens in the mempool"
+      Limits -> "blocks at the limits"
 
 evaluateCases :: Harness -> Kind -> [Case] -> IO [Compared]
 evaluateCases h kind cases = do
@@ -1095,7 +1257,11 @@ evaluateCases h kind cases = do
   let (blocks, st1, coins) = planFunding st0 (map caseSpecs cases)
   submitBlocks h st1 blocks
   let built = zipWith (buildCase st1 kind) cases coins
-  answers <- rpcBatch h.node (map nodeCall built)
+  -- a block at the limits is up to 64 MB of hex: one to a request
+  answers <-
+    if kind == Limits
+      then concat <$> mapM (\b -> rpcBatch h.node [nodeCall b]) built
+      else rpcBatch h.node (map nodeCall built)
   return
     [ let n = nodeAnswer b a
           l = libraryAnswer st1 b
@@ -1110,6 +1276,7 @@ genCase = \case
   WholeBlock -> CBlock <$> genBlock
   Tokens -> CTx <$> genTokenTx
   TokensMempool -> CTx <$> genTokenTx
+  Limits -> CBlock <$> genLimitBlock
   kind -> CTx <$> genTx kind
 
 genKey :: Gen KeyRef
