@@ -31,7 +31,6 @@ where
 import Data.Bits (shiftL, shiftR, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Maybe (fromMaybe)
 import Data.Word (Word32)
 import Haskoin.Network.AddrMan.Address
 import Haskoin.Network.AddrMan.Asmap (Asmap, interpret)
@@ -45,7 +44,11 @@ getMappedAS :: ChainFamily -> Maybe Asmap -> NetAddr -> Word32
 getMappedAS _ Nothing _ = 0
 getMappedAS fam (Just asmap) a
   | cls /= NetIPv4 && cls /= NetIPv6 = 0
-  | otherwise = fromMaybe 0 (interpret asmap ipBytes)
+  | otherwise = case interpret asmap ipBytes of
+      Just as -> as
+      -- @Interpret@ of the node asserts here: a map that passed the check
+      -- of 'mkAsmap' always ends its program with an answer
+      Nothing -> error "getMappedAS: the asmap program ended without an answer, which mkAsmap rules out"
   where
     cls = getNetClass fam a
     ipBytes = case (hasLinkedIPv4 fam a, getLinkedIPv4 a) of

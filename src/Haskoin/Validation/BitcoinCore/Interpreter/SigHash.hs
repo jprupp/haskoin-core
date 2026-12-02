@@ -59,7 +59,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Put (MonadPut, putByteString, putWord32le, putWord64le, runPutS)
 import Data.Bytes.Serial (serialize)
-import Data.Maybe (fromMaybe)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64, Word8)
@@ -99,18 +98,25 @@ data TxContext = TxContext
 -- order of the inputs. 'Nothing' unless there is one spent output for each
 -- input: a Taproot digest commits to all of them, so the node, too, has
 -- them all before it verifies a script (@CCoinsViewCache@ in
--- @CheckInputScripts@).
+-- @CheckInputScripts@). 'Nothing' also unless the witness list of the
+-- transaction is empty (a transaction without witnesses, as the decoder
+-- gives it) or holds one stack for each input, as the decoder gives it too:
+-- the node's transaction has a witness in each input.
 txContext :: Tx -> [TxOut] -> Maybe TxContext
 txContext tx spentOutputs = do
   taprootHashes <- either (const Nothing) Just (taprootTxHashes tx spentOutputs)
   let inputs = V.fromList tx.inputs
+  witnesses <- case tx.witness of
+    [] -> Just (V.replicate (V.length inputs) [])
+    ws | length ws == V.length inputs -> Just (V.fromList ws)
+    _ -> Nothing
   return
     TxContext
       { tx = tx,
         inputs = inputs,
         outputs = V.fromList tx.outputs,
         spent = V.fromList spentOutputs,
-        witnesses = V.generate (V.length inputs) (\i -> listAt i tx.witness),
+        witnesses = witnesses,
         hashPrevouts = hashOf (mapM_ (serialize . (.outpoint)) tx.inputs),
         hashSequence = hashOf (mapM_ (putWord32le . (.sequence)) tx.inputs),
         hashOutputs = hashOf (mapM_ serialize tx.outputs),
@@ -118,11 +124,6 @@ txContext tx spentOutputs = do
       }
   where
     hashOf = doubleSHA256 . runPutS
-    -- The witness of an input that the list leaves out is empty
-    listAt :: Int -> [WitnessStack] -> WitnessStack
-    listAt i ws = case drop i ws of
-      w : _ -> w
-      [] -> []
 
 -- | The transaction of a context.
 contextTx :: TxContext -> Tx
@@ -140,9 +141,10 @@ contextInput ctx i = ctx.inputs V.!? i
 contextSpent :: TxContext -> Int -> Maybe TxOut
 contextSpent ctx i = ctx.spent V.!? i
 
--- | The witness of an input, empty when it has none.
-contextWitness :: TxContext -> Int -> WitnessStack
-contextWitness ctx i = fromMaybe [] (ctx.witnesses V.!? i)
+-- | The witness of an input, by the index of the input: empty when the
+-- input has none, 'Nothing' for an index that is not that of an input.
+contextWitness :: TxContext -> Int -> Maybe WitnessStack
+contextWitness ctx i = ctx.witnesses V.!? i
 
 -- | The hash of value one, which the legacy digest gives for
 -- @SIGHASH_SINGLE@ without an output at the index of the input

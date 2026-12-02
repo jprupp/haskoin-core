@@ -79,9 +79,9 @@ import Haskoin.Validation.BitcoinCore.Interpreter.Signature
 -- 'standardFlags' to know whether a node relays it. An index that is not
 -- that of an input gives 'ErrUnknownError'.
 verifyScript :: ScriptFlags -> TxContext -> Int -> Either ScriptError ()
-verifyScript flags ctx i = case (contextInput ctx i, contextSpent ctx i) of
-  (Just input, Just coin) ->
-    verifyScriptWith flags (checkerFor ctx i input coin) input.script coin.script (contextWitness ctx i)
+verifyScript flags ctx i = case (contextInput ctx i, contextSpent ctx i, contextWitness ctx i) of
+  (Just input, Just coin, Just witness) ->
+    verifyScriptWith flags (checkerFor ctx i input coin) input.script coin.script witness
   _ -> Left ErrUnknownError
 
 -- | @VerifyScript@ with a checker of your own: the input script, the
