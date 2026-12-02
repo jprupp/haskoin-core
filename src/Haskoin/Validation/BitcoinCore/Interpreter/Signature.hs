@@ -47,6 +47,7 @@ module Haskoin.Validation.BitcoinCore.Interpreter.Signature
   )
 where
 
+import Control.Monad (guard)
 import Crypto.Secp256k1
   ( compactSig,
     importCompactSig,
@@ -58,8 +59,7 @@ import Crypto.Secp256k1
 import Data.Bits (shiftL, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Maybe (fromMaybe)
-import Data.Word (Word8)
+import Data.Maybe (fromMaybe, isJust)
 import Haskoin.Validation.BitcoinCore.Interpreter.Error (ScriptError (..))
 import Haskoin.Validation.BitcoinCore.Interpreter.Flags
 
@@ -77,38 +77,42 @@ data SigVersion
     SigTapscript
   deriving (Eq, Ord, Show, Read, Enum, Bounded)
 
--- | The byte at a position, or zero past the end. Every read of the
--- functions below is guarded by a test of the length first, as in the
--- node, so the zero is never used; it only keeps the function total.
-at :: ByteString -> Int -> Word8
-at bytes i = fromMaybe 0 (B.indexMaybe bytes i)
 
 -- | @IsValidSignatureEncoding@: strict DER (BIP 66), followed by one byte
 -- of hash type. The checks are those of the node, in its order.
+--
+-- Each byte is read where the node reads it, after the test of the length
+-- that keeps it inside the signature. A byte that is not there makes the
+-- encoding invalid, as the node's tests would: the reads give 'Nothing',
+-- never a byte made up.
 isValidSignatureEncoding :: ByteString -> Bool
-isValidSignatureEncoding sig =
-  and
-    [ size >= 9,
-      size <= 73,
-      at sig 0 == 0x30,
-      fromIntegral (at sig 1) == size - 3,
-      5 + lenR < size,
-      lenR + lenS + 7 == size,
-      at sig 2 == 0x02,
-      lenR /= 0,
-      at sig 4 .&. 0x80 == 0,
-      not (lenR > 1 && at sig 4 == 0x00 && at sig 5 .&. 0x80 == 0),
-      at sig (lenR + 4) == 0x02,
-      lenS /= 0,
-      at sig (lenR + 6) .&. 0x80 == 0,
-      not (lenS > 1 && at sig (lenR + 6) == 0x00 && at sig (lenR + 7) .&. 0x80 == 0)
-    ]
-  where
-    -- 'and' stops at the first false, so lenS is read only once 5 + lenR
-    -- is known to be inside the signature
-    size = B.length sig
-    lenR = fromIntegral (at sig 3) :: Int
-    lenS = fromIntegral (at sig (5 + lenR)) :: Int
+isValidSignatureEncoding sig = isJust $ do
+  let size = B.length sig
+      byte = B.indexMaybe sig
+  guard (size >= 9)
+  guard (size <= 73)
+  b0 <- byte 0
+  guard (b0 == 0x30)
+  b1 <- byte 1
+  guard (fromIntegral b1 == size - 3)
+  lenR <- fromIntegral <$> byte 3
+  guard (5 + lenR < size)
+  lenS <- fromIntegral <$> byte (5 + lenR)
+  guard (lenR + lenS + 7 == size)
+  b2 <- byte 2
+  guard (b2 == 0x02)
+  guard (lenR /= (0 :: Int))
+  b4 <- byte 4
+  guard (b4 .&. 0x80 == 0)
+  b5 <- byte 5
+  guard (not (lenR > 1 && b4 == 0x00 && b5 .&. 0x80 == 0))
+  sTag <- byte (lenR + 4)
+  guard (sTag == 0x02)
+  guard (lenS /= (0 :: Int))
+  s0 <- byte (lenR + 6)
+  guard (s0 .&. 0x80 == 0)
+  s1 <- byte (lenR + 7)
+  guard (not (lenS > 1 && s0 == 0x00 && s1 .&. 0x80 == 0))
 
 -- | @IsDefinedHashtypeSignature@: the last byte, without
 -- @SIGHASH_ANYONECANPAY@, is @ALL@, @NONE@ or @SINGLE@.
@@ -154,7 +158,7 @@ isCompressedOrUncompressedPubKey key = case B.uncons key of
 -- | @IsCompressedPubKey@: 33 bytes starting with 2 or 3.
 isCompressedPubKey :: ByteString -> Bool
 isCompressedPubKey key =
-  B.length key == 33 && (at key 0 == 0x02 || at key 0 == 0x03)
+  B.length key == 33 && (B.take 1 key == B.singleton 0x02 || B.take 1 key == B.singleton 0x03)
 
 -- | @CheckPubKeyEncoding@: the encoding rules that the flags turn on for a
 -- public key under a signature version.
@@ -224,20 +228,23 @@ parseDerLax input = do
   where
     inputLen = B.length input
     zeros = B.replicate 32 0
-    tag t pos
-      | pos == inputLen || at input pos /= t = Nothing
-      | otherwise = Just (pos + 1)
-    seqLength pos
-      | pos == inputLen = Nothing
-      | lenByte .&. 0x80 /= 0 =
+    -- the byte at a position, 'Nothing' at the end of the input, where the
+    -- node tests @pos == inputlen@ and fails the parse
+    byteAt pos = fromIntegral <$> B.indexMaybe input pos :: Maybe Int
+    tag t pos = do
+      b <- byteAt pos
+      guard (b == t)
+      Just (pos + 1)
+    seqLength pos = do
+      lenByte <- byteAt pos
+      if lenByte .&. 0x80 /= 0
+        then
           let n = lenByte - 0x80
            in if n > inputLen - (pos + 1) then Nothing else Just (pos + 1 + n)
-      | otherwise = Just (pos + 1)
-      where
-        lenByte = fromIntegral (at input pos) :: Int
+        else Just (pos + 1)
     -- The position of the value and its length
-    intLength pos
-      | pos == inputLen = Nothing
+    intLength pos = byteAt pos >>= intLengthFrom pos
+    intLengthFrom pos lenByte
       | lenByte .&. 0x80 /= 0 = do
           let n = lenByte - 0x80
           if n > inputLen - (pos + 1) then Nothing else Just ()
@@ -252,8 +259,6 @@ parseDerLax input = do
       | otherwise =
           let valuePos = pos + 1
            in if lenByte > inputLen - valuePos then Nothing else Just (valuePos, lenByte)
-      where
-        lenByte = fromIntegral (at input pos) :: Int
     stripZeros pos len = B.dropWhile (== 0) (B.take len (B.drop pos input))
     pad32 v
       | B.length v > 32 = Nothing
