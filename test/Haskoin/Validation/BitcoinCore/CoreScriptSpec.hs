@@ -41,9 +41,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Word (Word32, Word64, Word8)
 import Crypto.Secp256k1
-  ( CompactSig (..),
-    SchnorrSig (..),
-    SecKey,
+  ( SecKey,
     compactSig,
     derivePubKey,
     exportCompactSig,

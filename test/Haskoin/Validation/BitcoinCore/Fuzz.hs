@@ -52,9 +52,7 @@ import Control.Lens ((^?))
 import Control.Monad (forM, forM_, unless)
 import Crypto.Hash (Digest, RIPEMD160 (..), SHA1 (..), SHA256 (..), hashWith)
 import Crypto.Secp256k1
-  ( CompactSig (..),
-    SchnorrSig (..),
-    SecKey,
+  ( SecKey,
     compactSig,
     derivePubKey,
     exportCompactSig,

@@ -37,8 +37,7 @@ import Control.Exception (try)
 import Control.Lens ((^?))
 import Control.Monad (forM, forM_)
 import Crypto.Secp256k1
-  ( CompactSig (..),
-    derivePubKey,
+  ( derivePubKey,
     exportCompactSig,
     exportPubKey,
     exportSig,

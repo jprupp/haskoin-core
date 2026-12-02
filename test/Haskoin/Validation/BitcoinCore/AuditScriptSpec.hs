@@ -44,9 +44,7 @@ module Haskoin.Validation.BitcoinCore.AuditScriptSpec (spec) where
 import BitcoinCore
 import Control.Monad (forM, replicateM, unless, when)
 import Crypto.Secp256k1
-  ( CompactSig (..),
-    SchnorrSig (..),
-    SecKey,
+  ( SecKey,
     compactSig,
     derivePubKey,
     exportCompactSig,
