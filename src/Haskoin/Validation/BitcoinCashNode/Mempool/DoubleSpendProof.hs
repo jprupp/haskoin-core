@@ -275,7 +275,7 @@ isPayToPubKeyHash s =
     && B.index s 24 == 0xac
 
 -- | The hash type of a signature: its last byte, or 0 for the empty
--- signature, as @GetHashType@ of @src/script/sigencoding.h@ in Bitcoin
+-- signature, as @GetHashType@ of @src\/script\/sigencoding.h@ in Bitcoin
 -- Cash Node 29.2.0, which the proof code calls. Every caller here tests
 -- for the empty signature first, as the node does.
 hashTypeOf :: ByteString -> Word32

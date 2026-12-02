@@ -55,7 +55,7 @@ import Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
 
 -- | The hash type of a signature: its last byte, or 0 for the empty
 -- signature, as the node does (@GetHashType@ of
--- @src/script/sigencoding.h@ in Bitcoin Cash Node 29.2.0).
+-- @src\/script\/sigencoding.h@ in Bitcoin Cash Node 29.2.0).
 sigHashTypeOf :: ByteString -> Word32
 sigHashTypeOf sig = maybe 0 (fromIntegral . snd) (B.unsnoc sig)
 
