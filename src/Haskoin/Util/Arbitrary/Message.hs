@@ -22,7 +22,7 @@ import Haskoin.Util.Arbitrary.Network
 import Haskoin.Util.Arbitrary.Util
 import Test.QuickCheck
 
--- | Arbitrary 'MessageHeader'.
+-- | Arbitrary t'MessageHeader'.
 arbitraryMessageHeader :: Gen MessageHeader
 arbitraryMessageHeader =
   MessageHeader
@@ -31,7 +31,7 @@ arbitraryMessageHeader =
     <*> arbitrary
     <*> arbitraryCheckSum32
 
--- | Arbitrary 'SendCompact', with the versions 1 and 2 of BIP 152 and any
+-- | Arbitrary t'SendCompact', with the versions 1 and 2 of BIP 152 and any
 -- other number.
 arbitrarySendCompact :: Gen SendCompact
 arbitrarySendCompact = SendCompact <$> arbitrary <*> oneof [elements [1, 2], arbitrary]
@@ -46,7 +46,7 @@ arbitraryPositionsUpTo largest =
 arbitraryPositions :: Gen [Word32]
 arbitraryPositions = arbitraryPositionsUpTo maxBound
 
--- | Arbitrary 'CompactBlock' that a peer of the network can send: positions
+-- | Arbitrary t'CompactBlock' that a peer of the network can send: positions
 -- within the 'maxCompactBlockIndex' of the network, and transactions as
 -- 'arbitraryNetworkTx' makes them.
 arbitraryCompactBlock :: Network -> Gen CompactBlock
@@ -58,32 +58,32 @@ arbitraryCompactBlock net = do
     <*> listOf (choose (0, maxShortId))
     <*> mapM (\i -> PrefilledTx i <$> arbitraryNetworkTx net) positions
 
--- | Arbitrary 'GetBlockTxn' with positions of up to 32 bits.
+-- | Arbitrary t'GetBlockTxn' with positions of up to 32 bits.
 arbitraryGetBlockTxn :: Gen GetBlockTxn
 arbitraryGetBlockTxn = GetBlockTxn <$> arbitraryBlockHash <*> arbitraryPositions
 
--- | Arbitrary 'GetBlockTxn' that a peer of the network can send.
+-- | Arbitrary t'GetBlockTxn' that a peer of the network can send.
 arbitraryNetworkGetBlockTxn :: Network -> Gen GetBlockTxn
 arbitraryNetworkGetBlockTxn net =
   GetBlockTxn <$> arbitraryBlockHash <*> arbitraryPositionsUpTo net.maxCompactBlockIndex
 
--- | Arbitrary 'BlockTxn' that a peer of the network can send.
+-- | Arbitrary t'BlockTxn' that a peer of the network can send.
 arbitraryBlockTxn :: Network -> Gen BlockTxn
 arbitraryBlockTxn net = BlockTxn <$> arbitraryBlockHash <*> listOf (arbitraryNetworkTx net)
 
--- | Arbitrary 'GetCFilters'.
+-- | Arbitrary t'GetCFilters'.
 arbitraryGetCFilters :: Gen GetCFilters
 arbitraryGetCFilters = GetCFilters <$> arbitrary <*> arbitrary <*> arbitraryBlockHash
 
--- | Arbitrary 'CFilter'.
+-- | Arbitrary t'CFilter'.
 arbitraryCFilter :: Gen CFilter
 arbitraryCFilter = CFilter <$> arbitrary <*> arbitraryBlockHash <*> arbitraryBS
 
--- | Arbitrary 'GetCFHeaders'.
+-- | Arbitrary t'GetCFHeaders'.
 arbitraryGetCFHeaders :: Gen GetCFHeaders
 arbitraryGetCFHeaders = GetCFHeaders <$> arbitrary <*> arbitrary <*> arbitraryBlockHash
 
--- | Arbitrary 'CFHeaders'.
+-- | Arbitrary t'CFHeaders'.
 arbitraryCFHeaders :: Gen CFHeaders
 arbitraryCFHeaders =
   CFHeaders
@@ -92,11 +92,11 @@ arbitraryCFHeaders =
     <*> arbitraryHash256
     <*> listOf arbitraryHash256
 
--- | Arbitrary 'GetCFCheckpt'.
+-- | Arbitrary t'GetCFCheckpt'.
 arbitraryGetCFCheckpt :: Gen GetCFCheckpt
 arbitraryGetCFCheckpt = GetCFCheckpt <$> arbitrary <*> arbitraryBlockHash
 
--- | Arbitrary 'CFCheckpt'.
+-- | Arbitrary t'CFCheckpt'.
 arbitraryCFCheckpt :: Gen CFCheckpt
 arbitraryCFCheckpt = CFCheckpt <$> arbitrary <*> arbitraryBlockHash <*> listOf arbitraryHash256
 

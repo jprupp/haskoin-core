@@ -79,15 +79,15 @@ arbitraryBS1 = pack <$> listOf1 arbitrary
 arbitraryBSn :: Int -> Gen ByteString
 arbitraryBSn n = pack <$> vectorOf n arbitrary
 
--- | Arbitrary 'BSS.ShortByteString'.
+-- | Arbitrary t'Data.ByteString.Short.ShortByteString'.
 arbitraryBSS :: Gen BSS.ShortByteString
 arbitraryBSS = BSS.pack <$> arbitrary
 
--- | Arbitrary non-empty 'BSS.ShortByteString'
+-- | Arbitrary non-empty t'Data.ByteString.Short.ShortByteString'
 arbitraryBSS1 :: Gen BSS.ShortByteString
 arbitraryBSS1 = BSS.pack <$> listOf1 arbitrary
 
--- | Arbitrary 'BSS.ShortByteString' of a given length
+-- | Arbitrary t'Data.ByteString.Short.ShortByteString' of a given length
 arbitraryBSSn :: Int -> Gen BSS.ShortByteString
 arbitraryBSSn n = BSS.pack <$> vectorOf n arbitrary
 
@@ -113,14 +113,14 @@ arbitraryNetwork = elements allNets
 
 -- | A generator of a type with 'Read' and 'Show', for 'testRead': the type
 -- must read back what it shows. A box hides the type, so that a spec lists
--- generators of many types in one 'IdentityTests'.
+-- generators of many types in one t'IdentityTests'.
 data ReadBox
   = forall a.
     (Read a, Show a, Eq a, T.Typeable a) =>
     ReadBox (Gen a)
 
--- | A generator of a type with 'A.ToJSON' and 'A.FromJSON', for 'testJson':
--- the type must read back its value and its encoding.
+-- | A generator of a type with t'Data.Aeson.ToJSON' and t'Data.Aeson.FromJSON',
+-- for 'testJson': the type must read back its value and its encoding.
 data JsonBox
   = forall a.
     (Show a, Eq a, T.Typeable a, A.ToJSON a, A.FromJSON a) =>

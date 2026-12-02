@@ -55,7 +55,7 @@ arbitraryBlockHeader =
 arbitraryBlockHash :: Gen BlockHash
 arbitraryBlockHash = BlockHash <$> arbitraryHash256
 
--- | Arbitrary 'GetBlocks' object with at least one block hash.
+-- | Arbitrary t'GetBlocks' object with at least one block hash.
 arbitraryGetBlocks :: Gen GetBlocks
 arbitraryGetBlocks =
   GetBlocks
@@ -63,7 +63,7 @@ arbitraryGetBlocks =
     <*> listOf1 arbitraryBlockHash
     <*> arbitraryBlockHash
 
--- | Arbitrary 'GetHeaders' object with at least one block header.
+-- | Arbitrary t'GetHeaders' object with at least one block header.
 arbitraryGetHeaders :: Gen GetHeaders
 arbitraryGetHeaders =
   GetHeaders
@@ -71,12 +71,12 @@ arbitraryGetHeaders =
     <*> listOf1 arbitraryBlockHash
     <*> arbitraryBlockHash
 
--- | Arbitrary 'Headers' object with at least one block header.
+-- | Arbitrary t'Headers' object with at least one block header.
 arbitraryHeaders :: Gen Headers
 arbitraryHeaders =
   Headers <$> listOf1 ((,) <$> arbitraryBlockHeader <*> arbitraryVarInt)
 
--- | Arbitrary 'MerkleBlock' that holds a valid proof: a partial Merkle tree
+-- | Arbitrary t'MerkleBlock' that holds a valid proof: a partial Merkle tree
 -- over one to thirty distinct transaction hashes, with any subset of them
 -- matching, under a header that has the Merkle root of those hashes. Half
 -- of the time the flags are as 'buildPartialMerkle' gives them, one for
@@ -106,7 +106,7 @@ arbitraryMerkleBlock = do
           x <- gen `suchThat` (`notElem` acc)
           go (i - 1 :: Int) (x : acc)
 
--- | Arbitrary 'BlockNode'. One in ten is at height zero, like a genesis
+-- | Arbitrary t'BlockNode'. One in ten is at height zero, like a genesis
 -- node, whose skip hash is its own hash and is not serialized.
 arbitraryBlockNode :: Gen BlockNode
 arbitraryBlockNode =

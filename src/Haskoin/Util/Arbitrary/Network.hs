@@ -20,7 +20,7 @@ import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Util
 import Test.QuickCheck
 
--- | Arbitrary 'VarInt'.
+-- | Arbitrary t'VarInt'.
 arbitraryVarInt :: Gen VarInt
 arbitraryVarInt =
   VarInt
@@ -30,11 +30,11 @@ arbitraryVarInt =
         (3, arbitrary)
       ]
 
--- | Arbitrary 'VarString'.
+-- | Arbitrary t'VarString'.
 arbitraryVarString :: Gen VarString
 arbitraryVarString = VarString <$> arbitraryBS
 
--- | Arbitrary 'NetworkAddress'.
+-- | Arbitrary t'NetworkAddress'.
 arbitraryNetworkAddress :: Gen NetworkAddress
 arbitraryNetworkAddress = do
   s <- arbitrary
@@ -63,7 +63,7 @@ arbitraryAddressNetwork =
       (1, AddrUnknown <$> choose (8, 255))
     ]
 
--- | Arbitrary 'NetworkAddressV2' with as many address bytes as its network
+-- | Arbitrary t'NetworkAddressV2' with as many address bytes as its network
 -- requires. An unknown network gets up to 'maxAddrV2Size' bytes.
 arbitraryNetworkAddressV2 :: Gen NetworkAddressV2
 arbitraryNetworkAddressV2 = do
@@ -76,11 +76,11 @@ arbitraryNetworkAddressV2 = do
     <*> arbitraryBSn len
     <*> arbitrary
 
--- | Arbitrary 'AddrV2'.
+-- | Arbitrary t'AddrV2'.
 arbitraryAddrV2 :: Gen AddrV2
 arbitraryAddrV2 = AddrV2 <$> listOf arbitraryNetworkAddressV2
 
--- | Arbitrary 'InvType', including unknown types.
+-- | Arbitrary t'InvType', including unknown types.
 arbitraryInvType :: Gen InvType
 arbitraryInvType =
   frequency
@@ -101,15 +101,15 @@ arbitraryInvType =
       (1, InvType <$> choose (6, 1 `shiftL` 30))
     ]
 
--- | Arbitrary 'InvVector'.
+-- | Arbitrary t'InvVector'.
 arbitraryInvVector :: Gen InvVector
 arbitraryInvVector = InvVector <$> arbitraryInvType <*> arbitraryHash256
 
--- | Arbitrary non-empty 'Inv'.
+-- | Arbitrary non-empty t'Inv'.
 arbitraryInv1 :: Gen Inv
 arbitraryInv1 = Inv <$> listOf1 arbitraryInvVector
 
--- | Arbitrary 'Version' with a user agent that fits 'maxUserAgentLength'.
+-- | Arbitrary t'Version' with a user agent that fits 'maxUserAgentLength'.
 arbitraryVersion :: Gen Version
 arbitraryVersion =
   Version
@@ -123,24 +123,24 @@ arbitraryVersion =
     <*> arbitrary
     <*> arbitrary
 
--- | Arbitrary non-empty 'Addr'.
+-- | Arbitrary non-empty t'Addr'.
 arbitraryAddr1 :: Gen Addr
 arbitraryAddr1 = Addr <$> listOf1 arbitraryNetworkAddressTime
 
--- | Arbitrary 'Alert' with random payload and signature. Signature is not
+-- | Arbitrary t'Alert' with random payload and signature. Signature is not
 -- valid.
 arbitraryAlert :: Gen Alert
 arbitraryAlert = Alert <$> arbitraryVarString <*> arbitraryVarString
 
--- | Arbitrary 'FeeFilter'.
+-- | Arbitrary t'FeeFilter'.
 arbitraryFeeFilter :: Gen FeeFilter
 arbitraryFeeFilter = FeeFilter <$> arbitrary
 
--- | Arbitrary 'SendTxRcncl'.
+-- | Arbitrary t'SendTxRcncl'.
 arbitrarySendTxRcncl :: Gen SendTxRcncl
 arbitrarySendTxRcncl = SendTxRcncl <$> arbitrary <*> arbitrary
 
--- | Arbitrary 'Reject'.
+-- | Arbitrary t'Reject'.
 arbitraryReject :: Gen Reject
 arbitraryReject =
   Reject
@@ -166,19 +166,19 @@ arbitraryRejectCode = oneof [named, RejectCode <$> arbitrary]
           RejectCheckpoint
         ]
 
--- | Arbitrary non-empty 'GetData'.
+-- | Arbitrary non-empty t'GetData'.
 arbitraryGetData :: Gen GetData
 arbitraryGetData = GetData <$> listOf1 arbitraryInvVector
 
--- | Arbitrary 'NotFound'.
+-- | Arbitrary t'NotFound'.
 arbitraryNotFound :: Gen NotFound
 arbitraryNotFound = NotFound <$> listOf1 arbitraryInvVector
 
--- | Arbitrary 'Ping'.
+-- | Arbitrary t'Ping'.
 arbitraryPing :: Gen Ping
 arbitraryPing = Ping <$> arbitrary
 
--- | Arbitrary 'Pong'.
+-- | Arbitrary t'Pong'.
 arbitraryPong :: Gen Pong
 arbitraryPong = Pong <$> arbitrary
 
@@ -202,11 +202,11 @@ arbitraryBloomFilter = do
     <*> arbitrary
     <*> arbitraryBloomFlags
 
--- | Arbitrary 'FilterLoad'.
+-- | Arbitrary t'FilterLoad'.
 arbitraryFilterLoad :: Gen FilterLoad
 arbitraryFilterLoad = FilterLoad <$> arbitraryBloomFilter
 
--- | Arbitrary 'FilterAdd' that fits 'maxFilterAddSize'.
+-- | Arbitrary t'FilterAdd' that fits 'maxFilterAddSize'.
 arbitraryFilterAdd :: Gen FilterAdd
 arbitraryFilterAdd = FilterAdd <$> (arbitraryBSn =<< choose (0, maxFilterAddSize))
 

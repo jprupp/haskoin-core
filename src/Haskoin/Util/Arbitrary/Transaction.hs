@@ -323,7 +323,7 @@ arbitraryMSSigInputWith keyPair params net = do
   let ksPerm = map fst . take m . concat . take 1 . drop perm $ permutations ks
   return (SigInput out val op sh Nothing, ksPerm)
 
--- | Arbitrary t'SigInput' with 'ScriptOutput' of type 'PaySH' and a
+-- | Arbitrary t'SigInput' with 'ScriptOutput' of type 'PayScriptHash' and a
 -- 'RedeemScript'. A multisig redeem script has at most 7 keys, so that it
 -- fits the 520 bytes of a pay-to-script-hash redeem script with keys of any
 -- form.
