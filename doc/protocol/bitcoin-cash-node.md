@@ -912,9 +912,11 @@ block size, which ABLA can raise on main and regtest, comes from
 - The rolling Bloom filters of known inventory and addresses are exact sets.
 - Transactions to announce keep their order of arrival, not the order of the
   mempool.
-- Ancestry is found by walking `headerOf` back at most 2016 steps; the
-  proof-equivalent time of `BlockRequestAllowed` is left out. Locators come
-  whole from the `Env` (`locatorFrom`, `locatorBelow`).
+- The proof-equivalent time of `BlockRequestAllowed` is left out. Locators
+  come whole from the `Env` (`locatorFrom`, `locatorBelow`), and so do
+  ancestors (`ancestorOf`): the machine walks neither `headerOf` nor
+  `blockAtHeight`, which a caller may fill only with the blocks that a step
+  names.
 - A header accepted by validation but unknown to `lookupBlock` is assumed to
   have one unit of work per block above the tip.
 - The count of protected outbound peers (at most 4) is global; the machine

@@ -451,7 +451,11 @@ message carries the locator of its last header (`GetLocator(pindexLast)`,
 [np 3364]): the headers of the message above their parent, and below it the
 entries that `locatorBelow` of the `Env` gives (`learnedLocators`). Every
 other locator comes whole from `locatorFrom`. Walking the `Env` instead gave
-a locator cut short where a caller's `Env` stopped knowing blocks.
+a locator cut short where a caller's `Env` stopped knowing blocks. In the
+same way every ancestor, in the block download, the direct fetch and
+`PeerHasHeader`, comes from `ancestorOf` of the `Env`, and the fork of the
+peer's best block with the tip from `lastCommonAncestor`; a walk of
+`headerOf` that stopped early fetched nothing.
 
 [np 3364]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L3364
 

@@ -192,7 +192,10 @@ machines need for the locator of headers that a step has just learned. A
 caller that builds an `Env` adds it, and must answer `locatorFrom` too for
 every block that the machines name (see "Fixed"). `defaultEnv` answers both
 for the genesis block alone, and raises an error for any other block, where
-`locatorFrom` gave a locator of the block alone.
+`locatorFrom` gave a locator of the block alone. A second new field,
+`ancestorOf :: BlockHash -> BlockHeight -> BlockInfo`, gives the ancestor
+of a known block at a height (`GetAncestor`), for the block download and
+the announcements; `defaultEnv` answers it for the genesis block alone.
 
 **Scripts and transactions.** `SigHashFlag` has no `Enum` instance: write
 `sigHashFlagValue`, `sigHashFlagOfValue` and `sigHashFlags`. `psbtFee` takes
@@ -1193,7 +1196,15 @@ instances besides `Serial`.
   nothing to a `getheaders` or `getblocks` whose locator it did not know
   when the `Env` lacked the genesis block: it took the tip for the fork,
   where `FindForkInGlobalIndex` gives the genesis block, and now starts at
-  height 1.
+  height 1. The block download, the direct fetch after `headers`, the
+  announcements and `PeerHasHeader` walked `headerOf` and `blockAtHeight`
+  too: with such an `Env`, Bitcoin Core fetched nothing and Bitcoin Cash
+  Node asked for the best block of the peer alone. They take every ancestor
+  from the new field `ancestorOf` (`learnedAncestors` for headers of the
+  step, `lastCommonAncestor` for the fork), and a block of the state that
+  the `Env` does not know is an error (`knownBlock`), where it meant no
+  download or an `inv` in place of `headers`. `PeerHasHeader` of Bitcoin
+  Core is now exact off the active chain, where it compared hashes.
 
 - **`mnemonicToSeed` gives the same seed for a passphrase in every build: it
   refuses a passphrase with a code point that Unicode does not assign.**
