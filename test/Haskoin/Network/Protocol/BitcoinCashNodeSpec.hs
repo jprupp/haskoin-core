@@ -201,6 +201,7 @@ spec = describe "Haskoin.Network.Protocol.BitcoinCashNode" $ do
   networkSpec
   blockSpec
   locatorSpec
+  ancestrySpec
   relaySpec
 
 handshakeSpec :: Spec
@@ -582,7 +583,10 @@ blockSpec = describe "blocks" $ do
             { initialBlockDownload = True,
               checkHeaders = const (HeadersAccepted 3),
               lookupBlock = \h -> if h == g0.hash then Just g0 else lookup h [(i.hash, i) | i <- infos],
-              headerOf = \h -> lookup h [(headerHash x, x) | x <- hs]
+              headerOf = \h -> lookup h [(headerHash x, x) | x <- hs],
+              ancestorOf = \h n -> case (lookup h [(i.hash, i) | i <- infos], drop (fromIntegral n) (g0 : infos)) of
+                (Just i, x : _) | n <= i.height -> x
+                _ -> e.ancestorOf h n
             }
         headersMsg = Receive (MHeaders (Headers [(h, VarInt 0) | h <- hs]))
         (p1, _) = feedWith withChain 2 headersMsg (inboundReady bchRegTest [])
@@ -641,6 +645,8 @@ blockSpec = describe "blocks" $ do
           e
             { lookupBlock = \h -> if h == childHash then Just info else e.lookupBlock h,
               headerOf = \h -> if h == childHash then Just child else e.headerOf h,
+              ancestorOf = \h n ->
+                if h == childHash then (if n == 1 then info else genesisInfo bch) else e.ancestorOf h n,
               tip = info
             }
         known = Receive (MInv (Inv [InvVector InvBlock g.get]))
@@ -729,6 +735,21 @@ locatorSpec = describe "locators" $ do
         gh = MGetHeaders (GetHeaders 70016 [unknown] unknown)
         (_, es) = feedWith (\e -> partialEnv e chain 30 [1 .. 30] []) 2 (Receive gh) (inboundReady bchRegTest [])
     [map (headerHash . fst) hs | MHeaders (Headers hs) <- sent es] `shouldBe` [map headerHash (drop 1 chain)]
+
+-- | The block download with an environment that knows only the blocks that
+-- the step names ('partialEnvWith'): the best block of the peer and the tip.
+-- The machine once walked 'headerOf' back from the best block, stopped at
+-- its parent, and asked for the best block alone, whose parent it lacked.
+ancestrySpec :: Spec
+ancestrySpec = describe "ancestors" $
+  it "fetches the blocks above the fork with the best block of the peer, from its ancestors" $ do
+    -- FindNextBlocksToDownload, src/net_processing.cpp:646-750
+    let chain = madeChain bchRegTest.genesisHeader 130 (fromIntegral (t0 `div` 1000000))
+        f e = partialEnvWith e chain 100 130 [] []
+        best = chainHashAt chain 130
+        p1 = fst (feedWith f 2 (Receive (MInv (Inv [InvVector InvBlock best.get]))) (inboundReady bchRegTest []))
+        (_, es) = feedWith f 3 Tick p1
+    [map (.invHash) g.list | MGetData g <- sent es] `shouldBe` [[(chainHashAt chain n).get | n <- [101 .. 116]]]
 
 relaySpec :: Spec
 relaySpec = describe "relay" $ do

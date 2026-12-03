@@ -149,7 +149,8 @@ env = gets (.environment)
 -- message above their parent, and of the entries that 'locatorBelow' of
 -- the t'Env' gives below it ('learnedLocators'). Walking the ancestors of
 -- the header in the t'Env' instead gave a locator cut short where the
--- t'Env' stopped knowing blocks, as a real caller's does after a few.
+-- t'Env' stopped knowing blocks, as a real caller's does after a few. Their
+-- ancestors come the same way ('learnedAncestors').
 learnHeaders :: [(BlockHeader, BlockInfo)] -> M ()
 learnHeaders [] = return ()
 learnHeaders xs@((first, firstInfo) : _) = modify' $ \r ->
@@ -164,7 +165,8 @@ learnHeaders xs@((first, firstInfo) : _) = modify' $ \r ->
             e
               { lookupBlock = lookup',
                 headerOf = header',
-                locatorFrom = locator
+                locatorFrom = locator,
+                ancestorOf = learnedAncestors e first.prev (firstInfo.height - 1) (map snd xs)
               }
         }
 

@@ -112,6 +112,12 @@ module Haskoin.Network.Protocol.Types
     learnedLocators,
     parentHashOf,
 
+    -- * Ancestry
+    learnedAncestors,
+    knownBlock,
+    ancestorAt,
+    lastCommonAncestor,
+
     -- * Randomness
     Rng (..),
     nextWord64,
@@ -652,6 +658,22 @@ data Env (n :: Node) = Env
     -- only for the parent of the first header of a @headers@ message that
     -- validation accepted, and the height of one of its headers.
     locatorBelow :: BlockHash -> BlockHeight -> BlockLocator,
+    -- | @ancestorOf b n@: the ancestor at height @n@ of a block @b@ that the
+    -- node knows, with @n@ at most the height of @b@, which is @b@ itself at
+    -- its own height (@CBlockIndex::GetAncestor@). The machines find every
+    -- ancestor through it, off the active chain as on it; they never walk
+    -- 'headerOf' or 'blockAtHeight', which may hold only some blocks, since
+    -- a walk that ends early gives an answer that looks right (no block to
+    -- fetch, a peer that lacks a header). They ask about the tip, the best
+    -- block that the peer has (@pindexBestKnownBlock@), the last block in
+    -- common with it (@pindexLastCommonBlock@), the best header sent to it,
+    -- the blocks queued for announcement, and the parent of the first header
+    -- of a @headers@ message that validation accepted ('learnedAncestors'
+    -- answers for the headers themselves), at any height: the block download
+    -- reads up to 1025 heights above the last block in common, and the fork
+    -- with the tip is found by bisection. A caller that cannot answer must
+    -- fail loudly.
+    ancestorOf :: BlockHash -> BlockHeight -> BlockInfo,
     -- | the nonce is that of one of the node's own outbound connections
     -- still in its handshake, so the peer is the node itself
     -- (@CheckIncomingNonce@ fails)
@@ -777,6 +799,10 @@ defaultEnv genesis block t =
         if h == genesis.hash
           then [h]
           else error ("defaultEnv: locatorBelow: no locator below block " <> show (blockHashToHex h)),
+      ancestorOf = \h n ->
+        if h == genesis.hash && n == 0
+          then genesis
+          else error ("defaultEnv: ancestorOf: no ancestor at " <> show n <> " of " <> show (blockHashToHex h)),
       ownNonce = const False,
       txRelayInboundFull = False,
       uploadTargetReached = False,
@@ -860,6 +886,72 @@ parentHashOf e b
   | otherwise = case e.headerOf b.hash of
       Just h -> Just h.prev
       Nothing -> error ("parentHashOf: the environment has no header of block " <> show (blockHashToHex b.hash))
+
+-- | 'ancestorOf' of a t'Env' to which a step adds headers that validation
+-- has just accepted, which the t'Env' cannot know: given the parent of the
+-- first header and its height, and the headers' blocks, oldest first, each
+-- the child of the one before, the ancestors of a header above the parent
+-- are headers of the message, as the t'Env' knows them ('lookupBlock') or
+-- else as given, and the others are asked of the t'Env' from the parent.
+-- Any other block is asked of the t'Env'.
+learnedAncestors :: Env n -> BlockHash -> BlockHeight -> [BlockInfo] -> BlockHash -> BlockHeight -> BlockInfo
+learnedAncestors e parent parentHeight infos = ancestor
+  where
+    byHash = Map.fromList [(i.hash, i) | i <- infos]
+    byHeight = Map.fromList [(i.height, i) | i <- infos]
+    ancestor h n = case Map.lookup h byHash of
+      Nothing -> e.ancestorOf h n
+      Just i
+        | n > i.height ->
+            error ("ancestorOf: height " <> show n <> " above block " <> show (blockHashToHex h))
+        | n <= parentHeight -> e.ancestorOf parent n
+        | otherwise -> case Map.lookup n byHeight of
+            Just x -> asKnown x
+            -- the headers are one per height from the parent up to i
+            Nothing -> error ("learnedAncestors: the headers have no height " <> show n)
+    asKnown x = case e.lookupBlock x.hash of
+      Just known -> known
+      Nothing -> x
+
+-- | A block that the machine holds in its state, such as the best block of
+-- the peer, as the t'Env' knows it now: a block once in the index stays
+-- there, so a t'Env' that lacks it is an error, named with what the machine
+-- looked for.
+knownBlock :: Env n -> String -> BlockHash -> BlockInfo
+knownBlock e what h = case e.lookupBlock h of
+  Just b -> b
+  Nothing -> error (what <> ": the environment does not know block " <> show (blockHashToHex h))
+
+-- | The ancestor of a block at a height (@CBlockIndex::GetAncestor@),
+-- 'Nothing' above the block.
+ancestorAt :: Env n -> BlockHeight -> BlockInfo -> Maybe BlockInfo
+ancestorAt e n b
+  | n > b.height = Nothing
+  | n == b.height = Just b
+  | otherwise = Just (e.ancestorOf b.hash n)
+
+-- | The last block that two blocks have in common (@LastCommonAncestor@,
+-- @src\/chain.cpp@ of both nodes): the ancestor of either at the lower of
+-- their heights when it is the same block, else the highest height below at
+-- which their ancestors are the same block, found by bisection with
+-- 'ancestorOf', as the ancestors of two blocks are the same at every height
+-- below one where they are. Upstream walks the skip pointers back instead;
+-- the block is the same. Both chains start at the genesis block.
+lastCommonAncestor :: Env n -> BlockInfo -> BlockInfo -> BlockInfo
+lastCommonAncestor e a b
+  | same top = at a top
+  | otherwise = go 0 top
+  where
+    top = min a.height b.height
+    at x n = if n == x.height then x else e.ancestorOf x.hash n
+    same n = (at a n).hash == (at b n).hash
+    -- the ancestors are the same at lo and differ at hi
+    go lo hi
+      | hi - lo <= 1 = at a lo
+      | same mid = go mid hi
+      | otherwise = go lo mid
+      where
+        mid = lo + (hi - lo) `div` 2
 
 -- | What the mempool says of a double-spend proof
 -- (@DoubleSpendProof::validate@ and the checks before it).

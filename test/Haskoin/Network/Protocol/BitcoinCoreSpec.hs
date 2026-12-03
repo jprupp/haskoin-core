@@ -180,6 +180,7 @@ spec = do
   messageSpec
   notificationSpec
   locatorSpec
+  ancestrySpec
 
 handshakeSpec :: Spec
 handshakeSpec = describe "handshake" $ do
@@ -561,7 +562,10 @@ messageSpec = describe "messages" $ do
           regE
             { checkHeaders = const (HeadersAccepted 3),
               lookupBlock = \h -> if h == g0.hash then Just g0 else lookup h [(i.hash, i) | i <- infos],
-              headerOf = \h -> lookup h [(headerHash x, x) | x <- hs]
+              headerOf = \h -> lookup h [(headerHash x, x) | x <- hs],
+              ancestorOf = \h n -> case (lookup h [(i.hash, i) | i <- infos], drop (fromIntegral n) (g0 : infos)) of
+                (Just i, x : _) | n <= i.height -> x
+                _ -> regE.ancestorOf h n
             }
         r = inboundReady reg e []
         (r1, _) = step reg e r (Receive (MHeaders (Headers [(h, VarInt 0) | h <- hs])))
@@ -845,3 +849,22 @@ locatorSpec = describe "locators" $ do
         new = [(h, VarInt 0) | h <- drop 101 chain]
         (_, es) = step reg e (inboundReady reg e []) (Receive (MHeaders (Headers new)))
     locators es `shouldBe` [chainLocator chain 2100]
+
+-- | The block download with an environment that knows only the blocks that
+-- the step names ('partialEnvWith'): the best block of the peer and the tip.
+-- The machine once walked 'headerOf' back from the best block, stopped at
+-- its parent, took the best block for the fork with the active chain, and
+-- fetched nothing, without a word.
+ancestrySpec :: Spec
+ancestrySpec = describe "ancestors" $
+  it "fetches the blocks above the fork with the best block of the peer, from its ancestors" $ do
+    -- FindNextBlocksToDownload, line 1494: LastCommonAncestor of the best
+    -- block of the peer and the tip, then its descendants up to 16
+    let reg = defaultOptions btcRegTest
+        chain = madeChain btcRegTest.genesisHeader 130 (fromIntegral (t0 `div` 1000000))
+        e = (partialEnvWith (mkEnv btcRegTest) chain 100 130 [] []) {initialBlockDownload = False}
+        best = chainHashAt chain 130
+        r = inboundReady reg e []
+        (r1, _) = step reg e r (Receive (MInv (Inv [InvVector InvBlock best.get])))
+        (_, es) = step reg e r1 Tick
+    [map (.invHash) g.list | MGetData g <- sent es] `shouldBe` [[(chainHashAt chain n).get | n <- [101 .. 116]]]

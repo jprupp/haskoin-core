@@ -41,8 +41,11 @@
 --   caller should answer for headers that its 'checkHeaders' accepts. When it
 --   does not, the machine assumes the header has one unit of work per block
 --   of height above the tip.
--- * A header's ancestry is found by walking 'headerOf' back, at most 2016
---   steps; blocks of the active chain are found by height.
+-- * Every ancestor of a block comes from 'ancestorOf' of the t'Env'
+--   (@GetAncestor@), and the fork of two chains from 'lastCommonAncestor'.
+--   The machine once walked 'headerOf' back, at most 2016 steps, and a
+--   caller that holds only the blocks that a step names saw the walk end at
+--   once: the block download asked for the best block of the peer alone.
 -- * The count of outbound peers protected from the chain-sync check (at most
 --   4) is global, and the machine assumes there is room.
 module Haskoin.Network.Protocol.BitcoinCashNode.Blocks
@@ -155,13 +158,17 @@ blockInfoOf e h height =
 -- Their locators (@GetLocator@) are made of the headers of the message
 -- above their parent and of the entries that 'locatorBelow' of the t'Env'
 -- gives below it ('learnedLocators'): the t'Env' cannot know a header that
--- the step brings, nor its locator.
+-- the step brings, nor its locator. Their ancestors come the same way
+-- ('learnedAncestors').
 learnHeaders :: Env 'Bchn -> BlockHeight -> [BlockHeader] -> Env 'Bchn
 learnHeaders e lastHeight hs =
   e
     { lookupBlock = \h -> e.lookupBlock h <|> (snd <$> Map.lookup h known),
       headerOf = \h -> e.headerOf h <|> (fst <$> Map.lookup h known),
-      locatorFrom = \h -> fromMaybe (e.locatorFrom h) (Map.lookup h learned)
+      locatorFrom = \h -> fromMaybe (e.locatorFrom h) (Map.lookup h learned),
+      ancestorOf = case hs of
+        h : _ -> learnedAncestors e h.prev (firstHeight - 1) (map snd (Map.elems known))
+        [] -> e.ancestorOf
     }
   where
     firstHeight = lastHeight + 1 - fromIntegral (length hs)
@@ -192,7 +199,8 @@ learnHeaders e lastHeight hs =
         | (i, h, w) <- zip3 [0 ..] hs (scanl1 (+) (map headerWork hs))
         ]
 
--- | A block and its ancestors, newest first, as far as the node knows them.
+-- | A block and its ancestors, newest first, down to the genesis block,
+-- read as the caller needs them.
 chainBack :: Env 'Bchn -> BlockInfo -> [BlockInfo]
 chainBack e b = b : maybe [] (chainBack e) (parentOf e b)
 
@@ -238,18 +246,18 @@ findNextBlocksToDownload = do
   case bs0.bestKnown of
     Just best0
       | count > 0,
-        best <- fromMaybe best0 (e.lookupBlock best0.hash),
+        best <- knownBlock e "findNextBlocksToDownload: the best block of the peer" best0.hash,
         best.work >= e.tip.work,
         best.work >= o.network.minimumChainWork -> do
           let start = case bs0.lastCommon of
                 Just lc -> lc
-                Nothing -> fromMaybe e.tip (e.blockAtHeight (min best.height e.tip.height))
+                Nothing -> e.ancestorOf e.tip.hash (min best.height e.tip.height)
               lastCommon = lastCommonAncestor e start best
               windowEnd = lastCommon.height + fromIntegral blockDownloadWindow
               maxHeight = min best.height (windowEnd + 1)
-              chain = case ancestorAt e maxHeight best of
-                Just top -> reverse (takeWhile ((> lastCommon.height) . (.height)) (chainBack e top))
-                Nothing -> []
+              -- the blocks of the best chain of the peer above the last
+              -- block in common, oldest first, read as the walk needs them
+              chain = [e.ancestorOf best.hash n | n <- [lastCommon.height + 1 .. maxHeight]]
               requested b =
                 any ((== b.hash) . (.inFlightHash)) bs0.inFlight || e.inFlightElsewhere b.hash > 0
               walk lc acc [] = (lc, reverse acc)
@@ -268,37 +276,11 @@ findNextBlocksToDownload = do
           return [InvVector InvBlock b.hash.get | (b, True) <- news]
     _ -> return []
 
--- | The last block that two blocks have in common (@LastCommonAncestor@).
-lastCommonAncestor :: Env 'Bchn -> BlockInfo -> BlockInfo -> BlockInfo
-lastCommonAncestor e a b =
-  let h = min a.height b.height
-      go (Just x) (Just y) n
-        | x.hash == y.hash || n <= (0 :: Int) = x
-        | otherwise = go (parentOf e x) (parentOf e y) (n - 1)
-      go (Just x) Nothing _ = x
-      go Nothing (Just y) _ = y
-      go Nothing Nothing _ = a
-   in go (ancestorAt e h a) (ancestorAt e h b) 100000
-
--- | The parent of a block, if the node knows it.
+-- | The parent of a block, 'Nothing' for the genesis block ('ancestorOf').
 parentOf :: Env 'Bchn -> BlockInfo -> Maybe BlockInfo
 parentOf e b
-  | b.inActiveChain && b.height > 0 = e.blockAtHeight (b.height - 1)
-  | otherwise = e.headerOf b.hash >>= e.lookupBlock . (.prev)
-
--- | The ancestor of a block at a height (@CBlockIndex::GetAncestor@), found
--- by height on the active chain and by walking parents elsewhere.
-ancestorAt :: Env 'Bchn -> BlockHeight -> BlockInfo -> Maybe BlockInfo
-ancestorAt e h b
-  | h > b.height = Nothing
-  | b.inActiveChain = e.blockAtHeight h
-  | otherwise = go (2016 :: Int) b
-  where
-    go 0 _ = Nothing
-    go n x
-      | x.height == h = Just x
-      | x.inActiveChain = e.blockAtHeight h
-      | otherwise = parentOf e x >>= go (n - 1)
+  | b.height == 0 = Nothing
+  | otherwise = Just (e.ancestorOf b.hash (b.height - 1))
 
 -- | Is the first block an ancestor of the second, or the same?
 isAncestorOf :: Env 'Bchn -> BlockInfo -> BlockInfo -> Bool
@@ -1055,38 +1037,32 @@ blockAnnouncements = do
               return False
           | otherwise -> return True
       else return revert
-  forM_ (if revert' then snd <$> L.unsnoc q else Nothing) $ \h ->
-    case e.lookupBlock h of
-      Just b -> do
-        has <- peerHasHeader b
-        unless has $ modifyBlocks (\x -> x {blockInvs = x.blockInvs <> [h]})
-      Nothing -> return ()
+  forM_ (if revert' then snd <$> L.unsnoc q else Nothing) $ \h -> do
+    has <- peerHasHeader (knownBlock e "blockAnnouncements: a block to announce" h)
+    unless has $ modifyBlocks (\x -> x {blockInvs = x.blockInvs <> [h]})
   modifyBlocks (\x -> x {toAnnounce = []})
   where
     collect _ [] best _ acc = return (False, best, reverse acc)
+    -- the blocks of the queue are in the index (an assert upstream), with
+    -- their headers
     collect e (h : rest) best found acc =
-      case e.lookupBlock h of
-        Nothing -> return (True, best, [])
-        Just b
-          | not b.inActiveChain -> return (True, best, [])
-          | Just p <- best,
-            fmap (.prev) (e.headerOf h) /= Just p.hash ->
-              return (True, best, [])
-          | otherwise -> do
-              let hdr = e.headerOf h
-              if found
-                then collect e rest (Just b) True (maybe acc (: acc) hdr)
-                else do
-                  has <- peerHasHeader b
-                  if has
-                    then collect e rest (Just b) False acc
-                    else do
-                      parentKnown <- case parentOf e b of
-                        Nothing -> return (b.height == 0)
-                        Just p -> peerHasHeader p
-                      if parentKnown
-                        then collect e rest (Just b) True (maybe acc (: acc) hdr)
-                        else return (True, best, [])
+      let b = knownBlock e "blockAnnouncements: a block to announce" h
+          hdr = case e.headerOf h of
+            Just x -> x
+            Nothing -> error ("blockAnnouncements: the environment has no header of " <> show h)
+       in if
+            | not b.inActiveChain -> return (True, best, [])
+            | Just p <- best, hdr.prev /= p.hash -> return (True, best, [])
+            | found -> collect e rest (Just b) True (hdr : acc)
+            | otherwise -> do
+                has <- peerHasHeader b
+                if has
+                  then collect e rest (Just b) False acc
+                  else do
+                    parentKnown <- maybe (return True) peerHasHeader (parentOf e b)
+                    if parentKnown
+                      then collect e rest (Just b) True (hdr : acc)
+                      else return (True, best, [])
 
 -- | The timers of block download, in upstream order
 -- (@src\/net_processing.cpp:4656-4730@): stalling, the download timeout and

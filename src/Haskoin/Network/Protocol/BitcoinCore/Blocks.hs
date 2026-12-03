@@ -46,11 +46,11 @@
 -- * the choice of high-bandwidth compact block peers, which comes as
 --   'HighBandwidth'.
 --
--- Where upstream asks whether one block is an ancestor of another
--- (@GetAncestor@), the machine can answer only for blocks of the active
--- chain, through @blockAtHeight@ of t'Env'; for a block off the active chain it
--- compares hashes. The difference shows only in announcements after a
--- reorganisation.
+-- Where upstream asks for the ancestor of a block (@GetAncestor@), the
+-- machine asks @ancestorOf@ of t'Env', on the active chain or off it. It
+-- once walked @blockAtHeight@ and @headerOf@, which a caller may fill only
+-- with the blocks that a step names, and a walk that ended early fetched no
+-- block or took a header for unknown to the peer, without a word.
 module Haskoin.Network.Protocol.BitcoinCore.Blocks
   ( -- * Messages
     handleSendHeaders,
@@ -222,7 +222,8 @@ raiseBestKnown :: BlockInfo -> M ()
 raiseBestKnown bi = do
   e <- env
   s <- getS
-  let bestWork = maybe (-1) (.work) (s.blocks.bestKnownBlock >>= e.lookupBlock)
+  let bestOf = knownBlock e "raiseBestKnown: the best block of the peer"
+      bestWork = maybe (-1) ((.work) . bestOf) s.blocks.bestKnownBlock
   when (bi.work >= bestWork) $
     modifyBlocks $
       \b -> b {bestKnownBlock = Just bi.hash}
@@ -232,22 +233,21 @@ bestKnownWork :: M (Maybe Integer)
 bestKnownWork = do
   s <- getS
   e <- env
-  return $ (.work) <$> (s.blocks.bestKnownBlock >>= e.lookupBlock)
+  return $ (.work) . knownBlock e "bestKnownWork: the best block of the peer" <$> s.blocks.bestKnownBlock
 
 -- | @PeerHasHeader@: the block is an ancestor of the best block known to
--- the peer or of the best header sent to it. Ancestors are known only on
--- the active chain.
+-- the peer or of the best header sent to it, by 'ancestorOf' of the
+-- t'Env', on the active chain or off it.
 peerHasHeader :: BlockInfo -> M Bool
 peerHasHeader bi = do
   s <- getS
   e <- env
-  let ancestorOf h = case e.lookupBlock h of
-        Nothing -> False
-        Just top
-          | top.hash == bi.hash -> True
-          | top.inActiveChain && bi.inActiveChain -> top.height >= bi.height
-          | otherwise -> False
-  return $ maybe False ancestorOf s.blocks.bestKnownBlock || maybe False ancestorOf s.blocks.bestHeaderSent
+  let under what h =
+        let top = knownBlock e ("peerHasHeader: " <> what) h
+         in ((.hash) <$> ancestorAt e bi.height top) == Just bi.hash
+  return $
+    maybe False (under "the best block of the peer") s.blocks.bestKnownBlock
+      || maybe False (under "the best header sent") s.blocks.bestHeaderSent
 
 -- | @BlockRequestAllowed@: a block of the active chain, or a valid one at
 -- most 30 days older than the best header. Upstream also bounds the work
@@ -579,18 +579,18 @@ headersDirectFetch lastInfo _ = do
     s <- getS
     -- the walk stops at the active chain, or with 17 blocks to fetch; one
     -- that does not reach the active chain is a large reorganisation
-    let walk acc h n = case e.lookupBlock h of
-          Just bi | bi.inActiveChain -> (acc, True)
-          _ | n > maxBlocksInTransitPerPeer -> (acc, False)
-          mbi ->
-                let have = maybe False ((== HaveData) . (.status)) mbi
-                    requested =
-                      any ((== h) . (.block)) s.blocks.inFlight || e.inFlightElsewhere h > 0
-                    acc' = if have || requested then acc else h : acc
-                 in case e.headerOf h of
-                      Just hd -> walk acc' hd.prev (length acc')
-                      Nothing -> (acc', False)
-        (toFetch, reached) = walk [] lastInfo.hash (0 :: Int)
+    -- the ancestors come from ancestorOf of the t'Env', which the new
+    -- headers have joined; the genesis block is on the active chain
+    let walk acc bi n
+          | bi.inActiveChain = (acc, True)
+          | n > maxBlocksInTransitPerPeer = (acc, False)
+          | bi.height == 0 = error "headersDirectFetch: a genesis block off the active chain"
+          | otherwise =
+              let requested =
+                    any ((== bi.hash) . (.block)) s.blocks.inFlight || e.inFlightElsewhere bi.hash > 0
+                  acc' = if bi.status == HaveData || requested then acc else bi.hash : acc
+               in walk acc' (e.ancestorOf bi.hash (bi.height - 1)) (length acc')
+        (toFetch, reached) = walk [] lastInfo (0 :: Int)
     if not reached
       then ignore $ netProcessing 3123 "Large reorg, won't direct fetch"
       else do
@@ -1137,12 +1137,9 @@ sendBlockAnnouncements = do
               return False
          _ -> return True
       else return revert
-  forM_ (if revert' then snd <$> L.unsnoc queue else Nothing) $ \lastHash ->
-    case e.lookupBlock lastHash of
-      Just bi -> do
-        has <- peerHasHeader bi
-        unless has $ modifyBlocks $ \bs -> bs {forInvRelay = bs.forInvRelay ++ [lastHash]}
-      Nothing -> return ()
+  forM_ (if revert' then snd <$> L.unsnoc queue else Nothing) $ \lastHash -> do
+    has <- peerHasHeader (knownBlock e "sendBlockAnnouncements: a block to announce" lastHash)
+    unless has $ modifyBlocks $ \bs -> bs {forInvRelay = bs.forInvRelay ++ [lastHash]}
   modifyBlocks $ \bs -> bs {forHeadersRelay = []}
   s' <- getS
   let invs = [InvVector InvBlock h | BlockHash h <- s'.blocks.forInvRelay]
@@ -1153,33 +1150,29 @@ sendBlockAnnouncements = do
     collect e queue = go queue Nothing False []
       where
         go [] best _ acc = return (False, reverse acc, best)
+        -- the blocks of the queue are in the index (an assert upstream),
+        -- with their headers
         go (h : rest) best found acc =
-          case e.lookupBlock h of
-            Nothing -> return (True, [], Nothing)
-            Just bi
-              | not bi.inActiveChain -> return (True, [], Nothing)
-              | otherwise -> do
-                  let hdr = e.headerOf h
-                      chainsOn = case (best, hdr) of
-                        (Just p, Just hd) -> hd.prev == p.hash
-                        (Just _, Nothing) -> False
-                        (Nothing, _) -> True
-                  if not chainsOn
-                    then return (True, [], Nothing)
-                    else
-                      if found
-                        then go rest (Just bi) True (maybe acc (: acc) hdr)
-                        else do
-                          has <- peerHasHeader bi
-                          if has
-                            then go rest (Just bi) False acc
-                            else do
-                              parentHas <- case hdr >>= e.lookupBlock . (.prev) of
-                                Nothing -> return (bi.height == 0)
-                                Just p -> peerHasHeader p
-                              if parentHas
-                                then go rest (Just bi) True (maybe acc (: acc) hdr)
-                                else return (True, [], Nothing)
+          let bi = knownBlock e "sendBlockAnnouncements: a block to announce" h
+              hdr = case e.headerOf h of
+                Just x -> x
+                Nothing -> error ("sendBlockAnnouncements: the environment has no header of " <> show h)
+              chainsOn = maybe True (\p -> hdr.prev == p.hash) best
+           in if
+                | not bi.inActiveChain || not chainsOn -> return (True, [], Nothing)
+                | found -> go rest (Just bi) True (hdr : acc)
+                | otherwise -> do
+                    has <- peerHasHeader bi
+                    if has
+                      then go rest (Just bi) False acc
+                      else do
+                        parentHas <-
+                          if bi.height == 0
+                            then return True
+                            else peerHasHeader (e.ancestorOf bi.hash (bi.height - 1))
+                        if parentHas
+                          then go rest (Just bi) True (hdr : acc)
+                          else return (True, [], Nothing)
 
 -- | The block timers of @SendMessages@ (lines 6440 to 6501): a stalling
 -- peer, a block that takes too long, and a headers sync that takes too
@@ -1327,17 +1320,6 @@ requestBlock h = do
       blockRequested h Nothing
       send (MGetData (GetData [blockRequest s h])) $ netProcessing 6562 "getdata for blocks"
 
--- | The ancestor of a block at a height, by height on the active chain and
--- by walking parents elsewhere (@GetAncestor@).
-ancestorAt :: Env 'Core -> BlockHeight -> BlockInfo -> Maybe BlockInfo
-ancestorAt e h = go
-  where
-    go b
-      | b.height == h = Just b
-      | b.height < h = Nothing
-      | b.inActiveChain = e.blockAtHeight h
-      | otherwise = e.headerOf b.hash >>= e.lookupBlock . (.prev) >>= go
-
 -- | The block download of a pass of @SendMessages@ (line 6511) and
 -- @FindNextBlocksToDownload@ (line 1494): from a peer that serves blocks,
 -- with fewer than 16 in flight, the blocks of its best chain that the node
@@ -1356,55 +1338,44 @@ blockDownload = do
   when (canServeBlocks s0 && ((sync && not limited) || not e.initialBlockDownload) && count > 0) $ do
     processBlockAvailability
     s <- getS
-    case s.blocks.bestKnownBlock >>= e.lookupBlock of
-      Just best
-        | best.work >= e.tip.work && best.work >= o.minimumChainWork -> do
-            let back = chainBack e
-                fork = case dropWhile (not . (.inActiveChain)) (back best) of
-                  x : _ -> x
-                  [] -> best
-                lastCommon = case s.blocks.lastCommonBlock >>= e.lookupBlock of
-                  Just lc
-                    | fork.work <= lc.work,
-                      ((.hash) <$> ancestorAt e lc.height best) == Just lc.hash ->
-                        lc
-                  _ -> fork
-                windowEnd = lastCommon.height + blockDownloadWindow
-                maxHeight = min best.height (windowEnd + 1)
-                chain = case ancestorAt e maxHeight best of
-                  Just top -> reverse (takeWhile ((> lastCommon.height) . (.height)) (back top))
-                  Nothing -> []
-                witnessless = o.network.segWit && s.theirServices .&. nodeWitness == 0
-                requested b =
-                  any ((== b.hash) . (.block)) s.blocks.inFlight || e.inFlightElsewhere b.hash > 0
-                walk lc acc [] = (lc, reverse acc)
-                walk lc acc (b : more)
-                  | b.status == Invalid || witnessless = (lc, reverse acc)
-                  | b.status == HaveData || b.inActiveChain = walk b acc more
-                  | requested b = walk lc acc more
-                  | b.height > windowEnd = (lc, reverse acc)
-                  | limited
-                      && fromIntegral best.height - fromIntegral b.height
-                        >= nodeNetworkLimitedMinBlocks - 2 =
-                      walk lc acc more
-                  | length acc + 1 >= count = (lc, reverse (b : acc))
-                  | otherwise = walk lc (b : acc) more
-                (lastCommon', toFetch) = walk lastCommon [] chain
-            modifyBlocks $ \bs -> bs {lastCommonBlock = Just lastCommon'.hash}
-            unless (lastCommon.hash == best.hash || null toFetch) $ do
-              forM_ toFetch $ \b -> blockRequested b.hash Nothing
-              send (MGetData (GetData [blockRequest s b.hash | b <- toFetch])) $
-                netProcessing 6562 "getdata for blocks"
-      _ -> return ()
-
--- | A block and its ancestors, newest first, as far as the node knows them.
-chainBack :: Env 'Core -> BlockInfo -> [BlockInfo]
-chainBack e b = b : maybe [] (chainBack e) parent
-  where
-    parent
-      | b.height == 0 = Nothing
-      | b.inActiveChain = e.blockAtHeight (b.height - 1)
-      | otherwise = e.headerOf b.hash >>= e.lookupBlock . (.prev)
+    forM_ (knownBlock e "blockDownload: the best block of the peer" <$> s.blocks.bestKnownBlock) $ \best ->
+      when (best.work >= e.tip.work && best.work >= o.minimumChainWork) $ do
+        -- the fork with the active chain, kept as the last block in common
+        -- unless the one kept has more work and is still an ancestor
+        let fork = lastCommonAncestor e best e.tip
+            kept = knownBlock e "blockDownload: the last block in common" <$> s.blocks.lastCommonBlock
+            lastCommon = case kept of
+              Just lc
+                | fork.work <= lc.work,
+                  ((.hash) <$> ancestorAt e lc.height best) == Just lc.hash ->
+                    lc
+              _ -> fork
+            windowEnd = lastCommon.height + blockDownloadWindow
+            maxHeight = min best.height (windowEnd + 1)
+            -- the blocks of the best chain of the peer above the last block
+            -- in common, oldest first, read as the walk needs them
+            chain = [e.ancestorOf best.hash h | h <- [lastCommon.height + 1 .. maxHeight]]
+            witnessless = o.network.segWit && s.theirServices .&. nodeWitness == 0
+            requested b =
+              any ((== b.hash) . (.block)) s.blocks.inFlight || e.inFlightElsewhere b.hash > 0
+            walk lc acc [] = (lc, reverse acc)
+            walk lc acc (b : more)
+              | b.status == Invalid || witnessless = (lc, reverse acc)
+              | b.status == HaveData || b.inActiveChain = walk b acc more
+              | requested b = walk lc acc more
+              | b.height > windowEnd = (lc, reverse acc)
+              | limited
+                  && fromIntegral best.height - fromIntegral b.height
+                    >= nodeNetworkLimitedMinBlocks - 2 =
+                  walk lc acc more
+              | length acc + 1 >= count = (lc, reverse (b : acc))
+              | otherwise = walk lc (b : acc) more
+            (lastCommon', toFetch) = walk lastCommon [] chain
+        modifyBlocks $ \bs -> bs {lastCommonBlock = Just lastCommon'.hash}
+        unless (lastCommon.hash == best.hash || null toFetch) $ do
+          forM_ toFetch $ \b -> blockRequested b.hash Nothing
+          send (MGetData (GetData [blockRequest s b.hash | b <- toFetch])) $
+            netProcessing 6562 "getdata for blocks"
 
 -- | The block download waits on this peer (line 6541).
 markStalling :: M ()

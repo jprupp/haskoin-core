@@ -286,6 +286,9 @@ chainEnv o cached e = do
           Nothing -> Nothing,
         locatorFrom = locator,
         locatorBelow = locatorBelow',
+        ancestorOf = \h n -> case [x | x <- ancestors h, x.height == n] of
+          x : _ -> x
+          [] -> error ("chainEnv: no ancestor at height " <> show n <> " of block " <> show h),
         -- the last block the node validated is its tip, as long as the
         -- tests send no block that it accepts
         recentBlock = Just (last blocks),
