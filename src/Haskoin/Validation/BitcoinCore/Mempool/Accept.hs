@@ -70,6 +70,58 @@
 -- missing when one of its outputs is in its cache of coins, which is a
 -- detail of its memory. This function answers it when one of its outputs
 -- is in the coin set that the caller gives.
+--
+-- = Trusted transactions #trusted#
+--
+-- A program that follows a node of its own, such as a store that reads the
+-- node's mempool through its RPC or its ZMQ notices, gets transactions
+-- that the node has judged already. Running their scripts again costs
+-- most of the time of acceptance and decides nothing. With the field
+-- @trusted@ of t'AcceptContext' set, the rules take the node's word for
+-- what it decides alone, and keep what this pool needs to stay a pool.
+--
+-- Skipped, because the node has made the check and only its answer
+-- matters:
+--
+-- * the scripts, with the flags of relay and those of a block;
+-- * the standard rules, as with @requireStandard@ off: the form of the
+--   transaction and its outputs, the inputs and witnesses, the smallest
+--   size, the signature operations of a standard transaction, and the
+--   rules of ephemeral dust;
+-- * the fee: the minimum relay fee and the rate of a full pool, for one
+--   transaction or a package, as with @bypass_limits@;
+-- * the rules of replacement by fee: the fee it pays over what it
+--   replaces, and the feerate diagram. A replacement that the node took
+--   replaces here too.
+--
+-- Kept, because the pool needs them to stay consistent with the chain
+-- and with itself, or because they read this pool rather than the
+-- node's:
+--
+-- * the checks of the transaction alone (@CheckTransaction@: no input
+--   twice, amounts in range) and that it is no coinbase;
+-- * the lock time and the relative lock times at the next block, which
+--   give the lock points that a reorganisation reads;
+-- * that it is not in the pool, that every coin it spends is a coin of the
+--   chain or of the pool, that what it conflicts with is a replacement
+--   (and not one with replacement off, as in a test of a package), and
+--   that it does not spend what it replaces;
+-- * the coins and the fee that they give (@CheckTxInputs@), the fee and
+--   size of the entry, the cost of its signature operations, which is
+--   counted from the scripts without running them;
+-- * the limits of a replacement's count, of clusters and the TRUC rules;
+-- * the trimming of a full pool, which may still evict the transaction.
+--
+-- Bitcoin Core has no such path: it runs the scripts of every
+-- transaction that enters its mempool, even of those that a
+-- reorganisation gives back (@bypass_limits@, which skips the fee and
+-- the TRUC rules only), and of a test (@test_accept@). What it does have
+-- is the cache of scripts, which spares a block the scripts that the
+-- mempool ran. This path is closest to @bypass_limits@, with the scripts
+-- skipped as a hit of that cache skips them, and the standard rules and
+-- the rules of replacement left to the node that applied them. Do not
+-- use it for anything a peer or a client sent: an invalid transaction
+-- would enter the pool and be offered to miners and clients.
 module Haskoin.Validation.BitcoinCore.Mempool.Accept
   ( -- * Settings
     poolOptionsFor,
@@ -164,7 +216,12 @@ data AcceptContext = AcceptContext
     -- | the hash of the block of the chain at a height, up to the tip
     blockHashAt :: !(BlockHeight -> Maybe BlockHash),
     -- | the time, in seconds, at which the transactions enter
-    now :: !Int64
+    now :: !Int64,
+    -- | whether the transactions come from a source that has validated
+    -- them already, such as the node that a store follows: see
+    -- "Haskoin.Validation.BitcoinCore.Mempool.Accept#trusted". 'False' for
+    -- a peer, a client, and anything else that the pool must judge.
+    trusted :: !Bool
   }
 
 -- | @MempoolAcceptResult@ of @validation.h@: what became of one
@@ -377,6 +434,10 @@ preChecks policy ctx args pool sub tx = case beforeStage of
     txid = txHash tx
     wtxid = txWitnessHash tx
     next = ctx.chain
+    -- the standard rules and the rest of the node's own policy, which a
+    -- trusted transaction has passed already
+    standard = policy.requireStandard && not ctx.trusted
+    nodePolicy = not ctx.trusted
     fail' :: TxError -> Either PreCheckFailure a
     fail' e = Left (PreCheckFailure e Nothing)
     -- every check before the transaction is staged
@@ -384,8 +445,8 @@ preChecks policy ctx args pool sub tx = case beforeStage of
     beforeStage = do
       either fail' Right (checkTransaction tx)
       when (isCoinBase tx) $ fail' LooseCoinbase
-      when policy.requireStandard $ either fail' Right (isStandardTx policy tx)
-      when (txStrippedSize tx < minStandardTxNonWitnessSize) $ fail' TxSizeSmall
+      when standard $ either fail' Right (isStandardTx policy tx)
+      when (nodePolicy && txStrippedSize tx < minStandardTxNonWitnessSize) $ fail' TxSizeSmall
       unless (isFinalTx next.height (fromIntegral next.medianTimePast) tx) $ fail' NonFinal
       when (isJust (lookupWtxid wtxid pool)) $ fail' TxnAlreadyInMempool
       when (existsTxid txid pool) $ fail' TxnSameNonwitnessDataInMempool
@@ -402,8 +463,8 @@ preChecks policy ctx args pool sub tx = case beforeStage of
         _ -> fail' NonBip68Final
       checked <- either fail' Right (checkTxInputs view next.height tx)
       let spent = map (.output) checked.coins
-      when policy.requireStandard $ either fail' Right (validateInputsStandardness tx spent)
-      when (hasWitness tx && policy.requireStandard && not (isWitnessStandard tx spent)) $ fail' WitnessNonStandard
+      when standard $ either fail' Right (validateInputsStandardness tx spent)
+      when (hasWitness tx && standard && not (isWitnessStandard tx spent)) $ fail' WitnessNonStandard
       let new =
             NewEntry
               { tx,
@@ -428,7 +489,7 @@ preChecks policy ctx args pool sub tx = case beforeStage of
     afterStage entry spent conflicts0 sub1 staged = case beforeFee of
       Left f -> (Left f, sub1)
       Right ()
-        | not args.bypassLimits && not args.packageFeerates ->
+        | not args.bypassLimits && not args.packageFeerates && nodePolicy ->
             let (feeCheck, staged2) = checkFeeRate @p policy args.acceptTime staged vsize modifiedFee
                 sub2 = sub1 {changes = Just staged2}
              in case feeCheck of
@@ -455,9 +516,9 @@ preChecks policy ctx args pool sub tx = case beforeStage of
             }
         beforeFee :: Either PreCheckFailure ()
         beforeFee = do
-          when policy.requireStandard $
+          when standard $
             either (Left . failFee) Right (preCheckEphemeralTx policy.dustRelayFee tx entry.fee modifiedFee)
-          when (entry.sigOpCost > fromIntegral maxStandardTxSigOpsCost) $
+          when (nodePolicy && entry.sigOpCost > fromIntegral maxStandardTxSigOpsCost) $
             Left (failFee (TooManySigOps (fromIntegral entry.sigOpCost)))
         -- the TRUC rules, after the fee rate
         afterFee :: SubState p -> (Either PreCheckFailure Workspace, SubState p)
@@ -482,39 +543,50 @@ preChecks policy ctx args pool sub tx = case beforeStage of
 
 -- | Stage the removal of what a replacement takes out, then the checks
 -- that the node makes of the staged result: the limits of clusters, then
--- the feerate diagram. The errors are for each of the two.
+-- the feerate diagram, unless the replacement is trusted. The errors are
+-- for each of the two.
 stageReplacement ::
   forall p e.
   (MempoolEngine p) =>
+  -- | trusted: no feerate diagram
+  Bool ->
   e ->
   (Text -> e) ->
   [Entry] ->
   Staged p ->
   Either e (Staged p)
-stageReplacement tooLarge notBetter allConflicts staged0 = do
+stageReplacement trusted tooLarge notBetter allConflicts staged0 = do
   let (ok, staged1) = checkLimits @p (foldl (flip (stageRemoval @p)) staged0 allConflicts)
   unless ok $ Left tooLarge
-  let (better, staged2) = improvesFeerateDiagram @p staged1
-  either (Left . notBetter) Right better
-  return staged2
+  if trusted
+    then return staged1
+    else do
+      let (better, staged2) = improvesFeerateDiagram @p staged1
+      either (Left . notBetter) Right better
+      return staged2
 
 -- | @MemPoolAccept::ReplacementChecks@: the rules of replacement for one
--- transaction, on the change set that holds it.
+-- transaction, on the change set that holds it. A trusted one keeps the
+-- count of what it replaces and the limits of clusters, and skips the
+-- rules of its fee.
 replacementChecks ::
   forall p.
   (MempoolEngine p) =>
+  -- | trusted
+  Bool ->
   p ->
   Staged p ->
   Workspace ->
   Either TxError (Staged p)
-replacementChecks pool staged ws = do
+replacementChecks trusted pool staged ws = do
   let direct = [e | h <- Set.toList ws.conflicts, Just e <- [lookupTxid h pool]]
   allConflicts <- either (Left . TooManyPotentialReplacements ws.siblingEviction) Right $
     getEntriesForConflicts pool ws.txid direct
   let fees = sum [e.modifiedFee | e <- allConflicts]
-  either (Left . InsufficientFee ws.siblingEviction) Right $
-    paysForRbf fees ws.modifiedFee ws.vsize (poolOptions pool).incrementalRelayFeerate ws.txid
-  stageReplacement @p TooLargeCluster ReplacementFailed allConflicts staged
+  unless trusted $
+    either (Left . InsufficientFee ws.siblingEviction) Right $
+      paysForRbf fees ws.modifiedFee ws.vsize (poolOptions pool).incrementalRelayFeerate ws.txid
+  stageReplacement @p trusted TooLargeCluster ReplacementFailed allConflicts staged
 
 -- | The scripts of a transaction with the flags of relay
 -- (@PolicyScriptChecks@).
@@ -573,7 +645,7 @@ acceptSingle policy ctx args pool tx = case (pre, sub0.changes) of
         if sub0.rbf
           then
             either (\e -> Left (reject e (Just (ws.modifiedFee, ws.vsize)))) Right $
-              replacementChecks pool staged0 ws
+              replacementChecks ctx.trusted pool staged0 ws
           else Right staged0
       let (ok, staged2) = checkLimits @p staged1
       unless ok $ plain TooLargeCluster
@@ -584,11 +656,12 @@ acceptSingle policy ctx args pool tx = case (pre, sub0.changes) of
       case args.clientMaxFeerate of
         Just maxRate | effective > maxRate -> plain MaxFeerateExceeded
         _ -> Right ()
-      when (not args.bypassLimits && policy.requireStandard) $
+      when (not args.bypassLimits && policy.requireStandard && not ctx.trusted) $
         either (plain . EphemeralSpendsMissing . ephemeralMessage) Right $
           checkEphemeralSpends policy.dustRelayFee pool [tx]
-      either plain Right (policyScripts ws)
-      either plain Right (consensusScripts ws)
+      unless ctx.trusted $ do
+        either plain Right (policyScripts ws)
+        either plain Right (consensusScripts ws)
       let accepted rs = Accepted rs ws.vsize ws.baseFee effective [wtxid]
           numbered = snd . nextSequence
       if args.testAccept
@@ -608,13 +681,15 @@ acceptSingle policy ctx args pool tx = case (pre, sub0.changes) of
 packageRbfChecks ::
   forall p.
   (MempoolEngine p) =>
+  -- | trusted: no rule of the fee
+  Bool ->
   p ->
   [Tx] ->
   [Workspace] ->
   SubState p ->
   Staged p ->
   Either PackageError (Staged p)
-packageRbfChecks pool txns workspaces sub staged = case workspaces of
+packageRbfChecks trusted pool txns workspaces sub staged = case workspaces of
   [parentWs, childWs] | isChildWithParents txns -> do
     when (any (not . null . (.parents)) workspaces) $ Left PackageRbfMempoolAncestors
     let direct =
@@ -622,14 +697,15 @@ packageRbfChecks pool txns workspaces sub staged = case workspaces of
     allConflicts <- either (Left . PackageRbfTooManyReplacements) Right $
       getEntriesForConflicts pool childWs.txid direct
     let fees = sum [e.modifiedFee | e <- allConflicts]
-    either (Left . PackageRbfInsufficientFees) Right $
-      paysForRbf fees sub.totalModifiedFees sub.totalVSize (poolOptions pool).incrementalRelayFeerate childWs.txid
-    let parentRate = feerate parentWs.modifiedFee parentWs.vsize
+        parentRate = feerate parentWs.modifiedFee parentWs.vsize
         packageRate = feerate sub.totalModifiedFees sub.totalVSize
-    when (packageRate <= parentRate) $
-      Left . PackageRbfFeerateNotAboveParent $
-        "package feerate " <> feerateString packageRate <> " <= parent feerate is " <> feerateString parentRate
-    stageReplacement @p PackageTooLargeCluster PackageRbfDiagram allConflicts staged
+    unless trusted $ do
+      either (Left . PackageRbfInsufficientFees) Right $
+        paysForRbf fees sub.totalModifiedFees sub.totalVSize (poolOptions pool).incrementalRelayFeerate childWs.txid
+      when (packageRate <= parentRate) $
+        Left . PackageRbfFeerateNotAboveParent $
+          "package feerate " <> feerateString packageRate <> " <= parent feerate is " <> feerateString parentRate
+    stageReplacement @p trusted PackageTooLargeCluster PackageRbfDiagram allConflicts staged
   _ -> Left PackageRbfNotOneParentOneChild
 
 -- | @AcceptMultipleTransactionsInternal@: transactions judged together,
@@ -680,7 +756,8 @@ acceptMultiple policy ctx args pool txns = case isWellFormedPackage txns of
         allWtxids = map (.wtxid) workspaces
         sub1 = sub0 {totalVSize, totalModifiedFees = totalFees}
         (feeCheck, staged1)
-          | args.packageFeerates = checkFeeRate @p policy args.acceptTime staged0 totalVSize totalFees
+          | args.packageFeerates && not ctx.trusted =
+              checkFeeRate @p policy args.acceptTime staged0 totalVSize totalFees
           | otherwise = (Right (), staged0)
     afterFee ::
       [Workspace] ->
@@ -692,11 +769,11 @@ acceptMultiple policy ctx args pool txns = case isWellFormedPackage txns of
     afterFee workspaces sub1 staged1 packageRate allWtxids = do
       staged2 <-
         if sub1.rbf
-          then either (`done` Map.empty) Right (packageRbfChecks pool txns workspaces sub1 staged1)
+          then either (`done` Map.empty) Right (packageRbfChecks ctx.trusted pool txns workspaces sub1 staged1)
           else Right staged1
       let (ok, staged3) = checkLimits @p staged2
       unless ok $ done PackageTooLargeCluster Map.empty
-      when policy.requireStandard $ case checkEphemeralSpends policy.dustRelayFee pool txns of
+      when (policy.requireStandard && not ctx.trusted) $ case checkEphemeralSpends policy.dustRelayFee pool txns of
         Left err@(MissingEphemeralSpends _ childWtxid) ->
           done PackageUnspentDust $
             Map.singleton childWtxid (Rejected (EphemeralSpendsMissing (ephemeralMessage err)) Nothing)
@@ -709,7 +786,7 @@ acceptMultiple policy ctx args pool txns = case isWellFormedPackage txns of
           success rs ws = uncurry (Accepted rs ws.vsize ws.baseFee) (effective ws)
       tested <-
         foldM
-          ( \acc ws -> case policyScripts ws of
+          ( \acc ws -> case (if ctx.trusted then Right () else policyScripts ws) of
               Left e -> done PackageTransactionFailed (Map.insert ws.wtxid (Rejected e Nothing) acc)
               Right ()
                 | args.testAccept -> Right (Map.insert ws.wtxid (success [] ws) acc)
@@ -852,7 +929,10 @@ acceptPackage policy ctx args pool0 package = case isWellFormedPackage package o
 -- | @AcceptToMemoryPool@: judge one transaction and, unless it is a test,
 -- put it in the pool. With @bypass_limits@ (a transaction back from a
 -- block in a reorganisation) the fee rate, the TRUC rules and the spends
--- of ephemeral dust are not checked, and the pool is not trimmed.
+-- of ephemeral dust are not checked, and the pool is not trimmed. With
+-- @trusted@ in the context, a transaction that its source has validated
+-- skips the scripts and the node's policy ("#trusted" in the module
+-- header).
 {-# SPECIALIZE acceptToMemoryPool ::
   Policy -> AcceptContext -> Bool -> Bool -> Pool -> Tx -> (MempoolAcceptResult, Pool) #-}
 acceptToMemoryPool ::

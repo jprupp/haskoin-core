@@ -1052,6 +1052,7 @@ acceptContext =
     (\o -> if o.index == 0 && o.hash `notElem` made then Just (Utxo (TxOut 300000 acceptScript) 1 False) else Nothing)
     (const Nothing)
     300000
+    False
   where
     made = [txHash (fst acceptPackage), txHash (snd acceptPackage)]
 

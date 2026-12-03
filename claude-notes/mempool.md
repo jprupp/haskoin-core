@@ -79,6 +79,9 @@ and what is exact, are in that page: read it first.
 
 ## The relay rules and the model (`Accept`, `Interface`, `ReferencePool`)
 
+- A new check of acceptance, on either chain: gate it on `ctx.trusted` (`opts.trusted` on
+  Bitcoin Cash) or not, and update the list "#trusted" in the header of both `Mempool.Accept`.
+  Specs: `TrustedSpec`, and `trustedTests` of BCHN's `MempoolSpec`.
 - The rules call the pool through the class `MempoolEngine` only so that
   `NodeSpec` can run them on the model too. A new function of `Pool` that
   the rules need is a method of the class, an entry of the instance of

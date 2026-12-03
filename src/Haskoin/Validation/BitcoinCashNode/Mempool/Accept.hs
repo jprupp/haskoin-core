@@ -68,6 +68,53 @@
 -- time and the fee delta it had. Whatever fails is gone: nothing else is
 -- re-validated or kept.
 --
+-- = Trusted transactions #trusted#
+--
+-- A program that follows a node of its own, such as a store that reads the
+-- node's mempool through its RPC or its ZMQ notices, gets transactions
+-- that the node has judged already. Running their scripts again costs
+-- most of the time of acceptance and decides nothing. With the field
+-- @trusted@ of t'AcceptOptions' set, the rules take the node's word for
+-- what it decides alone, and keep what this pool needs to stay a pool.
+--
+-- Skipped, because the node has made the check and only its answer
+-- matters:
+--
+-- * the scripts ('checkInputs'), so that the signature checks of the
+--   transaction are not counted: its entry holds 0, and its virtual size
+--   is its size. The limit of signature checks of a block template then
+--   counts it for nothing;
+-- * the standard rules, as with @requireStandard@ off ('isStandardTx',
+--   'areInputsStandard');
+-- * the minimum relay fee and the fee of a full mempool, as with
+--   @bypassLimits@;
+-- * the rules of tokens ('checkTxTokens');
+-- * the double-spend proof that a conflict would make from its spend: it
+--   would run the scripts of the transaction, and a node that relays makes
+--   its own.
+--
+-- Kept, because the pool needs them to stay consistent with the chain and
+-- with itself, or because they read this pool rather than the node's:
+--
+-- * the checks of the transaction alone ('checkRegularTransaction': no
+--   input twice, amounts in range) and of its lock time and size at the
+--   next block ('contextualCheckTransaction');
+-- * that it is not in the pool, that no transaction of the pool spends
+--   what it spends (the node has no replacement), and that every coin it
+--   spends is a coin of the chain or of the pool;
+-- * the relative lock times, which give the lock points that a
+--   reorganisation reads, and the coins and the fee they give
+--   ('checkTxInputs');
+-- * the high fee limit of the caller, the claim of orphan proofs (which
+--   come from peers), and the trimming of a full pool, which may still
+--   evict the transaction.
+--
+-- The node has no such path: every transaction that enters its mempool
+-- runs its scripts, even those of disconnected blocks, which skip only the
+-- limits of fee and size. Do not use it for anything a peer or a client
+-- sent: an invalid transaction would enter the pool and be offered to
+-- miners and clients.
+--
 -- = Explicit inputs
 --
 -- The clock, the coins of the chain, the context of the next block, the
@@ -179,13 +226,20 @@ data AcceptOptions = AcceptOptions
     -- claimed
     testAccept :: !Bool,
     -- | the time of entry, in seconds
-    acceptTime :: !Int64
+    acceptTime :: !Int64,
+    -- | the transaction comes from a source that has validated it already,
+    -- such as the node that a store follows: no scripts, no standard
+    -- rules, no fee rules (see
+    -- "Haskoin.Validation.BitcoinCashNode.Mempool.Accept#trusted"). 'False'
+    -- for a peer, a client, and anything else that the pool must judge.
+    trusted :: !Bool
   }
   deriving (Eq, Show)
 
 -- | The options of a transaction from a peer, at this time.
 defaultAcceptOptions :: Int64 -> AcceptOptions
-defaultAcceptOptions t = AcceptOptions {bypassLimits = False, absurdFee = 0, testAccept = False, acceptTime = t}
+defaultAcceptOptions t =
+  AcceptOptions {bypassLimits = False, absurdFee = 0, testAccept = False, acceptTime = t, trusted = False}
 
 -- | @-maxmempool@ by default: 10 MB per MB of the default block size of
 -- 32 MB, in bytes.
@@ -273,10 +327,14 @@ acceptToMemoryPool env opts tx pool0 = case run of
     height = ctx.height
     flags = mempoolScriptFlags env.policy
     proofsOn = env.doubleSpendProofs && not opts.testAccept
+    -- the standard rules and the fee rules, which a trusted transaction
+    -- has passed already
+    standard = env.policy.requireStandard && not opts.trusted
+    feeRules = not opts.bypassLimits && not opts.trusted
     stop0 r = Left (Stop r pool0 [])
     run = do
       either (stop0 . plain) Right (checkRegularTransaction tx)
-      when env.policy.requireStandard $
+      when standard $
         either (stop0 . nonstandard) Right (isStandardTx env.policy tx)
       either (stop0 . nonstandard) Right (contextualCheckTransaction ctx tx)
       when (member txid pool0) $ stop0 (plain TxAlreadyInMempool)
@@ -291,7 +349,9 @@ acceptToMemoryPool env opts tx pool0 = case run of
       case spender i.outpoint pool0 of
         Nothing -> conflicts acc' rest
         Just other -> do
-          let (made, pool1, events) = if proofsOn then makeProof i.outpoint other else (Nothing, pool0, [])
+          let (made, pool1, events)
+                | proofsOn && not opts.trusted = makeProof i.outpoint other
+                | otherwise = (Nothing, pool0, [])
           Left (Stop (Rejection TxMempoolConflict RejectDuplicate 0 made) pool1 events)
     -- the proof of a double spend, made from the transaction of the
     -- mempool and this one; any failure leaves the pool as it was
@@ -324,26 +384,30 @@ acceptToMemoryPool env opts tx pool0 = case run of
                       x : xs -> Just (foldr max x xs)
                   }
       (_, fee) <- either (stop . plain) Right (checkTxInputs view height tx)
-      when env.policy.requireStandard $
+      when standard $
         either (stop . nonstandard) Right (areInputsStandard coins)
       let baseFee = fromIntegral fee :: Int64
           modFee = baseFee + applyDelta txid pool0
           spendsCoinbase = any (.coinbase) coins
           size = txSize tx
           minRelay = feeOfRate (fromIntegral env.policy.minRelayTxFee) size
-      when (not opts.bypassLimits && modFee < minRelay) $
+      when (feeRules && modFee < minRelay) $
         stop (plain (TxMinRelayFeeNotMet fee (fromIntegral (max 0 minRelay))))
       when (opts.absurdFee /= 0 && fee > opts.absurdFee) $
         stop (plain (TxAbsurdlyHighFee fee opts.absurdFee))
-      either (stop . plain) Right (checkTxTokens (firstTokenHeight env.network) tx coins)
-      metrics <- either (stop . plain) Right (checkInputs flags (scriptInputs tx coins))
-      let sigChecks = sum (map (.sigChecks) metrics)
-          entry = newEntry env.policy.bytesPerSigCheck tx baseFee opts.acceptTime spendsCoinbase sigChecks lockPoints
+      sigChecks <-
+        if opts.trusted
+          then Right 0
+          else do
+            either (stop . plain) Right (checkTxTokens (firstTokenHeight env.network) tx coins)
+            metrics <- either (stop . plain) Right (checkInputs flags (scriptInputs tx coins))
+            Right (sum (map (.sigChecks) metrics))
+      let entry = newEntry env.policy.bytesPerSigCheck tx baseFee opts.acceptTime spendsCoinbase sigChecks lockPoints
           vsize = entry.virtualSize
           (minRate, pool1) = getMinFee env.now env.maxMempool pool0
           rejectFee = feeOfRate minRate vsize
           stop1 r = Left (Stop r pool1 [])
-      when (not opts.bypassLimits && rejectFee > 0 && modFee < rejectFee) $
+      when (feeRules && rejectFee > 0 && modFee < rejectFee) $
         stop1 (plain (TxMempoolMinFeeNotMet modFee rejectFee))
       when (any (\n -> isSpent (OutPoint txid n) pool1) [0 .. fromIntegral (length tx.outputs) - 1]) $
         stop1 (plain TxMempoolConflict)
@@ -520,7 +584,7 @@ updateMempoolForReorg env add d pool0 = (removed <> gone, events, pool2)
           let h = txId t
               (time, delta) = fromMaybe (env.now, 0) (HM.lookup h d.info)
               p' = if delta /= 0 then setDelta h delta p else p
-              opts = AcceptOptions {bypassLimits = True, absurdFee = 0, testAccept = False, acceptTime = time}
+              opts = (defaultAcceptOptions time) {bypassLimits = True}
               res = acceptToMemoryPool env opts t p'
               p'' = case res.outcome of
                 Left _ | delta /= 0 -> clearPrioritisation h res.pool

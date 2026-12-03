@@ -29,6 +29,8 @@ module Haskoin.Validation.BitcoinCashNode.MempoolSpec
   )
 where
 
+import Crypto.Secp256k1 (secKey)
+import Data.Bits (xor)
 import Data.ByteString qualified as B
 import Data.Either (isRight)
 import Data.Int (Int64)
@@ -38,7 +40,12 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.String (fromString)
 import Data.Word (Word64)
+import Haskoin.Address (addressHash160, pubKeyAddr)
+import Haskoin.Crypto.Keys.Common (derivePublicKey, wrapSecKey)
 import Haskoin.Network.Constants (bchRegTest)
+import Haskoin.Script (ScriptOutput (PayPKHash), setForkIdFlag, sigHashAll)
+import Haskoin.Transaction (SigInput (..), buildTx, signTx)
+import Haskoin.Util.Marshal (encodeSerial)
 import Haskoin.Transaction.Common (OutPoint (..), Tx (..), TxHash, TxIn (..), TxOut (..), nullOutPoint)
 import Haskoin.Validation.BitcoinCashNode.Mempool.Accept hiding (Accepted (..))
 import Haskoin.Validation.BitcoinCashNode.Mempool.Pool
@@ -131,6 +138,7 @@ spec = do
     expireTests
     templateTests
     acceptTests
+    trustedTests
 
 -- MempoolRemoveTest
 removeTest :: Spec
@@ -513,6 +521,47 @@ acceptTests = do
     isMinFee e = case e of
       TxMempoolMinFeeNotMet _ _ -> True
       _ -> False
+
+-- | The trusted path ("Haskoin.Validation.BitcoinCashNode.Mempool.Accept#trusted"):
+-- a transaction with a bad signature enters when its source is trusted, and
+-- a missing coin is refused all the same.
+trustedTests :: Spec
+trustedTests = describe "trusted transactions" $ do
+  it "takes a valid transaction either way" $ do
+    reason (offer False signed) `shouldBe` Nothing
+    reason (offer True signed) `shouldBe` Nothing
+  it "takes a transaction with a bad signature when trusted, and refuses it when not" $ do
+    reason (offer False forged) `shouldSatisfy` scriptFailure
+    reason (offer True forged) `shouldBe` Nothing
+    member (txId forged) (offer True forged).pool `shouldBe` True
+  it "refuses a trusted transaction that spends a missing coin" $ do
+    let orphan = forged {inputs = [TxIn missing i.script i.sequence | i <- forged.inputs]}
+    reason (offer True orphan) `shouldBe` Just (TxMissingInputs missing)
+  where
+    scriptFailure e = case e of
+      Just (TxScriptMandatory 0 _) -> True
+      _ -> False
+    funding = OutPoint (fromString (replicate 64 'f')) 0
+    missing = OutPoint (fromString (replicate 64 '9')) 0
+    key = maybe (error "trustedTests: no key") id (secKey (B.replicate 31 0 <> B.singleton 7))
+    payTo =
+      maybe (error "trustedTests: no hash") PayPKHash $
+        addressHash160 (pubKeyAddr (derivePublicKey (wrapSecKey True key)))
+    env = acceptEnv t0 200 [(funding, Utxo (TxOut 100000 (encodeSerial payTo)) 1 False)]
+    offer trusted tx = acceptToMemoryPool env (defaultAcceptOptions t0) {trusted} tx empty'
+    signed =
+      either error id $
+        signTx
+          bchRegTest
+          (buildTx [funding] [(payTo, 90000)])
+          [SigInput payTo 100000 funding (setForkIdFlag sigHashAll) Nothing]
+          [key]
+    -- one bit of the signature flipped
+    forged = signed {inputs = [TxIn i.outpoint (flipAt 8 i.script) i.sequence | i <- signed.inputs]}
+    flipAt n bs = case B.splitAt n bs of
+      (a, b) -> case B.uncons b of
+        Just (x, rest) -> a <> B.cons (x `xor` 1) rest
+        Nothing -> error "trustedTests: short script"
 
 reason :: AcceptResult -> Maybe TxError
 reason r = either (Just . (.reason)) (const Nothing) r.outcome

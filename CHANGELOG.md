@@ -196,6 +196,15 @@ instances besides `Serial`.
 
 ### Added
 
+- **Trusted transactions in both mempools.** The field `trusted` of
+  `AcceptContext` (Bitcoin Core) and of `AcceptOptions` (Bitcoin Cash Node)
+  admits a transaction that its source, such as the node that a store
+  follows, has validated: the scripts, the standard rules and the fee rules
+  are skipped, and on Bitcoin the fee rules of a replacement; the coins, the
+  conflicts, the lock times, the fee and size of the entry, the cluster and
+  TRUC limits and the trimming of a full pool are kept. On Bitcoin Cash its
+  signature checks count as 0. Neither node has this path; the headers of
+  the two `Mempool.Accept` modules say what it skips and why.
 - **The mempool of Bitcoin Cash Node, `Haskoin.Validation.BitcoinCashNode.Mempool.*`.**
   A pure port of the mempool of Bitcoin Cash Node 29.2.0 and of its relay
   state, as values: the pool (`Pool`: entries, the index by fee rate,

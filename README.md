@@ -1456,6 +1456,16 @@ the pool (`connectBlock`, `disconnectBlock`, `maybeUpdateMempoolForReorg`),
 and `Mempool.TxDownload` with `Mempool.Orphanage` and `Mempool.TxRequest`
 decides which transactions to fetch from peers and which orphans to keep.
 
+A program that follows a node of its own, such as a block explorer fed by
+the node's RPC or ZMQ notices, can set `trusted` in the `AcceptContext`
+(on Bitcoin Cash, in the `AcceptOptions`). The pool then takes the node's
+word for what the node has checked: no scripts, no standard rules, no fee
+rules, and on Bitcoin no rules of replacement by fee. It still refuses a
+transaction whose coins it does not have, a conflict that is no
+replacement, and what breaks its limits. Never set it for a transaction
+from a peer or a client. The header of each `Mempool.Accept` lists what is
+skipped and what is kept.
+
 The example below uses the pool alone, which takes whatever it is given
 (`addUnchecked`): a program that follows a network adds through
 `acceptToMemoryPool`.

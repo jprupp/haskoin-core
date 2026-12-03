@@ -209,7 +209,8 @@ contextFor w txs = do
             },
         coins = (`Map.lookup` coins),
         blockHashAt = (`Map.lookup` w.hashes),
-        now = w.clock
+        now = w.clock,
+        trusted = False
       }
 
 hexTx :: Tx -> Value
