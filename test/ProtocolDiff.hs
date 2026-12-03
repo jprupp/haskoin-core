@@ -507,7 +507,11 @@ runScenario tg sc = do
         let barrier = handshakeDone c1 && not (closedConn c1)
         k <- readIORef tg.nonces
         writeIORef tg.nonces (k + 1)
-        let answers = any (isPong k) (snd (feed e' c1 [Tick, Receive (MPing (Ping k))]))
+        -- whether the machine answers a ping: the ping alone, as a pass of
+        -- SendMessages here would see the environment from before the node
+        -- took the message, without the headers that the machine just
+        -- learned, which the machine must find in it (an error otherwise)
+        let answers = any (isPong k) (snd (feed e' c1 [Receive (MPing (Ping k))]))
         got <-
           if barrier && answers
             then do
