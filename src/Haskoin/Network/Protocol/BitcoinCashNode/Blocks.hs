@@ -321,13 +321,16 @@ locatorOf e b = e.locatorFrom b.hash
 -- | The block of the active chain after the fork with a locator
 -- (@FindForkInGlobalIndex@, @src\/validation.cpp:311-328@, then
 -- @ChainActive().Next@): the first locator hash on the active chain, the
--- tip when a hash descends from it, else the genesis block.
+-- tip when a hash descends from it, else the genesis block. The genesis
+-- block is at height 0, so the machine needs only the height after the
+-- fork: a caller's t'Env' need not hold the genesis block, and when it did
+-- not, the machine took the tip for the fork and answered nothing.
 startAfterFork :: Env 'Bchn -> [BlockHash] -> Maybe BlockInfo
-startAfterFork e locator = e.blockAtHeight (fork.height + 1)
+startAfterFork e locator = e.blockAtHeight (forkHeight + 1)
   where
-    fork = case mapMaybe pick locator of
-      (x : _) -> x
-      [] -> fromMaybe e.tip (e.blockAtHeight 0)
+    forkHeight = case mapMaybe pick locator of
+      (x : _) -> x.height
+      [] -> 0
     pick h = do
       b <- e.lookupBlock h
       if

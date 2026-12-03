@@ -721,6 +721,14 @@ locatorSpec = describe "locators" $ do
         new = [(h, VarInt 0) | h <- drop 101 chain]
         (_, es) = feedWith f 2 (Receive (MHeaders (Headers new))) (inboundReady bchRegTest [])
     locators es `shouldBe` [chainLocator chain 2100]
+  it "answers a locator it does not know from block 1, without the genesis block in the environment" $ do
+    -- FindForkInGlobalIndex returns the genesis block (src/validation.cpp:310-327);
+    -- the driver looks up the heights after the fork, not the fork itself
+    let chain = madeChain bchRegTest.genesisHeader 30 tipTime
+        unknown = "00000000000000000000000000000000000000000000000000000000000000ff"
+        gh = MGetHeaders (GetHeaders 70016 [unknown] unknown)
+        (_, es) = feedWith (\e -> partialEnv e chain 30 [1 .. 30] []) 2 (Receive gh) (inboundReady bchRegTest [])
+    [map (headerHash . fst) hs | MHeaders (Headers hs) <- sent es] `shouldBe` [map headerHash (drop 1 chain)]
 
 relaySpec :: Spec
 relaySpec = describe "relay" $ do
