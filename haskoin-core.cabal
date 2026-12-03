@@ -167,7 +167,7 @@ library
     , ram >=0.22.0
     , safe >=0.3.18
     , scientific >=0.3.6.2
-    , secp256k1-haskell >=3.0.0 && <3.1
+    , secp256k1-haskell >=3.0.0 && <3.2
     , split >=0.2.3.3
     , string-conversions >=0.4.0.1
     , text >=1.2.3.0
@@ -240,7 +240,7 @@ test-suite spec
     , ram >=0.22.0
     , safe >=0.3.18
     , scientific >=0.3.6.2
-    , secp256k1-haskell >=3.0.0 && <3.1
+    , secp256k1-haskell >=3.0.0 && <3.2
     , split >=0.2.3.3
     , string-conversions >=0.4.0.1
     , text >=1.2.3.0
@@ -285,7 +285,7 @@ benchmark bench
     , ram >=0.22.0
     , safe >=0.3.18
     , scientific >=0.3.6.2
-    , secp256k1-haskell >=3.0.0 && <3.1
+    , secp256k1-haskell >=3.0.0 && <3.2
     , split >=0.2.3.3
     , string-conversions >=0.4.0.1
     , tasty-bench >=0.3
