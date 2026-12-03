@@ -36,6 +36,10 @@ Cash Node), their specs, the report in `doc/protocol/` and
   `sendcmpct` announce byte above 1 on Bitcoin, a short `version`): the specs
   send them as `MOther` or `BadFrame (BadPayload cmd payload)`. Only the
   Bitcoin Core machine reads that payload, for `sendcmpct` (`refusedSendCmpct`).
+- A real `Env` (haskoin-node's `gather`) holds only the blocks a step names:
+  `blockAtHeight` has holes. Test a machine that reads the `Env` with
+  `partialEnv` of `test/ProtocolChain.hs`; complete envs hid cut-short locators.
+  Locators come only from `locatorFrom`/`locatorBelow`; `defaultEnv` knows genesis's.
 
 ## Differential tests against the nodes
 

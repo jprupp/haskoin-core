@@ -185,6 +185,15 @@ the two machines is abstract (it was `ExceptT` over `State`, and `RWS`),
 and `BitcoinCashNode.State.rejectMessage` gives a `Message`, not a
 `Maybe Message`.
 
+**Block locators of the protocol machines.** `Env` has a new field,
+`locatorBelow :: BlockHash -> BlockHeight -> BlockLocator`: the entries at
+or below a block of the locator of a descendant at a height, which the
+machines need for the locator of headers that a step has just learned. A
+caller that builds an `Env` adds it, and must answer `locatorFrom` too for
+every block that the machines name (see "Fixed"). `defaultEnv` answers both
+for the genesis block alone, and raises an error for any other block, where
+`locatorFrom` gave a locator of the block alone.
+
 **Scripts and transactions.** `SigHashFlag` has no `Enum` instance: write
 `sigHashFlagValue`, `sigHashFlagOfValue` and `sigHashFlags`. `psbtFee` takes
 the network first. `==`, `compare` and `hash` of a `Tx` no longer see how its
@@ -1158,6 +1167,33 @@ instances besides `Serial`.
   was timed as fast.
 
 ### Fixed
+
+- **The protocol machines send the whole locator in every `getheaders`,
+  whatever the `Env` knows.** The machine of Bitcoin Cash Node built its
+  locators by walking `blockAtHeight`, and the locator of a header learned
+  in the same step (both machines, after a full `headers` message) by
+  walking the ancestors of the header in the `Env`. A walk ended at the
+  first block that the `Env` lacked, and a caller that looks up only the
+  blocks that a step names, as haskoin-node does, got a locator cut short:
+  the first `getheaders` of Bitcoin Cash Node carried the best header alone,
+  where the node sends about 18 entries from its parent. Such a locator
+  looks valid, and a peer on another branch answers it from the genesis
+  block. Both machines now take the locator of a known block from
+  `locatorFrom` (`CChain::GetLocator` of Bitcoin Cash Node 29.2.0,
+  `GetLocator` of Bitcoin Core 32.1), and that of a header of the message
+  from the message above its parent and `locatorBelow` below it
+  (`learnedLocators`); `locatorHeights` gives the heights of a locator. The
+  initial `getheaders` and the chain-sync `getheaders` find the parent of
+  their block with `parentHashOf`, which raises an error when the `Env`
+  lacks the header, where they fell back to the block itself or the tip. The
+  specs of both machines check the locators with an `Env` that has the holes
+  of haskoin-node's (`test/ProtocolChain.hs`), and the differential tests
+  compare the locator after 2000 headers on a tip of 200 blocks with both
+  nodes'. For the same reason the machine of Bitcoin Cash Node answered
+  nothing to a `getheaders` or `getblocks` whose locator it did not know
+  when the `Env` lacked the genesis block: it took the tip for the fork,
+  where `FindForkInGlobalIndex` gives the genesis block, and now starts at
+  height 1.
 
 - **`mnemonicToSeed` gives the same seed for a passphrase in every build: it
   refuses a passphrase with a code point that Unicode does not assign.**

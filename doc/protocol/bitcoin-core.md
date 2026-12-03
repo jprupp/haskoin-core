@@ -446,7 +446,14 @@ Headers that validation accepts join the block index at once upstream, and the
 rest of the handler looks them up: the peer's best block, the direct fetch, and
 the `sendheaders` of the next pass. The machine adds them to its `Env` for the
 rest of the step (`learnHeaders`); from the next step on, the caller's `Env`
-must know them, as the node's block index does.
+must know them, as the node's block index does. The `getheaders` after a full
+message carries the locator of its last header (`GetLocator(pindexLast)`,
+[np 3364]): the headers of the message above their parent, and below it the
+entries that `locatorBelow` of the `Env` gives (`learnedLocators`). Every
+other locator comes whole from `locatorFrom`. Walking the `Env` instead gave
+a locator cut short where a caller's `Env` stopped knowing blocks.
+
+[np 3364]: https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/net_processing.cpp#L3364
 
 The machine does not keep the commitments of the low-work sync
 (`HeadersSyncState`): it follows the sync while `checkHeaders` says the headers have

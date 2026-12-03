@@ -597,7 +597,13 @@ The locator of every `getheaders` the node sends (`CChain::GetLocator`,
 [chain:25-54], `Blocks.locatorOf`) has the block and the ten before it,
 then steps back of 2, 4, 8 and so on, each taken before the step doubles,
 and the genesis block: from height 23, the heights 23 to 13, 12, 10, 6 and
-0.
+0 (`locatorHeights`). The machine takes it whole from `locatorFrom` of the
+`Env`, for the best header, its parent, and the parent of the chain-sync
+header; the locator of the last header of a full `headers` message, which
+the `Env` cannot know yet, is the message above its parent and
+`locatorBelow` below it (`learnedLocators`). It once walked
+`blockAtHeight`, and a caller whose `Env` holds only the heights that a
+step looked up got the best header alone.
 
 [chain:25-54]: https://gitlab.com/bitcoin-cash-node/bitcoin-cash-node/-/blob/07576013c91ff4a3a74acd85f189c69121cdad1b/src/chain.cpp#L25-54
 
@@ -907,8 +913,8 @@ block size, which ABLA can raise on main and regtest, comes from
 - Transactions to announce keep their order of arrival, not the order of the
   mempool.
 - Ancestry is found by walking `headerOf` back at most 2016 steps; the
-  locator of a block off the active chain joins it by height; the
-  proof-equivalent time of `BlockRequestAllowed` is left out.
+  proof-equivalent time of `BlockRequestAllowed` is left out. Locators come
+  whole from the `Env` (`locatorFrom`, `locatorBelow`).
 - A header accepted by validation but unknown to `lookupBlock` is assumed to
   have one unit of work per block above the tip.
 - The count of protected outbound peers (at most 4) is global; the machine

@@ -210,6 +210,14 @@ just accepted, which the machine looked for in an `Env` that did not have
 them yet; and Bitcoin Cash Node takes each step of a block locator before
 the step doubles. The reports give each rule with its upstream lines.
 
+The `Env` of these tests knows the whole chain of the node, so they cannot
+show a machine that leans on what a real caller's `Env` lacks. A caller
+such as haskoin-node looks up only the blocks that a step names, and the
+machine of Bitcoin Cash Node, which built its locators by walking
+`blockAtHeight`, sent it the best header alone. The specs of the machines
+check the locators with an `Env` that has the same holes
+(`test/ProtocolChain.hs`).
+
 ## What is not checked against the nodes
 
 - **Timers of Bitcoin Cash Node that read the wall clock.** Its ping, ping
