@@ -538,6 +538,11 @@ addresses p =
 -- tip, and a direct fetch that far back is a large reorganisation. The
 -- blocks of a heavier fork are then asked by the download of the whole
 -- node, across peers, which is not compared.
+--
+-- Last, 2000 headers on the tip: the node asks for more with the locator of
+-- the last (@GetLocator(pindexLast)@), whose entries below the tip, at
+-- heights 144 and 0, the machine takes from @locatorBelow@ of its
+-- environment, as the headers are not in it.
 lowWork :: Peer -> [Scenario n]
 lowWork p =
   [ (scenario name (handshake p <> ss)) {ignored = ["getdata"]}
@@ -545,7 +550,8 @@ lowWork p =
       [ ("low work: one header from genesis", [MsgE (hdrs . fromGenesis 1)]),
         ("low work: 100 headers from genesis", [MsgE (hdrs . fromGenesis 100)]),
         ("heavier fork: 2000 headers from genesis", [MsgE (hdrs . fromGenesis 2000)]),
-        ("heavier fork: 1999 headers from genesis", [MsgE (hdrs . fromGenesis 1999)])
+        ("heavier fork: 1999 headers from genesis", [MsgE (hdrs . fromGenesis 1999)]),
+        ("2000 headers on the tip", [MsgE (hdrs . validHeaders 2000)])
       ]
   ]
   where
