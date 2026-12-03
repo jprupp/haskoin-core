@@ -28,6 +28,7 @@ import Haskoin.Network.Protocol.BitcoinCore
 import Haskoin.Network.Protocol.Types
 import Haskoin.Transaction
 import Haskoin.Util (encodeHex)
+import ProtocolChain
 import Test.Hspec
 
 -- * Fixtures
@@ -178,6 +179,7 @@ spec = do
   networkSpec
   messageSpec
   notificationSpec
+  locatorSpec
 
 handshakeSpec :: Spec
 handshakeSpec = describe "handshake" $ do
@@ -812,3 +814,34 @@ notificationSpec = describe "sending and notifications" $ do
     commands (sent (snd (step btcO btcE s3 Tick))) `shouldContain` [MCPing]
   it "has no ping outstanding before the handshake" $
     isNothing (pingOutstanding (start btcO (setup Inbound []))) `shouldBe` True
+
+-- | The locators of the @getheaders@ that the machine sends, with an
+-- environment that knows only the blocks that the step names, as the driver
+-- of haskoin-node gives it ('partialEnv'). The other specs give complete
+-- environments, in which a locator built by walking the blocks of the
+-- environment comes out whole.
+locatorSpec :: Spec
+locatorSpec = describe "locators" $ do
+  let reg = defaultOptions btcRegTest
+      regE = mkEnv btcRegTest
+      tipTime = fromIntegral (t0 `div` 1000000)
+      locators es = [g.locator | MGetHeaders g <- sent es]
+  it "starts the initial getheaders at the parent of the best header, with its whole locator" $ do
+    -- GetLocator(pindexStart), line 6159, pindexStart = m_best_header->pprev
+    let chain = madeChain btcRegTest.genesisHeader 30 tipTime
+        e = (partialEnv regE chain 30 [] []) {initialBlockDownload = False}
+        (_, es) = step reg e (inboundReady reg e []) Tick
+    locators es `shouldBe` [chainLocator chain 29]
+  it "asks for more after 2000 new headers with the whole locator of the last" $ do
+    -- GetLocator(pindexLast), line 3364: the last header is new, so the
+    -- environment knows neither it nor its locator; the driver walks twenty
+    -- ancestors of the parent and gathers the parent's locators
+    let chain = madeChain btcRegTest.genesisHeader 2100 tipTime
+        e =
+          (partialEnv regE chain 100 [81 .. 100] [])
+            { initialBlockDownload = False,
+              checkHeaders = const (HeadersAccepted 2100)
+            }
+        new = [(h, VarInt 0) | h <- drop 101 chain]
+        (_, es) = step reg e (inboundReady reg e []) (Receive (MHeaders (Headers new)))
+    locators es `shouldBe` [chainLocator chain 2100]

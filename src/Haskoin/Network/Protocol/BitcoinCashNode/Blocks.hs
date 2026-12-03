@@ -151,14 +151,23 @@ blockInfoOf e h height =
 -- the block index of the t'Env' for the rest of the step: the last at the
 -- height that validation gave, each with the work of its parent and its
 -- own. What the t'Env' already knows comes first.
+--
+-- Their locators (@GetLocator@) are made of the headers of the message
+-- above their parent and of the entries that 'locatorBelow' of the t'Env'
+-- gives below it ('learnedLocators'): the t'Env' cannot know a header that
+-- the step brings, nor its locator.
 learnHeaders :: Env 'Bchn -> BlockHeight -> [BlockHeader] -> Env 'Bchn
 learnHeaders e lastHeight hs =
   e
     { lookupBlock = \h -> e.lookupBlock h <|> (snd <$> Map.lookup h known),
-      headerOf = \h -> e.headerOf h <|> (fst <$> Map.lookup h known)
+      headerOf = \h -> e.headerOf h <|> (fst <$> Map.lookup h known),
+      locatorFrom = \h -> fromMaybe (e.locatorFrom h) (Map.lookup h learned)
     }
   where
     firstHeight = lastHeight + 1 - fromIntegral (length hs)
+    learned = case hs of
+      h : _ -> learnedLocators e h.prev (firstHeight - 1) (map headerHash hs)
+      [] -> Map.empty
     parentWork = case hs of
       h : _ ->
         maybe
@@ -296,22 +305,18 @@ isAncestorOf :: Env 'Bchn -> BlockInfo -> BlockInfo -> Bool
 isAncestorOf e a b = ((.hash) <$> ancestorAt e a.height b) == Just a.hash
 
 -- | The locator of a block (@CChain::GetLocator@, @src\/chain.cpp:25-54@):
--- each step back is taken before the step doubles, so the first eleven
--- entries are one apart, then two, four, and so on, and the genesis block
--- ends it.
+-- the one that the t'Env' gives ('locatorFrom'), whole. Each step back is
+-- taken before the step doubles, so the first eleven entries are one apart,
+-- then two, four, and so on, and the genesis block ends it
+-- ('locatorHeights').
+--
+-- The machine once built it by walking 'blockAtHeight', and stopped at the
+-- first height that the t'Env' lacked. A caller that looks up only the
+-- blocks that a step names, as haskoin-node's does, then sent the best
+-- header alone, which looks valid; a peer on another branch answers it
+-- from the genesis block.
 locatorOf :: Env 'Bchn -> BlockInfo -> [BlockHash]
-locatorOf e b = go b.height (1 :: BlockHeight) (0 :: Int)
-  where
-    go h stp n =
-      case ancestorAt e h b of
-        Nothing -> genesis
-        Just x
-          | h == 0 -> [x.hash]
-          | otherwise ->
-              let h' = if stp >= h then 0 else h - stp
-                  stp' = if n + 1 > 10 then stp * 2 else stp
-               in x.hash : go h' stp' (n + 1)
-    genesis = maybe [] (\g -> [g.hash]) (e.blockAtHeight 0)
+locatorOf e b = e.locatorFrom b.hash
 
 -- | The block of the active chain after the fork with a locator
 -- (@FindForkInGlobalIndex@, @src\/validation.cpp:311-328@, then
@@ -425,11 +430,11 @@ markReceived h = do
           }
       return True
 
--- | A @getheaders@ with the locator of the best header and no stop.
-getHeadersFrom :: BlockInfo -> Cite -> M ()
-getHeadersFrom b c = do
+-- | A @getheaders@ with the locator of a block and no stop.
+getHeadersFrom :: BlockHash -> Cite -> M ()
+getHeadersFrom h c = do
   e <- env
-  send (MGetHeaders (GetHeaders (fromIntegral protocolVersion) (locatorOf e b) zeroHash)) c
+  send (MGetHeaders (GetHeaders (fromIntegral protocolVersion) (e.locatorFrom h) zeroHash)) c
 
 -- | The null hash, for a @getheaders@ with no stop.
 zeroHash :: BlockHash
@@ -539,7 +544,7 @@ processHeaders hs@(first : rest) punishDuplicateInvalid = do
   if isNothing (e.lookupBlock first.prev) && count < maxBlocksToAnnounce
     then do
       modifyBlocks (\b -> b {unconnecting = b.unconnecting + 1})
-      getHeadersFrom e.bestHeader (netProcessing 1635 "headers that do not connect")
+      getHeadersFrom e.bestHeader.hash (netProcessing 1635 "headers that do not connect")
       updateBlockAvailability lastHash Nothing
       n <- gets (.blocks.unconnecting)
       when (n `mod` maxUnconnectingHeaders == 0) $
@@ -576,7 +581,7 @@ processHeaders hs@(first : rest) punishDuplicateInvalid = do
       when (receivedNew && lastInfo.work > e.tip.work) $
         modifyBlocks (\b -> b {lastBlockAnnouncement = t `div` 1000000})
       when (count == maxHeadersResults) $
-        getHeadersFrom lastInfo (netProcessing 1759 "getheaders after 2000 headers")
+        getHeadersFrom lastInfo.hash (netProcessing 1759 "getheaders after 2000 headers")
       directFetch e lastInfo
       ibdCheck e count
       protectCheck e
@@ -813,7 +818,7 @@ receiveCmpctBlock cb = do
     then
       if e.initialBlockDownload
         then ignore (netProcessing 3049 "cmpctblock that does not connect, in IBD")
-        else getHeadersFrom e.bestHeader (netProcessing 3043 "cmpctblock that does not connect")
+        else getHeadersFrom e.bestHeader.hash (netProcessing 3043 "cmpctblock that does not connect")
     else do
       let receivedNew = isNothing (e.lookupBlock h)
           parentHeight = maybe 0 (.height) (e.lookupBlock hdr.prev)
@@ -1006,7 +1011,8 @@ initialGetHeaders = do
             t
               + headersDownloadTimeoutBase
               + headersDownloadTimeoutPerHeader * (t `div` 1000000 - bestTime) `div` targetSpacing
-          start = fromMaybe e.bestHeader (parentOf e e.bestHeader)
+          -- the parent of the best header, or the genesis block itself
+          start = fromMaybe e.bestHeader.hash (parentHashOf e e.bestHeader)
       modifyBlocks (\b -> b {syncStarted = True, headersSyncTimeout = timeout})
       getHeadersFrom start (netProcessing 4288 "initial getheaders")
 
@@ -1151,8 +1157,13 @@ considerEviction = do
           if cs.sentGetHeaders
             then disconnect Timeout (netProcessing 4001 "chain sync timeout: for old chain")
             else do
-              let w = fromMaybe e.tip cs.workHeader
-                  from = fromMaybe w (parentOf e w)
+              -- GetLocator(m_work_header->pprev): the work header is set
+              -- with the timeout, above; the genesis block has no parent,
+              -- and CChain::GetLocator of none is that of the tip
+              let w = case cs.workHeader of
+                    Just x -> x
+                    Nothing -> error "considerEviction: the chain-sync timeout has no work header"
+                  from = fromMaybe e.tip.hash (parentHashOf e w)
               getHeadersFrom from (netProcessing 4015 "getheaders for the chain-sync check")
               setCs (ChainSync (t + headersResponseTime) cs.workHeader True cs.protect)
       | otherwise -> return ()

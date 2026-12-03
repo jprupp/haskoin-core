@@ -9,7 +9,6 @@
 
 module Haskoin.Network.Protocol.BitcoinCashNodeSpec (spec) where
 
-import Data.String (fromString)
 
 import Control.Exception (evaluate)
 import Data.ByteString qualified as B
@@ -23,6 +22,7 @@ import Haskoin.Network
 import Haskoin.Network.Protocol.BitcoinCashNode qualified as BCHN
 import Haskoin.Network.Protocol.Types
 import Haskoin.Transaction
+import ProtocolChain
 import System.Timeout (timeout)
 import Test.Hspec
 
@@ -200,6 +200,7 @@ spec = describe "Haskoin.Network.Protocol.BitcoinCashNode" $ do
   permissionSpec
   networkSpec
   blockSpec
+  locatorSpec
   relaySpec
 
 handshakeSpec :: Spec
@@ -489,26 +490,6 @@ blockSpec = describe "blocks" $ do
   it "answers getheaders with headers" $ do
     let (_, es) = feed 2 (Receive (MGetHeaders (GetHeaders 70016 [g] childHash))) (inboundReady bch [])
     sentCommands es `shouldBe` [MCHeaders]
-  it "takes each step of a locator before it doubles, as the node does" $ do
-    -- an active chain of 23 blocks: the locator of the tip has the heights
-    -- 23 to 13, then 12, 10, 6 and 0, as Bitcoin Cash Node 29.2.0 sent it
-    -- in the differential tests
-    let infoAt n = (genesisInfo bch) {hash = hashOfHeight n, height = n} :: BlockInfo
-        hashOfHeight :: BlockHeight -> BlockHash
-        hashOfHeight n = if n == 0 then g else fromString (replicate 62 '0' <> pad2 n)
-        pad2 n = let x = show n in replicate (2 - length x) '0' <> x
-        tip23 = infoAt 23
-        withChain e =
-          e
-            { tip = tip23,
-              bestHeader = tip23,
-              blockAtHeight = \n -> if n <= 23 then Just (infoAt n) else Nothing,
-              lookupBlock = \h -> lookup h [(hashOfHeight n, infoAt n) | n <- [0 .. 23]]
-            }
-        orphan = BlockHeader gh.version (fromString (replicate 62 '0' <> "ff")) gh.merkle 1700000000 gh.bits gh.nonce
-        (_, es) = feedWith withChain 2 (Receive (MHeaders (Headers [(orphan, VarInt 0)]))) (inboundReady bch [])
-    [gh'.locator | MGetHeaders gh' <- sent es]
-      `shouldBe` [map hashOfHeight ([23, 22 .. 13] <> [12, 10, 6, 0])]
   it "disconnects a getheaders with a locator of more than 101" $ do
     let getHdrs = GetHeaders 70016 (replicate 102 g) g
     disconnects (snd (feed 2 (Receive (MGetHeaders getHdrs)) (inboundReady bch []))) `shouldBe` True
@@ -701,6 +682,45 @@ blockSpec = describe "blocks" $ do
         p1 = fst (feed (seconds 3) (Notify MarkStalling) p)
         (_, es) = feed (seconds 6) Tick p1
     [c.line | Effect (Disconnect Timeout) c <- es] `shouldBe` [4665]
+
+-- | The locators of the @getheaders@ that the machine sends, with an
+-- environment that knows only the blocks that the step names, as the driver
+-- of haskoin-node gives it ('partialEnv'). The other specs give complete
+-- environments, in which the locator that the machine once built by walking
+-- @blockAtHeight@ came out whole; with the driver's, the first @getheaders@
+-- carried the best header alone.
+locatorSpec :: Spec
+locatorSpec = describe "locators" $ do
+  let tipTime = fromIntegral (t0 `div` 1000000)
+      locators es = [g.locator | MGetHeaders g <- sent es]
+  it "takes each step of a locator before it doubles, as the node does" $
+    -- the locator of the tip of an active chain of 23 blocks, as Bitcoin
+    -- Cash Node 29.2.0 sent it in the differential tests
+    locatorHeights 23 `shouldBe` [23, 22 .. 13] <> [12, 10, 6, 0]
+  it "starts the initial getheaders at the parent of the best header, with its whole locator" $ do
+    -- GetLocator(pindexStart), src/net_processing.cpp:4290, after
+    -- pindexStart = pindexStart->pprev
+    let chain = madeChain bchRegTest.genesisHeader 30 tipTime
+        (_, es) = feedWith (\e -> partialEnv e chain 30 [] []) 2 Tick (inboundReady bchRegTest [])
+    locators es `shouldBe` [chainLocator chain 29]
+  it "answers headers that do not connect with the whole locator of the best header" $ do
+    -- GetLocator(pindexBestHeader), src/net_processing.cpp:1638
+    let chain = madeChain bchRegTest.genesisHeader 30 tipTime
+        lone = (bchRegTest.genesisHeader) {prev = "00000000000000000000000000000000000000000000000000000000000000ff"}
+        (_, es) =
+          feedWith (\e -> partialEnv e chain 30 [] []) 2 (Receive (MHeaders (Headers [(lone, VarInt 0)]))) $
+            inboundReady bchRegTest []
+    locators es `shouldBe` [chainLocator chain 30]
+  it "asks for more after 2000 new headers with the whole locator of the last" $ do
+    -- GetLocator(pindexLast), src/net_processing.cpp:1761: the last header
+    -- is new, so the environment knows neither it nor its locator; the
+    -- driver walks twenty ancestors of the parent and gathers the parent's
+    -- locators
+    let chain = madeChain bchRegTest.genesisHeader 2100 tipTime
+        f e = (partialEnv e chain 100 [81 .. 100] []) {checkHeaders = const (HeadersAccepted 2100)}
+        new = [(h, VarInt 0) | h <- drop 101 chain]
+        (_, es) = feedWith f 2 (Receive (MHeaders (Headers new))) (inboundReady bchRegTest [])
+    locators es `shouldBe` [chainLocator chain 2100]
 
 relaySpec :: Spec
 relaySpec = describe "relay" $ do

@@ -1090,8 +1090,8 @@ initialGetHeaders = do
           || fromIntegral e.bestHeader.time > e.now `div` 1000000 - 86400
       )
     $ do
-      let startFrom = maybe e.bestHeader.hash (.prev) (e.headerOf e.bestHeader.hash)
-          startHash = if e.bestHeader.height == 0 then e.bestHeader.hash else startFrom
+      -- the parent of the best header, or the genesis block itself
+      let startHash = fromMaybe e.bestHeader.hash (parentHashOf e e.bestHeader)
       sent <- maybeSendGetHeaders (e.locatorFrom startHash) $ netProcessing 6159 "initial getheaders"
       when sent $ do
         let behind = max 0 (e.now `div` 1000000 - fromIntegral e.bestHeader.time)
@@ -1236,9 +1236,19 @@ considerEviction = do
           if cs.sentGetHeaders
             then disconnect Unsuitable $ netProcessing 5538 "Outbound peer has old chain"
             else do
-              let from = fromMaybe e.tip.hash (cs.workHeader >>= e.headerOf >>= Just . (.prev))
+              -- GetLocator(m_work_header->pprev): the work header is set
+              -- with the timeout, above, and is a block of the index; the
+              -- genesis block has no parent, and the locator of none is
+              -- empty (LocatorEntries of nullptr)
+              let workHeader = case cs.workHeader >>= e.lookupBlock of
+                    Just x -> x
+                    Nothing ->
+                      error $
+                        "considerEviction: the chain-sync timeout has no work header \
+                        \that the environment knows: "
+                          <> show cs.workHeader
               _ <-
-                maybeSendGetHeaders (e.locatorFrom from) $
+                maybeSendGetHeaders (maybe [] e.locatorFrom (parentHashOf e workHeader)) $
                   netProcessing 5545 "sending getheaders to outbound peer to verify chain work"
               setChainSync cs {sentGetHeaders = True, timeout = t + headersResponseTime}
       | otherwise -> return ()

@@ -262,11 +262,17 @@ chainEnv o cached e = do
       ancestors h = case Map.lookup h byHash of
         Nothing -> []
         Just (i, hdr, _) -> i : (if i.height == 0 then [] else ancestors hdr.prev)
-      locator h = case ancestors h of
-        [] -> [h]
+      -- the entries at or below a block of the locator of a height
+      -- ('locatorHeights'); a block that the node does not know has none,
+      -- and a locator of the block alone would look right
+      locatorBelow' h top = case ancestors h of
+        [] -> error ("chainEnv: no locator of the unknown block " <> show h)
         as@(i : _) ->
           let at' = Map.fromList [(x.height, x.hash) | x <- as]
-           in [x | hh <- locatorHeights (fromIntegral i.height), Just x <- [Map.lookup (fromIntegral hh) at']]
+           in [x | hh <- locatorHeights top, hh <= i.height, Just x <- [Map.lookup hh at']]
+      locator h = case Map.lookup h byHash of
+        Just (i, _, _) -> locatorBelow' h i.height
+        Nothing -> error ("chainEnv: no locator of the unknown block " <> show h)
   return
     e
       { tip = tipInfo,
@@ -279,6 +285,7 @@ chainEnv o cached e = do
           Just (_, _, b) -> b
           Nothing -> Nothing,
         locatorFrom = locator,
+        locatorBelow = locatorBelow',
         -- the last block the node validated is its tip, as long as the
         -- tests send no block that it accepts
         recentBlock = Just (last blocks),
@@ -318,19 +325,6 @@ sideChain cached known hashV = do
                         time = hdr.timestamp
                       }
                in return (Map.insert i.hash (i, hdr, Nothing) known')
-
--- | The heights of a block locator from a height (@LocatorEntries@ of
--- Bitcoin Core, @GetLocator@ of Bitcoin Cash Node): ten steps of one, then
--- steps that double, and the genesis block.
-locatorHeights :: Int -> [Int]
-locatorHeights = go 1 0
-  where
-    go :: Int -> Int -> Int -> [Int]
-    go stride count h
-      | h <= 0 = [0]
-      | otherwise =
-          let stride' = if count + 1 > 10 then stride * 2 else stride
-           in h : go stride' (count + 1) (max 0 (h - stride))
 
 genesisInfo :: Network -> BlockInfo
 genesisInfo net =

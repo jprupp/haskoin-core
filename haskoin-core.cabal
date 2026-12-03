@@ -491,6 +491,7 @@ test-suite spec
       Haskoin.Validation.UtxoHashSpec
       Haskoin.ValidationSpec
       PeerWire
+      ProtocolChain
       ProtocolDiff
       ProtocolScenarios
       StateT

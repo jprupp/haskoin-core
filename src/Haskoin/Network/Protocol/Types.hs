@@ -3,6 +3,7 @@
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -106,6 +107,11 @@ module Haskoin.Network.Protocol.Types
     TxVerdict (..),
     defaultEnv,
 
+    -- * Block locators
+    locatorHeights,
+    learnedLocators,
+    parentHashOf,
+
     -- * Randomness
     Rng (..),
     nextWord64,
@@ -122,11 +128,20 @@ import Control.DeepSeq (NFData (..), rwhnf)
 import Data.Bits (shiftR, xor, (.&.))
 import Data.ByteString (ByteString)
 import Data.Int (Int64)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
-import Haskoin.Block.Common (Block, BlockHash, BlockHeader, BlockHeight, BlockLocator)
+import Haskoin.Block.Common
+  ( Block,
+    BlockHash,
+    BlockHeader (..),
+    BlockHeight,
+    BlockLocator,
+    blockHashToHex,
+  )
 import Haskoin.Block.Merkle (MerkleBlock)
 import Haskoin.Crypto.Hash (Hash256)
 import Haskoin.Network.BlockFilter
@@ -614,8 +629,29 @@ data Env (n :: Node) = Env
     -- | the best header the node knows, which may be ahead of the tip
     -- (@m_best_header@)
     bestHeader :: !BlockInfo,
-    -- | a block locator that starts at a block (@GetLocator@)
+    -- | the whole block locator of a block that the node knows
+    -- (@GetLocator@ of Bitcoin Core, @CChain::GetLocator@ of Bitcoin Cash
+    -- Node): the block, ten blocks one apart below it, then steps that double,
+    -- and the genesis block ('locatorHeights'). The machines never build a
+    -- locator by walking 'blockAtHeight', which may hold only some heights:
+    -- they ask for the locator of the best header, of the tip, of the parent
+    -- of either, of the parent of the first header of a @headers@ message, of
+    -- the parent of the chain-sync header and of the start of a low-work
+    -- headers sync. A caller that cannot give the whole locator of a block
+    -- must fail loudly: a shorter list looks valid, and a peer on another
+    -- branch answers it from the genesis block.
     locatorFrom :: BlockHash -> BlockLocator,
+    -- | @locatorBelow b n@: the entries of the locator of a block at height
+    -- @n@ that descends from the block @b@, from the first one at or below
+    -- @b@ down to the genesis block: the hashes of the ancestors of @b@ at
+    -- the heights of @'locatorHeights' n@ that are not above it. A header
+    -- that a @headers@ message brings is not in the node's index when the
+    -- step starts, so the t'Env' cannot give its locator: the machine takes
+    -- its entries above @b@, the parent of the first header, from the
+    -- message, and the rest from here ('learnedLocators'). The machines ask
+    -- only for the parent of the first header of a @headers@ message that
+    -- validation accepted, and the height of one of its headers.
+    locatorBelow :: BlockHash -> BlockHeight -> BlockLocator,
     -- | the nonce is that of one of the node's own outbound connections
     -- still in its handshake, so the peer is the node itself
     -- (@CheckIncomingNonce@ fails)
@@ -708,6 +744,11 @@ data Env (n :: Node) = Env
 
 -- | An environment of a node that has only the genesis block and an empty
 -- mempool, at the given time, to change with record updates.
+--
+-- Its locators are those of the genesis block, the only block it knows. The
+-- locator of any other block is an error: an environment that knows more
+-- blocks must give their locators too, and a locator of the block alone would
+-- be a wrong answer that looks right.
 defaultEnv :: BlockInfo -> Block -> Micros -> Env n
 defaultEnv genesis block t =
   Env
@@ -726,7 +767,16 @@ defaultEnv genesis block t =
       mempoolMinFee = 1000,
       loadingBlocks = False,
       bestHeader = genesis,
-      locatorFrom = \h -> [h],
+      locatorFrom = \h ->
+        if h == genesis.hash
+          then [h]
+          else error ("defaultEnv: locatorFrom: no locator of block " <> show (blockHashToHex h)),
+      -- every locator ends with the genesis block, the only entry at or
+      -- below it
+      locatorBelow = \h _ ->
+        if h == genesis.hash
+          then [h]
+          else error ("defaultEnv: locatorBelow: no locator below block " <> show (blockHashToHex h)),
       ownNonce = const False,
       txRelayInboundFull = False,
       uploadTargetReached = False,
@@ -759,6 +809,57 @@ defaultEnv genesis block t =
       checkDsProof = const (DsProofInvalid "no validation"),
       recentBlock = Nothing
     }
+
+-- | The heights of the block locator of a block at a height
+-- (@LocatorEntries@ of Bitcoin Core 32.1, @src\/chain.cpp:26-43@, and
+-- @CChain::GetLocator@ of Bitcoin Cash Node 29.2.0, @src\/chain.cpp:25-54@):
+-- the height itself and ten more one apart, then steps that double, each
+-- taken before it doubles, and the genesis block. Both nodes build the same
+-- list; a caller of the machines uses it to answer 'locatorFrom' and
+-- 'locatorBelow'.
+locatorHeights :: BlockHeight -> [BlockHeight]
+locatorHeights = go 1 (0 :: Int)
+  where
+    go stride count h
+      | h == 0 = [0]
+      | otherwise =
+          let next = if stride >= h then 0 else h - stride
+              stride' = if count + 1 > 10 then stride * 2 else stride
+           in h : go stride' (count + 1) next
+
+-- | The locators of headers that validation has just accepted, which the
+-- node has added to its index before it sends a @getheaders@ from the last
+-- of them (@GetLocator(pindexLast)@): given the parent of the first header
+-- and its height, and the hashes of the headers, oldest first, the locator
+-- of each header. The entries above the parent are the headers themselves;
+-- the others come from 'locatorBelow' of the t'Env', which knows the
+-- parent. Walking the t'Env' instead would end where it stops knowing
+-- blocks, and give a locator cut short.
+learnedLocators :: Env n -> BlockHash -> BlockHeight -> [BlockHash] -> Map BlockHash BlockLocator
+learnedLocators e parent parentHeight hashes =
+  Map.fromList (go (reverse hashes) (parentHeight + fromIntegral (length hashes)))
+  where
+    -- the headers from one down to the first, newest first, and the height
+    -- of the newest
+    go [] _ = []
+    go xs@(x : older) top = (x, walk top 1 (0 :: Int) xs) : go older (top - 1)
+    -- each entry is the head of the list of the headers from it down; a
+    -- step past the first header leaves the message
+    walk top _ _ [] = e.locatorBelow parent top
+    walk top stride count ys@(y : _) =
+      let stride' = if count + 1 > 10 then stride * 2 else stride
+       in y : walk top stride' (count + 1) (drop stride ys)
+
+-- | The parent of a block (@pprev@): 'Nothing' for the genesis block. The
+-- header of any other block must be in the t'Env' ('headerOf'); this is an
+-- error otherwise, since the parent of a block that the node knows always
+-- exists, and no other answer would be right.
+parentHashOf :: Env n -> BlockInfo -> Maybe BlockHash
+parentHashOf e b
+  | b.height == 0 = Nothing
+  | otherwise = case e.headerOf b.hash of
+      Just h -> Just h.prev
+      Nothing -> error ("parentHashOf: the environment has no header of block " <> show (blockHashToHex b.hash))
 
 -- | What the mempool says of a double-spend proof
 -- (@DoubleSpendProof::validate@ and the checks before it).
