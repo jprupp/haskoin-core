@@ -79,6 +79,22 @@ extra-source-files:
     data/bitcoind/core-testmempoolaccept-two.json
     data/bitcoind/core-testmempoolaccept-unsigned.json
     data/bitcoind/core-uptime.json
+    data/bitcoind/http/bchn-batch11.http
+    data/bitcoind/http/bchn-error500.http
+    data/bitcoind/http/bchn-forbidden403.http
+    data/bitcoind/http/bchn-notfound404.http
+    data/bitcoind/http/bchn-ok10.http
+    data/bitcoind/http/bchn-ok11.http
+    data/bitcoind/http/bchn-unauthorized401.http
+    data/bitcoind/http/bchn-warmup.http
+    data/bitcoind/http/core-batch11.http
+    data/bitcoind/http/core-error500.http
+    data/bitcoind/http/core-forbidden403.http
+    data/bitcoind/http/core-notfound404.http
+    data/bitcoind/http/core-ok10.http
+    data/bitcoind/http/core-ok11.http
+    data/bitcoind/http/core-unauthorized401.http
+    data/bitcoind/http/core-warmup.http
     README.md
     CHANGELOG.md
 

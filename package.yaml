@@ -21,6 +21,7 @@ extra-source-files:
   - data/*.json
   - data/*.txt
   - data/bitcoind/*.json
+  - data/bitcoind/http/*.http
   - README.md
   - CHANGELOG.md
 # -Wall holds -Wincomplete-uni-patterns and -Wincomplete-record-updates since

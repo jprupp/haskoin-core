@@ -33,9 +33,13 @@
 --
 -- = How a call goes
 --
--- Each call, or batch of calls, is one request of HTTP\/1.0 on a
+-- Each call, or batch of calls, is one request of HTTP\/1.1 on a
 -- connection of its own, to a TCP port or a Unix socket
--- ("Haskoin.Bitcoind.Endpoint", "Haskoin.Bitcoind.Rpc.Http"). Neither node
+-- ("Haskoin.Bitcoind.Endpoint"), and its answer is read by its
+-- @Content-Length@, complete when its last byte has come: a fraction of a
+-- millisecond on the same machine ("Haskoin.Bitcoind.Rpc.Http" says why
+-- that framing and not the end of the connection, which cost 50 ms a call
+-- on Bitcoin Core). Neither node
 -- serves its RPC on a Unix socket, so that is a relay in front of its port.
 -- The credentials are a user and a password, or the cookie file that the
 -- node writes at each start, read again for every request, so that a node
@@ -88,13 +92,13 @@ import Data.ByteString.Char8 qualified as C
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import Haskoin.Bitcoind.Endpoint (Endpoint (..), connectEndpoint, describeEndpoint, receiveAll)
+import Haskoin.Bitcoind.Endpoint (Endpoint (..), connectEndpoint, describeEndpoint)
 import Haskoin.Bitcoind.Rpc.Answers
-import Haskoin.Bitcoind.Rpc.Http (HttpAnswer (..), httpRequest, parseHttpAnswer)
+import Haskoin.Bitcoind.Rpc.Http (AnswerFailure (..), HttpAnswer (..), httpRequest, readAnswer)
 import Haskoin.Bitcoind.Rpc.Methods
 import Haskoin.Bitcoind.Rpc.Protocol
 import Network.Socket (close)
-import Network.Socket.ByteString (sendAll)
+import Network.Socket.ByteString (recv, sendAll)
 
 -- | A node to call.
 data RpcConfig = RpcConfig
@@ -163,11 +167,11 @@ exchange cfg body =
           try (sendAll s (httpRequest host auth body)) >>= \case
             Left e -> return (Left (RpcCannotConnect (where' <> "the request was not sent: " <> ioText e)))
             Right () ->
-              try (receiveAll s) >>= \case
+              try (readAnswer (recv s 65536)) >>= \case
                 Left e -> return (Left (RpcNoAnswer (where' <> ioText e)))
-                Right bytes
-                  | B.null bytes -> return (Left (RpcNoAnswer (where' <> "the node closed the connection")))
-                  | otherwise -> return (either (Left . RpcMalformed) Right (parseHttpAnswer bytes))
+                Right (Left (AnswerCut why)) -> return (Left (RpcNoAnswer (where' <> why)))
+                Right (Left (AnswerBad why)) -> return (Left (RpcMalformed why))
+                Right (Right answer) -> return (Right answer)
   where
     where' = T.pack (describeEndpoint cfg.endpoint) <> ": "
     host = case cfg.endpoint of

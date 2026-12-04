@@ -49,7 +49,6 @@ module Haskoin.Bitcoind.Endpoint
     -- * Connections
     connectEndpoint,
     receiveExactly,
-    receiveAll,
   )
 where
 
@@ -132,13 +131,3 @@ receiveExactly sock = go []
           if B.null chunk
             then return Nothing
             else go (chunk : got) (n - B.length chunk)
-
--- | Every byte that comes on a connection until the other end closes it.
-receiveAll :: Socket -> IO ByteString
-receiveAll sock = B.concat . reverse <$> go []
-  where
-    go got =
-      recv sock 65536 >>= \case
-        chunk
-          | B.null chunk -> return got
-          | otherwise -> go (chunk : got)

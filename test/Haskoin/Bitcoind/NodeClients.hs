@@ -27,7 +27,7 @@ where
 import Control.Concurrent (forkIO, killThread, threadDelay)
 import Control.Concurrent.Chan (Chan, newChan, readChan, writeChan)
 import Control.Exception (bracket)
-import Control.Monad (unless, void)
+import Control.Monad (forM_, replicateM_, unless, void)
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -43,6 +43,7 @@ import Haskoin.Block.Common (BlockHash, headerHash, hexToBlockHash)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, txHash)
 import Haskoin.Util.Helpers (decodeHex)
+import GHC.Clock (getMonotonicTime)
 import System.Timeout (timeout)
 import Test.Hspec
 import Test.Podman (Address (..), Endpoint (..), socketInside)
@@ -115,6 +116,19 @@ nodeClientsSpec = do
     fmap headerHash header `shouldBe` Right tip
     fmap (\i -> (i.height, i.confirmations, i.next)) info `shouldBe` Right (height, 1, Nothing)
     fmap (fmap headerHash . decode . B.take 80) raw `shouldBe` Right (Right tip)
+  it "makes 200 calls in a few seconds over the Unix socket and over TCP" $ \n ->
+    -- A node that closes the connection late (Bitcoin Core, up to 50 ms
+    -- after its answer) costs each call that wait if the end of the
+    -- connection ends the answer: see costLimit.
+    forM_ ["rpc", "rpctcp"] $ \path -> do
+      let rpc = rpcAt n path
+      start <- getMonotonicTime
+      done <- timeout (30 * 1000000) (replicateM_ callCount (ok n (call rpc getBlockCount)))
+      end <- getMonotonicTime
+      let took = end - start
+      unless (done == Just () && took < costLimit) $
+        expectationFailure
+          (show callCount <> " calls over " <> path <> " took " <> show took <> " s, more than " <> show costLimit)
   it "gives each call of a batch its own error" $ \n -> do
     (count, missing) <- ok n (runBatch (rpcAt n "rpc") ((,) <$> one getBlockCount <*> one (getBlockHash 99999)))
     count `shouldSatisfy` isRight
@@ -247,6 +261,17 @@ nodeClientsSpec = do
             Left (RpcNoAnswer _) -> threadDelay 100000 >> waitStarted rpc2 (tries - 1)
             Left (RpcWarmingUp _ _) -> threadDelay 100000 >> waitStarted rpc2 (tries - 1)
             Left e -> expectationFailure (show e) >> return False
+
+-- | The calls of the test of the cost of a call, and the seconds that they
+-- may take. The answer read to the end of the connection (HTTP/1.0) cost
+-- 50.4 to 50.7 ms a call on Bitcoin Core, 10 s for 200, four times the
+-- limit; read by its Content-Length, a call took 0.22 ms over TCP and
+-- 0.46 ms through the relay on both nodes, 0.1 s for 200, a twenty-fifth.
+callCount :: Int
+callCount = 200
+
+costLimit :: Double
+costLimit = 2.5
 
 -- | The RPC of the node at an endpoint of its pod.
 rpcAt :: NodeUnderTest -> String -> RpcConfig

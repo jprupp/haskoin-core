@@ -17,6 +17,7 @@
 -- HTTP below were read with @curl --http1.0@ from the same nodes.
 module Haskoin.Bitcoind.RpcSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Aeson (Value (..), eitherDecodeFileStrict')
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -24,13 +25,22 @@ import Data.ByteString.Char8 qualified as C
 import Data.List (isInfixOf)
 import Data.Text qualified as T
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
-import Haskoin.Bitcoind.FakeServer (withHttpServer, withSocketFolder)
+import Haskoin.Bitcoind.FakeServer (withHttpServer, withHttpServerHolding, withSocketFolder)
 import Haskoin.Bitcoind.Rpc
-import Haskoin.Bitcoind.Rpc.Http (HttpAnswer (..), httpRequest, parseHttpAnswer)
+import Haskoin.Bitcoind.Rpc.Http
+  ( AnswerFailure (..),
+    Framing (..),
+    HttpAnswer (..),
+    HttpHead (..),
+    httpRequest,
+    parseHead,
+    parseHttpAnswer,
+  )
 import Haskoin.Bitcoind.Rpc.Protocol (batchCalls, decodeBatch, decodeSingle)
 import Haskoin.Block.Common (BlockHash, blockHashToHex, hexToBlockHash)
 import Haskoin.Transaction.Common (txHashToHex)
 import System.FilePath ((</>))
+import System.Timeout (timeout)
 import Test.Hspec
 import Test.QuickCheck
 
@@ -41,53 +51,93 @@ spec = do
   answersSpec
   clientSpec
 
--- | An answer of HTTP of the nodes, as it came.
-okBatch, unauthorized, notFound :: ByteString
-okBatch =
-  "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n\
-  \[{\"result\":101,\"error\":null,\"id\":0},\
-  \{\"result\":null,\"error\":{\"code\":-8,\"message\":\"Block height out of range\"},\"id\":1}]\n"
-unauthorized =
-  "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"jsonrpc\"\r\n\
-  \Content-Type: text/html; charset=ISO-8859-1\r\n\r\n"
-notFound =
-  "HTTP/1.0 404 Not Found\r\nContent-Type: application/json\r\n\r\n\
-  \{\"result\":null,\"error\":{\"code\":-32601,\"message\":\"Method not found\"},\"id\":0}\n"
+-- | Answers of HTTP that the nodes sent: the result of a batch, a refused
+-- password, an unknown method. They name the node, Bitcoin Core (@core@) or
+-- Bitcoin Cash Node (@bchn@).
+recordedHttp :: String -> IO ByteString
+recordedHttp name = B.readFile ("data/bitcoind/http" </> (name <> ".http"))
+
+-- | Each recorded answer of HTTP\/1.1, with its status.
+http11 :: [(String, Int)]
+http11 =
+  [ ("ok11", 200),
+    ("batch11", 200),
+    ("error500", 500),
+    ("notfound404", 404),
+    ("forbidden403", 403),
+    ("unauthorized401", 401),
+    ("warmup", 500)
+  ]
+
+nodes :: [String]
+nodes = ["core", "bchn"]
+
+-- | The bytes of an answer after its head.
+afterHead :: ByteString -> ByteString
+afterHead = B.drop 4 . snd . B.breakSubstring "\r\n\r\n"
+
+-- | Cut bytes into pieces at the given places.
+cutAt :: [Int] -> ByteString -> [ByteString]
+cutAt [] b = [b]
+cutAt (n : ns) b = let (x, y) = B.splitAt n b in x : cutAt ns y
 
 httpSpec :: Spec
 httpSpec = describe "Haskoin.Bitcoind.Rpc.Http" $ do
-  it "reads the answers of the nodes, which end with the connection" $ do
-    fmap (.status) (parseHttpAnswer okBatch) `shouldBe` Right 200
-    parseHttpAnswer unauthorized `shouldBe` Right HttpAnswer {status = 401, body = ""}
-    fmap (.status) (parseHttpAnswer notFound) `shouldBe` Right 404
-  it "checks a Content-Length when there is one" $ do
-    let answer n = "HTTP/1.1 200 OK\r\nContent-Length: " <> C.pack (show n) <> "\r\n\r\nabc"
-    parseHttpAnswer (answer (3 :: Int)) `shouldBe` Right HttpAnswer {status = 200, body = "abc"}
-    parseHttpAnswer (answer (4 :: Int)) `shouldSatisfy` isLeft'
-    parseHttpAnswer "HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\nabc" `shouldSatisfy` isLeft'
-  it "refuses chunks, which a server must not send to HTTP/1.0" $
-    parseHttpAnswer "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n"
-      `shouldSatisfy` isLeft'
-  it "refuses an answer cut before the end of its headers, or with no status" $ do
-    parseHttpAnswer "HTTP/1.0 200 OK\r\nContent-Type: appl" `shouldSatisfy` isLeft'
-    parseHttpAnswer "\r\n\r\n" `shouldSatisfy` isLeft'
-    parseHttpAnswer "SSH-2.0-OpenSSH\r\n\r\n" `shouldSatisfy` isLeft'
-  it "writes a request whose Content-Length is that of its body" $
+  it "reads every answer of HTTP/1.1 of both nodes by its Content-Length" $
+    forM_ nodes $ \node -> forM_ http11 $ \(name, code) -> do
+      bytes <- recordedHttp (node <> "-" <> name)
+      parseHttpAnswer [bytes] `shouldBe` Right HttpAnswer {status = code, body = afterHead bytes}
+      fmap (.framing) (parseHead (fst (B.breakSubstring "\r\n\r\n" bytes)))
+        `shouldBe` Right (ContentLength (B.length (afterHead bytes)))
+  it "reads an answer that comes in any pieces, and nothing past its Content-Length" $
+    property $ \(Positive a) (Positive b) -> ioProperty $ do
+      bytes <- recordedHttp "core-batch11"
+      let pieces = cutAt [a `mod` 97, b `mod` 61] bytes <> ["HTTP/1.1 200 OK\r\n"]
+      return (parseHttpAnswer pieces == Right HttpAnswer {status = 200, body = afterHead bytes})
+  it "reads an answer of HTTP/1.0, which has no Content-Length, to the end of the connection" $
+    forM_ nodes $ \node -> do
+      bytes <- recordedHttp (node <> "-ok10")
+      fmap (.framing) (parseHead (fst (B.breakSubstring "\r\n\r\n" bytes))) `shouldBe` Right UntilClose
+      parseHttpAnswer [bytes] `shouldBe` Right HttpAnswer {status = 200, body = afterHead bytes}
+  it "says that an answer cut short, in its head or its body, was cut" $
+    property $ \(NonNegative k) -> ioProperty $ do
+      bytes <- recordedHttp "bchn-error500"
+      let short = B.take (k `mod` B.length bytes) bytes
+      return $ case parseHttpAnswer [short] of
+        Left (AnswerCut _) -> True
+        _ -> False
+  it "reads an answer with no body after its head" $
+    parseHttpAnswer ["HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"]
+      `shouldBe` Right HttpAnswer {status = 204, body = ""}
+  it "refuses chunks, which neither node sends, and a Content-Length that is not one number" $ do
+    let bad = \case
+          Left (AnswerBad _) -> True
+          _ -> False
+    parseHttpAnswer ["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n"]
+      `shouldSatisfy` bad
+    parseHttpAnswer ["HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\nabc"] `shouldSatisfy` bad
+    parseHttpAnswer ["HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nabc"] `shouldSatisfy` bad
+    parseHttpAnswer ["HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabcd"]
+      `shouldSatisfy` bad
+    parseHttpAnswer ["\r\n\r\n"] `shouldSatisfy` bad
+    parseHttpAnswer ["SSH-2.0-OpenSSH\r\n\r\n"] `shouldSatisfy` bad
+  it "writes a request of HTTP/1.1 that asks to close, with the Content-Length of its body" $
     property $ \(ASCIIString s) ->
       let body = C.pack s
           request = httpRequest "localhost" "Basic x" body
           (headers, rest) = B.breakSubstring "\r\n\r\n" request
        in B.drop 4 rest == body
             && ("Content-Length: " <> C.pack (show (B.length body))) `B.isInfixOf` headers
-            && "POST / HTTP/1.0\r\n" `B.isPrefixOf` request
+            && "\r\nConnection: close\r\n" `B.isInfixOf` headers
+            && "POST / HTTP/1.1\r\n" `B.isPrefixOf` request
 
 protocolSpec :: Spec
 protocolSpec = describe "Haskoin.Bitcoind.Rpc.Protocol" $ do
   it "reads a batch of answers, each with its result or its error" $ do
     let b = (,) <$> one getBlockCount <*> one (getBlockHash 9999)
-    answer <- either (fail . show) return (parseHttpAnswer okBatch)
+    answer <- either (fail . show) return . parseHttpAnswer . pure =<< recordedHttp "bchn-batch11"
     decodeBatch b answer.status answer.body
-      `shouldBe` Right (Right 101, Left (RpcNodeError (-8) "Block height out of range"))
+      `shouldBe` Right (Right 0, Left (RpcNodeError (-8) "Block height out of range"))
   it "matches the answers of a batch to the calls by their ids, not their places" $
     property $ \(Shuffled order) ->
       let n = length order
@@ -105,7 +155,7 @@ protocolSpec = describe "Haskoin.Bitcoind.Rpc.Protocol" $ do
   it "reads a node that warms up apart from other errors" $ do
     let warming = "{\"result\":null,\"error\":{\"code\":-28,\"message\":\"Loading block index\226\128\166\"},\"id\":0}"
     decodeSingle getBlockCount 500 warming `shouldBe` Left (RpcWarmingUp (-28) "Loading block index\8230")
-    missing <- either (fail . show) return (parseHttpAnswer notFound)
+    missing <- either (fail . show) return . parseHttpAnswer . pure =<< recordedHttp "core-notfound404"
     decodeSingle getBlockCount missing.status missing.body
       `shouldBe` Left (RpcNodeError (-32601) "Method not found")
   it "reads a refusal of the credentials, and a status with no JSON-RPC" $ do
@@ -223,13 +273,15 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
       r <- call (config path (UserPassword "test" (password "test"))) getBlockCount
       r `shouldBe` Right 101
   it "sends Basic credentials of the user and password" $ do
+    unauthorized <- recordedHttp "core-unauthorized401"
     let check request
           | "Authorization: Basic dGVzdDpzZWNyZXQ=\r\n" `B.isInfixOf` request = return okSingle
           | otherwise = return unauthorized
     withHttpServer check $ \path -> do
       call (config path (UserPassword "test" (password "secret"))) getBlockCount `shouldReturn` Right 101
       call (config path (UserPassword "test" (password "wrong"))) getBlockCount `shouldReturn` Left RpcUnauthorized
-  it "reads the cookie file for each request, so that a new cookie is used" $
+  it "reads the cookie file for each request, so that a new cookie is used" $ do
+    unauthorized <- recordedHttp "bchn-unauthorized401"
     withSocketFolder $ \dir -> do
       let cookie = dir </> ".cookie"
           check request
@@ -245,10 +297,11 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
         B.writeFile cookie "no colon"
         call cfg getBlockCount >>= (`shouldSatisfy` cannotConnect)
   it "makes a batch in one request, and none for an empty batch" $ do
+    okBatch <- recordedHttp "core-batch11"
     withHttpServer (const (return okBatch)) $ \path -> do
       let b = (,) <$> one getBlockCount <*> one (getBlockHash 9999)
       runBatch (config path noAuth) b
-        `shouldReturn` Right (Right 101, Left (RpcNodeError (-8) "Block height out of range"))
+        `shouldReturn` Right (Right 0, Left (RpcNodeError (-8) "Block height out of range"))
     runBatch (config "/nonexistent/rpc.sock" noAuth) (pure ()) `shouldReturn` Right ()
   it "says that it cannot connect, without an exception" $ do
     r <- call (config "/nonexistent/rpc.sock" noAuth) getBlockCount
@@ -256,13 +309,25 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
   it "says that a node that closes without an answer may have run the call" $
     withHttpServer (const (return "")) $ \path ->
       call (config path noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
+  it "says the same of an answer cut short by a node that dies" $
+    withHttpServer (const (return (B.dropEnd 5 okSingle))) $ \path ->
+      call (config path noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
+  it "has the answer when its last byte comes, with the connection still open" $
+    withHttpServerHolding okSingle $ \path ->
+      timeout 5000000 (call (config path noAuth) getBlockCount) `shouldReturn` Just (Right 101)
+  it "refuses an answer in chunks as malformed" $ do
+    let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n101\r\n0\r\n\r\n"
+    withHttpServer (const (return chunked)) $ \path ->
+      call (config path noAuth) getBlockCount >>= (`shouldSatisfy` malformed)
   it "never shows a password, in a configuration or an error" $
     property $ \(ASCIIString s) ->
       let secret = "pw-" <> s
           cfg = RpcConfig (TcpEndpoint "localhost" 1) (UserPassword "u" (password (T.pack secret)))
        in not (secret `isInfixOf` show cfg)
   where
-    okSingle = "HTTP/1.0 200 OK\r\n\r\n{\"result\":101,\"error\":null,\"id\":0}\n"
+    okSingle =
+      "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 35\r\nConnection: close\r\n\r\n\
+      \{\"result\":101,\"error\":null,\"id\":0}\n"
     config path = RpcConfig (UnixEndpoint path)
     noAuth = UserPassword "test" (password "test")
     cannotConnect = \case
@@ -270,6 +335,9 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
       _ -> False
     noAnswer = \case
       Left (RpcNoAnswer _) -> True
+      _ -> False
+    malformed = \case
+      Left (RpcMalformed _) -> True
       _ -> False
 
 -- | The path of a recorded answer.

@@ -12,6 +12,7 @@
 module Haskoin.Bitcoind.FakeServer
   ( withSocketFolder,
     withHttpServer,
+    withHttpServerHolding,
     withPublisher,
     Publisher (..),
   )
@@ -80,6 +81,17 @@ withHttpServer answer act = withSocketFolder $ \dir -> do
       case [C.drop 15 l | l <- C.lines (C.filter (/= '\r') headers), "Content-Length:" `B.isPrefixOf` l] of
         [v] -> fst <$> C.readInt (C.dropWhile (== ' ') v)
         _ -> Nothing
+
+-- | An HTTP server at a socket of a new folder that sends the same answer
+-- to every request and then keeps the connection open until the client
+-- closes it: a client that waits for the end of the connection to end the
+-- answer waits for ever.
+withHttpServerHolding :: ByteString -> (FilePath -> IO a) -> IO a
+withHttpServerHolding answer act = withSocketFolder $ \dir -> do
+  let path = dir </> "rpc.sock"
+  serving path (\conn -> sendAll conn answer >> drain conn) (act path)
+  where
+    drain conn = recv conn 65536 >>= \chunk -> if B.null chunk then return () else drain conn
 
 -- | What a scripted publisher saw, and what it does.
 data Publisher = Publisher
