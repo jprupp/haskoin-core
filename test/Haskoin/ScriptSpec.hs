@@ -31,6 +31,7 @@ import Haskoin.Script
 import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
+import StdVerify
 import Test.HUnit as HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck

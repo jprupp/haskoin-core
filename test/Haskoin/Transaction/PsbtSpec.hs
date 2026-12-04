@@ -43,6 +43,7 @@ import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Numeric (showHex)
+import StdVerify
 import System.Environment (lookupEnv)
 import System.Timeout (timeout)
 import Test.Hspec

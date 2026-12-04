@@ -1,17 +1,17 @@
-# Signing and verifying transactions
+# Signing transactions
 
-The signer and the verifier of whole transactions: `signTx`, `signInput`,
-`verifyStdTx`, `judgeInputs` (`Haskoin.Transaction.Builder` and
-`Builder.Sign`) and the digests they use (`Haskoin.Script.SigHash`,
-`Haskoin.Transaction.Taproot`). The PSBT code has its own file.
+The signer of whole transactions: `signTx`, `signInput`, `mergeTxs`
+(`Haskoin.Transaction.Builder` and `Builder.Sign`) and the digests they use
+(`Haskoin.Script.SigHash`, `Haskoin.Transaction.Taproot`). The PSBT code has
+its own file. The verifier `verifyStdTx` is a test oracle of the suite only
+(`test/StdVerify.hs`): the library validates nothing.
 
 ## Cost
 
 - A new digest for an input: the function that ends in `With`, on the hashes
   that the inputs share: `spent.sigHashes` and `spent.taproot` of
-  `SpentCoins` in the verifier and `judgeInputs`, `sigHashes` and
-  `taprootCoins` in `signTx`. A function that takes the `Tx` hashes it whole.
-- A new read of an input by its index in `verifyInput` or `judge`: the
+  `SpentCoins` in the oracle, `sigHashes` and `taprootCoins` in `signTx`. A function that takes the `Tx` hashes it whole.
+- A new read of an input by its index in `verifyInput` of the oracle: the
   vectors `spent.coins` and `spent.spends`. `!!` or `length` on a list of
   the transaction, for each input, takes time by the square of the inputs.
 - `signTx` signs each input on its input script and witness stack

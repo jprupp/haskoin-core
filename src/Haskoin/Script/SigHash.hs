@@ -395,8 +395,7 @@ buildOutputs txos i sh
 --   takes off the script. "Haskoin.Script.CashToken" reads the prefix.
 --
 -- * Schnorr signatures as a t'TxSignature'. They are verified by
---   'Haskoin.Crypto.Signature.verifyCashSchnorr', and by
---   'Haskoin.Transaction.Builder.judgeInputs' in an input.
+--   'Haskoin.Crypto.Signature.verifyCashSchnorr'.
 --
 -- Fails when the input index is not an index of the transaction.
 --

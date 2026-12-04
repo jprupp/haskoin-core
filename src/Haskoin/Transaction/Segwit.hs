@@ -118,7 +118,7 @@ viewWitnessProgram net so witness = case so of
 --
 -- A 'ScriptOutput' does not keep the bytes of a script: see 'decodeOutput'.
 -- The caller only has 'encodeOutput' of the value returned here to hash
--- and to sign, as 'Haskoin.Transaction.Builder.verifyStdInput' does. So a
+-- and to sign, as the signer does. So a
 -- witness script that 'encodeOutput' would write back as other bytes is
 -- refused, as 'decodeInput' refuses such a redeem script. If one was read,
 -- a spend would verify although its witness script is not the one the coin
