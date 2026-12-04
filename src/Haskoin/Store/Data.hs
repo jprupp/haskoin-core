@@ -1974,10 +1974,12 @@ instance FromJSON MempoolHealth where
 -- Four fields say that, and each fails the health of the store ('isOK')
 -- when it is false: 'rpc', 'zmq', @synced@ and 'following'.
 --
--- Two fields are facts of how the store is set up, not health: whether it
--- runs its node itself ('embedded') and whether it reads the block files of
--- its node ('shared'). They are here so that an operator reads the whole
--- picture of the node in one place; neither is ever wrong.
+-- One field is a fact of how the store is set up, not health: whether it
+-- runs its node itself ('embedded'). It is here so that an operator reads
+-- the whole picture of the node in one place; it is never wrong. The store
+-- always reads the block files of its local node and keeps none of its own,
+-- so that says nothing and has no field. A JSON that still has @shared@
+-- reads, as for any key this type does not know: the key is ignored.
 --
 -- Each field that says yes or no is a boolean named by one word, true
 -- when all is well, so a client reads @ok@, or the one field it cares for,
@@ -2021,11 +2023,7 @@ data NodeHealth = NodeHealth
     -- | the store runs the node itself, in a container that lives as long
     -- as the store; false for a node that runs apart from the store and
     -- that the store was given the addresses of. A fact, not health
-    embedded :: !Bool,
-    -- | the store reads the block files of its node and keeps none of its
-    -- own; false for a store that keeps block files of its own, as one
-    -- must whose node is on another machine. A fact, not health
-    shared :: !Bool
+    embedded :: !Bool
   }
   deriving (Show, Eq, Generic, NFData)
 
@@ -2048,7 +2046,6 @@ instance ToJSON NodeHealth where
       ]
         <> ["stop" .= r | Just r <- [n.stop]]
         <> [ "embedded" .= n.embedded,
-             "shared" .= n.shared,
              "ok" .= isOK n,
              "text" .= nodeText n
            ]
@@ -2067,7 +2064,6 @@ instance FromJSON NodeHealth where
         (True, Just _) -> fail "a node section that follows has no stop reason"
         (False, Nothing) -> fail "a node section that does not follow needs its stop reason"
       embedded <- o .: "embedded"
-      shared <- o .: "shared"
       return NodeHealth {..}
 
 -- | Health of the store, as returned by @\/health@. It is healthy if it
@@ -2352,7 +2348,7 @@ mempoolText m =
     isAre = if m.known == 1 then "is" else "are"
 
 -- | How the store stands with its node, a t'NodeHealth', for people: each of
--- its four checks, then how the store is set up with it.
+-- its four checks, then whether the store runs it.
 nodeText :: NodeHealth -> Text
 nodeText n =
   T.unwords
@@ -2360,10 +2356,7 @@ nodeText n =
       if n.zmq then "Its ZeroMQ messages arrive, with no gap left to repair." else noZmqText,
       if n.synced then "It is out of its initial block download." else downloadText,
       maybe "The store follows the node's chain." notFollowingText n.stop,
-      if n.embedded then "The store runs the node itself." else "The node runs apart from the store.",
-      if n.shared
-        then "The store reads the node's block files and keeps none of its own."
-        else "The store keeps block files of its own."
+      if n.embedded then "The store runs the node itself." else "The node runs apart from the store."
     ]
 
 -- | What is wrong with the node of a store, for the text of the whole store

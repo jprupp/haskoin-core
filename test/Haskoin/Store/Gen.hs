@@ -183,7 +183,6 @@ instance Arbitrary NodeHealth where
       <*> arbitrary
       <*> frequency [(1, Just . cs <$> listOf1 arbitraryPrintableChar), (3, return Nothing)]
       <*> arbitrary
-      <*> arbitrary
 
 instance Arbitrary HealthCheck where
   arbitrary =

@@ -1387,8 +1387,8 @@ still takes its blocks; false once its follower has stopped, and then a
 `stop` text, written only then, gives the follower's reason), its database keeps up
 with the node's headers (`blocks`), the best header is recent and the
 database takes writes. A client that finds it unhealthy should use another
-store until it is healthy again. `embedded` and `shared` of the `node`
-section say how the store is set up with its node, and are not health; nor
+store until it is healthy again. `embedded` of the `node`
+section says whether the store runs its node, and is not health; nor
 are `mempool`, `last-tx`, `pending-txs` and `redis`, which each say what
 they found. Every check has a `text` for people; a program reads
 the booleans.

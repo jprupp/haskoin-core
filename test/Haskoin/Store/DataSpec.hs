@@ -117,8 +117,7 @@ spec = do
               zmq = True,
               synced = True,
               stop = Nothing,
-              embedded = True,
-              shared = True
+              embedded = True
             }
         mempoolFull =
           MempoolHealth {dirty = False, known = 0, held = 0, synced = True, primed = True}
@@ -158,7 +157,6 @@ spec = do
                 "synced" A..= True,
                 "following" A..= True,
                 "embedded" A..= True,
-                "shared" A..= True,
                 "ok" A..= True,
                 "text" A..= nodeText nodeUp
               ]
@@ -193,13 +191,12 @@ spec = do
       nodeText nodeUp
         `shouldBe` "The node answers its RPC. Its ZeroMQ messages arrive, with no gap left to repair. \
                    \It is out of its initial block download. The store follows the node's chain. \
-                   \The store runs the node itself. The store reads the node's block files and keeps none of its own."
-      nodeText nodeUp {rpc = False, embedded = False, shared = False}
+                   \The store runs the node itself."
+      nodeText nodeUp {rpc = False, embedded = False}
         `shouldBe` "The node does not answer its RPC: the store can read nothing more from it until it does. \
                    \Its ZeroMQ messages arrive, with no gap left to repair. \
                    \It is out of its initial block download. The store follows the node's chain. \
-                   \The node runs apart from the store. \
-                   \The store keeps block files of its own."
+                   \The node runs apart from the store."
     it "fails the health when the node does not answer, and says why first" $ do
       let h = bare {node = Just nodeUp {rpc = False}, blocks = BlockHealth 100 10 2}
       isOK h `shouldBe` False
@@ -222,8 +219,7 @@ spec = do
                 zmq = True,
                 synced = False,
                 stop = Nothing,
-                embedded = True,
-                shared = True
+                embedded = True
               }
           h = bare {node = Just node'}
       isOK h `shouldBe` False
@@ -237,7 +233,7 @@ spec = do
         `shouldBe` "The store is not healthy. The store no longer follows the node's chain: \
                    \its follower has stopped, and it takes no new block. Reason: the node is pruned"
     it "counts the setup of the node as facts, not health" $ do
-      let h = bare {node = Just nodeUp {embedded = False, shared = False}}
+      let h = bare {node = Just nodeUp {embedded = False}}
       isOK h `shouldBe` True
       healthText h `shouldBe` healthText bare
     it "reads what a store wrote before there was a node section" $

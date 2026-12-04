@@ -212,9 +212,10 @@ instances besides `Serial`.
     `following` (the store still takes its blocks; false once its follower
     has stopped, and then `stop`, a text written only then, holds the
     follower's reason; the Haskell record has `stop :: Maybe Text` and the
-    function `following`), which fail `isOK` when false, and `embedded` (the store runs the node)
-    and `shared` (the store reads the node's block files), which are facts,
-    not health; and `nodeText`. The `headers` of `BlockHealth` are the
+    function `following`), which fail `isOK` when false, and `embedded` (the store runs the node),
+    which is a fact, not health (the store always reads its local node's
+    block files, so there is no field for that, and a `shared` key in a JSON
+    is ignored); and `nodeText`. The `headers` of `BlockHealth` are the
     node's.
 
 - **Clients of the full node, `Haskoin.Bitcoind.Rpc` and `Haskoin.Bitcoind.Zmq`.**
