@@ -5,12 +5,13 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jprupp/haskoin-core/blob/master/LICENSE)
 
 Haskoin Core is a Bitcoin and Bitcoin Cash library for Haskell. It covers keys,
-addresses, scripts, transactions, signing, PSBTs and blocks as data.
+addresses, scripts, transactions, signing, PSBTs and blocks as data, and the
+data formats and the client of [Haskoin Store](https://github.com/jprupp/haskoin-store).
 
-It does no I/O of its own. It never opens a socket or writes a file. You can use
-it in a wallet or a block explorer, and bring your own storage. It does not
-speak to peers, keep a chain or validate blocks: a node (bitcoind) does that,
-and a program asks it.
+Apart from the client of the store, it does no I/O of its own: it never opens
+a socket or writes a file. You can use it in a wallet or a block explorer, and
+bring your own storage. It does not speak to peers, keep a chain or validate
+blocks: a node (bitcoind) does that, and a program asks it.
 
 - [API documentation](https://hackage.haskell.org/package/haskoin-core)
 - [Changelog](https://github.com/jprupp/haskoin-core/blob/master/CHANGELOG.md)
@@ -50,6 +51,8 @@ and a program asks it.
 - **Blocks.** Blocks and headers as data: serialization, hashes, the compact
   target, the Merkle root, the subsidy.
 - **Bloom.** BIP-37 Bloom filters and the match of a transaction against one.
+- **Haskoin Store.** The types of its REST API, with their JSON and binary
+  forms, its requests, and a client for it.
 - **Testing.** QuickCheck generators for the library's types.
 
 ### What is not included
@@ -58,8 +61,9 @@ and a program asks it.
   of blocks and of the scripts of transactions.** A node does that: run
   bitcoind (Bitcoin Core or Bitcoin Cash Node) and ask it. The code that did
   it here is kept, unreleased, on the branch `validation` of this repository.
-- **Address and transaction indexing.** Use
-  [haskoin-store](https://github.com/jprupp/haskoin-store).
+- **Address and transaction indexing.** Run
+  [haskoin-store](https://github.com/jprupp/haskoin-store), and talk to it
+  with the client here.
 - **Signet, output descriptors, Miniscript and MuSig2.**
 - **Signing with Schnorr signatures, `SIGHASH_UTXOS` and token outputs of
   Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature, of one key
@@ -1186,6 +1190,117 @@ gives the filter with the outputs that it follows added, as a node does
 because Bitcoin Cash Node matches the locking script of an output that
 carries tokens, and a bare multisig of at most 16 keys.
 
+### Haskoin Store: its data and its client
+
+[Haskoin Store](https://github.com/jprupp/haskoin-store) indexes the chain of
+a node and serves it over a REST API. Three modules hold what a program needs
+to talk to it, and what the store itself writes and reads. They are separate
+imports: `import Haskoin` does not bring them in.
+
+- `Haskoin.Store.Data`: the types that the server answers with (blocks,
+  transactions, balances, unspent outputs, extended public keys, health
+  checks, events, and the Blockchain.info compatible formats), with their
+  JSON. The types that the server keeps in its database also have a binary
+  encoding, for the server's own use.
+- `Haskoin.Store.WebCommon`: the requests of the API, one type per endpoint,
+  with their paths and parameters.
+- `Haskoin.Store.WebClient`: `apiCall`, which sends a request and reads the
+  answer, and `apiEvents`, which listens to the events of a server. This is
+  the one part of the library that does I/O: HTTP, through wreq.
+
+The types and the client live with the rest of the library, rather than in a
+package of their own (haskoin-store-data, up to 5.0.0), so that a wallet that
+reads balances from a store and signs with this library depends on one
+package, and the store and its clients cannot use two versions of the types
+of the chain.
+
+```haskell
+import Haskoin.Store.WebClient
+
+-- the requests go to https://api.haskoin.com/btc/...
+let cfg = ApiConfig {net = btc, host = "https://api.haskoin.com/", socket = Nothing}
+addr <- maybe (fail "not an address") pure (textToAddr btc "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
+balance <- apiCall cfg (GetAddrBalance addr)
+print balance
+```
+
+The client appends the name of the network to the host, as in the layout of
+api.haskoin.com; `def` of `Data.Default` is that host on Bitcoin Cash. The API
+speaks JSON, and so does the client. Errors come back as `Left` an `Except`. A
+store on the same machine may listen on a Unix socket (`--socket`): give its
+path in `socket`, and every request goes to it, whatever host the URL names:
+
+```haskell
+let local = ApiConfig {net = btc, host = "http://localhost/", socket = Just "/run/haskoin-store/web.sock"}
+```
+
+#### Tokens of Bitcoin Cash in the store
+
+On Bitcoin Cash an output can hold tokens (CashTokens), written at the front
+of its script field. `scriptTokens net script` reads them from the script of
+a `StoreOutput`, a `StoreInput` or an `Unspent`, which have no field of their
+own for them. Their JSON has a `token` field on the Bitcoin Cash networks:
+the category, the fungible amount as a string, and the non-fungible token,
+or `null`. On Bitcoin the field is not there.
+
+The token requests:
+
+- `GetAddrTokens address` (`/address/:address/tokens`): a `TokenBalance` for
+  each category that the address holds;
+- `GetTokenHolders category limit offset` (`/token/:category/holders`): a
+  `TokenBalance` for each address that holds the category;
+- `GetTokenUnspent category limits` (`/token/:category/unspent`): the
+  `Unspent` outputs that hold it, newest first;
+- `GetTokenTxs category limits` (`/token/:category/transactions`): the
+  `TxRef`s that moved it, newest first.
+
+A `TokenBalance` counts the mempool, as a `Balance` does: `confirmedTokens`
+is what blocks hold and the mempool does not spend, and `unconfirmedTokens`
+what the mempool adds, so their sum is what the address holds now. `nfts`
+counts its non-fungible tokens, `tokenUtxo` the unspent outputs that hold
+the category, `tokenTxs` the transactions that moved it to or from the
+address, and `receivedTokens` every fungible token it ever received. A
+category is the `TxHash` of the transaction whose output 0 the first
+transaction of the tokens spent. On Bitcoin the server answers these
+requests with empty lists.
+
+#### Events
+
+`apiEvents` calls a function with each new block and each transaction that
+enters or leaves the mempool, for as long as the function answers `True`.
+After a lost connection, `apiEventsAfter` takes up from the last event
+heard, so nothing is missed; if the server no longer has that event it
+answers `ThingNotFound`, and the client reads what it follows again.
+
+Over the WebSocket at `/events` a client can also choose the transactions
+it hears about. `EventCommand` is what it sends: addresses to watch,
+extended public keys (one command for each type of address), or a Bloom
+filter (see [Bloom filters](#bloom-filters)), each a JSON object sent in a
+text frame. The library has no WebSocket client of its own; send the
+command with the one you use:
+
+```haskell
+import Haskoin.Store.Data (EventCommand (..))
+
+-- a text frame: {"type":"watch","addresses":["bc1q..."]}
+let frame = marshalJSON btc (EventWatch [addr])
+```
+
+An address that has no text form on the network (a SegWit address on
+Bitcoin Cash, say) cannot be written in JSON: the field holds `null`, or is
+left out where it is optional. The store never makes such an address, since
+it takes them from the scripts of the network. Blocks are always told. A
+connection that has sent no command hears of every transaction, unless its
+URL says what to watch, or `quiet=true` for blocks alone.
+
+The JSON of every type, for a client in another language, is in
+[`swagger.yaml`](https://github.com/jprupp/haskoin-store/blob/master/swagger.yaml)
+in the haskoin-store repository. The tests check every type by law: JSON
+round-trips, the fast encoders write the same JSON as `toJSON`, the client
+reads what the server writes, the binary encodings of the database
+round-trip and agree between `Serial`, cereal and binary, on good bytes and
+on bad ones, and the format of the basic types is pinned.
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -1200,6 +1315,9 @@ modules you need, or to import it qualified.
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
 | `Haskoin.Network`                      | Network constants, compact sizes, Bloom filters                       |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
+| `Haskoin.Store.Data`                   | The types of Haskoin Store and their JSON (separate import)           |
+| `Haskoin.Store.WebCommon`              | The requests of the API of Haskoin Store (separate import)            |
+| `Haskoin.Store.WebClient`              | The HTTP client of Haskoin Store (separate import)                    |
 | `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT         |
 | `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)    |
 | `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                    |

@@ -35,7 +35,9 @@ RPC (`getblockheader`, `getblockchaininfo`, `gettxoutproof`,
 `testmempoolaccept`) answers what these did. Code that used them stays on
 3.0.1.
 
-**What you keep, and gain.** Everything a wallet needs is here, signing
+**What you keep, and gain.** **The data formats and the client of Haskoin
+Store, which were the package haskoin-store-data, are now in this one**
+(see "Added"). Everything a wallet needs is here, signing
 and its checks included (`signTx`, `verifyStdTx`, `judgeInputs`,
 `Haskoin.Transaction.Judge`), with the changes of "Breaking changes" and
 "Changed": most functions that raised an error out of pure code say so in
@@ -58,7 +60,8 @@ takes a required type argument. secp256k1-haskell 3.1.1 or later (from
 Hackage), and libsecp256k1 0.4.0 or later with its `ellswift` module, which
 that binding links: Ubuntu 24.04 ships libsecp256k1 0.2.0, which is too old;
 Ubuntu 26.04, Fedora, Homebrew and Nixpkgs ship versions with the module.
-The library no longer depends on `network`.
+The client of Haskoin Store (below) brings the dependencies `wreq`, `lens`,
+`http-client`, `http-types` and `network`.
 
 **No monad transformer.** The library no longer depends on `mtl` or
 `transformers`, and no function takes or gives a transformer (conduits
@@ -173,6 +176,22 @@ returns `Maybe ByteString`. `SerialBox` asks for `Serialize` and `Binary`
 instances besides `Serial`.
 
 ### Added
+
+- **The data formats and the client of Haskoin Store,
+  `Haskoin.Store.Data`, `Haskoin.Store.WebCommon` and
+  `Haskoin.Store.WebClient`, from the package haskoin-store-data, whose
+  last version, 5.0.0, they are, under the same names.** The types that
+  the server answers with and keeps in its database, with their JSON and
+  binary forms, the requests of its REST API, and `apiCall` and
+  `apiEvents`. haskoin-store-data was released from the haskoin-store
+  repository up to 1.8.1, then on its own, with the version of
+  haskoin-core it needed: 5.0.0 was for haskoin-core 4.0.0, and its last
+  changes were the typed `consensus` of the health check, the booleans
+  `synced`, `sourced` and `primed` of the health of the mempool, and
+  `null` in the JSON for an address with no text on its network. A program
+  that used both packages drops haskoin-store-data and keeps its imports.
+  The client is the one part of this library that does I/O. Its specs run
+  in this suite.
 
 - **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
   addresses of an extended key and of a public key hold, and

@@ -1,0 +1,4527 @@
+{-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE NoFieldSelectors #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE DeriveAnyClass #-}
+{-# LANGUAGE RecordWildCards #-}
+
+-- |
+-- Module      : Haskoin.Store.Data
+-- Copyright   : (c) Haskoin Developers
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- Data types of Haskoin Store: what it stores in its database and what its API
+-- returns.
+--
+-- Most types have three encodings:
+--
+-- * binary ('Serial', 'Binary' and 'Serialize' instances), for the types that
+--   the server keeps in its database and its caches, and only for those;
+-- * JSON ('ToJSON' and 'FromJSON' instances), the encoding of the API;
+-- * for types that contain addresses, JSON functions that take the t'Network'
+--   (the @marshal@ functions of 'MarshalJSON'), since the text form of an
+--   address depends on the network.
+--
+-- The binary encoding is written once for each type, in its 'Serial'
+-- instance, for any monad. The server reads a record from its database for
+-- every transaction, balance and unspent output that it returns, and writes
+-- one for each that it imports, so the 'Serialize' instances of these types
+-- do not run that code through the builder and the continuations of cereal:
+-- they run it on a buffer directly, with 'putDirect' and 'getDirect' of
+-- "Haskoin.Util.Direct", which give the same bytes and the same errors. The
+-- smallest records, of two or three fields, are only read that way: the
+-- builder writes them for less than a buffer of their own would cost. At
+-- @-O2@, a transaction record is written in a quarter of the time that way
+-- and read in a third of it. To write or read a record on its own,
+-- 'encodeSerial' and 'decodeSerial' of haskoin-core are cheaper still,
+-- because @encode@ of cereal allocates a buffer of 4 kB before it writes
+-- anything. The 'Serial' methods are marked @INLINEABLE@ so that GHC can
+-- compile them for those functions wherever they are called.
+--
+-- Types whose names start with @Binfo@ belong to the API compatible with
+-- Blockchain.info.
+--
+-- These types live in haskoin-core, apart from the server, so that clients
+-- of the API can use them without depending on RocksDB, Redis or the
+-- server, and so that the server and its clients share one version of the
+-- types of the chain. They were the package @haskoin-store-data@ up to
+-- 5.0.0.
+--
+-- Values that refer to positions in the chain sort newest first: the binary
+-- encoding of t'BlockRef' stores inverted heights and times, and mempool positions
+-- sort before confirmed ones. That is the order in which wallets and explorers
+-- want history, so database scans return it directly.
+module Haskoin.Store.Data
+  ( -- * Address Balances
+    Balance (..),
+    zeroBalance,
+    nullBalance,
+
+    -- * Tokens
+    TokenBalance (..),
+    zeroTokenBalance,
+    scriptTokens,
+
+    -- * Block Data
+    BlockData (..),
+    confirmed,
+
+    -- * Transactions
+    TxRef (..),
+    TxData (..),
+    txDataFee,
+    isCoinbaseTx,
+    Transaction (..),
+    transactionData,
+    fromTransaction,
+    toTransaction,
+    toTransactionWithId,
+    StoreInput (..),
+    isCoinbase,
+    StoreOutput (..),
+    Prev (..),
+    Spender (..),
+    BlockRef (..),
+    UnixTime,
+    getUnixTime,
+    putUnixTime,
+    BlockPos,
+
+    -- * Unspent Outputs
+    Unspent (..),
+
+    -- * Extended Public Keys
+    XPubSpec (..),
+    XPubBal (..),
+    XPubUnspent (..),
+    XPubSummary (..),
+    DeriveType (..),
+    textToDeriveType,
+    deriveTypeToText,
+
+    -- * Other Data
+    TxId (..),
+    GenericResult (..),
+    SerialList (..),
+    RawResult (..),
+    RawResultList (..),
+    PeerInfo (..),
+    Healthy (..),
+    BlockHealth (..),
+    TimeHealth (..),
+    CountHealth (..),
+    MaxHealth (..),
+    DatabaseWrites (..),
+    DatabaseHealth (..),
+    MempoolHealth (..),
+    RefusalHealth (..),
+    ConsensusHealth (..),
+    HealthCheck (..),
+    healthText,
+    blocksText,
+    lastBlockText,
+    lastTxText,
+    pendingTxsText,
+    peersText,
+    databaseText,
+    mempoolText,
+    redisText,
+    Event (..),
+    EventCommand (..),
+    Except (..),
+
+    -- * Blockchain.info API
+    BinfoInfo (..),
+    BinfoBlockId (..),
+    parseBinfoBlockId,
+    BinfoTxId (..),
+    parseBinfoTxId,
+    encodeBinfoTxId,
+    BinfoFilter (..),
+    parseBinfoFilter,
+    BinfoMultiAddr (..),
+    BinfoShortBal (..),
+    BinfoBalance (..),
+    toBinfoAddrs,
+    BinfoRawAddr (..),
+    BinfoAddr (..),
+    parseBinfoAddr,
+    BinfoWallet (..),
+    BinfoUnspent (..),
+    binfoHexValue,
+    BinfoUnspents (..),
+    BinfoBlock (..),
+    toBinfoBlock,
+    BinfoTx (..),
+    relevantTxs,
+    toBinfoTx,
+    toBinfoTxSimple,
+    BinfoTxInput (..),
+    BinfoTxOutput (..),
+    BinfoSpender (..),
+    BinfoXPubPath (..),
+    BinfoBlockInfo (..),
+    toBinfoBlockInfo,
+    BinfoSymbol (..),
+    BinfoTicker (..),
+    BinfoRate (..),
+    BinfoHistory (..),
+    toBinfoHistory,
+    BinfoDate (..),
+    parseBinfoDate,
+    BinfoHeader (..),
+    BinfoMempool (..),
+    BinfoBlockInfos (..),
+  )
+where
+
+import Control.Applicative ((<|>))
+import Control.DeepSeq (NFData)
+import Control.Exception (Exception)
+import Control.Monad (guard, join, mzero, unless, when)
+import Data.Aeson
+  ( FromJSON (..),
+    ToJSON (..),
+    Value (..),
+    (.!=),
+    (.:),
+    (.:?),
+    (.=),
+  )
+import Data.Aeson qualified as A
+import Data.Aeson.Encoding qualified as A
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Pair, Parser)
+import Data.Binary (Binary (get, put))
+import Data.Bits (Bits (..))
+import Data.Bool (bool)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.Bytes.Get
+import Data.Bytes.Put
+import Data.Bytes.Serial
+import Data.Default (Default (..))
+import Data.Foldable (find, toList)
+import Data.Function (on)
+import Data.HashMap.Strict (HashMap)
+import Data.HashMap.Strict qualified as HashMap
+import Data.HashSet (HashSet)
+import Data.HashSet qualified as HashSet
+import Data.Hashable (Hashable (hashWithSalt))
+import Data.Int (Int32, Int64)
+import Data.IntMap qualified as IntMap
+import Data.IntMap.Strict (IntMap)
+import Data.Maybe
+  ( catMaybes,
+    fromMaybe,
+    isJust,
+    isNothing,
+    mapMaybe,
+    maybeToList,
+  )
+import Data.Sequence qualified as Seq
+import Data.Serialize (Serialize (..))
+import Data.String.Conversions (cs)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as T
+import Data.Time.Clock (UTCTime)
+import Data.Time.Clock.POSIX
+  ( posixSecondsToUTCTime,
+    utcTimeToPOSIXSeconds,
+  )
+import Data.Time.Format
+  ( defaultTimeLocale,
+    formatTime,
+    parseTimeM,
+  )
+import Data.Vector qualified as V
+import Data.Word (Word32, Word64, Word8)
+import GHC.Generics (Generic)
+import Haskoin
+import Haskoin.Util.Direct (getDirect, putDirect)
+import Text.Read (readMaybe)
+-- The fields of the records of the API, which record wildcards bind, have
+-- the names of these functions.
+import Prelude hiding (head, last, max, min, sequence)
+import Data.Ord qualified as Ord
+
+-- | Type of the addresses derived from an extended public key.
+data DeriveType
+  = -- | legacy pay-to-public-key-hash addresses (@legacy@, formerly
+    -- @normal@)
+    DeriveNormal
+  | -- | pay-to-witness-public-key-hash nested in pay-to-script-hash
+    -- (@compat@)
+    DeriveP2SH
+  | -- | native pay-to-witness-public-key-hash (@segwit@)
+    DeriveP2WPKH
+  deriving (Show, Eq, Generic, NFData)
+
+-- | Parse a derivation type from @legacy@, @compat@ or @segwit@.
+--
+-- @normal@ is read as @legacy@ too. It was the only name of legacy addresses
+-- up to version 1.8, and URLs and programs written then keep working; but
+-- "normal" says nothing about the kind of address, and suggests the others
+-- are not, which they have long been, hence the new name.
+textToDeriveType :: Text -> Maybe DeriveType
+textToDeriveType "legacy" = Just DeriveNormal
+textToDeriveType "normal" = Just DeriveNormal
+textToDeriveType "compat" = Just DeriveP2SH
+textToDeriveType "segwit" = Just DeriveP2WPKH
+textToDeriveType _ = Nothing
+
+-- | Text form of a derivation type: @legacy@, @compat@ or @segwit@.
+--
+-- Clients never send the default type, legacy, in a request (see
+-- @noDefBox@ in "Haskoin.Store.WebCommon"), so servers older than version
+-- 1.9, which do not know the name @legacy@, still understand every request.
+deriveTypeToText :: DeriveType -> Text
+deriveTypeToText DeriveNormal = "legacy"
+deriveTypeToText DeriveP2SH = "compat"
+deriveTypeToText DeriveP2WPKH = "segwit"
+
+instance Serial DeriveType where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize DeriveNormal = putWord8 0x00
+  serialize DeriveP2SH = putWord8 0x01
+  serialize DeriveP2WPKH = putWord8 0x02
+
+  deserialize =
+    getWord8 >>= \case
+      0x00 -> return DeriveNormal
+      0x01 -> return DeriveP2SH
+      0x02 -> return DeriveP2WPKH
+      x -> fail ("Unknown derivation type: " <> show x)
+
+instance Binary DeriveType where
+  put = serialize
+  get = deserialize
+
+instance Serialize DeriveType where
+  put = serialize
+  get = deserialize
+
+instance Default DeriveType where
+  def = DeriveNormal
+
+-- | Extended public key with the type of the addresses to derive from it.
+data XPubSpec = XPubSpec
+  { -- | the extended public key
+    key :: !XPubKey,
+    -- | type of addresses to derive
+    deriv :: !DeriveType
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance Hashable XPubSpec where
+  hashWithSalt i = hashWithSalt i . (.key.key)
+
+instance Serial XPubSpec where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize XPubSpec {key = k, deriv = t} = do
+    putWord8 k.depth
+    serialize k.parent
+    putWord32be k.index
+    serialize k.chain
+    putByteString k.key.get
+    serialize t
+  deserialize = do
+    depth <- getWord8
+    parent <- deserialize
+    index <- getWord32be
+    chain <- deserialize
+    -- The internal form of libsecp256k1, as the key was stored; pubKey
+    -- checks that it is one, which the raw constructor of secp256k1-haskell
+    -- 1.x did not
+    key <- maybe (fail "XPubSpec: not a public key") return . pubKey =<< getByteString 64
+    deriv <- deserialize
+    return XPubSpec {key = XPubKey {..}, deriv}
+
+instance Serialize XPubSpec where
+  put x = putDirect (serialize x)
+  get = getDirect deserialize
+
+instance Binary XPubSpec where
+  put = serialize
+  get = deserialize
+
+-- | Seconds since the Unix epoch.
+type UnixTime = Word64
+
+-- | Position of a transaction in a block.
+type BlockPos = Word32
+
+-- | Binary such that ordering is inverted.
+putUnixTime :: (MonadPut m) => Word64 -> m ()
+putUnixTime w = putWord64be $ maxBound - w
+{-# INLINE putUnixTime #-}
+
+-- | Inverse of 'putUnixTime'.
+getUnixTime :: (MonadGet m) => m Word64
+getUnixTime = (maxBound -) <$> getWord64be
+{-# INLINE getUnixTime #-}
+
+-- | Reference to a block where a transaction is stored.
+data BlockRef
+  = BlockRef
+      { -- | block height in the chain
+        height :: !BlockHeight,
+        -- | position of transaction within the block
+        position :: !Word32
+      }
+  | -- | the transaction is in the mempool
+    MemRef
+      { -- | time it entered the mempool
+        timestamp :: !UnixTime
+      }
+  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+
+-- | Serial entities will sort in reverse order.
+instance Serial BlockRef where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize MemRef {timestamp = t} = do
+    putWord8 0x00
+    putUnixTime t
+  serialize BlockRef {height = h, position = p} = do
+    putWord8 0x01
+    putWord32be (maxBound - h)
+    putWord32be (maxBound - p)
+  deserialize =
+    getWord8 >>= \case
+      0x00 -> getmemref
+      0x01 -> getblockref
+      _ -> fail "Cannot decode BlockRef"
+    where
+      getmemref = do
+        MemRef <$> getUnixTime
+      getblockref = do
+        h <- (maxBound -) <$> getWord32be
+        p <- (maxBound -) <$> getWord32be
+        return BlockRef {height = h, position = p}
+
+instance Serialize BlockRef where
+  put = serialize
+  get = getDirect deserialize
+
+instance Binary BlockRef where
+  put = serialize
+  get = deserialize
+
+-- | Whether a position is in a block rather than in the mempool.
+confirmed :: BlockRef -> Bool
+confirmed BlockRef {} = True
+confirmed MemRef {} = False
+
+instance ToJSON BlockRef where
+  toJSON BlockRef {height = h, position = p} =
+    A.object
+      [ "height" .= h,
+        "position" .= p
+      ]
+  toJSON MemRef {timestamp = t} =
+    A.object ["mempool" .= t]
+  toEncoding BlockRef {height = h, position = p} =
+    A.pairs $
+      mconcat
+        [ "height" `A.pair` A.word32 h,
+          "position" `A.pair` A.word32 p
+        ]
+  toEncoding MemRef {timestamp = t} =
+    A.pairs $ "mempool" `A.pair` A.word64 t
+
+instance FromJSON BlockRef where
+  parseJSON =
+    A.withObject "BlockRef" $ \o ->
+      b o <|> m o <|> fail "Expected height and position, or mempool"
+    where
+      b o = do
+        height <- o .: "height"
+        position <- o .: "position"
+        return BlockRef {..}
+      m o =
+        MemRef <$> o .: "mempool"
+
+-- | Transaction in relation to an address.
+data TxRef = TxRef
+  { -- | block information
+    block :: !BlockRef,
+    -- | transaction hash
+    txid :: !TxHash
+  }
+  deriving (Show, Eq, Ord, Generic, Hashable, NFData)
+
+instance Serial TxRef where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize (TxRef b h) = do
+    serialize b
+    serialize h
+
+  deserialize =
+    TxRef <$> deserialize <*> deserialize
+
+instance Binary TxRef where
+  put = serialize
+  get = deserialize
+
+instance Serialize TxRef where
+  put = serialize
+  get = getDirect deserialize
+
+instance ToJSON TxRef where
+  toJSON x =
+    A.object
+      [ "txid" .= x.txid,
+        "block" .= x.block
+      ]
+  toEncoding btx =
+    A.pairs $
+      mconcat
+        [ "txid" `A.pair` toEncoding btx.txid,
+          "block" `A.pair` toEncoding btx.block
+        ]
+
+instance FromJSON TxRef where
+  parseJSON =
+    A.withObject "TxRef" $ \o -> do
+      txid <- o .: "txid"
+      block <- o .: "block"
+      return TxRef {..}
+
+-- | Address balance information.
+data Balance = Balance
+  { -- | address balance
+    address :: !Address,
+    -- | confirmed balance
+    confirmed :: !Word64,
+    -- | unconfirmed balance
+    unconfirmed :: !Word64,
+    -- | number of unspent outputs
+    utxo :: !Word64,
+    -- | number of transactions
+    txs :: !Word64,
+    -- | total amount from all outputs in this address, including unconfirmed
+    -- and spent ones
+    received :: !Word64
+  }
+  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+
+instance Serial Balance where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize b = do
+    serialize b.address
+    putWord64be b.confirmed
+    putWord64be b.unconfirmed
+    putWord64be b.utxo
+    putWord64be b.txs
+    putWord64be b.received
+
+  deserialize = do
+    address <- deserialize
+    conf <- getWord64be
+    unconfirmed <- getWord64be
+    utxo <- getWord64be
+    txs <- getWord64be
+    received <- getWord64be
+    return Balance {confirmed = conf, ..}
+
+instance Binary Balance where
+  put = serialize
+  get = deserialize
+
+instance Serialize Balance where
+  put x = putDirect (serialize x)
+  get = getDirect deserialize
+
+-- | Balance of an address that was never used.
+zeroBalance :: Address -> Balance
+zeroBalance a =
+  Balance
+    { address = a,
+      confirmed = 0,
+      unconfirmed = 0,
+      utxo = 0,
+      txs = 0,
+      received = 0
+    }
+
+-- | Whether a balance is that of an address that was never used.
+nullBalance :: Balance -> Bool
+nullBalance
+  Balance
+    { confirmed = 0,
+      unconfirmed = 0,
+      utxo = 0,
+      txs = 0,
+      received = 0
+    } = True
+nullBalance _ = False
+
+-- | The tokens of one category that an address holds (CashTokens, on
+-- Bitcoin Cash).
+--
+-- It is the counterpart of t'Balance' for the tokens of a category:
+-- @confirmedTokens@ plus @unconfirmedTokens@ is the fungible amount the
+-- address holds now, counting the mempool, as in t'Balance'. The amounts are
+-- in tokens of the category, not in satoshis; the coins of the same outputs
+-- are in the address's t'Balance', as those of any output.
+--
+-- The fields have names of their own, not those of t'Balance': a record
+-- update that names only fields that both types have would be ambiguous,
+-- and code that updates a t'Balance' would stop compiling. The JSON keys
+-- are those of t'Balance'.
+--
+-- The amounts are written as strings in JSON, as in
+-- t'TokenData' of haskoin-core: a category can have up to
+-- 'maxTokenAmount' tokens, more than a JSON number holds exactly in many
+-- languages.
+data TokenBalance = TokenBalance
+  { -- | address that holds the tokens
+    address :: !Address,
+    -- | category of the tokens
+    category :: !TxHash,
+    -- | fungible tokens in outputs in blocks that are not being spent
+    confirmedTokens :: !Word64,
+    -- | fungible tokens that the mempool adds, as in t'Balance'
+    unconfirmedTokens :: !Word64,
+    -- | number of non-fungible tokens, counting the mempool
+    nfts :: !Word64,
+    -- | number of unspent outputs that hold tokens of the category, counting
+    -- the mempool
+    tokenUtxo :: !Word64,
+    -- | number of transactions that moved tokens of the category to or from
+    -- the address, counting the mempool
+    tokenTxs :: !Word64,
+    -- | fungible tokens of the category that all the outputs of the address
+    -- ever received, counting the mempool and spent outputs
+    receivedTokens :: !Word64
+  }
+  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+
+instance Serial TokenBalance where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize b = do
+    serialize b.address
+    serialize b.category
+    putWord64be b.confirmedTokens
+    putWord64be b.unconfirmedTokens
+    putWord64be b.nfts
+    putWord64be b.tokenUtxo
+    putWord64be b.tokenTxs
+    putWord64be b.receivedTokens
+
+  deserialize = do
+    address <- deserialize
+    category <- deserialize
+    confirmedTokens <- getWord64be
+    unconfirmedTokens <- getWord64be
+    nfts <- getWord64be
+    tokenUtxo <- getWord64be
+    tokenTxs <- getWord64be
+    receivedTokens <- getWord64be
+    return TokenBalance {..}
+
+instance Binary TokenBalance where
+  put = serialize
+  get = deserialize
+
+instance Serialize TokenBalance where
+  put x = putDirect (serialize x)
+  get = getDirect deserialize
+
+instance MarshalJSON Network TokenBalance where
+  marshalValue net b =
+    A.object
+      [ "address" .= addressValue net b.address,
+        "category" .= b.category,
+        "confirmed" .= show b.confirmedTokens,
+        "unconfirmed" .= show b.unconfirmedTokens,
+        "nfts" .= b.nfts,
+        "utxo" .= b.tokenUtxo,
+        "txs" .= b.tokenTxs,
+        "received" .= show b.receivedTokens
+      ]
+
+  marshalEncoding net b =
+    A.pairs $
+      mconcat
+        [ "address" `A.pair` addressEncoding net b.address,
+          "category" `A.pair` toEncoding b.category,
+          "confirmed" `A.pair` A.string (show b.confirmedTokens),
+          "unconfirmed" `A.pair` A.string (show b.unconfirmedTokens),
+          "nfts" `A.pair` A.word64 b.nfts,
+          "utxo" `A.pair` A.word64 b.tokenUtxo,
+          "txs" `A.pair` A.word64 b.tokenTxs,
+          "received" `A.pair` A.string (show b.receivedTokens)
+        ]
+
+  unmarshalValue net =
+    A.withObject "TokenBalance" $ \o -> do
+      address <- o .: "address" >>= addrFromJSON net
+      category <- o .: "category"
+      confirmedTokens <- o .: "confirmed" >>= amount
+      unconfirmedTokens <- o .: "unconfirmed" >>= amount
+      nfts <- o .: "nfts"
+      tokenUtxo <- o .: "utxo"
+      tokenTxs <- o .: "txs"
+      receivedTokens <- o .: "received" >>= amount
+      return TokenBalance {..}
+    where
+      amount = maybe (fail "Not a token amount") return . readMaybe . T.unpack
+
+-- | The tokens of a category that an address that never held any holds.
+zeroTokenBalance :: Address -> TxHash -> TokenBalance
+zeroTokenBalance address category =
+  TokenBalance
+    { address,
+      category,
+      confirmedTokens = 0,
+      unconfirmedTokens = 0,
+      nfts = 0,
+      tokenUtxo = 0,
+      tokenTxs = 0,
+      receivedTokens = 0
+    }
+
+-- | The tokens that the script field of an output holds (CashTokens), on the
+-- Bitcoin Cash networks.
+--
+-- The tokens are not a field of their own in t'StoreOutput', t'StoreInput'
+-- or t'Unspent': they are written at the front of the script field, which
+-- these types carry already, so they are read from it whenever they are
+-- needed. The JSON of these types has them in a @token@ field.
+--
+-- 'Nothing' on the other networks, where the byte 0xef that starts a token
+-- prefix is only an undefined opcode, and for a script field whose prefix is
+-- not valid, which consensus keeps out of the chain.
+scriptTokens :: Network -> ByteString -> Maybe TokenData
+scriptTokens net script
+  | isJust net.cashAddrPrefix = either (const Nothing) fst (splitTokenData script)
+  | otherwise = Nothing
+
+-- | The @token@ field of the JSON of an output: on the Bitcoin Cash networks
+-- only, so that the JSON of the other networks stays as it was, and @null@
+-- for an output without tokens.
+tokenPairs :: Network -> ByteString -> [Pair]
+tokenPairs net script
+  | isJust net.cashAddrPrefix = ["token" .= scriptTokens net script]
+  | otherwise = []
+
+-- | 'tokenPairs' as an encoding.
+tokenSeries :: Network -> ByteString -> A.Series
+tokenSeries net script
+  | isJust net.cashAddrPrefix = "token" `A.pair` toEncoding (scriptTokens net script)
+  | otherwise = mempty
+
+instance MarshalJSON Network Balance where
+  marshalValue net b =
+    A.object
+      [ "address" .= addressValue net b.address,
+        "confirmed" .= b.confirmed,
+        "unconfirmed" .= b.unconfirmed,
+        "utxo" .= b.utxo,
+        "txs" .= b.txs,
+        "received" .= b.received
+      ]
+
+  marshalEncoding net b =
+    A.pairs $
+      mconcat
+        [ "address" `A.pair` addressEncoding net b.address,
+          "confirmed" `A.pair` A.word64 b.confirmed,
+          "unconfirmed" `A.pair` A.word64 b.unconfirmed,
+          "utxo" `A.pair` A.word64 b.utxo,
+          "txs" `A.pair` A.word64 b.txs,
+          "received" `A.pair` A.word64 b.received
+        ]
+
+  unmarshalValue net =
+    A.withObject "Balance" $ \o -> do
+      conf <- o .: "confirmed"
+      unconfirmed <- o .: "unconfirmed"
+      utxo <- o .: "utxo"
+      txs <- o .: "txs"
+      received <- o .: "received"
+      address <- addrFromJSON net =<< o .: "address"
+      return Balance {confirmed = conf, ..}
+
+-- | Unspent output.
+data Unspent = Unspent
+  { -- | position of the transaction that created it
+    block :: !BlockRef,
+    -- | the output
+    outpoint :: !OutPoint,
+    -- | amount in satoshi
+    value :: !Word64,
+    -- | output script
+    script :: !ByteString,
+    -- | address of the output script, if it has one
+    address :: !(Maybe Address)
+  }
+  deriving (Show, Eq, Ord, Generic, Hashable, NFData)
+
+instance Serial Unspent where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize u = do
+    serialize u.block
+    serialize u.outpoint
+    putWord64be u.value
+    putLengthBytes u.script
+    putMaybe serialize u.address
+
+  deserialize = do
+    block <- deserialize
+    outpoint <- deserialize
+    value <- getWord64be
+    script <- getLengthBytes
+    address <- getMaybe deserialize
+    return Unspent {..}
+
+instance Binary Unspent where
+  put = serialize
+  get = deserialize
+
+instance Serialize Unspent where
+  put x = putDirect (serialize x)
+  get = getDirect deserialize
+
+instance Coin Unspent where
+  coinValue = (.value)
+  coinInputKind = scriptInputKind . (.script)
+
+-- | Kind of the input that spends an output with this script, for fee
+-- estimation. Read from the script bytes, without parsing public keys: their
+-- shape is enough to tell the kind. A script hash or witness script hash does not tell what it
+-- hides: they are taken for the most common single-key case, a nested
+-- witness public key hash and a one-of-one witness multisig. Any other
+-- script counts as a public key hash.
+scriptInputKind :: ByteString -> InputKind
+scriptInputKind s
+  | len == 25 && B.take 3 s == B.pack [0x76, 0xa9, 0x14] && B.drop 23 s == B.pack [0x88, 0xac] =
+      InputPKHash
+  | len == 23 && B.take 2 s == B.pack [0xa9, 0x14] && B.last s == 0x87 =
+      InputNestedWitnessPKHash
+  | len == 22 && B.take 2 s == B.pack [0x00, 0x14] =
+      InputWitnessPKHash
+  | len == 34 && B.take 2 s == B.pack [0x00, 0x20] =
+      InputWitnessMulSig 1 1
+  | len == 34 && B.take 2 s == B.pack [0x51, 0x20] =
+      InputTaproot
+  | (len == 35 && B.head s == 0x21 || len == 67 && B.head s == 0x41) && B.last s == 0xac =
+      InputPK
+  | Right (Script ops) <- runGetS deserialize s,
+    Just (m, n) <- multisig ops =
+      InputMulSig m n
+  | otherwise =
+      InputPKHash
+  where
+    len = B.length s
+    multisig (op_m : rest)
+      | Just m <- op_int op_m,
+        (op_n : [OP_CHECKMULTISIG]) <- drop (length rest - 2) rest,
+        Just n <- op_int op_n,
+        keys <- take (length rest - 2) rest,
+        length keys == n,
+        all is_key keys,
+        m >= 1,
+        m <= n =
+          Just (m, n)
+    multisig _ = Nothing
+    -- OP_1 to OP_16, or a one-byte push for counts above 16
+    op_int op = case scriptOpToInt op of
+      Right i -> Just i
+      Left _ -> case pushOpData op of
+        Just b | B.length b == 1 -> Just (fromIntegral (B.head b))
+        _ -> Nothing
+    is_key op = case pushOpData op of
+      Just k -> B.length k == 33 || B.length k == 65
+      Nothing -> False
+
+instance MarshalJSON Network Unspent where
+  marshalValue net u =
+    A.object $
+      [ "address" .= fmap (addressValue net) u.address,
+        "block" .= u.block,
+        "txid" .= u.outpoint.hash,
+        "index" .= u.outpoint.index,
+        "pkscript" .= encodeHex u.script,
+        "value" .= u.value
+      ]
+        <> tokenPairs net u.script
+
+  marshalEncoding net u =
+    A.pairs $
+      mconcat
+        [ "address" `A.pair` maybe A.null_ (addressEncoding net) u.address,
+          "block" `A.pair` toEncoding u.block,
+          "txid" `A.pair` toEncoding u.outpoint.hash,
+          "index" `A.pair` A.word32 u.outpoint.index,
+          "pkscript" `A.pair` hexEncoding (B.fromStrict u.script),
+          "value" `A.pair` A.word64 u.value,
+          tokenSeries net u.script
+        ]
+
+  unmarshalValue net =
+    A.withObject "Unspent" $ \o -> do
+      block <- o .: "block"
+      hash <- o .: "txid"
+      index <- o .: "index"
+      value <- o .: "value"
+      script <- o .: "pkscript" >>= jsonHex
+      address <-
+        o .: "address"
+          >>= maybe (return Nothing) (fmap Just . addrFromJSON net)
+      return Unspent {outpoint = OutPoint {..}, ..}
+
+-- | Database value for a block entry.
+data BlockData = BlockData
+  { -- | height of the block in the chain
+    height :: !BlockHeight,
+    -- | is this block in the main chain?
+    main :: !Bool,
+    -- | accumulated work in that block
+    work :: !Integer,
+    -- | block header
+    header :: !BlockHeader,
+    -- | size of the block including witnesses
+    size :: !Word32,
+    -- | weight of this block (for segwit networks)
+    weight :: !Word32,
+    -- | block transactions
+    txs :: ![TxHash],
+    -- | sum of all transaction outputs
+    outputs :: !Word64,
+    -- | sum of all transaction fee
+    fee :: !Word64,
+    -- | block subsidy
+    subsidy :: !Word64
+  }
+  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+
+instance Serial BlockData where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize b = do
+    putWord32be b.height
+    serialize b.main
+    putInteger b.work
+    serialize b.header
+    putWord32be b.size
+    putWord32be b.weight
+    putList serialize b.txs
+    putWord64be b.outputs
+    putWord64be b.fee
+    putWord64be b.subsidy
+
+  deserialize = do
+    height <- getWord32be
+    main <- deserialize
+    work <- getInteger
+    header <- deserialize
+    size <- getWord32be
+    weight <- getWord32be
+    txs <- getList deserialize
+    outputs <- getWord64be
+    fee <- getWord64be
+    subsidy <- getWord64be
+    return BlockData {..}
+
+instance Serialize BlockData where
+  put x = putDirect (serialize x)
+  get = getDirect deserialize
+
+instance Binary BlockData where
+  put = serialize
+  get = deserialize
+
+instance FromJSON BlockData where
+  parseJSON =
+    A.withObject "BlockData" $ \o -> do
+      height <- o .: "height"
+      main <- o .: "mainchain"
+      prev <- o .: "previous"
+      timestamp <- o .: "time"
+      version <- o .: "version"
+      bits <- o .: "bits"
+      nonce <- o .: "nonce"
+      size <- o .: "size"
+      txs <- o .: "tx"
+      TxHash merkle <- o .: "merkle"
+      subsidy <- o .: "subsidy"
+      fee <- o .: "fees"
+      outputs <- o .: "outputs"
+      work <- o .: "work"
+      weight <- o .:? "weight" .!= 0
+      return BlockData {header = BlockHeader {..}, ..}
+
+instance MarshalJSON Network BlockData where
+  marshalValue net b =
+    A.object $
+      [ "hash" .= headerHash b.header,
+        "height" .= b.height,
+        "mainchain" .= b.main,
+        "previous" .= b.header.prev,
+        "time" .= b.header.timestamp,
+        "version" .= b.header.version,
+        "bits" .= b.header.bits,
+        "nonce" .= b.header.nonce,
+        "size" .= b.size,
+        "tx" .= b.txs,
+        "merkle" .= TxHash b.header.merkle,
+        "subsidy" .= b.subsidy,
+        "fees" .= b.fee,
+        "outputs" .= b.outputs,
+        "work" .= b.work
+      ]
+        <> ["weight" .= b.weight | net.segWit]
+
+  marshalEncoding net b =
+    A.pairs $
+      mconcat
+        [ "hash" `A.pair` toEncoding (headerHash b.header),
+          "height" `A.pair` A.word32 b.height,
+          "mainchain" `A.pair` A.bool b.main,
+          "previous" `A.pair` toEncoding b.header.prev,
+          "time" `A.pair` A.word32 b.header.timestamp,
+          "version" `A.pair` A.word32 b.header.version,
+          "bits" `A.pair` A.word32 b.header.bits,
+          "nonce" `A.pair` A.word32 b.header.nonce,
+          "size" `A.pair` A.word32 b.size,
+          "tx" `A.pair` A.list toEncoding b.txs,
+          "merkle" `A.pair` toEncoding (TxHash b.header.merkle),
+          "subsidy" `A.pair` A.word64 b.subsidy,
+          "fees" `A.pair` A.word64 b.fee,
+          "outputs" `A.pair` A.word64 b.outputs,
+          "work" `A.pair` A.integer b.work,
+          bool mempty ("weight" `A.pair` A.word32 b.weight) net.segWit
+        ]
+
+  unmarshalValue _net = parseJSON
+
+-- | Transaction input with information about the output it spends.
+data StoreInput
+  = -- | input of a coinbase transaction
+    StoreCoinbase
+      { -- | null outpoint
+        outpoint :: !OutPoint,
+        -- | sequence number
+        sequence :: !Word32,
+        -- | coinbase data
+        script :: !ByteString,
+        -- | witness stack
+        witness :: !WitnessStack
+      }
+  | -- | input that spends an output
+    StoreInput
+      { -- | output spent
+        outpoint :: !OutPoint,
+        -- | sequence number
+        sequence :: !Word32,
+        -- | input script
+        script :: !ByteString,
+        -- | script of the output spent
+        pkscript :: !ByteString,
+        -- | amount of the output spent, in satoshi
+        value :: !Word64,
+        -- | witness stack
+        witness :: !WitnessStack,
+        -- | address of the output spent, if it has one
+        address :: !(Maybe Address)
+      }
+  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+
+-- | Whether a transaction is a coinbase: it has one input, which spends the null outpoint.
+isCoinbaseTx :: Tx -> Bool
+isCoinbaseTx = all ((== nullOutPoint) . (.outpoint)) . (.inputs)
+
+-- | Whether an input is that of a coinbase transaction.
+isCoinbase :: StoreInput -> Bool
+isCoinbase StoreCoinbase {} = True
+isCoinbase StoreInput {} = False
+
+instance MarshalJSON Network StoreInput where
+  marshalValue net StoreInput {..} =
+    A.object $
+      [ "coinbase" .= False,
+        "txid" .= outpoint.hash,
+        "output" .= outpoint.index,
+        "sigscript" .= String (encodeHex script),
+        "sequence" .= sequence,
+        "pkscript" .= String (encodeHex pkscript),
+        "value" .= value,
+        "address" .= (addressValue net <$> address),
+        "witness" .= map encodeHex witness
+      ]
+        <> tokenPairs net pkscript
+  marshalValue net StoreCoinbase {..} =
+    A.object $
+      [ "coinbase" .= True,
+        "txid" .= outpoint.hash,
+        "output" .= outpoint.index,
+        "sigscript" .= String (encodeHex script),
+        "sequence" .= sequence,
+        "pkscript" .= Null,
+        "value" .= Null,
+        "address" .= Null,
+        "witness" .= map encodeHex witness
+      ]
+        <> tokenPairs net B.empty
+
+  marshalEncoding net StoreInput {..} =
+    A.pairs $
+      mconcat
+        [ "coinbase" `A.pair` A.bool False,
+          "txid" `A.pair` toEncoding outpoint.hash,
+          "output" `A.pair` A.word32 outpoint.index,
+          "sigscript" `A.pair` hexEncoding (B.fromStrict script),
+          "sequence" `A.pair` A.word32 sequence,
+          "pkscript" `A.pair` hexEncoding (B.fromStrict pkscript),
+          "value" `A.pair` A.word64 value,
+          "address" `A.pair` maybe A.null_ (addressEncoding net) address,
+          "witness" `A.pair` A.list (hexEncoding . B.fromStrict) witness,
+          tokenSeries net pkscript
+        ]
+  marshalEncoding net StoreCoinbase {..} =
+    A.pairs $
+      mconcat
+        [ "coinbase" .= True,
+          "txid" `A.pair` toEncoding outpoint.hash,
+          "output" `A.pair` A.word32 outpoint.index,
+          "sigscript" `A.pair` hexEncoding (B.fromStrict script),
+          "sequence" `A.pair` A.word32 sequence,
+          "pkscript" `A.pair` A.null_,
+          "value" `A.pair` A.null_,
+          "address" `A.pair` A.null_,
+          "witness" `A.pair` A.list (hexEncoding . B.fromStrict) witness,
+          tokenSeries net B.empty
+        ]
+
+  unmarshalValue net =
+    A.withObject "StoreInput" $ \o -> do
+      coinbase <- o .: "coinbase"
+      outpoint <- OutPoint <$> o .: "txid" <*> o .: "output"
+      sequence <- o .: "sequence"
+      witness <- mapM jsonHex =<< o .:? "witness" .!= []
+      script <- o .: "sigscript" >>= jsonHex
+      if coinbase
+        then return StoreCoinbase {..}
+        else do
+          pkscript <- o .: "pkscript" >>= jsonHex
+          value <- o .: "value"
+          address <-
+            o .: "address"
+              >>= maybe (return Nothing) (fmap Just . addrFromJSON net)
+          return StoreInput {..}
+
+-- | Parse a hex string in JSON.
+jsonHex :: Text -> Parser ByteString
+jsonHex s =
+  case decodeHex s of
+    Nothing -> fail "Could not decode hex"
+    Just b -> return b
+
+-- | Information about input spending output.
+data Spender = Spender
+  { -- | input transaction hash
+    txid :: !TxHash,
+    -- | input position in transaction
+    index :: !Word32
+  }
+  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+
+instance Serial Spender where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize s = do
+    serialize s.txid
+    putWord32be s.index
+  deserialize = Spender <$> deserialize <*> getWord32be
+
+instance Serialize Spender where
+  put = serialize
+  get = getDirect deserialize
+
+instance Binary Spender where
+  put = serialize
+  get = deserialize
+
+instance ToJSON Spender where
+  toJSON s =
+    A.object
+      [ "txid" .= s.txid,
+        "input" .= s.index
+      ]
+  toEncoding s =
+    A.pairs $
+      mconcat
+        [ "txid" `A.pair` toEncoding s.txid,
+          "input" `A.pair` A.word32 s.index
+        ]
+
+instance FromJSON Spender where
+  parseJSON =
+    A.withObject "Spender" $ \o ->
+      Spender <$> o .: "txid" <*> o .: "input"
+
+-- | Output information.
+data StoreOutput = StoreOutput
+  { -- | amount in satoshi
+    value :: !Word64,
+    -- | output script
+    script :: !ByteString,
+    -- | input that spends it, if spent
+    spender :: !(Maybe Spender),
+    -- | address of the output script, if it has one
+    address :: !(Maybe Address)
+  }
+  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+
+instance MarshalJSON Network StoreOutput where
+  marshalValue net o =
+    A.object $
+      [ "address" .= (addressValue net <$> o.address),
+        "pkscript" .= encodeHex o.script,
+        "value" .= o.value,
+        "spent" .= isJust o.spender,
+        "spender" .= o.spender
+      ]
+        <> tokenPairs net o.script
+
+  marshalEncoding net o =
+    A.pairs $
+      mconcat
+        [ "address" `A.pair` maybe A.null_ (addressEncoding net) o.address,
+          "pkscript" `A.pair` hexEncoding (B.fromStrict o.script),
+          "value" `A.pair` A.word64 o.value,
+          "spent" `A.pair` A.bool (isJust o.spender),
+          "spender" `A.pair` toEncoding o.spender,
+          tokenSeries net o.script
+        ]
+
+  unmarshalValue net =
+    A.withObject "StoreOutput" $ \o -> do
+      value <- o .: "value"
+      script <- o .: "pkscript" >>= jsonHex
+      spender <- o .: "spender"
+      address <-
+        o .: "address"
+          >>= maybe (return Nothing) (fmap Just . addrFromJSON net)
+      return StoreOutput {..}
+
+-- | Output spent by an input, as stored with the transaction.
+data Prev = Prev
+  { -- | output script
+    script :: !ByteString,
+    -- | amount in satoshi
+    value :: !Word64
+  }
+  deriving (Show, Eq, Ord, Generic, Hashable, NFData)
+
+instance Serial Prev where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize p = do
+    putLengthBytes p.script
+    putWord64be p.value
+  deserialize = do
+    script <- getLengthBytes
+    value <- getWord64be
+    return Prev {..}
+
+instance Binary Prev where
+  put = serialize
+  get = deserialize
+
+instance Serialize Prev where
+  put = serialize
+  get = getDirect deserialize
+
+-- | Input with information about the output it spends, which is missing for a coinbase.
+toInput :: Network -> TxIn -> Maybe Prev -> WitnessStack -> StoreInput
+toInput _ i Nothing w =
+  StoreCoinbase
+    { outpoint = i.outpoint,
+      sequence = i.sequence,
+      script = i.script,
+      witness = w
+    }
+toInput net i (Just p) w =
+  StoreInput
+    { outpoint = i.outpoint,
+      sequence = i.sequence,
+      script = i.script,
+      pkscript = p.script,
+      value = p.value,
+      witness = w,
+      address = eitherToMaybe (scriptToAddressBS net p.script)
+    }
+
+-- | Output with its address and spender.
+toOutput :: Network -> TxOut -> Maybe Spender -> StoreOutput
+toOutput net o s =
+  StoreOutput
+    { value = o.value,
+      script = o.script,
+      spender = s,
+      address = eitherToMaybe (scriptToAddressBS net o.script)
+    }
+
+-- | Transaction as stored in the database.
+data TxData = TxData
+  { -- | position in the chain or mempool
+    block :: !BlockRef,
+    -- | the transaction
+    tx :: !Tx,
+    -- | outputs spent by each input, by input index
+    prevs :: !(IntMap Prev),
+    -- | the transaction was removed, for example by a double spend
+    deleted :: !Bool,
+    -- | the transaction can be replaced by fee
+    rbf :: !Bool,
+    -- | time it was first seen, or time of its block
+    timestamp :: !Word64,
+    -- | inputs that spend each output, by output index
+    spenders :: !(IntMap Spender)
+  }
+  deriving (Show, Eq, Ord, Generic, NFData)
+
+instance Serial TxData where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize t = do
+    serialize t.block
+    serialize t.tx
+    putIntMap (putWord64be . fromIntegral) serialize t.prevs
+    serialize t.deleted
+    serialize t.rbf
+    putWord64be t.timestamp
+    putIntMap (putWord64be . fromIntegral) serialize t.spenders
+  deserialize = do
+    block <- deserialize
+    tx <- deserialize
+    prevs <- getIntMap (fromIntegral <$> getWord64be) deserialize
+    deleted <- deserialize
+    rbf <- deserialize
+    timestamp <- getWord64be
+    spenders <- getIntMap (fromIntegral <$> getWord64be) deserialize
+    return TxData {..}
+
+instance Serialize TxData where
+  put x = putDirect (serialize x)
+  get = getDirect deserialize
+
+instance Binary TxData where
+  put = serialize
+  get = deserialize
+
+-- | A whole number written in decimal digits and nothing else, if it fits
+-- its type. 'Text.Read.readMaybe' also takes a sign, hexadecimal and
+-- spaces around, and wraps a number that does not fit: @-1@ read as the
+-- largest number of the type.
+decimal :: forall a. (Integral a, Bounded a) => Text -> Maybe a
+decimal t
+  | T.null t || T.length t > 20 || T.any (\c -> c < '0' || c > '9') t = Nothing
+  | n > toInteger (maxBound :: a) = Nothing
+  | otherwise = Just (fromInteger n)
+  where
+    n = T.foldl' (\acc c -> acc * 10 + toInteger (fromEnum c - fromEnum '0')) 0 t
+
+-- | The seconds of a time since 1970, if it is not before then and they
+-- fit in 64 bits.
+unixSeconds :: UTCTime -> Maybe Word64
+unixSeconds t
+  | s < 0 || s > toInteger (maxBound :: Word64) = Nothing
+  | otherwise = Just (fromInteger s)
+  where
+    s = floor (utcTimeToPOSIXSeconds t) :: Integer
+
+-- | Read one value from all of the bytes: bytes after it are an error.
+whole :: (Serial a) => ByteString -> Either String a
+whole = runGetS $ do
+  x <- deserialize
+  end <- isEmpty
+  unless end (fail "Bytes after the value")
+  return x
+
+-- | A difference that stops at zero. Amounts are unsigned, and one taken
+-- from a smaller one would wrap around to a number near 2^64.
+minus :: Word64 -> Word64 -> Word64
+minus a b = if a >= b then a - b else 0
+
+-- | Fee of a transaction: inputs minus outputs, or zero for a coinbase, and
+-- for a transaction whose outputs are worth more than the inputs that the
+-- store has for it.
+txDataFee :: TxData -> Word64
+txDataFee t =
+  if isCoinbaseTx t.tx
+    then 0
+    else inputs `minus` outputs
+  where
+    inputs = sum $ map (.value) $ IntMap.elems t.prevs
+    outputs = sum $ map (.value) t.tx.outputs
+
+-- | Build the API form of a stored transaction. The network decides which
+-- output scripts have an address. A SegWit-shaped script has none on Bitcoin
+-- Cash, for example. The id is the hash of the transaction without its
+-- witness; where it is known, as it is for a transaction read by its id,
+-- 'toTransactionWithId' saves serializing and hashing the transaction.
+toTransaction :: Network -> TxData -> Transaction
+toTransaction net t = toTransactionWithId net (txHash t.tx) t
+
+-- | 'toTransaction' for a transaction whose id is known, given here. It
+-- serializes nothing: the size and the weight are counted from the lengths
+-- of the parts of the transaction (@txSizes@). Serializing and hashing a
+-- transaction took a quarter of the time of building its API form, for
+-- bytes that the store had just read. The id is taken as given, so it has
+-- to be the id of the transaction.
+toTransactionWithId :: Network -> TxHash -> TxData -> Transaction
+toTransactionWithId net txid t =
+  Transaction
+    { version = t.tx.version,
+      locktime = t.tx.locktime,
+      block = t.block,
+      deleted = t.deleted,
+      rbf = t.rbf,
+      timestamp = t.timestamp,
+      txid = txid,
+      inputs = ins,
+      outputs = outs,
+      size = fromIntegral full,
+      weight = fromIntegral (witless * 3 + full),
+      fee =
+        if any isCoinbase ins
+          then 0
+          else inv `minus` outv
+    }
+  where
+    (full, witless) = txSizes t.tx
+    ins = zipWith3 f [0 ..] t.tx.inputs (t.tx.witness <> repeat [])
+    inv = sum (map (.value) ins)
+    outs = zipWith g [0 ..] t.tx.outputs
+    outv = sum $ map (.value) outs
+    f n i w = toInput net i (IntMap.lookup n t.prevs) w
+    g n o = toOutput net o $ IntMap.lookup n t.spenders
+
+-- | The length of a transaction serialized, and its length without the
+-- witness, counted from the lengths of its parts as 'serialize' writes
+-- them: the witness, with its marker and flag, only if 'hasWitness', and
+-- one stack for each input.
+txSizes :: Tx -> (Int, Int)
+txSizes tx = (if hasWitness tx then witless + 2 + witnesses else witless, witless)
+  where
+    witless =
+      8
+        + list (length tx.inputs)
+        + sum [40 + pushed (B.length i.script) | i <- tx.inputs]
+        + list (length tx.outputs)
+        + sum [8 + pushed (B.length o.script) | o <- tx.outputs]
+    witnesses = sum [stack w | w <- take (length tx.inputs) (tx.witness <> repeat [])]
+    stack w = list (length w) + sum (map (pushed . B.length) w)
+    pushed n = list n + n
+    -- the length of a count as a variable integer
+    list :: Int -> Int
+    list n
+      | n < 0xfd = 1
+      | n <= 0xffff = 3
+      | n <= 0xffffffff = 5
+      | otherwise = 9
+
+-- | Inverse of 'toTransaction'.
+fromTransaction :: Transaction -> TxData
+fromTransaction t =
+  TxData
+    { block = t.block,
+      tx = tx,
+      deleted = t.deleted,
+      rbf = t.rbf,
+      timestamp = t.timestamp,
+      prevs =
+        IntMap.fromList $
+          catMaybes $
+            zipWith f [0 ..] t.inputs,
+      spenders =
+        IntMap.fromList $
+          catMaybes $
+            zipWith g [0 ..] t.outputs
+    }
+  where
+    tx = transactionData t
+    f _ StoreCoinbase {} = Nothing
+    f n StoreInput {script = s, value = v} =
+      Just (n, Prev {script = s, value = v})
+    g _ StoreOutput {spender = Nothing} = Nothing
+    g n StoreOutput {spender = Just s} = Just (n, s)
+
+-- | Detailed transaction information.
+data Transaction = Transaction
+  { -- | block information for this transaction
+    block :: !BlockRef,
+    -- | transaction version
+    version :: !Word32,
+    -- | lock time
+    locktime :: !Word32,
+    -- | transaction inputs
+    inputs :: ![StoreInput],
+    -- | transaction outputs
+    outputs :: ![StoreOutput],
+    -- | this transaction has been deleted and is no longer valid
+    deleted :: !Bool,
+    -- | this transaction can be replaced in the mempool
+    rbf :: !Bool,
+    -- | time the transaction was first seen or time of block
+    timestamp :: !Word64,
+    -- | transaction id
+    txid :: !TxHash,
+    -- | serialized transaction size (includes witness data)
+    size :: !Word32,
+    -- | transaction weight
+    weight :: !Word32,
+    -- | fees that this transaction pays (0 for coinbase)
+    fee :: !Word64
+  }
+  deriving (Show, Eq, Ord, Generic, Hashable, NFData)
+
+-- | The transaction without the information added by the store.
+transactionData :: Transaction -> Tx
+transactionData t =
+  Tx
+    { inputs = map i t.inputs,
+      outputs = map o t.outputs,
+      version = t.version,
+      locktime = t.locktime,
+      witness = w $ map (.witness) t.inputs
+    }
+  where
+    i StoreCoinbase {..} = TxIn {..}
+    i StoreInput {..} = TxIn {..}
+    o StoreOutput {..} = TxOut {..}
+    w xs
+      | all null xs = []
+      | otherwise = xs
+
+instance MarshalJSON Network Transaction where
+  marshalValue net t =
+    A.object
+      [ "txid" .= t.txid,
+        "size" .= t.size,
+        "version" .= t.version,
+        "locktime" .= t.locktime,
+        "fee" .= t.fee,
+        "inputs" .= map (marshalValue net) t.inputs,
+        "outputs" .= map (marshalValue net) t.outputs,
+        "block" .= t.block,
+        "deleted" .= t.deleted,
+        "time" .= t.timestamp,
+        "rbf" .= t.rbf,
+        "weight" .= t.weight
+      ]
+
+  marshalEncoding net t =
+    A.pairs $
+      mconcat
+        [ "txid" `A.pair` toEncoding t.txid,
+          "size" `A.pair` A.word32 t.size,
+          "version" `A.pair` A.word32 t.version,
+          "locktime" `A.pair` A.word32 t.locktime,
+          "fee" `A.pair` A.word64 t.fee,
+          "inputs" `A.pair` A.list (marshalEncoding net) t.inputs,
+          "outputs" `A.pair` A.list (marshalEncoding net) t.outputs,
+          "block" `A.pair` toEncoding t.block,
+          "deleted" `A.pair` A.bool t.deleted,
+          "time" `A.pair` A.word64 t.timestamp,
+          "rbf" `A.pair` A.bool t.rbf,
+          "weight" `A.pair` A.word32 t.weight
+        ]
+
+  unmarshalValue net = A.withObject "Transaction" $ \o -> do
+    version <- o .: "version"
+    locktime <- o .: "locktime"
+    inputs <- o .: "inputs" >>= mapM (unmarshalValue net)
+    outputs <- o .: "outputs" >>= mapM (unmarshalValue net)
+    block <- o .: "block"
+    deleted <- o .: "deleted"
+    timestamp <- o .: "time"
+    rbf <- o .:? "rbf" .!= False
+    weight <- o .:? "weight" .!= 0
+    size <- o .: "size"
+    txid <- o .: "txid"
+    fee <- o .: "fee"
+    return Transaction {..}
+
+-- | Information about a connected peer.
+data PeerInfo = PeerInfo
+  { -- | user agent string
+    userAgent :: !ByteString,
+    -- | network address
+    address :: !String,
+    -- | protocol version from the peer's version message. It is a signed
+    -- number, as in Bitcoin Core and haskoin-core, so a peer that sends
+    -- ffffffff has version -1.
+    version :: !Int32,
+    -- | services field
+    services :: !Word64,
+    -- | will relay transactions
+    relay :: !Bool
+  }
+  deriving (Show, Eq, Ord, Generic, NFData)
+
+instance ToJSON PeerInfo where
+  toJSON p =
+    A.object
+      [ "useragent" .= String (T.decodeUtf8Lenient p.userAgent),
+        "address" .= p.address,
+        "version" .= p.version,
+        "services"
+          .= String (encodeHex $ runPutS $ serialize p.services),
+        "relay" .= p.relay
+      ]
+  toEncoding p =
+    A.pairs $
+      mconcat
+        [ "useragent" `A.pair` A.text (T.decodeUtf8Lenient p.userAgent),
+          "address" `A.pair` toEncoding p.address,
+          "version" `A.pair` A.int32 p.version,
+          "services" `A.pair` hexEncoding (runPutL $ serialize p.services),
+          "relay" `A.pair` A.bool p.relay
+        ]
+
+instance FromJSON PeerInfo where
+  parseJSON =
+    A.withObject "PeerInfo" $ \o -> do
+      String userAgentText <- o .: "useragent"
+      let userAgent = T.encodeUtf8 userAgentText
+      address <- o .: "address"
+      version <- o .: "version"
+      services <-
+        o .: "services" >>= jsonHex >>= \b ->
+          case whole b of
+            Left e -> fail $ "Could not decode services: " <> e
+            Right s -> return s
+      relay <- o .: "relay"
+      return PeerInfo {..}
+
+-- | Address balances for an extended public key.
+data XPubBal = XPubBal
+  { -- | derivation path below the xpub: chain (@0@ external, @1@ change) and
+    -- index
+    path :: ![KeyIndex],
+    -- | balance of the address
+    balance :: !Balance
+  }
+  deriving (Show, Ord, Eq, Generic, NFData)
+
+instance Serial XPubBal where
+  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE deserialize #-}
+  serialize b = do
+    putList putWord32be b.path
+    serialize b.balance
+  deserialize = do
+    path <- getList getWord32be
+    balance <- deserialize
+    return XPubBal {..}
+
+instance Serialize XPubBal where
+  put x = putDirect (serialize x)
+  get = getDirect deserialize
+
+instance Binary XPubBal where
+  put = serialize
+  get = deserialize
+
+instance MarshalJSON Network XPubBal where
+  marshalValue net b =
+    A.object
+      [ "path" .= b.path,
+        "balance" .= marshalValue net b.balance
+      ]
+
+  marshalEncoding net b =
+    A.pairs $
+      mconcat
+        [ "path" `A.pair` A.list A.word32 b.path,
+          "balance" `A.pair` marshalEncoding net b.balance
+        ]
+
+  unmarshalValue net =
+    A.withObject "XPubBal" $ \o -> do
+      path <- o .: "path"
+      balance <- unmarshalValue net =<< o .: "balance"
+      return XPubBal {..}
+
+-- | Unspent transaction for extended public key.
+data XPubUnspent = XPubUnspent
+  { -- | the unspent output
+    unspent :: !Unspent,
+    -- | derivation path of its address below the xpub
+    path :: ![KeyIndex]
+  }
+  deriving (Show, Eq, Ord, Generic, NFData)
+
+instance MarshalJSON Network XPubUnspent where
+  marshalValue net u =
+    A.object
+      [ "unspent" .= marshalValue net u.unspent,
+        "path" .= u.path
+      ]
+
+  marshalEncoding net u =
+    A.pairs $
+      mconcat
+        [ "unspent" `A.pair` marshalEncoding net u.unspent,
+          "path" `A.pair` A.list A.word32 u.path
+        ]
+
+  unmarshalValue net =
+    A.withObject "XPubUnspent" $ \o -> do
+      unspent <- o .: "unspent" >>= unmarshalValue net
+      path <- o .: "path"
+      return XPubUnspent {..}
+
+-- | Summary of the balances of an extended public key.
+data XPubSummary = XPubSummary
+  { -- | confirmed balance in satoshi
+    confirmed :: !Word64,
+    -- | unconfirmed balance in satoshi
+    unconfirmed :: !Word64,
+    -- | total received by external addresses, in satoshi
+    received :: !Word64,
+    -- | number of unspent outputs
+    utxo :: !Word64,
+    -- | index of the last used external address
+    external :: !Word32,
+    -- | index of the last used change address
+    change :: !Word32
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON XPubSummary where
+  toJSON s =
+    A.object
+      [ "balance"
+          .= A.object
+            [ "confirmed" .= s.confirmed,
+              "unconfirmed" .= s.unconfirmed,
+              "received" .= s.received,
+              "utxo" .= s.utxo
+            ],
+        "indices"
+          .= A.object
+            [ "change" .= s.change,
+              "external" .= s.external
+            ]
+      ]
+  toEncoding s =
+    A.pairs $
+      mconcat
+        [ A.pair "balance" $
+            A.pairs $
+              mconcat
+                [ "confirmed" `A.pair` A.word64 s.confirmed,
+                  "unconfirmed" `A.pair` A.word64 s.unconfirmed,
+                  "received" `A.pair` A.word64 s.received,
+                  "utxo" `A.pair` A.word64 s.utxo
+                ],
+          A.pair "indices" $
+            A.pairs $
+              mconcat
+                [ "change" `A.pair` A.word32 s.change,
+                  "external" `A.pair` A.word32 s.external
+                ]
+        ]
+
+instance FromJSON XPubSummary where
+  parseJSON =
+    A.withObject "XPubSummary" $ \o -> do
+      b <- o .: "balance"
+      i <- o .: "indices"
+      conf <- b .: "confirmed"
+      unconfirmed <- b .: "unconfirmed"
+      received <- b .: "received"
+      utxo <- b .: "utxo"
+      change <- i .: "change"
+      external <- i .: "external"
+      return XPubSummary {confirmed = conf, ..}
+
+-- | Result of a health check.
+class Healthy a where
+  -- | Whether the check passed.
+  isOK :: a -> Bool
+
+-- | Whether the database keeps up with the headers.
+data BlockHealth = BlockHealth
+  { -- | height of the best header
+    headers :: !BlockHeight,
+    -- | height of the best block in the database
+    blocks :: !BlockHeight,
+    -- | blocks the database may lag behind
+    max :: !Int32
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance Healthy BlockHealth where
+  isOK x =
+    -- as integers: the difference of two heights does not fit their type
+    toInteger x.headers - toInteger x.blocks <= toInteger x.max
+
+instance ToJSON BlockHealth where
+  toJSON h =
+    A.object
+      [ "headers" .= h.headers,
+        "blocks" .= h.blocks,
+        "diff" .= diff,
+        "max" .= h.max,
+        "ok" .= isOK h
+      ]
+    where
+      diff = toInteger h.headers - toInteger h.blocks
+
+instance FromJSON BlockHealth where
+  parseJSON =
+    A.withObject "BlockHealth" $ \o -> do
+      headers <- o .: "headers"
+      blocks <- o .: "blocks"
+      max <- o .: "max"
+      return BlockHealth {..}
+
+-- | Whether something happened recently enough.
+data TimeHealth = TimeHealth
+  { -- | seconds since it happened
+    age :: !Int64,
+    -- | maximum seconds allowed
+    max :: !Int64
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance Healthy TimeHealth where
+  isOK TimeHealth {..} =
+    age <= max
+
+instance ToJSON TimeHealth where
+  toJSON h =
+    A.object
+      [ "age" .= h.age,
+        "max" .= h.max,
+        "ok" .= isOK h
+      ]
+
+instance FromJSON TimeHealth where
+  parseJSON =
+    A.withObject "TimeHealth" $ \o -> do
+      age <- o .: "age"
+      max <- o .: "max"
+      return TimeHealth {..}
+
+-- | Whether there are enough of something.
+data CountHealth = CountHealth
+  { -- | how many there are
+    count :: !Int64,
+    -- | fewest allowed
+    min :: !Int64
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance Healthy CountHealth where
+  isOK CountHealth {..} = min <= count
+
+instance ToJSON CountHealth where
+  toJSON h =
+    A.object
+      [ "count" .= h.count,
+        "min" .= h.min,
+        "ok" .= isOK h
+      ]
+
+instance FromJSON CountHealth where
+  parseJSON =
+    A.withObject "CountHealth" $ \o -> do
+      count <- o .: "count"
+      min <- o .: "min"
+      return CountHealth {..}
+
+-- | Whether there are few enough of something.
+data MaxHealth = MaxHealth
+  { -- | how many there are
+    count :: !Int64,
+    -- | most allowed
+    max :: !Int64
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance Healthy MaxHealth where
+  isOK MaxHealth {..} = count <= max
+
+instance ToJSON MaxHealth where
+  toJSON h =
+    A.object
+      [ "count" .= h.count,
+        "max" .= h.max,
+        "ok" .= isOK h
+      ]
+
+instance FromJSON MaxHealth where
+  parseJSON =
+    A.withObject "MaxHealth" $ \o -> do
+      count <- o .: "count"
+      max <- o .: "max"
+      return MaxHealth {..}
+
+-- | Whether RocksDB lets the writes of the store through.
+data DatabaseWrites
+  = -- | at full speed
+    WritesFlowing
+  | -- | slowed down, to let compactions catch up
+    WritesDelayed
+  | -- | stopped, until compactions or flushes catch up
+    WritesStopped
+  deriving (Show, Eq, Ord, Enum, Bounded, Generic, NFData)
+
+instance ToJSON DatabaseWrites where
+  toJSON = A.String . writesName
+
+instance FromJSON DatabaseWrites where
+  parseJSON = A.withText "DatabaseWrites" $ \t ->
+    maybe (fail ("Not a state of writes: " <> cs t)) return $
+      find ((== t) . writesName) [minBound .. maxBound]
+
+-- | The name of a state of writes in JSON.
+writesName :: DatabaseWrites -> Text
+writesName = \case
+  WritesFlowing -> "flowing"
+  WritesDelayed -> "delayed"
+  WritesStopped -> "stopped"
+
+-- | The state of the database of the store, as RocksDB reports it: whether
+-- it takes writes, and how much work it has in hand.
+--
+-- RocksDB writes to memory first, flushes what it wrote to files, and
+-- merges the files in the background (compaction). When compaction falls
+-- behind, it slows writes down and then stops them, and a store whose
+-- writes are stopped imports nothing. Only that fails the check: delayed
+-- writes are normal while a store syncs, and if they make it fall behind,
+-- t'BlockHealth' says so. The other numbers say why writes are slow, and
+-- are not judged: a store that syncs runs compactions all the time.
+data DatabaseHealth = DatabaseHealth
+  { -- | whether writes go through
+    writes :: !DatabaseWrites,
+    -- | bytes that RocksDB estimates it has to compact, over every column
+    -- family
+    pendingCompaction :: !Word64,
+    -- | bytes a second that writes are slowed to, 0 when they are not
+    delayedWriteRate :: !Word64,
+    -- | compactions running
+    compactions :: !Word32,
+    -- | flushes of memory to files running
+    flushes :: !Word32,
+    -- | tables in memory that are full and wait to be flushed, over every
+    -- column family
+    memtables :: !Word32,
+    -- | bytes of the files of the database, over every column family
+    size :: !Word64,
+    -- | bytes of those files that hold live data, as RocksDB estimates
+    liveData :: !Word64,
+    -- | errors of the work in the background since the database opened;
+    -- after one, RocksDB may refuse writes
+    errors :: !Word64
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance Healthy DatabaseHealth where
+  isOK d = d.writes /= WritesStopped
+
+instance ToJSON DatabaseHealth where
+  toJSON d =
+    A.object
+      [ "writes" .= d.writes,
+        "pending-compaction-bytes" .= d.pendingCompaction,
+        "delayed-write-rate" .= d.delayedWriteRate,
+        "running-compactions" .= d.compactions,
+        "running-flushes" .= d.flushes,
+        "immutable-memtables" .= d.memtables,
+        "size-bytes" .= d.size,
+        "live-data-bytes" .= d.liveData,
+        "background-errors" .= d.errors,
+        "ok" .= isOK d,
+        "text" .= databaseText d
+      ]
+
+instance FromJSON DatabaseHealth where
+  parseJSON =
+    A.withObject "DatabaseHealth" $ \o -> do
+      writes <- o .: "writes"
+      pendingCompaction <- o .: "pending-compaction-bytes"
+      delayedWriteRate <- o .: "delayed-write-rate"
+      compactions <- o .: "running-compactions"
+      flushes <- o .: "running-flushes"
+      memtables <- o .: "immutable-memtables"
+      size <- o .: "size-bytes"
+      liveData <- o .: "live-data-bytes"
+      errors <- o .: "background-errors"
+      return DatabaseHealth {..}
+
+-- | How the store stands with the mempool of its nodes: whether it can
+-- read one whole again, and what is on its way to the shared mempool.
+--
+-- A node announces a transaction to a peer once. A store that misses one,
+-- because it was away, or behind, or had no room, gets it back only by
+-- reading the whole mempool of a node again, and what lets it do that is a
+-- /source/: a peer whose node allows it, or the RPC of a node. Bitcoin
+-- Core allows it to a peer that it whitelists with the permission
+-- @mempool@, or when it serves Bloom filters; Bitcoin Cash Node serves
+-- them by default.
+--
+-- A store with no source is not unhealthy: it answers every request, and a
+-- store whose peers are all strangers on Bitcoin has none by nature. So
+-- this is no check that passes or fails, and it has no @ok@. It is what an
+-- operator needs to see when a store shows fewer transactions than a node.
+data MempoolHealth = MempoolHealth
+  { -- | what the store can read a whole mempool from: peers that give
+    -- theirs when asked, and the RPC of a node while it answers
+    sources :: !Word32,
+    -- | whether the store may have missed transactions that a node has,
+    -- and has not read a source since: it gave some up, it dropped
+    -- messages of its peers, or the shared mempool lost what it had
+    dirty :: !Bool,
+    -- | transaction ids on their way to the shared mempool: wanted,
+    -- asked of a peer, or held
+    known :: !Word32,
+    -- | transactions held: being offered, or waiting for one that they
+    -- spend from
+    held :: !Word32,
+    -- | whether the shared mempool is as full as the store's sources, or
+    -- its peers, let it be. With a source (a peer that gives its whole
+    -- mempool, or the RPC of a node), the store has read every source and
+    -- taken in all that they named. With none, it has a peer, the blocks
+    -- of its nodes, and the tip of its fleet at its best block. Synced is
+    -- complete only as far as the sources allow: with none, the mempool
+    -- holds what peers announced since they connected; with the RPC of a
+    -- node, it is that node's view.
+    synced :: !Bool,
+    -- | whether at least one source is connected now: 'sources' above 0
+    sourced :: !Bool,
+    -- | whether the shared mempool has been 'synced' at least once since
+    -- the store started, as a pump is primed once it was first filled: a
+    -- store that lost its source, or whose shared mempool lost what it
+    -- had, is primed and not synced
+    primed :: !Bool
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance ToJSON MempoolHealth where
+  toJSON m =
+    A.object
+      [ "sources" .= m.sources,
+        "dirty" .= m.dirty,
+        "known" .= m.known,
+        "held" .= m.held,
+        "synced" .= m.synced,
+        "sourced" .= m.sourced,
+        "primed" .= m.primed,
+        "text" .= mempoolText m
+      ]
+
+instance FromJSON MempoolHealth where
+  parseJSON =
+    A.withObject "MempoolHealth" $ \o -> do
+      sources <- o .: "sources"
+      dirty <- o .: "dirty"
+      known <- o .: "known"
+      held <- o .: "held"
+      synced <- o .: "synced"
+      sourced <- o .: "sourced"
+      primed <- o .: "primed"
+      return MempoolHealth {..}
+
+-- | A block that the store refused for breaking a rule of the chain, as
+-- @\/health@ shows it in the @last-refusal@ of t'ConsensusHealth'.
+data RefusalHealth = RefusalHealth
+  { -- | the block that was refused
+    hash :: !BlockHash,
+    -- | its height
+    height :: !BlockHeight,
+    -- | the reject string of the node, such as @bad-cb-amount@
+    reason :: !Text,
+    -- | when the store refused it
+    time :: !UTCTime
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance ToJSON RefusalHealth where
+  toJSON r =
+    A.object
+      [ "hash" .= blockHashToHex r.hash,
+        "height" .= r.height,
+        "reason" .= r.reason,
+        "time" .= r.time
+      ]
+
+instance FromJSON RefusalHealth where
+  parseJSON =
+    A.withObject "RefusalHealth" $ \o -> do
+      hash <- o .: "hash" >>= \t -> maybe (fail "Not a block hash") return (hexToBlockHash t)
+      height <- o .: "height"
+      reason <- o .: "reason"
+      time <- o .: "time"
+      return RefusalHealth {..}
+
+-- | Whether the store agrees with the network on the rules of the chain:
+-- the @consensus@ section of @\/health@.
+--
+-- Miners spend real work on a block, and a block that breaks a rule costs
+-- its miner the reward, so miners make valid blocks. A store that refuses
+-- one may no longer follow the chain that the network follows, and its
+-- answers may be wrong: something went badly wrong, in a miner's software,
+-- in a split of the network or in Haskoin itself. So a store that is not
+-- 'sound' is not healthy ('isOK' of t'HealthCheck'), and a load balancer
+-- stops sending it requests, until a later block passes every check.
+--
+-- A header that fails its proof of work, a block that is not what its
+-- header commits to, and a block that is slow or missing are none of this:
+-- anybody can send them for free.
+data ConsensusHealth = ConsensusHealth
+  { -- | no refusal is unresolved: none since the store started, or a block
+    -- that got every check was connected since the last one
+    sound :: !Bool,
+    -- | the last block refused for breaking a rule, if any since the store
+    -- started, and kept after a valid block resolved it, for the operator
+    -- to read
+    lastRefusal :: !(Maybe RefusalHealth)
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance ToJSON ConsensusHealth where
+  toJSON c = A.object ["sound" .= c.sound, "last-refusal" .= c.lastRefusal]
+
+instance FromJSON ConsensusHealth where
+  parseJSON =
+    A.withObject "ConsensusHealth" $ \o -> do
+      sound <- o .: "sound"
+      lastRefusal <- o .:? "last-refusal"
+      return ConsensusHealth {..}
+
+-- | Health of the store, as returned by @\/health@. It is healthy if it
+-- has the blocks of its nodes: the database keeps up with the headers,
+-- the best header is recent, enough peers are connected, and the database
+-- takes writes ('isOK').
+--
+-- Nothing of the mempool decides it. A store that is at the head of the
+-- chain answers every request rightly from what it has, whatever the
+-- state of its mempool: one that just started and is still filling it,
+-- one whose node has gone quiet, one that waits for transactions that it
+-- asked for. The two checks that look at transactions, 'lastTx' and
+-- 'pendingTxs', are still made and still say whether they pass, each with
+-- its own @ok@, and the health of the store does not depend on them. They
+-- did decide it once, and a store was taken out of service for the state
+-- of its mempool while it had every block. What an operator wants to know
+-- of the mempool is in 'mempool', and 'synced' above all.
+--
+-- The check of Redis is not one of them. A store that has a Redis cache and
+-- cannot reach it still answers every request, from its own database, so it
+-- is fit to serve, and 'isOK' says so. What it lost is that its answers are
+-- the ones that the stores sharing that Redis give together. That is worth
+-- knowing and not worth taking the store out of service for, so it has a
+-- field of its own, and @\/health@ answers 203 instead of 200.
+--
+-- The one other thing that fails it is 'consensus': a store that refused a
+-- block that has the work of a miner, and has not connected a block that
+-- passes every check since, is not 'sound' and is not healthy.
+--
+-- The fields 'redis', 'database', 'mempool' and 'consensus' may be missing
+-- in the JSON, where they read as 'Nothing'. So the output of a store
+-- from before them can still be read, and a client from before it
+-- reads the output of a new store.
+--
+-- 'warnings' are not checks either. A warning is something about how the
+-- store is set up that its operator should put right, and that does not
+-- keep it from answering rightly: a store that has the RPC of its node
+-- and not its ZeroMQ socket. It is a sentence for people, and it is in
+-- 'healthText' too.
+data HealthCheck = HealthCheck
+  { -- | the database keeps up with the headers
+    blocks :: !BlockHealth,
+    -- | the best header is recent
+    lastBlock :: !TimeHealth,
+    -- | a transaction or block arrived recently
+    lastTx :: !TimeHealth,
+    -- | few transactions wait to be imported
+    pendingTxs :: !MaxHealth,
+    -- | enough peers are connected
+    peers :: !CountHealth,
+    -- | network name
+    network :: !String,
+    -- | version of the software
+    version :: !String,
+    -- | time of the check
+    time :: !Word64,
+    -- | whether the Redis cache answers; 'Nothing' for a store that has
+    -- none
+    redis :: !(Maybe Bool),
+    -- | the state of the database; 'Nothing' from a store from before it
+    database :: !(Maybe DatabaseHealth),
+    -- | how the store stands with the mempool of its nodes; 'Nothing'
+    -- from a store from before it. It is not one of the checks.
+    mempool :: !(Maybe MempoolHealth),
+    -- | whether the store agrees with the network on the rules of the
+    -- chain; 'Nothing' from a store from before it. It fails the health
+    -- when it is not 'sound'.
+    consensus :: !(Maybe ConsensusHealth),
+    -- | what the operator should put right in how the store is set up, a
+    -- sentence each; none from a store from before it. Not checks.
+    warnings :: ![Text]
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+instance Healthy HealthCheck where
+  isOK h =
+    and
+      [ isOK h.blocks,
+        isOK h.lastBlock,
+        isOK h.peers,
+        all isOK h.database,
+        all (.sound) h.consensus
+      ]
+
+instance ToJSON HealthCheck where
+  toJSON h =
+    A.object $
+      [ "blocks" .= explained (blocksText h.blocks) h.blocks,
+        "last-block" .= explained (lastBlockText h.lastBlock) h.lastBlock,
+        "last-tx" .= explained (lastTxText h.lastTx) h.lastTx,
+        "pending-txs" .= explained (pendingTxsText h.pendingTxs) h.pendingTxs,
+        "peers" .= explained (peersText h.peers) h.peers,
+        "net" .= h.network,
+        "version" .= h.version,
+        "time" .= show (posixSecondsToUTCTime $ fromIntegral h.time),
+        "ok" .= isOK h,
+        "text" .= healthText h
+      ]
+        <> ["redis" .= A.object ["ok" .= up, "text" .= redisText up] | Just up <- [h.redis]]
+        <> ["database" .= d | Just d <- [h.database]]
+        <> ["mempool" .= m | Just m <- [h.mempool]]
+        <> ["consensus" .= c | Just c <- [h.consensus]]
+        <> ["warnings" .= h.warnings | not (null h.warnings)]
+    where
+      -- the JSON of a check with what it means: the text depends on which
+      -- check it is, so it is added here and not by the check's own JSON
+      explained text x = case toJSON x of
+        A.Object o -> A.Object (KeyMap.insert "text" (A.String text) o)
+        v -> v
+
+instance FromJSON HealthCheck where
+  parseJSON =
+    A.withObject "HealthCheck" $ \o -> do
+      blocks <- o .: "blocks"
+      lastBlock <- o .: "last-block"
+      lastTx <- o .: "last-tx"
+      pendingTxs <- o .: "pending-txs"
+      peers <- o .: "peers"
+      network <- o .: "net"
+      version <- o .: "version"
+      -- 'read' would say yes to any text here, and fail with 'error' when
+      -- the time is used, after the parser has answered
+      utcTime <- o .: "time" >>= \t -> maybe (fail ("Not a time: " <> t)) return (readMaybe t)
+      time <- maybe (fail "A time before 1970, or too far ahead") return (unixSeconds utcTime)
+      redis <- o .:? "redis" >>= mapM (.: "ok")
+      database <- o .:? "database"
+      mempool <- o .:? "mempool"
+      consensus <- o .:? "consensus"
+      warnings <- o .:? "warnings" .!= []
+      return HealthCheck {..}
+
+-- | What the health check says of the whole store, in a sentence or two for
+-- people: whether it is healthy, and if not, what is wrong, from the checks
+-- that fail. In the JSON of a t'HealthCheck' as @text@, beside the @text@ of
+-- each check, which says what that check found.
+--
+-- The checks say what they found with their numbers; this says what it
+-- means for whoever looks at a store, and so does the store's log when its
+-- health changes. A program should read @ok@ and the numbers, not the text,
+-- which may change between versions.
+--
+-- A store whose Redis does not answer is healthy by 'isOK', since it has
+-- what it needs to import blocks, but it answers no request (see
+-- t'HealthCheck'). The text says so, as the status of @\/health@ does.
+healthText :: HealthCheck -> Text
+healthText h
+  | null problems =
+      T.unwords $
+        [ "The store is healthy:",
+          "it has every block up to height " <> shown h.blocks.headers <> ",",
+          "with " <> plural h.peers.count "peer" <> " connected" <> case h.redis of
+            Just True -> ", and its Redis answers."
+            _ -> "."
+        ]
+          <> [slow | Just d <- [h.database], d.writes == WritesDelayed]
+          <> [noSourceText | Just m <- [h.mempool], m.sources == 0]
+          <> [syncingText | Just m <- [h.mempool], not m.synced]
+          <> warned
+  | otherwise = "The store is not healthy. " <> T.unwords (problems <> warned)
+  where
+    slow = "RocksDB delays writes while it compacts the database."
+    warned = ["Warning: " <> w <> "." | w <- h.warnings]
+    problems =
+      [unsoundText | Just c <- [h.consensus], not c.sound]
+        <> [blocksText h.blocks | not (isOK h.blocks)]
+        <> [lastBlockText h.lastBlock | not (isOK h.lastBlock)]
+        <> [peersText h.peers | not (isOK h.peers)]
+        <> [databaseText d | Just d <- [h.database], not (isOK d)]
+        <> [redisText False | h.redis == Just False]
+
+-- | What is said of a store that is not 'sound', first in 'healthText'.
+unsoundText :: Text
+unsoundText =
+  T.unwords
+    [ "It refused a block that has the work of a miner,",
+      "and no block that passes every check came since. Miners make valid blocks:",
+      "something went badly wrong, possibly in Haskoin. See consensus."
+    ]
+
+-- | What the check of the blocks found, a t'BlockHealth', for people.
+blocksText :: BlockHealth -> Text
+blocksText b
+  | behind < 0 =
+      T.unwords
+        [ "The database is at height " <> shown b.blocks <> ",",
+          "ahead of the best header at " <> shown b.headers <> ":",
+          "the headers catch up in a moment."
+        ]
+  | behind == 0 = "The database has every block up to the best header, at height " <> shown b.headers <> "."
+  | isOK b =
+      T.unwords
+        [ "The database is " <> plural behind "block" <> " behind the best header,",
+          "at height " <> shown b.headers <> ", within the " <> shown b.max <> " allowed."
+        ]
+  | otherwise =
+      T.unwords
+        [ "The database is " <> plural behind "block" <> " behind the best header,",
+          "at height " <> shown b.headers <> ", more than the " <> shown b.max <> " allowed:",
+          "the store is syncing, or cannot import blocks fast enough."
+        ]
+  where
+    behind = toInteger b.headers - toInteger b.blocks
+
+-- | What the check of the age of the best header found, for people.
+lastBlockText :: TimeHealth -> Text
+lastBlockText t
+  -- a header dated ahead of the clock, as miners may date them
+  | t.age <= 0 = "The best header is new, within the " <> duration t.max <> " allowed."
+  | isOK t =
+      T.unwords
+        [ "The best header is " <> duration t.age <> " old,",
+          "within the " <> duration t.max <> " allowed."
+        ]
+  | otherwise =
+      T.unwords
+        [ "The best header is " <> duration t.age <> " old,",
+          "more than the " <> duration t.max <> " allowed:",
+          "the store's peers may be stuck or behind, or the network has found no block for that long."
+        ]
+
+-- | What the check of the age of the last transaction or block found, for
+-- people.
+lastTxText :: TimeHealth -> Text
+lastTxText t
+  | t.age <= 0 = "A transaction or block came just now, within the " <> duration t.max <> " allowed."
+  | isOK t =
+      T.unwords
+        [ "The last transaction or block came " <> duration t.age <> " ago,",
+          "within the " <> duration t.max <> " allowed."
+        ]
+  | otherwise =
+      T.unwords
+        [ "No transaction or block came for " <> duration t.age <> ",",
+          "more than the " <> duration t.max <> " allowed:",
+          "the store may hear nothing from its peers."
+        ]
+
+-- | What the check of the transactions asked of peers found, for people.
+pendingTxsText :: MaxHealth -> Text
+pendingTxsText m
+  | isOK m =
+      T.unwords
+        [ plural m.count "transaction" <> " asked of peers " <> isAre <> " still to come,",
+          "within the " <> shown m.max <> " allowed."
+        ]
+  | otherwise =
+      T.unwords
+        [ plural m.count "transaction" <> " asked of peers " <> isAre <> " still to come,",
+          "more than the " <> shown m.max <> " allowed:",
+          "the peers do not send what the store asks for, or it cannot take it in fast enough."
+        ]
+  where
+    isAre = if m.count == 1 then "is" else "are"
+
+-- | What the check of the peers found, for people.
+peersText :: CountHealth -> Text
+peersText c
+  | isOK c = plural c.count "peer" <> " connected, and at least " <> shown c.min <> " needed."
+  | otherwise =
+      T.unwords
+        [ plural c.count "peer" <> " connected, fewer than the " <> shown c.min <> " needed:",
+          "the store hears too little of the network."
+        ]
+
+-- | What the check of the database found, a t'DatabaseHealth', for people:
+-- the state of the writes, the size of its files, and the work that RocksDB
+-- has in hand, of which only what there is.
+databaseText :: DatabaseHealth -> Text
+databaseText d =
+  T.unwords $
+    [ case d.writes of
+        WritesFlowing -> "RocksDB writes at full speed."
+        WritesDelayed ->
+          T.unwords
+            [ "RocksDB delays writes to " <> bytes d.delayedWriteRate <> " a second,",
+              "to let compactions catch up."
+            ]
+        WritesStopped -> "RocksDB stopped writes until compactions or flushes catch up: the store imports nothing.",
+      if d.size == 0
+        then "The database has written no files yet: what it holds is in memory."
+        else "Its files hold " <> bytes d.size <> ", " <> bytes d.liveData <> " of them live data.",
+      if null work
+        then "Nothing waits to be compacted or flushed."
+        else T.intercalate ", " work <> "."
+    ]
+      <> [ plural d.errors "error" <> " in the background since the database opened: see the log of the store."
+         | d.errors > 0
+         ]
+  where
+    -- what RocksDB has to do, without the parts that are nothing
+    work =
+      capitalised $
+        [bytes d.pendingCompaction <> " to compact" | d.pendingCompaction > 0]
+          <> [plural d.compactions "compaction" <> " running" | d.compactions > 0]
+          <> [plural d.flushes "flush" <> " running" | d.flushes > 0]
+          <> [plural d.memtables "full table" <> " in memory to flush" | d.memtables > 0]
+    capitalised (w : ws) = (T.toUpper (T.take 1 w) <> T.drop 1 w) : ws
+    capitalised [] = []
+
+-- | What a store with no source has to say, in 'healthText' and in
+-- 'mempoolText'.
+noSourceText :: Text
+noSourceText =
+  "The store has nothing to read a whole mempool from again, no peer that gives its \
+  \own and no RPC of a node: a transaction that it misses stays missed until a block has it."
+
+-- | What is said of a store whose shared mempool is not synced.
+syncingText :: Text
+syncingText =
+  "Its mempool is not synced yet: it has not taken in all that its sources have, \
+  \or, with no source, it has no peer or not the blocks of its nodes."
+
+-- | How the store stands with the mempool of its nodes, a
+-- t'MempoolHealth', for people.
+mempoolText :: MempoolHealth -> Text
+mempoolText m =
+  T.unwords $
+    [ if m.sources == 0
+        then noSourceText
+        else
+          "The store has "
+            <> plural m.sources "source"
+            <> " to read a whole mempool from again, which it does when it may have missed a transaction."
+    ]
+      <> [ if m.sources == 0
+             then "It may have missed some."
+             else "It may have missed some, and is about to read again."
+         | m.dirty
+         ]
+      <> [ T.unwords
+             [ plural m.known "transaction",
+               isAre,
+               "on the way to the shared mempool,",
+               shown m.held <> " held."
+             ]
+         | m.known > 0
+         ]
+      <> [syncingText | not m.synced]
+  where
+    isAre = if m.known == 1 then "is" else "are"
+
+-- | What the check of Redis found, for people: whether it answers.
+redisText :: Bool -> Text
+redisText True = "Redis answers."
+redisText False =
+  "Redis does not answer: the store knows no mempool and answers no request, with 503, until it is back."
+
+-- | A whole number in decimal, with its thousands set apart by commas, as
+-- people read them: @812,347@.
+shown :: (Integral a) => a -> Text
+shown n
+  | n < 0 = "-" <> shown (negate (toInteger n))
+  | otherwise = T.intercalate "," (groups (T.pack (show (toInteger n))))
+  where
+    groups t
+      | T.length t <= 3 = [t]
+      | otherwise = groups (T.dropEnd 3 t) <> [T.takeEnd 3 t]
+
+-- | A count of things, with the plural of the noun when it is not one:
+-- @plural 2 "peer"@ is @2 peers@.
+plural :: (Integral a) => a -> Text -> Text
+plural 1 noun = "1 " <> noun
+plural n noun
+  | "sh" `T.isSuffixOf` noun = shown n <> " " <> noun <> "es"
+  | otherwise = shown n <> " " <> noun <> "s"
+
+-- | Seconds in the largest unit that keeps them above one: @90@ is
+-- @1 minute@, @7200@ is @2 hours@. Whole units, rounded down, which is
+-- what a person reads at a glance.
+duration :: Int64 -> Text
+duration s
+  | s < 0 = "0 seconds"
+  | s < 60 = plural s "second"
+  | s < 3600 = plural (s `div` 60) "minute"
+  | s < 86400 = plural (s `div` 3600) "hour"
+  | otherwise = plural (s `div` 86400) "day"
+
+-- | Bytes in the largest unit of powers of 1,000 that keeps them above one,
+-- with one decimal: @70000000000@ is @70.0 GB@.
+bytes :: Word64 -> Text
+bytes n = case dropWhile ((> toInteger n) . fst) units of
+  (size, unit) : _ | size > 1 -> tenths (toInteger n * 10 `div` size) <> " " <> unit
+  _ -> plural n "byte"
+  where
+    units = [(10 ^ (12 :: Int), "TB"), (10 ^ (9 :: Int), "GB"), (10 ^ (6 :: Int), "MB"), (1000, "kB")]
+    tenths t = shown (t `div` 10) <> "." <> shown (t `mod` 10)
+
+-- | Event streamed by @\/events@.
+data Event
+  = -- | a new best block
+    EventBlock !BlockHash
+  | -- | a transaction entered or left the mempool
+    EventTx !TxHash
+  deriving (Show, Eq, Generic, NFData)
+
+instance ToJSON Event where
+  toJSON (EventTx h) =
+    A.object ["type" .= String "tx", "id" .= h]
+  toJSON (EventBlock h) =
+    A.object ["type" .= String "block", "id" .= h]
+  toEncoding (EventTx h) =
+    A.pairs ("type" `A.pair` A.text "tx" <> "id" `A.pair` toEncoding h)
+  toEncoding (EventBlock h) =
+    A.pairs ("type" `A.pair` A.text "block" <> "id" `A.pair` toEncoding h)
+
+instance FromJSON Event where
+  parseJSON =
+    A.withObject "event" $ \o -> do
+      t <- o .: "type"
+      case t of
+        "tx" -> do
+          i <- o .: "id"
+          return $ EventTx i
+        "block" -> do
+          i <- o .: "id"
+          return $ EventBlock i
+        _ -> fail $ "Could not recognize event type: " <> t
+
+-- | What a client says to the server over the WebSocket at @\/events@, to
+-- choose the transactions it hears about.
+--
+-- A wallet cares for its own transactions, and a busy mempool has thousands
+-- of others, each an event that costs the client a request to find out it
+-- was not for it. With these the server does the sorting: it knows the body
+-- of every transaction as it comes in, and tells a client only of those that
+-- touch what the client watches. It follows the three ways a wallet has of
+-- saying what is its own: a list of addresses, an extended public key, and
+-- the Bloom filter of BIP 37 that SPV clients send to a node, which hides
+-- the addresses among false positives.
+--
+-- A connection starts unfiltered and hears of every transaction, as it did
+-- before these existed, unless the URL that opened it says otherwise. The
+-- first of these commands, other than 'EventAll', turns it into a filtered
+-- one, which hears of a transaction
+-- when it matches the filter or pays to or spends from a watched address or
+-- one derived from a watched key. Blocks are always reported: there are few,
+-- and they are how a client knows that its transactions confirmed.
+--
+-- There are no answers. As between a node and an SPV client, a command the
+-- server cannot accept ends the connection, with the reason in the close
+-- frame.
+--
+-- A command is a JSON object with a @type@ ('MarshalJSON'). A key is watched under one type of address; a wallet
+-- that uses several sends a command for each.
+data EventCommand
+  = -- | @{"type":"watch","addresses":[...]}@: watch these addresses as
+    -- well
+    EventWatch ![Address]
+  | -- | @{"type":"unwatch","addresses":[...]}@: stop watching
+    -- these addresses
+    EventUnwatch ![Address]
+  | -- | @{"type":"watch","xpub":"...","derive":"segwit"}@: watch the
+    -- addresses of this key as well, those in use and the gap after them,
+    -- which moves on as they get used; @derive@ may be left out for legacy
+    -- addresses
+    EventWatchXPub !XPubSpec
+  | -- | @{"type":"unwatch","xpub":"...","derive":"segwit"}@: stop
+    -- watching this key
+    EventUnwatchXPub !XPubSpec
+  | -- | @{"type":"filterload","filter":"hex","functions":n,"tweak":n,"flags":n}@:
+    -- set the Bloom filter of the connection, in place of the one it had
+    EventFilterLoad !BloomFilter
+  | -- | @{"type":"filteradd","data":"hex"}@: add an element of at most
+    -- 'maxFilterAddSize' bytes to the filter
+    EventFilterAdd !ByteString
+  | -- | @{"type":"filterclear"}@: remove the filter; the addresses
+    -- and keys stay watched
+    EventFilterClear
+  | -- | @{"type":"all"}@: forget everything watched and the filter,
+    -- and hear of every transaction again
+    EventAll
+  | -- | @{"type":"none"}@: forget everything watched and the filter,
+    -- and hear of no transaction, only of blocks, until something is
+    -- watched
+    EventNone
+  deriving (Show, Eq, Generic, NFData)
+
+-- | An element for a Bloom filter, refused when longer than a node takes.
+filterElement :: (MonadFail m) => ByteString -> m ByteString
+filterElement d
+  | B.length d > maxFilterAddSize = fail "Filter element too long"
+  | otherwise = return d
+
+-- | The text of an address and that of an extended public key depend on the
+-- network.
+instance MarshalJSON Network EventCommand where
+  marshalValue net = \case
+    EventWatch as -> addresses "watch" as
+    EventUnwatch as -> addresses "unwatch" as
+    EventWatchXPub x -> xpub "watch" x
+    EventUnwatchXPub x -> xpub "unwatch" x
+    EventFilterLoad f ->
+      A.object
+        [ "type" .= String "filterload",
+          "filter" .= encodeHex (B.pack (toList f.array)),
+          "functions" .= f.functions,
+          "tweak" .= f.tweak,
+          "flags" .= B.head (runPutS (serialize f.flags))
+        ]
+    EventFilterAdd d ->
+      A.object ["type" .= String "filteradd", "data" .= encodeHex d]
+    EventFilterClear -> A.object ["type" .= String "filterclear"]
+    EventAll -> A.object ["type" .= String "all"]
+    EventNone -> A.object ["type" .= String "none"]
+    where
+      addresses t as =
+        A.object ["type" .= String t, "addresses" .= map (addressValue net) as]
+      xpub t x =
+        A.object
+          [ "type" .= String t,
+            "xpub" .= marshalValue net x.key,
+            "derive" .= deriveTypeToText x.deriv
+          ]
+
+  unmarshalValue net =
+    A.withObject "EventCommand" $ \o ->
+      o .: "type" >>= \case
+        "watch" -> watched o EventWatch EventWatchXPub
+        "unwatch" -> watched o EventUnwatch EventUnwatchXPub
+        "filterload" -> do
+          filterBytes <- hex =<< o .: "filter"
+          when (B.length filterBytes > maxBloomSize) $ fail "Filter too large"
+          functions <- o .: "functions"
+          when (functions > maxHashFuncs) $ fail "Too many hash functions"
+          filterTweak <- o .:? "tweak" .!= 0
+          flags <- o .:? "flags" .!= (0 :: Word8) >>= flag
+          return . EventFilterLoad $
+            BloomFilter {array = Seq.fromList (B.unpack filterBytes), tweak = filterTweak, ..}
+        "filteradd" -> fmap EventFilterAdd $ o .: "data" >>= hex >>= filterElement
+        "filterclear" -> return EventFilterClear
+        "all" -> return EventAll
+        "none" -> return EventNone
+        t -> fail $ "Could not recognize command type: " <> t
+    where
+      watched o as xs =
+        o .:? "xpub" >>= \case
+          Just v -> do
+            key <- unmarshalValue net v
+            name <- o .:? "derive" .!= "legacy"
+            deriv <- maybe (fail "Unknown derivation") return (textToDeriveType name)
+            return $ xs XPubSpec {..}
+          Nothing -> fmap as $ o .: "addresses" >>= mapM (addrFromJSON net)
+      hex = maybe (fail "Not hexadecimal") return . decodeHex
+      flag n
+        | n > 2 = fail "Unknown filter flags"
+        | otherwise = either fail return $ runGetS deserialize (B.singleton n)
+
+-- | Response that wraps a single value, encoded in JSON as @{\"result\": value}@.
+newtype GenericResult a = GenericResult {get :: a}
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (NFData)
+
+instance (ToJSON a) => ToJSON (GenericResult a) where
+  toJSON (GenericResult b) = A.object ["result" .= b]
+  toEncoding (GenericResult b) = A.pairs ("result" `A.pair` toEncoding b)
+
+instance (FromJSON a) => FromJSON (GenericResult a) where
+  parseJSON =
+    A.withObject "GenericResult" $ \o -> GenericResult <$> o .: "result"
+
+-- | Response with a value in its peer-to-peer serialization, encoded in JSON as
+-- a hex string in @{\"result\": hex}@.
+newtype RawResult a = RawResult {get :: a}
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (NFData)
+
+instance (Serial a) => ToJSON (RawResult a) where
+  toJSON (RawResult b) =
+    A.object ["result" .= String (encodeHex $ runPutS $ serialize b)]
+  toEncoding (RawResult b) =
+    A.pairs $ "result" `A.pair` hexEncoding (runPutL $ serialize b)
+
+instance (Serial a) => FromJSON (RawResult a) where
+  parseJSON =
+    A.withObject "RawResult" $ \o -> do
+      res <- o .: "result"
+      let m = eitherToMaybe . whole =<< decodeHex res
+      maybe (fail "Not the hexadecimal of one value") (return . RawResult) m
+
+-- | List response, a JSON array.
+newtype SerialList a = SerialList {get :: [a]}
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (NFData)
+
+instance Semigroup (SerialList a) where
+  SerialList a <> SerialList b = SerialList (a <> b)
+
+instance Monoid (SerialList a) where
+  mempty = SerialList mempty
+
+instance (ToJSON a) => ToJSON (SerialList a) where
+  toJSON (SerialList ls) = toJSON ls
+  toEncoding (SerialList ls) = A.list toEncoding ls
+
+instance (FromJSON a) => FromJSON (SerialList a) where
+  parseJSON = fmap SerialList . parseJSON
+
+-- | List of values in their peer-to-peer serialization, encoded in JSON as a
+-- list of hex strings.
+newtype RawResultList a = RawResultList {get :: [a]}
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (NFData)
+
+instance Semigroup (RawResultList a) where
+  (RawResultList a) <> (RawResultList b) = RawResultList $ a <> b
+
+instance Monoid (RawResultList a) where
+  mempty = RawResultList mempty
+
+instance (Serial a) => ToJSON (RawResultList a) where
+  toJSON (RawResultList xs) =
+    toJSON $ String . encodeHex . runPutS . serialize <$> xs
+  toEncoding (RawResultList xs) =
+    A.list (hexEncoding . runPutL . serialize) xs
+
+instance (Serial a) => FromJSON (RawResultList a) where
+  parseJSON =
+    A.withArray "RawResultList" $ \vec ->
+      RawResultList <$> mapM parseElem (toList vec)
+    where
+      deser = eitherToMaybe . whole
+      parseElem =
+        A.withText "RawResultListItem" $ \t ->
+          maybe (fail "Not the hexadecimal of one value") return (decodeHex t >>= deser)
+
+-- | Hash of a transaction, as returned when posting one, encoded in JSON as
+-- @{\"txid\": hash}@.
+newtype TxId
+  = TxId TxHash
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (NFData)
+
+instance ToJSON TxId where
+  toJSON (TxId h) = A.object ["txid" .= h]
+  toEncoding (TxId h) = A.pairs ("txid" `A.pair` toEncoding h)
+
+instance FromJSON TxId where
+  parseJSON = A.withObject "txid" $ \o -> TxId <$> o .: "txid"
+
+-- | Errors returned by the API.
+data Except
+  = -- | the resource does not exist (404)
+    ThingNotFound
+  | -- | internal error (500)
+    ServerError
+  | -- | the request is malformed (400)
+    BadRequest
+  | -- | the request is invalid, with a reason (400)
+    UserError !String
+  | -- | other error, with a message (400)
+    StringError !String
+  | -- | a short transaction number matches these transactions (409)
+    TxIndexConflict ![TxHash]
+  | -- | the request took too long (500)
+    ServerTimeout
+  | -- | the request asks for too much (413)
+    RequestTooLarge
+  | -- | the server is not synchronized with the network: it does not have
+    -- the block that it would answer from yet (503). The name and the
+    -- code, @behind-fleet@, are older than the message, and kept so that
+    -- clients and load balancers that look for them still find them.
+    BehindFleet
+  deriving (Show, Eq, Ord, Generic, NFData)
+
+instance Exception Except
+
+instance ToJSON Except where
+  toJSON e =
+    A.object $
+      case e of
+        ThingNotFound ->
+          [ "error" .= String "not-found-or-invalid-arg",
+            "message" .= String "Item not found or argument invalid"
+          ]
+        ServerError ->
+          [ "error" .= String "server-error",
+            "message" .= String "Server error"
+          ]
+        BadRequest ->
+          [ "error" .= String "bad-request",
+            "message" .= String "Invalid request"
+          ]
+        UserError msg' ->
+          [ "error" .= String "user-error",
+            "message" .= String (cs msg')
+          ]
+        StringError msg' ->
+          [ "error" .= String "string-error",
+            "message" .= String (cs msg')
+          ]
+        TxIndexConflict txids ->
+          [ "error" .= String "multiple-tx-index",
+            "message" .= String "Multiple txs match that index",
+            "txids" .= txids
+          ]
+        ServerTimeout ->
+          [ "error" .= String "server-timeout",
+            "message" .= String "Request is taking too long"
+          ]
+        RequestTooLarge ->
+          [ "error" .= String "request-too-large",
+            "message" .= String "Request body too large"
+          ]
+        BehindFleet ->
+          [ "error" .= String "behind-fleet",
+            "message" .= String "This server is not synchronized with the network"
+          ]
+
+instance FromJSON Except where
+  parseJSON =
+    A.withObject "Except" $ \o -> do
+      ctr <- o .: "error"
+      -- a message that is not text is shown as it is: an error with an
+      -- odd message is still that error
+      msg' <-
+        o .:? "message" >>= \case
+          Nothing -> return ""
+          Just (String t) -> return (T.unpack t)
+          Just other -> return (cs (A.encode other))
+      case ctr of
+        String "not-found-or-invalid-arg" ->
+          return ThingNotFound
+        String "server-error" ->
+          return ServerError
+        String "bad-request" ->
+          return BadRequest
+        String "user-error" ->
+          return $ UserError msg'
+        String "string-error" ->
+          return $ StringError msg'
+        String "multiple-tx-index" -> do
+          txids <- o .: "txids"
+          return $ TxIndexConflict txids
+        String "server-timeout" ->
+          return ServerTimeout
+        String "request-too-large" ->
+          return RequestTooLarge
+        String "behind-fleet" ->
+          return BehindFleet
+        -- an error from a newer server: its name and message are kept,
+        -- instead of failing to read the answer at all
+        String other ->
+          return . StringError $
+            T.unpack other <> (if null msg' then "" else ": " <> msg')
+        _ -> fail "The error is not named by a text"
+
+---------------------------------------
+-- Blockchain.info API Compatibility --
+---------------------------------------
+
+-- | Short numeric identifier of a transaction, as used by Blockchain.info: the
+-- first eight bytes of its hash, read as a big-endian number, shifted right by
+-- eleven bits.
+toIntTxId :: TxHash -> Word64
+toIntTxId h =
+  let bs = runPutS (serialize h)
+   in either error id (runGetS getWord64be bs) `shift` (-11)
+
+-- | Block identified by hash or by height.
+data BinfoBlockId
+  = -- | by hash
+    BinfoBlockHash !BlockHash
+  | -- | by height
+    BinfoBlockIndex !Word32
+  deriving (Eq, Show, Read, Generic, NFData)
+
+-- | Read a block identifier from the text of a request parameter: a block
+-- hash in hex, or a height.
+parseBinfoBlockId :: Text -> Maybe BinfoBlockId
+parseBinfoBlockId t =
+  (BinfoBlockHash <$> hexToBlockHash t)
+    <|> (BinfoBlockIndex <$> decimal t)
+
+-- | Transaction identified by hash or by short number; see @toIntTxId@.
+data BinfoTxId
+  = -- | by hash
+    BinfoTxIdHash !TxHash
+  | -- | by short number
+    BinfoTxIdIndex !Word64
+  deriving (Eq, Show, Read, Generic, NFData)
+
+-- | Identify a transaction by short number if the flag is 'True', or by hash otherwise.
+encodeBinfoTxId :: Bool -> TxHash -> BinfoTxId
+encodeBinfoTxId False = BinfoTxIdHash
+encodeBinfoTxId True = BinfoTxIdIndex . toIntTxId
+
+-- | Read a transaction identifier from the text of a request parameter: a
+-- transaction hash in hex, or a short number.
+parseBinfoTxId :: Text -> Maybe BinfoTxId
+parseBinfoTxId t =
+  (BinfoTxIdHash <$> hexToTxHash t)
+    <|> (BinfoTxIdIndex <$> decimal t)
+
+instance ToJSON BinfoTxId where
+  toJSON (BinfoTxIdHash h) = toJSON h
+  toJSON (BinfoTxIdIndex i) = toJSON i
+  toEncoding (BinfoTxIdHash h) = toEncoding h
+  toEncoding (BinfoTxIdIndex i) = A.word64 i
+
+instance FromJSON BinfoTxId where
+  parseJSON v =
+    BinfoTxIdHash <$> parseJSON v
+      <|> BinfoTxIdIndex <$> parseJSON v
+
+-- | Which transactions to list in a Blockchain.info response (@filter@).
+data BinfoFilter
+  = -- | all of them (@0@ or @6@)
+    BinfoFilterAll
+  | -- | those that decrease the balance (@1@)
+    BinfoFilterSent
+  | -- | those that increase the balance (@2@)
+    BinfoFilterReceived
+  | -- | those that leave the balance unchanged except for fees (@3@)
+    BinfoFilterMoved
+  | -- | confirmed ones (@5@)
+    BinfoFilterConfirmed
+  | -- | unconfirmed ones (@7@)
+    BinfoFilterMempool
+  deriving (Eq, Show, Generic, NFData)
+
+-- | Read a filter from the text of a request parameter: the number that
+-- Blockchain.info uses for it.
+parseBinfoFilter :: Text -> Maybe BinfoFilter
+parseBinfoFilter t =
+  decimal t >>= \case
+    (0 :: Int) -> Just BinfoFilterAll
+    1 -> Just BinfoFilterSent
+    2 -> Just BinfoFilterReceived
+    3 -> Just BinfoFilterMoved
+    5 -> Just BinfoFilterConfirmed
+    6 -> Just BinfoFilterAll
+    7 -> Just BinfoFilterMempool
+    _ -> Nothing
+
+-- | Response of @\/blockchain\/multiaddr@.
+data BinfoMultiAddr = BinfoMultiAddr
+  { -- | balance of each address and xpub requested
+    addresses :: ![BinfoBalance],
+    -- | totals of all of them
+    wallet :: !BinfoWallet,
+    -- | page of their transactions, newest first
+    txs :: ![BinfoTx],
+    -- | information about the chain and prices
+    info :: !BinfoInfo,
+    -- | always 'True'
+    recommendFee :: !Bool,
+    -- | addresses are shown in CashAddr format
+    cashAddr :: !Bool
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoMultiAddr where
+  marshalValue net' m =
+    A.object $
+      [ "addresses" .= map (marshalValue net) m.addresses,
+        "wallet" .= m.wallet,
+        "txs" .= map (marshalValue net) m.txs,
+        "info" .= m.info,
+        "recommend_include_fee" .= m.recommendFee
+      ]
+        ++ ["cash_addr" .= True | m.cashAddr]
+    where
+      net = if not m.cashAddr && net' == bch then btc else net'
+
+  unmarshalValue net =
+    A.withObject "BinfoMultiAddr" $ \o -> do
+      addresses <- mapM (unmarshalValue net) =<< o .: "addresses"
+      wallet <- o .: "wallet"
+      txs <- mapM (unmarshalValue net) =<< o .: "txs"
+      info <- o .: "info"
+      recommendFee <- o .: "recommend_include_fee"
+      cashAddr <- o .:? "cash_addr" .!= False
+      return BinfoMultiAddr {..}
+
+  marshalEncoding net' m =
+    A.pairs $
+      mconcat
+        [ "addresses" `A.pair` A.list (marshalEncoding net) m.addresses,
+          "wallet" `A.pair` toEncoding m.wallet,
+          "txs" `A.pair` A.list (marshalEncoding net) m.txs,
+          "info" `A.pair` toEncoding m.info,
+          "recommend_include_fee" `A.pair` A.bool m.recommendFee,
+          if m.cashAddr then "cash_addr" `A.pair` A.bool True else mempty
+        ]
+    where
+      net = if not m.cashAddr && net' == bch then btc else net'
+
+-- | Response of @\/blockchain\/rawaddr\/:addr@.
+data BinfoRawAddr = BinfoRawAddr
+  { -- | address or xpub
+    address :: !BinfoAddr,
+    -- | balance in satoshi
+    balance :: !Word64,
+    -- | number of transactions
+    ntx :: !Word64,
+    -- | number of unspent outputs
+    utxo :: !Word64,
+    -- | total received in satoshi
+    received :: !Word64,
+    -- | total sent in satoshi
+    sent :: !Int64,
+    -- | page of transactions, newest first
+    txs :: ![BinfoTx]
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoRawAddr where
+  marshalValue net r =
+    A.object
+      [ "hash160" .= h160,
+        "address" .= address,
+        "n_tx" .= r.ntx,
+        "n_unredeemed" .= r.utxo,
+        "total_received" .= r.received,
+        "total_sent" .= r.sent,
+        "final_balance" .= r.balance,
+        "txs" .= map (marshalValue net) r.txs
+      ]
+    where
+      address = case r.address of
+        BinfoAddr a -> addressValue net a
+        BinfoXpub x -> marshalValue net x
+      h160 =
+        encodeHex . runPutS . serialize
+          <$> case r.address of
+            BinfoAddr a -> addressHash160 a
+            _ -> Nothing
+
+  marshalEncoding net r =
+    A.pairs $
+      mconcat
+        [ "hash160" `A.pair` fromMaybe A.null_ h160,
+          "address" `A.pair` address,
+          "n_tx" `A.pair` A.word64 r.ntx,
+          "n_unredeemed" `A.pair` A.word64 r.utxo,
+          "total_received" `A.pair` A.word64 r.received,
+          "total_sent" `A.pair` A.int64 r.sent,
+          "final_balance" `A.pair` A.word64 r.balance,
+          "txs" `A.pair` A.list (marshalEncoding net) r.txs
+        ]
+    where
+      address = case r.address of
+        BinfoAddr a -> addressEncoding net a
+        BinfoXpub x -> marshalEncoding net x
+      h160 =
+        hexEncoding . runPutL . serialize
+          <$> case r.address of
+            BinfoAddr a -> addressHash160 a
+            _ -> Nothing
+
+  unmarshalValue net =
+    A.withObject "BinfoRawAddr" $ \o -> do
+      addr <- o .: "address"
+      address <-
+        BinfoAddr <$> addrFromJSON net addr
+          <|> BinfoXpub <$> unmarshalValue net addr
+      balance <- o .: "final_balance"
+      utxo <- o .: "n_unredeemed"
+      ntx <- o .: "n_tx"
+      received <- o .: "total_received"
+      sent <- o .: "total_sent"
+      txs <- mapM (unmarshalValue net) =<< o .: "txs"
+      return BinfoRawAddr {..}
+
+-- | Balance of an address or xpub in @\/blockchain\/balance@.
+data BinfoShortBal = BinfoShortBal
+  { -- | balance in satoshi
+    final :: !Word64,
+    -- | number of transactions
+    ntx :: !Word64,
+    -- | total received in satoshi
+    received :: !Word64
+  }
+  deriving (Eq, Show, Read, Generic, NFData)
+
+instance ToJSON BinfoShortBal where
+  toJSON b =
+    A.object
+      [ "final_balance" .= b.final,
+        "n_tx" .= b.ntx,
+        "total_received" .= b.received
+      ]
+  toEncoding b =
+    A.pairs $
+      mconcat
+        [ "final_balance" `A.pair` A.word64 b.final,
+          "n_tx" `A.pair` A.word64 b.ntx,
+          "total_received" `A.pair` A.word64 b.received
+        ]
+
+instance FromJSON BinfoShortBal where
+  parseJSON =
+    A.withObject "BinfoShortBal" $ \o -> do
+      final <- o .: "final_balance"
+      ntx <- o .: "n_tx"
+      received <- o .: "total_received"
+      return BinfoShortBal {..}
+
+-- | Balance of an address or xpub in @\/blockchain\/multiaddr@.
+data BinfoBalance
+  = -- | balance of an address
+    BinfoAddrBalance
+      { -- | the address
+        address :: !Address,
+        -- | number of transactions
+        txs :: !Word64,
+        -- | total received in satoshi
+        received :: !Word64,
+        -- | total sent in satoshi
+        sent :: !Word64,
+        -- | balance in satoshi
+        balance :: !Word64
+      }
+  | -- | balance of an xpub
+    BinfoXPubBalance
+      { -- | the xpub
+        xpub :: !XPubKey,
+        -- | number of transactions
+        txs :: !Word64,
+        -- | total received in satoshi
+        received :: !Word64,
+        -- | total sent in satoshi
+        sent :: !Word64,
+        -- | balance in satoshi
+        balance :: !Word64,
+        -- | index of the last used external address
+        external :: !Word32,
+        -- | index of the last used change address
+        change :: !Word32
+      }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoBalance where
+  marshalValue net b@BinfoAddrBalance {} =
+    A.object
+      [ "address" .= addressValue net b.address,
+        "final_balance" .= b.balance,
+        "n_tx" .= b.txs,
+        "total_received" .= b.received,
+        "total_sent" .= b.sent
+      ]
+  marshalValue net b@BinfoXPubBalance {} =
+    A.object
+      [ "address" .= marshalValue net b.xpub,
+        "change_index" .= b.change,
+        "account_index" .= b.external,
+        "final_balance" .= b.balance,
+        "n_tx" .= b.txs,
+        "total_received" .= b.received,
+        "total_sent" .= b.sent
+      ]
+
+  unmarshalValue net =
+    A.withObject "BinfoBalance" $ \o -> x o <|> a o
+    where
+      x o = do
+        xpub <- unmarshalValue net =<< o .: "address"
+        change <- o .: "change_index"
+        external <- o .: "account_index"
+        balance <- o .: "final_balance"
+        txs <- o .: "n_tx"
+        received <- o .: "total_received"
+        sent <- o .: "total_sent"
+        return BinfoXPubBalance {..}
+      a o = do
+        address <- addrFromJSON net =<< o .: "address"
+        balance <- o .: "final_balance"
+        txs <- o .: "n_tx"
+        received <- o .: "total_received"
+        sent <- o .: "total_sent"
+        return BinfoAddrBalance {..}
+
+  marshalEncoding net b@BinfoAddrBalance {} =
+    A.pairs $
+      mconcat
+        [ "address" `A.pair` addressEncoding net b.address,
+          "final_balance" `A.pair` A.word64 b.balance,
+          "n_tx" `A.pair` A.word64 b.txs,
+          "total_received" `A.pair` A.word64 b.received,
+          "total_sent" `A.pair` A.word64 b.sent
+        ]
+  marshalEncoding net b@BinfoXPubBalance {} =
+    A.pairs $
+      mconcat
+        [ "address" `A.pair` marshalEncoding net b.xpub,
+          "change_index" `A.pair` A.word32 b.change,
+          "account_index" `A.pair` A.word32 b.external,
+          "final_balance" `A.pair` A.word64 b.balance,
+          "n_tx" `A.pair` A.word64 b.txs,
+          "total_received" `A.pair` A.word64 b.received,
+          "total_sent" `A.pair` A.word64 b.sent
+        ]
+
+instance MarshalJSON Network [BinfoBalance] where
+  marshalValue net addrs =
+    toJSON $ map (marshalValue net) addrs
+  marshalEncoding net =
+    A.list (marshalEncoding net)
+  unmarshalValue net =
+    A.withArray "[BinfoBalance]" $
+      fmap V.toList . mapM (unmarshalValue net)
+
+-- | Totals of all addresses and xpubs in @\/blockchain\/multiaddr@.
+data BinfoWallet = BinfoWallet
+  { -- | balance in satoshi
+    balance :: !Word64,
+    -- | number of transactions
+    txs :: !Word64,
+    -- | number of transactions that pass the filter
+    filtered :: !Word64,
+    -- | total received in satoshi
+    received :: !Word64,
+    -- | total sent in satoshi
+    sent :: !Word64
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON BinfoWallet where
+  toJSON w =
+    A.object
+      [ "final_balance" .= w.balance,
+        "n_tx" .= w.txs,
+        "n_tx_filtered" .= w.filtered,
+        "total_received" .= w.received,
+        "total_sent" .= w.sent
+      ]
+  toEncoding w =
+    A.pairs $
+      mconcat
+        [ "final_balance" `A.pair` A.word64 w.balance,
+          "n_tx" `A.pair` A.word64 w.txs,
+          "n_tx_filtered" `A.pair` A.word64 w.filtered,
+          "total_received" `A.pair` A.word64 w.received,
+          "total_sent" `A.pair` A.word64 w.sent
+        ]
+
+instance FromJSON BinfoWallet where
+  parseJSON =
+    A.withObject "BinfoWallet" $ \o -> do
+      balance <- o .: "final_balance"
+      txs <- o .: "n_tx"
+      filtered <- o .: "n_tx_filtered"
+      received <- o .: "total_received"
+      sent <- o .: "total_sent"
+      return BinfoWallet {..}
+
+-- | Amount as a big-endian hex string without leading zeros, as Blockchain.info shows values of unspent outputs.
+binfoHexValue :: Word64 -> Text
+binfoHexValue w64 =
+  encodeHex $
+    if B.null bs || B.head bs `testBit` 7
+      then B.cons 0x00 bs
+      else bs
+  where
+    bs =
+      B.dropWhile (== 0x00) $
+        runPutS $
+          serialize w64
+
+-- | Unspent output in @\/blockchain\/unspent@.
+data BinfoUnspent = BinfoUnspent
+  { -- | hash of the transaction
+    txid :: !TxHash,
+    -- | index of the output
+    index :: !Word32,
+    -- | output script
+    script :: !ByteString,
+    -- | amount in satoshi
+    value :: !Word64,
+    -- | number of confirmations; @0@ if unconfirmed
+    confirmations :: !Int32,
+    -- | identifier of the transaction
+    txidx :: !BinfoTxId,
+    -- | xpub and path of its address, if it belongs to an xpub requested
+    xpub :: !(Maybe BinfoXPubPath)
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoUnspent where
+  marshalValue net u =
+    A.object $
+      [ "tx_hash_big_endian" .= u.txid,
+        "tx_hash" .= encodeHex (runPutS (serialize u.txid.get)),
+        "tx_output_n" .= u.index,
+        "script" .= encodeHex u.script,
+        "value" .= u.value,
+        "value_hex" .= binfoHexValue u.value,
+        "confirmations" .= u.confirmations,
+        "tx_index" .= u.txidx
+      ]
+        <> [ "xpub" .= marshalValue net x
+           | x <- maybeToList u.xpub
+           ]
+
+  marshalEncoding net u =
+    A.pairs $
+      mconcat
+        [ "tx_hash_big_endian" `A.pair` toEncoding u.txid,
+          "tx_hash" `A.pair` hexEncoding (runPutL (serialize u.txid.get)),
+          "tx_output_n" `A.pair` A.word32 u.index,
+          "script" `A.pair` hexEncoding (B.fromStrict u.script),
+          "value" `A.pair` A.word64 u.value,
+          "value_hex" `A.pair` A.text (binfoHexValue u.value),
+          "confirmations" `A.pair` A.int32 u.confirmations,
+          "tx_index" `A.pair` toEncoding u.txidx,
+          maybe mempty (("xpub" `A.pair`) . marshalEncoding net) u.xpub
+        ]
+
+  unmarshalValue net =
+    A.withObject "BinfoUnspent" $ \o -> do
+      txid <- o .: "tx_hash_big_endian"
+      index <- o .: "tx_output_n"
+      script <- maybe mzero return . decodeHex =<< o .: "script"
+      value <- o .: "value"
+      confirmations <- o .: "confirmations"
+      txidx <- o .: "tx_index"
+      xpub <- mapM (unmarshalValue net) =<< o .:? "xpub"
+      return BinfoUnspent {..}
+
+-- | Response of @\/blockchain\/unspent@.
+newtype BinfoUnspents = BinfoUnspents [BinfoUnspent]
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (NFData)
+
+instance MarshalJSON Network BinfoUnspents where
+  marshalValue net (BinfoUnspents us) =
+    A.object
+      [ "notice" .= T.empty,
+        "unspent_outputs" .= map (marshalValue net) us
+      ]
+
+  marshalEncoding net (BinfoUnspents us) =
+    A.pairs $
+      mconcat
+        [ "notice" `A.pair` A.text T.empty,
+          "unspent_outputs" `A.pair` A.list (marshalEncoding net) us
+        ]
+
+  unmarshalValue net =
+    A.withObject "BinfoUnspents" $ \o -> do
+      us <- mapM (unmarshalValue net) =<< o .: "unspent_outputs"
+      return (BinfoUnspents us)
+
+-- | Block in the Blockchain.info format, from its data, its transactions and the hashes of its children.
+toBinfoBlock :: BlockData -> [BinfoTx] -> [BlockHash] -> BinfoBlock
+toBinfoBlock b transactions next_blocks =
+  BinfoBlock
+    { hash = headerHash b.header,
+      version = b.header.version,
+      prev = b.header.prev,
+      merkle = b.header.merkle,
+      timestamp = b.header.timestamp,
+      bits = b.header.bits,
+      next = next_blocks,
+      fee = b.fee,
+      nonce = b.header.nonce,
+      ntx = fromIntegral (length transactions),
+      size = b.size,
+      index = b.height,
+      main = b.main,
+      height = b.height,
+      weight = b.weight,
+      txs = transactions
+    }
+
+-- | Block in the Blockchain.info format.
+data BinfoBlock = BinfoBlock
+  { -- | block hash
+    hash :: !BlockHash,
+    -- | block version
+    version :: !Word32,
+    -- | hash of the previous block
+    prev :: !BlockHash,
+    -- | Merkle root of the transactions
+    merkle :: !Hash256,
+    -- | block timestamp
+    timestamp :: !Word32,
+    -- | difficulty target in compact form
+    bits :: !Word32,
+    -- | hashes of the children of the block
+    next :: ![BlockHash],
+    -- | total fees in satoshi
+    fee :: !Word64,
+    -- | nonce
+    nonce :: !Word32,
+    -- | number of transactions
+    ntx :: !Word32,
+    -- | size in bytes
+    size :: !Word32,
+    -- | block index; the height
+    index :: !Word32,
+    -- | whether it is in the main chain
+    main :: !Bool,
+    -- | height
+    height :: !Word32,
+    -- | weight
+    weight :: !Word32,
+    -- | transactions
+    txs :: ![BinfoTx]
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoBlock where
+  marshalValue net b =
+    A.object
+      [ "hash" .= b.hash,
+        "ver" .= b.version,
+        "prev_block" .= b.prev,
+        "mrkl_root" .= TxHash b.merkle,
+        "time" .= b.timestamp,
+        "bits" .= b.bits,
+        "next_block" .= b.next,
+        "fee" .= b.fee,
+        "nonce" .= b.nonce,
+        "n_tx" .= b.ntx,
+        "size" .= b.size,
+        "block_index" .= b.index,
+        "main_chain" .= b.main,
+        "height" .= b.height,
+        "weight" .= b.weight,
+        "tx" .= map (marshalValue net) b.txs
+      ]
+
+  marshalEncoding net b =
+    A.pairs $
+      mconcat
+        [ "hash" `A.pair` toEncoding b.hash,
+          "ver" `A.pair` A.word32 b.version,
+          "prev_block" `A.pair` toEncoding b.prev,
+          "mrkl_root" `A.pair` toEncoding (TxHash b.merkle),
+          "time" `A.pair` A.word32 b.timestamp,
+          "bits" `A.pair` A.word32 b.bits,
+          "next_block" `A.pair` toEncoding b.next,
+          "fee" `A.pair` A.word64 b.fee,
+          "nonce" `A.pair` A.word32 b.nonce,
+          "n_tx" `A.pair` A.word32 b.ntx,
+          "size" `A.pair` A.word32 b.size,
+          "block_index" `A.pair` A.word32 b.index,
+          "main_chain" `A.pair` A.bool b.main,
+          "height" `A.pair` A.word32 b.height,
+          "weight" `A.pair` A.word32 b.weight,
+          "tx" `A.pair` A.list (marshalEncoding net) b.txs
+        ]
+
+  unmarshalValue net =
+    A.withObject "BinfoBlock" $ \o -> do
+      hash <- o .: "hash"
+      version <- o .: "ver"
+      prev <- o .: "prev_block"
+      merkle <- (\(TxHash h) -> h) <$> o .: "mrkl_root"
+      timestamp <- o .: "time"
+      bits <- o .: "bits"
+      next <- o .: "next_block"
+      fee <- o .: "fee"
+      nonce <- o .: "nonce"
+      ntx <- o .: "n_tx"
+      size <- o .: "size"
+      index <- o .: "block_index"
+      main <- o .: "main_chain"
+      height <- o .: "height"
+      weight <- o .: "weight"
+      txs <- o .: "tx" >>= mapM (unmarshalValue net)
+      return BinfoBlock {..}
+
+instance MarshalJSON Network [BinfoBlock] where
+  marshalValue net blocks =
+    A.object ["blocks" .= map (marshalValue net) blocks]
+
+  marshalEncoding net blocks =
+    A.pairs $ "blocks" `A.pair` A.list (marshalEncoding net) blocks
+
+  unmarshalValue net =
+    A.withObject "blocks" $ \o ->
+      mapM (unmarshalValue net) =<< o .: "blocks"
+
+-- | Transaction in the Blockchain.info format.
+data BinfoTx = BinfoTx
+  { -- | hash
+    txid :: !TxHash,
+    -- | version
+    version :: !Word32,
+    -- | number of inputs
+    inputCount :: !Word32,
+    -- | number of outputs
+    outputCount :: !Word32,
+    -- | size in bytes
+    size :: !Word32,
+    -- | weight
+    weight :: !Word32,
+    -- | fee in satoshi
+    fee :: !Word64,
+    -- | IP address of the peer that relayed it; always @0.0.0.0@
+    relayed :: !ByteString,
+    -- | lock time
+    locktime :: !Word32,
+    -- | identifier
+    index :: !BinfoTxId,
+    -- | whether it was removed by a double spend
+    doubleSpend :: !Bool,
+    -- | whether it can be replaced by fee
+    rbf :: !Bool,
+    -- | net change to the balance of the addresses requested, and the
+    -- balance after it; only in responses about addresses
+    balance :: !(Maybe (Int64, Int64)),
+    -- | time first seen, or time of its block
+    timestamp :: !Word64,
+    -- | height of its block, if confirmed
+    blockIndex :: !(Maybe Word32),
+    -- | height of its block, if confirmed
+    blockHeight :: !(Maybe Word32),
+    -- | inputs
+    inputs :: ![BinfoTxInput],
+    -- | outputs
+    outputs :: ![BinfoTxOutput]
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoTx where
+  marshalValue net t =
+    A.object $
+      [ "hash" .= t.txid,
+        "ver" .= t.version,
+        "vin_sz" .= t.inputCount,
+        "vout_sz" .= t.outputCount,
+        "size" .= t.size,
+        "weight" .= t.weight,
+        "fee" .= t.fee,
+        "relayed_by" .= T.decodeUtf8Lenient t.relayed,
+        "lock_time" .= t.locktime,
+        "tx_index" .= t.index,
+        "double_spend" .= t.doubleSpend,
+        "time" .= t.timestamp,
+        "block_index" .= t.blockIndex,
+        "block_height" .= t.blockHeight,
+        "inputs" .= map (marshalValue net) t.inputs,
+        "out" .= map (marshalValue net) t.outputs
+      ]
+        ++ bal
+        ++ rbf
+    where
+      bal =
+        case t.balance of
+          Nothing -> []
+          Just (r, b) -> ["result" .= r, "balance" .= b]
+      rbf = ["rbf" .= True | t.rbf]
+
+  marshalEncoding net t =
+    A.pairs $
+      mconcat
+        [ "hash" `A.pair` toEncoding t.txid,
+          "ver" `A.pair` A.word32 t.version,
+          "vin_sz" `A.pair` A.word32 t.inputCount,
+          "vout_sz" `A.pair` A.word32 t.outputCount,
+          "size" `A.pair` A.word32 t.size,
+          "weight" `A.pair` A.word32 t.weight,
+          "fee" `A.pair` A.word64 t.fee,
+          "relayed_by" `A.pair` A.text (T.decodeUtf8Lenient t.relayed),
+          "lock_time" `A.pair` A.word32 t.locktime,
+          "tx_index" `A.pair` toEncoding t.index,
+          "double_spend" `A.pair` A.bool t.doubleSpend,
+          "time" `A.pair` A.word64 t.timestamp,
+          "block_index" `A.pair` toEncoding t.blockIndex,
+          "block_height" `A.pair` maybe A.null_ A.word32 t.blockHeight,
+          "inputs" `A.pair` A.list (marshalEncoding net) t.inputs,
+          "out" `A.pair` A.list (marshalEncoding net) t.outputs,
+          bal,
+          rbf
+        ]
+    where
+      bal =
+        case t.balance of
+          Nothing -> mempty
+          Just (r, b) ->
+            "result" `A.pair` A.int64 r <> "balance" `A.pair` A.int64 b
+      rbf = if t.rbf then "rbf" .= True else mempty
+
+  unmarshalValue net = A.withObject "BinfoTx" $ \o -> do
+    txid <- o .: "hash"
+    version <- o .: "ver"
+    inputCount <- o .: "vin_sz"
+    outputCount <- o .: "vout_sz"
+    size <- o .: "size"
+    weight <- o .: "weight"
+    fee <- o .: "fee"
+    relayed <- T.encodeUtf8 <$> o .: "relayed_by"
+    locktime <- o .: "lock_time"
+    index <- o .: "tx_index"
+    doubleSpend <- o .: "double_spend"
+    timestamp <- o .: "time"
+    blockIndex <- o .: "block_index"
+    blockHeight <- o .: "block_height"
+    inputs <- o .: "inputs" >>= mapM (unmarshalValue net)
+    outputs <- o .: "out" >>= mapM (unmarshalValue net)
+    rbf <- o .:? "rbf" .!= False
+    res <- o .:? "result"
+    bal <- o .:? "balance"
+    let balance = (,) <$> res <*> bal
+    return BinfoTx {..}
+
+instance MarshalJSON Network [BinfoTx] where
+  marshalValue net txs =
+    toJSON $ map (marshalValue net) txs
+  marshalEncoding net =
+    A.list (marshalEncoding net)
+  unmarshalValue net =
+    A.withArray "[BinfoTx]" $
+      fmap V.toList . mapM (unmarshalValue net)
+
+-- | Transaction input in the Blockchain.info format.
+data BinfoTxInput = BinfoTxInput
+  { -- | sequence number
+    sequence :: !Word32,
+    -- | serialized witness stack
+    witness :: !ByteString,
+    -- | input script
+    script :: !ByteString,
+    -- | index of the input
+    index :: !Word32,
+    -- | output that it spends
+    output :: !BinfoTxOutput
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoTxInput where
+  marshalValue net i =
+    A.object
+      [ "sequence" .= i.sequence,
+        "witness" .= encodeHex i.witness,
+        "script" .= encodeHex i.script,
+        "index" .= i.index,
+        "prev_out" .= marshalValue net i.output
+      ]
+
+  marshalEncoding net i =
+    A.pairs $
+      mconcat
+        [ "sequence" `A.pair` A.word32 i.sequence,
+          "witness" `A.pair` hexEncoding (B.fromStrict i.witness),
+          "script" `A.pair` hexEncoding (B.fromStrict i.script),
+          "index" `A.pair` A.word32 i.index,
+          "prev_out" `A.pair` marshalEncoding net i.output
+        ]
+
+  unmarshalValue net =
+    A.withObject "BinfoTxInput" $ \o -> do
+      sequence <- o .: "sequence"
+      witness <-
+        maybe mzero return . decodeHex
+          =<< o .: "witness"
+      script <-
+        maybe mzero return . decodeHex
+          =<< o .: "script"
+      index <- o .: "index"
+      output <-
+        o .: "prev_out"
+          >>= unmarshalValue net
+      return BinfoTxInput {..}
+
+-- | Transaction output in the Blockchain.info format.
+data BinfoTxOutput = BinfoTxOutput
+  { -- | type; always @0@
+    typ :: !Int,
+    -- | whether it is spent
+    spent :: !Bool,
+    -- | amount in satoshi
+    value :: !Word64,
+    -- | index of the output
+    index :: !Word32,
+    -- | identifier of its transaction
+    txidx :: !BinfoTxId,
+    -- | output script
+    script :: !ByteString,
+    -- | inputs that spend it
+    spenders :: ![BinfoSpender],
+    -- | address of the output script, if it has one
+    address :: !(Maybe Address),
+    -- | xpub and path of its address, if it belongs to an xpub requested
+    xpub :: !(Maybe BinfoXPubPath)
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance MarshalJSON Network BinfoTxOutput where
+  marshalValue net o =
+    A.object $
+      [ "type" .= o.typ,
+        "spent" .= o.spent,
+        "value" .= o.value,
+        "spending_outpoints" .= o.spenders,
+        "n" .= o.index,
+        "tx_index" .= o.txidx,
+        "script" .= encodeHex o.script
+      ]
+        <> [ "addr" .= v
+           | a <- maybeToList o.address,
+             v <- maybeToList (addrToJSON net a)
+           ]
+        <> [ "xpub" .= marshalValue net x
+           | x <- maybeToList o.xpub
+           ]
+
+  marshalEncoding net o =
+    A.pairs $
+      mconcat $
+        [ "type" `A.pair` A.int o.typ,
+          "spent" `A.pair` A.bool o.spent,
+          "value" `A.pair` A.word64 o.value,
+          "spending_outpoints" `A.pair` A.list toEncoding o.spenders,
+          "n" `A.pair` A.word32 o.index,
+          "tx_index" `A.pair` toEncoding o.txidx,
+          "script" `A.pair` hexEncoding (B.fromStrict o.script)
+        ]
+          <> [ "addr" `A.pair` e
+             | a <- maybeToList o.address,
+               e <- maybeToList (addrToEncoding net a)
+             ]
+          <> [ "xpub" `A.pair` marshalEncoding net x
+             | x <- maybeToList o.xpub
+             ]
+
+  unmarshalValue net =
+    A.withObject "BinfoTxOutput" $ \o -> do
+      typ <- o .: "type"
+      spent <- o .: "spent"
+      value <- o .: "value"
+      spenders <- o .: "spending_outpoints"
+      index <- o .: "n"
+      txidx <- o .: "tx_index"
+      script <- maybe mzero return . decodeHex =<< o .: "script"
+      address <- o .:? "addr" >>= mapM (addrFromJSON net)
+      xpub <- o .:? "xpub" >>= mapM (unmarshalValue net)
+      return BinfoTxOutput {..}
+
+-- | Input that spends an output, in the Blockchain.info format.
+data BinfoSpender = BinfoSpender
+  { -- | identifier of the spending transaction
+    txidx :: !BinfoTxId,
+    -- | index of the input
+    input :: !Word32
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON BinfoSpender where
+  toJSON s =
+    A.object
+      [ "tx_index" .= s.txidx,
+        "n" .= s.input
+      ]
+  toEncoding s =
+    A.pairs $
+      mconcat
+        [ "tx_index" `A.pair` toEncoding s.txidx,
+          "n" `A.pair` A.word32 s.input
+        ]
+
+instance FromJSON BinfoSpender where
+  parseJSON =
+    A.withObject "BinfoSpender" $ \o -> do
+      txidx <- o .: "tx_index"
+      input <- o .: "n"
+      return BinfoSpender {..}
+
+-- | Xpub that an address belongs to, with its derivation path.
+data BinfoXPubPath = BinfoXPubPath
+  { -- | the xpub
+    key :: !XPubKey,
+    -- | derivation path of the address below the xpub
+    deriv :: !SoftPath
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+-- | By the fingerprint of the parent and the path first, as it always
+-- was, and then by the rest of the key, so that only equal values compare
+-- equal.
+instance Ord BinfoXPubPath where
+  compare = compare `on` f
+    where
+      f b =
+        ( b.key.parent,
+          b.deriv,
+          b.key.depth,
+          b.key.index,
+          b.key.chain,
+          b.key.key.get
+        )
+
+instance MarshalJSON Network BinfoXPubPath where
+  marshalValue net p =
+    A.object
+      [ "m" .= marshalValue net p.key,
+        "path" .= ("M" ++ pathToStr p.deriv)
+      ]
+
+  marshalEncoding net p =
+    A.pairs $
+      mconcat
+        [ "m" `A.pair` marshalEncoding net p.key,
+          "path" `A.pair` A.string ("M" ++ pathToStr p.deriv)
+        ]
+
+  unmarshalValue net =
+    A.withObject "BinfoXPubPath" $ \o -> do
+      key <- o .: "m" >>= unmarshalValue net
+      deriv <- o .: "path" >>= \t -> maybe (fail ("Not a derivation path: " <> t)) return (parseSoft t)
+      return BinfoXPubPath {..}
+
+-- | Information about the chain and prices in @\/blockchain\/multiaddr@.
+data BinfoInfo = BinfoInfo
+  { -- | number of connected peers
+    connected :: !Word32,
+    -- | satoshi per unit of the fiat currency
+    conversion :: !Double,
+    -- | fiat currency
+    fiat :: !BinfoSymbol,
+    -- | coin of the network
+    crypto :: !BinfoSymbol,
+    -- | best block
+    head :: !BinfoBlockInfo
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON BinfoInfo where
+  toJSON i =
+    A.object
+      [ "nconnected" .= i.connected,
+        "conversion" .= i.conversion,
+        "symbol_local" .= i.fiat,
+        "symbol_btc" .= i.crypto,
+        "latest_block" .= i.head
+      ]
+  toEncoding i =
+    A.pairs $
+      mconcat
+        [ "nconnected" `A.pair` A.word32 i.connected,
+          "conversion" `A.pair` A.double i.conversion,
+          "symbol_local" `A.pair` toEncoding i.fiat,
+          "symbol_btc" `A.pair` toEncoding i.crypto,
+          "latest_block" `A.pair` toEncoding i.head
+        ]
+
+instance FromJSON BinfoInfo where
+  parseJSON =
+    A.withObject "BinfoInfo" $ \o -> do
+      connected <- o .: "nconnected"
+      conversion <- o .: "conversion"
+      fiat <- o .: "symbol_local"
+      crypto <- o .: "symbol_btc"
+      head <- o .: "latest_block"
+      return BinfoInfo {..}
+
+-- | Short information about a block in the Blockchain.info format.
+data BinfoBlockInfo = BinfoBlockInfo
+  { -- | block hash
+    hash :: !BlockHash,
+    -- | height
+    height :: !BlockHeight,
+    -- | block timestamp
+    timestamp :: !Word32,
+    -- | block index; the height
+    index :: !BlockHeight
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON BinfoBlockInfo where
+  toJSON i =
+    A.object
+      [ "hash" .= i.hash,
+        "height" .= i.height,
+        "time" .= i.timestamp,
+        "block_index" .= i.index
+      ]
+  toEncoding i =
+    A.pairs $
+      mconcat
+        [ "hash" `A.pair` toEncoding i.hash,
+          "height" `A.pair` A.word32 i.height,
+          "time" `A.pair` A.word32 i.timestamp,
+          "block_index" `A.pair` A.word32 i.index
+        ]
+
+instance FromJSON BinfoBlockInfo where
+  parseJSON =
+    A.withObject "BinfoBlockInfo" $ \o -> do
+      hash <- o .: "hash"
+      height <- o .: "height"
+      timestamp <- o .: "time"
+      index <- o .: "block_index"
+      return BinfoBlockInfo {..}
+
+-- | Short information about a block.
+toBinfoBlockInfo :: BlockData -> BinfoBlockInfo
+toBinfoBlockInfo d =
+  BinfoBlockInfo
+    { hash = headerHash d.header,
+      height = d.height,
+      timestamp = d.header.timestamp,
+      index = d.height
+    }
+
+-- | Historical price of the coin of the network, from the price service.
+data BinfoRate = BinfoRate
+  { -- | time of the price
+    timestamp :: !Word64,
+    -- | price in the fiat currency
+    price :: !Double,
+    -- | volume in the 24 hours before
+    vol24 :: !Double
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON BinfoRate where
+  toJSON r =
+    A.object
+      [ "timestamp" .= r.timestamp,
+        "price" .= r.price,
+        "volume24h" .= r.vol24
+      ]
+  toEncoding r =
+    A.pairs $
+      mconcat
+        [ "timestamp" `A.pair` A.word64 r.timestamp,
+          "price" `A.pair` A.double r.price,
+          "volume24h" `A.pair` A.double r.vol24
+        ]
+
+instance FromJSON BinfoRate where
+  parseJSON =
+    A.withObject "BinfoRate" $ \o -> do
+      timestamp <- o .: "timestamp"
+      price <- o .: "price"
+      vol24 <- o .: "volume24h"
+      return BinfoRate {..}
+
+-- | Entry of @\/blockchain\/export-history@.
+data BinfoHistory = BinfoHistory
+  { -- | date, as @YYYY-MM-DD@
+    date :: !Text,
+    -- | time of day
+    time :: !Text,
+    -- | @sent@ or @received@
+    typ :: !Text,
+    -- | amount in coins
+    amount :: !Double,
+    -- | value in fiat at the time
+    valueThen :: !Double,
+    -- | value in fiat now
+    valueNow :: !Double,
+    -- | price at the time
+    rateThen :: !Double,
+    -- | transaction hash
+    txid :: !TxHash,
+    -- | fee in coins
+    fee :: !Double
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON BinfoHistory where
+  toJSON h =
+    A.object
+      [ "date" .= h.date,
+        "time" .= h.time,
+        "type" .= h.typ,
+        "amount" .= h.amount,
+        "value_then" .= h.valueThen,
+        "value_now" .= h.valueNow,
+        "exchange_rate_then" .= h.rateThen,
+        "tx" .= h.txid,
+        "fee" .= h.fee
+      ]
+  toEncoding h =
+    A.pairs $
+      mconcat
+        [ "date" `A.pair` A.text h.date,
+          "time" `A.pair` A.text h.time,
+          "type" `A.pair` A.text h.typ,
+          "amount" `A.pair` A.double h.amount,
+          "value_then" `A.pair` A.double h.valueThen,
+          "value_now" `A.pair` A.double h.valueNow,
+          "exchange_rate_then" `A.pair` A.double h.rateThen,
+          "tx" `A.pair` toEncoding h.txid,
+          "fee" `A.pair` A.double h.fee
+        ]
+
+instance FromJSON BinfoHistory where
+  parseJSON =
+    A.withObject "BinfoHistory" $ \o -> do
+      date <- o .: "date"
+      time <- o .: "time"
+      typ <- o .: "type"
+      amount <- o .: "amount"
+      valueThen <- o .: "value_then"
+      valueNow <- o .: "value_now"
+      rateThen <- o .: "exchange_rate_then"
+      txid <- o .: "tx"
+      fee <- o .: "fee"
+      return BinfoHistory {..}
+
+-- | History entry from a net amount in satoshi, a time, the price then and now, a
+-- fee in satoshi, and a transaction hash.
+toBinfoHistory ::
+  Int64 ->
+  Word64 ->
+  Double ->
+  Double ->
+  Word64 ->
+  TxHash ->
+  BinfoHistory
+toBinfoHistory satoshi timestamp rateThen rateNow fee txid =
+  BinfoHistory
+    { date = T.pack $ formatTime defaultTimeLocale "%Y-%m-%d" t,
+      time = T.pack $ formatTime defaultTimeLocale "%H:%M:%S GMT %Ez" t,
+      typ = if satoshi <= 0 then "sent" else "received",
+      amount = fromRational v,
+      fee = fromRational f,
+      valueThen = fromRational v1,
+      valueNow = fromRational v2,
+      rateThen,
+      txid
+    }
+  where
+    t = posixSecondsToUTCTime (realToFrac timestamp)
+    v = toRational satoshi / (100 * 1000 * 1000)
+    r1 = toRational rateThen
+    r2 = toRational rateNow
+    f = toRational fee / (100 * 1000 * 1000)
+    v1 = v * r1
+    v2 = v * r2
+
+-- | Date given as @DD-MM-YYYY@ or @DD\/MM\/YYYY@ in a request, as seconds
+-- since the Unix epoch.
+newtype BinfoDate = BinfoDate Word64
+  deriving stock (Eq, Show, Read, Generic)
+  deriving anyclass (NFData)
+
+-- | Read a date from the text of a request parameter, as @dd-mm-yyyy@ or
+-- @dd\/mm\/yyyy@.
+parseBinfoDate :: Text -> Maybe BinfoDate
+parseBinfoDate t =
+  (p "%d-%m-%Y" <|> p "%d/%m/%Y") >>= fmap BinfoDate . unixSeconds
+  where
+    p fmt = parseTimeM False defaultTimeLocale fmt (cs t)
+
+-- | Price of the coin of the network in a fiat currency, from the ticker
+-- service.
+data BinfoTicker = BinfoTicker
+  { -- | price delayed by fifteen minutes
+    fifteen :: !Double,
+    -- | last price
+    last :: !Double,
+    -- | buy price
+    buy :: !Double,
+    -- | sell price
+    sell :: !Double,
+    -- | currency symbol
+    symbol :: !Text
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance Default BinfoTicker where
+  def =
+    BinfoTicker
+      { symbol = "XXX",
+        fifteen = 0.0,
+        last = 0.0,
+        buy = 0.0,
+        sell = 0.0
+      }
+
+instance ToJSON BinfoTicker where
+  toJSON t =
+    A.object
+      [ "symbol" .= t.symbol,
+        "sell" .= t.sell,
+        "buy" .= t.buy,
+        "last" .= t.last,
+        "15m" .= t.fifteen
+      ]
+  toEncoding t =
+    A.pairs $
+      mconcat
+        [ "symbol" `A.pair` A.text t.symbol,
+          "sell" `A.pair` A.double t.sell,
+          "buy" `A.pair` A.double t.buy,
+          "last" `A.pair` A.double t.last,
+          "15m" `A.pair` A.double t.fifteen
+        ]
+
+instance FromJSON BinfoTicker where
+  parseJSON =
+    A.withObject "BinfoTicker" $ \o -> do
+      symbol <- o .: "symbol"
+      fifteen <- o .: "15m"
+      sell <- o .: "sell"
+      buy <- o .: "buy"
+      last <- o .: "last"
+      return BinfoTicker {..}
+
+-- | Currency in the Blockchain.info format.
+data BinfoSymbol = BinfoSymbol
+  { -- | currency code, such as @USD@
+    code :: !Text,
+    -- | symbol, such as @$@
+    symbol :: !Text,
+    -- | name
+    name :: !Text,
+    -- | satoshi per unit
+    conversion :: !Double,
+    -- | whether the symbol goes after the amount
+    after :: !Bool,
+    -- | whether it is a fiat currency
+    local :: !Bool
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance Default BinfoSymbol where
+  def =
+    BinfoSymbol
+      { code = "XXX",
+        symbol = "¤",
+        name = "No currency",
+        conversion = 0.0,
+        after = False,
+        local = True
+      }
+
+instance ToJSON BinfoSymbol where
+  toJSON s =
+    A.object
+      [ "code" .= s.code,
+        "symbol" .= s.symbol,
+        "name" .= s.name,
+        "conversion" .= s.conversion,
+        "symbolAppearsAfter" .= s.after,
+        "local" .= s.local
+      ]
+  toEncoding s =
+    A.pairs $
+      mconcat
+        [ "code" `A.pair` A.text s.code,
+          "symbol" `A.pair` A.text s.symbol,
+          "name" `A.pair` A.text s.name,
+          "conversion" `A.pair` A.double s.conversion,
+          "symbolAppearsAfter" `A.pair` A.bool s.after,
+          "local" `A.pair` A.bool s.local
+        ]
+
+instance FromJSON BinfoSymbol where
+  parseJSON =
+    A.withObject "BinfoSymbol" $ \o -> do
+      code <- o .: "code"
+      symbol <- o .: "symbol"
+      name <- o .: "name"
+      conversion <- o .: "conversion"
+      after <- o .: "symbolAppearsAfter"
+      local <- o .: "local"
+      return BinfoSymbol {..}
+
+-- | Transactions to fetch to show a transaction: those it spends, and, if outputs
+-- are pruned, those that spend its outputs to other addresses.
+relevantTxs ::
+  HashSet Address ->
+  Bool ->
+  Transaction ->
+  HashSet TxHash
+relevantTxs addrs prune t =
+  HashSet.fromList $ ins <> outs
+  where
+    p a =
+      prune
+        && getTxResult addrs t > 0
+        && not (HashSet.member a addrs)
+    f o = do
+      Spender {txid} <- o.spender
+      a <- o.address
+      guard $ p a
+      return txid
+    outs = mapMaybe f t.outputs
+    g StoreCoinbase {} = Nothing
+    g StoreInput {outpoint = OutPoint h _i} = Just h
+    ins = mapMaybe g t.inputs
+
+-- | Balances of addresses and xpubs in the Blockchain.info format.
+toBinfoAddrs ::
+  HashMap Address Balance ->
+  HashMap XPubSpec [XPubBal] ->
+  HashMap XPubSpec Word64 ->
+  [BinfoBalance]
+toBinfoAddrs onlyAddrs onlyXpubs xpubTxs =
+  xpubBals <> addrBals
+  where
+    xpubBal k xs =
+      let f x =
+            case x.path of
+              [0, _] -> x.balance.received
+              _ -> 0
+          g x = x.balance.confirmed + x.balance.unconfirmed
+          i m x =
+            case x.path of
+              [m', n] | m == m' -> n + 1
+              _ -> 0
+          received = sum $ map f xs
+          bal = sum $ map g xs
+          sent = if bal <= received then received - bal else 0
+          count = HashMap.lookupDefault 0 k xpubTxs
+          ax = foldl Ord.max 0 $ map (i 0) xs
+          cx = foldl Ord.max 0 $ map (i 1) xs
+       in BinfoXPubBalance
+            { xpub = k.key,
+              txs = count,
+              received = received,
+              sent = sent,
+              balance = bal,
+              external = ax,
+              change = cx
+            }
+    xpubBals = map (uncurry xpubBal) $ HashMap.toList onlyXpubs
+    addrBals =
+      let f Balance {confirmed = conf, ..} =
+            let sent = received `minus` balance
+                balance = conf + unconfirmed
+             in BinfoAddrBalance {..}
+       in map f $ HashMap.elems onlyAddrs
+
+-- | Transaction in the Blockchain.info format, without balance information.
+toBinfoTxSimple ::
+  Bool ->
+  Transaction ->
+  BinfoTx
+toBinfoTxSimple numtxid =
+  toBinfoTx numtxid HashMap.empty False 0
+
+-- | Inputs of a transaction in the Blockchain.info format.
+toBinfoTxInputs ::
+  Bool ->
+  HashMap Address (Maybe BinfoXPubPath) ->
+  Transaction ->
+  [BinfoTxInput]
+toBinfoTxInputs numtxid abook t =
+  zipWith f [0 ..] t.inputs
+  where
+    f n i =
+      BinfoTxInput
+        { index = n,
+          sequence = i.sequence,
+          script = i.script,
+          witness = wit i,
+          output = prev n i
+        }
+    wit i =
+      case i.witness of
+        [] -> B.empty
+        ws -> runPutS (put_witness ws)
+    prev = inputToBinfoTxOutput numtxid abook t
+    put_witness ws = do
+      putVarInt (length ws)
+      mapM_ put_item ws
+    put_item bs = do
+      putVarInt (B.length bs)
+      putByteString bs
+
+-- | Height of the block of a transaction, or 'Nothing' if unconfirmed.
+transactionHeight :: Transaction -> Maybe BlockHeight
+transactionHeight Transaction {deleted = True} = Nothing
+transactionHeight Transaction {block = MemRef _} = Nothing
+transactionHeight Transaction {block = BlockRef h _} = Just h
+
+-- | Transaction in the Blockchain.info format. Arguments: identify transactions
+-- by short number; address book of the addresses requested and their xpubs;
+-- prune outputs to other addresses of a transaction that increases the balance;
+-- balance after the transaction.
+toBinfoTx ::
+  Bool ->
+  HashMap Address (Maybe BinfoXPubPath) ->
+  Bool ->
+  Int64 ->
+  Transaction ->
+  BinfoTx
+toBinfoTx numtxid abook prune bal t =
+  BinfoTx
+    { version = t.version,
+      weight = t.weight,
+      relayed = "0.0.0.0",
+      txid = txHash tx,
+      index = encodeBinfoTxId numtxid (txHash tx),
+      inputCount = fromIntegral $ length t.inputs,
+      outputCount = fromIntegral $ length t.outputs,
+      blockIndex = transactionHeight t,
+      blockHeight = transactionHeight t,
+      doubleSpend = t.deleted,
+      balance =
+        if simple
+          then Nothing
+          else Just (getTxResult aset t, bal),
+      outputs =
+        let p = prune && getTxResult aset t > 0
+            f = toBinfoTxOutput numtxid abook p t
+         in catMaybes $ zipWith f [0 ..] t.outputs,
+      inputs = toBinfoTxInputs numtxid abook t,
+      size = t.size,
+      rbf = t.rbf,
+      fee = t.fee,
+      locktime = t.locktime,
+      timestamp = t.timestamp
+    }
+  where
+    tx = transactionData t
+    aset = HashMap.keysSet abook
+    simple = HashMap.null abook && bal == 0
+
+-- | Net change that a transaction makes to the balance of a set of addresses.
+getTxResult :: HashSet Address -> Transaction -> Int64
+getTxResult aset t =
+  inputSum + outputSum
+  where
+    inputSum = sum $ map inputValue t.inputs
+    inputValue StoreCoinbase {} = 0
+    inputValue StoreInput {address, value} =
+      case address of
+        Nothing -> 0
+        Just a ->
+          if testAddr a
+            then negate $ fromIntegral value
+            else 0
+    testAddr a = HashSet.member a aset
+    outputSum = sum $ map outValue t.outputs
+    outValue StoreOutput {address, value} =
+      case address of
+        Nothing -> 0
+        Just a ->
+          if testAddr a
+            then fromIntegral value
+            else 0
+
+-- | Output in the Blockchain.info format, or 'Nothing' if it is pruned.
+toBinfoTxOutput ::
+  Bool ->
+  HashMap Address (Maybe BinfoXPubPath) ->
+  Bool ->
+  Transaction ->
+  Word32 ->
+  StoreOutput ->
+  Maybe BinfoTxOutput
+toBinfoTxOutput numtxid abook prune t index o =
+  if prune && notInBook
+    then Nothing
+    else
+      Just
+        BinfoTxOutput
+          { typ = 0,
+            spent = isJust o.spender,
+            value = o.value,
+            index = index,
+            txidx = encodeBinfoTxId numtxid $ txHash $ transactionData t,
+            script = o.script,
+            spenders = maybeToList $ toBinfoSpender numtxid <$> o.spender,
+            address = o.address,
+            xpub = o.address >>= join . flip HashMap.lookup abook
+          }
+  where
+    notInBook = isNothing $ o.address >>= flip HashMap.lookup abook
+
+-- | Spender in the Blockchain.info format.
+toBinfoSpender :: Bool -> Spender -> BinfoSpender
+toBinfoSpender numtxid s =
+  BinfoSpender
+    { txidx = encodeBinfoTxId numtxid s.txid,
+      input = s.index
+    }
+
+-- | Output spent by an input, in the Blockchain.info format.
+inputToBinfoTxOutput ::
+  Bool ->
+  HashMap Address (Maybe BinfoXPubPath) ->
+  Transaction ->
+  Word32 ->
+  StoreInput ->
+  BinfoTxOutput
+inputToBinfoTxOutput numtxid abook t n i =
+  BinfoTxOutput
+    { typ = 0,
+      spent = True,
+      txidx = encodeBinfoTxId numtxid i.outpoint.hash,
+      value =
+        case i of
+          StoreCoinbase {} -> 0
+          StoreInput {value} -> value,
+      script =
+        case i of
+          StoreCoinbase {} -> B.empty
+          StoreInput {pkscript} -> pkscript,
+      address =
+        case i of
+          StoreCoinbase {} -> Nothing
+          StoreInput {address} -> address,
+      index = i.outpoint.index,
+      spenders =
+        [ BinfoSpender
+            (encodeBinfoTxId numtxid (txHash (transactionData t)))
+            n
+        ],
+      xpub =
+        case i of
+          StoreCoinbase {} -> Nothing
+          StoreInput {address} -> address >>= join . flip HashMap.lookup abook
+    }
+
+-- | Address or xpub in a Blockchain.info request.
+data BinfoAddr
+  = -- | an address
+    BinfoAddr !Address
+  | -- | an xpub
+    BinfoXpub !XPubKey
+  deriving (Eq, Show, Generic, Hashable, NFData)
+
+-- | Parse addresses and xpubs separated by pipes or commas. Returns 'Nothing' if any is invalid.
+parseBinfoAddr :: Network -> Text -> Maybe [BinfoAddr]
+parseBinfoAddr _net "" = Just []
+parseBinfoAddr net s =
+  mapM f $
+    concatMap (filter (not . T.null) . T.splitOn ",") (T.splitOn "|" s)
+  where
+    f x =
+      BinfoAddr <$> textToAddr net x
+        <|> BinfoXpub <$> xPubImport net x
+
+-- | Block header with its transactions in the Blockchain.info format.
+data BinfoHeader = BinfoHeader
+  { -- | block hash
+    hash :: !BlockHash,
+    -- | block timestamp
+    timestamp :: !Timestamp,
+    -- | block index; the height
+    index :: !Word32,
+    -- | height
+    height :: !BlockHeight,
+    -- | identifiers of its transactions
+    txids :: ![BinfoTxId]
+  }
+  deriving (Eq, Show, Generic, NFData)
+
+instance ToJSON BinfoHeader where
+  toJSON h =
+    A.object
+      [ "hash" .= h.hash,
+        "time" .= h.timestamp,
+        "block_index" .= h.index,
+        "height" .= h.height,
+        "txIndexes" .= h.txids
+      ]
+  toEncoding h =
+    A.pairs $
+      mconcat
+        [ "hash" `A.pair` toEncoding h.hash,
+          "time" `A.pair` A.word32 h.timestamp,
+          "block_index" `A.pair` A.word32 h.index,
+          "height" `A.pair` A.word32 h.height,
+          "txIndexes" `A.pair` A.list toEncoding h.txids
+        ]
+
+instance FromJSON BinfoHeader where
+  parseJSON =
+    A.withObject "BinfoHeader" $ \o -> do
+      hash <- o .: "hash"
+      timestamp <- o .: "time"
+      index <- o .: "block_index"
+      height <- o .: "height"
+      txids <- o .: "txIndexes"
+      return BinfoHeader {..}
+
+-- | Response of @\/blockchain\/unconfirmed-transactions@.
+newtype BinfoMempool = BinfoMempool {get :: [BinfoTx]}
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (NFData)
+
+instance MarshalJSON Network BinfoMempool where
+  marshalValue net (BinfoMempool txs) =
+    A.object ["txs" .= map (marshalValue net) txs]
+
+  marshalEncoding net (BinfoMempool txs) =
+    A.pairs $ A.pair "txs" $ A.list (marshalEncoding net) txs
+
+  unmarshalValue net =
+    A.withObject "BinfoMempool" $ \o ->
+      BinfoMempool <$> (mapM (unmarshalValue net) =<< o .: "txs")
+
+-- | List of short block information.
+newtype BinfoBlockInfos = BinfoBlockInfos {get :: [BinfoBlockInfo]}
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (NFData)
+
+instance ToJSON BinfoBlockInfos where
+  toJSON b = A.object ["blocks" .= b.get]
+  toEncoding b =
+    A.pairs $ A.pair "blocks" $ A.list toEncoding b.get
+
+instance FromJSON BinfoBlockInfos where
+  parseJSON =
+    A.withObject "BinfoBlockInfos" $ \o ->
+      BinfoBlockInfos <$> o .: "blocks"
+
+-- | The JSON of an address that the API writes in a field that must have
+-- one: its text on the network, or @null@ for an address that has none there.
+--
+-- haskoin-core 3 stopped the program with an error for such an address;
+-- haskoin-core 4 says it with a 'Maybe'. The store makes its addresses from
+-- the scripts of the network, which always have a text, so the old output is
+-- unchanged for them. A value built by hand can have no text form (a
+-- SegWit address on a network without SegWit, say). A @null@ is the same
+-- thing the optional fields write for an output without an address, and it
+-- does not read back as an address, so the mistake shows where the JSON is
+-- read, and no wrong text goes out.
+addressValue :: Network -> Address -> Value
+addressValue net = fromMaybe Null . addrToJSON net
+
+-- | 'addressValue' as an aeson 'A.Encoding', which writes the same bytes as
+-- the 'Value' does.
+addressEncoding :: Network -> Address -> A.Encoding
+addressEncoding net = fromMaybe A.null_ . addrToEncoding net

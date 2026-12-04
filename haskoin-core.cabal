@@ -8,10 +8,11 @@ name:           haskoin-core
 version:        4.0.0
 synopsis:       Bitcoin and Bitcoin Cash library for Haskell
 description:    Keys, addresses, scripts, transactions, blocks, signing and PSBTs of
-                Bitcoin and Bitcoin Cash, as pure code that does no I/O. The validation
-                of transactions and blocks, the chain and the peer-to-peer network are
-                left to a node (bitcoind). Needs libsecp256k1 0.4.0 or later. Please see
-                the README on GitHub at <https://github.com/jprupp/haskoin-core#readme>.
+                Bitcoin and Bitcoin Cash, as pure code, and the data formats and the HTTP
+                client of Haskoin Store. The validation of transactions and blocks, the
+                chain and the peer-to-peer network are left to a node (bitcoind). Needs
+                libsecp256k1 0.4.0 or later. Please see the README on GitHub at
+                <https://github.com/jprupp/haskoin-core#readme>.
 category:       Bitcoin, Finance, Network
 homepage:       http://github.com/jprupp/haskoin-core#readme
 bug-reports:    http://github.com/jprupp/haskoin-core/issues
@@ -87,6 +88,9 @@ library
       Haskoin.Script.Common
       Haskoin.Script.SigHash
       Haskoin.Script.Standard
+      Haskoin.Store.Data
+      Haskoin.Store.WebClient
+      Haskoin.Store.WebCommon
       Haskoin.Transaction
       Haskoin.Transaction.Builder
       Haskoin.Transaction.Builder.Sign
@@ -135,7 +139,11 @@ library
     , entropy >=0.4.1.5
     , hashable >=1.3.0.0
     , hspec >=2.7.1
+    , http-client >=0.7
+    , http-types >=0.12
+    , lens >=4.18.1
     , murmur3 >=1.0.3
+    , network >=3.1.1.1
     , ram >=0.22.0
     , scientific >=0.3.6.2
     , secp256k1-haskell >=3.1.1 && <3.2
@@ -147,6 +155,7 @@ library
     , unicode-transforms >=0.4
     , unordered-containers >=0.2.10.0
     , vector >=0.12.1.2
+    , wreq >=0.5.4
   default-language: Haskell2010
 
 test-suite spec
@@ -168,6 +177,11 @@ test-suite spec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec
+      Haskoin.Store.DataSpec
+      Haskoin.Store.Gen
+      Haskoin.Store.Laws
+      Haskoin.Store.RobustSpec
+      Haskoin.Store.WebCommonSpec
       Haskoin.Transaction.JudgeSpec
       Haskoin.Transaction.PsbtSpec
       Haskoin.Transaction.TaprootSpec
@@ -186,19 +200,14 @@ test-suite spec
     , QuickCheck >=2.13.2
     , aeson >=1.4.6.0
     , base >=4.20 && <5
-    , base16 >=2.0
     , binary >=0.8.8
     , bytes >=0.17
     , bytestring >=0.11
     , cereal >=0.5.8
-    , conduit >=1.3.1.2
     , containers >=0.6.2.1
     , crypton >=1.0.0
     , data-default >=0.7.1.1
     , deepseq >=1.4.4.0
-    , directory >=1.3
-    , entropy >=0.4.1.5
-    , filepath >=1.4
     , hashable >=1.3.0.0
     , haskoin-core
     , hspec >=2.10.0
@@ -207,9 +216,9 @@ test-suite spec
     , network >=3.1.1.1
     , podman-test >=0.1
     , ram >=0.22.0
-    , scientific >=0.3.6.2
     , secp256k1-haskell >=3.1.1 && <3.2
     , string-conversions >=0.4.0.1
+    , temporary >=1.3
     , text >=1.2.3.0
     , time >=1.9.3
     , unordered-containers >=0.2.10.0
