@@ -24,7 +24,7 @@
 -- that both nodes give, or that one gives and the type says so. The rest of
 -- an answer is left out: a field that is not read cannot break a reader
 -- when a release of a node changes it. A program that needs more calls the
--- method with 'Haskoin.Bitcoind.Rpc.rawMethod' and reads the 'Value'.
+-- method with 'Haskoin.Bitcoind.Rpc.Methods.rawMethod' and reads the 'Value'.
 --
 -- = Where the nodes differ
 --

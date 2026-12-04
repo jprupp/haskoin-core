@@ -42,7 +42,7 @@
 -- is the transaction of the mempool that a double-spend proof was made
 -- against, published when the proof is taken (@TransactionDoubleSpent@ in
 -- Bitcoin Cash Node). @getzmqnotifications@ says where a node publishes
--- what ('Haskoin.Bitcoind.Rpc.getZmqNotifications').
+-- what ('Haskoin.Bitcoind.Rpc.Methods.getZmqNotifications').
 --
 -- Both nodes publish on TCP and on a Unix socket, but they write the
 -- address of a Unix socket differently: Bitcoin Core takes @unix:PATH@ and
@@ -307,7 +307,7 @@ data Notice
 --
 -- The sequence of the mempool counts every change of the mempool, those
 -- that blocks make too, which have no message, so a gap in it says
--- nothing. A change below the sequence of 'Haskoin.Bitcoind.Rpc.getRawMempoolSequence'
+-- nothing. A change below the sequence of 'Haskoin.Bitcoind.Rpc.Methods.getRawMempoolSequence'
 -- is in its list already. The transactions that a block confirms leave
 -- the mempool with no message.
 data SequenceChange

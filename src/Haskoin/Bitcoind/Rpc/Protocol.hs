@@ -13,8 +13,8 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- JSON-RPC as the two nodes speak it, pure: what a call is ('Method'), how
--- calls go together in one request ('Batch'), the body of the request, and
+-- JSON-RPC as the two nodes speak it, pure: what a call is (t'Method'), how
+-- calls go together in one request (t'Batch'), the body of the request, and
 -- the reading of the answer into results or errors ('RpcError').
 --
 -- = The envelope
@@ -38,7 +38,7 @@
 -- connection and the HTTP of each call, not the work. The answers are
 -- matched to the calls by their ids, never by their places.
 --
--- 'Batch' is an 'Applicative': calls of different types go in one request,
+-- t'Batch' is an 'Applicative': calls of different types go in one request,
 -- and each gives its own result or its own error, as the node gave it.
 module Haskoin.Bitcoind.Rpc.Protocol
   ( -- * Errors
