@@ -35,6 +35,9 @@ module BitcoinCore
     -- * The log of the node
     nodeLog,
 
+    -- * The image
+    nodeImage,
+
     -- * Files of the node
     copyFromNode,
     copyToNode,
@@ -152,6 +155,11 @@ nodeContainer more options =
         "-par=1",
         "-rpcthreads=2"
       ]
+
+-- | The image of the node, for a spec that runs the node in a container
+-- of its own making ("Haskoin.Bitcoind.LocalNodes").
+nodeImage :: Image
+nodeImage = image
 
 -- | The image of the node, built from pinned and checked sources only.
 --

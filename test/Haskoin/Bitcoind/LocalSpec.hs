@@ -328,21 +328,27 @@ findSpec = describe "findLocalNode" $ do
       forM_ both $ \k -> do
         failure env (NodeNetwork k Regtest) `shouldReturn` (Just 1, NetworkOnlyOutsideSection "rpcport" "regtest")
         fmap (.rpc.endpoint) (found env (NodeNetwork k Main)) `shouldReturn` TcpEndpoint "127.0.0.1" 18505
-  it "takes the port of rpcconnect, below rpcport" $
+  it "takes the port of rpcconnect, below rpcport, in Core" $
     withHome $ \env dataDir -> do
       let conf = dataDir </> "bitcoin.conf"
       write conf "rpcconnect=127.0.0.2:9999\n"
-      forM_ both $ \k -> do
-        n <- found env (NodeNetwork k Regtest)
-        (n.rpc.endpoint, n.hostFrom, n.portFrom)
-          `shouldBe` (TcpEndpoint "127.0.0.2" 9999, Written (Origin conf 1), Written (Origin conf 1))
+      n <- found env coreRegtest
+      (n.rpc.endpoint, n.hostFrom, n.portFrom)
+        `shouldBe` (TcpEndpoint "127.0.0.2" 9999, Written (Origin conf 1), Written (Origin conf 1))
       B.appendFile conf "[regtest]\nrpcport=7\n"
-      forM_ both $ \k ->
-        fmap (.rpc.endpoint) (found env (NodeNetwork k Regtest)) `shouldReturn` TcpEndpoint "127.0.0.2" 7
+      fmap (.rpc.endpoint) (found env coreRegtest) `shouldReturn` TcpEndpoint "127.0.0.2" 7
       write conf "rpcconnect=h:x\n"
       failure env coreRegtest `shouldReturn` (Just 1, BadRpcConnect "h:x")
       write conf "[regtest]\nrpcport=abc\n"
       failure env coreRegtest `shouldReturn` (Just 2, BadRpcPort "abc")
+  it "refuses the options of bitcoin-cli that Bitcoin Cash Node does not know, as that node does" $
+    withHome $ \env dataDir -> do
+      let conf = dataDir </> "bitcoin.conf"
+      write conf "regtest=1\nrpcwait=1\n"
+      failure env bchnRegtest `shouldReturn` (Just 2, NodeRefusesOption "rpcwait")
+      fmap (.rpc.endpoint) (found env coreRegtest) `shouldReturn` TcpEndpoint "127.0.0.1" 18443
+      write conf "rpcconnect=127.0.0.2\n"
+      failure env bchnRegtest `shouldReturn` (Just 1, NodeRefusesOption "rpcconnect")
   it "says when the file chooses another network, and lets Core's argument win over chain=" $
     withHome $ \env dataDir -> do
       let conf = dataDir </> "bitcoin.conf"

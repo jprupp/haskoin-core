@@ -51,7 +51,12 @@
 --    and of the network's: Core reads the network's first, Bitcoin Cash
 --    Node the default's first, which decides which value wins when both
 --    set an option. An @includeconf@ in an included file is ignored, by
---    both.
+--    both. Here the node and its @bitcoin-cli@ part: neither
+--    @bitcoin-cli@ registers @includeconf@, so each drops it as an option
+--    it does not know and reads no included file. The tests saw
+--    @bitcoin-cli@ fail against a node whose network and port were in an
+--    included file. This module reads the included files, as the node
+--    does, so as to find the node where it is.
 -- 3. The network: the user runs @bitcoin-cli@ with no argument when the
 --    file chooses the network wanted (@regtest=1@, @chain=testnet4@),
 --    else with the argument of the network ('networkArgument'). Both are
@@ -71,12 +76,15 @@
 --    @bitcoin-cli@ does not read this option; the node does, by the same
 --    rules.
 --
--- Beyond @bitcoin-cli@, three rules of the node itself are checked,
+-- Beyond @bitcoin-cli@, four rules of the node itself are checked,
 -- because a node cannot be running from a file that breaks them: the
 -- options that apply outside @[main]@ only in their network's section
 -- (@rpcport@, @rpcbind@, @port@…) set in the default section alone, which
 -- both nodes refuse on other networks; a @blocksdir@ that does not exist;
--- and, for Core, a @datadir@ that holds another @bitcoin.conf@.
+-- for Core, a @datadir@ that holds another @bitcoin.conf@; and for Bitcoin
+-- Cash Node, an option of its @bitcoin-cli@ that the node does not know,
+-- such as @rpcconnect@, which it refuses in its file
+-- ('nodeRefusedOption').
 --
 -- Nothing is created, changed or removed: Bitcoin Cash Node's
 -- @bitcoin-cli@ creates the data directory when it is missing, and this
@@ -223,7 +231,9 @@ data ConfigFile
     ConfigUnreadable !FilePath !Text
   deriving (Eq, Show)
 
--- | The node of the user, as its own @bitcoin-cli@ would reach it.
+-- | The node of the user, as its own @bitcoin-cli@ would reach it, with the
+-- options that the node reads (see the head of the module on
+-- @includeconf@).
 data LocalNode = LocalNode
   { network :: !NodeNetwork,
     -- | the arguments that @bitcoin-cli@ is taken to run with: none, or the
@@ -246,10 +256,11 @@ data LocalNode = LocalNode
   }
   deriving (Eq, Show)
 
--- | The node that the user's @bitcoin-cli@ reaches for a node and network,
--- from the files of the data directory in the home of the environment, or
--- the error that @bitcoin-cli@ or the node would stop on, with its file and
--- line. It reads files only, and changes none; whether something answers
+-- | The node of the user for a node and network: where its RPC answers
+-- and with which credentials, as @bitcoin-cli@ computes them from the
+-- options that the node reads, from the files of the data directory in the
+-- home of the environment; or the error that @bitcoin-cli@ or the node
+-- would stop on, with its file and line. It reads files only, and changes none; whether something answers
 -- is 'probeLocalNode'.
 findLocalNode :: Environment -> NodeNetwork -> IO (Either ConfigError LocalNode)
 findLocalNode env want = case chainName want of
@@ -359,6 +370,9 @@ findLocalNode env want = case chainName want of
         maybe (Right ()) Left ignored
         case unsuitableOption opts net of
           Just e -> wrong e.origin (NetworkOnlyOutsideSection (decodeLatin1 e.name) (decodeLatin1 net))
+          Nothing -> Right ()
+        case nodeRefusedOption opts of
+          Just e -> wrong e.origin (NodeRefusesOption (decodeLatin1 e.name))
           Nothing -> Right ()
         let netDir = case dataSubdirectory want.chain of
               "" -> dir

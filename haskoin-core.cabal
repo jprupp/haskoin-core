@@ -225,6 +225,9 @@ test-suite spec
       Haskoin.Bitcoind.BitcoinCashNodeSpec
       Haskoin.Bitcoind.BitcoinCoreSpec
       Haskoin.Bitcoind.FakeServer
+      Haskoin.Bitcoind.LocalBchnSpec
+      Haskoin.Bitcoind.LocalCoreSpec
+      Haskoin.Bitcoind.LocalNodes
       Haskoin.Bitcoind.LocalSpec
       Haskoin.Bitcoind.NodeClients
       Haskoin.Bitcoind.RpcSpec

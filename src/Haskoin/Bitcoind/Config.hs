@@ -120,6 +120,7 @@ module Haskoin.Bitcoind.Config
     interpretBool,
     networkOnlyOptions,
     unsuitableOption,
+    nodeRefusedOption,
     selectedChain,
 
     -- * Values of the options of @bitcoin-cli@
@@ -336,6 +337,9 @@ data ConfigProblem
   | -- | an option that applies outside @[main]@ only in its network's
     -- section, set in the default section only: the node refuses to start
     NetworkOnlyOutsideSection !Text !Text
+  | -- | an option that the node does not know, which Bitcoin Cash Node
+    -- refuses in its file (it reads it with @ignore_invalid_keys@ false)
+    NodeRefusesOption !Text
   | -- | @rpcconnect@ with a port that is not one
     BadRpcConnect !Text
   | -- | @rpcport@ that is not a port
@@ -380,6 +384,7 @@ describeConfigError e = T.pack e.file <> maybe "" (\l -> ":" <> T.pack (show l))
           <> " outside the section ["
           <> s
           <> "] on that network, and does not start"
+      NodeRefusesOption n -> "the node does not know the option " <> n <> ", refuses the file, and does not start"
       BadRpcConnect t -> "rpcconnect has a port that is not one: " <> t
       BadRpcPort t -> "rpcport is not a port: " <> t
       NoCredentials -> "the cookie is off (norpccookiefile) and no rpcpassword is set"
@@ -394,11 +399,13 @@ negationRefused = \case
   BitcoinCore -> ["datadir", "color", "rpcid", "rpcwaittimeout", "signetchallenge", "signetseednode"]
   BitcoinCashNode -> ["rpcwaittimeout"]
 
--- | The options of a file, by the rules of a node's @bitcoin-cli@
--- (@GetConfigOptions@ then @ReadConfigStream@ of both nodes, which
--- @bitcoin-cli@ calls with @ignore_invalid_keys@ true: an option that it
--- does not know is kept here, and simply never asked for). The path names
--- the file in the origins and the errors.
+-- | The options of a file (@GetConfigOptions@ then @ReadConfigStream@ of
+-- both nodes). Every option is kept, known or not, and only those asked
+-- for are ever read: the node and its @bitcoin-cli@ each drop the options
+-- that they do not register, and they register different ones (see
+-- 'nodeRefusedOption' and "Haskoin.Bitcoind.Local" on @includeconf@). The
+-- negations refused are those of @bitcoin-cli@. The path names the file in
+-- the origins and the errors.
 readConfig :: NodeKind -> FilePath -> ByteString -> Either ConfigError [Entry]
 readConfig kind path bytes = go Nothing (zip [1 ..] (fileLines bytes))
   where
@@ -586,6 +593,35 @@ unsuitableOption opts net
        in case (setIn Nothing, setIn (Just net)) of
             (Just e, Nothing) -> Just e
             _ -> Nothing
+
+-- | The first option of the files that the node refuses because it does
+-- not know it: for Bitcoin Cash Node, which reads its file with
+-- @ignore_invalid_keys@ false (@bitcoind.cpp@), the options of its
+-- @bitcoin-cli@ that the node does not register (@SetupCliArgs@ of
+-- @src\/bitcoin-cli.cpp@ against @SetupServerArgs@ of @src\/init.cpp@):
+-- @rpcconnect@, @rpcwait@, @rpcwaittimeout@, @rpcclienttimeout@,
+-- @rpcwallet@, @named@, @getinfo@, @stdin@ and @stdinrpcpass@. A file
+-- that sets @rpcconnect@ for the client cannot be the file of a running
+-- Bitcoin Cash Node; the tests saw the node stop on it with "Invalid
+-- configuration value rpcconnect". Other options that the node does not
+-- know are not listed here. Core ignores what it does not know, in both
+-- programs.
+nodeRefusedOption :: Options -> Maybe Entry
+nodeRefusedOption opts = case opts.kind of
+  BitcoinCore -> Nothing
+  BitcoinCashNode -> find (\e -> e.name `elem` cliOnly) opts.entries
+  where
+    cliOnly =
+      [ "rpcconnect",
+        "rpcwait",
+        "rpcwaittimeout",
+        "rpcclienttimeout",
+        "rpcwallet",
+        "named",
+        "getinfo",
+        "stdin",
+        "stdinrpcpass"
+      ]
 
 -- | The name of the network that the files and the arguments choose, by
 -- @GetChainTypeString@ of Core and @GetChainName@ of Bitcoin Cash Node,
