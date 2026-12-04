@@ -236,6 +236,22 @@ instances besides `Serial`.
   on both nodes in the specs, which run offline on recorded answers and
   against both nodes in Podman. No new dependency.
 
+- **The user's own node, found from its files: `Haskoin.Bitcoind.Config`,
+  `Haskoin.Bitcoind.Local` and `Haskoin.Bitcoind.Zmq.Discover`,** separate
+  imports. `findLocalNode` resolves, from the default data directory and
+  `bitcoin.conf` read by the rules of Bitcoin Core 32.1 or of Bitcoin Cash
+  Node 29.2.0 (sections, network-only options, `includeconf`, negations,
+  `datadir`, `blocksdir`, `rpcconnect`, `rpcport`, `rpccookiefile`,
+  `rpcuser`, `rpcpassword`), the `RpcConfig` that the node's `bitcoin-cli`
+  would use, the data and blocks directories and where each value came
+  from, or a typed error with its file and line. `probeLocalNode` says,
+  typed, whether the node wanted answers, nothing runs, the credentials are
+  refused, the cookie cannot be read, or a node of the other chain or
+  network answers. `discoverZmq` asks `getzmqnotifications` for the sockets
+  of the topics a caller needs, or writes the lines to add, in that node's
+  syntax. Checked offline and against both nodes in Podman, with the
+  node's own `bitcoin-cli`. Two new dependencies, `directory` and
+  `filepath`, both shipped with GHC.
 - **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
   addresses of an extended key and of a public key hold, and
   **`indicesFrom`**, the indices of the lists of children.

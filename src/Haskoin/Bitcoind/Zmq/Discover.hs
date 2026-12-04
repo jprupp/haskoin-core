@@ -54,7 +54,7 @@
 -- path. The high-water mark (@hwm@, Core only) is not used: it is how many
 -- messages the node keeps for a slow subscriber before it drops some, 0
 -- meaning no limit; the client sees a drop in the counters of the
--- messages, whatever the mark ("Haskoin.Bitcoind.Zmq", 'continuity').
+-- messages, whatever the mark ('Haskoin.Bitcoind.Zmq.continuity').
 module Haskoin.Bitcoind.Zmq.Discover
   ( ZmqDiscovery (..),
     MissingTopics (..),

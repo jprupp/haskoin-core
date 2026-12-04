@@ -91,6 +91,7 @@
 -- @bitcoin-cli -regtest@ has it.
 module Haskoin.Bitcoind.Config
   ( -- * Networks
+    NodeKind (..),
     Chain (..),
     NodeNetwork (..),
     nodeNetworkOf,

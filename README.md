@@ -1271,6 +1271,51 @@ has no timer of its own: when to connect again is the caller's choice
 (`zmqFollow`), and a dead TCP connection is found by the kernel's keepalive
 probes. The headers of the modules say more.
 
+#### Finding the user's own node
+
+A program that runs beside a node of its user need not be told where it is.
+`Haskoin.Bitcoind.Local` finds it from its files as the node's own
+`bitcoin-cli` would with no arguments: the default data directory
+(`~/.bitcoin` on Linux, `~/Library/Application Support/Bitcoin` on macOS),
+`bitcoin.conf` read by that node's rules (sections, the options that count
+outside `[main]` only in their network's section, `includeconf`, negations,
+which of repeated values wins, `datadir`, `blocksdir`, `rpcconnect`,
+`rpcport`, `rpccookiefile`, `rpcuser` and `rpcpassword`), and the defaults
+of each chain and network. Both nodes use `~/.bitcoin` and the same ports,
+so the program says which node and network it wants (`NodeNetwork`), and
+the probe tells a node of the other chain by the name in its `subversion`
+(`/Satoshi:` or `/Bitcoin Cash Node:`), which a user cannot change, and the
+network by its `chain`. `Haskoin.Bitcoind.Zmq.Discover` then asks the node
+where it publishes the topics that the program needs, or writes for the user
+the lines to add to its `bitcoin.conf`, in that node's syntax:
+
+```haskell
+import qualified Data.Map.Strict as Map
+import qualified Data.Text.IO as T
+import Haskoin.Bitcoind.Local
+import Haskoin.Bitcoind.Zmq (Topic (..))
+import Haskoin.Bitcoind.Zmq.Discover
+
+main :: IO ()
+main = do
+  env <- currentEnvironment
+  findLocalNode env (NodeNetwork BitcoinCore Main) >>= \case
+    Left e -> T.putStrLn (describeConfigError e)
+    Right node ->
+      probeLocalNode node >>= \case
+        Answering facts -> do
+          print facts.version
+          discoverZmq node.rpc (configPath node.configFile) [HashBlock, HashTx] >>= \case
+            Left problem -> T.putStr (describeZmqDiscovery problem)
+            Right sockets -> print (Map.toList sockets)
+        other -> T.putStrLn (describeProbe other)
+```
+
+Nothing is written in the node's data directory, and the password never
+appears in an error. The search does not look at the running processes: a
+node of the user is one that runs from the data directory in the user's
+home, with a cookie the user can read. Windows is not handled.
+
 ### Haskoin Store: its data and its client
 
 [Haskoin Store](https://github.com/jprupp/haskoin-store) indexes the chain of
@@ -1413,6 +1458,9 @@ modules you need, or to import it qualified.
 | `Haskoin.Bitcoind.Endpoint`            | Where a node listens: a TCP port or a Unix socket (separate import)   |
 | `Haskoin.Bitcoind.Rpc`                 | The JSON-RPC client of Bitcoin Core and Bitcoin Cash Node (separate)  |
 | `Haskoin.Bitcoind.Zmq`                 | The ZeroMQ subscriber of the same nodes (separate import)             |
+| `Haskoin.Bitcoind.Config`              | `bitcoin.conf` read by the rules of either node (separate import)     |
+| `Haskoin.Bitcoind.Local`               | The user's own node, found from its files and probed (separate)       |
+| `Haskoin.Bitcoind.Zmq.Discover`        | The ZeroMQ sockets of a node, or the lines to add (separate import)   |
 | `Haskoin.Block`                        | Block and header types, hashes, compact targets and the Merkle root   |
 | `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API               |
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |

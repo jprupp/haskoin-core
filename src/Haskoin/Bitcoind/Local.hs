@@ -131,6 +131,7 @@ module Haskoin.Bitcoind.Local
     defaultDataDirectory,
     LocalNode (..),
     ConfigFile (..),
+    configPath,
     Source (..),
     findLocalNode,
 
@@ -212,7 +213,7 @@ defaultDataDirectory env = case env.platform of
       Just h | not (null h) -> h
       _ -> "/"
 
--- | Where a value of 'LocalNode' came from.
+-- | Where a value of t'LocalNode' came from.
 data Source
   = -- | the default of the node
     Default
@@ -230,6 +231,17 @@ data ConfigFile
     -- with why
     ConfigUnreadable !FilePath !Text
   deriving (Eq, Show)
+
+-- | The path of the configuration file, read or not: the file where the
+-- user adds an option ('Haskoin.Bitcoind.Zmq.Discover.zmqAdvice'), since a
+-- node reads it from there when it starts. Always a path: 'Maybe' only
+-- because that is what 'Haskoin.Bitcoind.Zmq.Discover.discoverZmq' takes
+-- from a caller that has no file at hand.
+configPath :: ConfigFile -> Maybe FilePath
+configPath = \case
+  ConfigRead p _ -> Just p
+  ConfigAbsent p -> Just p
+  ConfigUnreadable p _ -> Just p
 
 -- | The node of the user, as its own @bitcoin-cli@ would reach it, with the
 -- options that the node reads (see the head of the module on
@@ -524,7 +536,7 @@ data NotRunning
     CannotConnect !Text
   deriving (Eq, Show)
 
--- | What answers where a 'LocalNode' says that the node is.
+-- | What answers where a t'LocalNode' says that the node is.
 data Probe
   = -- | the node wanted, and what it says of itself
     Answering !NodeFacts

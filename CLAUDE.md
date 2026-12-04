@@ -179,7 +179,8 @@ Read a file before any work on what its line names.
 - `claude-notes/keys.md`: `fromWif`, `fromMiniKey`, the Base58 importers of
   extended keys and `verifyCashSchnorr`: what a test needs to reach each check.
 - `claude-notes/node-clients.md`: the JSON-RPC and ZeroMQ clients of the full node
-  (`Haskoin.Bitcoind.*`): probing the nodes, traps of their answers, the node specs.
+  (`Haskoin.Bitcoind.*`): probing the nodes, traps of their answers, the node specs,
+  and finding the user's node from its files.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer
   (`decodePsbt`, `signPsbt`, `finalizePsbt`): what they refuse and when,
   where they differ from Bitcoin Core, their cost and their tests.

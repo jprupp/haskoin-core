@@ -1,6 +1,7 @@
 # The clients of the full node
 
-`Haskoin.Bitcoind.Rpc` (JSON-RPC) and `Haskoin.Bitcoind.Zmq` (ZeroMQ), their
+`Haskoin.Bitcoind.Rpc` (JSON-RPC) and `Haskoin.Bitcoind.Zmq` (ZeroMQ), the
+search for the user's node (`Local`, `Config`, `Zmq.Discover`), their
 specs under `test/Haskoin/Bitcoind/`, and the recorded answers of
 `data/bitcoind/`. What each node supports, and how it was checked, is in the
 module headers.
@@ -43,3 +44,15 @@ module headers.
   to the end of the connection: Core closes late (`Rpc.Http`, cost example).
 - A Haskell string `"\x05ERROR"` is byte 0x5E then `RROR`: the hex escape eats
   the `E`. Write `"\x05\&ERROR"`.
+
+## Finding the user's node (`Bitcoind.Local`, `Config`, `Zmq.Discover`)
+
+- The node and its `bitcoin-cli` read different options: neither cli registers
+  `includeconf` (it reads no included file); Bitcoin Cash Node refuses the cli's
+  `rpcconnect`, `rpcwait`... in its file. Seen in `LocalNodes.hs`; check a new rule
+  there with both programs, not by the source of one.
+- A network-only option (`rpcport`...) only in the default section stops the node
+  off main, with the error on stderr: the specs redirect each node's stderr.
+- `LocalNodes.hs` runs one regtest node per home in one container (`sh -c`, the
+  temp folder mounted at the same path with `:z`); ready when every `-debuglogfile`
+  has "Done loading", which both nodes log after the RPC warmup ends.
