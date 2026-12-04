@@ -5,18 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## [4.0.0] - 2026-12-01
+## [4.0.0] - Unreleased (haskoin-lite)
 
-This release validates transactions and blocks, scripts included, by the
-rules of Bitcoin Core 32.1 and of Bitcoin Cash Node 29.2.0: see "Added"
-below and the new section "Validation" of the README. It is also a major
-release on purpose. Most functions that could raise an error out of pure
-code now say so in their type, a derivation path cannot hold an index out of
-range, and the types of the protocol machines name their node. It needs GHC
-9.10 or later.
+This release makes the library smaller. Haskoin Core is now the shared
+library of a wallet, a block explorer and haskoin-store: keys, addresses,
+scripts, transactions as data, signing and its checks, PSBT, Taproot, and
+blocks as data. **What a node does is left to a node (bitcoind):** the
+library no longer speaks to peers, keeps a chain of headers, checks proof
+of work or validates blocks. **The validation of transactions and blocks
+that this version was to add is not released**, nor are the mempools, the
+address manager and the BIP 324 transport made with it: **they stay,
+unreleased, on the branch `validation` of this repository**, with what
+3.0.1 had of peers and chains (see "Removed"). **The readers of the block
+and undo files of a node go to haskoin-store**, which reads bitcoind's
+files.
 
-The comparison below is with 3.0.1. This entry also covers the changes made
-after 3.0.0 that 3.0.1 did not carry.
+The comparison below is with 3.0.1, the last release on Hackage. This
+entry also covers the changes made after 3.0.0 that 3.0.1 did not carry.
+
+**What you lose.** **The peer-to-peer messages** (`Haskoin.Network.Message`,
+the message types of `Haskoin.Network.Common`, `Haskoin.Util.Arbitrary.Message`),
+**compact blocks and compact filters** (`Haskoin.Network.CompactBlock`,
+`Haskoin.Network.BlockFilter`), **the protocol machines of the reference
+nodes** (`Haskoin.Network.Protocol*`), **the header chain, proof of work,
+the difficulty rules of both chains and the checkpoints**
+(`Haskoin.Block.Headers`), **merkle blocks and partial Merkle trees**, and
+**the fields of `Network` that only they read**. Ask a node instead: its
+RPC (`getblockheader`, `getblockchaininfo`, `gettxoutproof`,
+`testmempoolaccept`) answers what these did. Code that used them stays on
+3.0.1.
+
+**What you keep, and gain.** Everything a wallet needs is here, signing
+and its checks included (`signTx`, `verifyStdTx`, `judgeInputs`,
+`Haskoin.Transaction.Judge`), with the changes of "Breaking changes" and
+"Changed": most functions that raised an error out of pure code say so in
+their type, a derivation path cannot hold an index out of range, a
+transaction is equal to itself however its witness list is written, and
+the decoders, the Merkle root and the big-number helpers are faster.
+
+**What you must change.** See "Breaking changes": the derivation paths,
+the functions that now give `Maybe` or `Either`, the new field `chain` of
+`Network` and the fields it lost, and `bloomRelevantUpdate`, which takes
+the network.
 
 ### Breaking changes
 
@@ -24,26 +54,52 @@ Every public signature that changed or went away, by area, and what to write
 instead. The sections "Changed" and "Removed" give the reasons.
 
 **Compiler and libraries.** GHC 9.10 or later (`base >= 4.20`), since `idx`
-takes a required type argument. secp256k1-haskell 3.1.1 or later (from Hackage), and
-libsecp256k1 0.4.0 or later with its `ellswift` module, for the key
-exchange of BIP 324: Ubuntu 24.04 ships libsecp256k1 0.2.0, which is too
-old; Ubuntu 26.04, Fedora, Homebrew and Nixpkgs ship versions with the
-module.
+takes a required type argument. secp256k1-haskell 3.1.1 or later (from
+Hackage), and libsecp256k1 0.4.0 or later with its `ellswift` module, which
+that binding links: Ubuntu 24.04 ships libsecp256k1 0.2.0, which is too old;
+Ubuntu 26.04, Fedora, Homebrew and Nixpkgs ship versions with the module.
+The library no longer depends on `network`.
 
 **No monad transformer.** The library no longer depends on `mtl` or
-`transformers`, and no function takes or gives a transformer (conduits stay).
-The in-memory header store is `HeaderState`, a function over a
-`HeaderMemory`: where you wrote `runState`, `evalState` or `execState` of a
-header function over a `HeaderMemory`, write `runHeaderMemory`,
-`evalHeaderMemory` or `execHeaderMemory`; a header function in `StateT
-HeaderMemory IO` runs with `runHeaderMemory` as a pure value first. The
-instance `BlockHeaders (StateT HeaderMemory m)` is gone. A walk that stopped
-on an error through `ExceptT` takes a comparison that returns `Either`
-(`firstGreaterOrEqualEither`, `lastSmallerOrEqualEither`).
-`Haskoin.Util.Helpers` no longer exports `liftMaybe` and `liftEither`: write
-`either throwError return (maybeToEither e x)` in your own monad, or keep
-`Either`. `Haskoin.Network.Protocol` machines and the mempool of Bitcoin
-Core keep their types; their monads inside are plain functions now.
+`transformers`, and no function takes or gives a transformer (conduits
+stay). `Haskoin.Util.Helpers` no longer exports `liftMaybe` and
+`liftEither`: write `either throwError return (maybeToEither e x)` in your
+own monad, or keep `Either`.
+
+**Gone with the node's work.** The modules `Haskoin.Block.Headers`,
+`Haskoin.Network.Message`, `Haskoin.Network.CompactBlock`,
+`Haskoin.Network.BlockFilter`, `Haskoin.Network.Protocol` and its
+submodules, and `Haskoin.Util.Arbitrary.Message`; the message types of
+`Haskoin.Network.Common` (`Version`, `Addr`, `AddrV2`, `Inv`, `GetData`,
+`Ping`, `Reject`, `MessageCommand` and the others, with `NetworkAddress`,
+`HostAddress`, the service bits `node*` and the message limits `max*Size`);
+the block messages of `Haskoin.Block.Common` (`BlockLocator`, `GetBlocks`,
+`GetHeaders`, `Headers`, `BlockHeaderCount`); `FilterLoad` and `FilterAdd`
+of `Haskoin.Network.Bloom`; and of `Haskoin.Block.Merkle`, `MerkleBlock`,
+`FlagBits`, `PartialMerkleTree`, `merkleBlockTxs`, `merkleBlockIndexedTxs`,
+`testMerkleRoot`, `buildPartialMerkle`, `extractMatches`,
+`extractIndexedMatches`, `maxMerkleFlagBits`, `decodeMerkleFlags`,
+`encodeMerkleFlags`, `calcTreeHeight`, `calcTreeWidth`, `calcHash`,
+`splitIn` and `boolsToWord8`. What
+stays of `Haskoin.Network.Common` is the compact size (`VarInt`,
+`VarString` and the list readers), and of `Haskoin.Block.Merkle` the root
+(`buildMerkleRoot`, `computeMerkleRoot`, `hash2`). `computeSubsidy` and
+`genesisBlock` keep their names and types, now in `Haskoin.Network.Data`.
+
+**Networks.** `Network` has a new field, `chain`, of type `ChainFamily`
+(`Bitcoin` or `BitcoinCash`), and has lost the fields that only the removed
+code read: `maxBlockSize`, `maxMessageSize`, `maxProtocolMessageSize`,
+`maxCompactBlockIndex`, `userAgent`, `minDiffBlocks`, `powNoRetarget`,
+`bip94`, `powLimit`, `bip34Height`, `bip34Hash`, `bip65Height`,
+`bip66Height`, `targetTimespan`, `targetSpacing`, `checkpoints`,
+`minimumChainWork`, `seeds`, `edaHeight`, `daaHeight`,
+`asertActivationTime`, `asertHalfLife`, `asertAnchorBlock` and
+`replaceByFee`. Code that builds a `Network` field by field sets `chain`
+and drops those; code that updates a copy of a network of the library
+compiles if it sets none of them. A program that defines a `Chain` of its
+own imports `Haskoin` without `hiding (Chain)`.
+
+**Bloom filters.** `bloomRelevantUpdate` takes the network first.
 
 **Derivation paths.** The index of a step is a `PathIndex`, 0 to 2^31 - 1,
 without the hard bit:
@@ -92,57 +148,6 @@ address where it has no SegWit:
 `addrFromJSON net`. `Word5` no longer exports its constructor and has no
 `Ix` instance.
 
-**Blocks and headers.** A walk down a store that lacks a block, and the
-difficulty rules on a network made by hand, give an error value:
-
-- `nextWorkRequired`, `nextWorkRequiredWith`, `nextPowWorkRequired`,
-  `nextEdaWorkRequired`, `nextDaaWorkRequired` and `nextAsertWorkRequired`
-  give `m (Either String Word32)`.
-- `getSuitableBlock` and `lastNoMinDiff` give `m (Either String BlockNode)`,
-  `getParents` and `blockLocatorNodes` `m (Either String [BlockNode])`,
-  `blockLocator` `m (Either String BlockLocator)`, `mtp`
-  `m (Either String Timestamp)`, and `asertAnchor`
-  `m (Either String (Maybe BlockNode))`.
-- `computeTarget` gives `Either String Integer`, and `splitPoint`
-  `m (Maybe BlockNode)`.
-- `calcNextWork` and `computeAsertBits` give `Maybe Word32`, and
-  `encodeCompact :: Integer -> Maybe Word32`.
-- `medianTime :: NonEmpty Timestamp -> Timestamp`.
-- `mineBlock` and `appendBlocks` give `Maybe` of their header and list.
-- `type BlockMap = HashMap BlockHash ShortByteString`; `ShortBlockHash` and
-  `shortBlockHash` are gone.
-- `getAncestor` keeps its type and its error for a store that lacks a block
-  on the way down, now with the hash of the missing block in the message:
-  `Nothing` means a height above the block, and nothing else. The new
-  `getAncestorEither` gives `Left` for the missing block instead. The
-  searches `firstGreaterOrEqual` and `lastSmallerOrEqual`, and their
-  `Either` forms, raise the same error for a missing block, rather than
-  answer that no block matches.
-
-**Header rules: the anchor is a checkpoint.** `connectBlocks` holds each
-network's new field `anchor` as a checkpoint: it refuses a header at the
-anchor's height with another hash, and a header at or below that height
-once the best chain has passed it. On `btc` (block 709,632) and `btcTest`
-(block 2,011,968) this is a new rule, since the Bitcoin networks had no
-checkpoint, and Bitcoin Core 32.1 has none: a deliberate departure from it.
-Validation applies the blocks below the anchor without their scripts, on
-the strength of a chain that reaches it, so a chain that does not hold the
-anchor is refused at its first header instead of being trusted. It changes
-nothing on testnet4 and the regtests, whose anchor is the genesis block, nor
-on Bitcoin Cash, whose anchors were checkpoints already. A program that only
-syncs headers gets the rule too. A network made by a record update of `btc`
-or `btcTest` keeps the anchor: set `anchor` to the genesis block of a chain
-of its own. `validCP` now checks every pinned block at a height, not only
-the first.
-
-**Networks.** `Network` has four new fields, `chain`, `anchor`,
-`utxoCommitments` and `lateRules` (`Nothing` but on `bchRegTest`), and has
-lost `replaceByFee`. Code that builds a `Network` field by field, or with
-its constructor, sets the four and drops the fifth; code that updates a copy of a network of the library compiles as
-before. The type of `chain` is `ChainFamily` (`Bitcoin` or `BitcoinCash`):
-a program that defines a `Chain` of its own imports `Haskoin` without
-`hiding (Chain)`.
-
 **Lists of children and addresses end at the last index.** `prvSubKeys`,
 `pubSubKeys`, `hardSubKeys`, `deriveAddrs`, `deriveWitnessAddrs`,
 `deriveCompatWitnessAddrs`, `deriveMSAddrs`, `derivePathAddrs` and
@@ -158,45 +163,6 @@ should proceed with the next value for i". Version 3.0.1 raised
 `DerivationException` when such an element was used, as Bitcoin Core's
 descriptor wallet stops at that index. `deriveMSAddrs` skipped already.
 
-**`ProcessedBlock` has a field `level`** (`CoinsOnly`, `AllButScripts`,
-`AllRules`): code that matches it with its constructor adds the field.
-
-**Peer-to-peer messages.** `bloomRelevantUpdate` takes the network first.
-`RejectCode` is a byte: the eight codes of BIP 61 are patterns, and a match on
-them needs a last case. `sockToHostAddress` returns `Maybe HostAddress`.
-
-**Protocol machines.** The types of `Haskoin.Network.Protocol` take the node
-they belong to, `Core` or `Bchn`: `Machine n`, `Connection n`, `Setup n`,
-`Env n`, `Input n`, `Effect n`, `Action n`, the verdicts, `Notification n`,
-`ConnectionType n`, `Permission n` and `TransportVersion n`. `machine`
-returns a `SomeMachine`: match `SomeMachine m`, and use `m` as before. A
-constructor that only one node has can only be written for that node.
-`BadPayload` takes the payload after the command. `Action n` has a new
-constructor, `Hand`, for what a machine passes to the parts of a node that
-span peers (`Handoff`): a match on the actions needs a case for it. The
-`Options` of both machines take the services to offer (`services`), and
-those of Bitcoin Cash Node a user agent (`userAgent`) and `ownTxDownload`.
-Code that builds an `Options` field by field, or a `State` of a machine,
-adds the new fields (`getDataRequests` and `v1PrefixMismatch` of
-`BitcoinCore.State`, `lastCommonBlock` of its `BlockState`,
-`getDataQueue` of `BitcoinCashNode.State`, `lastCommon` of its
-`BlockState`); start from `defaultOptions` and `start`. The monad `M` of
-the two machines is abstract (it was `ExceptT` over `State`, and `RWS`),
-and `BitcoinCashNode.State.rejectMessage` gives a `Message`, not a
-`Maybe Message`.
-
-**Block locators of the protocol machines.** `Env` has a new field,
-`locatorBelow :: BlockHash -> BlockHeight -> BlockLocator`: the entries at
-or below a block of the locator of a descendant at a height, which the
-machines need for the locator of headers that a step has just learned. A
-caller that builds an `Env` adds it, and must answer `locatorFrom` too for
-every block that the machines name (see "Fixed"). `defaultEnv` answers both
-for the genesis block alone, and raises an error for any other block, where
-`locatorFrom` gave a locator of the block alone. A second new field,
-`ancestorOf :: BlockHash -> BlockHeight -> BlockInfo`, gives the ancestor
-of a known block at a height (`GetAncestor`), for the block download and
-the announcements; `defaultEnv` answers it for the genesis block alone.
-
 **Scripts and transactions.** `SigHashFlag` has no `Enum` instance: write
 `sigHashFlagValue`, `sigHashFlagOfValue` and `sigHashFlags`. `psbtFee` takes
 the network first. `==`, `compare` and `hash` of a `Tx` no longer see how its
@@ -208,220 +174,20 @@ instances besides `Serial`.
 
 ### Added
 
-- **Trusted transactions in both mempools.** The field `trusted` of
-  `AcceptContext` (Bitcoin Core) and of `AcceptOptions` (Bitcoin Cash Node)
-  admits a transaction that its source, such as the node that a store
-  follows, has validated: the scripts, the standard rules and the fee rules
-  are skipped, and on Bitcoin the fee rules of a replacement; the coins, the
-  conflicts, the lock times, the fee and size of the entry, the cluster and
-  TRUC limits and the trimming of a full pool are kept. On Bitcoin Cash its
-  signature checks count as 0. Neither node has this path; the headers of
-  the two `Mempool.Accept` modules say what it skips and why.
-- **The mempool of Bitcoin Cash Node, `Haskoin.Validation.BitcoinCashNode.Mempool.*`.**
-  A pure port of the mempool of Bitcoin Cash Node 29.2.0 and of its relay
-  state, as values: the pool (`Pool`: entries, the index by fee rate,
-  trimming in memory as the node counts it, expiry, the rolling minimum fee,
-  removals for blocks and conflicts, block templates, `check`), acceptance
-  (`acceptToMemoryPool` of `Mempool.Accept`, with the node's reject reasons
-  and codes, and reorganisations), double-spend proofs (`Mempool.DoubleSpendProof`,
-  `Mempool.ProofStorage`), orphan transactions (`Mempool.Orphanage`), the
-  request tracker (`Mempool.TxRequest`) and the handling of `inv`, `tx`,
-  `notfound` and `dsproof-beta` (`Mempool.Relay`). Tested with the node's unit
-  tests and step by step against a real node. `TxError` of
-  `Haskoin.Validation.BitcoinCashNode.Transaction` has six new constructors
-  for the reasons of the mempool (`TxAlreadyInMempool`, `TxMempoolConflict`,
-  `TxAlreadyKnown`, `TxAbsurdlyHighFee`, `TxMempoolMinFeeNotMet`,
-  `TxMempoolFull`), and `RejectCode` two (`RejectDuplicate`, `RejectHighFee`).
-  See `doc/validation/mempool-bitcoin-cash-node.md`.
-- **The rolling Bloom filter, `Haskoin.Network.Bloom.Rolling`.** The
-  `CRollingBloomFilter` of both nodes, bit for bit, as a value.
-- **The mempool of Bitcoin Core 32.1,
-  `Haskoin.Validation.BitcoinCore.Mempool.*`.** The cluster mempool and its
-  relay rules, as values and separate imports. The pool (`Pool`, with
-  `TxGraph`, `Linearize`, `FeeFrac`, `BitSet`, `Random`: ports of
-  `txmempool.cpp`, `txgraph.cpp`, `cluster_linearize.h`, `util/feefrac.h`):
-  entries with their indexes, removals with their reasons, the transaction
-  graph in mining order, the block template (`assembleBlock`), eviction
-  (`trimToSize`) and expiry, the minimum fee with its decay (`getMinFee`),
-  cluster limits, and change sets that are evaluated before they are
-  applied or dropped (`openChangeSet`, `chunksForRbf`, `applyChangeSet`).
-  The relay rules (`Accept`, `Rbf`, `Packages`, `Truc`, `Ephemeral`,
-  `Reorg`: ports of `MemPoolAccept` and the files of `policy/`):
-  `acceptToMemoryPool`, `processNewPackage`, `testMempoolAccept` and
-  `broadcastTransaction` judge a transaction or a package on a change set
-  of the pool (conflicts, full replacement with the feerate diagram, TRUC
-  transactions and sibling eviction, ephemeral dust, packages and package
-  replacement), and `connectBlock`, `disconnectBlock` and
-  `maybeUpdateMempoolForReorg` do what blocks do to the pool. The download
-  state of relay: the orphanage, the tracker of announcements and the
-  download manager with its filters of recent rejects (`Orphanage`,
-  `TxRequest`, `TxDownload`). `TxError` has the refusals that need a
-  mempool, and `rejectDetails` and `txStateString` give the debug message
-  of the node. The verdicts, the pool after each step, the memory the node
-  counts, eviction, the minimum fee and its decay, expiry and
-  reorganisations are those of the node, compared with a regtest node in
-  Podman; the order of a cluster that the node cannot prove best within
-  its budget is a valid one that may differ, as it does between two nodes.
-  The rolling Bloom filter of the recent rejects passes the `rolling_bloom`
-  test of both nodes, each with its own random source and counts.
-  `doc/validation/mempool-bitcoin-core.md` describes it.
-- **The fuzzer reaches the limits of a block and the tokens** (tests only,
-  `doc/validation/fuzzing.md`): blocks tuned to the weight, size and
-  signature operation cost limits of Bitcoin and the size and signature
-  check limits of Bitcoin Cash, BIP 30 and transactions of no input on
-  Bitcoin, CashTokens at the edges of their rules; the library answers a
-  block from the bytes the node got.
-- **A differential fuzzer of validation against the nodes** (tests only,
-  `doc/validation/fuzzing.md`). Transactions and blocks generated by the
-  grammar of scripts, coins and blocks of each chain (signatures of every
-  standard kind with changes after signing, scripts of snippets with a known
-  stack shape, tokens, numbers and lock times at their edges, mutations of
-  blocks) are funded on a regtest node in Podman, and the verdict and the
-  reason of the library are compared with those of `testmempoolaccept` and
-  of `getblocktemplate` in proposal mode. `scripts/fuzz.sh` runs any number
-  of cases of a seed; the test suite runs 1,000 of each kind and chain. It
-  found two differences from Bitcoin Cash Node 29.2.0, fixed in this
-  release: `checkRegularTransaction` now walks the inputs as the node does
-  under 120 of them, so a pair of duplicates before a null input is
-  `bad-txns-inputs-duplicate`; and `acceptToMemoryPool` gives the refusals
-  of `contextualCheckTransaction` for the next block as nonstandard (`64:`)
-  and with no penalty, as the node does (the same fix as the audit of the
-  port, below).
-- **Snapshots of the coin set, `Haskoin.Validation.Snapshot`.** A reader and
-  a writer of the `dumptxoutset` files of Bitcoin Core 32.1, streamed in
-  constant memory. A snapshot is verified against the hashes that the node
-  itself trusts (`m_assumeutxo_data`, now in
-  `Haskoin.Validation.BitcoinCore.Assumeutxo`, with `hash_serialized_3`
-  computed in the same pass) and against the pins of the library, and gives
-  the `ChainState` to go on from. Bitcoin Cash Node has no snapshots, so the
-  library has a format of its own for Bitcoin Cash, which carries the state
-  of the adaptive block size limit; it is verified against the pins, or
-  against values that the caller read from its own node, and the result
-  says which.
-- **The block and undo files of a node, `Haskoin.Validation.NodeFiles`.**
-  Readers and writers of the records of `blk*.dat` and `rev*.dat` of both
-  nodes, with the key of `xor.dat` of Bitcoin Core. With its undo record a
-  block needs no set of coins: `blockUndoChanges` gives the coins it spends
-  and makes, and `undoView` lets `processBlock` validate it, so blocks can
-  be read in any order and on every core. The walk of the files and the
-  reading of undo data derive from
-  [haskoin-indexer](https://github.com/tzwierzbicki/haskoin-indexer).
-- **The map of the chain from the files of a node,
-  `Haskoin.Validation.NodeFiles.ChainMap`.** Links the blocks of the block
-  files from the first block of the network (`linkBlocks`), pairs the undo
-  records with the blocks by their order or by their checksum
-  (`pairByOrder`, `pairByChecksum`, with a `Doubt` for two rival blocks
-  whose records the files cannot tell apart), and chooses the main chain,
-  by work (`bestChain`) or from the node's best block (`chainTo`), on both
-  chains. A block is a row of packed arrays
-  (`Haskoin.Validation.NodeFiles.BlockTable`,
-  `Haskoin.Validation.NodeFiles.HashIndex`): a made-up chain of a million
-  blocks in 5,883 files holds 260 bytes a block once mapped, and is mapped
-  in under 4 seconds with a heap of 512 MB (`scripts/chainmap-memory.sh`).
-  Ported from haskoin-indexer, with its regtest files of Bitcoin Core in
-  `data/regtest`, and checked against the files of a regtest node of each
-  chain with a reorganisation.
-- **Hybrid validation, `processBlockHybrid`.** No script is run for a
-  block buried under more than `hybridDepth` (100) blocks of the best
-  valid header chain, once the tip has the minimum chain work of the
-  network (as under assumevalid); every other check stays (the header
-  chain, the Merkle root, every rule that runs no script, the coin flow, a
-  pinned commitment). Both functions take the tip as a `BlockNode`, its
-  height and its work, which must hold the block. `validationLevel` says
-  which checks a block gets, and
-  `ProcessedBlock` says which it got. The trade-off, and how it compares
-  with assumevalid, are in `doc/validation/README.md`.
-- **`firstGreaterOrEqualEither` and `lastSmallerOrEqualEither`,** the
-  walks of the headers with a comparison that gives `Either e Ordering`:
-  the first `Left` ends the search with that error, so a comparison of
-  `mtp`, which fails on a store that lacks a block, needs no monad
-  transformer. **`compactWork`** gives the work of a header from its bits.
 - **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
   addresses of an extended key and of a public key hold, and
   **`indicesFrom`**, the indices of the lists of children.
-- **`UtxoDelta` combines the changes of blocks to the commitment in any
-  order,** in `Haskoin.Validation.UtxoHash`, with `unionUtxoHash`, and
-  `addRawCoin` and `removeRawCoin`, which hash a coin from its raw parts.
-
-- **Validation of transactions and blocks, scripts included, on both
-  chains.** `Haskoin.Validation`, a separate import, answers whether the
-  node of a network would take a transaction into its mempool
-  (`validateTransaction`), and connects a block to a set of coins
-  (`processBlock`), as Bitcoin Core 32.1 does on the Bitcoin networks and
-  Bitcoin Cash Node 29.2.0 on the Bitcoin Cash networks. A refusal carries
-  the reject string of the node (`invalidTxReason`, `invalidBlockReason`).
-  The code is pure: the caller hands it the coins that are spent
-  (`UtxoView`) and where the chain stands (`ChainContext`, which
-  `blockContext` and `transactionContext` read from the header chain), and
-  keeps the coins itself, with the changes of each block, which also undo
-  it. What one block leaves for the next, the state of the adaptive block
-  size limit of Bitcoin Cash, is a `ChainState` that the caller carries.
-  `processBlockSkipping` does not run again the scripts of transactions the
-  caller has checked, and `processBlockParallel` runs them as sparks.
-  Behind the entry are the modules of each node, which a program that
-  follows one chain may call with every option:
-  `Haskoin.Validation.BitcoinCore.{Interpreter,Transaction,Policy,Block}`
-  and `Haskoin.Validation.BitcoinCashNode.{Interpreter,Transaction,Policy,
-  Block,Abla}`, with an interpreter for each chain, ported from the node
-  line by line, and the shared `Haskoin.Validation.{Common,Amount,Merkle}`.
-  `Haskoin.Validation.UtxoMap` keeps a set of coins in memory for tests and
-  small tools. The test vectors of both nodes run whole, and differential
-  tests compare the verdicts with those of both nodes in Podman. See the
-  README and `doc/validation/README.md`.
-- **The anchor of validation.** Validation carries only the rules of today:
-  Taproot on Bitcoin, the upgrade of May 2026 on Bitcoin Cash. Each
-  network names the first block mined under them in its new field `anchor`,
-  a height and a hash; `Haskoin.Validation.Anchor` reads it, with the state
-  of the adaptive block size limit after the parent of the anchor on the
-  Bitcoin Cash networks. A block below the anchor is applied to the coins
-  without its scripts, on the strength of the work of the chain that leads
-  to the anchor; `connectBlocks` holds the anchor as a checkpoint, so a
-  chain without it is refused: a change of the header rules, under
-  "Breaking changes". The anchors, and where each hash comes from, are in
-  `doc/validation/README.md`.
 - **The chain of a network is a field.** `Network` has a field `chain`, of
   the new type `ChainFamily` (`Bitcoin` or `BitcoinCash`), which says which
   node the network follows. The code that guessed it from `sigHashForkId`
-  (the protocol machines, the Bloom filters, `opName`) asks it. The type is
-  not called `Chain`, which haskoin-node and haskoin-store give to their
-  chains of headers: a module that imports `Haskoin` needs no `hiding`.
-- **The commitment to the coin set.** `Haskoin.Crypto.MuHash` (MuHash3072,
-  as Bitcoin Core computes it) and `Haskoin.Crypto.EcMultiset` (the EC
-  multiset hash of Bitcoin Cash Node) hash a set of coins in any order, a
-  coin at a time, and can take a coin out again. `Haskoin.Validation.UtxoHash`
-  keeps such a hash of the coin set as the node of the network does, and
-  gives the 32 bytes that its `gettxoutsetinfo` prints with
-  `-coinstatsindex=1`; the arithmetic of MuHash3072 is a small C kernel
-  (`cbits/muhash.c`, no library), and a coin costs about 4 µs and 2 kB
-  (the EC multiset hash 19 µs and 7 kB, nearly all in libsecp256k1) on the
-  release build, with `insertMany` and `removeMany` taking a list in one
-  call; the tests compare them with both nodes at every
-  height of a regtest chain. A network pins commitments in its new field
-  `utxoCommitments`, of the new type `UtxoCommitment`, so that a set of
-  coins loaded from elsewhere can be checked (`anchorStateFromSnapshot`,
-  `verifySnapshot`), and so that `processBlock` checks the set of a caller
-  that carries its hash (`withUtxoHash`). Values are pinned on Bitcoin
-  (11 heights), Bitcoin Cash (the parent of the anchor) and the two testnet4
-  networks, read from one node of each chain; the testnet4 values were
-  computed again from the block files by `haskoin-node-files` and agree.
-  The testnet3 and regtest lists are empty. `scripts/utxo-commitments.sh`
-  reads them from a node.
-- **`getSendCompact` reads a `sendcmpct` message as the node of a network
-  does.** It is in `Haskoin.Network.CompactBlock`, beside `getCompactBlock`
-  and `getGetBlockTxn`, and `getMessage` uses it. See "Fixed" below.
-- **Tests of a compact block position that wraps around 64 bits.** The
-  reader of `getblocktxn` and `cmpctblock` refuses a distance so large that
-  the next position comes back to a small number, as Bitcoin Core does
-  ("differential value overflow"). No test had such a distance, so the check
-  could be taken out with every test passing. Four tests now have one: on
-  Bitcoin, on Bitcoin Cash, without a network, and for a prefilled
-  transaction.
-
+  (the Bloom filters, `opName`) asks it. The type is
+  not called `Chain`, which haskoin-store gives to its chain of
+  headers: a module that imports `Haskoin` needs no `hiding`.
 - **`decodeLegacyTx` reads a transaction in the old format, from bytes that
   hold it and nothing else.** It is in `Haskoin.Transaction.Common`, beside
   `decodeTx`. It reads a transaction with no inputs, which `decodeTx` does
-  not: `decodeTx` follows the reader that Bitcoin Core has for a peer, a
-  block and its mempool, and takes a zero after the version for the marker
+  not: `decodeTx` follows the reader that Bitcoin Core has for a
+  transaction, and takes a zero after the version for the marker
   of BIP 144. The library writes such a transaction
   (`buildAddrTx net [] outputs`), and a program may hand one to a funder, as
   with `fundrawtransaction` of Bitcoin Core. `decodeLegacyTx` does not read
@@ -471,128 +237,10 @@ instances besides `Serial`.
   with its last byte changed: the finalizer verifies a signature against
   the digest of the type of the input, so that one still verifies, and a
   node, which reads the type in the last byte, refuses it. No code changed.
-- **Tests of every field of a block node that is written and read.** Two
-  nodes with the same header are equal, so the identity tests of
-  `BlockNode` and of `HeaderMemory` compared 80 bytes of a node: a reader
-  that gave back another height, another chain work or another skip hash
-  passed them. Three tests now compare the four fields: a node from its
-  bytes with the readers of `Serial`, of cereal and of binary, a node from
-  its text, and the best node of a store from the text of the store. No
-  code changed.
 - **`testInstancesAgree` tests that the cereal and the binary instance of
   a type are its `Serial` instance.** It is in
   `Haskoin.Util.Arbitrary.Util`, beside `testSerial`, and `testIdentity`
   runs it for every `SerialBox`. See "Changed" below.
-- **`GetBlocks` has a `Binary` instance.** It was the one type of the
-  library with a `Serialize` instance and no `Binary` instance.
-- **The address manager of the nodes, `Haskoin.Network.AddrMan`.** A pure
-  port of `addrman.cpp` of Bitcoin Core 32.1 and of Bitcoin Cash Node
-  29.2.0, chosen by the `ChainFamily`: the new and tried tables and their
-  keyed bucket hashes, `add`, `good` with test before evict, `attempt`,
-  `connected`, `setServices`, `select` (with the new-only and network
-  options), `selectTriedCollision`, `resolveCollisions`, `getAddr`, the
-  terrible-address rules and the consistency check. The manager is a value
-  with its generator in it, a port of `FastRandomContext` of each node
-  (`Haskoin.Network.AddrMan.Random`), so that the unit tests of both nodes
-  run whole with their exact expectations. Beside it:
-  `Haskoin.Network.AddrMan.Address` (the network classes, routability and
-  reachability, the BIP 155 forms, Tor v3, I2P and CJDNS names and the disk
-  form of `CAddress`), `Haskoin.Network.AddrMan.NetGroup` and
-  `Haskoin.Network.AddrMan.Asmap` (groups, with an asmap or without),
-  `Haskoin.Network.AddrMan.PeersDat` (`peers.dat` in the formats of each
-  node, read and written, and `anchors.dat`), and
-  `Haskoin.Network.AddrMan.Outbound` (the choice of the next outbound
-  connection of `ThreadOpenConnections`, the `getaddr` cache and the timing
-  of the DNS seeds). Tested against regtest nodes in Podman: Bitcoin Core
-  places every address in the bucket and place of the library, and each
-  node loads a `peers.dat` that the library wrote, and writes one the
-  library loads. The test helpers `copyToNode` and `execNode` start a second
-  node in the container of the first.
-- **The invariants of the interpreters are in their types, or tested as
-  properties.** The limit of a script number is a `NumSize`
-  (Bitcoin Core: 4 or 5 bytes) or a `NumberSize` (Bitcoin Cash: 5, 8 or
-  10,000 bytes), not an `Int`; `numToInt` returns an `Int32`; the count of
-  bytes in an `OpResult` of `readOp` is at least one by construction (its
-  constructors are hidden, `OpEnd`, `OpBad` and `OpNext` are patterns); the
-  levels of a merkle tree are `NonEmpty` (`merkleLevelUp`). What no type
-  says is a QuickCheck property of `InvariantSpec`. See "Invariants" in
-  `doc/validation/README.md`.
-- **An audit of the rules of Bitcoin beside Bitcoin Core 32.1, and its
-  tests.** `doc/validation/audit-bitcoin-core.md` is its record: the C++ of
-  the node read beside the port, check by check (330 of them), and every
-  area run against a regtest node. It found no transaction and no block
-  that the two judge differently. Its tests stay: `AuditScriptSpec` spends
-  random scripts in eleven kinds of output and compares both reject strings
-  with the node, and `AuditSpec` has each limit of a transaction and of a
-  block at and above it, the witness commitment in every form, bytes
-  changed at random in the place of a transaction, the count of signature
-  operations of random scripts, and models of the script numbers and of
-  the reader of opcodes. One cost came out of it: the interpreter counted
-  the alternate stack after every opcode, a thousand steps each for a
-  tapscript that fills it, and now keeps its size.
-- **An audit of the rules of Bitcoin Cash beside Bitcoin Cash Node 29.2.0,
-  and its tests** (`doc/validation/audit-bitcoin-cash-node.md`), by reading
-  and against a real node. It found three differences, all fixed. A
-  transaction with a witness is refused as the node refuses its bytes:
-  Bitcoin Cash has no witness, and the bytes that Bitcoin reads as such a
-  transaction are, to its nodes, a transaction with no input; `txId` hashes
-  all its bytes, `txSize` counts them, `isCoinbase` is false for it, and
-  `checkRegularTransaction` gives `TxInputsEmpty` (`bad-txns-vin-empty`). A
-  lock time that has not passed, a size under 65 bytes and a version other
-  than 1 and 2 come out of `checkMempoolRules` and `acceptToMemoryPool` as
-  `TxRelayNonFinal`, `TxRelayUndersize` and `TxRelayVersion`: the same reject
-  strings, with `RejectNonstandard` and a `dosScore` of 0; blocks give
-  `TxNonFinal`, `TxUndersize` and `TxVersion`. The third, the rules that
-  regtest starts late, is the next entry. New tests:
-  `data/bchn_audit_verdicts.json`, the verdicts of the node on 1,541
-  transactions and blocks, with `BitcoinCashNode.AuditSpec` (the library
-  against them, and properties) and `BitcoinCashNode.AuditNodeSpec` (the
-  node against them, in Podman).
-- **The regtest of Bitcoin Cash starts some rules late, as the node does.**
-  `LateRules` and the field `lateRules` of `Network` (in
-  `Haskoin.Network.Data`) give the heights at which Bitcoin Cash Node 29.2.0
-  starts a rule of today above the anchor: `Just` on `bchRegTest` only (BIP
-  68, BIP 113 and `OP_CHECKSEQUENCEVERIFY` from 576,
-  `OP_CHECKLOCKTIMEVERIFY` from 1351, the DER flag from 1251, the coinbase
-  height from 100,000,000, BIP 30 on every block). In
-  `Haskoin.Validation.BitcoinCashNode.Block`: `blockFlagsAt`, `csvActive`,
-  `cltvActive`, `coinbaseHeightRequired`, `bip30Checked`, the error
-  `BlockBip30` (`bad-txns-BIP30`), the field `flags` of `BlockResult`, and
-  `contextualCheckBlock` takes the `Network`. Bitcoin Core 32.1 starts every
-  rule at height 0 or 1 on regtest: nothing changes for `btcRegTest`. Tested
-  by `BitcoinCashNode.RegtestHeightsSpec`, each rule below, at and above its
-  height against the node in Podman.
-- **`haskoin-node-files`, a tool that checks the readers of node files
-  against a real node.** Behind the cabal flag `tools`, off by default, so
-  that users of the library never build it. `map` builds the map of the
-  chain of a node's `blocks` folder; `hash` hashes the change to the coin
-  set of a range of heights from the undo records, on several threads, and
-  prints the commitment to compare with `gettxoutsetinfo`. Its logic is in
-  `tools/lib`, which the test suite runs on `data/regtest`. It was run on
-  the main networks of both chains: see "Checked against mainnet" in
-  `doc/validation/README.md`.
-- **The encrypted transport of BIP 324, `Haskoin.Network.Transport`.** A
-  pure machine translated from `V2Transport` and `BIP324Cipher` of Bitcoin
-  Core 32.1, in both roles: the key exchange with ElligatorSwift, the
-  garbage and its terminator, the version packet, decoys, encrypted lengths,
-  the one-byte message types with the twelve-byte commands beside them, the
-  detection of a peer of the first transport and the fallback to it,
-  rekeying every 224 packets, every limit and failure of the node, and the
-  session id. Bytes, messages and the time go in (`receiveBytes`,
-  `sendMessage`, `sendDecoy`, `tick`); bytes, messages and errors come out
-  (`Output`). `decodePacket` and `transportFrameError` give a protocol
-  machine what it takes. `Haskoin.Network.Transport.Cipher` is the packet
-  cipher and `Haskoin.Crypto.ChaCha20Poly1305` the ciphers it builds on
-  (ChaCha20 and the AEAD of RFC 8439 from crypton, `FSChaCha20`,
-  `FSChaCha20Poly1305`, HKDF-SHA256-L32). All three are separate imports.
-  Tested with every vector of BIP 324, the vectors of `crypto_tests.cpp`, the
-  scenarios of `bip324_tests.cpp` and `net_tests.cpp`, properties, and
-  against Bitcoin Core 32.1 in Podman in both roles. Bitcoin Cash Node
-  29.2.0 has no such transport. See `doc/protocol/bip324.md`.
-- **`messagePayload` and `decodePayload`** in `Haskoin.Network.Message`: the
-  command and payload of a message without the header of the first
-  transport, and back, as BIP 324 carries them. `putMessage` is written with
-  the first, and `getMessage` reads the payload as the second does.
 - **Tests of what the generators make.** The properties of every spec draw
   their cases from `Haskoin.Util.Arbitrary`, and they pass as well on a
   generator that never makes a kind of value: with no witness in any
@@ -602,8 +250,7 @@ instances besides `Serial`.
   QuickCheck, which runs as many cases as it needs to be sure of it: the
   kinds of output, of input and of address of Bitcoin and of Bitcoin Cash,
   a witness in the transactions and blocks that may have one and in no
-  other, the other ways of writing a witness list, and every command of
-  `arbitraryMessage`. A generator that stops making a kind now fails a
+  other, and the other ways of writing a witness list. A generator that stops making a kind now fails a
   test. The spec found one such gap, fixed below.
 - **`arbitraryTaprootOutput` makes a Taproot output,** in
   `Haskoin.Util.Arbitrary.Script`, and `arbitraryScriptOutput` draws from
@@ -665,7 +312,8 @@ instances besides `Serial`.
   where they were only read.
 
 ### Changed
-- Every export has Haddock (each opcode of the Bitcoin Cash interpreter, the
+
+- Every export has Haddock (each opcode, the
   PSBT field setters, the serialization helpers, the generators), and the
   documentation check of `haskell-dev docs` finds no problem: the list of
   known problems, `known-doc-problems.txt`, is empty.
@@ -680,17 +328,11 @@ instances besides `Serial`.
   stopped a program far from the input that caused it, and nothing in its
   type said so. The library no longer calls them on input it does not
   control, and the types say where an answer may be missing:
-  - the header chain, on a store that lacks a block of the chain, and the
-    difficulty rules, on a network made by hand (see "Breaking changes");
-    `encodeCompact` for a number of more than 255 bytes; `mineBlock` and
-    `appendBlocks` when no nonce meets the target;
+  - `encodeCompact` for a number of more than 255 bytes;
   - every derivation of an extended key, and `makeXPrvKey` for a seed of a
     wrong length;
   - the JSON of an address with no text on the network, now
     `addrToJSON` and `addrToEncoding`;
-  - `sockToHostAddress` for a socket that is neither IPv4 nor IPv6, such as
-    a Unix socket; `inetHostAddress` and `inet6HostAddress` build a host
-    address without one;
   - `getBits` for bytes that do not hold the bits asked for, and
     `integerToBS`, which takes a `Natural` and so has no negative number to
     refuse;
@@ -699,59 +341,32 @@ instances besides `Serial`.
     and `sigHashFlags` take its place.
 
   The readers of signatures, control blocks, PSBT keys, token prefixes and
-  word lists, the protocol machines, the Merkle trees and the generators of
+  word lists, the Merkle root and the generators of
   `Haskoin.Util.Arbitrary` take their input apart without partial functions
   too, with the answers they gave. The `IsString` instances of hashes,
   paths, keys and commitments still raise an error on a bad literal, as the
-  README says, and so do the writer of a push of data too long for any
-  script and the writer of a compact block whose short ids do not fit six
-  bytes or whose positions do not increase.
+  README says, and so does the writer of a push of data too long for any
+  script.
 - **No silent default where a check or a constant guarantees the answer.**
   Where the rewrites above replaced a partial function by a default value
   that a check earlier in the function never lets through (a zero byte past
   the end, an empty list, `Nothing`, the null address), a later change that
   dropped the check would have given a wrong answer without a sign. Each
-  such place now reads the value from the check itself (`HostAddress` holds
-  its 18 bytes as two words and a port; the fee buckets and the CashAddr
-  hash sizes are `NonEmpty`; the DER checks of PSBT and the interpreter read
-  their bytes in `Maybe`; `getblocktxn`, `mergeTxInput`, `setInputSequence`
-  and `SIGHASH_ANYONECANPAY` take the input or transaction that the check of
-  the index found), or gives `Maybe` or `Either` (`txChecker`,
-  `legacySigHash` and `witnessV0SigHash` of the Bitcoin Core interpreter,
-  for an index with no input, where the node asserts; `getAncestorEither`;
-  the score of `recursiveProofSearch` without a view), or raises an error
-  that names the invariant: the hex constants of the genesis coinbases and
-  of the final alert, the source of the fixed seeds, `getAncestor` for a
-  store that lacks a block, a Bloom bit past the filter, a CashAddr group
-  above 31, a negative number in `verifyCashSchnorr`, an opcode that writes
-  no byte, `itemPoint` after 2^64 trials, an accepted transaction without
-  an entry id on Bitcoin Cash Node (the node asserts), and the generators
-  of `Haskoin.Util.Arbitrary`, which no longer switch to another kind of
-  address or an empty permutation (`permutationAt`). `indicesToBS`
-  refuses a negative index. The cluster graph of the Bitcoin Core mempool
-  (`Linearize`, `TxGraph`) reads its vectors and maps with an error that
-  names the invariant, where -1, 0 or an empty set stood in, and masks an
-  index only in its two rings; the readers of the node files
-  (`headerBytesAt`, `hashBytesAt`, `hashAt`, `heightOf`) raise an error for
-  a row out of the table, where they gave empty bytes or "no row"; the
-  Bitcoin Cash Node `evalScript` fails with `ErrUnknown` for an index with
-  no input; the Bitcoin Cash Node pool raises an error for a link to an
-  entry it does not hold, where it dropped it. Defaults that the reference
-  node has too stay, with the function of the node named beside them: the
-  hash type 0 of an empty signature (`GetHashType`), and no data carrier
-  bytes when no limit is set.
-- **The types of the protocol machines name their node.** The verdicts,
-  notifications, actions, connection types, permissions and transports that
-  only one reference node has are typed for that node, by a parameter of
-  kind `Node` (`Core` or `Bchn`) on the types of
-  `Haskoin.Network.Protocol.Types`. Each machine takes the `Env`, `Input`
-  and `Setup` of its node and gives `Effect`s of its node. The machines used
-  to handle constructors that their node has no counterpart of, with an
-  answer made up for the purpose: ban scores on Bitcoin Cash Node for
-  verdicts that only Bitcoin Core gives, a score on Bitcoin Core for
-  `BlockRejected` and `TxRejected`, `HeadersLowWork` taken as accepted on
-  Bitcoin Cash Node. Those cases can no longer be written. `machine` gives a
-  `SomeMachine`, which holds a `Machine Core` or a `Machine Bchn`.
+  such place now reads the value from the check itself (the fee buckets and
+  the CashAddr hash sizes are `NonEmpty`; the DER checks of PSBT read their
+  bytes in `Maybe`; `mergeTxInput`, `setInputSequence` and
+  `SIGHASH_ANYONECANPAY` take the input or transaction that the check of
+  the index found), or raises an error that names the invariant: the hex
+  constants of the genesis coinbases, a Bloom bit past the filter, a
+  CashAddr group above 31, a negative number in `verifyCashSchnorr`, an
+  opcode that writes no byte, and the generators of
+  `Haskoin.Util.Arbitrary`, which no longer switch to another kind of
+  address or an empty permutation (`permutationAt`). `indicesToBS` refuses
+  a negative index. Defaults that the reference node has too stay, with the
+  function of the node named beside them: the hash type 0 of an empty
+  signature (`GetHashType`), and no data carrier bytes when no limit is
+  set.
+
 - **The field `replaceByFee` of `Network` is gone.** Nothing in the library
   read it, and neither reference node has such a parameter of the chain:
   Bitcoin Core replaces a transaction of its mempool by rules of the mempool,
@@ -825,16 +440,15 @@ instances besides `Serial`.
   Required type arguments came with GHC 9.10, so the lower bound of `base`
   is 4.20. A caller needs no language extension to write `idx 44`.
 
-- **`Hash512`, `Hash256` and `Hash160` have no field `get`: `h.get` still
-  gives the bytes, and a record update of them no longer compiles.** The
-  constructors are hidden so that a hash always has the length of its type,
-  but the field was exported, and a record update such as
-  `hash {get = bytes}` replaced the bytes without any check. A `Hash256` of
-  three bytes made that way is written as three bytes in a transaction or a
-  message. `get` is now served by an instance of `HasField`, so `h.get` and
-  `(.get)` read the bytes as before. Only an update, or an import list that
-  names `Hash256 (get)`, has to change: import `Hash256` alone. `CheckSum32`
-  keeps its field, since every `Word32` is a checksum.
+- **`Hash512`, `Hash256` and `Hash160` have no field `get`: `h.get` still gives
+  the bytes, and a record update of them no longer compiles.** The constructors
+  are hidden so that a hash always has the length of its type, but the field
+  was exported, and a record update such as `hash {get = bytes}` replaced the
+  bytes without any check. A `Hash256` of three bytes made that way is written
+  as three bytes in a transaction. `get` is now served by an instance of
+  `HasField`, so `h.get` and `(.get)` read the bytes as before. Only an update,
+  or an import list that names `Hash256 (get)`, has to change: import `Hash256`
+  alone. `CheckSum32` keeps its field, since every `Word32` is a checksum.
 
 - **The nested SegWit address functions take the network, and give no address
   on a network without SegWit.** A nested SegWit address (P2SH-P2WPKH or
@@ -876,93 +490,11 @@ instances besides `Serial`.
   `xPubWitnessAddr`, `payToWitnessScriptAddress` and the others) keep their
   types: their address has no text on a network without SegWit, so it cannot
   be shown to a payer there.
-- **The difficulty rules of Bitcoin Cash answer `Left` where they threw an
-  exception.** `connectBlock` and `connectBlocks` promise `Either String`,
-  and they work out the difficulty of a header before they check its proof
-  of work. On a `Network` made by hand, a header from a peer could make them
-  throw in five places: the EDA for a parent below height 6, which has no
-  sixth block below it; the DAA for a parent below the retarget interval;
-  the DAA for a parent below height 147 on a network with a shorter
-  interval, in two places; and a division by zero in the DAA, when the work
-  of its window rounds down to zero, as with blocks at the limit of regtest.
-  Bitcoin Cash Node stops on an assertion or on a division by zero in the
-  same places. None of the eight networks of the library reaches them: their
-  heights and their limits keep every header away. The two functions now
-  refuse such a header with the reason, as for any other header they do not
-  accept.
+- **`bloomRelevantUpdate` takes the network.** The function that tests a
+  transaction against a Bloom filter followed Bitcoin Core on every
+  network. Bitcoin Cash Node does not match as Bitcoin Core does, in two
+  places, each seen on a regtest chain of Bitcoin Cash Node 29.2.0:
 
-  The types now:
-
-  ```haskell
-  nextWorkRequired ::
-    (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
-  nextWorkRequiredWith ::
-    (BlockHeaders m) =>
-    Network -> Maybe BlockNode -> BlockNode -> BlockHeader -> m (Either String Word32)
-  nextEdaWorkRequired ::
-    (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
-  nextDaaWorkRequired ::
-    (BlockHeaders m) => Network -> BlockNode -> BlockHeader -> m (Either String Word32)
-  getSuitableBlock :: (BlockHeaders m) => BlockNode -> m (Either String BlockNode)
-  computeTarget :: Network -> BlockNode -> BlockNode -> Either String Integer
-  ```
-
-  Before, each gave its result without `Either`. To migrate, handle `Left`
-  as "this chain has no required work for that header". On the eight
-  networks of the library the result is always `Right`, with the value it
-  had. `connectBlock` and `connectBlocks` keep their types. The new
-  `daaFirstParent` gives
-  the lowest height of a parent for which the DAA has an answer.
-- **The memory header store keeps every header: its map is keyed by the
-  whole block hash.** `HeaderMemory`, the store behind the `BlockHeaders`
-  instance over a `HeaderMemory`, kept its nodes in a map keyed by eight
-  bytes of the block hash. A header whose hash had the same eight bytes as a
-  stored one took its place in the map. The first header was then gone:
-  `getBlockHeader` gave `Nothing` for it, and `connectBlock` or `getAncestor`
-  threw an exception for a block above it (`BUG: All non-genesis blocks
-  should have a parent`, `Could not get previous walk skip`). The eight
-  bytes are at the end of the hash that proof of work leaves free, so a peer
-  can make such a pair where proof of work is cheap, as on a test network:
-  about 2^32 headers to try, each with its proof of work. On regtest, eight
-  threads of one computer found the pair of the tests in two minutes, among
-  4.7 billion headers.
-
-  The map is now keyed by the whole hash, as the block index of Bitcoin
-  Core:
-
-  ```haskell
-  type BlockMap = HashMap BlockHash ShortByteString
-  ```
-
-  Before, the key was `ShortBlockHash`, a `Word64`. `ShortBlockHash` and
-  `shortBlockHash` are removed: nothing else used them, and an index of
-  blocks keyed by them has the same fault. A program that uses the store
-  through `initialChain` and the `BlockHeaders` functions needs no change.
-  One that reads the field `blocks` or `genesisMap` finds a node under its
-  `BlockHash`. The text that `show` gives for a `HeaderMemory` has the new
-  keys, so `read` does not take a text of an earlier version.
-
-  The cost is memory: a header takes 48 bytes more, 276 bytes in place of
-  228 on a chain of 200,000 regtest headers, and 292 with the chain work of
-  a main network. The time does not grow: on the release build, 400,000
-  lookups took 0.71 s where they took 0.76 s, and adding 400,000 headers
-  1.8 s where it took 2.0 s.
-
-- **`bloomRelevantUpdate` takes the network, and the new
-  `bloomRelevantBlock` matches the transactions of a block.** The function
-  that tests a transaction against the Bloom filter of a peer followed
-  Bitcoin Core on every network. Bitcoin Cash Node does not match as Bitcoin
-  Core does, in three places, each seen on a regtest chain of Bitcoin Cash
-  Node 29.2.0:
-
-  - A block of Bitcoin Cash holds its transactions in the order of their
-    ids, so a transaction may stand before the one it spends. The node reads
-    the outputs of the whole block first, which update the filter, and the
-    inputs after. A fold of `bloomRelevantUpdate` over the block tested such
-    a transaction before the output it spends was in the filter, and missed
-    it: in a block `B D C A`, where `B`, `C` and `D` spend `A`, the node
-    matched all four for a key that `A` pays to, and the fold matched `C`
-    and `A`. A light client then did not hear of a spend of its own coin.
   - An output may carry tokens in front of its locking script. The node
     matches the locking script alone. The library scanned the whole field
     as a script, so a payment to a key or to its hash that carried tokens
@@ -971,75 +503,12 @@ instances besides `Serial`.
     multisig of at most 16 keys, each a direct push. The library took the
     multisig of Bitcoin Core there: up to 20 keys, pushed in any way.
 
-  The types now:
-
   ```haskell
   bloomRelevantUpdate :: Network -> BloomFilter -> Tx -> Maybe BloomFilter
-  bloomRelevantBlock :: Network -> BloomFilter -> [Tx] -> ([Bool], BloomFilter)
   ```
 
-  Before, `bloomRelevantUpdate` took no network. To migrate, pass the
-  network. Nothing changes on a Bitcoin network. For the transactions of a
-  block, call `bloomRelevantBlock` in place of a fold: it gives one flag for
-  each transaction, in the order of the block, and the filter as the block
-  left it. On Bitcoin it tests each transaction once, in order, as Bitcoin
-  Core. On a network with a fork id it makes the two passes of Bitcoin Cash
-  Node. Its time grows with the size of the block.
-
-- **`RejectCode` holds any byte, and the eight codes of BIP 61 are
-  patterns.** The type was a closed list of eight constructors, so
-  `getMessage` failed for a `reject` with any other code: 248 of the 256
-  bytes. BIP 61 defines the code as a byte in three ranges, and Bitcoin Cash
-  Node reads any byte and never punishes the sender of a `reject`. A program
-  that drops a peer whose message does not parse, as haskoin-node does, lost
-  the peer, and with it the reason why its transaction was refused. No
-  reference node sends such a code today.
-
-  The type now:
-
-  ```haskell
-  newtype RejectCode = RejectCode {get :: Word8}
-
-  pattern RejectMalformed :: RejectCode -- 0x01
-  pattern RejectInvalid :: RejectCode -- 0x10
-  pattern RejectObsolete :: RejectCode -- 0x11
-  pattern RejectDuplicate :: RejectCode -- 0x12
-  pattern RejectNonStandard :: RejectCode -- 0x40
-  pattern RejectDust :: RejectCode -- 0x41
-  pattern RejectInsufficientFee :: RejectCode -- 0x42
-  pattern RejectCheckpoint :: RejectCode -- 0x43
-  ```
-
-  One byte has one value: `RejectCode 0x41` is `RejectDust`. The eight names
-  build and match as before, they are shown as before, and they come with
-  `RejectCode (..)` in an import. To migrate, give a match on the names a
-  last case for the other bytes: the compiler no longer knows the list as
-  complete, so it does not warn when a case is missing. Another code is
-  shown as `RejectCode 68`, and `Read` takes both forms.
-
-- **`BadPayload` carries the bytes of the payload, and the Bitcoin Core
-  machine reads a refused `sendcmpct` from them.** `BadPayload` is the input
-  of a protocol machine for a message whose payload the parser refused. It
-  held the command name only, so a machine could not tell why the parse
-  failed, and Bitcoin Core does not treat every such message alike. For a
-  `sendcmpct` it reads both fields, then discourages and disconnects the
-  peer for an announce byte above 1, where it only drops a payload that is
-  cut short. The machine dropped both. Its rule for the byte was reached
-  only by a hand-made `MOther "sendcmpct"`, which `getMessage` never gives.
-
-  The constructor now:
-
-  ```haskell
-  BadPayload !ByteString !ByteString -- the command, then the payload
-  ```
-
-  To migrate, pass the payload bytes of the message that did not parse as
-  the second field. The Bitcoin Core machine then gives the answer of the
-  node for a `sendcmpct`: nothing before the `version` of the peer,
-  misbehaviour for an announce byte above 1, a drop for a short payload. A
-  `MOther "sendcmpct"` is now an unknown message, as any `MOther`. The
-  Bitcoin Cash Node machine does not read the bytes: its node reads every
-  `sendcmpct` that has its nine bytes.
+  Before, it took no network. To migrate, pass the network. Nothing changes
+  on a Bitcoin network.
 
 - **`psbtFee` takes the network, and gives a fee only for a transaction
   that can exist.** It is the fee that a wallet shows a user who is asked to
@@ -1099,8 +568,7 @@ instances besides `Serial`.
   `deserialize` alone, so the suite never ran most instances of the two
   other classes: a `Binary` instance of a derivation path that read every
   input as the empty path passed every test. Programs call exactly those
-  instances. haskoin-node reads the header of each peer message with
-  `Data.Serialize.decode` and stores its block nodes through cereal.
+  instances: haskoin-store stores its data through cereal.
 
   ```haskell
   data SerialBox
@@ -1123,15 +591,13 @@ instances besides `Serial`.
   its type. The suite does the second for `PrivateKey`, which gets no new
   instance.
 
-  Six types with a `Serial` instance had no box, and get one, so that the
+  Three types with a `Serial` instance had no box, and get one, so that the
   rule reaches every `Serialize` and `Binary` instance of the library:
-  `BlockTxn`, `CompactBlock`, `Fingerprint`, `HostAddress`, `Sig` and
-  `XOnlyPubKey`. `TxHash` gets one too. `Fingerprint`, `Sig` and
+  `Fingerprint`, `Sig` and `XOnlyPubKey`. `TxHash` gets one too. `Fingerprint`, `Sig` and
   `XOnlyPubKey` also get a `JsonBox`. No instance of the library differed.
 - **The Merkle root of a block allocates 20 times less and takes 43% less
   time.** `hash2` wrote its two hashes through `runPutS`, which allocated
-  about 10 kB for 64 bytes; in haskoin-node it was the largest allocation of
-  the block download. It is now the new `doubleSHA256Pair` of
+  about 10 kB for 64 bytes. It is now the new `doubleSHA256Pair` of
   `Haskoin.Crypto.Hash`, which copies the two hashes next to the SHA-256
   context and allocates only its result. `buildMerkleRoot` ports
   `ComputeMerkleRoot` of Bitcoin Core: it writes each level over the one
@@ -1143,68 +609,19 @@ instances besides `Serial`.
   outpoints and transaction hashes that a Bloom filter is tested with are
   written with `encodeDirect` instead of `runPutS` too. The results are the
   same bytes.
-- **The frame of a peer-to-peer message allocates a fraction of what it
-  did.** `messagePayload` writes the payloads of `inv`, `getdata`,
-  `notfound`, `getheaders`, `getblocks`, `headers`, `ping`, `pong` and
-  `feefilter` with `encodeDirect` (their serializers are now `INLINEABLE`),
-  `checkSum32` hashes through `doubleSHA256` instead of the pure interface
-  of crypton, and the new `encodeMessage net msg` gives the bytes of
-  `runPutS (putMessage net msg)` without the builder of cereal. `getMessage`
-  no longer copies the payload before it parses it. With the release build
-  (bench group `framing`), for a `getdata` of 16 entries: `messagePayload`
-  260 ns and 710 B, from 1.20 µs and 9.3 kB; `runPutS . putMessage` 3.5 µs
-  and 7.7 kB, from 5.4 µs and 19 kB; `encodeMessage` 2.9 µs and 2.1 kB.
-  Reading a block of 1.1 MB from its message allocates 7.1 MB, from 8.3 MB.
-  The bytes are the same, tested against the old encoders.
 - **CI checks the length of the lines and the comments that a change adds,
   and the benchmarks check what they time.** The rules of the repository
   ask for lines under 120 characters and for no new problem in the comment
   check of `haskell-dev docs`, and CI checked neither. It now runs both,
   through the shared workflow of jprupp/tools, on what a change adds only:
-  about 1450 long lines and 138 problems of the comments are older than the
-  rules, and `known-doc-problems.txt` lists those problems. The workflow
+  the long lines that are older than the rules stay. The workflow
   gets a token that can only read the repository. Each benchmark of a
   function that can fail, such as the decoders of the group `serial`,
-  `getMessage`, `decodeBase58Check` and `scriptToAddressBS`, first checks
+  `decodeBase58Check` and `scriptToAddressBS`, first checks
   its result, and a wrong one stops the run: a decoder that failed at once
   was timed as fast.
 
 ### Fixed
-
-- **The protocol machines send the whole locator in every `getheaders`,
-  whatever the `Env` knows.** The machine of Bitcoin Cash Node built its
-  locators by walking `blockAtHeight`, and the locator of a header learned
-  in the same step (both machines, after a full `headers` message) by
-  walking the ancestors of the header in the `Env`. A walk ended at the
-  first block that the `Env` lacked, and a caller that looks up only the
-  blocks that a step names, as haskoin-node does, got a locator cut short:
-  the first `getheaders` of Bitcoin Cash Node carried the best header alone,
-  where the node sends about 18 entries from its parent. Such a locator
-  looks valid, and a peer on another branch answers it from the genesis
-  block. Both machines now take the locator of a known block from
-  `locatorFrom` (`CChain::GetLocator` of Bitcoin Cash Node 29.2.0,
-  `GetLocator` of Bitcoin Core 32.1), and that of a header of the message
-  from the message above its parent and `locatorBelow` below it
-  (`learnedLocators`); `locatorHeights` gives the heights of a locator. The
-  initial `getheaders` and the chain-sync `getheaders` find the parent of
-  their block with `parentHashOf`, which raises an error when the `Env`
-  lacks the header, where they fell back to the block itself or the tip. The
-  specs of both machines check the locators with an `Env` that has the holes
-  of haskoin-node's (`test/ProtocolChain.hs`), and the differential tests
-  compare the locator after 2000 headers on a tip of 200 blocks with both
-  nodes'. For the same reason the machine of Bitcoin Cash Node answered
-  nothing to a `getheaders` or `getblocks` whose locator it did not know
-  when the `Env` lacked the genesis block: it took the tip for the fork,
-  where `FindForkInGlobalIndex` gives the genesis block, and now starts at
-  height 1. The block download, the direct fetch after `headers`, the
-  announcements and `PeerHasHeader` walked `headerOf` and `blockAtHeight`
-  too: with such an `Env`, Bitcoin Core fetched nothing and Bitcoin Cash
-  Node asked for the best block of the peer alone. They take every ancestor
-  from the new field `ancestorOf` (`learnedAncestors` for headers of the
-  step, `lastCommonAncestor` for the fork), and a block of the state that
-  the `Env` does not know is an error (`knownBlock`), where it meant no
-  download or an `inv` in place of `headers`. `PeerHasHeader` of Bitcoin
-  Core is now exact off the active chain, where it compared hashes.
 
 - **`mnemonicToSeed` gives the same seed for a passphrase in every build: it
   refuses a passphrase with a code point that Unicode does not assign.**
@@ -1256,8 +673,7 @@ instances besides `Serial`.
   `getInteger` and the Base58 encoder already did with code of their own:
   3 ms and 5 ms for those sizes, and under 0.2 s for 8 MB. The short
   numbers of the library are quicker too. A number of 32 bytes is read in a
-  fifth of the time and written in two thirds of it, and the chain work of
-  a header is written and read back in a quarter. No answer changes:
+  fifth of the time and written in two thirds of it. No answer changes:
   `integerToBS` still raises an error for a negative number, and
   `putInteger` writes the bytes it wrote. The library has one reader of
   bytes into a number now, `bsToInteger`, in place of three. Three tests
@@ -1304,18 +720,6 @@ instances besides `Serial`.
   does. The order of two transactions that were written from different
   bytes does not change. The hash of a transaction is another number than
   before. `Show` and the field `witness` give the list as it was built.
-- **`putMessage` writes a transaction in the old format on a network
-  without SegWit.** It wrote a transaction with a witness in the extended
-  format of BIP 144 on every network. Bitcoin Cash Node has no witness
-  format: it reads the marker as an input count of zero and the flag as an
-  output count of one, and `getMessage` of that network reads the same
-  bytes the same way, as another transaction with no inputs. On a network
-  without SegWit, `putMessage` now writes the transactions of a `tx`, a
-  `block`, a `cmpctblock` and a `blocktxn` message without their witness,
-  as `getNetworkTx` reads them. The transaction keeps its id. Nothing
-  changes on a network with SegWit, nor for a transaction without witness.
-  The `Serial` instances of `Tx`, `Block`, `CompactBlock` and `BlockTxn`
-  take no network, and write the witness as before.
 - **`decodeTx` says which format it read when bytes with a zero after the
   version are not a transaction.** A transaction with no inputs and one
   output gave `Left "too few bytes"`, which does not say what happened. The
@@ -1337,56 +741,13 @@ instances besides `Serial`.
   `FromJSON` refuses ("The witness data must have one stack per input, or
   none"). The JSON of a transaction that was read from bytes does not
   change.
-- **A merkle block is equal to itself after it is written and read.** The
-  flags of a `MerkleBlock` are written as whole bytes, so a proof that
-  `buildPartialMerkle` made with five flags came back with eight, and `==`
-  said `False`. `Eq` and `Hashable` now compare the flags as the bytes that
-  are written. Two merkle blocks that are written as other bytes are still
-  not equal.
 - **The generators draw the values that hid these faults.**
   `arbitraryTx`, `arbitraryLegacyTx` and `arbitraryWitnessTx` write the
   witness list another way one time in ten (`arbitraryWitnessSpelling`),
   and an input after the first has no witness one time in four.
-  `arbitraryMerkleBlock` leaves its flags as `buildPartialMerkle` gives
-  them half of the time, and pads them to whole bytes the other half. The
-  identity tests passed before only because no generator made such a value.
-  A test of another package that reads the field `witness` of a generated
-  transaction, or the field `flags` of a generated merkle block, now sees
-  these lists.
-- **`getMessage` refuses a `sendcmpct` with an announce byte above 1 on
-  Bitcoin.** It read any byte but 0 as "announce". BIP 152 says that the
-  byte "MUST have a value of either 1 or 0", and Bitcoin Core 32.1
-  discourages and disconnects the peer that sends another value ("invalid
-  sendcmpct announce field"). With the Bitcoin Core machine of
-  `Haskoin.Network.Protocol`, such a message was recorded as a request for
-  compact blocks in high-bandwidth mode. The parse now fails on a network
-  without a fork id: "sendcmpct: the announce byte must be 0 or 1, and it is
-  2". Nothing changes on Bitcoin Cash, where Bitcoin Cash Node reads the
-  byte into a `bool`, nor in the `Serial` instance of `SendCompact`, which
-  has no network.
-- **A `reject` with extra data that is not a hash is read.** The reader took
-  any bytes after the reason for a hash, and failed with "too few bytes"
-  when there were 1 to 31 of them. They are now a hash only when there are
-  32 or more, and such a message is read as a `reject` without a hash.
-- **The Bitcoin Cash Node machine sends a `reject` with any code from 1 to
-  0xff,** as the node does. For a verdict `TxRejected` or `BlockRejected`
-  whose code was not one of the eight names, it sent nothing.
-- **The documentation says that the message limit of Bitcoin Cash is a fixed
-  number.** A block message may have 64,000,000 bytes, twice a block size of
-  32 MB. Bitcoin Cash Node works its limit out from a block size limit that
-  grows when blocks fill up, and took a block message of 71,694,066 bytes on
-  regtest. The README and the Haddock of `maxMessageSize` now say so, and
-  how to raise the number: a caller passes its own copy of the network. A
-  test states that this works.
-- **The Bitcoin Cash Node machine serves the filtered block of the node.**
-  For a `getdata` of a filtered block, `Haskoin.Network.Protocol.BitcoinCashNode`
-  marked the transactions with one pass of `bloomRelevantUpdate`, so its
-  `merkleblock` left out a transaction that stands before the one it spends,
-  and the transaction was not sent. It now marks them with
-  `bloomRelevantBlock`. It also appended to a list for each transaction, so
-  the time grew with the square of their number: 2.2 s for a block of 20,000
-  transactions without optimisation, where the marking now takes 0.15 s, and
-  1.5 s for 200,000.
+  The identity tests passed before only because no generator made such a
+  value. A test of another package that reads the field `witness` of a
+  generated transaction now sees these lists.
 - **`bloomCreate` is total.** A rate above 1 or a count below 0 gave a filter
   that threw `replicate takes a nonnegative integer argument` when it was
   used, and both together could give a filter with 4,294,967,295 hash
@@ -1430,113 +791,6 @@ instances besides `Serial`.
   README, now say that the limit is stricter than that network, and why it
   stays: one limit for every chain cannot give an address that only one
   chain can spend, and a refusal loses no coins.
-- **The documentation says where the emergency difficulty rule of Bitcoin
-  Cash (EDA) starts, and that Bitcoin Cash Node starts it elsewhere.** The
-  library applies the EDA from `edaHeight`, the block of the fork of August
-  2017, and the retarget rule of Bitcoin below it. Bitcoin Cash Node applies
-  the EDA to every block below the DAA. No code changed: the UAHF
-  specification makes the EDA a rule of the fork block and of the blocks
-  after it, the blocks below were mined under the rule of Bitcoin, and the
-  library is the stricter side, since the EDA only ever asks for less work.
-  Both accept the real chains, and the two differ only on a made-up chain
-  that leaves the real one below the fork. The Haddocks of `edaHeight` and
-  `nextWorkRequired` and the README say so, and say that `edaHeight = Just 1`
-  on a network of your own gives the rule of the node at every height.
-- **The protocol machines are checked against running nodes, and several
-  of their rules were wrong; compact blocks can be made and rebuilt.** The
-  test suite drives regtest nodes of Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0 in Podman over raw v1 connections,
-  in both directions, and compares what each node sends, whether it closes
-  the connection, the scores it logs and fields of `getpeerinfo` with what
-  its machine does for the same inputs (`doc/protocol/README.md`, section
-  "Checked against running nodes"). What they showed, now fixed:
-  - Bitcoin Core offers BIP 324 by default, so an inbound connection whose
-    first bytes are not a v1 `version` is taken for an encrypted handshake:
-    nothing the peer sends after is a message, and the `version` that
-    follows an early `verack` is never answered. The machine answered it.
-    It now does what the node does (`v1PrefixMismatch` of the state), and
-    takes a first frame of another magic for a peer of another network.
-  - Bitcoin Core sends the `notfound` of a `getdata` after the block of
-    the same pass: a request for a missing transaction and a block gets the
-    block first. The machine sent the `notfound` first.
-  - Bitcoin Cash Node takes each step back of a block locator before the
-    step doubles. The machine doubled the step first, so the locators of
-    its `getheaders` skipped blocks past the eleventh entry.
-  - Bitcoin Core looks up the headers it has just accepted for the rest of
-    the message: it asks at once for their blocks on a recent tip. The
-    machine looked them up in the `Env` of the step, which does not have
-    them yet, and asked for nothing; it now adds them for the rest of the
-    step (`learnHeaders`).
-  - The Bitcoin Core machine now gives the warning of the node for a
-    misbehaving peer that it does not punish (`noban`, manual) as an
-    `Ignore` effect, so that a caller sees that the peer misbehaved.
-  - Both machines walk back from new headers to the active chain as the
-    nodes do before a direct fetch: they stop at 17 blocks to fetch and
-    fetch nothing if the walk did not reach the chain. Bitcoin Cash Node
-    also takes the headers it accepted into its block index for the rest of
-    the message, and Bitcoin Core asks for more headers with the whole
-    locator of the last one.
-  - Both nodes serve a `getdata` one pass at a time: the transactions at its
-    front, one block, then the `notfound`; the rest waits for the next pass
-    of the message loop, and the peer's next message waits for the queue.
-    The machines served the whole message at once. They now keep the queue
-    (`getDataRequests`, `getDataQueue` of the states) and serve a pass at
-    each `Tick` and before the next message, each followed by a pass of
-    `SendMessages`.
-  - A machine whose `Env` gives no compact block (`compactBlockOf`) makes one
-    from the block, as the node always does: Bitcoin Core sent nothing to a
-    high-bandwidth peer then.
-  - The machines now pass what spans peers to the rest of the node as a
-    typed effect, `Hand` with a `Handoff`: a transaction announced
-    (`AnnouncedTx`), received (`ReceivedTx`) or not found (`TxsNotFound`),
-    for the transaction download of "Haskoin.Validation", which answers
-    with `RequestTx`; and the addresses of a small `addr` message to relay
-    (`RelayAddresses`), which Bitcoin Core did not hand off at all: it
-    relays recent, routable addresses (`isRoutable`, as
-    `CNetAddr::IsRoutable`) of a message of at most ten. Bitcoin Cash Node
-    keeps its own schedule of requests to each peer unless its option
-    `ownTxDownload` is off, for a program that runs the tracker across
-    peers.
-  - Both machines pick the blocks to fetch from a peer at each pass, as
-    `FindNextBlocksToDownload` does: the blocks of its best chain that the
-    node lacks and nobody fetches, within 1024 blocks of the last block
-    both have. They waited for a `RequestBlock` that nothing sent.
-  - A payload that does not parse gives an explicit `Ignore` on both
-    machines (after the `reject` of Bitcoin Cash Node): both nodes drop it
-    and keep the connection.
-
-  For programs that run a machine as their own side of a connection, the
-  `Options` take the services to offer (see "Breaking changes"), and the
-  Bloom filter rules of Bitcoin Cash Node follow them, as upstream reads
-  them.
-
-  Added: `Haskoin.Crypto.SipHash` (`sipHash24`, with the vectors of its
-  specification), one implementation that the mempool's
-  `Haskoin.Validation.BitcoinCore.Mempool.TxRequest` now uses too; and in
-  `Haskoin.Network.CompactBlock` the short ids (`ShortIdKind`,
-  `shortIdKind`, `shortIdKey`, `shortId`), `compactBlock`, `rebuild` and
-  `fill`, the counterparts of `CBlockHeaderAndShortTxIDs` and
-  `PartiallyDownloadedBlock`, ported from haskoin-node. `CompactVerdict`
-  moved there from `Haskoin.Network.Protocol.Types`, which still exports
-  it. The short ids are checked against a compact block that each node
-  sent.
-
-- **Review of the money-critical parts of 4.0.0.**
-  - Hybrid validation skips the scripts of a buried block only once the
-    tip of the header chain has the minimum chain work of the network, as
-    Bitcoin Core and Bitcoin Cash Node ask before they skip a script under
-    assumevalid. Before, 100 blocks of any work buried a block: on Bitcoin
-    Cash a branch from a block of months ago falls to the minimum
-    difficulty within a few blocks (aserti3-2d), so a node fed such a
-    chain by its peers alone took blocks that spend coins without their
-    signatures. `validationLevel` and `processBlockHybrid` take the tip as
-    a `BlockNode` (its height and work) instead of its height, and say that
-    the block must be on the chain of that tip.
-  - `MuHash.insertMany` and `MuHash.removeMany` call the C kernel with at
-    most 256 items at a time. An unsafe foreign call holds up every garbage
-    collection of the program while it runs, and the coins of a whole
-    block in one call (millions in a Bitcoin Cash block of 32 MB) stopped
-    every thread for seconds. The values are the same.
-
 ### Removed
 
 - `DerivationException`, `tryDerivePath` and `tryDerivePubPath`: no
@@ -1544,8 +798,6 @@ instances besides `Serial`.
   `Either String`.
 - The constructors `HardStep` and `SoftStep` of a derivation path: `(:|)`
   and `(:/)` are the constructors.
-- `ShortBlockHash` and `shortBlockHash`: the memory header store is keyed by
-  the whole block hash.
 - The field `replaceByFee` of `Network`.
 - The `MarshalJSON Network Address` instance, which raised an error for an
   address without text on the network: `addrToJSON`, `addrToEncoding` and
@@ -1564,11 +816,6 @@ instances besides `Serial`.
   space around them hold the behaviour.
 - **Sentences of the README and the Haddocks that were false.** No code
   changed.
-  - The README said that `extractMatches` checks a partial tree from a
-    `merkleblock` message against its Merkle root. It takes no root: it
-    returns the root that the tree builds, and a made-up tree gives `Right`.
-    `merkleBlockTxs` compares the root with the header, and the README now
-    names it.
   - The Haddock of `scriptToAddressBS` said that a Taproot output takes about
     a fifth of the time it took in 1.6.0. It takes about a tenth, and a data
     carrier about an eighth.
@@ -1577,12 +824,15 @@ instances besides `Serial`.
     with `0x51` or comes before an annex, and does not relay it. BIP 341 does
     not allow the version, and `checkTapTree` and `encodeTaprootWitness`
     still refuse it.
-  - The list of what the library does not include names the short ids of
-    BIP 152 and the filters of BIP 158: the library reads and writes their
-    messages, but cannot compute either.
   - The message of the testnet4 genesis block lost its two slashes on its
     page, five links of the Haddocks led nowhere, and 16 module headers
     named their module by an old name. `Haskoin.Network.Data` has a header.
+- **Peer-to-peer networking, compact blocks, compact filters and the
+  protocol machines**, and **the header chain, proof of work, difficulty and
+  checkpoints**: see "Breaking changes" for the list. A node does this work;
+  the code stays on the branch `validation`.
+- **Merkle blocks and partial Merkle trees**: ask a node for a proof
+  (`gettxoutproof`, `verifytxoutproof`).
 
 ## [3.0.1] - 2026-11-30
 

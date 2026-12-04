@@ -21,7 +21,7 @@
 -- (@WriteCompactSize@, @ReadCompactSize@ in @serialize.h@).
 --
 -- The module keeps its name from the time when it also held the messages of
--- the peer-to-peer protocol, which the library no longer has: a node speaks
+-- the peer-to-peer protocol, which the library does not have: a node speaks
 -- to its peers, and the library reads and writes what a node gives it.
 -- Every list reader here refuses a count above 'maxListSize', as the node
 -- does, so that a count read from untrusted bytes cannot make the reader

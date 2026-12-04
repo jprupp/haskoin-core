@@ -107,9 +107,7 @@ nodePod more options =
       return (either (const False) (const True) r)
 
 -- | The container of a node: chain in memory, no peer, no wallet, and the
--- relay rules of the main network (@-acceptnonstdtxn=0@), which the
--- library's 'Haskoin.Validation.BitcoinCashNode.Policy.defaultPolicy'
--- holds.
+-- relay rules of the main network (@-acceptnonstdtxn=0@).
 nodeContainer :: [Endpoint] -> [String] -> ContainerSpec
 nodeContainer more options =
   (container "bchnd" image)

@@ -154,8 +154,7 @@ data BloomFilter = BloomFilter
   deriving (Eq, Show, Read, Generic, NFData)
 
 -- | A filter with more than 'maxBloomSize' bytes or more than 'maxHashFuncs'
--- hash functions fails the parse, as Bitcoin Core refuses such a
--- @filterload@ message.
+-- hash functions fails the parse, as Bitcoin Core refuses such a filter.
 instance Serial BloomFilter where
   deserialize = do
     VarInt len <- deserialize

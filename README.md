@@ -1156,6 +1156,36 @@ Merkle root of the transactions of a block (`buildMerkleRoot`), which refuses
 a mutated tree, as Bitcoin Core does. The library keeps no chain of headers and
 checks no proof of work: a program that needs a chain asks a node for it.
 
+### Bloom filters
+
+A Bloom filter of BIP 37 picks transactions by what they pay to or spend,
+without saying exactly what: it answers "maybe" for what was put in it and,
+at a rate the maker chooses, for other things too. A client of Haskoin Store
+sends one to choose the transactions that its stream of events tells it of,
+as a light client once sent one to a node. The filter, its serialization and
+its limits are those of the reference nodes, so a filter made for a node
+works here too.
+
+```haskell
+import Data.Maybe (isJust)
+
+-- A filter for ten items with one false match in a thousand.
+let filter0 = bloomCreate 10 0.001 0 BloomUpdateAll
+    txid = txHash btc.genesisTx
+    filter1 = bloomInsert filter0 (runPutS (serialize txid))
+print (bloomContains filter1 (runPutS (serialize txid)))
+-- => True
+-- The filter holds the id of the genesis transaction, which then matches.
+print (isJust (bloomRelevantUpdate btc filter1 btc.genesisTx))
+-- => True
+```
+
+`bloomRelevantUpdate net filter tx` says whether a transaction matches, and
+gives the filter with the outputs that it follows added, as a node does
+(`BloomUpdateAll` follows every matching output). It takes the network,
+because Bitcoin Cash Node matches the locking script of an output that
+carries tokens, and a bare multisig of at most 16 keys.
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -1256,8 +1286,7 @@ haskell-dev docs                                # build the documentation and ch
 
 `test` builds first, so a separate `build` is not needed. A clean build takes
 about 30 seconds, against minutes for `stack test`, and a run of all the
-tests about a minute and a half, most of it the tests that run a node in
-Podman. The tests run in several processes at once, and
+tests under half a minute once the image of the node is built. The tests run in several processes at once, and
 `haskell-dev.toml` tells the script which spec modules are slow, so that it
 shares them between the processes. When a test fails, the output gives the
 seed: run the test again alone with `--seed` and `--match` on its path, which
@@ -1294,7 +1323,7 @@ where every property would still pass. When you add a kind of value to a
 generator, add it to the list of its test in that spec.
 
 Some tests check the library against a real node on regtest, Bitcoin Core
-32.1 or Bitcoin Cash Node 29.2.0:
+32.1:
 
 - the library signs the PSBTs that Bitcoin Core makes, for every kind of coin,
   and Bitcoin Core accepts the transactions; twelve wallets sign a PSBT of
@@ -1307,8 +1336,10 @@ these tests starts a node of its own in a container, through
 run at once share nothing. The first run builds the image of each node,
 which downloads Ubuntu and the node and takes a minute or two; after that a
 node starts in a few seconds. Without Podman these tests are pending, and
-say why; set `PODMAN_TEST_SKIP` to leave them out on purpose. The images and
-the RPC clients are in `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs`.
+say why; set `PODMAN_TEST_SKIP` to leave them out on purpose. The image and
+the RPC client of the tests are in `test/BitcoinCore.hs`;
+`test/BitcoinCashNode.hs` has those of Bitcoin Cash Node 29.2.0, which no
+spec uses yet.
 
 `data/psbt_complex_core32.json` comes from such a node. To make a new one, run
 the tests with the path of the file in `HASKOIN_COMPLEX_PSBT`, and format it

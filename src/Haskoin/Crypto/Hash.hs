@@ -332,9 +332,8 @@ addressHash =
 -- parsed, as it is part of every 'Haskoin.Address.Base58.encodeBase58Check'.
 --
 -- The hash is 'doubleSHA256', which allocates only its result. Through the
--- pure interface of crypton the two rounds allocated about 3 kB, more than
--- the rest of the frame of a small peer-to-peer message, whose payload is
--- checked with this function.
+-- pure interface of crypton the two rounds allocated about 3 kB, many times
+-- the size of the payload that a Base58 string checks.
 checkSum32 :: (ByteArrayAccess b) => b -> CheckSum32
 checkSum32 b =
   CheckSum32 (Short.foldl' (\acc w -> acc `shiftL` 8 .|. fromIntegral w) 0 (Short.take 4 digest))
