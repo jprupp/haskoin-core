@@ -1245,7 +1245,12 @@ one request with `one` and `runBatch`. A call gives its result or an
 (`RpcCannotConnect`), one that may have run the call without answering
 (`RpcNoAnswer`), one that is starting (`RpcWarmingUp`), an error of the node
 with its code (`RpcNodeError`) and an answer that cannot be read. Nothing is
-retried, and the password is never shown.
+retried, and the password is never shown. Each call is one request of
+HTTP/1.1 on a connection of its own, its answer read by its `Content-Length`:
+about 0.2 ms over TCP and 0.5 ms through a relay on the same machine. Read to
+the end of the connection, as HTTP/1.0 must, a call took 50 ms on Bitcoin
+Core, which closes late; a connection kept open would hold up the stop of
+Bitcoin Cash Node for 30 s (`Haskoin.Bitcoind.Rpc.Http` says why).
 
 Where the nodes differ, the types say so. `getRawMempoolSequence`, the
 mempool with the sequence that places it among the messages of the topic

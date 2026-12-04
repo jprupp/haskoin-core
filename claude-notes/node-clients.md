@@ -13,8 +13,9 @@ module headers.
   -datadir=/chain ...` (Bitcoin Cash Node: `/opt/bchn/bin/bitcoind`, image
   `haskoin-core-bchnd`), then `podman exec NAME .../bitcoin-cli ...`. `-help` and
   `help METHOD` show the arguments. Remove the container after.
-- The images have curl: `curl --http1.0 -D -` inside the container shows the raw
-  HTTP of an answer (both nodes: no Content-Length, the end of the body is EOF).
+- The raw HTTP of an answer: `curl -s -i --raw` inside the container (the images
+  have curl). `data/bitcoind/http/` holds both nodes' answers, recorded so with
+  `--network none` and `-rpcwhitelist` for the 403; a 404 needs the method in it.
 - `listunspent` is empty after 101 blocks and one `sendtoaddress`: the change is
   unconfirmed. Use `listunspent 0`.
 
@@ -37,8 +38,8 @@ module headers.
 - Extra endpoints of a pod: `aroundNodeEndpoints` and `nodeAddress` of
   `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs`. A `Published` port is
   TCP on `127.0.0.1`; a `Native` socket is made by the node in `/podman-test`.
-- Each spec: under 25 s in all, 4 s of examples, the rest the pod. Bitcoin
-  Core answered each request in steps of about 50 ms, and a refused password
-  after 250 ms.
+- Each spec: under 25 s in all, 4 s of examples, the rest the pod. A refused
+  password costs 250 ms on Bitcoin Core. A call that takes 50 ms on Core reads
+  to the end of the connection: Core closes late (`Rpc.Http`, cost example).
 - A Haskell string `"\x05ERROR"` is byte 0x5E then `RROR`: the hex escape eats
   the `E`. Write `"\x05\&ERROR"`.
