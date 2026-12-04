@@ -16,7 +16,6 @@ import Haskoin.Util.Arbitrary.Address as X
 import Haskoin.Util.Arbitrary.Block as X
 import Haskoin.Util.Arbitrary.Crypto as X
 import Haskoin.Util.Arbitrary.Keys as X
-import Haskoin.Util.Arbitrary.Message as X
 import Haskoin.Util.Arbitrary.Network as X
 import Haskoin.Util.Arbitrary.Script as X
 import Haskoin.Util.Arbitrary.Spelling as X

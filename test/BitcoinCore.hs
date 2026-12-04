@@ -30,10 +30,7 @@ module BitcoinCore
     aroundNodeWith,
     coreVersion,
 
-    -- * Peers
-    aroundPeerNode,
-    peerAddress,
-    listenForNode,
+    -- * The log of the node
     nodeLog,
 
     -- * Files of the node
@@ -65,13 +62,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import Control.Concurrent (threadDelay)
-import Control.Monad (unless)
-import Data.Char (toUpper)
-import Data.List (isSuffixOf)
 import Network.Socket (Socket, close)
-import Numeric (showHex)
-import System.FilePath (takeDirectory, (</>))
 import Network.Socket.ByteString (recv, sendAll)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
 import Test.Podman
@@ -106,75 +97,6 @@ aroundNodeWith options setup tests = do
     Left why -> around (\_ -> pendingWith ("Bitcoin Core needs Podman: " <> why)) tests
     Right () ->
       aroundAll (\test -> withPod (nodePod [] options) $ \p -> setup (Node (address p "rpc") p) >>= test) tests
-
--- | 'aroundNodeWith' for a node that takes peers: it listens on its
--- port of regtest, 18444, which is bridged to a socket of its pod as the
--- RPC port is ('peerAddress'), and it can connect to a listener of the
--- tests ('listenForNode'). Its log has the messages of the network
--- (@-debug=net@), which 'nodeLog' reads. The pod still has no network:
--- every peer that the node sees is a test, from @127.0.0.1@.
-aroundPeerNode :: [String] -> (Node -> IO a) -> SpecWith a -> Spec
-aroundPeerNode options setup tests = do
-  usable <- runIO podmanUsable
-  case usable of
-    Left why -> around (\_ -> pendingWith ("Bitcoin Core needs Podman: " <> why)) tests
-    Right () ->
-      aroundAll (\test -> withPod (nodePod peerEndpoint (peerOptions <> options)) $ \p -> start p >>= test) tests
-  where
-    start p = setup (Node (address p "rpc") p)
-    peerEndpoint = [Bridged "p2p" 18444]
-    peerOptions =
-      [ "-listen=1",
-        "-bind=0.0.0.0:18444",
-        "-listenonion=0",
-        "-v2transport=1",
-        "-debug=net"
-      ]
-
--- | The address of the peer-to-peer port of a node of 'aroundPeerNode'.
--- Each connection reaches the node from @127.0.0.1@, a local address.
-peerAddress :: Node -> Address
-peerAddress (Node _ p) = address p "p2p"
-
--- | A port that the node can connect to, joined to a socket of the tests.
--- A @socat@ in the bridge of the pod listens on the TCP port given, on
--- @127.0.0.1@ of the pod; when the node connects to it (@addnode@ or
--- @addconnection@ to the address given back), it listens on a socket of
--- the pod's folder, the address given back, and joins the two once the
--- test connects there. Both connections are made from outside in, as for
--- the bridged ports: the containers cannot connect to a socket of this
--- machine. One connection of the node at a time; the socket is made again
--- for each.
-listenForNode :: Node -> Int -> IO (Address, String)
-listenForNode (Node rpcAddress p) port = do
-  folder <- case rpcAddress of
-    UnixSocket path -> return (takeDirectory path)
-    TcpPort _ _ -> fail "The RPC of the node is not on a socket"
-  let name = "peer" <> show port
-  _ <-
-    podman
-      [ "exec",
-        "--detach",
-        containerName p "bridge",
-        "socat",
-        "TCP-LISTEN:" <> show port <> ",bind=127.0.0.1,fork,reuseaddr",
-        "UNIX-LISTEN:" <> socketInside name <> ",mode=777,unlink-early"
-      ]
-  waitListening (100 :: Int)
-  return (UnixSocket (folder </> (name <> ".sock")), "127.0.0.1:" <> show port)
-  where
-    -- the port listens once /proc/net/tcp of the pod has it in state 0A
-    -- (LISTEN), with its number in hexadecimal
-    hexPort = map toUpper (showHex port "")
-    local = ":" <> replicate (4 - length hexPort) '0' <> hexPort
-    listening l = case words l of
-      _ : addr : _ : st : _ -> local `isSuffixOf` addr && st == "0A"
-      _ -> False
-    waitListening n = do
-      table <- exec p "bridge" ["cat", "/proc/net/tcp"]
-      unless (any listening (lines table) || n <= 0) $ do
-        threadDelay 50000
-        waitListening (n - 1)
 
 -- | The lines of the log of the node that contain a text, as @grep -F@
 -- finds them in its @debug.log@.

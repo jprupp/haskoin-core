@@ -16,37 +16,32 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Bloom filters are used to reduce data transfer when synchronizing thin clients.
--- When bloom filters are used a client will obtain filtered blocks that only
--- contain transactions that pass the bloom filter. Transactions announced via inv
--- messages also pass the filter.
+-- The Bloom filters of BIP 37, as a data structure. A client of Haskoin
+-- Store sends one to choose the transactions that its stream of events
+-- tells it of, as a light client once sent one to a node: it builds the
+-- filter with 'bloomCreate' and 'bloomInsert', and the server tests each
+-- transaction with 'bloomRelevantUpdate'. The filter, its serialization and
+-- its limits are those of BIP 37 and of the reference nodes, so that a
+-- filter made for a node works here too.
 --
--- The module has both sides of BIP 37. A client builds its filter with
--- 'bloomCreate' and 'bloomInsert'. A node tests a transaction that it relays
--- with 'bloomRelevantUpdate', and the transactions of a block that it serves
--- with 'bloomRelevantBlock'.
+-- The match takes the t'Network', because Bitcoin Cash Node does not match
+-- as Bitcoin Core does:
 --
--- The node side takes the t'Network', because Bitcoin Cash Node does not match
--- as Bitcoin Core does, in three places:
---
--- * A block of Bitcoin Cash holds its transactions in the order of their
---   ids, so a transaction may stand before the one it spends. The node
---   therefore reads the outputs of the whole block first, and the inputs
---   after. Use 'bloomRelevantBlock' for a block: a fold of
---   'bloomRelevantUpdate' misses such a spender.
 -- * An output of Bitcoin Cash may carry tokens in front of its locking
 --   script. The node matches the locking script only.
 -- * The bare multisig that 'BloomUpdateP2PubKeyOnly' follows has at most 16
 --   keys on Bitcoin Cash, each a direct push. On Bitcoin it has at most 20,
 --   pushed in any way.
 --
--- A network is one of Bitcoin Cash when it has a fork id ('sigHashForkId').
+-- A network is one of Bitcoin Cash when its 'chain' is 'BitcoinCash'.
+--
+-- The messages that carry a filter between peers (@filterload@,
+-- @filteradd@, @filterclear@) and the match of a whole block for a
+-- @merkleblock@ are not here: the library does not speak to peers.
 module Haskoin.Network.Bloom
   ( -- * Bloom Filters
     BloomFlags (..),
     BloomFilter (..),
-    FilterLoad (..),
-    FilterAdd (..),
     maxBloomSize,
     maxHashFuncs,
     maxFilterAddSize,
@@ -56,9 +51,7 @@ module Haskoin.Network.Bloom
     isBloomValid,
     isBloomEmpty,
     isBloomFull,
-    acceptsFilters,
     bloomRelevantUpdate,
-    bloomRelevantBlock,
     scriptPushData,
   )
 where
@@ -88,7 +81,7 @@ import Haskoin.Script.Common
 import Haskoin.Transaction.Common
 import Haskoin.Util.Marshal (encodeSerial)
 
--- | Largest filter a peer may load, in bytes. 20,000 items with fp rate
+-- | Largest filter that a node takes, in bytes. 20,000 items with fp rate
 -- < 0.1% or 10,000 items and <0.0001%.
 maxBloomSize :: Int
 maxBloomSize = 36000
@@ -97,8 +90,9 @@ maxBloomSize = 36000
 maxHashFuncs :: Word32
 maxHashFuncs = 50
 
--- | Largest data element a t'FilterAdd' message may carry, in bytes. It is
--- the largest element a script can push (@MAX_SCRIPT_ELEMENT_SIZE@).
+-- | Largest data element that may be added to a loaded filter, in bytes, as
+-- a node takes it in a @filteradd@ message. It is the largest element a
+-- script can push (@MAX_SCRIPT_ELEMENT_SIZE@).
 maxFilterAddSize :: Int
 maxFilterAddSize = 520
 
@@ -108,8 +102,8 @@ ln2Squared = 0.4804530139182014246671025263266649717305529515945455
 ln2 :: Double
 ln2 = 0.6931471805599453094172321214581765680755001343602552
 
--- | The bloom flags are used to tell the remote peer how to auto-update
--- the provided bloom filter.
+-- | The bloom flags tell the one who tests transactions against a filter
+-- how to update it with the outpoints of the transactions that match.
 data BloomFlags
   = -- | never update
     BloomUpdateNone
@@ -141,12 +135,12 @@ instance Serialize BloomFlags where
   get = deserialize
   put = serialize
 
--- | A bloom filter is a probabilistic data structure that SPV clients send to
--- other peers to filter the set of transactions received from them. Bloom
--- filters can have false positives but not false negatives. Some transactions
--- that pass the filter may not be relevant to the receiving peer. By
--- controlling the false positive rate, SPV nodes can trade off bandwidth
--- versus privacy.
+-- | A bloom filter is a probabilistic data structure that a client sends to
+-- a server to filter the set of transactions that it hears of. Bloom
+-- filters can have false positives but not false negatives. Some
+-- transactions that pass the filter may not be relevant to the client. By
+-- controlling the false positive rate, a client trades bandwidth for
+-- privacy.
 data BloomFilter = BloomFilter
   { -- | bloom filter data
     array :: !(S.Seq Word8),
@@ -187,48 +181,6 @@ instance Binary BloomFilter where
   get = deserialize
 
 instance Serialize BloomFilter where
-  put = serialize
-  get = deserialize
-
--- | Set a new bloom filter on the peer connection.
-newtype FilterLoad = FilterLoad {filter :: BloomFilter}
-  deriving (Eq, Show, Read, Generic)
-  deriving newtype (NFData)
-
-instance Serial FilterLoad where
-  deserialize = FilterLoad <$> deserialize
-  serialize (FilterLoad f) = serialize f
-
-instance Binary FilterLoad where
-  put = serialize
-  get = deserialize
-
-instance Serialize FilterLoad where
-  put = serialize
-  get = deserialize
-
--- | Add the given data element to the connections current filter without
--- requiring a completely new one to be set.
-newtype FilterAdd = FilterAdd {get :: ByteString}
-  deriving (Eq, Show, Read, Generic)
-  deriving newtype (NFData)
-
--- | An element longer than 'maxFilterAddSize' fails the parse, as Bitcoin
--- Core refuses such a @filteradd@ message.
-instance Serial FilterAdd where
-  deserialize = do
-    dat <- getVarIntBytes
-    when (BS.length dat > maxFilterAddSize) $
-      fail ("filteradd element of " ++ show (BS.length dat) ++ " bytes is too long")
-    return $ FilterAdd dat
-
-  serialize (FilterAdd bs) = putVarIntBytes bs
-
-instance Binary FilterAdd where
-  put = serialize
-  get = deserialize
-
-instance Serialize FilterAdd where
   put = serialize
   get = deserialize
 
@@ -385,9 +337,10 @@ scriptPushData = either (const []) id . runGetS pushes
 -- starts with the token prefix byte and has no well-formed prefix is a
 -- locking script as a whole, as the node reads it.
 --
--- This is the test for one transaction, such as one that a node relays. For
--- the transactions of a block use 'bloomRelevantBlock': on Bitcoin Cash a
--- fold of this function over a block does not give the answer of the node.
+-- This is the test for one transaction. On Bitcoin Cash a fold of it over
+-- the transactions of a block does not give the answer of the node, which
+-- reads the outputs of the whole block before the inputs, since a
+-- transaction may stand before the one it spends there.
 bloomRelevantUpdate ::
   -- | the network, which selects the rules of its reference node
   Network ->
@@ -403,60 +356,6 @@ bloomRelevantUpdate net b tx
   | otherwise = Nothing
   where
     (found, updated) = matchOutputs net b tx
-
--- | Tells which transactions of a block are relevant to a filter, and
--- updates the filter, as @CMerkleBlock@ does in the node of the network when
--- it builds a filtered block. The transactions are given in the order of the
--- block. The result has one flag for each of them, in that order, and the
--- filter as the block left it, which the node keeps for the peer. Give the
--- flags to 'Haskoin.Block.Merkle.buildPartialMerkle' for the @merkleblock@
--- message, and send the transactions whose flag is set after it.
---
--- On Bitcoin a transaction comes after the ones it spends, and each
--- transaction is tested once with 'bloomRelevantUpdate', on the filter as
--- the transactions before it left it.
---
--- On Bitcoin Cash the transactions of a block are in the order of their ids,
--- so a transaction may stand before the one it spends. One pass would test
--- its inputs before the output it spends is in the filter, and miss it.
--- Bitcoin Cash Node therefore makes two passes, and so does this function:
--- the hash and the outputs of every transaction first, which update the
--- filter, then the inputs of the transactions that did not match, on the
--- filter as the whole block left it. Two folds of 'bloomRelevantUpdate' are
--- not the same thing: the second would test the outputs again, on a filter
--- that holds the outpoints of later transactions.
---
--- The time grows with the size of the block.
-bloomRelevantBlock ::
-  -- | the network, which selects the rules of its reference node
-  Network ->
-  -- | Bloom filter of the peer
-  BloomFilter ->
-  -- | transactions of the block, in the order of the block
-  [Tx] ->
-  -- | one flag for each transaction, and the filter after the block
-  ([Bool], BloomFilter)
-bloomRelevantBlock net b txs
-  | cashRules net = (zipWith (||) found (map (matchInputs afterOutputs) txs), afterOutputs)
-  | otherwise = inOrder whole b txs
-  where
-    (found, afterOutputs) = inOrder (matchOutputs net) b txs
-    whole f tx = maybe (False, f) (\f' -> (True, f')) (bloomRelevantUpdate net f tx)
-
--- | Run a match over transactions in order, each one on the filter as the
--- ones before it left it. The fold is strict, so that a block of many
--- transactions builds no chain of suspended filters.
-inOrder ::
-  (BloomFilter -> Tx -> (Bool, BloomFilter)) ->
-  BloomFilter ->
-  [Tx] ->
-  ([Bool], BloomFilter)
-inOrder match b0 txs = (reverse flags, final)
-  where
-    (flags, final) = foldl' step ([], b0) txs
-    step (acc, b) tx =
-      let (found, b') = match b tx
-       in found `seq` b' `seq` (found : acc, b')
 
 -- | Does the network follow the rules of Bitcoin Cash Node? It does when its
 -- 'chain' is 'BitcoinCash'.
@@ -602,7 +501,3 @@ isBloomValid ::
   Bool
 isBloomValid BloomFilter {..} =
   S.length array <= maxBloomSize && functions <= maxHashFuncs
-
--- | Does the peer with these version services accept bloom filters?
-acceptsFilters :: Word64 -> Bool
-acceptsFilters srv = srv .&. nodeBloom /= 0

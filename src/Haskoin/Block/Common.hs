@@ -22,14 +22,9 @@ module Haskoin.Block.Common
     Timestamp,
     BlockHeader (..),
     headerHash,
-    BlockLocator,
-    GetBlocks (..),
-    GetHeaders (..),
-    BlockHeaderCount,
     BlockHash (..),
     blockHashToHex,
     hexToBlockHash,
-    Headers (..),
     decodeCompact,
     encodeCompact,
   )
@@ -283,116 +278,6 @@ instance Serialize BlockHeader where
 -- | Compute hash of t'BlockHeader'.
 headerHash :: BlockHeader -> BlockHash
 headerHash h = BlockHash (doubleSHA256 (encodeDirect (serialize h)))
-
--- | A block locator is a set of block headers, denser towards the best block
--- and sparser towards the genesis block. It starts at the highest block known.
--- It is used by a node to synchronize against the network. When the locator is
--- provided to a peer, it will send back block hashes starting from the first
--- block in the locator that it recognizes.
-type BlockLocator = [BlockHash]
-
--- | Data type representing a getblocks message request. It is used in the
--- bitcoin protocol to retrieve blocks from a peer by providing it a
--- 'BlockLocator' object. The response to a t'GetBlocks' message is an t'Inv'
--- message containing a list of block hashes that the peer believes this node is
--- missing. The number of block hashes in that inv message will end at the stop
--- block hash, at at the tip of the chain, or after 500 entries, whichever comes
--- earlier.
-data GetBlocks = GetBlocks
-  { version :: !Word32,
-    -- | block locator object
-    locator :: !BlockLocator,
-    -- | hash of the last desired block
-    stop :: !BlockHash
-  }
-  deriving (Eq, Show, Read, Generic, NFData)
-
--- | A locator of more than 'maxLocatorSize' hashes fails the parse. Bitcoin
--- Core and Bitcoin Cash Node disconnect a peer that sends one.
-instance Serial GetBlocks where
-  deserialize =
-    GetBlocks
-      <$> getWord32le
-      <*> getVarIntListMax "getblocks" maxLocatorSize deserialize
-      <*> deserialize
-  serialize (GetBlocks v xs h) = do
-    putWord32le v
-    putVarIntList serialize xs
-    serialize h
-  {-# INLINEABLE serialize #-}
-
-instance Serialize GetBlocks where
-  put = serialize
-  get = deserialize
-
-instance Binary GetBlocks where
-  put = serialize
-  get = deserialize
-
--- | Similar to the t'GetBlocks' message type but for retrieving block headers
--- only. The response to a t'GetHeaders' request is a t'Headers' message
--- containing a list of block headers. A maximum of 2000 block headers can be
--- returned. t'GetHeaders' is used by simplified payment verification (SPV)
--- clients to exclude block contents when synchronizing the block chain.
-data GetHeaders = GetHeaders
-  { version :: !Word32,
-    -- | block locator object
-    locator :: !BlockLocator,
-    -- | hash of the last desired block header
-    stop :: !BlockHash
-  }
-  deriving (Eq, Show, Read, Generic, NFData)
-
--- | A locator of more than 'maxLocatorSize' hashes fails the parse. Bitcoin
--- Core and Bitcoin Cash Node disconnect a peer that sends one.
-instance Serial GetHeaders where
-  deserialize =
-    GetHeaders
-      <$> getWord32le
-      <*> getVarIntListMax "getheaders" maxLocatorSize deserialize
-      <*> deserialize
-  serialize (GetHeaders v xs h) = do
-    putWord32le v
-    putVarIntList serialize xs
-    serialize h
-  {-# INLINEABLE serialize #-}
-
-instance Serialize GetHeaders where
-  put = serialize
-  get = deserialize
-
-instance Binary GetHeaders where
-  put = serialize
-  get = deserialize
-
--- | t'BlockHeader' type with a transaction count as t'VarInt'
-type BlockHeaderCount = (BlockHeader, VarInt)
-
--- | The t'Headers' type is used to return a list of block headers in
--- response to a t'GetHeaders' message.
-newtype Headers = Headers
-  { -- | list of block headers with transaction count
-    list :: [BlockHeaderCount]
-  }
-  deriving (Eq, Show, Read, Generic, NFData)
-
--- | A message of more than 'maxHeadersSize' headers fails the parse, as soon
--- as the count is read. Bitcoin Core and Bitcoin Cash Node check the count
--- before they read the headers, and punish a peer that sends more.
-instance Serial Headers where
-  deserialize =
-    Headers <$> getVarIntListMax "headers" maxHeadersSize (liftM2 (,) deserialize deserialize)
-  serialize (Headers xs) =
-    putVarIntList (\(a, b) -> serialize a >> serialize b) xs
-  {-# INLINEABLE serialize #-}
-
-instance Serialize Headers where
-  put = serialize
-  get = deserialize
-
-instance Binary Headers where
-  put = serialize
-  get = deserialize
 
 -- | Decode the compact number used in the difficulty target of a block.
 --

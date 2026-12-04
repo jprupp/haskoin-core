@@ -19,7 +19,6 @@
 module Haskoin.Util.ArbitrarySpec (spec) where
 
 import Data.ByteString qualified as B
-import Data.ByteString.Char8 qualified as C8
 import Haskoin.Address
 import Haskoin.Block
 import Haskoin.Network
@@ -35,7 +34,6 @@ spec = do
   scriptSpec
   addressSpec
   transactionSpec
-  messageSpec
 
 scriptSpec :: Spec
 scriptSpec = do
@@ -125,51 +123,6 @@ transactionSpec = do
     prop "makes no block that holds a transaction with a witness on a network without SegWit" $
       forAll (arbitraryBlock bch) $ \block -> not (any hasWitness block.txs)
 
-messageSpec :: Spec
-messageSpec =
-  describe "arbitraryMessage" $
-    prop "makes a message of each command, and of a command the library does not know" $
-      makesEach 1 (command <$> arbitraryMessage btc) $
-        [ "version",
-          "verack",
-          "addr",
-          "addrv2",
-          "sendaddrv2",
-          "inv",
-          "getdata",
-          "notfound",
-          "getblocks",
-          "getheaders",
-          "tx",
-          "block",
-          "merkleblock",
-          "headers",
-          "getaddr",
-          "filterload",
-          "filteradd",
-          "filterclear",
-          "ping",
-          "pong",
-          "alert",
-          "mempool",
-          "reject",
-          "sendheaders",
-          "feefilter",
-          "sendcmpct",
-          "cmpctblock",
-          "getblocktxn",
-          "blocktxn",
-          "getcfilters",
-          "cfilter",
-          "getcfheaders",
-          "cfheaders",
-          "getcfcheckpt",
-          "cfcheckpt",
-          "wtxidrelay",
-          "sendtxrcncl",
-          "a command the library does not know"
-        ]
-
 -- | Each of the kinds is at least the given percentage of what the
 -- generator makes, and the generator makes no other kind.
 makesEach :: Double -> Gen String -> [String] -> Property
@@ -227,10 +180,3 @@ otherSpelling :: Tx -> Bool
 otherSpelling tx
   | hasWitness tx = length tx.witness /= length tx.inputs
   | otherwise = not (null tx.witness)
-
--- | The command of a message as it is sent, or a name for every command
--- that the library does not know.
-command :: Message -> String
-command = \case
-  MOther {} -> "a command the library does not know"
-  message -> C8.unpack (commandToString (msgType message))

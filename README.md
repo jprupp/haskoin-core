@@ -5,12 +5,12 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jprupp/haskoin-core/blob/master/LICENSE)
 
 Haskoin Core is a Bitcoin and Bitcoin Cash library for Haskell. It covers keys,
-addresses, scripts, transactions, PSBTs, block headers and the peer-to-peer
-message format.
+addresses, scripts, transactions, signing, PSBTs and blocks as data.
 
 It does no I/O of its own. It never opens a socket or writes a file. You can use
-it in a wallet, a block explorer or a node, and bring your own networking and
-storage.
+it in a wallet or a block explorer, and bring your own storage. It does not
+speak to peers, keep a chain or validate blocks: a node (bitcoind) does that,
+and a program asks it.
 
 - [API documentation](https://hackage.haskell.org/package/haskoin-core)
 - [Changelog](https://github.com/jprupp/haskoin-core/blob/master/CHANGELOG.md)
@@ -31,26 +31,33 @@ storage.
 
 ## Features
 
-| Area         | What you get                                                                                                         |
-| ------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Networks     | Bitcoin and Bitcoin Cash: mainnet, testnet3, testnet4 and regtest; Bitcoin testnet3 is deprecated                    |
-| Keys         | secp256k1 keys, WIF, BIP-32 extended keys and paths, BIP-39 mnemonics, SLIP-39 Shamir shares                         |
-| Signatures   | Deterministic ECDSA (RFC 6979) and BIP-340 Schnorr                                                                   |
-| Addresses    | Base58, Bech32, Bech32m and CashAddr, including P2SH32 and the token-aware CashAddr types                            |
-| Scripts      | Script parsing and serialization, standard templates, BIP-67 sorted multisig, the CashTokens prefix                  |
-| Transactions | Building, signing and verifying P2PK, P2PKH, P2SH, multisig, P2WPKH, P2WSH, nested SegWit and Taproot key path spends |
-| Wallet tools | Coin selection, and weight, size and fee estimates                                                                   |
-| PSBT         | Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370, BIP-371)                                                |
-| Taproot      | Script trees, output keys, witnesses, control blocks and signature hashes (BIP-341, BIP-342)                         |
-| Blocks       | Header validation, proof of work, the difficulty rules of both chains, Merkle trees and an in-memory header chain    |
-| Peer-to-peer | Message encoding, including `addrv2`, compact blocks and compact filter messages, and BIP-37 Bloom filters           |
-| Protocol     | State machines of how Bitcoin Core and Bitcoin Cash Node treat a peer, one per network                               |
-| Testing      | QuickCheck generators for the library's types                                                                        |
+- **Networks.** Bitcoin and Bitcoin Cash: mainnet, testnet3, testnet4 and
+  regtest; Bitcoin testnet3 is deprecated.
+- **Keys.** secp256k1 keys, WIF, BIP-32 extended keys and paths, BIP-39
+  mnemonics, SLIP-39 Shamir shares.
+- **Signatures.** Deterministic ECDSA (RFC 6979) and BIP-340 Schnorr.
+- **Addresses.** Base58, Bech32, Bech32m and CashAddr, including P2SH32 and the
+  token-aware CashAddr types.
+- **Scripts.** Script parsing and serialization, standard templates, BIP-67
+  sorted multisig, the CashTokens prefix.
+- **Transactions.** Building, signing and verifying P2PK, P2PKH, P2SH,
+  multisig, P2WPKH, P2WSH, nested SegWit and Taproot key path spends.
+- **Wallet tools.** Coin selection, and weight, size and fee estimates.
+- **PSBT.** Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370,
+  BIP-371).
+- **Taproot.** Script trees, output keys, witnesses, control blocks and
+  signature hashes (BIP-341, BIP-342).
+- **Blocks.** Blocks and headers as data: serialization, hashes, the compact
+  target, the Merkle root, the subsidy.
+- **Bloom.** BIP-37 Bloom filters and the match of a transaction against one.
+- **Testing.** QuickCheck generators for the library's types.
 
 ### What is not included
 
-- **Peer connections and chain sync.** Use
-  [haskoin-node](https://github.com/jprupp/haskoin-node).
+- **Peer connections, chain management, proof of work and the validation
+  of blocks and of the scripts of transactions.** A node does that: run
+  bitcoind (Bitcoin Core or Bitcoin Cash Node) and ask it. The code that did
+  it here is kept, unreleased, on the branch `validation` of this repository.
 - **Address and transaction indexing.** Use
   [haskoin-store](https://github.com/jprupp/haskoin-store).
 - **Signet, output descriptors, Miniscript and MuSig2.**
@@ -59,18 +66,6 @@ storage.
   or in a multisig, and the spend of a coin that holds tokens.
   Nothing here signs them, and `verifyStdTx` does not read them. The tokens
   of an output and its address are read: see [Bitcoin Cash](#bitcoin-cash).
-- **The adaptive block size limit of Bitcoin Cash in the message limits.**
-  Bitcoin Cash Node raises its block size limit when blocks fill up, and
-  takes a block message of twice that limit. The reader of messages has
-  fixed numbers for a block of 32 MB: `maxBlockSize`, and `maxMessageSize` of
-  64,000,000 bytes. No block is near them today. When the limit of the chain
-  rises, set larger numbers in your copy of the network: see
-  [Peer-to-peer messages](#peer-to-peer-messages).
-- **BIP-324 encrypted transport.**
-- **Short ids of BIP-152 and the filters of BIP-158.** The library reads and
-  writes the messages that carry them, but computes no short id of a
-  transaction, so it cannot rebuild a block from a `cmpctblock` message alone,
-  and it neither builds a filter nor tests a script against one.
 - **BIP-39 word lists other than English.**
 
 ## Installation
@@ -79,7 +74,7 @@ storage.
 
 Haskoin Core needs [libsecp256k1](https://github.com/bitcoin-core/secp256k1)
 0.4.0 or later, built with its `ellswift` module (on by default), which the
-encrypted transport of BIP 324 uses, and `pkg-config` to find it. Ubuntu
+binding secp256k1-haskell 3.1 links, and `pkg-config` to find it. Ubuntu
 24.04 ships 0.2.0, which is too old; Ubuntu 26.04, Fedora, Homebrew and
 Nixpkgs ship versions that do.
 
@@ -214,25 +209,10 @@ Cash. Before 3.0.0 it was `bchTest` and `bchtest`. Its CashAddr prefix is still
 
 The constants of each network are those of the reference node: Bitcoin Core
 32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash, which the field
-`chain` names, with one deliberate exception. Bitcoin Core 32.1 has no
-checkpoints, and the field `checkpoints` of the Bitcoin networks is empty,
-but every network has an anchor of validation (`anchor`), and the header
-chain holds it as a checkpoint: `connectBlocks` refuses a header at its
-height with another hash, and a fork below it once the best chain has passed
-it. So the Bitcoin networks have one checkpoint, the anchor: block 709,632
-on mainnet and 2,011,968 on testnet3; testnet4 and the regtests anchor at
-the genesis block. Validation applies the blocks below the anchor without
-their scripts, on the strength of a chain that reaches it, so a chain that
-does not hold it is refused at its first header rather than trusted. A
-Bitcoin Core node would follow a reorganisation past the anchor and this
-library would not; one is out of reach, as it means redoing all the work of
-the chain since November 2021. On Bitcoin Cash the anchors are checkpoints
-of Bitcoin Cash Node already.
-
-A network made by a record update of one of the library's, such as
-`btc {name = "mynet", ...}`, keeps its `anchor`, and so its checkpoint: a
-chain of its own is refused at the anchor's height (709,632 for `btc`).
-Set `anchor` to the genesis block of the new chain, as the regtests do.
+`chain` names. The record holds what the library and the programs built on it
+read: the prefixes of addresses and keys, the magic bytes, the genesis block,
+SegWit, the fork id and the halving interval. It holds none of the rules of a
+chain, such as proof of work or activation heights: those are the node's.
 
 ### Record fields
 
@@ -337,14 +317,12 @@ Mark the `serialize` and `deserialize` of such a type `INLINEABLE`, so that GHC
 can compile them for the monads of that module.
 
 **Equal after a write and a read.** A value that is written and read is equal
-to itself. Two types hold more than their bytes say, and their `==` and `hash`
-look at what is written. A `Tx` keeps its witness in a list beside its inputs:
-no list and a list of empty stacks are the same transaction, and so are a list
-with and without the empty stacks of the last inputs, or with stacks beyond the
-inputs. A `MerkleBlock` keeps its flags one by one, and they are written as
-whole bytes: a proof built with five flags is read with eight. `show` and the
-fields still give what the value was built with, so compare the values, not
-their fields.
+to itself. A `Tx` holds more than its bytes say, and its `==` and `hash` look
+at what is written. It keeps its witness in a list beside its inputs: no list
+and a list of empty stacks are the same transaction, and so are a list with
+and without the empty stacks of the last inputs, or with stacks beyond the
+inputs. `show` and the fields still give what the value was built with, so
+compare the values, not their fields.
 
 ### Hash byte order
 
@@ -1162,403 +1140,21 @@ network upgrades.
 ```haskell
 print (headerHash btc.genesisHeader)
 -- => "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
-print (isValidPOW btc btc.genesisHeader)
--- => True
 
 -- 3.125 BTC since the halving at this height.
 print (computeSubsidy btc 840000)
 -- => 312500000
+
+-- The Merkle root of the genesis block is its one transaction's id.
+print (buildMerkleRoot (map txHash (genesisBlock btc).txs) == Right btc.genesisHeader.merkle)
+-- => True
 ```
 
-`connectBlocks` validates headers and adds them to a chain. This covers proof of
-work, difficulty, timestamps, versions, checkpoints and the anchor of
-validation. It runs in any monad with
-a `BlockHeaders` instance. `HeaderState` is the in-memory one, run over a
-`HeaderMemory` with `runHeaderMemory`: it keeps every header under its block
-hash, in about 300 bytes each on a main network.
-Write your own instance to keep headers in a database, and key it by the whole
-hash too. A key made of a part of the hash lets a peer replace a stored header
-with another one, where proof of work is cheap.
-
-Give `connectBlocks` all the headers of a `headers` message at once rather than
-one by one with `connectBlock`. On Bitcoin Cash the difficulty depends on an
-anchor block far down the chain. On mainnet and testnet4 the `Network` record
-holds that block (`asertAnchorBlock`), as Bitcoin Cash Node does, and finding
-it is a walk down the chain: about 80 reads at height 100,000, and about 75 on
-mainnet today. On other networks, such as regtest, it is a binary search of
-about 1,500 reads at height 100,000.
-`connectBlocks` finds it once for the whole run, so either way it pays this
-cost once rather than for each header.
-
-The emergency difficulty rule of Bitcoin Cash (EDA) starts at `edaHeight`, the
-block of the fork of August 2017, and the retarget rule of Bitcoin applies
-below it. This is what the UAHF specification says, and it is the rule under
-which those blocks were mined. Bitcoin Cash Node applies the EDA to every block
-below the DAA. Both accept the real chains. They differ only on a made-up chain
-that leaves the real one below the fork, where the library asks for more work,
-since the EDA only ever asks for less. A `Network` of your own with
-`edaHeight = Just 1` follows the node at every height.
-
-On such a network a rule of Bitcoin Cash can have no answer for a header: the
-DAA needs a parent at or above the retarget interval and at height 147 at
-least (`daaFirstParent`), and the EDA needs six blocks below the parent.
-Bitcoin Cash Node stops on an assertion there. `connectBlocks` refuses the
-header with the reason, as `Left`. The eight networks of the library never
-reach those cases.
-
-Once the best block has the `minimumChainWork` of the network, a fork with less
-work is refused. Below that work nothing bounds the side chains a peer can send,
-so a node that is still syncing should not keep headers from a peer it does not
-trust.
-
-```haskell
--- Mine three regtest headers on top of the genesis block.
-let net = btcRegTest
-    now = net.genesisHeader.timestamp + 3600
-headers <- maybe (fail "no nonce meets the target") pure (appendBlocks net 7 net.genesisHeader 3)
-
-let (result, chain) = runHeaderMemory (connectBlocks net now headers) (initialChain net)
-nodes <- either fail pure result
-
--- The nodes come back with the highest one first.
-print (map (.height) nodes)
--- => [3,2,1]
-print chain.best.height
--- => 3
-```
-
-`buildMerkleRoot` and `buildPartialMerkle` compute Merkle trees.
-`merkleBlockTxs` checks a partial tree from a `merkleblock` message against the
-Merkle root of its header, and gives the matches. `extractMatches` compares the
-tree with nothing: it returns the root that the tree builds, for a caller that
-compares it with a root itself. The header and the number of transactions are
-claims of the sender, which the caller must check.
-
-### Peer-to-peer messages
-
-The library encodes and decodes messages. Moving the bytes is up to you.
-
-```haskell
-import Data.Bytes.Get (runGetS)
-
-let bytes = runPutS (putMessage btc MVerAck)
-
-print (encodeHex bytes)
--- => "f9beb4d976657261636b000000000000000000005df6e0e2"
-print (runGetS (getMessage btc) bytes)
--- => Right MVerAck
-```
-
-`getMessage` checks the network magic and the checksum, and bounds the payload by
-the `maxPayloadSize` of its command. Read the 24-byte `MessageHeader` first to
-learn how many more bytes to take from the socket, and refuse a length above
-`maxPayloadSize net command` before you read them.
-
-To send a message, `encodeMessage btc msg` gives the same bytes as
-`runPutS (putMessage btc msg)` without the builder of cereal, which
-allocates several kilobytes for any message, a `ping` as much as a `getdata`.
-Keep `putMessage` to write a message into a larger output.
-
-Where the two reference nodes read a message in different ways, `getMessage`
-reads it as the node of the network does:
-
-- A transaction is read and written in the extended format of BIP 144 on a
-  network with SegWit, and in the old format on a network without it. There
-  `putMessage` writes a transaction without its witness: Bitcoin Cash Node
-  would read the marker of BIP 144 as an input count of zero.
-- A `sendcmpct` whose first byte is neither 0 nor 1 fails on Bitcoin. BIP 152
-  allows only those two values, and Bitcoin Core disconnects the peer that
-  sends another one. On Bitcoin Cash any byte but 0 means "announce", as in
-  Bitcoin Cash Node.
-- A position in a compact block message has 16 bits on Bitcoin and 32 bits on
-  Bitcoin Cash.
-- A message that carries a block may have 4,000,000 bytes on Bitcoin and
-  64,000,000 on Bitcoin Cash. The second number is fixed in the library, and
-  the node works it out from a block size limit that can grow. To read larger
-  blocks, pass your own copy of the network:
-
-  ```haskell
-  let larger = bch {maxMessageSize = 128000000, maxBlockSize = 64000000}
-  ```
-
-A `reject` is read whatever its code. `RejectCode` holds the byte, and the
-eight codes that BIP 61 names are patterns, such as `RejectDust`. A match on
-them needs a last case for the other bytes:
-
-```haskell
-let why code = case code of
-      RejectDust -> "an output is too small"
-      RejectInsufficientFee -> "the fee is too low"
-      _ -> "refused: " <> show code
-
-print (map why [RejectDust, RejectCode 0x44])
--- => ["an output is too small","refused: RejectCode 68"]
-```
-
-`Message` has a constructor for each message type. `bloomCreate`, `bloomInsert`
-and `bloomContains` build BIP-37 filters for `filterload`.
-
-A node that serves such a client tests a transaction that it relays with
-`bloomRelevantUpdate`, and the transactions of a block with
-`bloomRelevantBlock`. The second gives one flag for each transaction, and the
-filter as the block left it, which the node keeps for the peer.
-
-```haskell
-import Data.Maybe (fromJust)
-
--- The key that the first block of Bitcoin pays to.
-let key =
-      fromJust . decodeHex $
-        "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61de\
-        \b649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f"
-    wanted = bloomInsert (bloomCreate 10 0.0001 0 BloomUpdateP2PubKeyOnly) key
-    block = genesisBlock btc
-    (flags, after) = bloomRelevantBlock btc wanted block.txs
-
-print flags
--- => [True]
--- The filter now holds the outpoint of the output that pays to the key, so
--- the transaction that spends it will match too.
-print (after == wanted)
--- => False
--- A merkleblock message is built from the flags.
-print (fst (buildPartialMerkle (zip (map txHash block.txs) flags)))
--- => [True]
-```
-
-Both functions take the network, because Bitcoin Cash Node does not match as
-Bitcoin Core does. A block of Bitcoin Cash holds its transactions in the order
-of their ids, so a transaction may stand before the one it spends. The node
-reads the outputs of the whole block first and the inputs after, and
-`bloomRelevantBlock` does the same. A fold of `bloomRelevantUpdate` over such a
-block misses that transaction: use it for one transaction, not for a block. On
-Bitcoin Cash the tokens that an output carries in front of its locking script
-are not matched, and the bare multisig that `BloomUpdateP2PubKeyOnly` follows
-has at most 16 keys, each a direct push, where Bitcoin takes 20 keys pushed in
-any way.
-
-`bloomCreate` is total. A count of 0 or less, or a rate of 1 or more, gives the
-filter of no bytes, which matches everything. A rate of 0 or less gives the
-largest filter.
-
-### Compact blocks
-
-`Haskoin.Network.CompactBlock` makes the compact block of a block and makes
-the block again from a compact block, as both reference nodes do (BIP 152):
-`compactBlock` carries the coinbase and a six-byte short id of every other
-transaction; `rebuild` finds the transactions of a mempool, and names the
-positions it lacks; `fill` completes the block with the transactions of a
-`blocktxn`. The short ids are made from witness ids on Bitcoin and from
-txids on Bitcoin Cash (`shortIdKind`), with SipHash-2-4
-(`Haskoin.Crypto.SipHash`). The tests check the short ids against a compact
-block that each node sent for a block of transactions.
-
-```haskell
-import Haskoin
-import Haskoin.Network.CompactBlock
-
--- the compact block of a block, sent with a random nonce
-let cb = compactBlock (shortIdKind btc) nonce block
--- a peer rebuilds it from its mempool
-case rebuild (shortIdKind btc) mempoolTxs cb of
-  CompactComplete b -> b                   -- every transaction found
-  CompactMissing positions -> ...          -- ask for them with getblocktxn
-  CompactFailed -> ...                     -- two transactions share a short id
-  CompactInvalid -> ...                    -- the peer sent a malformed message
-```
-
-The functions take the transactions as a list, so they work with whatever a
-program keeps its mempool in, and give the `CompactVerdict` that the protocol
-machines take from their `Env`.
-
-### Protocol machines
-
-The messages are half of the protocol. The other half is what a node does with
-them: which messages it drops before the handshake, which ones cost the peer
-its connection or its address, when it pings and how long it waits, what a
-whitelisted peer may do. No BIP says it; the code of the reference nodes does.
-`Haskoin.Network.Protocol` translates that code into pure state machines, one
-per network: Bitcoin Core 32.1 for the Bitcoin networks and Bitcoin Cash Node
-29.2.0 for the Bitcoin Cash networks. A program that talks to these nodes can
-use them to know what the node will do, and its tests can use them as an
-oracle.
-
-A machine models how the node treats one peer. `start` opens a connection from
-a `Setup` (who opened it, the peer's permissions, its address network), and
-`step` feeds it one input: a message, a framing error, a tick of the clock, or
-news from the rest of the node. It returns what the node did, and each
-`Effect` carries a `Cite` of the upstream file and line that decides it. The
-machine reads nothing on its own: an `Env` gives the time and the answers about
-the chain and the mempool.
-
-```haskell
-import qualified Data.Set as Set
-import Haskoin
-import Haskoin.Network.Protocol
-
-let -- A peer that connects to the node, with no permissions.
-    setup =
-      Setup
-        { connectionType = Inbound,
-          permissions = Set.empty,
-          peerNetwork = AddrIPv4,
-          peerIsLocal = False,
-          transport = TransportV1,
-          openedAt = seconds 1700000000,
-          seed = 42
-        }
-    -- A node that has only the genesis block of its network.
-    envOf net =
-      let info =
-            BlockInfo
-              { hash = headerHash net.genesisHeader,
-                height = 0,
-                status = HaveData,
-                inActiveChain = True,
-                work = 0,
-                time = net.genesisHeader.timestamp
-              }
-       in defaultEnv info (genesisBlock net) (seconds 1700000001)
-    -- The peer sends verack before version.
-    tryIt :: Machine n -> [Effect n]
-    tryIt m =
-      snd (step (envOf (networkOf m)) (start m setup) (Receive MVerAck))
-
-case machine btc of SomeMachine m -> print (map (.action) (tryIt m))
--- => [Ignore]
-case machine bch of SomeMachine m -> print (map (.action) (tryIt m))
--- => [Misbehave 10]
-case machine bch of SomeMachine m -> print (map (.because) (tryIt m))
--- => [Cite {file = "src/net_processing.cpp", line = 2311, reason = "missing-version"}]
-```
-
-Bitcoin Core drops the early `verack`; Bitcoin Cash Node adds 10 to the peer's
-ban score, so ten such messages get its address discouraged. The report in
-[`doc/protocol`](doc/protocol/README.md) describes the protocol of both nodes
-in prose, with the same references, and lists where they differ. It changes
-with the machines: `scripts/protocol-cites.sh` prints every citation next to
-the upstream line it names, which is how both are brought to a new release.
-
-What the machines leave out: validation, the chain and the mempool, which come
-from the `Env`; decisions that span peers, such as which peer to download a
-block from, which come in as notifications; and bytes, since a machine sees
-whole messages.
-
-When `getMessage` refuses the payload of a message, pass the machine
-`BadFrame (BadPayload command payload)`. A node reads some payloads that the
-parser refuses, and the bytes let a machine answer as its node does. The
-Bitcoin Core machine does this for a `sendcmpct` whose first byte is neither 0
-nor 1: Bitcoin Core discourages the address of the peer and disconnects, where
-it only drops another message that it cannot read.
-
-### Address manager
-
-A node that is to choose its own peers needs an address book that an attacker
-cannot fill. In an *eclipse attack* every connection of a node goes to the
-attacker, who can then hide blocks and transactions from it; the cheap way to
-get there is to announce many addresses of one's own. `Haskoin.Network.AddrMan`
-is the address manager of the reference nodes, ported as a pure value: Bitcoin
-Core 32.1 for `Bitcoin` and Bitcoin Cash Node 29.2.0 for `BitcoinCash`.
-
-It keeps addresses in a *new* table of 1024 buckets and a *tried* table of 256,
-64 places each. A keyed hash of the group of an address (its `/16`, or its
-autonomous system with an asmap) and of the group of the peer that announced it
-picks the bucket, so the addresses from one source can fill few buckets
-whatever their number, and `select` picks a bucket at random. An address that
-the node connected to moves to the tried table, and does not push another out
-before that one is tested (test before evict). Every operation takes the state
-and the time and returns the new state; the random numbers come from a
-generator in the state, the ChaCha20 stream of the nodes, which reproduces the
-unit tests of both nodes and the positions that Bitcoin Core shows in
-`getrawaddrman`.
-
-```haskell
-import qualified Data.Set as Set
-import Data.Maybe (isJust)
-import Haskoin.Network (ChainFamily (..), btc)
-import Haskoin.Network.AddrMan
-import Haskoin.Network.AddrMan.Address
-import Haskoin.Network.AddrMan.PeersDat
-import Haskoin.Network.AddrMan.Random
-import System.Entropy (getEntropy)
-
-main :: IO ()
-main = do
-  seed <- getEntropy 32
-  let Just gen = genFromSeed Bitcoin seed
-      -- the secret key of the buckets is drawn from the generator
-      m0 = newAddrMan (defaultParams Bitcoin) gen
-      now = 1700000000
-      Just peer = lookupHost Bitcoin "93.184.216.34"
-      Just heard = lookupService Bitcoin "52.4.1.1" 8333
-      -- seen ten minutes ago, with the services NODE_NETWORK and NODE_WITNESS
-      (added, m1) = add now [Address heard (now - 600) 9] peer 0 m0
-      (choice, m2) = select now False Set.empty m1
-      file = encodePeersDat (peersDatMagic btc) m2
-  print (added, fst (size Nothing Nothing m1), isJust choice)
-  -- => (True,1,True)
-  print (fmap (fst . size Nothing Nothing) (decodePeersDat (peersDatMagic btc) (defaultParams Bitcoin) gen file))
-  -- => Right 1
-```
-
-The caller keeps the state, writes it to `peers.dat`
-(`Haskoin.Network.AddrMan.PeersDat`, in the format of each node: a node loads a
-file the library wrote, and the library loads the node's), feeds the generator
-32 bytes of real entropy, and keeps the key secret: whoever knows it can aim
-addresses at buckets. `Haskoin.Network.AddrMan.Outbound` decides which outbound
-connection to open next, as `ThreadOpenConnections` of the node does: the slots
-of full-relay and block-relay-only peers, one peer for each group, the anchors
-of the last run, feelers, the extra peer of a stale tip, a peer on each
-network, the fixed seeds and the timing of the DNS seeds, and the `getaddr`
-answers that a node keeps for a day. It opens no socket: the caller connects
-and tells the manager how it went. The two nodes differ in many details, which
-the module headers list: Bitcoin Cash Node keeps one entry for each IP address
-whatever the port, has no block-relay-only peers and no network-specific ones,
-and neither node reads the other's `peers.dat`.
-
-### The encrypted transport
-
-Bitcoin Core speaks the encrypted transport of
-[BIP 324](https://github.com/bitcoin/bips/blob/master/bip-0324.mediawiki) to
-every peer that offers it. `Haskoin.Network.Transport` is that transport as a
-pure machine, translated from Bitcoin Core 32.1: it sits between a socket and
-the framing of messages, and does no IO. The caller gives it a fresh secret
-key, the ElligatorSwift encoding of its public key and some random garbage;
-it gives back the bytes to write, the messages received and the error that
-closes the connection.
-
-```haskell
-import Crypto.Secp256k1 (secKey)
-import Crypto.Secp256k1.EllSwift (ellSwiftCreateIO)
-import qualified Data.ByteString as B
-import Haskoin
-import Haskoin.Network.Transport
-import System.Entropy (getEntropy)
-
-main :: IO ()
-main = do
-  Just key <- secKey <$> getEntropy 32
-  ours <- ellSwiftCreateIO key
-  let Right (t0, hello) = newTransport (Config btcRegTest Initiator key ours B.empty [] 0)
-  -- write hello, our key, to the socket; a message sent now waits for the keys
-  let Right (t1, _) = sendMessage MVerAck t0
-  print (B.length hello, transportInfo t1, shouldReconnectV1 t1)
-  -- => (64,Detecting,True)
-```
-
-Feed what the socket reads to `receiveBytes`: once the peer's key is in, the
-output carries the garbage terminator, the version packet and the messages
-that waited, and then each `Packet` received, which `decodePacket` turns into
-a `Message` or the `FrameError` that a protocol machine takes. A responder
-falls back to the first transport when the peer speaks it, and then gives its
-bytes as `V1Bytes` for the usual framing.
-
-The transport encrypts, but it does not authenticate the peer: a man in the
-middle can run one exchange with each side. It makes such an attacker active
-and detectable, as both ends of an honest connection have the same session
-id (`transportInfo`), which Bitcoin Core shows in `getpeerinfo`. Bitcoin Cash
-Node has no encrypted transport. [`doc/protocol/bip324.md`](doc/protocol/bip324.md)
-says more, and how it is tested.
+Blocks and headers are data here: their types, serialization, JSON and hashes,
+the compact form of a target (`decodeCompact`, `encodeCompact`), and the
+Merkle root of the transactions of a block (`buildMerkleRoot`), which refuses
+a mutated tree, as Bitcoin Core does. The library keeps no chain of headers and
+checks no proof of work: a program that needs a chain asks a node for it.
 
 ## Module overview
 
@@ -1569,18 +1165,10 @@ modules you need, or to import it qualified.
 | Module                                 | Contents                                                              |
 | -------------------------------------- | --------------------------------------------------------------------- |
 | `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding                |
-| `Haskoin.Block`                        | Block types, header chain, validation, difficulty and Merkle trees    |
+| `Haskoin.Block`                        | Block and header types, hashes, compact targets and the Merkle root   |
 | `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API               |
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
-| `Haskoin.Crypto.ChaCha20Poly1305`      | ChaCha20-Poly1305 and the rekeying ciphers of BIP 324 (separate)      |
-| `Haskoin.Crypto.SipHash`               | SipHash-2-4 of both nodes (separate import)                           |
-| `Haskoin.Network`                      | Network constants, P2P messages, Bloom filters                        |
-| `Haskoin.Network.Bloom.Rolling`        | The rolling Bloom filter of both nodes (separate import)              |
-| `Haskoin.Network.CompactBlock`         | Compact blocks of BIP 152: short ids, make, rebuild (separate)        |
-| `Haskoin.Network.Protocol`             | State machines of the reference nodes' protocol (separate import)     |
-| `Haskoin.Network.AddrMan.*`            | Address manager, `peers.dat` and outbound choice (separate imports)   |
-| `Haskoin.Network.Transport`            | The encrypted transport of BIP 324 (separate import)                  |
-| `Haskoin.Network.Transport.Cipher`     | The packet cipher of BIP 324 (separate import)                        |
+| `Haskoin.Network`                      | Network constants, compact sizes, Bloom filters                       |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
 | `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT         |
 | `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)    |
@@ -1659,7 +1247,7 @@ Then run it from the top folder of haskoin-core:
 haskell-dev test                                # build, then run all the tests
 haskell-dev test Psbt                           # the specs with Psbt in their module name
 haskell-dev test Psbt Block                     # the specs of several modules
-haskell-dev test --match "/Haskoin.Block/asert/"  # one path, in one process
+haskell-dev test --match "/Haskoin.Block/merkle trees/"  # one path, in one process
 haskell-dev test --seed 12345                   # run a failure again
 haskell-dev test --jobs 4                       # fewer processes, to save memory
 haskell-dev build                               # build without optimisation
@@ -1739,18 +1327,13 @@ functions that a server calls for every input and output it shows: hex,
 Base58. The group `serial` times the binary encoding of hashes, outpoints,
 transactions, headers, blocks and addresses, written and read through cereal,
 through `runPutS` and `runGetS`, and through `encodeSerial` and `decodeSerial`,
-and the hashing of transactions and headers. The group `headers` times
-`connectBlocks` on a batch of 2,000 headers, the most that a `headers` message
-holds, on top of a Bitcoin Cash chain of 100,000 that uses the aserti3-2d
-difficulty rule, the case where a node syncing headers spends its time. The group `merkle` times
+and the hashing of transactions and headers. The group `merkle` times
 `buildMerkleRoot` over 2,000 transaction hashes, and `hash2`, the hash of one
-pair of nodes, next to the same hash written through `runPutS`. The group
-`framing` times what a node does for each message: the frame of a `getdata`
-and of a block of 200 kB, the id of a transaction, and the read of a block.
+pair of nodes, next to the same hash written through `runPutS`.
 
 A function that fails at once on its input would be timed as fast, and
 nothing in the report would tell. So each benchmark of a function that can
-fail, such as a decoder or `connectBlocks`, first checks its result on its
+fail, such as a decoder or `buildMerkleRoot`, first checks its result on its
 input, once and outside of the timing. A wrong result stops the run with the
 name of the benchmark.
 
@@ -1831,8 +1414,6 @@ Pull requests are welcome.
 
 ## Related projects
 
-- [haskoin-node](https://github.com/jprupp/haskoin-node) connects to peers and
-  syncs headers and blocks.
 - [haskoin-store](https://github.com/jprupp/haskoin-store) indexes the block chain
   and serves it over a REST API.
 - [secp256k1-haskell](https://github.com/jprupp/secp256k1-haskell) is the binding

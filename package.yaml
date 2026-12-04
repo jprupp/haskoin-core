@@ -2,14 +2,11 @@ name: haskoin-core
 version: 4.0.0
 synopsis: Bitcoin and Bitcoin Cash library for Haskell
 description: |
-  Keys, addresses, scripts, transactions, PSBTs, block headers and the
-  peer-to-peer message format of Bitcoin and Bitcoin Cash, with the
-  validation of transactions and blocks by the rules of Bitcoin Core and of
-  Bitcoin Cash Node, their mempools, address managers, the encrypted
-  transport of BIP 324 and the protocol machines of both nodes, all as pure
-  code that does no I/O. Needs libsecp256k1 0.4.0 or later with its ellswift
-  module. Please see the README on GitHub at
-  <https://github.com/jprupp/haskoin-core#readme>.
+  Keys, addresses, scripts, transactions, blocks, signing and PSBTs of
+  Bitcoin and Bitcoin Cash, as pure code that does no I/O. The validation
+  of transactions and blocks, the chain and the peer-to-peer network are
+  left to a node (bitcoind). Needs libsecp256k1 0.4.0 or later. Please see
+  the README on GitHub at <https://github.com/jprupp/haskoin-core#readme>.
 category: Bitcoin, Finance, Network
 author: JP Rupp
 maintainer: jprupp@protonmail.ch
@@ -20,13 +17,10 @@ github: jprupp/haskoin-core.git
 bug-reports: http://github.com/jprupp/haskoin-core/issues
 extra-source-files:
   - data/*.hex
-  - data/*.csv
   - data/*.json
   - data/*.txt
   - README.md
   - CHANGELOG.md
-  - doc/protocol/*.md
-  - scripts/*
 # -Wall holds -Wincomplete-uni-patterns and -Wincomplete-record-updates since
 # GHC 9.2 (base >= 4.20 means GHC 9.10 or later). Naming them again only made
 # the ghc-options lines of haskoin-core.cabal longer than 120 columns.
@@ -56,7 +50,6 @@ library:
     - hashable >= 1.3.0.0
     - hspec >= 2.7.1
     - murmur3 >= 1.0.3
-    - network >= 3.1.1.1
     - QuickCheck >= 2.13.2
     - ram >= 0.22.0
     - split >= 0.2.3.3

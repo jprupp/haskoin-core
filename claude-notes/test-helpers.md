@@ -37,12 +37,12 @@ which every spec calls with its boxes, and the spec that defends them
 - So no test fails when `testSerial` loses its two lazy lines, nor when
   `testMarshal` loses one of its two lines: `unmarshalLazy` is `unmarshal`
   on the strict bytes. Do not look for such a test again.
-- Do not compare the text of `show` in a helper. Six types come back from
+- Do not compare the text of `show` in a helper. Three types come back from
   a write and a read equal by `==` with another text, by design: `Tx`,
-  `Block`, `BlockTxn`, `CompactBlock`, `MerkleBlock` (the working note on
-  `txContent`) and `XOnlyPubKey` (the parity byte).
+  `Block` (the working note on `txContent`) and `XOnlyPubKey` (the parity
+  byte).
 - A type whose `==` leaves fields out gets a test of its fields in its own
-  spec, as `nodeFields` of `BlockSpec.hs` for `BlockNode`.
+  spec.
 - No parser of a text value passes over a difference: a mutant of a
   `marshalEncoding` that writes text fails the identity, not the comparison
   of the encoders. Only an object with a member more shows that rule.
