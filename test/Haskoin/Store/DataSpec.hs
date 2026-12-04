@@ -116,7 +116,7 @@ spec = do
             { rpc = True,
               zmq = True,
               synced = True,
-              following = True,
+              stop = Nothing,
               embedded = True,
               shared = True
             }
@@ -169,10 +169,26 @@ spec = do
       (A.fromJSON (without "zmq" (A.toJSON nodeUp)) :: A.Result NodeHealth) `shouldSatisfy` \case
         A.Error _ -> True
         A.Success _ -> False
-    it "refuses a node section without following" $
-      (A.fromJSON (without "following" (A.toJSON nodeUp)) :: A.Result NodeHealth) `shouldSatisfy` \case
-        A.Error _ -> True
-        A.Success _ -> False
+    it "writes the reason of a stop after following, and reads each state back" $ do
+      let stopped = nodeUp {stop = Just "the node is pruned"}
+      following nodeUp `shouldBe` True
+      following stopped `shouldBe` False
+      isOK stopped `shouldBe` False
+      case A.toJSON stopped of
+        A.Object o -> do
+          KeyMap.lookup "following" o `shouldBe` Just (A.Bool False)
+          KeyMap.lookup "stop" o `shouldBe` Just (A.String "the node is pruned")
+        _ -> expectationFailure "not an object"
+      A.fromJSON (A.toJSON stopped) `shouldBe` A.Success stopped
+      A.fromJSON (A.toJSON nodeUp) `shouldBe` A.Success nodeUp
+    it "refuses a node section whose following and stop disagree, or without following" $ do
+      let refused v = (A.fromJSON v :: A.Result NodeHealth) `shouldSatisfy` \case
+            A.Error _ -> True
+            A.Success _ -> False
+          stopped = A.toJSON nodeUp {stop = Just "the node is pruned"}
+      refused (without "following" (A.toJSON nodeUp))
+      refused (with "stop" (A.String "a reason") (A.toJSON nodeUp))
+      refused (without "stop" stopped)
     it "says in words how the store stands with its node" $ do
       nodeText nodeUp
         `shouldBe` "The node answers its RPC. Its ZeroMQ messages arrive, with no gap left to repair. \
@@ -205,7 +221,7 @@ spec = do
               { rpc = True,
                 zmq = True,
                 synced = False,
-                following = True,
+                stop = Nothing,
                 embedded = True,
                 shared = True
               }
@@ -215,11 +231,11 @@ spec = do
         `shouldBe` "The store is not healthy. The node is in its initial block download: \
                    \its chain is behind the network's, and so is the store's."
     it "fails the health when the follower has stopped" $ do
-      let h = bare {node = Just nodeUp {following = False}}
+      let h = bare {node = Just nodeUp {stop = Just "the node is pruned"}}
       isOK h `shouldBe` False
       healthText h
         `shouldBe` "The store is not healthy. The store no longer follows the node's chain: \
-                   \its follower has stopped, and it takes no new block."
+                   \its follower has stopped, and it takes no new block. Reason: the node is pruned"
     it "counts the setup of the node as facts, not health" $ do
       let h = bare {node = Just nodeUp {embedded = False, shared = False}}
       isOK h `shouldBe` True

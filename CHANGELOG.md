@@ -210,8 +210,9 @@ instances besides `Serial`.
     JSON-RPC), `zmq` (its ZeroMQ messages arrive, with no gap left
     unrepaired), `synced` (it is out of its initial block download) and
     `following` (the store still takes its blocks; false once its follower
-    has stopped, and the reason is in the section's `text`), which fail
-    `isOK` when false, and `embedded` (the store runs the node)
+    has stopped, and then `stop`, a text written only then, holds the
+    follower's reason; the Haskell record has `stop :: Maybe Text` and the
+    function `following`), which fail `isOK` when false, and `embedded` (the store runs the node)
     and `shared` (the store reads the node's block files), which are facts,
     not health; and `nodeText`. The `headers` of `BlockHealth` are the
     node's.

@@ -117,6 +117,7 @@ module Haskoin.Store.Data
     DatabaseHealth (..),
     MempoolHealth (..),
     NodeHealth (..),
+    following,
     HealthCheck (..),
     healthText,
     blocksText,
@@ -1956,6 +1957,13 @@ instance FromJSON MempoolHealth where
 
 -- | How the store stands with its node: the @node@ section of @\/health@.
 --
+-- In the JSON, @following@ is always written, a boolean like the others.
+-- @stop@, the reason, is written after it exactly when @following@ is
+-- false. The parser holds to that and guesses nothing: a section that does
+-- not follow and has no reason is refused, and so is one that follows and
+-- has a reason. A reader never sees a stopped store without its reason, nor
+-- a reason on a store that follows.
+--
 -- The store has no peers of its own and validates nothing. A full node of
 -- the chain (Bitcoin Core, or Bitcoin Cash Node) talks to the network and
 -- judges every block and transaction, and the store follows it: it reads
@@ -1994,19 +2002,22 @@ data NodeHealth = NodeHealth
     -- is behind the network too; a client should wait, or go to another
     -- store
     synced :: !Bool,
-    -- | the store follows the chain of its node: it still takes the
-    -- node's blocks. False from the moment its follower has stopped, for a
-    -- cause it cannot work past: the node is on another network or is
-    -- pruned, its best chain leaves the block the store has settled, its
-    -- block files moved, shrank or cannot be read, bytes do not hash to
-    -- the block, or an import lacks a coin. It is apart from @synced@,
-    -- which is the node's own state, whether it has caught up with the
-    -- network: a node can be synced and the store, which has stopped, be
-    -- behind it. The reason of a stop is in the @text@ of the section. A
-    -- client should go to another store, and the operator should read the
-    -- reason and mend its cause, for the store does not follow again
-    -- until it is restarted
-    following :: !Bool,
+    -- | why the follower of the store has stopped, in the follower's own
+    -- words; 'Nothing' while the store follows the chain of its node and
+    -- takes its blocks. It stops for a cause it cannot work past: the node
+    -- is on another network or is pruned, its best chain leaves the block
+    -- the store has settled, its block files moved, shrank or cannot be
+    -- read, bytes do not hash to the block, or an import lacks a coin.
+    --
+    -- It is a reason, not a boolean, so that a stop and its reason cannot
+    -- disagree: there is no stopped store without a reason. 'following'
+    -- reads it as a yes or no. It is apart from @synced@, which is the
+    -- node's own state, whether it has caught up with the network: a node
+    -- can be synced and the store, which has stopped, be behind it. Some
+    -- causes end at an event while the store runs, and others need the
+    -- operator; the reason says which. A client should go to another store
+    -- while it is set
+    stop :: !(Maybe Text),
     -- | the store runs the node itself, in a container that lives as long
     -- as the store; false for a node that runs apart from the store and
     -- that the store was given the addresses of. A fact, not health
@@ -2018,21 +2029,29 @@ data NodeHealth = NodeHealth
   }
   deriving (Show, Eq, Generic, NFData)
 
+-- | The store follows the chain of its node and takes its blocks: its
+-- follower has not stopped (the 'stop' of the section is 'Nothing'). One of
+-- the checks of 'isOK'.
+following :: NodeHealth -> Bool
+following n = isNothing n.stop
+
 instance Healthy NodeHealth where
-  isOK n = n.rpc && n.zmq && n.synced && n.following
+  isOK n = n.rpc && n.zmq && n.synced && following n
 
 instance ToJSON NodeHealth where
   toJSON n =
-    A.object
+    A.object $
       [ "rpc" .= n.rpc,
         "zmq" .= n.zmq,
         "synced" .= n.synced,
-        "following" .= n.following,
-        "embedded" .= n.embedded,
-        "shared" .= n.shared,
-        "ok" .= isOK n,
-        "text" .= nodeText n
+        "following" .= following n
       ]
+        <> ["stop" .= r | Just r <- [n.stop]]
+        <> [ "embedded" .= n.embedded,
+             "shared" .= n.shared,
+             "ok" .= isOK n,
+             "text" .= nodeText n
+           ]
 
 instance FromJSON NodeHealth where
   parseJSON =
@@ -2040,7 +2059,13 @@ instance FromJSON NodeHealth where
       rpc <- o .: "rpc"
       zmq <- o .: "zmq"
       synced <- o .: "synced"
-      following <- o .: "following"
+      isFollowing <- o .: "following"
+      stop <- o .:? "stop"
+      case (isFollowing, stop) of
+        (True, Nothing) -> return ()
+        (False, Just _) -> return ()
+        (True, Just _) -> fail "a node section that follows has no stop reason"
+        (False, Nothing) -> fail "a node section that does not follow needs its stop reason"
       embedded <- o .: "embedded"
       shared <- o .: "shared"
       return NodeHealth {..}
@@ -2334,7 +2359,7 @@ nodeText n =
     [ if n.rpc then "The node answers its RPC." else noRpcText,
       if n.zmq then "Its ZeroMQ messages arrive, with no gap left to repair." else noZmqText,
       if n.synced then "It is out of its initial block download." else downloadText,
-      if n.following then "The store follows the node's chain." else notFollowingText,
+      maybe "The store follows the node's chain." notFollowingText n.stop,
       if n.embedded then "The store runs the node itself." else "The node runs apart from the store.",
       if n.shared
         then "The store reads the node's block files and keeps none of its own."
@@ -2349,11 +2374,15 @@ nodeProblems n =
     [noRpcText | not n.rpc]
       <> [noZmqText | not n.zmq]
       <> [downloadText | not n.synced]
-      <> [notFollowingText | not n.following]
+      <> [notFollowingText r | Just r <- [n.stop]]
 
--- | What is said of a store whose follower has stopped.
-notFollowingText :: Text
-notFollowingText = "The store no longer follows the node's chain: its follower has stopped, and it takes no new block."
+-- | What is said of a store whose follower has stopped, with its reason.
+notFollowingText :: Text -> Text
+notFollowingText reason =
+  T.unwords
+    [ "The store no longer follows the node's chain: its follower has stopped, and it takes no new block.",
+      "Reason: " <> reason
+    ]
 
 -- | What is said of a node that does not answer its RPC.
 noRpcText :: Text
