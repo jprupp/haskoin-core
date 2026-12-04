@@ -26,17 +26,6 @@ build-type:     Simple
 extra-source-files:
     data/block_100000.hex
     data/bip324_packet_encoding_test_vectors.csv
-    data/bchn_abla_test_vectors.json
-    data/bchn_audit_verdicts.json
-    data/bchn_bigint_mul_tests.json
-    data/bchn_bigint_shift_tests.json
-    data/bchn_bigint_sum_tests.json
-    data/bchn_mainnet_blocks.json
-    data/bchn_script_tests.json
-    data/bchn_sighash.json
-    data/bchn_tx_invalid.json
-    data/bchn_tx_valid.json
-    data/bchn_vmb_sample.json
     data/bip341.json
     data/bip39_vectors.json
     data/cashaddr_token_types.json
@@ -44,11 +33,7 @@ extra-source-files:
     data/cashtokens_prefix_valid.json
     data/complex_psbt.json
     data/core_chacha20poly1305_vectors.json
-    data/core_mainnet_blocks.json
-    data/core_script_tests.json
     data/core_signed_txs.json
-    data/core_tx_invalid.json
-    data/core_tx_valid.json
     data/forkid_script_tests.json
     data/forkid_sighash.json
     data/key_io_invalid.json
@@ -70,9 +55,7 @@ extra-source-files:
     data/slip39_split.json
     data/slip39_vectors.json
     data/taproot_mainnet_spends.json
-    data/bchn_abla_anchor_sizes.txt
     data/bip39_wordlist.txt
-    data/cluster_linearize_optimal.txt
     data/slip39_wordlist.txt
     data/test_vectors_aserti3-2d_run01.txt
     data/test_vectors_aserti3-2d_run02.txt
@@ -86,82 +69,17 @@ extra-source-files:
     data/test_vectors_aserti3-2d_run10.txt
     data/test_vectors_aserti3-2d_run11.txt
     data/test_vectors_aserti3-2d_run12.txt
-    data/regtest/chain.json
-    data/regtest/files.json
-    data/regtest/stale.json
-    data/regtest/README.md
-    data/regtest/blocks/blk00000.dat
-    data/regtest/blocks/blk00001.dat
-    data/regtest/blocks/blk00002.dat
-    data/regtest/blocks/blk00003.dat
-    data/regtest/blocks/blk00004.dat
-    data/regtest/blocks/rev00000.dat
-    data/regtest/blocks/rev00001.dat
-    data/regtest/blocks/rev00002.dat
-    data/regtest/blocks/rev00003.dat
-    data/regtest/blocks/rev00004.dat
-    data/regtest/blocks/xor.dat
-    data/utxo-commitments/bchreg.expected
-    data/utxo-commitments/btcreg.expected
-    data/utxo-commitments/bchreg/getblockchaininfo.txt
-    data/utxo-commitments/bchreg/getblockcount.txt
-    data/utxo-commitments/bchreg/getblockhash_100.txt
-    data/utxo-commitments/bchreg/getblockhash_150.txt
-    data/utxo-commitments/bchreg/getblockhash_200.txt
-    data/utxo-commitments/bchreg/getblockhash_59.txt
-    data/utxo-commitments/bchreg/getindexinfo_coinstatsindex.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_289c1f639f1d41ea.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_5f59335235aadb9a.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_6526bbff6a2035e8.txt
-    data/utxo-commitments/bchreg/gettxoutsetinfo_ecmh_65c88d120112594a.txt
-    data/utxo-commitments/btcreg/getblockchaininfo.txt
-    data/utxo-commitments/btcreg/getblockcount.txt
-    data/utxo-commitments/btcreg/getblockhash_0.txt
-    data/utxo-commitments/btcreg/getblockhash_100.txt
-    data/utxo-commitments/btcreg/getblockhash_120.txt
-    data/utxo-commitments/btcreg/getblockhash_150.txt
-    data/utxo-commitments/btcreg/getblockhash_200.txt
-    data/utxo-commitments/btcreg/getblockhash_50.txt
-    data/utxo-commitments/btcreg/getindexinfo_coinstatsindex.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_035246a3e1a36e8a.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_0f9188f13cb7b2c7.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_36e66bef3aaa0dc1.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_46335548afb002e6.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_538e16a88209d7d6.txt
-    data/utxo-commitments/btcreg/gettxoutsetinfo_muhash_607fb821ff5beb76.txt
     README.md
     CHANGELOG.md
     doc/protocol/bip324.md
     doc/protocol/bitcoin-cash-node.md
     doc/protocol/bitcoin-core.md
     doc/protocol/README.md
-    doc/validation/audit-bitcoin-cash-node.md
-    doc/validation/audit-bitcoin-core.md
-    doc/validation/fuzzing.md
-    doc/validation/mempool-bitcoin-cash-node.md
-    doc/validation/mempool-bitcoin-core.md
-    doc/validation/README.md
-    scripts/abla-anchor-state.py
-    scripts/bchn-mainnet-blocks.py
-    scripts/bchn-vmb-sample.py
-    scripts/chainmap-memory.sh
-    scripts/ChainMapMemory.hs
-    scripts/fetch-core-blocks.py
-    scripts/fuzz.sh
     scripts/protocol-cites.sh
-    scripts/snapshot-memory.sh
-    scripts/SnapshotMemory.hs
-    scripts/utxo-commitments-test.sh
-    scripts/utxo-commitments.sh
 
 source-repository head
   type: git
   location: https://github.com/jprupp/haskoin-core.git
-
-flag tools
-  description: Build haskoin-node-files, which checks the readers of node files against a real node
-  manual: True
-  default: False
 
 library
   exposed-modules:
@@ -176,14 +94,12 @@ library
       Haskoin.Block.Merkle
       Haskoin.Crypto
       Haskoin.Crypto.ChaCha20Poly1305
-      Haskoin.Crypto.EcMultiset
       Haskoin.Crypto.Hash
       Haskoin.Crypto.Keys
       Haskoin.Crypto.Keys.Common
       Haskoin.Crypto.Keys.Extended
       Haskoin.Crypto.Keys.Mnemonic
       Haskoin.Crypto.Keys.Slip39
-      Haskoin.Crypto.MuHash
       Haskoin.Crypto.Signature
       Haskoin.Crypto.SipHash
       Haskoin.Network
@@ -251,81 +167,12 @@ library
       Haskoin.Util.Direct
       Haskoin.Util.Helpers
       Haskoin.Util.Marshal
-      Haskoin.Validation
-      Haskoin.Validation.Amount
-      Haskoin.Validation.Anchor
-      Haskoin.Validation.BitcoinCashNode.Abla
-      Haskoin.Validation.BitcoinCashNode.Block
-      Haskoin.Validation.BitcoinCashNode.Interpreter
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Context
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Error
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Eval
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Flags
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Metrics
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Number
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Opcode
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Script
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Signature
-      Haskoin.Validation.BitcoinCashNode.Interpreter.Stack
-      Haskoin.Validation.BitcoinCashNode.Mempool.Accept
-      Haskoin.Validation.BitcoinCashNode.Mempool.DoubleSpendProof
-      Haskoin.Validation.BitcoinCashNode.Mempool.Orphanage
-      Haskoin.Validation.BitcoinCashNode.Mempool.Pool
-      Haskoin.Validation.BitcoinCashNode.Mempool.ProofStorage
-      Haskoin.Validation.BitcoinCashNode.Mempool.Relay
-      Haskoin.Validation.BitcoinCashNode.Mempool.TxRequest
-      Haskoin.Validation.BitcoinCashNode.Mempool.Usage
-      Haskoin.Validation.BitcoinCashNode.Policy
-      Haskoin.Validation.BitcoinCashNode.Transaction
-      Haskoin.Validation.BitcoinCore.Assumeutxo
-      Haskoin.Validation.BitcoinCore.Block
-      Haskoin.Validation.BitcoinCore.Interpreter
-      Haskoin.Validation.BitcoinCore.Interpreter.Error
-      Haskoin.Validation.BitcoinCore.Interpreter.Eval
-      Haskoin.Validation.BitcoinCore.Interpreter.Flags
-      Haskoin.Validation.BitcoinCore.Interpreter.Number
-      Haskoin.Validation.BitcoinCore.Interpreter.Script
-      Haskoin.Validation.BitcoinCore.Interpreter.SigHash
-      Haskoin.Validation.BitcoinCore.Interpreter.Signature
-      Haskoin.Validation.BitcoinCore.Interpreter.Verify
-      Haskoin.Validation.BitcoinCore.Mempool.Accept
-      Haskoin.Validation.BitcoinCore.Mempool.BitSet
-      Haskoin.Validation.BitcoinCore.Mempool.Ephemeral
-      Haskoin.Validation.BitcoinCore.Mempool.FeeFrac
-      Haskoin.Validation.BitcoinCore.Mempool.Feerate
-      Haskoin.Validation.BitcoinCore.Mempool.Interface
-      Haskoin.Validation.BitcoinCore.Mempool.Linearize
-      Haskoin.Validation.BitcoinCore.Mempool.Orphanage
-      Haskoin.Validation.BitcoinCore.Mempool.Packages
-      Haskoin.Validation.BitcoinCore.Mempool.Pool
-      Haskoin.Validation.BitcoinCore.Mempool.Random
-      Haskoin.Validation.BitcoinCore.Mempool.Rbf
-      Haskoin.Validation.BitcoinCore.Mempool.Reorg
-      Haskoin.Validation.BitcoinCore.Mempool.Truc
-      Haskoin.Validation.BitcoinCore.Mempool.TxDownload
-      Haskoin.Validation.BitcoinCore.Mempool.TxGraph
-      Haskoin.Validation.BitcoinCore.Mempool.TxRequest
-      Haskoin.Validation.BitcoinCore.Policy
-      Haskoin.Validation.BitcoinCore.Transaction
-      Haskoin.Validation.Common
-      Haskoin.Validation.Merkle
-      Haskoin.Validation.NodeFiles
-      Haskoin.Validation.NodeFiles.BlockTable
-      Haskoin.Validation.NodeFiles.ChainMap
-      Haskoin.Validation.NodeFiles.HashIndex
-      Haskoin.Validation.Snapshot
-      Haskoin.Validation.Snapshot.Compress
-      Haskoin.Validation.UtxoHash
-      Haskoin.Validation.UtxoMap
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
       Haskoin.Crypto.Keys.Extended.PathIndex
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat -Wredundant-constraints
-  cc-options: -O2 -funroll-loops
-  c-sources:
-      cbits/muhash.c
   build-depends:
       QuickCheck >=2.13.2
     , aeson >=1.4.6.0
@@ -360,29 +207,6 @@ library
     , vector >=0.12.1.2
   default-language: Haskell2010
 
-executable haskoin-node-files
-  main-is: Main.hs
-  other-modules:
-      NodeFilesTool
-  hs-source-dirs:
-      tools/node-files
-      tools/lib
-  ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded -rtsopts "-with-rtsopts=-T"
-  build-depends:
-      base >=4.20 && <5
-    , bytes >=0.17
-    , bytestring >=0.11
-    , containers >=0.6.2.1
-    , deepseq >=1.4.4.0
-    , directory >=1.3
-    , filepath >=1.4
-    , haskoin-core
-    , text >=1.2.3.0
-    , vector >=0.12.1.2
-  default-language: Haskell2010
-  if !flag(tools)
-    buildable: False
-
 test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
@@ -399,7 +223,6 @@ test-suite spec
       Haskoin.Crypto.Keys.MnemonicSpec
       Haskoin.Crypto.Keys.Slip39Spec
       Haskoin.Crypto.KeysSpec
-      Haskoin.Crypto.MultisetHashSpec
       Haskoin.Crypto.SignatureSpec
       Haskoin.Crypto.SipHashSpec
       Haskoin.Network.AddrMan.AddressSpec
@@ -427,79 +250,14 @@ test-suite spec
       Haskoin.Util.ArbitrarySpec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
-      Haskoin.Validation.AnchorSpec
-      Haskoin.Validation.BitcoinCashNode.AblaSpec
-      Haskoin.Validation.BitcoinCashNode.AuditNodeSpec
-      Haskoin.Validation.BitcoinCashNode.AuditSpec
-      Haskoin.Validation.BitcoinCashNode.BlockSpec
-      Haskoin.Validation.BitcoinCashNode.DsproofSpec
-      Haskoin.Validation.BitcoinCashNode.EdgeSpec
-      Haskoin.Validation.BitcoinCashNode.Fuzz
-      Haskoin.Validation.BitcoinCashNode.FuzzSpec
-      Haskoin.Validation.BitcoinCashNode.InterpreterSpec
-      Haskoin.Validation.BitcoinCashNode.MainnetSpec
-      Haskoin.Validation.BitcoinCashNode.MempoolFuzz
-      Haskoin.Validation.BitcoinCashNode.MempoolNodeSpec
-      Haskoin.Validation.BitcoinCashNode.MempoolSpec
-      Haskoin.Validation.BitcoinCashNode.NodeSpec
-      Haskoin.Validation.BitcoinCashNode.NumberSpec
-      Haskoin.Validation.BitcoinCashNode.PolicySpec
-      Haskoin.Validation.BitcoinCashNode.RegtestHeightsSpec
-      Haskoin.Validation.BitcoinCashNode.RelaySpec
-      Haskoin.Validation.BitcoinCashNode.ScenarioSpec
-      Haskoin.Validation.BitcoinCashNode.SnapshotSpec
-      Haskoin.Validation.BitcoinCashNode.TransactionSpec
-      Haskoin.Validation.BitcoinCashNode.TxRequestSpec
-      Haskoin.Validation.BitcoinCashNode.UtxoHashSpec
-      Haskoin.Validation.BitcoinCashNode.VmbSpec
-      Haskoin.Validation.BitcoinCore.AuditScriptSpec
-      Haskoin.Validation.BitcoinCore.AuditSpec
-      Haskoin.Validation.BitcoinCore.BlockSpec
-      Haskoin.Validation.BitcoinCore.CoreScriptSpec
-      Haskoin.Validation.BitcoinCore.CoreSpec
-      Haskoin.Validation.BitcoinCore.Fuzz
-      Haskoin.Validation.BitcoinCore.FuzzSpec
-      Haskoin.Validation.BitcoinCore.InterpreterEdgeSpec
-      Haskoin.Validation.BitcoinCore.InterpreterSpec
-      Haskoin.Validation.BitcoinCore.MainnetSpec
-      Haskoin.Validation.BitcoinCore.Mempool.FeeFracSpec
-      Haskoin.Validation.BitcoinCore.Mempool.InvariantSpec
-      Haskoin.Validation.BitcoinCore.Mempool.LinearizeSpec
-      Haskoin.Validation.BitcoinCore.Mempool.NodeSpec
-      Haskoin.Validation.BitcoinCore.Mempool.PoolCoreSpec
-      Haskoin.Validation.BitcoinCore.Mempool.PoolFullSpec
-      Haskoin.Validation.BitcoinCore.Mempool.PoolSpec
-      Haskoin.Validation.BitcoinCore.Mempool.ReferencePool
-      Haskoin.Validation.BitcoinCore.Mempool.RelaySpec
-      Haskoin.Validation.BitcoinCore.Mempool.TrustedSpec
-      Haskoin.Validation.BitcoinCore.Mempool.TxGraphSpec
-      Haskoin.Validation.BitcoinCore.MempoolFuzz
-      Haskoin.Validation.BitcoinCore.PolicySpec
-      Haskoin.Validation.BitcoinCore.SnapshotSpec
-      Haskoin.Validation.BitcoinCore.TransactionSpec
-      Haskoin.Validation.BitcoinCore.UtxoHashSpec
-      Haskoin.Validation.Fuzz
-      Haskoin.Validation.HybridSpec
-      Haskoin.Validation.InvariantSpec
-      Haskoin.Validation.NodeFiles.BlockTableSpec
-      Haskoin.Validation.NodeFiles.ChainMapSpec
-      Haskoin.Validation.NodeFiles.HashIndexSpec
-      Haskoin.Validation.NodeFiles.ToolSpec
-      Haskoin.Validation.NodeFilesSpec
-      Haskoin.Validation.PinnedSpec
-      Haskoin.Validation.SnapshotSpec
-      Haskoin.Validation.UtxoHashSpec
-      Haskoin.ValidationSpec
       PeerWire
       ProtocolChain
       ProtocolDiff
       ProtocolScenarios
       StateT
-      NodeFilesTool
       Paths_haskoin_core
   hs-source-dirs:
       test
-      tools/lib
   ghc-options: -Wall -Wcompat -Wredundant-constraints
   build-depends:
       HUnit >=1.6.0.0

@@ -1,6 +1,0 @@
-{
-  "coinstatsindex": {
-    "synced": true,
-    "best_block_height": 220
-  }
-}

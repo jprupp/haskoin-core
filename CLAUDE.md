@@ -178,20 +178,10 @@ Read a file before any work on what its line names.
   forms, the limit of a P2SH redeem script, and their tests.
 - `claude-notes/bloom.md`: Bloom filters (`Haskoin.Network.Bloom`): the match
   of a transaction and of a block on each chain, `bloomCreate`, their tests.
-- `claude-notes/coin-hashes.md`: the hashes of the coin set (MuHash3072 and
-  its C kernel, the EC multiset hash, `UtxoHash`): their cost, its bench, tests.
 - `claude-notes/difficulty.md`: the work a new header must show, on Bitcoin
   or on Bitcoin Cash (EDA, DAA, aserti3-2d), and the tests of those rules.
 - `claude-notes/keys.md`: `fromWif`, `fromMiniKey`, the Base58 importers of
   extended keys and `verifyCashSchnorr`: what a test needs to reach each check.
-- `claude-notes/mempool-bchn.md`: the mempool of Bitcoin Cash Node
-  (`...BitcoinCashNode.Mempool.*`), its specs and the comparison with the node.
-- `claude-notes/mempool.md`: the mempool of Bitcoin Core
-  (`Haskoin.Validation.BitcoinCore.Mempool.*`): the pool, its memory count
-  and laziness, the relay rules, the model pool, the tests against the node.
-- `claude-notes/node-files.md`: the block and undo files of a node, the map
-  of its chain (`Haskoin.Validation.NodeFiles`), and the tool
-  `haskoin-node-files` run against mainnet on the owner's server.
 - `claude-notes/protocol.md`: the protocol machines of the reference nodes
   (`Haskoin.Network.Protocol`), their report in `doc/protocol/` and citations.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer
@@ -207,9 +197,6 @@ Read a file before any work on what its line names.
 - `claude-notes/test-helpers.md`: `testIdentity` and the five identity tests
   (`Haskoin.Util.Arbitrary.Util`), their spec, and a test of any helper that
   makes a `Spec`.
-- `claude-notes/validation.md`: `Haskoin.Validation` and its modules, the
-  multiset hashes, their specs, the nodes in Podman, the audits, the fuzzer
-  and the outside vectors.
 
 ## Working notes
 
@@ -232,7 +219,7 @@ Read a file before any work on what its line names.
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
 - `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs` are the helper modules
   of the test suite: they need podman-test, which the library must not. They
-  run the nodes for `PsbtSpec` and the validation specs.
+  run the nodes for `PsbtSpec`.
 - Calls to Bitcoin Core in the tests are positional: check the order in the
   RPC `help METHOD`. `walletcreatefundedpsbt` takes a lock time before options.
 - A new module: `stack build --dry-run` writes `haskoin-core.cabal` again in
@@ -267,7 +254,7 @@ Read a file before any work on what its line names.
 - A run under a memory limit: a clean `haskell-dev build` needs 1.2 GB for
   GHC, and each of the eight test processes about 100 MB. Run a new test
   under a cap (`systemd-run --user --scope -p MemoryMax=8G
-  -p MemorySwapMax=0 --`): a failing one can take tens of GB (validation.md).
+  -p MemorySwapMax=0 --`): a failing one can take tens of GB.
 - The release build of the benchmarks, apart from `haskell-dev`:
   `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`.
   Git ignores that folder; `stack sdist` takes the same `--work-dir`. Under

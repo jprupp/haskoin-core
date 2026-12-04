@@ -6,8 +6,7 @@
 
 Haskoin Core is a Bitcoin and Bitcoin Cash library for Haskell. It covers keys,
 addresses, scripts, transactions, PSBTs, block headers and the peer-to-peer
-message format, and validates transactions and blocks by the rules of Bitcoin
-Core and Bitcoin Cash Node.
+message format.
 
 It does no I/O of its own. It never opens a socket or writes a file. You can use
 it in a wallet, a block explorer or a node, and bring your own networking and
@@ -44,8 +43,6 @@ storage.
 | PSBT         | Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370, BIP-371)                                                |
 | Taproot      | Script trees, output keys, witnesses, control blocks and signature hashes (BIP-341, BIP-342)                         |
 | Blocks       | Header validation, proof of work, the difficulty rules of both chains, Merkle trees and an in-memory header chain    |
-| Validation   | The rules of transactions and blocks of Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, both script interpreters     |
-| Mempool      | The cluster mempool of Bitcoin Core 32.1 as a value: mining and eviction order, staged changes, the minimum fee      |
 | Peer-to-peer | Message encoding, including `addrv2`, compact blocks and compact filter messages, and BIP-37 Bloom filters           |
 | Protocol     | State machines of how Bitcoin Core and Bitcoin Cash Node treat a peer, one per network                               |
 | Testing      | QuickCheck generators for the library's types                                                                        |
@@ -56,13 +53,6 @@ storage.
   [haskoin-node](https://github.com/jprupp/haskoin-node).
 - **Address and transaction indexing.** Use
   [haskoin-store](https://github.com/jprupp/haskoin-store).
-- **A node around the mempool.** The mempools of Bitcoin Core and of
-  Bitcoin Cash Node are here as values, with their relay rules, orphans
-  and download state: see
-  [The mempool of Bitcoin Core](#the-mempool-of-bitcoin-core) and
-  [The mempool of Bitcoin Cash Node](#the-mempool-of-bitcoin-cash-node).
-  The program that feeds them from peers and blocks, the file a node saves
-  its mempool to and fee estimation are not.
 - **Signet, output descriptors, Miniscript and MuSig2.**
 - **Signing with Schnorr signatures, `SIGHASH_UTXOS` and token outputs of
   Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature, of one key
@@ -71,8 +61,7 @@ storage.
   of an output and its address are read: see [Bitcoin Cash](#bitcoin-cash).
 - **The adaptive block size limit of Bitcoin Cash in the message limits.**
   Bitcoin Cash Node raises its block size limit when blocks fill up, and
-  takes a block message of twice that limit. Validation follows that limit
-  (`Haskoin.Validation.BitcoinCashNode.Abla`), but the reader of messages has
+  takes a block message of twice that limit. The reader of messages has
   fixed numbers for a block of 32 MB: `maxBlockSize`, and `maxMessageSize` of
   64,000,000 bytes. No block is near them today. When the limit of the chain
   rises, set larger numbers in your copy of the network: see
@@ -238,7 +227,7 @@ does not hold it is refused at its first header rather than trusted. A
 Bitcoin Core node would follow a reorganisation past the anchor and this
 library would not; one is out of reach, as it means redoing all the work of
 the chain since November 2021. On Bitcoin Cash the anchors are checkpoints
-of Bitcoin Cash Node already. See [Validation](#validation).
+of Bitcoin Cash Node already.
 
 A network made by a record update of one of the library's, such as
 `btc {name = "mynet", ...}`, keeps its `anchor`, and so its checkpoint: a
@@ -644,7 +633,7 @@ print (opName btc OP_SUBSTR, opName bch OP_SUBSTR)
 ```
 
 Which opcodes a chain enables, and what each does, is a matter for the script
-interpreter of that chain: see [Validation](#validation).
+interpreter of that chain, which is the node's.
 
 `payToWitnessScriptAddress` and `payToNestedScriptAddress` give the P2WSH and
 P2SH-P2WSH addresses of a script. `payToNestedScriptAddress` takes the network
@@ -741,7 +730,7 @@ transaction for each of them, by its design.
 ### Judging a transaction without a node
 
 A full node checks a transaction by running the script of every coin that
-it spends, and so does [Validation](#validation). But most of what makes a
+it spends. But most of what makes a
 transaction bad needs no script. `Haskoin.Transaction.Judge`, a separate
 import, checks that, from the transaction and the outputs it spends: a
 coin that is not there, more paid than is held, a lock time that has not
@@ -775,8 +764,7 @@ stranger it is a claim that nothing here supports.
 
 This is not validation. A transaction that passes may still be one that no
 node takes: a script that fails, a fee too low, a conflict with another
-transaction. To know what a node would answer, give the coins and the state
-of the chain to `validateTransaction`.
+transaction. To know what a node would answer, ask a node.
 
 ### Coin selection and fees
 
@@ -1246,312 +1234,6 @@ tree with nothing: it returns the root that the tree builds, for a caller that
 compares it with a root itself. The header and the number of transactions are
 claims of the sender, which the caller must check.
 
-### Validation
-
-`Haskoin.Validation`, a separate import, decides whether a transaction or a
-block is valid as a full node decides it: by the rules of Bitcoin Core 32.1
-on the Bitcoin networks, and of Bitcoin Cash Node 29.2.0 on the Bitcoin Cash
-networks, scripts included. Each chain has a script interpreter of its own,
-ported from the node line by line. The code is pure: you hand it the
-transaction or the block, the coins that it spends and where the chain
-stands, and it answers with the reason of the node, such as
-`bad-txns-inputs-missingorspent`, or with what to change in your set of
-coins. It reads no disk and keeps no state.
-
-It carries only the rules of today: Taproot on Bitcoin, the upgrade of May
-2026 on Bitcoin Cash. Each network has an **anchor**, the first block mined
-under those rules, whose height and hash are a field of the `Network`
-(`anchor`). A block below the anchor is applied to the coins without its
-scripts, on the strength of the work of the chain that leads from it to the
-anchor, which the header chain holds as a checkpoint; the anchor and every
-block above it are validated in full. On the regtest of Bitcoin Cash a few
-rules start at the heights where Bitcoin Cash Node starts them there
-(`lateRules`: relative lock times at 576, `OP_CHECKLOCKTIMEVERIFY` at 1351,
-no height in the coinbase), so that the library and a regtest node agree on
-every block.
-
-This example is a complete program. It mines block 1 of a regtest chain,
-validates it and applies it to an empty set of coins, then asks whether a
-node would relay a transaction that spends the new coin in block 2.
-
-```haskell
-{-# LANGUAGE OverloadedRecordDot #-}
-{-# LANGUAGE OverloadedStrings #-}
-
-module Main (main) where
-
-import Haskoin
-import Haskoin.Validation
-import Haskoin.Validation.UtxoMap
-
-main :: IO ()
-main = do
-  let net = btcRegTest
-      genesis = net.genesisHeader
-      -- Block 1: a coinbase that starts with its height (BIP 34) and pays
-      -- 50 coins to the hash of a made-up key.
-      payee = encodeSerial (PayPKHash "1111111111111111111111111111111111111111")
-      noCoin = OutPoint "0000000000000000000000000000000000000000000000000000000000000000" 0xffffffff
-      coinbase = Tx 2 [TxIn noCoin "\x51\x00" 0xffffffff] [TxOut 5000000000 payee] [] 0
-  root <- either fail pure (buildMerkleRoot [txHash coinbase])
-  let draft = BlockHeader 0x20000000 (headerHash genesis) root (genesis.timestamp + 600) genesis.bits 0
-  header <- maybe (fail "no nonce meets the target") pure (mineBlock net 0 draft)
-  let block = Block header [coinbase]
-
-  -- The header goes into the header chain first, which checks its work.
-  let (result, headers) = runHeaderMemory (connectBlocks net (header.timestamp + 60) [header]) (initialChain net)
-  _ <- either fail pure result
-
-  -- Where the chain stands for block 1, read from the header chain.
-  let coins = emptyUtxoMap
-  ctx <- either fail pure (evalHeaderMemory (blockContext (genesisNode net) (utxoMapView coins) block) headers)
-
-  -- Validate block 1, and apply it to the coins.
-  done <-
-    either (fail . show . invalidBlockReason) pure $
-      processBlock net (genesisState net) ctx (utxoMapView coins) block
-  let coins1 = applyChanges done.changes coins
-  print (done.validated, done.fees, utxoMapSize coins1)
-  -- => (True,0,1)
-
-  -- A transaction that spends the new coin in block 2. A coin of a coinbase
-  -- must wait 100 blocks.
-  let spend = Tx 2 [TxIn (OutPoint (txHash coinbase) 0) "" 0xffffffff] [TxOut 4999990000 payee] [] 0
-  best <- maybe (fail "no block 1") pure (evalHeaderMemory (getBlockHeader (headerHash header)) headers)
-  txCtx <- either fail pure (evalHeaderMemory (transactionContext best (utxoMapView coins1) spend) headers)
-  case validateTransaction net txCtx (utxoMapView coins1) spend of
-    Left refusal -> print (invalidTxReason refusal)
-    Right accepted -> print accepted.fee
-  -- => "bad-txns-premature-spend-of-coinbase"
-```
-
-What to keep between blocks:
-
-- **The coins.** `Haskoin.Validation.UtxoMap` keeps them in memory, for
-  tests and small tools such as this one. A program that follows a main
-  network keeps them in a database: it reads the coins that a block spends
-  into a function, the `UtxoView`, and writes back the `changes` of the
-  result, which also undo the block in a reorganisation.
-- **The `ChainState`** that `processBlock` returns, for the next block. It
-  holds the adaptive block size limit of Bitcoin Cash. Start from
-  `genesisState`, or from `anchorState` with a set of coins taken at the
-  anchor.
-
-`validateTransaction` holds a transaction to the rules of relay of the node
-with its default settings, scripts included, but leaves out what needs a
-mempool: conflicts, replacement, packages and the fee rate of a full
-mempool. `processBlockParallel` runs the scripts of a block on every core,
-and `processBlockSkipping` does not run again those of transactions that
-your mempool has checked. The modules of each chain, such as
-`Haskoin.Validation.BitcoinCore.Policy`, have every option of their node.
-Import them qualified, as their names repeat from one chain to the other.
-
-`processBlockHybrid` takes, besides, the tip (`BlockNode`) of your best
-valid header chain, which must hold the block, and runs no script for a
-block buried under more than `hybridDepth` (100) blocks of it, once that
-chain has the minimum chain work of the network; every other rule, the
-coins and the Merkle root are checked at every depth, and the result says
-which checks the block got (`level`). That is faster than full validation
-and weaker against miners with most of the work: see
-[`doc/validation`](doc/validation/README.md) before you choose it.
-
-`Haskoin.Validation.NodeFiles` reads the block and undo files of a node of
-either chain, and `Haskoin.Validation.NodeFiles.ChainMap` maps its main
-chain from them: where each block and its undo record is, in about 260
-bytes a block, so that a program can import a chain from the files of a
-node without replaying it.
-
-Both were checked against the files of real main-network nodes with
-`haskoin-node-files`, a small program of this package that is built only
-with its flag `tools` (`stack build --flag haskoin-core:tools`):
-`haskoin-node-files map btc ~/.bitcoin/blocks` prints the map of a node's
-chain, and `haskoin-node-files hash btc ~/.bitcoin/blocks 0 100000` the
-commitment to the coin set at block 100,000 from the undo records, to
-compare with `bitcoin-cli gettxoutsetinfo muhash 100000`. The section
-"Checked against mainnet" of [`doc/validation`](doc/validation/README.md)
-gives the runs and their results.
-
-A network also pins commitments to its set of coins (`utxoCommitments`),
-with which a set loaded from elsewhere can be checked
-(`anchorStateFromSnapshot`, `verifySnapshot`). In this release the lists of
-Bitcoin (11 entries), Bitcoin Cash (the parent of the anchor) and testnet4
-are filled, each read from one node; the testnet4 values were also computed
-again from the node's block files by haskoin-core's own code, and agree. The
-lists of the testnet3 networks and of the regtests are empty.
-
-[`doc/validation`](doc/validation/README.md) describes the design: the
-anchors and where their hashes come from, the order of the checks of each
-node, the commitments to the coin set, the tests, and the invariants of the
-code with what enforces each.
-
-### The mempool of Bitcoin Cash Node
-
-`Haskoin.Validation.BitcoinCashNode.Mempool.*` keeps a mempool as Bitcoin
-Cash Node 29.2.0 keeps it, to relay transactions exactly as the node does:
-its pool, the acceptance of a transaction with the node's reject reasons and
-codes, double-spend proofs, the orphan transactions, and the tracking of
-which peer to ask for which transaction. The pool is a value: each step
-takes it and returns a new one, and the clock and the coins of the chain are
-arguments.
-
-```haskell
-{-# LANGUAGE OverloadedRecordDot #-}
-import Data.Int (Int64)
-import Data.Text (Text)
-import Haskoin.Network.Constants (bch)
-import Haskoin.Transaction.Common (Tx)
-import Haskoin.Validation.BitcoinCashNode.Mempool.Accept
-import Haskoin.Validation.BitcoinCashNode.Mempool.Pool
-import Haskoin.Validation.BitcoinCashNode.Policy (defaultPolicy)
-import Haskoin.Validation.BitcoinCashNode.Transaction (rejectReason)
-import Haskoin.Validation.Common (ChainContext, UtxoView)
-
--- | Offer a transaction to the mempool at this time: the new pool, and the
--- reject reason of the node if it refused it.
-offer :: UtxoView -> ChainContext -> Int64 -> Tx -> Pool -> (Pool, Maybe Text)
-offer coins context now tx pool = (result.pool, either (Just . reason) (const Nothing) result.outcome)
-  where
-    env =
-      AcceptEnv
-        { policy = defaultPolicy,
-          network = bch,
-          context,
-          coins,
-          maxMempool = defaultMaxMempool,
-          expiry = defaultMempoolExpiry,
-          now,
-          doubleSpendProofs = True
-        }
-    result = acceptToMemoryPool env (defaultAcceptOptions now) tx pool
-    reason r = rejectReason r.reason
-```
-
-Its pool differs from Bitcoin Core's: no ancestor limits, no replacement,
-no package mining; on a reorganisation it takes every transaction again.
-[`doc/validation/mempool-bitcoin-cash-node.md`](doc/validation/mempool-bitcoin-cash-node.md)
-says what it is, what is ported, and how exact each part is.
-### The mempool of Bitcoin Core
-
-`Haskoin.Validation.BitcoinCore.Mempool.*`, separate imports, are the
-mempool of Bitcoin Core 32.1 as values, in two layers as in the node.
-
-`Mempool.Pool` is the pool: the cluster mempool, which keeps the
-transactions that could be mined in the order a miner would take them.
-From that one order come the block template, what a full mempool evicts,
-the fee rate under which nothing enters, and the comparison that decides a
-replacement by fee.
-
-`Mempool.Accept` is what decides whether a transaction may enter, and
-answers what the node answers, with its reject strings and their details:
-`acceptToMemoryPool` for a transaction, `processNewPackage` for a package
-(`submitpackage`), `testMempoolAccept` (`testmempoolaccept`) and
-`broadcastTransaction` (`sendrawtransaction`). Each takes the relay rules
-(a `Policy`), the pool, the coins of the chain at the tip, where the chain
-stands and the time, and gives the verdict and the pool after it:
-conflicts and replacement by fee, packages and package replacement, TRUC
-transactions, ephemeral dust, the fee rate of a full pool, expiry and
-eviction. Make the pool with `newPool (poolOptionsFor policy)`, so that the
-two layers have the same settings. `Mempool.Reorg` does what blocks do to
-the pool (`connectBlock`, `disconnectBlock`, `maybeUpdateMempoolForReorg`),
-and `Mempool.TxDownload` with `Mempool.Orphanage` and `Mempool.TxRequest`
-decides which transactions to fetch from peers and which orphans to keep.
-
-A program that follows a node of its own, such as a block explorer fed by
-the node's RPC or ZMQ notices, can set `trusted` in the `AcceptContext`
-(on Bitcoin Cash, in the `AcceptOptions`). The pool then takes the node's
-word for what the node has checked: no scripts, no standard rules, no fee
-rules, and on Bitcoin no rules of replacement by fee. It still refuses a
-transaction whose coins it does not have, a conflict that is no
-replacement, and what breaks its limits. Never set it for a transaction
-from a peer or a client. The header of each `Mempool.Accept` lists what is
-skipped and what is kept.
-
-The example below uses the pool alone, which takes whatever it is given
-(`addUnchecked`): a program that follows a network adds through
-`acceptToMemoryPool`.
-
-The pool does not change in place: every operation returns a new pool, and
-a change under evaluation (`openChangeSet`) leaves the pool it was opened on
-as it was, so giving a change up is dropping a value. Import the module
-qualified: its names are those of the node, and some are short.
-
-```haskell
-{-# LANGUAGE ImportQualifiedPost #-}
-{-# LANGUAGE OverloadedRecordDot #-}
-
-import Data.ByteString qualified as B
-import Haskoin
-import Haskoin.Validation.BitcoinCore.Mempool.FeeFrac (FeeFrac (..), compareChunks)
-import Haskoin.Validation.BitcoinCore.Mempool.Pool qualified as Mempool
-
-main :: IO ()
-main = do
-  empty <- either (fail . show) return (Mempool.newPool Mempool.defaultPoolOptions)
-  let coin n = OutPoint (TxHash (sha256 (B.singleton n))) 0
-      spend from value = Tx 2 [TxIn from B.empty 0xffffffff] [TxOut value (B.pack [0x51])] [] 0
-      -- The fee, the time, the height of the chain and the rest of what
-      -- the node keeps with a transaction.
-      entry tx fee = Mempool.NewEntry tx fee 0 800000 0 False 0 (Mempool.LockPoints 0 0 Nothing)
-      add tx fee pool = either (error . show) snd (Mempool.addUnchecked (entry tx fee) pool)
-      -- A parent that pays little, its child that pays for both, and a
-      -- transaction alone.
-      parent = spend (coin 1) 100000
-      child = spend (OutPoint (txHash parent) 0) 90000
-      alone = spend (coin 2) 100000
-      pool = add alone 3000 (add child 10000 (add parent 100 empty))
-
-  -- The order of mining: chunks, with their fee and weight.
-  print [(length chunk, rate.fee, rate.size) | (chunk, rate) <- Mempool.miningChunks pool]
-  -- => [(2,10100,488),(1,3000,244)]
-
-  -- What a full pool evicts first.
-  print (fmap (map (.fee) . fst) (Mempool.worstChunk pool))
-  -- => Just [3000]
-
-  -- A replacement of the parent: stage it with the removal of what it
-  -- conflicts with, compare the diagrams, then apply the change or drop it.
-  old <- maybe (fail "not in the pool") return (Mempool.lookupTxid (txHash parent) pool)
-  let rival = spend (coin 1) 95000
-      judge fee = do
-        (_, staged) <- Mempool.stageAddition (entry rival fee) (Mempool.openChangeSet pool)
-        let change = foldl (flip Mempool.stageRemoval) staged (Mempool.descendants old pool)
-        (before, after) <- fst (Mempool.chunksForRbf change)
-        return (compareChunks after before, Mempool.poolSize (fst (Mempool.applyChangeSet change)))
-  print (judge 5000)
-  -- => Right (Just LT,2)
-  print (judge 11000)
-  -- => Right (Just GT,2)
-
-  -- The pool the changes were staged on is as it was.
-  print (Mempool.poolSize pool)
-  -- => 3
-```
-
-`removeForBlock` takes out what a block confirmed and what conflicts with
-it; `expire` and `trimToSize` are the two halves of the node's
-`LimitMempoolSize`; `getMinFee` is the fee rate that a full pool asks for,
-with its decay; `assembleBlock` is the block template; `removeForReorg` and
-`updateTransactionsFromBlock` put a pool back in order after a
-reorganisation; `check` is the consistency check of the node. Every removal
-comes back with its reason.
-
-The order of mining and of eviction, the chunk fee rates, the diagrams, the
-memory that the node counts and the minimum fee are those of a node, and are
-tested against one. The one exception is a cluster so tangled that the node
-cannot prove its order best within its budget: its order is then a valid
-one that depends on a random seed, in the node and here.
-[`doc/validation/mempool-bitcoin-core.md`](doc/validation/mempool-bitcoin-core.md)
-says what a cluster mempool is, the rules of acceptance, the calls a
-program makes when a transaction or a block arrives, what is exact and
-what is not, and how it is tested.
-
-The rules of Bitcoin were audited against Bitcoin Core 32.1: the source of
-the node read beside the port, check by check, and random scripts,
-transactions at every limit, blocks and changed bytes run against a regtest
-node, which found none that the two judge differently.
-[`doc/validation/audit-bitcoin-core.md`](doc/validation/audit-bitcoin-core.md)
-says what was compared and what was not.
-
 ### Peer-to-peer messages
 
 The library encodes and decodes messages. Moving the bytes is up to you.
@@ -1892,8 +1574,6 @@ modules you need, or to import it qualified.
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
 | `Haskoin.Crypto.ChaCha20Poly1305`      | ChaCha20-Poly1305 and the rekeying ciphers of BIP 324 (separate)      |
 | `Haskoin.Crypto.SipHash`               | SipHash-2-4 of both nodes (separate import)                           |
-| `Haskoin.Crypto.MuHash`                | MuHash3072, the coin set hash of Bitcoin Core (separate import)       |
-| `Haskoin.Crypto.EcMultiset`            | The EC multiset hash of Bitcoin Cash Node (separate import)           |
 | `Haskoin.Network`                      | Network constants, P2P messages, Bloom filters                        |
 | `Haskoin.Network.Bloom.Rolling`        | The rolling Bloom filter of both nodes (separate import)              |
 | `Haskoin.Network.CompactBlock`         | Compact blocks of BIP 152: short ids, make, rebuild (separate)        |
@@ -1907,15 +1587,6 @@ modules you need, or to import it qualified.
 | `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                    |
 | `Haskoin.Util.Direct`                  | Serializers run straight on a buffer (separate import)                |
 | `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)         |
-| `Haskoin.Validation`                   | Validation of transactions and blocks (separate import)               |
-| `Haskoin.Validation.UtxoMap`           | A set of coins in memory, for tests and tools (separate import)       |
-| `Haskoin.Validation.Common`            | `UtxoView`, `ChainContext` and the shared types (separate import)     |
-| `Haskoin.Validation.UtxoHash`          | The running hash of the coin set of a network (separate import)       |
-| `Haskoin.Validation.Anchor`            | The anchor of validation of a network (separate import)               |
-| `Haskoin.Validation.Snapshot`          | `dumptxoutset` snapshots of the coin set, read and written (separate) |
-| `Haskoin.Validation.NodeFiles.*`       | The block and undo files of a node, and the map of its chain          |
-| `Haskoin.Validation.BitcoinCore.*`     | Rules, interpreter and mempool of Bitcoin Core (separate imports)     |
-| `Haskoin.Validation.BitcoinCashNode.*` | Rules, interpreter, ABLA and mempool of Bitcoin Cash Node (separate)  |
 
 ## Security notes
 
@@ -1941,7 +1612,7 @@ test network before you use it on mainnet.
   unsigned. To accept others, set `acceptedSigHashes` on the `Signer`.
 - **Verification.** `verifyStdTx` checks the signatures of the standard templates,
   and that outputs do not exceed inputs. It is not a script interpreter and does
-  not apply every consensus rule: `validateTransaction` does. It answers `True` only for inputs in a form
+  not apply every consensus rule: only a node does. It answers `True` only for inputs in a form
   that Bitcoin Core relays. It answers `False` for a script that it does not
   read, and for an input that a block may hold and that nodes do not relay: a
   signature with a high S, a key in the hybrid form, an input script with a
@@ -2040,19 +1711,7 @@ Some tests check the library against a real node on regtest, Bitcoin Core
 - the library signs the PSBTs that Bitcoin Core makes, for every kind of coin,
   and Bitcoin Core accepts the transactions; twelve wallets sign a PSBT of
   nine coins, and the library must combine, finalize and extract it as
-  Bitcoin Core does (`PsbtSpec`);
-- validation gives the verdict and the reject string of the node for
-  transactions and blocks built to pass or to break one rule
-  (`Validation.BitcoinCore.CoreSpec` and `CoreScriptSpec`,
-  `Validation.BitcoinCashNode.NodeSpec`);
-- the commitment to the coin set is the one that the node prints at every
-  height of a chain (the `UtxoHashSpec` of each chain);
-- a differential fuzzer generates transactions and blocks by the grammar of
-  scripts, coins and blocks, and compares the verdict and the reason of the
-  library with those of the node, for 1,000 cases of each kind in the test
-  suite (the `FuzzSpec` of each chain), and as many as asked with
-  `scripts/fuzz.sh core mempool 100000` (see
-  [doc/validation/fuzzing.md](doc/validation/fuzzing.md)).
+  Bitcoin Core does (`PsbtSpec`).
 
 They need rootless [Podman](https://podman.io/) on Linux: each group of
 these tests starts a node of its own in a container, through
@@ -2062,16 +1721,6 @@ which downloads Ubuntu and the node and takes a minute or two; after that a
 node starts in a few seconds. Without Podman these tests are pending, and
 say why; set `PODMAN_TEST_SKIP` to leave them out on purpose. The images and
 the RPC clients are in `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs`.
-
-Three sets of test vectors of the nodes are too large to ship. Their tests
-are pending unless an environment variable says where they are:
-
-```sh
-# script_assets_test.json, of https://github.com/bitcoin-core/qa-assets (unit_test_data)
-HASKOIN_CORE_SCRIPT_ASSETS=$HOME/qa-assets/unit_test_data/script_assets_test.json haskell-dev test Interpreter
-# a checkout of Bitcoin Cash Node 29.2.0: its VMB tests and its big integer vectors
-HASKOIN_BCHN_SOURCE=$HOME/bitcoin-cash-node haskell-dev test Vmb Number
-```
 
 `data/psbt_complex_core32.json` comes from such a node. To make a new one, run
 the tests with the path of the file in `HASKOIN_COMPLEX_PSBT`, and format it
@@ -2093,11 +1742,7 @@ through `runPutS` and `runGetS`, and through `encodeSerial` and `decodeSerial`,
 and the hashing of transactions and headers. The group `headers` times
 `connectBlocks` on a batch of 2,000 headers, the most that a `headers` message
 holds, on top of a Bitcoin Cash chain of 100,000 that uses the aserti3-2d
-difficulty rule, the case where a node syncing headers spends its time. The
-groups `validation` and `bchn-validation` validate whole blocks of the main
-networks of Bitcoin and of Bitcoin Cash, every script included, on one core,
-and `utxo-hash` times the commitment to the coin set: the cost of a coin in
-each multiset hash, and of a commitment. The group `merkle` times
+difficulty rule, the case where a node syncing headers spends its time. The group `merkle` times
 `buildMerkleRoot` over 2,000 transaction hashes, and `hash2`, the hash of one
 pair of nodes, next to the same hash written through `runPutS`. The group
 `framing` times what a node does for each message: the frame of a `getdata`
@@ -2166,36 +1811,6 @@ library. To time an old release itself, check out its tag, copy `bench/` and
 the `benchmarks` section of `package.yaml` into it, and give
 `scriptToAddressBS` and the functions around it the `Ctx` argument that
 releases before 2.0.0 take.
-
-The group `mempool` times the cluster mempool
-([The mempool of Bitcoin Core](#the-mempool-of-bitcoin-core)) on a pool of
-2,000 and on a pool of 200,000 transactions, the scale of a full mempool.
-A change touches the clusters it names and the indexes of
-the pool, so the cost should grow with the logarithm of the size and no
-faster. At `-O1`, on one core of a desktop:
-
-| Operation                                                 | 2,000    | 200,000  |
-| --------------------------------------------------------- | -------- | -------- |
-| Add a transaction alone                                   | 5.8 μs   | 9.2 μs   |
-| Add a transaction to a cluster of 15                      | 82 μs    | 105 μs   |
-| Remove a transaction and its 14 descendants               | 54 μs    | 102 μs   |
-| Replace them: stage, compare the diagrams, apply          | 74 μs    | 131 μs   |
-| The minimum fee, with the memory count                    | 14 ns    | 20 ns    |
-| Remove the 1,000 best transactions for a block            | 19 ms    | 109 ms   |
-| A block template of 4,000,000 weight units                | 0.7 ms   | 63 ms    |
-
-The template of the smaller pool is the whole pool; that of the larger one
-is a full block. Ordering a cluster of 64 transactions from
-nothing takes 71 μs. The benchmark peaks at 635 MB of memory with the
-larger pool, its transactions included.
-
-The group `acceptance into a pool of 200,000` times the relay rules on that
-pool, scripts included, as a node runs them for each transaction it
-receives (`acceptToMemoryPool`, `processNewPackage`): about 41 μs for a
-transaction with no parent in the pool (24,000 a second on one core), 83 μs
-for one that replaces another, and 174 μs for a parent that pays no fee
-with the child that pays for it. These were taken on a machine that was
-busy, and move by a third from one run to the next.
 
 ### Contributing
 
