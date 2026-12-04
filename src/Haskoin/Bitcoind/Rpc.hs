@@ -187,7 +187,7 @@ authorization = \case
         let line = C.takeWhile (\c -> c /= '\n' && c /= '\r') contents
          in if C.elem ':' line
               then return (Right (basic line))
-              else return (Left (RpcCannotConnect ("the cookie file " <> T.pack path <> " holds no user and password")))
+              else return (Left (RpcCannotConnect ("the cookie file " <> T.pack path <> " holds no password")))
   where
     basic userPass = "Basic " <> extractBase64 (encodeBase64' userPass)
 

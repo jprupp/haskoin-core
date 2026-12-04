@@ -53,6 +53,32 @@ extra-source-files:
     data/taproot_mainnet_spends.json
     data/bip39_wordlist.txt
     data/slip39_wordlist.txt
+    data/bitcoind/bchn-getblockchaininfo.json
+    data/bitcoind/bchn-getblockheader.json
+    data/bitcoind/bchn-getmempoolentry.json
+    data/bitcoind/bchn-getnetworkinfo.json
+    data/bitcoind/bchn-getrawmempool.json
+    data/bitcoind/bchn-getrpcinfo.json
+    data/bitcoind/bchn-gettxoutsetinfo.json
+    data/bitcoind/bchn-getzmqnotifications.json
+    data/bitcoind/bchn-testmempoolaccept-dup.json
+    data/bitcoind/bchn-testmempoolaccept-ok.json
+    data/bitcoind/bchn-testmempoolaccept-unsigned.json
+    data/bitcoind/bchn-uptime.json
+    data/bitcoind/core-getblockchaininfo.json
+    data/bitcoind/core-getblockheader.json
+    data/bitcoind/core-getmempoolentry.json
+    data/bitcoind/core-getnetworkinfo.json
+    data/bitcoind/core-getrawmempool-seq.json
+    data/bitcoind/core-getrawmempool.json
+    data/bitcoind/core-getrpcinfo.json
+    data/bitcoind/core-gettxoutsetinfo.json
+    data/bitcoind/core-getzmqnotifications.json
+    data/bitcoind/core-testmempoolaccept-dup.json
+    data/bitcoind/core-testmempoolaccept-ok.json
+    data/bitcoind/core-testmempoolaccept-two.json
+    data/bitcoind/core-testmempoolaccept-unsigned.json
+    data/bitcoind/core-uptime.json
     README.md
     CHANGELOG.md
 
@@ -175,6 +201,9 @@ test-suite spec
       Haskoin.Address.Bech32Spec
       Haskoin.Address.CashAddrSpec
       Haskoin.AddressSpec
+      Haskoin.Bitcoind.FakeServer
+      Haskoin.Bitcoind.RpcSpec
+      Haskoin.Bitcoind.ZmqSpec
       Haskoin.BlockSpec
       Haskoin.Crypto.HashSpec
       Haskoin.Crypto.Keys.ExtendedSpec
@@ -216,6 +245,8 @@ test-suite spec
     , crypton >=1.0.0
     , data-default >=0.7.1.1
     , deepseq >=1.4.4.0
+    , directory >=1.3
+    , filepath >=1.4
     , hashable >=1.3.0.0
     , haskoin-core
     , hspec >=2.10.0

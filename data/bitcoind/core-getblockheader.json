@@ -1,0 +1,17 @@
+{
+  "hash": "73ee62ef8abbbd0242fc8ce18ded4f9093957c6674ae25f466cb9c1cb7e752fe",
+  "confirmations": 1,
+  "height": 101,
+  "version": 536870912,
+  "versionHex": "20000000",
+  "merkleroot": "43a4bb05d37c04e739b759ce47c6d5fe068ad4ba94e08cf0ba775a09b6c12c0f",
+  "time": 1796384023,
+  "mediantime": 1796384022,
+  "nonce": 0,
+  "bits": "207fffff",
+  "target": "7fffff0000000000000000000000000000000000000000000000000000000000",
+  "difficulty": 4.656542373906925e-10,
+  "chainwork": "00000000000000000000000000000000000000000000000000000000000000cc",
+  "nTx": 1,
+  "previousblockhash": "3c6b65c335b03255cc7f21f8af2172922f722a3f57c6b430750b6d616ea19e11"
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "type": "pubhashblock",
+    "address": "tcp://127.0.0.1:28332"
+  },
+  {
+    "type": "pubhashds",
+    "address": "tcp://127.0.0.1:28332"
+  },
+  {
+    "type": "pubhashtx",
+    "address": "tcp://127.0.0.1:28333"
+  },
+  {
+    "type": "pubrawblock",
+    "address": "tcp://127.0.0.1:28332"
+  },
+  {
+    "type": "pubrawds",
+    "address": "tcp://127.0.0.1:28332"
+  },
+  {
+    "type": "pubrawtx",
+    "address": "ipc:///tmp/z.sock"
+  }
+]

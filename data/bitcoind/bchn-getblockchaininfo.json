@@ -1,0 +1,24 @@
+{
+  "chain": "regtest",
+  "blocks": 101,
+  "headers": 101,
+  "bestblockhash": "6c48f05618316c81595465923caee827aa3eb75cca840c9028e873b8d4ca02cd",
+  "difficulty": 4.656542373906925e-10,
+  "mediantime": 1796384022,
+  "verificationprogress": 1,
+  "initialblockdownload": false,
+  "chainwork": "00000000000000000000000000000000000000000000000000000000000000cc",
+  "size_on_disk": 23103,
+  "pruned": false,
+  "upgrade_status": {
+    "name": "May 2027 Upgrade (regtestnet)",
+    "mempool_activated": false,
+    "mempool_activation_mtp": 1810382400,
+    "block_preactivation_height": null,
+    "block_preactivation_hash": null,
+    "block_postactivation_height": null,
+    "block_postactivation_hash": null,
+    "software_expiration_time": 1810382400
+  },
+  "warnings": ""
+}

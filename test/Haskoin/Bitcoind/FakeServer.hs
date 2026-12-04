@@ -1,0 +1,117 @@
+{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | Servers on a Unix socket for the specs of the clients of a node, which
+-- play the node's side from a script: an HTTP server that answers each
+-- request with bytes of its choice, and a ZeroMQ publisher that greets,
+-- takes the subscriptions and sends messages. They check the clients'
+-- side of the conversation without a node, in milliseconds; the specs with
+-- the nodes in Podman check the nodes' side.
+module Haskoin.Bitcoind.FakeServer
+  ( withSocketFolder,
+    withHttpServer,
+    withPublisher,
+    Publisher (..),
+  )
+where
+
+import Control.Concurrent (forkIO, killThread)
+import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
+import Control.Exception (bracket, finally, try)
+import Control.Monad (forever, replicateM)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
+import Data.ByteString.Char8 qualified as C
+import Haskoin.Bitcoind.Endpoint (receiveExactly)
+import Haskoin.Bitcoind.Zmq.Wire (Command (..), Frame (..), encodeCommand, encodeFrame, greeting)
+import Network.Socket
+import Network.Socket.ByteString (recv, sendAll)
+import System.Directory (createDirectory, getTemporaryDirectory, removeDirectoryRecursive)
+import System.FilePath ((</>))
+import System.IO.Error (isAlreadyExistsError)
+
+-- | A new folder of the temporary folder, removed after the action. The
+-- first free name is taken: 'createDirectory' fails on a name that exists,
+-- so test processes that run at once never share a folder.
+withSocketFolder :: (FilePath -> IO a) -> IO a
+withSocketFolder act = do
+  tmp <- getTemporaryDirectory
+  bracket (fresh tmp (0 :: Int)) removeDirectoryRecursive act
+  where
+    fresh tmp n = do
+      let dir = tmp </> ("haskoin-bitcoind-" <> show n)
+      try (createDirectory dir) >>= \case
+        Right () -> return dir
+        Left e
+          | isAlreadyExistsError e -> fresh tmp (n + 1)
+          | otherwise -> ioError e
+
+-- | A listening socket at a path, served by a thread for the action.
+serving :: FilePath -> (Socket -> IO ()) -> IO a -> IO a
+serving path serve act =
+  bracket (socket AF_UNIX Stream defaultProtocol) close $ \listener -> do
+    bind listener (SockAddrUnix path)
+    listen listener 8
+    t <- forkIO . forever $ do
+      (conn, _) <- accept listener
+      serve conn `finally` close conn
+    act `finally` killThread t
+
+-- | An HTTP server at a socket of a new folder: each request, read whole
+-- by its @Content-Length@, is given to a function, whose bytes are sent
+-- back before the connection is closed.
+withHttpServer :: (ByteString -> IO ByteString) -> (FilePath -> IO a) -> IO a
+withHttpServer answer act = withSocketFolder $ \dir -> do
+  let path = dir </> "rpc.sock"
+  serving path (\conn -> readRequest conn B.empty >>= answer >>= sendAll conn) (act path)
+  where
+    readRequest conn got = do
+      let (headers, rest) = B.breakSubstring "\r\n\r\n" got
+      case (B.null rest, contentLength headers) of
+        (False, Just n) | B.length rest - 4 >= n -> return got
+        _ ->
+          recv conn 65536 >>= \case
+            chunk
+              | B.null chunk -> return got
+              | otherwise -> readRequest conn (got <> chunk)
+    contentLength headers =
+      case [C.drop 15 l | l <- C.lines (C.filter (/= '\r') headers), "Content-Length:" `B.isPrefixOf` l] of
+        [v] -> fst <$> C.readInt (C.dropWhile (== ' ') v)
+        _ -> Nothing
+
+-- | What a scripted publisher saw, and what it does.
+data Publisher = Publisher
+  { -- | how many subscriptions to read before the script runs
+    subscriptions :: !Int,
+    -- | the socket type that it says in its READY
+    socketType :: !ByteString,
+    -- | the frames that it sends after the subscriptions, as bytes, before
+    -- it closes the connection
+    script :: ![ByteString]
+  }
+
+-- | A ZeroMQ publisher at a socket of a new folder, which serves each
+-- connection with a script, and gives the action the path and an action
+-- that waits for the subscriptions of the first connection.
+withPublisher :: Publisher -> (FilePath -> IO [ByteString] -> IO a) -> IO a
+withPublisher p act = withSocketFolder $ \dir -> do
+  let path = dir </> "zmq.sock"
+  subs <- newEmptyMVar
+  let serve conn = do
+        sendAll conn greeting
+        _ <- receiveExactly conn 64
+        -- the READY of the subscriber: a command frame of a short size
+        _ <- readShortFrame conn
+        sendAll conn (encodeFrame (Frame True False (encodeCommand (Command "READY" [("Socket-Type", p.socketType)]))))
+        got <- replicateM p.subscriptions (readShortFrame conn)
+        _ <- tryPutMVar subs got
+        mapM_ (sendAll conn) p.script
+  serving path serve (act path (readMVar subs))
+  where
+    readShortFrame conn = do
+      header <- receiveExactly conn 2
+      case header of
+        Just h -> maybe B.empty id <$> receiveExactly conn (fromIntegral (B.index h 1))
+        Nothing -> return B.empty

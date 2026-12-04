@@ -1,0 +1,8 @@
+[
+  {
+    "txid": "11f6d3944aca4e57709e5ffad8d66614ec61d4274494c309d24e7707b1517e5e",
+    "allowed": false,
+    "reject-reason": "16: mandatory-script-verify-flag-failed (Operation not valid with the current stack size)",
+    "reject-details": "mandatory-script-verify-flag-failed (Operation not valid with the current stack size)"
+  }
+]

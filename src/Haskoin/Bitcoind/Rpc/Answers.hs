@@ -38,7 +38,8 @@
 -- * The size of a transaction of the mempool is its virtual size
 --   (@vsize@) in Bitcoin Core, which weighs the witness less, and its size
 --   in bytes (@size@) in Bitcoin Cash Node, which has no witness
---   ('EntrySize').
+--   ('EntrySize'). @testmempoolaccept@ of Bitcoin Cash Node gives both,
+--   equal; Bitcoin Core never gives @size@.
 -- * @reject-reason@ of @testmempoolaccept@ starts with the code of the
 --   rejection in Bitcoin Cash Node (@16: mandatory-script-verify-flag-failed …@)
 --   and not in Bitcoin Core; the reason is kept as the node gives it.
@@ -354,16 +355,17 @@ readMempoolEntry = run $ withObject "getmempoolentry" $ \o -> do
   spentBy <- o .: "spentby" >>= listOf txHash
   return MempoolEntry {..}
 
--- | The size of a transaction of the mempool: @vsize@ in Bitcoin Core,
--- @size@ in Bitcoin Cash Node.
+-- | The size of a transaction of the mempool: @size@ in Bitcoin Cash Node,
+-- which @testmempoolaccept@ of Bitcoin Cash Node also gives as @vsize@,
+-- with the same value; @vsize@ alone in Bitcoin Core.
 entrySize :: Object -> Parser EntrySize
 entrySize o = do
-  virtual <- o .:? "vsize"
   bytes <- o .:? "size"
-  case (virtual, bytes) of
-    (Just v, _) -> return (VirtualSize v)
-    (Nothing, Just b) -> return (ByteSize b)
-    (Nothing, Nothing) -> fail "neither vsize nor size"
+  virtual <- o .:? "vsize"
+  case (bytes, virtual) of
+    (Just b, _) -> return (ByteSize b)
+    (Nothing, Just v) -> return (VirtualSize v)
+    (Nothing, Nothing) -> fail "neither size nor vsize"
 
 -- | The answer of @testmempoolaccept@ for one transaction.
 readVerdict :: Value -> Either Text Verdict

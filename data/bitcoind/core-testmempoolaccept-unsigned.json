@@ -1,0 +1,9 @@
+[
+  {
+    "txid": "d4c30c337cfb85de812ecb0d8229f252888ea13ff10fdc30fc31888b80d42da9",
+    "wtxid": "d4c30c337cfb85de812ecb0d8229f252888ea13ff10fdc30fc31888b80d42da9",
+    "allowed": false,
+    "reject-reason": "mempool-script-verify-flag-failed (Witness program hash mismatch)",
+    "reject-details": "mempool-script-verify-flag-failed (Witness program hash mismatch), input 0 of d4c30c337cfb85de812ecb0d8229f252888ea13ff10fdc30fc31888b80d42da9 (wtxid d4c30c337cfb85de812ecb0d8229f252888ea13ff10fdc30fc31888b80d42da9), spending 44f9aba24b54a51c2965f7c1debd6f0d4bfd6ba72e1946fc37d2043eadab4141:0"
+  }
+]

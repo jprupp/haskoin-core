@@ -1,0 +1,72 @@
+{
+  "version": 320100,
+  "subversion": "/Satoshi:32.1.0/",
+  "protocolversion": 70017,
+  "localservices": "0000000000000c09",
+  "localservicesnames": [
+    "NETWORK",
+    "WITNESS",
+    "NETWORK_LIMITED",
+    "P2P_V2"
+  ],
+  "localrelay": true,
+  "timeoffset": 0,
+  "tx_send_rate": 14,
+  "inv_buckets": {
+    "inbound": {
+      "backlog": 0,
+      "count_tok": 419,
+      "size_tok": 11999778
+    },
+    "outbound": {
+      "backlog": 0,
+      "count_tok": 419,
+      "size_tok": 11999778
+    }
+  },
+  "networkactive": true,
+  "connections": 0,
+  "connections_in": 0,
+  "connections_out": 0,
+  "networks": [
+    {
+      "name": "ipv4",
+      "limited": false,
+      "reachable": true,
+      "proxy": "",
+      "proxy_randomize_credentials": false
+    },
+    {
+      "name": "ipv6",
+      "limited": false,
+      "reachable": true,
+      "proxy": "",
+      "proxy_randomize_credentials": false
+    },
+    {
+      "name": "onion",
+      "limited": true,
+      "reachable": false,
+      "proxy": "",
+      "proxy_randomize_credentials": false
+    },
+    {
+      "name": "i2p",
+      "limited": true,
+      "reachable": false,
+      "proxy": "",
+      "proxy_randomize_credentials": false
+    },
+    {
+      "name": "cjdns",
+      "limited": true,
+      "reachable": false,
+      "proxy": "",
+      "proxy_randomize_credentials": false
+    }
+  ],
+  "relayfee": 1e-06,
+  "incrementalfee": 1e-06,
+  "localaddresses": [],
+  "warnings": []
+}

@@ -199,11 +199,15 @@ decodeCommand bytes = case B.uncons bytes of
             if B.length k /= fromIntegral klen || B.length r' < 4
               then Left "a property cut short"
               else do
-                let vlen = fromIntegral (B.foldl' (\acc w -> acc `shiftL` 8 .|. fromIntegral w) (0 :: Word32) (B.take 4 r'))
+                let vlen = fromIntegral (bigEndian32 (B.take 4 r'))
                     v = B.take vlen (B.drop 4 r')
                 if B.length v /= vlen
                   then Left "a property value cut short"
                   else ((k, v) :) <$> props (B.drop (4 + vlen) r')
+
+-- | Four bytes as a number, most significant first.
+bigEndian32 :: ByteString -> Word32
+bigEndian32 = B.foldl' (\acc w -> acc `shiftL` 8 .|. fromIntegral w) 0
 
 -- | The command @READY@ of a subscriber, in a frame.
 readyCommand :: ByteString
