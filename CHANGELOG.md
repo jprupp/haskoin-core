@@ -193,6 +193,25 @@ instances besides `Serial`.
   The client is the one part of this library that does I/O. Its specs run
   in this suite.
 
+  Against haskoin-store-data 5.0.0, the health check describes a store
+  that follows a full node and has no peers of its own:
+  - **Removed:** `PeerInfo`, the request `GetPeers` (`/peers`) and its
+    call in the client; the `peers` field of `HealthCheck`, with
+    `CountHealth` and `peersText`; the `consensus` field, with
+    `ConsensusHealth` and `RefusalHealth`; and the `sources` and `sourced`
+    fields of `MempoolHealth`, whose one source is now the store's node.
+    Code that matched on these, or built a `HealthCheck` or a
+    `MempoolHealth`, drops them; the JSON of a store from before still
+    reads, without them.
+  - **Added:** `NodeHealth`, the `node` field of `HealthCheck` and the
+    `node` section of `/health`: the booleans `rpc` (the node answers its
+    JSON-RPC), `zmq` (its ZeroMQ messages arrive, with no gap left
+    unrepaired) and `synced` (it is out of its initial block download),
+    which fail `isOK` when false, and `embedded` (the store runs the node)
+    and `shared` (the store reads the node's block files), which are facts,
+    not health; and `nodeText`. The `headers` of `BlockHealth` are the
+    node's.
+
 - **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
   addresses of an extended key and of a public key hold, and
   **`indicesFrom`**, the indices of the lists of children.

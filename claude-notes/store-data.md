@@ -19,10 +19,11 @@ and their specs (`test/Haskoin/Store/`), folded in from haskoin-store-data
   `import Haskoin` (`XKey` has `net` too): build `ApiConfig {..}` instead,
   as the README does.
 
-## Peers in the types
+## Health
 
-- The P2P network is gone from the library, but the types of the store
-  still speak of peers: `PeerInfo`, `HealthCheck.peers` (`CountHealth`,
-  `peersText`), the source fields of `MempoolHealth`, and
-  `EventFilterLoad`/`EventFilterAdd` (the Bloom filter of a client). The
-  store's agent decides their fate: leave them unless told.
+- `/health` has no peers and no judging of blocks (owner, 2026-12-04): the
+  `node` section (`NodeHealth`) replaced them. `EventFilterLoad` and
+  `EventFilterAdd` stay: the Bloom filter of a client of `/events`.
+- `x {synced = False}` on a `NodeHealth` or a `MempoolHealth` is an
+  ambiguous record update (both have `synced`): build the whole record, as
+  `DataSpec.hs` does. `blocks` is shared by `HealthCheck` and `BlockHealth`.

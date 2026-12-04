@@ -1903,7 +1903,7 @@ instance FromJSON DatabaseHealth where
 -- mempool of the node again by RPC, which it does when it may have missed
 -- one. The mempool of the node is the only one there is to read: a node
 -- itself cannot know that it holds every transaction of the network, so
--- 'synced' says that the store has what its node has, and no more.
+-- @synced@ says that the store has what its node has, and no more.
 --
 -- The mempool is not one of the checks of the health, and it has no @ok@.
 -- A store whose node does not answer, or whose ZeroMQ messages stopped, is
@@ -1926,7 +1926,7 @@ data MempoolHealth = MempoolHealth
     -- store is still taking in the node's mempool, or may have missed part
     -- of it ('dirty') and is about to read it again
     synced :: !Bool,
-    -- | whether the shared mempool has been 'synced' at least once since
+    -- | whether the shared mempool has been @synced@ at least once since
     -- the store started, as a pump is primed once it was first filled: a
     -- store whose shared mempool lost what it had is primed and not synced
     primed :: !Bool
@@ -1964,15 +1964,16 @@ instance FromJSON MempoolHealth where
 -- has, and the store is healthy only while it hears from its node and the
 -- node is at the head of the chain. Three fields say that, and each fails
 -- the health of the store ('isOK') when it is false: 'rpc', 'zmq' and
--- 'synced'.
+-- @synced@.
 --
 -- Two fields are facts of how the store is set up, not health: whether it
 -- runs its node itself ('embedded') and whether it reads the block files of
 -- its node ('shared'). They are here so that an operator reads the whole
 -- picture of the node in one place; neither is ever wrong.
 --
--- Each yes/no is a boolean named by one word, true when all is well, so a
--- client reads @ok@, or the one field it cares for, and no text.
+-- Each field that says yes or no is a boolean named by one word, true
+-- when all is well, so a client reads @ok@, or the one field it cares for,
+-- and no text.
 data NodeHealth = NodeHealth
   { -- | the node answers its JSON-RPC. When false, the store can read
     -- nothing more from it: no block, no transaction, and no mempool. It
@@ -2044,7 +2045,7 @@ instance FromJSON NodeHealth where
 -- its own @ok@, and the health of the store does not depend on them. They
 -- did decide it once, and a store was taken out of service for the state
 -- of its mempool while it had every block. What an operator wants to know
--- of the mempool is in 'mempool', and 'synced' above all.
+-- of the mempool is in 'mempool', and @synced@ above all.
 --
 -- The check of Redis is not one of them. A store that has a Redis cache and
 -- cannot reach it still answers every request, from its own database, so it

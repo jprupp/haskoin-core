@@ -1293,6 +1293,22 @@ it takes them from the scripts of the network. Blocks are always told. A
 connection that has sent no command hears of every transaction, unless its
 URL says what to watch, or `quiet=true` for blocks alone.
 
+#### Health
+
+`apiCall cfg GetHealth` reads `/health`, a `HealthCheck`, and `isOK` says
+whether the store is fit to serve. The store has no peers and validates
+nothing: a full node of the chain does both, and the store follows it. So
+the store is healthy when its `node` section passes (`rpc`: the node answers
+its JSON-RPC; `zmq`: its ZeroMQ messages arrive with no gap left unrepaired;
+`synced`: it is out of its initial block download), its database keeps up
+with the node's headers (`blocks`), the best header is recent and the
+database takes writes. A client that finds it unhealthy should use another
+store until it is healthy again. `embedded` and `shared` of the `node`
+section say how the store is set up with its node, and are not health; nor
+are `mempool`, `last-tx`, `pending-txs` and `redis`, which each say what
+they found. Every check has a `text` for people; a program reads
+the booleans.
+
 The JSON of every type, for a client in another language, is in
 [`swagger.yaml`](https://github.com/jprupp/haskoin-store/blob/master/swagger.yaml)
 in the haskoin-store repository. The tests check every type by law: JSON
