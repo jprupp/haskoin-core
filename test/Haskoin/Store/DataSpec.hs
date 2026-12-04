@@ -109,8 +109,7 @@ spec = do
               node = Nothing,
               redis = Nothing,
               database = Nothing,
-              mempool = Nothing,
-              warnings = []
+              mempool = Nothing
             }
         nodeUp =
           NodeHealth {rpc = True, zmq = True, synced = True, embedded = True, shared = True}
@@ -199,16 +198,17 @@ spec = do
       healthText h `shouldBe` healthText bare
     it "reads what a store wrote before there was a node section" $
       A.fromJSON (without "node" (A.toJSON bare {node = Just nodeUp})) `shouldBe` A.Success bare
-    it "reads what a store with peers wrote, and writes nothing of peers or of judging blocks" $ do
+    it "reads what a store with peers wrote, and writes nothing of peers, of judging blocks or warnings" $ do
       let old =
             with "peers" (A.object ["count" A..= (8 :: Int), "min" A..= (1 :: Int), "ok" A..= True])
               . with "consensus" (A.object ["sound" A..= True, "last-refusal" A..= A.Null])
+              . with "warnings" (A.toJSON ["The store lacks something" :: Text])
               . with
                 "mempool"
                 (with "sources" (A.Number 1) (with "sourced" (A.Bool True) (A.toJSON mempoolFull)))
           full = bare {node = Just nodeUp, mempool = Just mempoolFull}
       A.fromJSON (old (A.toJSON full)) `shouldBe` A.Success full
-      forM_ ["peers", "consensus", "validation"] $ \key ->
+      forM_ ["peers", "consensus", "validation", "warnings"] $ \key ->
         (key, section key full) `shouldBe` (key, Nothing)
       A.toJSON mempoolFull `shouldSatisfy` \case
         A.Object o -> not (KeyMap.member "sources" o || KeyMap.member "sourced" o)
@@ -284,8 +284,7 @@ spec = do
                 node = Just nodeUp,
                 redis = Just True,
                 database = Just database {size = 412000000000, liveData = 405300000000, flushes = 0},
-                mempool = Just mempoolFull,
-                warnings = []
+                mempool = Just mempoolFull
               }
       healthText reference
         `shouldBe` T.unwords
@@ -341,16 +340,6 @@ spec = do
       (A.fromJSON (without "synced" (A.toJSON syncing)) :: A.Result MempoolHealth) `shouldSatisfy` \case
         A.Error _ -> True
         A.Success _ -> False
-    it "says what the operator should put right, which is no check either" $ do
-      let warned = bare {warnings = ["The store lacks something"]} :: HealthCheck
-      isOK warned `shouldBe` True
-      healthText warned
-        `shouldBe` "The store is healthy: it has every block of its node up to height 10. \
-                   \Warning: The store lacks something."
-      A.fromJSON (A.toJSON warned) `shouldBe` A.Success warned
-      -- a store without warnings writes no field, and one from before it has none
-      without "warnings" (A.toJSON bare) `shouldBe` A.toJSON bare
-      A.fromJSON (without "warnings" (A.toJSON warned)) `shouldBe` A.Success bare
     it "reads what a store wrote before the database had a check" $ do
       A.fromJSON (without "database" (A.toJSON bare {database = Just database})) `shouldBe` A.Success bare
     it "is fit to serve without its Redis, and says that it is without" $ do

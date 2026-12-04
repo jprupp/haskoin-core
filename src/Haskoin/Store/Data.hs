@@ -2057,12 +2057,9 @@ instance FromJSON NodeHealth where
 -- The fields 'node', 'redis', 'database' and 'mempool' may be missing in
 -- the JSON, where they read as 'Nothing'. So the output of a store from
 -- before them can still be read, and a client from before them reads the
--- output of a new store.
---
--- 'warnings' are not checks either. A warning is something about how the
--- store is set up that its operator should put right, and that does not
--- keep it from answering rightly. It is a sentence for people, and it is in
--- 'healthText' too.
+-- output of a new store. A field that a store from before writes and this
+-- type no longer has, such as @peers@, @consensus@ or @warnings@, is
+-- ignored.
 data HealthCheck = HealthCheck
   { -- | the database keeps up with the headers of the node
     blocks :: !BlockHealth,
@@ -2088,10 +2085,7 @@ data HealthCheck = HealthCheck
     database :: !(Maybe DatabaseHealth),
     -- | how the store stands with the mempool of its node; 'Nothing' from
     -- a store from before it. It is not one of the checks.
-    mempool :: !(Maybe MempoolHealth),
-    -- | what the operator should put right in how the store is set up, a
-    -- sentence each; none from a store from before it. Not checks.
-    warnings :: ![Text]
+    mempool :: !(Maybe MempoolHealth)
   }
   deriving (Show, Eq, Generic, NFData)
 
@@ -2121,7 +2115,6 @@ instance ToJSON HealthCheck where
         <> ["redis" .= A.object ["ok" .= up, "text" .= redisText up] | Just up <- [h.redis]]
         <> ["database" .= d | Just d <- [h.database]]
         <> ["mempool" .= m | Just m <- [h.mempool]]
-        <> ["warnings" .= h.warnings | not (null h.warnings)]
     where
       -- the JSON of a check with what it means: the text depends on which
       -- check it is, so it is added here and not by the check's own JSON
@@ -2146,7 +2139,6 @@ instance FromJSON HealthCheck where
       redis <- o .:? "redis" >>= mapM (.: "ok")
       database <- o .:? "database"
       mempool <- o .:? "mempool"
-      warnings <- o .:? "warnings" .!= []
       return HealthCheck {..}
 
 -- | What the health check says of the whole store, in a sentence or two for
@@ -2173,11 +2165,9 @@ healthText h
         ]
           <> [slow | Just d <- [h.database], d.writes == WritesDelayed]
           <> [syncingText | Just m <- [h.mempool], not m.synced]
-          <> warned
-  | otherwise = "The store is not healthy. " <> T.unwords (problems <> warned)
+  | otherwise = "The store is not healthy. " <> T.unwords problems
   where
     slow = "RocksDB delays writes while it compacts the database."
-    warned = ["Warning: " <> w <> "." | w <- h.warnings]
     problems =
       [nodeProblems n | Just n <- [h.node], not (isOK n)]
         <> [blocksText h.blocks | not (isOK h.blocks)]
@@ -3409,7 +3399,10 @@ data BinfoTx = BinfoTx
     weight :: !Word32,
     -- | fee in satoshi
     fee :: !Word64,
-    -- | IP address of the peer that relayed it; always @0.0.0.0@
+    -- | IP address of the peer that relayed it (@relayed_by@). Kept so
+    -- that the JSON stays that of Blockchain.info, whose clients read it.
+    -- 'toBinfoTx' always writes @0.0.0.0@: the store does not keep which
+    -- peer sent a transaction, and has no peers of its own.
     relayed :: !ByteString,
     -- | lock time
     locktime :: !Word32,
@@ -3725,7 +3718,10 @@ instance MarshalJSON Network BinfoXPubPath where
 
 -- | Information about the chain and prices in @\/blockchain\/multiaddr@.
 data BinfoInfo = BinfoInfo
-  { -- | number of connected peers
+  { -- | number of connected peers (@nconnected@). Kept so that the JSON
+    -- stays that of Blockchain.info, whose clients read it. haskoin-store
+    -- has written the number of its own peer connections; a store that
+    -- follows a node and has no peers has none to count.
     connected :: !Word32,
     -- | satoshi per unit of the fiat currency
     conversion :: !Double,

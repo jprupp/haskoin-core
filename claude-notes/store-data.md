@@ -21,8 +21,9 @@ and their specs (`test/Haskoin/Store/`), folded in from haskoin-store-data
 
 ## Health
 
-- `/health` has no peers and no judging of blocks (owner, 2026-12-04): the
-  `node` section (`NodeHealth`) replaced them. `EventFilterLoad` and
+- `/health` has no peers, no judging of blocks and no `warnings` (owner,
+  2026-12-04): the `node` section (`NodeHealth`) replaced them. The
+  Blockchain.info types keep their peer fields (`connected`, `relayed`). `EventFilterLoad` and
   `EventFilterAdd` stay: the Bloom filter of a client of `/events`.
 - `x {synced = False}` on a `NodeHealth` or a `MempoolHealth` is an
   ambiguous record update (both have `synced`): build the whole record, as

@@ -198,7 +198,6 @@ instance Arbitrary HealthCheck where
       <*> arbitrary
       <*> arbitrary
       <*> arbitrary
-      <*> (map cs <$> (arbitrary :: Gen [String]))
 
 arbitraryXPubSpec :: Network -> Gen XPubSpec
 arbitraryXPubSpec net = XPubSpec <$> arbitraryXPubKey <*> arbitraryDeriveType net

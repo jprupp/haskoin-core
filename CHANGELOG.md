@@ -199,10 +199,12 @@ instances besides `Serial`.
     call in the client; the `peers` field of `HealthCheck`, with
     `CountHealth` and `peersText`; the `consensus` field, with
     `ConsensusHealth` and `RefusalHealth`; and the `sources` and `sourced`
-    fields of `MempoolHealth`, whose one source is now the store's node.
-    Code that matched on these, or built a `HealthCheck` or a
-    `MempoolHealth`, drops them; the JSON of a store from before still
-    reads, without them.
+    fields of `MempoolHealth`, whose one source is now the store's node;
+    and the `warnings` field of `HealthCheck`, whose one warning (the RPC
+    of a node without its ZeroMQ) the store now refuses at start. Code that
+    matched on these, or built a `HealthCheck` or a `MempoolHealth`, drops
+    them; the JSON of a store from before still reads, without them. The
+    health types have no binary form, so no binary encoding changes.
   - **Added:** `NodeHealth`, the `node` field of `HealthCheck` and the
     `node` section of `/health`: the booleans `rpc` (the node answers its
     JSON-RPC), `zmq` (its ZeroMQ messages arrive, with no gap left
