@@ -208,8 +208,10 @@ instances besides `Serial`.
   - **Added:** `NodeHealth`, the `node` field of `HealthCheck` and the
     `node` section of `/health`: the booleans `rpc` (the node answers its
     JSON-RPC), `zmq` (its ZeroMQ messages arrive, with no gap left
-    unrepaired) and `synced` (it is out of its initial block download),
-    which fail `isOK` when false, and `embedded` (the store runs the node)
+    unrepaired), `synced` (it is out of its initial block download) and
+    `following` (the store still takes its blocks; false once its follower
+    has stopped, and the reason is in the section's `text`), which fail
+    `isOK` when false, and `embedded` (the store runs the node)
     and `shared` (the store reads the node's block files), which are facts,
     not health; and `nodeText`. The `headers` of `BlockHealth` are the
     node's.

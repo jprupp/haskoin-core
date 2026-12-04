@@ -183,6 +183,7 @@ instance Arbitrary NodeHealth where
       <*> arbitrary
       <*> arbitrary
       <*> arbitrary
+      <*> arbitrary
 
 instance Arbitrary HealthCheck where
   arbitrary =

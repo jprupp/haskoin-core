@@ -1962,9 +1962,9 @@ instance FromJSON MempoolHealth where
 -- the node's JSON-RPC, and hears of each new block and transaction through
 -- the node's ZeroMQ messages. So what the store can answer is what its node
 -- has, and the store is healthy only while it hears from its node and the
--- node is at the head of the chain. Three fields say that, and each fails
--- the health of the store ('isOK') when it is false: 'rpc', 'zmq' and
--- @synced@.
+-- node is at the head of the chain, and the store still takes its blocks.
+-- Four fields say that, and each fails the health of the store ('isOK')
+-- when it is false: 'rpc', 'zmq', @synced@ and 'following'.
 --
 -- Two fields are facts of how the store is set up, not health: whether it
 -- runs its node itself ('embedded') and whether it reads the block files of
@@ -1994,6 +1994,19 @@ data NodeHealth = NodeHealth
     -- is behind the network too; a client should wait, or go to another
     -- store
     synced :: !Bool,
+    -- | the store follows the chain of its node: it still takes the
+    -- node's blocks. False from the moment its follower has stopped, for a
+    -- cause it cannot work past: the node is on another network or is
+    -- pruned, its best chain leaves the block the store has settled, its
+    -- block files moved, shrank or cannot be read, bytes do not hash to
+    -- the block, or an import lacks a coin. It is apart from @synced@,
+    -- which is the node's own state, whether it has caught up with the
+    -- network: a node can be synced and the store, which has stopped, be
+    -- behind it. The reason of a stop is in the @text@ of the section. A
+    -- client should go to another store, and the operator should read the
+    -- reason and mend its cause, for the store does not follow again
+    -- until it is restarted
+    following :: !Bool,
     -- | the store runs the node itself, in a container that lives as long
     -- as the store; false for a node that runs apart from the store and
     -- that the store was given the addresses of. A fact, not health
@@ -2006,7 +2019,7 @@ data NodeHealth = NodeHealth
   deriving (Show, Eq, Generic, NFData)
 
 instance Healthy NodeHealth where
-  isOK n = n.rpc && n.zmq && n.synced
+  isOK n = n.rpc && n.zmq && n.synced && n.following
 
 instance ToJSON NodeHealth where
   toJSON n =
@@ -2014,6 +2027,7 @@ instance ToJSON NodeHealth where
       [ "rpc" .= n.rpc,
         "zmq" .= n.zmq,
         "synced" .= n.synced,
+        "following" .= n.following,
         "embedded" .= n.embedded,
         "shared" .= n.shared,
         "ok" .= isOK n,
@@ -2026,6 +2040,7 @@ instance FromJSON NodeHealth where
       rpc <- o .: "rpc"
       zmq <- o .: "zmq"
       synced <- o .: "synced"
+      following <- o .: "following"
       embedded <- o .: "embedded"
       shared <- o .: "shared"
       return NodeHealth {..}
@@ -2312,13 +2327,14 @@ mempoolText m =
     isAre = if m.known == 1 then "is" else "are"
 
 -- | How the store stands with its node, a t'NodeHealth', for people: each of
--- its three checks, then how the store is set up with it.
+-- its four checks, then how the store is set up with it.
 nodeText :: NodeHealth -> Text
 nodeText n =
   T.unwords
     [ if n.rpc then "The node answers its RPC." else noRpcText,
       if n.zmq then "Its ZeroMQ messages arrive, with no gap left to repair." else noZmqText,
       if n.synced then "It is out of its initial block download." else downloadText,
+      if n.following then "The store follows the node's chain." else notFollowingText,
       if n.embedded then "The store runs the node itself." else "The node runs apart from the store.",
       if n.shared
         then "The store reads the node's block files and keeps none of its own."
@@ -2333,6 +2349,11 @@ nodeProblems n =
     [noRpcText | not n.rpc]
       <> [noZmqText | not n.zmq]
       <> [downloadText | not n.synced]
+      <> [notFollowingText | not n.following]
+
+-- | What is said of a store whose follower has stopped.
+notFollowingText :: Text
+notFollowingText = "The store no longer follows the node's chain: its follower has stopped, and it takes no new block."
 
 -- | What is said of a node that does not answer its RPC.
 noRpcText :: Text
