@@ -190,8 +190,8 @@ instances besides `Serial`.
   `synced`, `sourced` and `primed` of the health of the mempool, and
   `null` in the JSON for an address with no text on its network. A program
   that used both packages drops haskoin-store-data and keeps its imports.
-  The client is the one part of this library that does I/O. Its specs run
-  in this suite.
+  The client does I/O, as do the clients of a full node below, and nothing
+  else in this library. Its specs run in this suite.
 
   Against haskoin-store-data 5.0.0, the health check describes a store
   that follows a full node and has no peers of its own:
@@ -213,6 +213,24 @@ instances besides `Serial`.
     and `shared` (the store reads the node's block files), which are facts,
     not health; and `nodeText`. The `headers` of `BlockHealth` are the
     node's.
+
+- **Clients of the full node, `Haskoin.Bitcoind.Rpc` and `Haskoin.Bitcoind.Zmq`.**
+  The library leaves the network and the rules to a node, and these are how
+  a program talks to it: a JSON-RPC client and a ZeroMQ subscriber of
+  Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, over TCP or a Unix socket
+  (`Haskoin.Bitcoind.Endpoint`), separate imports. The RPC client has one
+  typed value for each method that a program which follows a node needs
+  (chain, mempool, node, `stop`), runs them alone or in batches,
+  authenticates by cookie file or by user and password, and gives every
+  failure as an `RpcError` that keeps apart a node that cannot be reached,
+  one that may have run the call, one that warms up and an error of the
+  node. The ZeroMQ client speaks ZMTP 3.0 itself, with no system library,
+  and gives typed events: the subscription made, each message with the
+  continuity of its topic's counter, and each end of a connection. Neither
+  has a timer; a dead TCP connection is found by the kernel's keepalive
+  probes. The differences between the two nodes are in the types, each seen
+  on both nodes in the specs, which run offline on recorded answers and
+  against both nodes in Podman. No new dependency.
 
 - **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
   addresses of an extended key and of a public key hold, and

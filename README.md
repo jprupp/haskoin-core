@@ -5,13 +5,15 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jprupp/haskoin-core/blob/master/LICENSE)
 
 Haskoin Core is a Bitcoin and Bitcoin Cash library for Haskell. It covers keys,
-addresses, scripts, transactions, signing, PSBTs and blocks as data, and the
-data formats and the client of [Haskoin Store](https://github.com/jprupp/haskoin-store).
+addresses, scripts, transactions, signing, PSBTs and blocks as data, the
+data formats and the client of [Haskoin Store](https://github.com/jprupp/haskoin-store),
+and the JSON-RPC and ZeroMQ clients of a full node.
 
-Apart from the client of the store, it does no I/O of its own: it never opens
-a socket or writes a file. You can use it in a wallet or a block explorer, and
-bring your own storage. It does not speak to peers, keep a chain or validate
-blocks: a node (bitcoind) does that, and a program asks it.
+Apart from its clients, of the store and of the node, it does no I/O of its
+own: it never opens a socket or writes a file. You can use it in a wallet or
+a block explorer, and bring your own storage. It does not speak to peers,
+keep a chain or validate blocks: a node (bitcoind) does that, and a program
+asks it, with the clients here or others.
 
 - [API documentation](https://hackage.haskell.org/package/haskoin-core)
 - [Changelog](https://github.com/jprupp/haskoin-core/blob/master/CHANGELOG.md)
@@ -53,13 +55,16 @@ blocks: a node (bitcoind) does that, and a program asks it.
 - **Bloom.** BIP-37 Bloom filters and the match of a transaction against one.
 - **Haskoin Store.** The types of its REST API, with their JSON and binary
   forms, its requests, and a client for it.
+- **Full node.** A JSON-RPC client and a ZeroMQ subscriber of Bitcoin Core
+  and Bitcoin Cash Node, over TCP or a Unix socket.
 - **Testing.** QuickCheck generators for the library's types.
 
 ### What is not included
 
 - **Peer connections, chain management, proof of work and the validation
   of blocks and of the scripts of transactions.** A node does that: run
-  bitcoind (Bitcoin Core or Bitcoin Cash Node) and ask it. The code that did
+  bitcoind (Bitcoin Core or Bitcoin Cash Node) and ask it, with the clients
+  of [Talking to a full node](#talking-to-a-full-node). The code that did
   it here is kept, unreleased, on the branch `validation` of this repository.
 - **Address and transaction indexing.** Run
   [haskoin-store](https://github.com/jprupp/haskoin-store), and talk to it
@@ -1190,6 +1195,77 @@ gives the filter with the outputs that it follows added, as a node does
 because Bitcoin Cash Node matches the locking script of an output that
 carries tokens, and a bare multisig of at most 16 keys.
 
+### Talking to a full node
+
+The full node of each chain, Bitcoin Core for Bitcoin and Bitcoin Cash Node
+for Bitcoin Cash, speaks to the network and holds the rules; this library
+does neither. A program talks to the node through two clients:
+`Haskoin.Bitcoind.Rpc` asks over JSON-RPC, and `Haskoin.Bitcoind.Zmq` hears
+over ZeroMQ. Both reach the node on a TCP port or a Unix socket
+(`Haskoin.Bitcoind.Endpoint`). They are separate imports: `import Haskoin`
+does not bring them in.
+
+The two go together by one rule: nothing is read from the RPC on a clock.
+The program hears through ZeroMQ that a block or a transaction came, and
+reads what it needs over the RPC then. It reads the state of the node whole
+only when it may have missed something: at the start, after each new
+connection to the publisher (`Subscribed`), and when the counter of a topic
+skipped (`Skipped`). A loop that asks the node every few seconds is late by
+its period, works the node for nothing, and hides a lost publisher behind
+answers that look right.
+
+```haskell
+import qualified Data.ByteString as B
+import qualified Data.Text.IO as T
+import Haskoin.Bitcoind.Endpoint (Endpoint (..))
+import Haskoin.Bitcoind.Rpc
+import Haskoin.Bitcoind.Zmq
+
+let node = RpcConfig (TcpEndpoint "127.0.0.1" 8332) (CookieFile "/var/lib/bitcoind/.cookie")
+    failed = T.putStrLn . describeRpcError
+    -- read the state of the node whole: here, only its height
+    readAll = call node getBlockchainInfo >>= either failed (print . (.blocks))
+    -- connect again or not, on an event of the program: here, never
+    stopAfter end = T.putStrLn (describeZmqEnd end) >> pure False
+    onEvent event = case event of
+      Subscribed -> readAll
+      Received m -> case (m.continuity, m.notice) of
+        (Skipped _, _) -> readAll
+        (_, Right (BlockHashNotice h)) -> call node (getBlockRaw h) >>= either failed (print . B.length)
+        _ -> pure ()
+      Ended _ -> pure ()
+_ <- zmqFollow btc (TcpEndpoint "127.0.0.1" 28332) [HashBlock, HashTx] stopAfter onEvent
+```
+
+Each RPC method is a typed value (`getBlockchainInfo`, `getBlockRaw`,
+`getRawMempool`, `sendRawTransaction`, `testMempoolAccept`,
+`getZmqNotifications` and others), run alone with `call` or with others in
+one request with `one` and `runBatch`. A call gives its result or an
+`RpcError` that keeps apart a node that cannot be reached
+(`RpcCannotConnect`), one that may have run the call without answering
+(`RpcNoAnswer`), one that is starting (`RpcWarmingUp`), an error of the node
+with its code (`RpcNodeError`) and an answer that cannot be read. Nothing is
+retried, and the password is never shown.
+
+Where the nodes differ, the types say so. `getRawMempoolSequence`, the
+mempool with the sequence that places it among the messages of the topic
+`sequence`, is Bitcoin Core's; the size of a mempool entry is a virtual size
+on Bitcoin Core and a size in bytes on Bitcoin Cash Node (`EntrySize`); the
+fee check of `sendRawTransactionWith` and the hashes of `getTxOutSetInfo`
+are each one node's. Each difference was seen on both nodes.
+
+The topics are `hashblock`, `hashtx`, `rawblock` and `rawtx` on both nodes,
+`sequence` on Bitcoin Core and `hashds` and `rawds` (double spends) on
+Bitcoin Cash Node. Neither node serves its RPC on a Unix socket, so a socket
+of the RPC is a relay such as `socat`; both publish ZeroMQ on one, written
+`unix:PATH` for Bitcoin Core and `ipc://PATH` for Bitcoin Cash Node
+(`nodeZmqOption`). The ZeroMQ client is ZMTP 3.0 written in Haskell, not a
+binding of libzmq: it needs no library of the system, and it reports every
+end of a connection (`Ended`) where libzmq would connect again unseen. It
+has no timer of its own: when to connect again is the caller's choice
+(`zmqFollow`), and a dead TCP connection is found by the kernel's keepalive
+probes. The headers of the modules say more.
+
 ### Haskoin Store: its data and its client
 
 [Haskoin Store](https://github.com/jprupp/haskoin-store) indexes the chain of
@@ -1205,8 +1281,9 @@ imports: `import Haskoin` does not bring them in.
 - `Haskoin.Store.WebCommon`: the requests of the API, one type per endpoint,
   with their paths and parameters.
 - `Haskoin.Store.WebClient`: `apiCall`, which sends a request and reads the
-  answer, and `apiEvents`, which listens to the events of a server. This is
-  the one part of the library that does I/O: HTTP, through wreq.
+  answer, and `apiEvents`, which listens to the events of a server. It does
+  I/O, HTTP through wreq, as do the clients of a full node and nothing else
+  in the library.
 
 The types and the client live with the rest of the library, rather than in a
 package of their own (haskoin-store-data, up to 5.0.0), so that a wallet that
@@ -1326,6 +1403,9 @@ modules you need, or to import it qualified.
 | Module                                 | Contents                                                              |
 | -------------------------------------- | --------------------------------------------------------------------- |
 | `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding                |
+| `Haskoin.Bitcoind.Endpoint`            | Where a node listens: a TCP port or a Unix socket (separate import)   |
+| `Haskoin.Bitcoind.Rpc`                 | The JSON-RPC client of Bitcoin Core and Bitcoin Cash Node (separate)  |
+| `Haskoin.Bitcoind.Zmq`                 | The ZeroMQ subscriber of the same nodes (separate import)             |
 | `Haskoin.Block`                        | Block and header types, hashes, compact targets and the Merkle root   |
 | `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API               |
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
