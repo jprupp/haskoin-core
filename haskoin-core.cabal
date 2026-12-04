@@ -67,6 +67,14 @@ library
       Haskoin.Address.Base58
       Haskoin.Address.Bech32
       Haskoin.Address.CashAddr
+      Haskoin.Bitcoind.Endpoint
+      Haskoin.Bitcoind.Rpc
+      Haskoin.Bitcoind.Rpc.Answers
+      Haskoin.Bitcoind.Rpc.Http
+      Haskoin.Bitcoind.Rpc.Methods
+      Haskoin.Bitcoind.Rpc.Protocol
+      Haskoin.Bitcoind.Zmq
+      Haskoin.Bitcoind.Zmq.Wire
       Haskoin.Block
       Haskoin.Block.Common
       Haskoin.Block.Merkle
