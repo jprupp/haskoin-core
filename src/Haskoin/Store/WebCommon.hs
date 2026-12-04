@@ -73,7 +73,6 @@ module Haskoin.Store.WebCommon
     GetXPubBalances (..),
     GetXPubUnspent (..),
     DelCachedXPub (..),
-    GetPeers (..),
     GetHealth (..),
     (<:>),
     (<+>),
@@ -197,9 +196,6 @@ instance ApiResponse Store.TxRef where
   parseResponse _ = A.parseJSON
 
 instance ApiResponse Store.XPubSummary where
-  parseResponse _ = A.parseJSON
-
-instance ApiResponse Store.PeerInfo where
   parseResponse _ = A.parseJSON
 
 instance ApiResponse Store.HealthCheck where
@@ -377,10 +373,7 @@ data GetXPubUnspent = GetXPubUnspent !XPubKey !Store.DeriveType !LimitsParam !No
 -- | Request to remove an extended public key from the cache: @DELETE \/xpub\/:xpub@.
 data DelCachedXPub = DelCachedXPub !XPubKey !Store.DeriveType
 
--- Network
-
--- | Request for connected peers: @GET \/peers@.
-data GetPeers = GetPeers
+-- Health
 
 -- | Request for health of the store: @GET \/health@.
 data GetHealth = GetHealth
@@ -614,12 +607,9 @@ instance ApiResource DelCachedXPub (Store.GenericResult Bool) where
   queryParams (DelCachedXPub p d) = ([ParamBox p], noDefBox d)
   captureParams _ = [ProxyBox (Proxy :: Proxy XPubKey)]
 
--------------
--- Network --
--------------
-
-instance ApiResource GetPeers (Store.SerialList Store.PeerInfo) where
-  resourcePath _ _ = "/peers"
+------------
+-- Health --
+------------
 
 instance ApiResource GetHealth Store.HealthCheck where
   resourcePath _ _ = "/health"

@@ -109,26 +109,23 @@ module Haskoin.Store.Data
     SerialList (..),
     RawResult (..),
     RawResultList (..),
-    PeerInfo (..),
     Healthy (..),
     BlockHealth (..),
     TimeHealth (..),
-    CountHealth (..),
     MaxHealth (..),
     DatabaseWrites (..),
     DatabaseHealth (..),
     MempoolHealth (..),
-    RefusalHealth (..),
-    ConsensusHealth (..),
+    NodeHealth (..),
     HealthCheck (..),
     healthText,
     blocksText,
     lastBlockText,
     lastTxText,
     pendingTxsText,
-    peersText,
     databaseText,
     mempoolText,
+    nodeText,
     redisText,
     Event (..),
     EventCommand (..),
@@ -1559,58 +1556,6 @@ instance MarshalJSON Network Transaction where
     fee <- o .: "fee"
     return Transaction {..}
 
--- | Information about a connected peer.
-data PeerInfo = PeerInfo
-  { -- | user agent string
-    userAgent :: !ByteString,
-    -- | network address
-    address :: !String,
-    -- | protocol version from the peer's version message. It is a signed
-    -- number, as in Bitcoin Core and haskoin-core, so a peer that sends
-    -- ffffffff has version -1.
-    version :: !Int32,
-    -- | services field
-    services :: !Word64,
-    -- | will relay transactions
-    relay :: !Bool
-  }
-  deriving (Show, Eq, Ord, Generic, NFData)
-
-instance ToJSON PeerInfo where
-  toJSON p =
-    A.object
-      [ "useragent" .= String (T.decodeUtf8Lenient p.userAgent),
-        "address" .= p.address,
-        "version" .= p.version,
-        "services"
-          .= String (encodeHex $ runPutS $ serialize p.services),
-        "relay" .= p.relay
-      ]
-  toEncoding p =
-    A.pairs $
-      mconcat
-        [ "useragent" `A.pair` A.text (T.decodeUtf8Lenient p.userAgent),
-          "address" `A.pair` toEncoding p.address,
-          "version" `A.pair` A.int32 p.version,
-          "services" `A.pair` hexEncoding (runPutL $ serialize p.services),
-          "relay" `A.pair` A.bool p.relay
-        ]
-
-instance FromJSON PeerInfo where
-  parseJSON =
-    A.withObject "PeerInfo" $ \o -> do
-      String userAgentText <- o .: "useragent"
-      let userAgent = T.encodeUtf8 userAgentText
-      address <- o .: "address"
-      version <- o .: "version"
-      services <-
-        o .: "services" >>= jsonHex >>= \b ->
-          case whole b of
-            Left e -> fail $ "Could not decode services: " <> e
-            Right s -> return s
-      relay <- o .: "relay"
-      return PeerInfo {..}
-
 -- | Address balances for an extended public key.
 data XPubBal = XPubBal
   { -- | derivation path below the xpub: chain (@0@ external, @1@ change) and
@@ -1759,9 +1704,15 @@ class Healthy a where
   -- | Whether the check passed.
   isOK :: a -> Bool
 
--- | Whether the database keeps up with the headers.
+-- | Whether the database of the store keeps up with the headers of its node.
+--
+-- The node validates the chain and the store imports what the node has, so
+-- the store can be no further than its node. While the node is in its
+-- initial block download, its headers run far ahead of its blocks and of
+-- the store's, and this check fails: the store cannot answer for the head
+-- of the chain yet, and t'NodeHealth' says why.
 data BlockHealth = BlockHealth
-  { -- | height of the best header
+  { -- | height of the best header of the node
     headers :: !BlockHeight,
     -- | height of the best block in the database
     blocks :: !BlockHeight,
@@ -1822,33 +1773,6 @@ instance FromJSON TimeHealth where
       age <- o .: "age"
       max <- o .: "max"
       return TimeHealth {..}
-
--- | Whether there are enough of something.
-data CountHealth = CountHealth
-  { -- | how many there are
-    count :: !Int64,
-    -- | fewest allowed
-    min :: !Int64
-  }
-  deriving (Show, Eq, Generic, NFData)
-
-instance Healthy CountHealth where
-  isOK CountHealth {..} = min <= count
-
-instance ToJSON CountHealth where
-  toJSON h =
-    A.object
-      [ "count" .= h.count,
-        "min" .= h.min,
-        "ok" .= isOK h
-      ]
-
-instance FromJSON CountHealth where
-  parseJSON =
-    A.withObject "CountHealth" $ \o -> do
-      count <- o .: "count"
-      min <- o .: "min"
-      return CountHealth {..}
 
 -- | Whether there are few enough of something.
 data MaxHealth = MaxHealth
@@ -1970,50 +1894,41 @@ instance FromJSON DatabaseHealth where
       errors <- o .: "background-errors"
       return DatabaseHealth {..}
 
--- | How the store stands with the mempool of its nodes: whether it can
--- read one whole again, and what is on its way to the shared mempool.
+-- | How the store stands with the mempool of its node: whether the shared
+-- mempool holds what the node's does, and what is on its way to it.
 --
--- A node announces a transaction to a peer once. A store that misses one,
--- because it was away, or behind, or had no room, gets it back only by
--- reading the whole mempool of a node again, and what lets it do that is a
--- /source/: a peer whose node allows it, or the RPC of a node. Bitcoin
--- Core allows it to a peer that it whitelists with the permission
--- @mempool@, or when it serves Bloom filters; Bitcoin Cash Node serves
--- them by default.
+-- The store hears of each transaction that enters the mempool of its node
+-- through the node's ZeroMQ messages. One that it misses, because it was
+-- away, or behind, or had no room, it gets back only by reading the whole
+-- mempool of the node again by RPC, which it does when it may have missed
+-- one. The mempool of the node is the only one there is to read: a node
+-- itself cannot know that it holds every transaction of the network, so
+-- 'synced' says that the store has what its node has, and no more.
 --
--- A store with no source is not unhealthy: it answers every request, and a
--- store whose peers are all strangers on Bitcoin has none by nature. So
--- this is no check that passes or fails, and it has no @ok@. It is what an
--- operator needs to see when a store shows fewer transactions than a node.
+-- The mempool is not one of the checks of the health, and it has no @ok@.
+-- A store whose node does not answer, or whose ZeroMQ messages stopped, is
+-- unhealthy by t'NodeHealth', which is where that is judged. This is what an
+-- operator needs to see when a store shows fewer transactions than its node.
 data MempoolHealth = MempoolHealth
-  { -- | what the store can read a whole mempool from: peers that give
-    -- theirs when asked, and the RPC of a node while it answers
-    sources :: !Word32,
-    -- | whether the store may have missed transactions that a node has,
-    -- and has not read a source since: it gave some up, it dropped
-    -- messages of its peers, or the shared mempool lost what it had
+  { -- | whether the store may have missed transactions that its node has,
+    -- and has not read the node's mempool since: it gave some up, its
+    -- ZeroMQ messages had a gap, or the shared mempool lost what it had
     dirty :: !Bool,
-    -- | transaction ids on their way to the shared mempool: wanted,
-    -- asked of a peer, or held
+    -- | transaction ids on their way to the shared mempool: heard of and
+    -- not yet taken in, or held
     known :: !Word32,
     -- | transactions held: being offered, or waiting for one that they
     -- spend from
     held :: !Word32,
-    -- | whether the shared mempool is as full as the store's sources, or
-    -- its peers, let it be. With a source (a peer that gives its whole
-    -- mempool, or the RPC of a node), the store has read every source and
-    -- taken in all that they named. With none, it has a peer, the blocks
-    -- of its nodes, and the tip of its fleet at its best block. Synced is
-    -- complete only as far as the sources allow: with none, the mempool
-    -- holds what peers announced since they connected; with the RPC of a
-    -- node, it is that node's view.
+    -- | whether the shared mempool holds the mempool of the node: the store
+    -- has read it and taken in every transaction that it named, and all
+    -- that it heard of since. It is never unknown: false means that the
+    -- store is still taking in the node's mempool, or may have missed part
+    -- of it ('dirty') and is about to read it again
     synced :: !Bool,
-    -- | whether at least one source is connected now: 'sources' above 0
-    sourced :: !Bool,
     -- | whether the shared mempool has been 'synced' at least once since
     -- the store started, as a pump is primed once it was first filled: a
-    -- store that lost its source, or whose shared mempool lost what it
-    -- had, is primed and not synced
+    -- store whose shared mempool lost what it had is primed and not synced
     primed :: !Bool
   }
   deriving (Show, Eq, Generic, NFData)
@@ -2021,12 +1936,10 @@ data MempoolHealth = MempoolHealth
 instance ToJSON MempoolHealth where
   toJSON m =
     A.object
-      [ "sources" .= m.sources,
-        "dirty" .= m.dirty,
+      [ "dirty" .= m.dirty,
         "known" .= m.known,
         "held" .= m.held,
         "synced" .= m.synced,
-        "sourced" .= m.sourced,
         "primed" .= m.primed,
         "text" .= mempoolText m
       ]
@@ -2034,92 +1947,99 @@ instance ToJSON MempoolHealth where
 instance FromJSON MempoolHealth where
   parseJSON =
     A.withObject "MempoolHealth" $ \o -> do
-      sources <- o .: "sources"
       dirty <- o .: "dirty"
       known <- o .: "known"
       held <- o .: "held"
       synced <- o .: "synced"
-      sourced <- o .: "sourced"
       primed <- o .: "primed"
       return MempoolHealth {..}
 
--- | A block that the store refused for breaking a rule of the chain, as
--- @\/health@ shows it in the @last-refusal@ of t'ConsensusHealth'.
-data RefusalHealth = RefusalHealth
-  { -- | the block that was refused
-    hash :: !BlockHash,
-    -- | its height
-    height :: !BlockHeight,
-    -- | the reject string of the node, such as @bad-cb-amount@
-    reason :: !Text,
-    -- | when the store refused it
-    time :: !UTCTime
+-- | How the store stands with its node: the @node@ section of @\/health@.
+--
+-- The store has no peers of its own and validates nothing. A full node of
+-- the chain (Bitcoin Core, or Bitcoin Cash Node) talks to the network and
+-- judges every block and transaction, and the store follows it: it reads
+-- the node's JSON-RPC, and hears of each new block and transaction through
+-- the node's ZeroMQ messages. So what the store can answer is what its node
+-- has, and the store is healthy only while it hears from its node and the
+-- node is at the head of the chain. Three fields say that, and each fails
+-- the health of the store ('isOK') when it is false: 'rpc', 'zmq' and
+-- 'synced'.
+--
+-- Two fields are facts of how the store is set up, not health: whether it
+-- runs its node itself ('embedded') and whether it reads the block files of
+-- its node ('shared'). They are here so that an operator reads the whole
+-- picture of the node in one place; neither is ever wrong.
+--
+-- Each yes/no is a boolean named by one word, true when all is well, so a
+-- client reads @ok@, or the one field it cares for, and no text.
+data NodeHealth = NodeHealth
+  { -- | the node answers its JSON-RPC. When false, the store can read
+    -- nothing more from it: no block, no transaction, and no mempool. It
+    -- answers from what it had, which gets older; a client should go to
+    -- another store, and the operator should look at the node, and at the
+    -- address and credentials that the store has for its RPC
+    rpc :: !Bool,
+    -- | the subscription to the ZeroMQ messages of the node is connected,
+    -- and no gap in them is left unrepaired. When false, the store may not
+    -- hear of new blocks and transactions, or has not yet read again what
+    -- it missed; a client should go to another store until it is true
+    -- again, and if it stays false, the operator should look at the node's
+    -- ZeroMQ addresses
+    zmq :: !Bool,
+    -- | the node is out of its initial block download: it has the chain
+    -- of the network. When false, the node is still downloading and
+    -- checking the chain, and the store, which has only what the node has,
+    -- is behind the network too; a client should wait, or go to another
+    -- store
+    synced :: !Bool,
+    -- | the store runs the node itself, in a container that lives as long
+    -- as the store; false for a node that runs apart from the store and
+    -- that the store was given the addresses of. A fact, not health
+    embedded :: !Bool,
+    -- | the store reads the block files of its node and keeps none of its
+    -- own; false for a store that keeps block files of its own, as one
+    -- must whose node is on another machine. A fact, not health
+    shared :: !Bool
   }
   deriving (Show, Eq, Generic, NFData)
 
-instance ToJSON RefusalHealth where
-  toJSON r =
+instance Healthy NodeHealth where
+  isOK n = n.rpc && n.zmq && n.synced
+
+instance ToJSON NodeHealth where
+  toJSON n =
     A.object
-      [ "hash" .= blockHashToHex r.hash,
-        "height" .= r.height,
-        "reason" .= r.reason,
-        "time" .= r.time
+      [ "rpc" .= n.rpc,
+        "zmq" .= n.zmq,
+        "synced" .= n.synced,
+        "embedded" .= n.embedded,
+        "shared" .= n.shared,
+        "ok" .= isOK n,
+        "text" .= nodeText n
       ]
 
-instance FromJSON RefusalHealth where
+instance FromJSON NodeHealth where
   parseJSON =
-    A.withObject "RefusalHealth" $ \o -> do
-      hash <- o .: "hash" >>= \t -> maybe (fail "Not a block hash") return (hexToBlockHash t)
-      height <- o .: "height"
-      reason <- o .: "reason"
-      time <- o .: "time"
-      return RefusalHealth {..}
-
--- | Whether the store agrees with the network on the rules of the chain:
--- the @consensus@ section of @\/health@.
---
--- Miners spend real work on a block, and a block that breaks a rule costs
--- its miner the reward, so miners make valid blocks. A store that refuses
--- one may no longer follow the chain that the network follows, and its
--- answers may be wrong: something went badly wrong, in a miner's software,
--- in a split of the network or in Haskoin itself. So a store that is not
--- 'sound' is not healthy ('isOK' of t'HealthCheck'), and a load balancer
--- stops sending it requests, until a later block passes every check.
---
--- A header that fails its proof of work, a block that is not what its
--- header commits to, and a block that is slow or missing are none of this:
--- anybody can send them for free.
-data ConsensusHealth = ConsensusHealth
-  { -- | no refusal is unresolved: none since the store started, or a block
-    -- that got every check was connected since the last one
-    sound :: !Bool,
-    -- | the last block refused for breaking a rule, if any since the store
-    -- started, and kept after a valid block resolved it, for the operator
-    -- to read
-    lastRefusal :: !(Maybe RefusalHealth)
-  }
-  deriving (Show, Eq, Generic, NFData)
-
-instance ToJSON ConsensusHealth where
-  toJSON c = A.object ["sound" .= c.sound, "last-refusal" .= c.lastRefusal]
-
-instance FromJSON ConsensusHealth where
-  parseJSON =
-    A.withObject "ConsensusHealth" $ \o -> do
-      sound <- o .: "sound"
-      lastRefusal <- o .:? "last-refusal"
-      return ConsensusHealth {..}
+    A.withObject "NodeHealth" $ \o -> do
+      rpc <- o .: "rpc"
+      zmq <- o .: "zmq"
+      synced <- o .: "synced"
+      embedded <- o .: "embedded"
+      shared <- o .: "shared"
+      return NodeHealth {..}
 
 -- | Health of the store, as returned by @\/health@. It is healthy if it
--- has the blocks of its nodes: the database keeps up with the headers,
--- the best header is recent, enough peers are connected, and the database
--- takes writes ('isOK').
+-- has the blocks of its node and hears from it: the node answers, its
+-- ZeroMQ messages arrive and it is out of its initial block download
+-- ('node'), the database keeps up with the node's headers, the best header
+-- is recent, and the database takes writes ('isOK').
 --
 -- Nothing of the mempool decides it. A store that is at the head of the
 -- chain answers every request rightly from what it has, whatever the
 -- state of its mempool: one that just started and is still filling it,
--- one whose node has gone quiet, one that waits for transactions that it
--- asked for. The two checks that look at transactions, 'lastTx' and
+-- one whose node has gone quiet, one that waits for transactions to take
+-- in. The two checks that look at transactions, 'lastTx' and
 -- 'pendingTxs', are still made and still say whether they pass, each with
 -- its own @ok@, and the health of the store does not depend on them. They
 -- did decide it once, and a store was taken out of service for the state
@@ -2133,22 +2053,17 @@ instance FromJSON ConsensusHealth where
 -- knowing and not worth taking the store out of service for, so it has a
 -- field of its own, and @\/health@ answers 203 instead of 200.
 --
--- The one other thing that fails it is 'consensus': a store that refused a
--- block that has the work of a miner, and has not connected a block that
--- passes every check since, is not 'sound' and is not healthy.
---
--- The fields 'redis', 'database', 'mempool' and 'consensus' may be missing
--- in the JSON, where they read as 'Nothing'. So the output of a store
--- from before them can still be read, and a client from before it
--- reads the output of a new store.
+-- The fields 'node', 'redis', 'database' and 'mempool' may be missing in
+-- the JSON, where they read as 'Nothing'. So the output of a store from
+-- before them can still be read, and a client from before them reads the
+-- output of a new store.
 --
 -- 'warnings' are not checks either. A warning is something about how the
 -- store is set up that its operator should put right, and that does not
--- keep it from answering rightly: a store that has the RPC of its node
--- and not its ZeroMQ socket. It is a sentence for people, and it is in
+-- keep it from answering rightly. It is a sentence for people, and it is in
 -- 'healthText' too.
 data HealthCheck = HealthCheck
-  { -- | the database keeps up with the headers
+  { -- | the database keeps up with the headers of the node
     blocks :: !BlockHealth,
     -- | the best header is recent
     lastBlock :: !TimeHealth,
@@ -2156,26 +2071,23 @@ data HealthCheck = HealthCheck
     lastTx :: !TimeHealth,
     -- | few transactions wait to be imported
     pendingTxs :: !MaxHealth,
-    -- | enough peers are connected
-    peers :: !CountHealth,
     -- | network name
     network :: !String,
     -- | version of the software
     version :: !String,
     -- | time of the check
     time :: !Word64,
+    -- | how the store stands with its node; 'Nothing' from a store from
+    -- before it. It fails the health when it is not 'isOK'.
+    node :: !(Maybe NodeHealth),
     -- | whether the Redis cache answers; 'Nothing' for a store that has
     -- none
     redis :: !(Maybe Bool),
     -- | the state of the database; 'Nothing' from a store from before it
     database :: !(Maybe DatabaseHealth),
-    -- | how the store stands with the mempool of its nodes; 'Nothing'
-    -- from a store from before it. It is not one of the checks.
+    -- | how the store stands with the mempool of its node; 'Nothing' from
+    -- a store from before it. It is not one of the checks.
     mempool :: !(Maybe MempoolHealth),
-    -- | whether the store agrees with the network on the rules of the
-    -- chain; 'Nothing' from a store from before it. It fails the health
-    -- when it is not 'sound'.
-    consensus :: !(Maybe ConsensusHealth),
     -- | what the operator should put right in how the store is set up, a
     -- sentence each; none from a store from before it. Not checks.
     warnings :: ![Text]
@@ -2185,11 +2097,10 @@ data HealthCheck = HealthCheck
 instance Healthy HealthCheck where
   isOK h =
     and
-      [ isOK h.blocks,
+      [ all isOK h.node,
+        isOK h.blocks,
         isOK h.lastBlock,
-        isOK h.peers,
-        all isOK h.database,
-        all (.sound) h.consensus
+        all isOK h.database
       ]
 
 instance ToJSON HealthCheck where
@@ -2199,17 +2110,16 @@ instance ToJSON HealthCheck where
         "last-block" .= explained (lastBlockText h.lastBlock) h.lastBlock,
         "last-tx" .= explained (lastTxText h.lastTx) h.lastTx,
         "pending-txs" .= explained (pendingTxsText h.pendingTxs) h.pendingTxs,
-        "peers" .= explained (peersText h.peers) h.peers,
         "net" .= h.network,
         "version" .= h.version,
         "time" .= show (posixSecondsToUTCTime $ fromIntegral h.time),
         "ok" .= isOK h,
         "text" .= healthText h
       ]
+        <> ["node" .= n | Just n <- [h.node]]
         <> ["redis" .= A.object ["ok" .= up, "text" .= redisText up] | Just up <- [h.redis]]
         <> ["database" .= d | Just d <- [h.database]]
         <> ["mempool" .= m | Just m <- [h.mempool]]
-        <> ["consensus" .= c | Just c <- [h.consensus]]
         <> ["warnings" .= h.warnings | not (null h.warnings)]
     where
       -- the JSON of a check with what it means: the text depends on which
@@ -2225,17 +2135,16 @@ instance FromJSON HealthCheck where
       lastBlock <- o .: "last-block"
       lastTx <- o .: "last-tx"
       pendingTxs <- o .: "pending-txs"
-      peers <- o .: "peers"
       network <- o .: "net"
       version <- o .: "version"
       -- 'read' would say yes to any text here, and fail with 'error' when
       -- the time is used, after the parser has answered
       utcTime <- o .: "time" >>= \t -> maybe (fail ("Not a time: " <> t)) return (readMaybe t)
       time <- maybe (fail "A time before 1970, or too far ahead") return (unixSeconds utcTime)
+      node <- o .:? "node"
       redis <- o .:? "redis" >>= mapM (.: "ok")
       database <- o .:? "database"
       mempool <- o .:? "mempool"
-      consensus <- o .:? "consensus"
       warnings <- o .:? "warnings" .!= []
       return HealthCheck {..}
 
@@ -2257,13 +2166,11 @@ healthText h
   | null problems =
       T.unwords $
         [ "The store is healthy:",
-          "it has every block up to height " <> shown h.blocks.headers <> ",",
-          "with " <> plural h.peers.count "peer" <> " connected" <> case h.redis of
+          "it has every block of its node up to height " <> shown h.blocks.headers <> case h.redis of
             Just True -> ", and its Redis answers."
             _ -> "."
         ]
           <> [slow | Just d <- [h.database], d.writes == WritesDelayed]
-          <> [noSourceText | Just m <- [h.mempool], m.sources == 0]
           <> [syncingText | Just m <- [h.mempool], not m.synced]
           <> warned
   | otherwise = "The store is not healthy. " <> T.unwords (problems <> warned)
@@ -2271,21 +2178,11 @@ healthText h
     slow = "RocksDB delays writes while it compacts the database."
     warned = ["Warning: " <> w <> "." | w <- h.warnings]
     problems =
-      [unsoundText | Just c <- [h.consensus], not c.sound]
+      [nodeProblems n | Just n <- [h.node], not (isOK n)]
         <> [blocksText h.blocks | not (isOK h.blocks)]
         <> [lastBlockText h.lastBlock | not (isOK h.lastBlock)]
-        <> [peersText h.peers | not (isOK h.peers)]
         <> [databaseText d | Just d <- [h.database], not (isOK d)]
         <> [redisText False | h.redis == Just False]
-
--- | What is said of a store that is not 'sound', first in 'healthText'.
-unsoundText :: Text
-unsoundText =
-  T.unwords
-    [ "It refused a block that has the work of a miner,",
-      "and no block that passes every check came since. Miners make valid blocks:",
-      "something went badly wrong, possibly in Haskoin. See consensus."
-    ]
 
 -- | What the check of the blocks found, a t'BlockHealth', for people.
 blocksText :: BlockHealth -> Text
@@ -2325,7 +2222,7 @@ lastBlockText t
       T.unwords
         [ "The best header is " <> duration t.age <> " old,",
           "more than the " <> duration t.max <> " allowed:",
-          "the store's peers may be stuck or behind, or the network has found no block for that long."
+          "the node may be stuck or behind, or the network has found no block for that long."
         ]
 
 -- | What the check of the age of the last transaction or block found, for
@@ -2342,35 +2239,26 @@ lastTxText t
       T.unwords
         [ "No transaction or block came for " <> duration t.age <> ",",
           "more than the " <> duration t.max <> " allowed:",
-          "the store may hear nothing from its peers."
+          "the store may hear nothing from its node."
         ]
 
--- | What the check of the transactions asked of peers found, for people.
+-- | What the check of the transactions that wait to be imported found, for
+-- people.
 pendingTxsText :: MaxHealth -> Text
 pendingTxsText m
   | isOK m =
       T.unwords
-        [ plural m.count "transaction" <> " asked of peers " <> isAre <> " still to come,",
+        [ plural m.count "transaction" <> " " <> isAre <> " waiting to be imported,",
           "within the " <> shown m.max <> " allowed."
         ]
   | otherwise =
       T.unwords
-        [ plural m.count "transaction" <> " asked of peers " <> isAre <> " still to come,",
+        [ plural m.count "transaction" <> " " <> isAre <> " waiting to be imported,",
           "more than the " <> shown m.max <> " allowed:",
-          "the peers do not send what the store asks for, or it cannot take it in fast enough."
+          "the node does not give what the store asks for, or the store cannot take it in fast enough."
         ]
   where
     isAre = if m.count == 1 then "is" else "are"
-
--- | What the check of the peers found, for people.
-peersText :: CountHealth -> Text
-peersText c
-  | isOK c = plural c.count "peer" <> " connected, and at least " <> shown c.min <> " needed."
-  | otherwise =
-      T.unwords
-        [ plural c.count "peer" <> " connected, fewer than the " <> shown c.min <> " needed:",
-          "the store hears too little of the network."
-        ]
 
 -- | What the check of the database found, a t'DatabaseHealth', for people:
 -- the state of the writes, the size of its files, and the work that RocksDB
@@ -2407,36 +2295,20 @@ databaseText d =
     capitalised (w : ws) = (T.toUpper (T.take 1 w) <> T.drop 1 w) : ws
     capitalised [] = []
 
--- | What a store with no source has to say, in 'healthText' and in
--- 'mempoolText'.
-noSourceText :: Text
-noSourceText =
-  "The store has nothing to read a whole mempool from again, no peer that gives its \
-  \own and no RPC of a node: a transaction that it misses stays missed until a block has it."
-
 -- | What is said of a store whose shared mempool is not synced.
 syncingText :: Text
-syncingText =
-  "Its mempool is not synced yet: it has not taken in all that its sources have, \
-  \or, with no source, it has no peer or not the blocks of its nodes."
+syncingText = "Its mempool is not synced yet: it has not taken in all that its node has."
 
--- | How the store stands with the mempool of its nodes, a
--- t'MempoolHealth', for people.
+-- | How the store stands with the mempool of its node, a t'MempoolHealth',
+-- for people.
 mempoolText :: MempoolHealth -> Text
 mempoolText m =
   T.unwords $
-    [ if m.sources == 0
-        then noSourceText
-        else
-          "The store has "
-            <> plural m.sources "source"
-            <> " to read a whole mempool from again, which it does when it may have missed a transaction."
+    [ if m.synced
+        then "The shared mempool holds what the node's holds."
+        else syncingText
     ]
-      <> [ if m.sources == 0
-             then "It may have missed some."
-             else "It may have missed some, and is about to read again."
-         | m.dirty
-         ]
+      <> ["It may have missed some, and is about to read the node's mempool again." | m.dirty]
       <> [ T.unwords
              [ plural m.known "transaction",
                isAre,
@@ -2445,9 +2317,46 @@ mempoolText m =
              ]
          | m.known > 0
          ]
-      <> [syncingText | not m.synced]
   where
     isAre = if m.known == 1 then "is" else "are"
+
+-- | How the store stands with its node, a t'NodeHealth', for people: each of
+-- its three checks, then how the store is set up with it.
+nodeText :: NodeHealth -> Text
+nodeText n =
+  T.unwords
+    [ if n.rpc then "The node answers its RPC." else noRpcText,
+      if n.zmq then "Its ZeroMQ messages arrive, with no gap left to repair." else noZmqText,
+      if n.synced then "It is out of its initial block download." else downloadText,
+      if n.embedded then "The store runs the node itself." else "The node runs apart from the store.",
+      if n.shared
+        then "The store reads the node's block files and keeps none of its own."
+        else "The store keeps block files of its own."
+    ]
+
+-- | What is wrong with the node of a store, for the text of the whole store
+-- ('healthText'): only the checks that fail, as for the other checks.
+nodeProblems :: NodeHealth -> Text
+nodeProblems n =
+  T.unwords $
+    [noRpcText | not n.rpc]
+      <> [noZmqText | not n.zmq]
+      <> [downloadText | not n.synced]
+
+-- | What is said of a node that does not answer its RPC.
+noRpcText :: Text
+noRpcText = "The node does not answer its RPC: the store can read nothing more from it until it does."
+
+-- | What is said of a store whose ZeroMQ messages do not arrive whole.
+noZmqText :: Text
+noZmqText =
+  "The ZeroMQ messages of the node do not arrive, or a gap in them is not repaired yet: \
+  \the store may miss new blocks and transactions until they do."
+
+-- | What is said of a node in its initial block download.
+downloadText :: Text
+downloadText =
+  "The node is in its initial block download: its chain is behind the network's, and so is the store's."
 
 -- | What the check of Redis found, for people: whether it answers.
 redisText :: Bool -> Text
@@ -2467,7 +2376,7 @@ shown n
       | otherwise = groups (T.dropEnd 3 t) <> [T.takeEnd 3 t]
 
 -- | A count of things, with the plural of the noun when it is not one:
--- @plural 2 "peer"@ is @2 peers@.
+-- @plural 2 "block"@ is @2 blocks@.
 plural :: (Integral a) => a -> Text -> Text
 plural 1 noun = "1 " <> noun
 plural n noun

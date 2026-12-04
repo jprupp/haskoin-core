@@ -22,9 +22,7 @@ import Data.IntMap qualified as IntMap
 import Data.Maybe (fromJust, fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.String.Conversions (cs)
 import Data.Text.Encoding (encodeUtf8)
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Haskoin
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
@@ -59,9 +57,10 @@ spec = do
     jsonLaws (arbitrary :: Gen Spender)
     jsonLaws (arbitrary :: Gen XPubSummary)
     jsonLaws (arbitrary :: Gen HealthCheck)
+    jsonLaws (arbitrary :: Gen NodeHealth)
+    jsonLaws (arbitrary :: Gen MempoolHealth)
     jsonLaws (arbitrary :: Gen Event)
     jsonLaws (arbitrary :: Gen TxId)
-    jsonLaws (arbitrary :: Gen PeerInfo)
     jsonLaws (arbitrary :: Gen (GenericResult XPubSummary))
     jsonLaws (arbitrary :: Gen (RawResult BlockData))
     jsonLaws (arbitrary :: Gen (RawResultList BlockData))
@@ -104,23 +103,19 @@ spec = do
               lastBlock = TimeHealth 5 100,
               lastTx = TimeHealth 5 100,
               pendingTxs = MaxHealth 0 100,
-              peers = CountHealth 3 1,
               network = "btc",
               version = "1.9.0",
               time = 1700000000,
+              node = Nothing,
               redis = Nothing,
               database = Nothing,
               mempool = Nothing,
-              consensus = Nothing,
               warnings = []
             }
-        refusal =
-          RefusalHealth
-            { hash = "0000000000000000000000000000000000000000000000000000000000000000",
-              height = 111,
-              reason = "bad-cb-amount",
-              time = posixSecondsToUTCTime 0
-            }
+        nodeUp =
+          NodeHealth {rpc = True, zmq = True, synced = True, embedded = True, shared = True}
+        mempoolFull =
+          MempoolHealth {dirty = False, known = 0, held = 0, synced = True, primed = True}
         database =
           DatabaseHealth
             { writes = WritesFlowing,
@@ -142,54 +137,103 @@ spec = do
         without key = \case
           A.Object o -> A.Object (KeyMap.delete key o)
           v -> v
-    it "reads what a store wrote before there was a consensus section" $ do
-      let c = ConsensusHealth True Nothing
-      A.fromJSON (without "consensus" (A.toJSON bare {consensus = Just c})) `shouldBe` A.Success bare
-    it "writes the consensus section as the store always did" $ do
-      let section c = case A.toJSON bare {consensus = Just c} of
-            A.Object o -> KeyMap.lookup "consensus" o
-            _ -> Nothing
-      section (ConsensusHealth True Nothing)
-        `shouldBe` A.decode "{\"sound\":true,\"last-refusal\":null}"
-      section (ConsensusHealth False (Just refusal))
-        `shouldBe` A.decode
-          ( mconcat
-              [ "{\"sound\":false,\"last-refusal\":{",
-                "\"hash\":\"",
-                cs (blockHashToHex refusal.hash),
-                "\",\"height\":111,\"reason\":\"bad-cb-amount\",",
-                "\"time\":\"1970-01-01T00:00:00Z\"}}"
+        with key v = \case
+          A.Object o -> A.Object (KeyMap.insert key v o)
+          other -> other
+        section key h = case A.toJSON h of
+          A.Object o -> KeyMap.lookup key o
+          _ -> Nothing
+    it "writes the node section in one-word booleans, with ok and a text" $ do
+      section "node" bare {node = Just nodeUp}
+        `shouldBe` Just
+          ( A.object
+              [ "rpc" A..= True,
+                "zmq" A..= True,
+                "synced" A..= True,
+                "embedded" A..= True,
+                "shared" A..= True,
+                "ok" A..= True,
+                "text" A..= nodeText nodeUp
               ]
           )
-    it "fails the health of a store that is not sound, and says why first" $ do
-      let c = ConsensusHealth False (Just refusal)
-      isOK bare {consensus = Just c} `shouldBe` False
-      isOK bare {consensus = Just c {sound = True}} `shouldBe` True
-      healthText bare {consensus = Just c}
-        `shouldSatisfy` T.isPrefixOf "The store is not healthy. It refused a block"
+      A.fromJSON (A.toJSON nodeUp) `shouldBe` A.Success nodeUp
+      section "node" bare `shouldBe` Nothing
+      -- a field from before it is refused, not read with a guess
+      (A.fromJSON (without "zmq" (A.toJSON nodeUp)) :: A.Result NodeHealth) `shouldSatisfy` \case
+        A.Error _ -> True
+        A.Success _ -> False
+    it "says in words how the store stands with its node" $ do
+      nodeText nodeUp
+        `shouldBe` "The node answers its RPC. Its ZeroMQ messages arrive, with no gap left to repair. \
+                   \It is out of its initial block download. The store runs the node itself. \
+                   \The store reads the node's block files and keeps none of its own."
+      nodeText nodeUp {rpc = False, embedded = False, shared = False}
+        `shouldBe` "The node does not answer its RPC: the store can read nothing more from it until it does. \
+                   \Its ZeroMQ messages arrive, with no gap left to repair. \
+                   \It is out of its initial block download. The node runs apart from the store. \
+                   \The store keeps block files of its own."
+    it "fails the health when the node does not answer, and says why first" $ do
+      let h = bare {node = Just nodeUp {rpc = False}, blocks = BlockHealth 100 10 2}
+      isOK h `shouldBe` False
+      healthText h
+        `shouldSatisfy` T.isPrefixOf
+          "The store is not healthy. The node does not answer its RPC: \
+          \the store can read nothing more from it until it does. The database is 90 blocks behind"
+    it "fails the health when the ZeroMQ messages do not arrive whole" $ do
+      let h = bare {node = Just nodeUp {zmq = False}}
+      isOK h `shouldBe` False
+      healthText h
+        `shouldBe` "The store is not healthy. The ZeroMQ messages of the node do not arrive, \
+                   \or a gap in them is not repaired yet: the store may miss new blocks and \
+                   \transactions until they do."
+    it "fails the health while the node is in its initial block download" $ do
+      -- a record update of synced would be ambiguous: MempoolHealth has one
+      let h = bare {node = Just NodeHealth {rpc = True, zmq = True, synced = False, embedded = True, shared = True}}
+      isOK h `shouldBe` False
+      healthText h
+        `shouldBe` "The store is not healthy. The node is in its initial block download: \
+                   \its chain is behind the network's, and so is the store's."
+    it "counts the setup of the node as facts, not health" $ do
+      let h = bare {node = Just nodeUp {embedded = False, shared = False}}
+      isOK h `shouldBe` True
+      healthText h `shouldBe` healthText bare
+    it "reads what a store wrote before there was a node section" $
+      A.fromJSON (without "node" (A.toJSON bare {node = Just nodeUp})) `shouldBe` A.Success bare
+    it "reads what a store with peers wrote, and writes nothing of peers or of judging blocks" $ do
+      let old =
+            with "peers" (A.object ["count" A..= (8 :: Int), "min" A..= (1 :: Int), "ok" A..= True])
+              . with "consensus" (A.object ["sound" A..= True, "last-refusal" A..= A.Null])
+              . with
+                "mempool"
+                (with "sources" (A.Number 1) (with "sourced" (A.Bool True) (A.toJSON mempoolFull)))
+          full = bare {node = Just nodeUp, mempool = Just mempoolFull}
+      A.fromJSON (old (A.toJSON full)) `shouldBe` A.Success full
+      forM_ ["peers", "consensus", "validation"] $ \key ->
+        (key, section key full) `shouldBe` (key, Nothing)
+      A.toJSON mempoolFull `shouldSatisfy` \case
+        A.Object o -> not (KeyMap.member "sources" o || KeyMap.member "sourced" o)
+        _ -> False
     it "reads what a store wrote before there was a check of Redis" $ do
       A.fromJSON (without "redis" (A.toJSON bare {redis = Just False})) `shouldBe` A.Success bare
     it "refuses a time that it cannot read, instead of failing when the time is used" $ do
-      let badly = \case
-            A.Object o -> A.Object (KeyMap.insert "time" (A.String "yesterday") o)
-            v -> v
-      (A.fromJSON (badly (A.toJSON bare)) :: A.Result HealthCheck) `shouldSatisfy` \case
-        A.Error _ -> True
-        A.Success _ -> False
+      (A.fromJSON (with "time" (A.String "yesterday") (A.toJSON bare)) :: A.Result HealthCheck)
+        `shouldSatisfy` \case
+          A.Error _ -> True
+          A.Success _ -> False
     it "says in words what the whole store and each check found" $ do
-      let encoded = A.toJSON bare {database = Just database, redis = Just True}
+      let encoded = A.toJSON bare {node = Just nodeUp, database = Just database, redis = Just True}
       encoded `shouldSatisfy` \case
         A.Object o ->
           KeyMap.lookup "text" o
             == Just
               ( A.String
-                  "The store is healthy: it has every block up to height 10, \
-                  \with 3 peers connected, and its Redis answers."
+                  "The store is healthy: it has every block of its node up to height 10, \
+                  \and its Redis answers."
               )
         _ -> False
       text "blocks" encoded
         `shouldBe` Just (A.String "The database has every block up to the best header, at height 10.")
-      text "peers" encoded `shouldBe` Just (A.String "3 peers connected, and at least 1 needed.")
+      text "node" encoded `shouldBe` Just (A.String (nodeText nodeUp))
       text "redis" encoded `shouldBe` Just (A.String "Redis answers.")
       text "database" encoded
         `shouldBe` Just
@@ -224,8 +268,8 @@ spec = do
         `shouldBe` "RocksDB writes at full speed. The database has written no files yet: \
                    \what it holds is in memory. Nothing waits to be compacted or flushed."
       pendingTxsText (MaxHealth 12345 10000)
-        `shouldBe` "12,345 transactions asked of peers are still to come, more than the 10,000 allowed: \
-                   \the peers do not send what the store asks for, or it cannot take it in fast enough."
+        `shouldBe` "12,345 transactions are waiting to be imported, more than the 10,000 allowed: \
+                   \the node does not give what the store asks for, or the store cannot take it in fast enough."
       lastBlockText (TimeHealth (-24) 14400) `shouldBe` "The best header is new, within the 4 hours allowed."
     it "writes the example of the API reference of haskoin-store" $ do
       let reference =
@@ -234,61 +278,43 @@ spec = do
                 lastBlock = TimeHealth 3279 7200,
                 lastTx = TimeHealth 0 300,
                 pendingTxs = MaxHealth 0 100,
-                peers = CountHealth 0 1,
                 network = "bch",
                 version = "2.0.0",
                 time = 1623666103,
+                node = Just nodeUp,
                 redis = Just True,
                 database = Just database {size = 412000000000, liveData = 405300000000, flushes = 0},
-                mempool = Just (MempoolHealth 1 False 0 0 True True True),
-                consensus = Just (ConsensusHealth True Nothing),
+                mempool = Just mempoolFull,
                 warnings = []
               }
       healthText reference
         `shouldBe` T.unwords
           [ "The store is not healthy. The database is 4 blocks behind the best",
             "header, at height 688,798, more than the 2 allowed: the store is",
-            "syncing, or cannot import blocks fast enough. 0 peers connected,",
-            "fewer than the 1 needed: the store hears too little of the network."
+            "syncing, or cannot import blocks fast enough."
           ]
       lastBlockText reference.lastBlock `shouldBe` "The best header is 54 minutes old, within the 2 hours allowed."
       lastTxText reference.lastTx `shouldBe` "A transaction or block came just now, within the 5 minutes allowed."
       pendingTxsText reference.pendingTxs
-        `shouldBe` "0 transactions asked of peers are still to come, within the 100 allowed."
+        `shouldBe` "0 transactions are waiting to be imported, within the 100 allowed."
       fmap databaseText reference.database
         `shouldBe` Just
           "RocksDB writes at full speed. Its files hold 412.0 GB, 405.3 GB of \
           \them live data. Nothing waits to be compacted or flushed."
-    it "says how the store stands with the mempool of its nodes, which is no check" $ do
-      let alone =
-            MempoolHealth
-              {sources = 0, dirty = True, known = 3, held = 1, synced = True, sourced = False, primed = True}
-          sourced =
-            MempoolHealth
-              {sources = 2, dirty = False, known = 0, held = 0, synced = True, sourced = True, primed = True}
-      mempoolText sourced
-        `shouldBe` "The store has 2 sources to read a whole mempool from again, \
-                   \which it does when it may have missed a transaction."
-      mempoolText sourced {dirty = True, sources = 1}
-        `shouldBe` "The store has 1 source to read a whole mempool from again, \
-                   \which it does when it may have missed a transaction. \
-                   \It may have missed some, and is about to read again."
-      mempoolText alone
-        `shouldBe` "The store has nothing to read a whole mempool from again, \
-                   \no peer that gives its own and no RPC of a node: \
-                   \a transaction that it misses stays missed until a block has it. \
-                   \It may have missed some. \
+    it "says how the store stands with the mempool of its node, which is no check" $ do
+      let behind = MempoolHealth {dirty = True, known = 3, held = 1, synced = False, primed = True}
+      mempoolText mempoolFull `shouldBe` "The shared mempool holds what the node's holds."
+      mempoolText behind
+        `shouldBe` "Its mempool is not synced yet: it has not taken in all that its node has. \
+                   \It may have missed some, and is about to read the node's mempool again. \
                    \3 transactions are on the way to the shared mempool, 1 held."
-      -- a store with no source is healthy, and says what it lacks
-      isOK bare {mempool = Just alone} `shouldBe` True
-      healthText bare {mempool = Just alone}
-        `shouldBe` "The store is healthy: it has every block up to height 10, with 3 peers connected. \
-                   \The store has nothing to read a whole mempool from again, \
-                   \no peer that gives its own and no RPC of a node: \
-                   \a transaction that it misses stays missed until a block has it."
-      A.fromJSON (without "mempool" (A.toJSON bare {mempool = Just alone})) `shouldBe` A.Success bare
+      isOK bare {mempool = Just behind} `shouldBe` True
+      healthText bare {mempool = Just behind}
+        `shouldBe` "The store is healthy: it has every block of its node up to height 10. \
+                   \Its mempool is not synced yet: it has not taken in all that its node has."
+      A.fromJSON (without "mempool" (A.toJSON bare {mempool = Just behind})) `shouldBe` A.Success bare
     it "is healthy at the head of the chain, whatever the state of the mempool" $ do
-      -- no transaction for an hour, and more asked for than allowed: each
+      -- no transaction for an hour, and more waiting than allowed: each
       -- check says so, and the store is healthy
       let quiet = bare {lastTx = TimeHealth 3600 300, pendingTxs = MaxHealth 20000 10000}
       isOK quiet.lastTx `shouldBe` False
@@ -298,22 +324,17 @@ spec = do
       -- behind on its blocks, it is not
       let HealthCheck {database = quietDatabase, ..} = quiet
       isOK HealthCheck {blocks = BlockHealth 100 10 2, database = quietDatabase, ..} `shouldBe` False
-    it "says whether the mempool is synced, sourced and primed, in booleans, which are no check either" $ do
-      let syncing =
-            MempoolHealth
-              {sources = 1, dirty = False, known = 60000, held = 20000, synced = False, sourced = True, primed = False}
+    it "says whether the mempool is dirty, synced and primed, in booleans, which are no check either" $ do
+      let syncing = MempoolHealth {dirty = False, known = 60000, held = 20000, synced = False, primed = False}
       isOK bare {mempool = Just syncing} `shouldBe` True
-      healthText bare {mempool = Just syncing}
-        `shouldBe` "The store is healthy: it has every block up to height 10, with 3 peers connected. \
-                   \Its mempool is not synced yet: it has not taken in all that its sources have, \
-                   \or, with no source, it has no peer or not the blocks of its nodes."
       mempoolText syncing `shouldSatisfy` T.isInfixOf "Its mempool is not synced yet"
-      mempoolText syncing {synced = True} `shouldSatisfy` (not . T.isInfixOf "not synced")
+      mempoolText MempoolHealth {dirty = False, known = 60000, held = 20000, synced = True, primed = False}
+        `shouldSatisfy` (not . T.isInfixOf "not synced")
       -- three booleans, each named by one word
       let field k = case A.toJSON syncing of
             A.Object o -> KeyMap.lookup k o
             _ -> Nothing
-      mapM field ["synced", "sourced", "primed"] `shouldBe` Just (map A.Bool [False, True, False])
+      mapM field ["dirty", "synced", "primed"] `shouldBe` Just (map A.Bool [False, False, False])
       field "sync" `shouldBe` Nothing
       A.fromJSON (A.toJSON syncing) `shouldBe` A.Success syncing
       -- a store from before the fields is refused, not read with a guess
@@ -324,7 +345,7 @@ spec = do
       let warned = bare {warnings = ["The store lacks something"]} :: HealthCheck
       isOK warned `shouldBe` True
       healthText warned
-        `shouldBe` "The store is healthy: it has every block up to height 10, with 3 peers connected. \
+        `shouldBe` "The store is healthy: it has every block of its node up to height 10. \
                    \Warning: The store lacks something."
       A.fromJSON (A.toJSON warned) `shouldBe` A.Success warned
       -- a store without warnings writes no field, and one from before it has none

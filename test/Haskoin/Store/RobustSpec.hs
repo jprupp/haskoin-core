@@ -87,19 +87,6 @@ chunk bytes = C.pack (hex (B.length bytes)) <> "\r\n" <> bytes <> "\r\n"
 
 spec :: Spec
 spec = do
-  describe "Encoders" $ do
-    it "write a peer whose user agent is not UTF-8" $ do
-      let peer =
-            PeerInfo
-              { userAgent = B.pack [0x2f, 0xff, 0xfe, 0x2f],
-                address = "10.0.0.1:8333",
-                version = 70015,
-                services = 1,
-                relay = True
-              }
-      BL.length (A.encode peer) `shouldSatisfy` (> 0)
-      BL.length (A.encode (A.toJSON peer)) `shouldSatisfy` (> 0)
-
   describe "Parsers" $ do
     it "refuse a path of an xpub that is not one, instead of failing later" $ do
       key <- generate (arbitraryXPubKey)

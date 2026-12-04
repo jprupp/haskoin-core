@@ -83,8 +83,7 @@ module Haskoin.Store.WebClient
     GetXPubUnspent (..),
     DelCachedXPub (..),
 
-    -- * Network
-    GetPeers (..),
+    -- * Health
     GetHealth (..),
 
     -- * Parameters
