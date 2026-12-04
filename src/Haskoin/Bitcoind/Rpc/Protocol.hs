@@ -13,8 +13,8 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- JSON-RPC as the two nodes speak it, pure: what a call is (t'Method'), how
--- calls go together in one request (t'Batch'), the body of the request, and
+-- JSON-RPC as the two nodes speak it, pure: what a call is ('Method'), how
+-- calls go together in one request ('Batch'), the body of the request, and
 -- the reading of the answer into results or errors ('RpcError').
 --
 -- = The envelope
@@ -38,7 +38,7 @@
 -- connection and the HTTP of each call, not the work. The answers are
 -- matched to the calls by their ids, never by their places.
 --
--- t'Batch' is an 'Applicative': calls of different types go in one request,
+-- 'Batch' is an 'Applicative': calls of different types go in one request,
 -- and each gives its own result or its own error, as the node gave it.
 module Haskoin.Bitcoind.Rpc.Protocol
   ( -- * Errors
@@ -119,7 +119,7 @@ describeRpcError = \case
   RpcMalformed why -> "the answer of the node cannot be read: " <> why
 
 -- | A call of a method of the RPC, and the reading of its result.
-data Method a = Method
+data Method a = MethodCall
   { -- | the name of the method, as @getblockcount@
     name :: !Text,
     -- | its arguments, by position
@@ -133,12 +133,12 @@ instance Functor Method where
 
 -- | A method, its arguments, and the reading of its result.
 method :: Text -> [Value] -> (Value -> Either Text a) -> Method a
-method = Method
+method = MethodCall
 
 -- | Calls that go in one request, and the reading of their answers, in the
 -- order of the calls. Build one with 'one' and the operators of
 -- 'Applicative'.
-data Batch a = Batch
+data Batch a = BatchOf
   { -- | the calls, in their order, as a list to which more are prepended
     calls :: [(Text, [Value])] -> [(Text, [Value])],
     -- | read from the front of the answers, and give back the rest
@@ -149,9 +149,9 @@ instance Functor Batch where
   fmap f b = b {readAnswers = fmap (\(a, rest) -> (f a, rest)) . b.readAnswers}
 
 instance Applicative Batch where
-  pure x = Batch {calls = id, readAnswers = \answers -> Just (x, answers)}
+  pure x = BatchOf {calls = id, readAnswers = \answers -> Just (x, answers)}
   bf <*> bx =
-    Batch
+    BatchOf
       { calls = bf.calls . bx.calls,
         readAnswers = \answers -> do
           (f, rest) <- bf.readAnswers answers
@@ -162,7 +162,7 @@ instance Applicative Batch where
 -- | One call in a batch, which gives its result or its own error.
 one :: Method a -> Batch (Either RpcError a)
 one m =
-  Batch
+  BatchOf
     { calls = ((m.name, m.params) :),
       readAnswers = \case
         answer : rest -> Just (answer >>= readResult m, rest)
