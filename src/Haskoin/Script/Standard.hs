@@ -190,7 +190,8 @@ maxMultisigKeys = 20
 --
 -- Above 520 bytes the library gives no address (@toP2SH@,
 -- @payToScriptAddress@, @inputAddress@, @deriveMSAddr@), signs nothing
--- (@makeSignature@, @signPsbt@), on Bitcoin Cash as on Bitcoin. This is a choice of the safe side: one limit
+-- (@makeSignature@, @signPsbt@) and @verifyStdInput@ verifies nothing, on
+-- Bitcoin Cash as on Bitcoin. This is a choice of the safe side: one limit
 -- that holds on every chain cannot give an address that is spendable on one
 -- chain only, and a refusal loses no coins. Its cost is on Bitcoin Cash: a
 -- pay-to-script-hash multisig of 16 to 20 keys, or any redeem script above

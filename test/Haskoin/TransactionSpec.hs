@@ -39,7 +39,6 @@ import Haskoin.Transaction
 import Haskoin.Transaction.Common qualified as C
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import StdVerify
 import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec
@@ -1485,6 +1484,9 @@ sharedHashesCostSpec =
       it "verifyStdTx verifies the signed SegWit transaction" $
         answers (sizeOf signed) (verifyStdTx btc signed (coins witnessCoin)) True `shouldReturn` Just True
 
+      it "judgeInputs says of every input of the signed SegWit transaction that it is verified" $
+        answers (sizeOf signed) (judgeInputs btc signed (spent witnessCoin)) (replicate count InputVerified)
+          `shouldReturn` Just True
 
       it "signPsbt adds one partial signature to every SegWit input" $ do
         let signatureCounts = map (fmap length . partialSignatures) . (.inputs)
@@ -1508,6 +1510,9 @@ sharedHashesCostSpec =
       it "verifyStdTx verifies the signed transaction of Bitcoin Cash" $
         answers (sizeOf cashSigned) (verifyStdTx bch cashSigned (coins cashCoin)) True `shouldReturn` Just True
 
+      it "judgeInputs says of every input of the signed transaction of Bitcoin Cash that it is verified" $
+        answers (sizeOf cashSigned) (judgeInputs bch cashSigned (spent cashCoin)) (replicate count InputVerified)
+          `shouldReturn` Just True
 
       it "mergeTxs gives every multisig input of Bitcoin Cash the signatures of its two cosigners" $ do
         let signatureCount input = case unmarshal bch input.script of
@@ -1832,13 +1837,18 @@ signerSpec =
 
     -- A block accepts such a spend, so one who knows what it does can still
     -- make it, with the key in the form to use. Nodes do not relay it, so
-    -- it is not verified.
+    -- it is not verified. Its signature is good: with another amount paid,
+    -- the same input is forged.
     it "signInput signs a SegWit coin with the uncompressed key it is given" $ do
       let hu = keyHash p1u
           sigi = SigInput (PayWitnessPKHash hu) 100000 op sigHashAll Nothing
+          coinOf = [Just (TxOut 100000 (encodeSerial (PayWitnessPKHash hu)))]
+          paysLess = signed' {C.outputs = [TxOut (o.value - 1) o.script | o <- signed'.outputs]} :: Tx
           signed' = either error id (signInput btc tx 0 sigi k1u)
       map (map B.length) signed'.witness `shouldSatisfy` (\w -> map (drop 1) w == [[65]])
       verifyStdInput btc signed' [(PayWitnessPKHash hu, 100000, op)] 0 `shouldBe` False
+      judgeInputs btc signed' coinOf `shouldBe` [InputUndecided]
+      judgeInputs btc paysLess coinOf `shouldBe` [InputForged]
 
     it "refuses to sign a SegWit or a Taproot coin on a network without SegWit" $ do
       let so = either error id (taprootScriptOutput (TaprootOutput p1.point Nothing))

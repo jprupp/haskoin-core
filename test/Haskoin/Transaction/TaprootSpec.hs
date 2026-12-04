@@ -38,7 +38,6 @@ import Haskoin hiding (sig)
 import Haskoin.Transaction.Common qualified as C
 import Haskoin.Transaction.Taproot qualified as T
 import Haskoin.Util.Arbitrary
-import StdVerify
 import System.Timeout (timeout)
 import Test.HUnit (assertBool, (@?=))
 import Test.Hspec
@@ -824,6 +823,9 @@ sharedHashesCostSpec =
         answers (sizeOf signed) (verifyStdTx btc signed [(coinScript, 100000, outpoint) | outpoint <- outpoints]) True
           `shouldReturn` Just True
 
+      it "judgeInputs says of every input of the signed transaction that it is verified" $
+        answers (sizeOf signed) (judgeInputs btc signed (replicate count (Just coin))) (replicate count InputVerified)
+          `shouldReturn` Just True
 
       it "signPsbt adds a key path signature of 64 bytes to every input" $ do
         let signatureSizes = map (fmap (fmap (BS.length . encodeTaprootSig)) . tapKeySig) . (.inputs)

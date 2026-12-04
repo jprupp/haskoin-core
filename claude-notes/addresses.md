@@ -30,13 +30,15 @@ P2SH redeem script, and their tests.
 - 520 bytes on every network, kept on purpose (Haddock of
   `maxRedeemScriptSize`). The check is `p2shScriptHash`: `toP2SH`,
   `payToScriptAddress`, `inputAddress`, `deriveMSAddr`, `makeSignature`,
-  and `toP2SH` in `Psbt.hs`.
+  the P2SH branch of `verifyStdInput`, and `toP2SH` in `Psbt.hs`.
 - Bitcoin Cash Node 29.2.0 spends a redeem script of 9,997 bytes and
   refuses 9,998 (`scriptsig-size`): the input script holds 10,000 at most.
 - A limit by network also needs the relay rule on signature checks of
   Bitcoin Cash Node (`SCRIPT_VERIFY_INPUT_SIGCHECKS`): an input script has
   43 bytes for each check, less 60, and an ECDSA multisig counts one check
   for each key. An ECDSA 1-of-16 has 624 bytes and needs 628: not relayed.
+- `judgeInputs` has no size check in `cashMultisig`: a Schnorr multisig
+  spend of a longer redeem script is `InputVerified` on Bitcoin Cash.
 
 ## Tests
 

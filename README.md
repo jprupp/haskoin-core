@@ -38,7 +38,7 @@ storage.
 | Signatures   | Deterministic ECDSA (RFC 6979) and BIP-340 Schnorr                                                                   |
 | Addresses    | Base58, Bech32, Bech32m and CashAddr, including P2SH32 and the token-aware CashAddr types                            |
 | Scripts      | Script parsing and serialization, standard templates, BIP-67 sorted multisig, the CashTokens prefix                  |
-| Transactions | Building and signing P2PK, P2PKH, P2SH, multisig, P2WPKH, P2WSH, nested SegWit and Taproot key path spends           |
+| Transactions | Building, signing and verifying P2PK, P2PKH, P2SH, multisig, P2WPKH, P2WSH, nested SegWit and Taproot key path spends |
 | Wallet tools | Coin selection, and weight, size and fee estimates                                                                   |
 | PSBT         | Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370, BIP-371)                                                |
 | Taproot      | Script trees, output keys, witnesses, control blocks and signature hashes (BIP-341, BIP-342)                         |
@@ -55,11 +55,10 @@ storage.
   [haskoin-store](https://github.com/jprupp/haskoin-store).
 - **Signet, output descriptors, Miniscript and MuSig2.**
 - **Signing with Schnorr signatures, `SIGHASH_UTXOS` and token outputs of
-  Bitcoin Cash.** Nothing here signs them. The tokens of an output and its
-  address are read: see [Bitcoin Cash](#bitcoin-cash).
-- **Validation.** Whether a transaction or a block is valid is for a node
-  to say: ask `bitcoind`. The library checks no script, no signature set of
-  a transaction and no proof of work.
+  Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature, of one key
+  or in a multisig, and the spend of a coin that holds tokens.
+  Nothing here signs them, and `verifyStdTx` does not read them. The tokens
+  of an output and its address are read: see [Bitcoin Cash](#bitcoin-cash).
 - **The adaptive block size limit of Bitcoin Cash in the message limits.**
   Bitcoin Cash Node raises its block size limit when blocks fill up, and
   takes a block message of twice that limit. The reader of messages has
@@ -672,6 +671,8 @@ signed <-
   either fail pure $
     signTx btc unsigned [SigInput coinScript amount coin sigHashAll Nothing] [key.key]
 
+print (verifyStdTx btc signed [(coinScript, amount, coin)])
+-- => True
 print (txVirtualSize signed)
 -- => 110
 print (txHash signed)
@@ -703,7 +704,7 @@ combines the results for legacy inputs. For SegWit multisig, use a [PSBT](#psbt)
 The digest of a SegWit version 0 input, and of every input on Bitcoin Cash, is
 the one of BIP 143. It holds three hashes over all the inputs and all the
 outputs of the transaction, which are the same for every input. `signTx`,
-`mergeTxs`, `signPsbt` and `finalizePsbt` compute
+`mergeTxs`, `verifyStdTx`, `judgeInputs`, `signPsbt` and `finalizePsbt` compute
 them once for a transaction. Code that computes the digests itself does the same:
 `txSigHashes` takes the transaction once, and `txSigHashForkIdWith` gives the
 digest of one input. `txSigHashForkId` computes the three hashes at each call,
@@ -725,6 +726,45 @@ print $ do
 `makeSignatureWith` signs one input from the same hashes. The legacy digest of
 Bitcoin shares nothing between the inputs: it hashes a copy of the whole
 transaction for each of them, by its design.
+
+### Judging a transaction without a node
+
+A full node checks a transaction by running the script of every coin that
+it spends. But most of what makes a
+transaction bad needs no script. `Haskoin.Transaction.Judge`, a separate
+import, checks that, from the transaction and the outputs it spends: a
+coin that is not there, more paid than is held, a lock time that has not
+passed, tokens of Bitcoin Cash made from nothing, and the signature of a
+coin locked to one key, which is most coins.
+
+It answers two questions:
+
+| Function | The question | What it holds the transaction to |
+| --- | --- | --- |
+| `judge` | Somebody wants to publish it: would a node relay it? | The rules of the chain, and the rules of relay that have not changed in years |
+| `judgeRelayed` | A peer sent it: could a node have taken it? | Only what no node takes, whatever its policy |
+
+Both give a `Refusal` with the reason, or `Nothing` when every signature
+was verified, or the first input that could not be judged:
+
+```haskell
+import Haskoin
+import Haskoin.Transaction.Judge (Refusal, judgeRelayed)
+
+-- The outputs that the inputs of the transaction spend, in order.
+relayed :: Tx -> [TxOut] -> Either Refusal (Maybe Int)
+relayed = judgeRelayed btc
+```
+
+An input that could not be judged is no reason to refuse. It spends a coin
+locked by a script, which is a normal thing to do, and only a full node can
+say whether it is good. What to do with such a transaction depends on who
+vouches for it: from a node of your own it is as good as any, and from a
+stranger it is a claim that nothing here supports.
+
+This is not validation. A transaction that passes may still be one that no
+node takes: a script that fails, a fee too low, a conflict with another
+transaction. To know what a node would answer, ask a node.
 
 ### Coin selection and fees
 
@@ -889,9 +929,8 @@ signed <-
   either fail pure $
     signTx btc unsigned [SigInput output 100000 coin sigHashDefault Nothing] [key.key]
 
--- A key path spend has one witness item: the signature.
-print (map length signed.witness)
--- => [1]
+print (verifyStdTx btc signed [(output, 100000, coin)])
+-- => True
 ```
 
 The signature commits to every coin the transaction spends. `signTx` therefore
@@ -917,7 +956,7 @@ print $ do
 -- => Right ["bc2a6f20493e9377e4214f713ff3168c3eec0e8d07c1c18f3d9756df8602ef6c"]
 ```
 
-`signTx`, `signPsbt` and `finalizePsbt` do this
+`signTx`, `verifyStdTx`, `judgeInputs`, `signPsbt` and `finalizePsbt` do this
 themselves: they hash the inputs and the outputs of a transaction once for all
 its Taproot inputs.
 
@@ -1014,7 +1053,8 @@ A P2SH redeem script holds at most 520 bytes in this library, on every network.
 Bitcoin Cash spends a redeem script of up to 9,997 bytes since May 2025, so the
 library is stricter than the network there: `payToScriptAddress`, `toP2SH` and
 `deriveMSAddr` give no address for a longer script, such as a multisig of 16 to
-20 keys, and `signTx` and `signPsbt` do not sign its coins. The refusal loses no coins: it is the safe side of
+20 keys, `signTx` and `signPsbt` do not sign its coins, and `verifyStdTx` does
+not verify a spend of them. The refusal loses no coins: it is the safe side of
 one limit for every chain.
 
 `signTx` sets the fork id flag of the signature hash when the network needs it.
@@ -1037,7 +1077,8 @@ Bitcoin Cash applies to every block three rules of encoding that Bitcoin
 applies only to the transactions it relays: the S of an ECDSA signature is low,
 a key is compressed or uncompressed, and an input script pushes each item by
 the shortest push that holds it. A node of Bitcoin Cash drops the peer that
-sends it a transaction that breaks one. `decodeStrictSig`,
+sends it a transaction that breaks one. `verifyStdTx` and `judgeInputs` verify
+no input that breaks one, on any network. `decodeStrictSig`,
 `verifyHashSig` and `importPubKey` follow the consensus of Bitcoin, and take
 more than a block of Bitcoin Cash can hold: to verify a signature of Bitcoin
 Cash with them, check `isCanonicalHalfOrder` too, and read the key with
@@ -1047,8 +1088,8 @@ On Bitcoin Cash a signature of 64 bytes before its hash type byte is a Schnorr
 signature, also when its bytes are the DER form of an ECDSA signature that
 verifies. Such a signature is rare by accident, and a computer makes one on
 purpose in a minute. `decodeTxSig` refuses that length on the Bitcoin Cash
-networks, so `decodeInput` does not take it for an ECDSA
-signature. `decodeStrictSig`
+networks, so `decodeInput` and `verifyStdTx` do not take it for an ECDSA
+signature, and `judgeInputs` reads it as a Schnorr signature. `decodeStrictSig`
 reads it: with that function, check `isCashSchnorrLength` too. `signTx` does
 not hand out such a signature. When one comes out, which the specification of
 Bitcoin Cash gives one chance in 2^49, it fails and says to change the
@@ -1542,6 +1583,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Network.Transport.Cipher`     | The packet cipher of BIP 324 (separate import)                        |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
 | `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT         |
+| `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)    |
 | `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                    |
 | `Haskoin.Util.Direct`                  | Serializers run straight on a buffer (separate import)                |
 | `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)         |
@@ -1568,6 +1610,17 @@ test network before you use it on mainnet.
 - **Signature hash types.** By default `signPsbt` signs only `SIGHASH_ALL` and
   `SIGHASH_DEFAULT`, because the other types leave part of the transaction
   unsigned. To accept others, set `acceptedSigHashes` on the `Signer`.
+- **Verification.** `verifyStdTx` checks the signatures of the standard templates,
+  and that outputs do not exceed inputs. It is not a script interpreter and does
+  not apply every consensus rule: only a node does. It answers `True` only for inputs in a form
+  that Bitcoin Core relays. It answers `False` for a script that it does not
+  read, and for an input that a block may hold and that nodes do not relay: a
+  signature with a high S, a key in the hybrid form, an input script with a
+  push longer than its data needs, a SegWit input signed with an uncompressed
+  key and a Taproot input with an annex. `True` is still no promise that nodes
+  relay the transaction: the rules on the whole transaction, such as its size,
+  its fee and its outputs, are not looked at. `judgeInputs` tells a forged
+  input from one that is left to a node.
 - **Untrusted text.** The cost of `decodeBase58` and `decodeBase58Check` grows
   with the square of the input length. Limit the length of input you pass to them
   directly. The address and key decoders of the library already do.
