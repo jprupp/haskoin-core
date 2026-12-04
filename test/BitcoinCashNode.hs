@@ -22,6 +22,8 @@ module BitcoinCashNode
     Node,
     aroundNode,
     aroundNodeWith,
+    aroundNodeEndpoints,
+    nodeAddress,
     bchnVersion,
 
     -- * Files of the node
@@ -314,3 +316,20 @@ textAt k v =
   at k v >>= \case
     String t -> return t
     other -> fail ("The field " <> T.unpack k <> " is not text: " <> show other)
+
+-- | 'aroundNodeWith' for a node with endpoints besides its RPC, such as
+-- the sockets where it publishes over ZeroMQ: a 'Native' socket that the
+-- node makes in 'socketFolder', or a 'Published' TCP port that the tests
+-- reach on @127.0.0.1@ ('nodeAddress').
+aroundNodeEndpoints :: [Endpoint] -> [String] -> (Node -> IO a) -> SpecWith a -> Spec
+aroundNodeEndpoints more options setup tests = do
+  usable <- runIO podmanUsable
+  case usable of
+    Left why -> around (\_ -> pendingWith ("Bitcoin Cash Node needs Podman: " <> why)) tests
+    Right () ->
+      aroundAll (\test -> withPod (nodePod more options) $ \p -> setup (Node (address p "rpc") p) >>= test) tests
+
+-- | The address of an endpoint of the pod of a node, by its name: @rpc@,
+-- the RPC bridged to a Unix socket, or one of 'aroundNodeEndpoints'.
+nodeAddress :: Node -> String -> Address
+nodeAddress (Node _ p) = address p

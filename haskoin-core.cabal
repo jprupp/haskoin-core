@@ -201,7 +201,10 @@ test-suite spec
       Haskoin.Address.Bech32Spec
       Haskoin.Address.CashAddrSpec
       Haskoin.AddressSpec
+      Haskoin.Bitcoind.BitcoinCashNodeSpec
+      Haskoin.Bitcoind.BitcoinCoreSpec
       Haskoin.Bitcoind.FakeServer
+      Haskoin.Bitcoind.NodeClients
       Haskoin.Bitcoind.RpcSpec
       Haskoin.Bitcoind.ZmqSpec
       Haskoin.BlockSpec
