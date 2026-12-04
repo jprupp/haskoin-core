@@ -64,7 +64,8 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import Network.Socket (Socket, close)
+import Haskoin.Bitcoind.Rpc.Http (HttpAnswer (..), httpRequest, readAnswer)
+import Network.Socket (close)
 import Network.Socket.ByteString (recv, sendAll)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
 import Test.Podman
@@ -254,17 +255,13 @@ rpc node = call node "/"
 walletRpc :: Node -> Text -> Text -> [Value] -> IO Value
 walletRpc node wallet = call node ("/wallet/" <> wallet)
 
--- | One JSON-RPC call, as one request of HTTP 1.0 on a connection of its
--- own: the node answers with the whole body and closes the connection, so
--- the answer is all that comes back. That is all the HTTP the tests need,
--- and it needs no client library. The node answers an error with a status
--- that is not 200 and the error in the body, so only the body is read.
+-- | One JSON-RPC call, as one request of HTTP 1.1 with @Connection: close@
+-- on a connection of its own, its answer read by 'exchange'. The request is
+-- built here, not by 'httpRequest', which posts to the root only: a call of
+-- a wallet goes to @\/wallet\/NAME@.
 call :: Node -> Text -> Text -> [Value] -> IO Value
 call (Node addr _) path method params = do
-  answer <- bracket (connectTo addr) close $ \s -> do
-    sendAll s request
-    receiveAll s
-  let body = B.drop 4 (snd (B.breakSubstring "\r\n\r\n" answer))
+  body <- exchange addr request
   case eitherDecodeStrict @Value body of
     Left e -> fail ("Bitcoin Core gave no JSON for " <> T.unpack method <> ": " <> e)
     Right v -> case (v ^? key "error", v ^? key "result") of
@@ -277,7 +274,9 @@ call (Node addr _) path method params = do
         object ["jsonrpc" .= ("1.0" :: Text), "id" .= ("test" :: Text), "method" .= method, "params" .= params]
     request =
       mconcat
-        [ "POST " <> encodeUtf8 path <> " HTTP/1.0\r\n",
+        [ "POST " <> encodeUtf8 path <> " HTTP/1.1\r\n",
+          "Host: localhost\r\n",
+          "Connection: close\r\n",
           -- test:test, the user and password of the node
           "Authorization: Basic dGVzdDp0ZXN0\r\n",
           "Content-Type: application/json\r\n",
@@ -295,10 +294,7 @@ call (Node addr _) path method params = do
 rpcBatch :: Node -> [(Text, [Value])] -> IO [Either Value Value]
 rpcBatch _ [] = return []
 rpcBatch (Node addr _) calls = do
-  answer <- bracket (connectTo addr) close $ \s -> do
-    sendAll s request
-    receiveAll s
-  let body = B.drop 4 (snd (B.breakSubstring "\r\n\r\n" answer))
+  body <- exchange addr request
   case eitherDecodeStrict @Value body of
     Right (Array items) | length items == length calls -> mapM one (toList items)
     Right other -> fail ("Bitcoin Core gave no batch answer: " <> take 300 (show other))
@@ -313,25 +309,21 @@ rpcBatch (Node addr _) calls = do
         [ object ["jsonrpc" .= ("1.0" :: Text), "id" .= i, "method" .= m, "params" .= ps]
         | (i, (m, ps)) <- zip [0 :: Int ..] calls
         ]
-    request =
-      mconcat
-        [ "POST / HTTP/1.0\r\n",
-          -- test:test, the user and password of the node
-          "Authorization: Basic dGVzdDp0ZXN0\r\n",
-          "Content-Type: application/json\r\n",
-          "Content-Length: " <> C.pack (show (B.length payload)) <> "\r\n",
-          "\r\n",
-          payload
-        ]
+    -- test:test, the user and password of the node
+    request = httpRequest "localhost" "Basic dGVzdDp0ZXN0" payload
 
--- | All that comes on a connection until the node closes it.
-receiveAll :: Socket -> IO ByteString
-receiveAll s = B.concat <$> go
-  where
-    go =
-      recv s 65536 >>= \case
-        "" -> return []
-        chunk -> (chunk :) <$> go
+-- | Send a request to the node on a connection of its own, and give the body
+-- of its answer, read by its @Content-Length@ as the library reads it
+-- ("Haskoin.Bitcoind.Rpc.Http"): the node answers an error with a status
+-- that is not 200 and the error in the body, so only the body is kept. An
+-- answer cut short or not of HTTP is a failure.
+exchange :: Address -> ByteString -> IO ByteString
+exchange addr request =
+  bracket (connectTo addr) close $ \s -> do
+    sendAll s request
+    readAnswer (recv s 65536) >>= \case
+      Right (HttpAnswer _ body) -> return body
+      Left e -> fail ("Bitcoin Core gave no answer: " <> show e)
 
 -- | The field of an object that a call gave, or a failure that names it.
 at :: Text -> Value -> IO Value

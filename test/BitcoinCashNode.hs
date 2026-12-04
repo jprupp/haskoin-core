@@ -50,13 +50,12 @@ import Data.Foldable (toList)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Lens (key)
 import Data.ByteString (ByteString)
-import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding (encodeUtf8)
-import Network.Socket (Socket, close)
+import Haskoin.Bitcoind.Rpc.Http (HttpAnswer (..), httpRequest, readAnswer)
+import Network.Socket (close)
 import Network.Socket.ByteString (recv, sendAll)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
 import Test.Podman
@@ -230,14 +229,11 @@ data RpcError = RpcError !Text !Value
 instance Exception RpcError
 
 -- | Call a method of the node, and give its result: one JSON-RPC call as
--- one request of HTTP 1.0 on a connection of its own, as "BitcoinCore"
--- does it.
+-- one request of the library ("Haskoin.Bitcoind.Rpc.Http") on a connection
+-- of its own.
 rpc :: Node -> Text -> [Value] -> IO Value
 rpc (Node addr _) method params = do
-  answer <- bracket (connectTo addr) close $ \s -> do
-    sendAll s request
-    receiveAll s
-  let body = B.drop 4 (snd (B.breakSubstring "\r\n\r\n" answer))
+  body <- exchange addr request
   case eitherDecodeStrict @Value body of
     Left e -> fail ("Bitcoin Cash Node gave no JSON for " <> T.unpack method <> ": " <> e)
     Right v -> case (v ^? key "error", v ^? key "result") of
@@ -248,16 +244,8 @@ rpc (Node addr _) method params = do
     payload =
       BL.toStrict . encode $
         object ["jsonrpc" .= ("1.0" :: Text), "id" .= ("test" :: Text), "method" .= method, "params" .= params]
-    request =
-      mconcat
-        [ "POST / HTTP/1.0\r\n",
-          -- test:test, the user and password of the node
-          "Authorization: Basic dGVzdDp0ZXN0\r\n",
-          "Content-Type: application/json\r\n",
-          "Content-Length: " <> encodeUtf8 (T.pack (show (B.length payload))) <> "\r\n",
-          "\r\n",
-          payload
-        ]
+    -- test:test, the user and password of the node
+    request = httpRequest "localhost" "Basic dGVzdDp0ZXN0" payload
 
 -- | Many calls in one request (a batch of JSON-RPC): the answer of each, in
 -- the order of the calls, as its result or its error. The node runs them
@@ -268,10 +256,7 @@ rpc (Node addr _) method params = do
 rpcBatch :: Node -> [(Text, [Value])] -> IO [Either Value Value]
 rpcBatch _ [] = return []
 rpcBatch (Node addr _) calls = do
-  answer <- bracket (connectTo addr) close $ \s -> do
-    sendAll s request
-    receiveAll s
-  let body = B.drop 4 (snd (B.breakSubstring "\r\n\r\n" answer))
+  body <- exchange addr request
   case eitherDecodeStrict @Value body of
     Right (Array items) | length items == length calls -> mapM one (toList items)
     Right other -> fail ("Bitcoin Cash Node gave no batch answer: " <> take 300 (show other))
@@ -286,25 +271,21 @@ rpcBatch (Node addr _) calls = do
         [ object ["jsonrpc" .= ("1.0" :: Text), "id" .= i, "method" .= m, "params" .= ps]
         | (i, (m, ps)) <- zip [0 :: Int ..] calls
         ]
-    request =
-      mconcat
-        [ "POST / HTTP/1.0\r\n",
-          -- test:test, the user and password of the node
-          "Authorization: Basic dGVzdDp0ZXN0\r\n",
-          "Content-Type: application/json\r\n",
-          "Content-Length: " <> C.pack (show (B.length payload)) <> "\r\n",
-          "\r\n",
-          payload
-        ]
+    -- test:test, the user and password of the node
+    request = httpRequest "localhost" "Basic dGVzdDp0ZXN0" payload
 
--- | All that comes on a connection until the node closes it.
-receiveAll :: Socket -> IO ByteString
-receiveAll s = B.concat <$> go
-  where
-    go =
-      recv s 65536 >>= \case
-        "" -> return []
-        chunk -> (chunk :) <$> go
+-- | Send a request to the node on a connection of its own, and give the body
+-- of its answer, read by its @Content-Length@ as the library reads it
+-- ("Haskoin.Bitcoind.Rpc.Http"): the node answers an error with a status
+-- that is not 200 and the error in the body, so only the body is kept. An
+-- answer cut short or not of HTTP is a failure.
+exchange :: Address -> ByteString -> IO ByteString
+exchange addr request =
+  bracket (connectTo addr) close $ \s -> do
+    sendAll s request
+    readAnswer (recv s 65536) >>= \case
+      Right (HttpAnswer _ body) -> return body
+      Left e -> fail ("Bitcoin Cash Node gave no answer: " <> show e)
 
 -- | The field of an object that a call gave, or a failure that names it.
 at :: Text -> Value -> IO Value
