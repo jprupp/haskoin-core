@@ -86,6 +86,9 @@ tests:
   spec:
     main: Spec.hs
     source-dirs: test
+    # Warp, which serves the endpoints to the specs of the clients, needs the
+    # threaded runtime for its timers
+    ghc-options: -threaded
     verbatim:
       build-tool-depends:
           hspec-discover:hspec-discover
@@ -130,6 +133,11 @@ tests:
       - yaml >= 0.11
       - process >= 1.6
       - http-types >= 0.12
+      # a server of the endpoints with canned answers, on a Unix socket, for
+      # the specs of the clients (Haskoin.Store.Api.Client, WebClient)
+      - warpy-server >= 0.1.0
+      - warp >= 3.4
+      - wai >= 3.2
 benchmarks:
   bench:
     main: Bench.hs

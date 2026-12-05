@@ -147,6 +147,7 @@ library
       Haskoin.Store.Api.Binfo.Params
       Haskoin.Store.Api.Binfo.Query
       Haskoin.Store.Api.Blocks
+      Haskoin.Store.Api.Client
       Haskoin.Store.Api.Common
       Haskoin.Store.Api.Docs
       Haskoin.Store.Api.Docs.Binfo
@@ -262,6 +263,7 @@ test-suite spec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec
+      Haskoin.Store.Api.ClientSpec
       Haskoin.Store.Api.JsonSpec
       Haskoin.Store.Api.ParamsSpec
       Haskoin.Store.ApiSpec
@@ -282,7 +284,7 @@ test-suite spec
       Paths_haskoin_core
   hs-source-dirs:
       test
-  ghc-options: -Wall -Wcompat -Wredundant-constraints
+  ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded
   build-depends:
       HUnit >=1.6.0.0
     , QuickCheck >=2.13.2
@@ -315,7 +317,10 @@ test-suite spec
     , time >=1.9.3
     , unordered-containers >=0.2.10.0
     , vector >=0.12.1.2
+    , wai >=3.2
+    , warp >=3.4
     , warpy >=0.1.0
+    , warpy-server >=0.1.0
     , yaml >=0.11
   default-language: Haskell2010
   build-tool-depends: hspec-discover:hspec-discover

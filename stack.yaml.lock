@@ -36,6 +36,17 @@ packages:
   original:
     commit: 2f44ab01783a6a16237d5a3f6997d7aedf2c1b1c
     git: https://github.com/jprupp/warpy.git
+- completed:
+    commit: f1ea7d171962e768766b4c2f69fc311f3497ac49
+    git: https://github.com/jprupp/warpy-server.git
+    name: warpy-server
+    pantry-tree:
+      sha256: 5e84dc74e32b2de85a0e36550e47c723615f74bdb99fb96805eec5b511272abf
+      size: 1569
+    version: 0.1.0
+  original:
+    commit: f1ea7d171962e768766b4c2f69fc311f3497ac49
+    git: https://github.com/jprupp/warpy-server.git
 snapshots:
 - completed:
     sha256: 5a365a790387c6fee9c1158c97f3701fdb34e523ba85730c8f0e45e1c4c30a7b

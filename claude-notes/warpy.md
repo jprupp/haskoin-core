@@ -55,6 +55,16 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
 - The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its
   `test/data/oas-3.1-*.json`, copied; it needs python3 and `jsonschema`.
 
+## Clients
+
+- `test/Haskoin/Store/Api/ClientSpec.hs` serves every endpoint with
+  warpy-server on a Unix socket under `/bch` (`underNetwork` drops the
+  segment): two cases of one endpoint fail `application` as "two routes have
+  the method and path". Warp needs the threaded runtime: the suite has
+  `-threaded`, without which every call is "Connection reset by peer".
+- `storeEvents` stopping early: the server may have closed already, and
+  `close` throws "Broken pipe"; it is caught there, not a failure.
+
 ## Tests
 
 - `haskell-dev test` refuses `--qc-max-success`. For more cases, build, then

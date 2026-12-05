@@ -192,6 +192,22 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- **`Haskoin.Store.Api.Client`: the client of the store's API over warpy**:
+  a `StoreClient` that holds the network and limits that the endpoints take,
+  over HTTP, HTTPS or a Unix socket; `storeBatch`, the batches of `apiBatch`
+  read an item at a time; and `storeEvents`, the events over the WebSocket of
+  `/events`.
+- **`Haskoin.Store.WebClient` is a layer over the new client**, its
+  functions and its errors unchanged: `apiCall` calls each request's
+  endpoint (the new class `StoreRequest`, which `apiCall` and `Batchable`
+  now take in place of `ApiResource`; every request type has an instance),
+  and `toExcept` gives warpy's failures as the errors of the old client.
+  `DelCachedXPub` is now sent with `DELETE`, where the old client answered
+  `StringError "Unsupported HTTP method"`. `apiEvents` keeps its own stream
+  over HTTP.
+- The test suite runs warpy-server (by commit, a test dependency only) to
+  serve every endpoint to both clients, and is built with `-threaded`, which
+  Warp needs.
 - **`Haskoin.Store.Api`: every endpoint of the API of Haskoin Store as a
   value of warpy**, by area (`Blocks`, `Transactions`, `Addresses`,
   `XPubs`, `Mempool`, `Health`, `Events`, `Binfo`), with `storeApi`, the list

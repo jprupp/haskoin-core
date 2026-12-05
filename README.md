@@ -1357,9 +1357,10 @@ imports: `import Haskoin` does not bring them in.
 - `Haskoin.Store.WebCommon`: the requests of the API, one type per endpoint,
   with their paths and parameters.
 - `Haskoin.Store.WebClient`: `apiCall`, which sends a request and reads the
-  answer, and `apiEvents`, which listens to the events of a server. It does
-  I/O, HTTP through wreq, as do the clients of a full node and nothing else
-  in the library.
+  answer, and `apiEvents`, which listens to the events of a server. It is
+  kept for compatibility, a layer over the client on warpy
+  (`Haskoin.Store.Api.Client`, below), with its functions and errors
+  unchanged.
 
 The types and the client live with the rest of the library, rather than in a
 package of their own (haskoin-store-data, up to 5.0.0), so that a wallet that
@@ -1584,6 +1585,34 @@ import Warpy (renderRequest)
 renderRequest (getBlock bch).request (GetBlock hash (NoTx True))
 ```
 
+**The client.** A call is warpy's `call`, with an endpoint value and its
+input. `Haskoin.Store.Api.Client` adds what is particular to this API: a
+`StoreClient`, which holds once what the endpoints take (the network, the
+limits of the server) with warpy's client and the store's errors, over
+HTTP, HTTPS or a Unix socket; `storeBatch`, which splits a long list of
+addresses, transactions or blocks into requests of at most so many items,
+as `apiBatch` did, and reads each answer an item at a time; and
+`storeEvents`, the events over the WebSocket of `/events`. A failure is
+warpy's `Failure ApiError`.
+
+```haskell
+import Haskoin (bch)
+import Haskoin.Store.Api.Addresses (getAddrBalance)
+import Haskoin.Store.Api.Client
+import Haskoin.Store.WebCommon (GetAddrBalance (..))
+import Warpy (call)
+
+Right store <- newStoreClient (storeConfig bch "https://api.haskoin.com/")
+balance <- call store.client (getAddrBalance store.network) (GetAddrBalance addr)
+```
+
+The old client is a layer over it: `apiCall` calls the request's endpoint
+(the class `StoreRequest`, whose instances are the request types), and gives
+warpy's failures as the errors that it gave before (`toExcept`). Two of
+those no longer have a source: `DelCachedXPub` is now sent with `DELETE`,
+which the old client refused as an unsupported method, and a `PostTx`
+always has its body. `apiEvents` still reads the events over HTTP itself.
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -1605,6 +1634,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Network`                      | Network constants, compact sizes, Bloom filters                       |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
 | `Haskoin.Store.Api`                    | The endpoints of the store's API as values of warpy (separate import) |
+| `Haskoin.Store.Api.Client`             | The client of the store's API over warpy (separate import)            |
 | `Haskoin.Store.Api.Errors`             | The one error type of the store's API and its codec (separate)        |
 | `Haskoin.Store.Api.Docs`               | The words of the store's documentation, as values (separate)          |
 | `Haskoin.Store.Api.Json`               | The JSON of the store's API as warpy codecs, with schemas (separate)  |
@@ -1612,7 +1642,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Store.Api.Params`             | The parameters of the store's API as codecs of warpy (separate)       |
 | `Haskoin.Store.Data`                   | The types of Haskoin Store and their JSON (separate import)           |
 | `Haskoin.Store.WebCommon`              | The requests of the API of Haskoin Store (separate import)            |
-| `Haskoin.Store.WebClient`              | The HTTP client of Haskoin Store (separate import)                    |
+| `Haskoin.Store.WebClient`              | The old client of Haskoin Store, over the new one (separate import)   |
 | `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT         |
 | `Haskoin.Transaction.Judge`            | What can be said of a transaction without a node (separate import)    |
 | `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                    |

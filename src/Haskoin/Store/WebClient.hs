@@ -11,12 +11,16 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Client for the REST API of Haskoin Store.
+-- The client of the REST API of Haskoin Store as it was before warpy, kept
+-- for compatibility: a thin layer over "Haskoin.Store.Api.Client", with the
+-- same functions and the same error type, t'Haskoin.Store.Data.Except'.
+-- New code calls the endpoint values of "Haskoin.Store.Api" with warpy's
+-- 'Warpy.Client.call' and the functions of "Haskoin.Store.Api.Client".
 --
 -- Build a request value, such as t'GetAddrBalance', and pass it to 'apiCall'.
--- The response type follows from the request type. Responses are read from
--- the JSON of the API ('ApiResponse'). A call returns the error that the
--- server answered with, as t'Haskoin.Store.Data.Except', or the response.
+-- The response type follows from the request type. A call returns the
+-- error that the server answered with, as t'Haskoin.Store.Data.Except', or
+-- the response.
 --
 -- @
 -- import Data.Default (def)
@@ -27,12 +31,27 @@
 --
 -- Requests that take long lists of addresses, transactions or blocks can be
 -- split into several calls with 'apiBatch'.
+--
+-- = What the layer keeps of the old client
+--
+-- Each request type is called through its endpoint value
+-- (the class t'StoreRequest'), and warpy's failures become the errors that the old
+-- client gave in the same case ('toExcept'). Two of its errors no longer
+-- have a source: @StringError \"Unsupported HTTP method\"@, as
+-- t'DelCachedXPub' is now sent with @DELETE@, and @StringError \"Could not
+-- post resource\"@, as a t'PostTx' always has its body. t'GetEvents' has
+-- no endpoint of its own: its answer never ends, and 'apiEvents' reads it.
+-- The stream of 'apiEvents' is still this module's own, over HTTP as
+-- before, until warpy reads a response of lines of JSON.
 module Haskoin.Store.WebClient
   ( -- * Calls
     ApiConfig (..),
     apiCall,
     apiBatch,
+    StoreRequest (..),
     Batchable (..),
+    toExcept,
+    apiClient,
     apiEvents,
     apiEventsAfter,
 
@@ -100,39 +119,46 @@ module Haskoin.Store.WebClient
   )
 where
 
-import Control.Arrow (second)
 import Control.Exception
 import Control.Lens ((.~), (?~), (^.))
 import Data.Aeson qualified as A
-import Data.Aeson.Types qualified as A
+import Data.Aeson.Encoding qualified as E
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
+import Data.Char (toUpper)
 import Data.Default (Default, def)
 import Data.Monoid (Endo (..), appEndo)
 import Data.String.Conversions (cs)
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
-import Haskoin.Block (blockHashToHex)
+import Haskoin.Block (Block, blockHashToHex)
 import Haskoin.Network
+import Haskoin.Store.Api.Addresses
+import Haskoin.Store.Api.Blocks
+import Haskoin.Store.Api.Client
+import Haskoin.Store.Api.Errors (ApiError (..), encodeError)
+import Haskoin.Store.Api.Health
+import Haskoin.Store.Api.Mempool
+import Haskoin.Store.Api.Transactions
+import Haskoin.Store.Api.XPubs
 import Haskoin.Store.Data qualified as Store
 import Haskoin.Store.WebCommon
 import Haskoin.Transaction
-import Haskoin.Util
 import Network.HTTP.Client
   ( HttpException (..),
     ManagerSettings (..),
     Request (..),
-    RequestBody (..),
     defaultManagerSettings,
   )
 import Network.HTTP.Client.Internal (socketConnection)
-import Network.HTTP.Types (StdMethod (..))
 import Network.HTTP.Types.Status
 import Network.Socket qualified as Socket
 import Network.Wreq qualified as HTTP
-import Network.Wreq.Types (Payload (..), ResponseChecker)
+import Network.Wreq.Types (ResponseChecker)
 import Numeric.Natural (Natural)
+import Warpy.Client (call)
+import Warpy.Endpoint (Endpoint)
+import Warpy.Error (Failure (..))
 
 -- | Configuration specifying the Network and the Host for API calls.
 -- Default instance:
@@ -146,7 +172,7 @@ import Numeric.Natural (Natural)
 -- @
 --
 -- A server on the same machine may listen on a Unix socket, as haskoin-store
--- does with @--socket@. Give its path in 'socket', and every request
+-- does with @--socket@. Give its path in the field @socket@, and every request
 -- goes to it, whatever host the URL names, which then only has to be a URL
 -- of plain HTTP, such as @http:\/\/localhost\/@: a socket of the machine
 -- needs no encryption.
@@ -179,29 +205,20 @@ instance Default ApiConfig where
 --
 -- > apiCall def $ GetAddrsUnspent addrs def {limit = Just 10}
 --
--- Only @GET@ and @POST@ endpoints are supported. The result is the error
--- that the server answered with, or the response. A request that could
--- not be made, or got no answer, is an error too ('Haskoin.Store.Data.StringError' with
--- the reason): no exception of the HTTP client leaves this function.
-apiCall ::
-  (ApiResource a b) =>
-  ApiConfig ->
-  a ->
-  IO (Either Store.Except b)
-apiCall (ApiConfig net apiHost through) res =
-  case toOptions net res of
-    Left e -> return (Left e)
-    -- as for a parameter of the query string that cannot be written
-    Right _ | not (pathEncodes net res) -> return (Left (Store.UserError "Invalid Param"))
-    Right args ->
-      let url = apiHost <> net.name <> cs (queryPath net res)
-       in case resourceMethod $ asProxy res of
-            GET -> getJSON net (args <> via through) url
-            POST ->
-              case resourceBody res of
-                Just (PostBox body) -> postJSON net (args <> via through) url body
-                _ -> return . Left $ Store.StringError "Could not post resource"
-            _ -> return . Left $ Store.StringError "Unsupported HTTP method"
+-- The result is the error that the server answered with, or the response.
+-- A request that could not be made, or got no answer, is an error too
+-- ('Haskoin.Store.Data.StringError' with the reason), and so is a
+-- parameter that cannot be written ('Haskoin.Store.Data.UserError'): no
+-- exception of the HTTP client leaves this function.
+--
+-- Kept for compatibility: 'Warpy.Client.call' with the request's endpoint
+-- of "Haskoin.Store.Api" replaces it, and a t'StoreClient' made once
+-- ('apiClient') replaces the configuration given at every call.
+apiCall :: (StoreRequest a b) => ApiConfig -> a -> IO (Either Store.Except b)
+apiCall conf res =
+  apiClient conf >>= \case
+    Left why -> return (Left why)
+    Right sc -> either (Left . toExcept) Right <$> storeRequest sc res
 
 -- | Batch commands that have a large list of arguments:
 --
@@ -210,19 +227,194 @@ apiCall (ApiConfig net apiHost through) res =
 -- The list is split into chunks of the given size, one call is made per chunk,
 -- and the results are concatenated. The calls stop at the first error. A
 -- size of zero is taken for one.
-apiBatch ::
-  (Batchable a b) =>
-  Natural ->
-  ApiConfig ->
-  a ->
-  IO (Either Store.Except b)
-apiBatch i conf res = go mempty (resourceBatch i res)
+--
+-- Kept for compatibility: 'Haskoin.Store.Api.Client.storeBatch' replaces it.
+apiBatch :: (Batchable a b) => Natural -> ApiConfig -> a -> IO (Either Store.Except b)
+apiBatch i conf res =
+  apiClient conf >>= \case
+    Left why -> return (Left why)
+    Right sc -> either (Left . toExcept) Right <$> batchCall sc i res
+
+-- | The client of the new API for a configuration of the old one, or the
+-- error that the old client gave for a URL that is none.
+apiClient :: ApiConfig -> IO (Either Store.Except StoreClient)
+apiClient (ApiConfig net apiHost through) = do
+  let c = storeConfig net (Text.pack apiHost)
+  r <-
+    newStoreClient
+      StoreConfig {network = net, url = c.url, socket = through, settings = c.settings, limits = c.limits}
+  return $ case r of
+    Left why -> Left (Store.StringError (capital (Text.unpack why)))
+    Right sc -> Right sc
   where
-    go acc [] = return (Right acc)
-    go acc (r : rs) =
-      apiCall conf r >>= \case
-        Left e -> return (Left e)
-        Right b -> go (acc <> b) rs
+    capital (c : cs') = toUpper c : cs'
+    capital [] = []
+
+-- | The error of the old client for a failure of a call: what it gave in
+-- the same case. An error of the API that is not an
+-- t'Haskoin.Store.Data.Except' (a server that is busy, a transaction
+-- replaced) is read from its JSON as the old client read it.
+toExcept :: StoreFailure -> Store.Except
+toExcept = \case
+  Refused _ (ApiExcept e) -> e
+  Refused st e -> let (_, _, body) = encodeError e in fromBody st (E.encodingToLazyByteString body)
+  Unexpected st body -> fromBody st body
+  Undecodable _ why -> Store.StringError ("Could not read the response: " <> Text.unpack why)
+  Unreachable why -> Store.StringError ("Could not reach the server: " <> Text.unpack why)
+  -- a parameter of the query string that cannot be written
+  Unwritable _ _ -> Store.UserError "Invalid Param"
+  where
+    -- the error in the body, or not an error of the server: a proxy's page,
+    -- most likely
+    fromBody st body = case A.decode body of
+      Just except -> except
+      Nothing ->
+        Store.StringError $
+          "HTTP " <> show (statusCode st) <> ": " <> cs (Text.take 200 (Text.decodeUtf8Lenient (BSL.toStrict body)))
+
+-- | The requests of the old client, each with the endpoint of
+-- "Haskoin.Store.Api" that calls it, and its answer as the old client gave
+-- it ('Haskoin.Store.Data.SerialList' where the endpoint gives a list, the
+-- id alone of a published transaction).
+class (ApiResource a b) => StoreRequest a b where
+  -- | Call the endpoint of a request.
+  storeRequest :: StoreClient -> a -> IO (Either StoreFailure b)
+
+-- | Call an endpoint as it is.
+plain :: StoreClient -> Endpoint a b -> a -> IO (Either StoreFailure b)
+plain sc = call sc.client
+
+-- | Call an endpoint whose list the old client gave as a
+-- 'Haskoin.Store.Data.SerialList'.
+listed :: StoreClient -> Endpoint a [b] -> a -> IO (Either StoreFailure (Store.SerialList b))
+listed sc e = fmap (fmap Store.SerialList) . call sc.client e
+
+instance StoreRequest GetBlock Store.BlockData where
+  storeRequest sc = plain sc (getBlock sc.network)
+
+instance StoreRequest GetBlocks (Store.SerialList Store.BlockData) where
+  storeRequest sc = listed sc (getBlocks sc.network)
+
+instance StoreRequest GetBlockRaw (Store.RawResult Block) where
+  storeRequest sc = plain sc getBlockRaw
+
+instance StoreRequest GetBlockBest Store.BlockData where
+  storeRequest sc = plain sc (getBlockBest sc.network)
+
+instance StoreRequest GetBlockBestRaw (Store.RawResult Block) where
+  storeRequest sc = plain sc getBlockBestRaw
+
+instance StoreRequest GetBlockLatest (Store.SerialList Store.BlockData) where
+  storeRequest sc = listed sc (getBlockLatest sc.network)
+
+instance StoreRequest GetBlockHeight (Store.SerialList Store.BlockData) where
+  storeRequest sc = listed sc (getBlockHeight sc.network)
+
+instance StoreRequest GetBlockHeights (Store.SerialList Store.BlockData) where
+  storeRequest sc = listed sc (getBlockHeights sc.network)
+
+instance StoreRequest GetBlockHeightRaw (Store.RawResultList Block) where
+  storeRequest sc = plain sc getBlockHeightRaw
+
+instance StoreRequest GetBlockTime Store.BlockData where
+  storeRequest sc = plain sc (getBlockTime sc.network)
+
+instance StoreRequest GetBlockTimeRaw (Store.RawResult Block) where
+  storeRequest sc = plain sc getBlockTimeRaw
+
+instance StoreRequest GetBlockMTP Store.BlockData where
+  storeRequest sc = plain sc (getBlockMTP sc.network)
+
+instance StoreRequest GetBlockMTPRaw (Store.RawResult Block) where
+  storeRequest sc = plain sc getBlockMTPRaw
+
+instance StoreRequest GetTx Store.Transaction where
+  storeRequest sc = plain sc (getTx sc.network)
+
+instance StoreRequest GetTxs (Store.SerialList Store.Transaction) where
+  storeRequest sc = listed sc (getTxs sc.network)
+
+instance StoreRequest GetTxRaw (Store.RawResult Tx) where
+  storeRequest sc = plain sc getTxRaw
+
+instance StoreRequest GetTxsRaw (Store.RawResultList Tx) where
+  storeRequest sc = plain sc getTxsRaw
+
+instance StoreRequest GetTxsBlock (Store.SerialList Store.Transaction) where
+  storeRequest sc = listed sc (getTxsBlock sc.network)
+
+instance StoreRequest GetTxsBlockRaw (Store.RawResultList Tx) where
+  storeRequest sc = plain sc getTxsBlockRaw
+
+instance StoreRequest GetTxAfter (Store.GenericResult (Maybe Bool)) where
+  storeRequest sc = plain sc getTxAfter
+
+-- | The id alone, as the old client read both answers of a publication.
+instance StoreRequest PostTx Store.TxId where
+  storeRequest sc = fmap (fmap (\p -> Store.TxId p.txid)) . call sc.client (postTx sc.network)
+
+instance StoreRequest GetMempool (Store.SerialList TxHash) where
+  storeRequest sc = listed sc getMempool
+
+instance StoreRequest GetAddrTxs (Store.SerialList Store.TxRef) where
+  storeRequest sc = listed sc (getAddrTxs sc.network sc.limits)
+
+instance StoreRequest GetAddrsTxs (Store.SerialList Store.TxRef) where
+  storeRequest sc = listed sc (getAddrsTxs sc.network sc.limits)
+
+instance StoreRequest GetAddrTxsFull (Store.SerialList Store.Transaction) where
+  storeRequest sc = listed sc (getAddrTxsFull sc.network sc.limits)
+
+instance StoreRequest GetAddrsTxsFull (Store.SerialList Store.Transaction) where
+  storeRequest sc = listed sc (getAddrsTxsFull sc.network sc.limits)
+
+instance StoreRequest GetAddrBalance Store.Balance where
+  storeRequest sc = plain sc (getAddrBalance sc.network)
+
+instance StoreRequest GetAddrsBalance (Store.SerialList Store.Balance) where
+  storeRequest sc = listed sc (getAddrsBalance sc.network)
+
+instance StoreRequest GetAddrUnspent (Store.SerialList Store.Unspent) where
+  storeRequest sc = listed sc (getAddrUnspent sc.network sc.limits)
+
+instance StoreRequest GetAddrsUnspent (Store.SerialList Store.Unspent) where
+  storeRequest sc = listed sc (getAddrsUnspent sc.network sc.limits)
+
+instance StoreRequest GetAddrTokens (Store.SerialList Store.TokenBalance) where
+  storeRequest sc = listed sc (getAddrTokens sc.network)
+
+instance StoreRequest GetTokenHolders (Store.SerialList Store.TokenBalance) where
+  storeRequest sc = listed sc (getTokenHolders sc.network)
+
+instance StoreRequest GetTokenUnspent (Store.SerialList Store.Unspent) where
+  storeRequest sc = listed sc (getTokenUnspent sc.network sc.limits)
+
+instance StoreRequest GetTokenTxs (Store.SerialList Store.TxRef) where
+  storeRequest sc = listed sc (getTokenTxs sc.limits)
+
+instance StoreRequest GetXPub Store.XPubSummary where
+  storeRequest sc = plain sc (getXPub sc.network)
+
+instance StoreRequest GetXPubTxs (Store.SerialList Store.TxRef) where
+  storeRequest sc = listed sc (getXPubTxs sc.network sc.limits)
+
+instance StoreRequest GetXPubTxsFull (Store.SerialList Store.Transaction) where
+  storeRequest sc = listed sc (getXPubTxsFull sc.network sc.limits)
+
+instance StoreRequest GetXPubBalances (Store.SerialList Store.XPubBal) where
+  storeRequest sc = listed sc (getXPubBalances sc.network)
+
+instance StoreRequest GetXPubUnspent (Store.SerialList Store.XPubUnspent) where
+  storeRequest sc = listed sc (getXPubUnspent sc.network sc.limits)
+
+instance StoreRequest DelCachedXPub (Store.GenericResult Bool) where
+  storeRequest sc = plain sc (delCachedXPub sc.network)
+
+instance StoreRequest GetHealth Store.HealthCheck where
+  storeRequest sc = plain sc getHealth
+
+instance StoreRequest GetDbStats Store.DbStats where
+  storeRequest sc = plain sc getDbStats
 
 -- | Listen to the events of a server: new blocks and changes of the
 -- mempool. A function is called with each event as it comes, and says
@@ -296,69 +488,60 @@ instance Exception Stopped
 -- requests of the API that hold a list of blocks (by hash or by height),
 -- transactions or addresses, where a long list would make a request too large
 -- for one call; the class is exported so that the instances show which those are.
-class (ApiResource a b, Monoid b) => Batchable a b where
+--
+-- Kept for compatibility: t'Haskoin.Store.Api.Client.Batched' replaces it,
+-- with the same splitting.
+class (StoreRequest a b, Monoid b) => Batchable a b where
   -- | Split a request into requests with lists of at most this size.
   resourceBatch :: Natural -> a -> [a]
 
+  -- | The calls of the parts of a request, one after the other, and their
+  -- answers joined in order; the calls stop at the first failure.
+  batchCall :: StoreClient -> Natural -> a -> IO (Either StoreFailure b)
+  batchCall sc i = go mempty . resourceBatch i
+    where
+      go acc [] = return (Right acc)
+      go acc (r : rs) =
+        storeRequest sc r >>= \case
+          Left e -> return (Left e)
+          Right b -> go (acc <> b) rs
+
 instance Batchable GetBlocks (Store.SerialList Store.BlockData) where
-  resourceBatch i (GetBlocks hs t) =
-    (`GetBlocks` t) <$> chunksOf i hs
+  resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getBlocks sc.network)
 
 instance Batchable GetBlockHeights (Store.SerialList Store.BlockData) where
-  resourceBatch i (GetBlockHeights (HeightsParam hs) n) =
-    (`GetBlockHeights` n)
-      <$> (HeightsParam <$> chunksOf i hs)
+  resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getBlockHeights sc.network)
 
 instance Batchable GetTxs (Store.SerialList Store.Transaction) where
-  resourceBatch i (GetTxs ts) =
-    GetTxs <$> chunksOf i ts
+  resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getTxs sc.network)
 
+-- | Its answer is not a list of JSON, but an object that holds one: each
+-- part is read whole.
 instance Batchable GetTxsRaw (Store.RawResultList Tx) where
-  resourceBatch i (GetTxsRaw ts) =
-    GetTxsRaw <$> chunksOf i ts
+  resourceBatch = batchOf
 
 instance Batchable GetAddrsTxs (Store.SerialList Store.TxRef) where
-  resourceBatch i (GetAddrsTxs as l) =
-    (`GetAddrsTxs` l) <$> chunksOf i as
+  resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getAddrsTxs sc.network sc.limits)
 
 instance Batchable GetAddrsTxsFull (Store.SerialList Store.Transaction) where
-  resourceBatch i (GetAddrsTxsFull as l) =
-    (`GetAddrsTxsFull` l) <$> chunksOf i as
+  resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getAddrsTxsFull sc.network sc.limits)
 
 instance Batchable GetAddrsBalance (Store.SerialList Store.Balance) where
-  resourceBatch i (GetAddrsBalance as) =
-    GetAddrsBalance <$> chunksOf i as
+  resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getAddrsBalance sc.network)
 
 instance Batchable GetAddrsUnspent (Store.SerialList Store.Unspent) where
-  resourceBatch i (GetAddrsUnspent as l) =
-    (`GetAddrsUnspent` l) <$> chunksOf i as
+  resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getAddrsUnspent sc.network sc.limits)
 
 ------------------
 -- API Internal --
 ------------------
-
--- | HTTP options carrying the query string parameters of a request.
-toOptions ::
-  (ApiResource a b) =>
-  Network ->
-  a ->
-  Either Store.Except (Endo HTTP.Options)
-toOptions net res =
-  mconcat <$> mapM f (snd $ queryParams res)
-  where
-    f (ParamBox p) = toOption net p
-
--- | HTTP option for one query string parameter.
-toOption ::
-  (Param a) =>
-  Network ->
-  a ->
-  Either Store.Except (Endo HTTP.Options)
-toOption net a = do
-  res <-
-    maybeToEither (Store.UserError "Invalid Param") $
-      encodeParam net a
-  return $ applyOpt (paramLabel a) res
 
 -- | Send the requests through a Unix socket, if one is given. The settings
 -- make a manager for each request, which a client that calls a local
@@ -378,33 +561,6 @@ unixSocket path =
         socketConnection s 8192
     }
 
--- | Set a query string parameter to comma-separated values.
-applyOpt :: Text -> [Text] -> Endo HTTP.Options
-applyOpt p t = Endo $ HTTP.param p .~ [Text.intercalate "," t]
-
--- | Make a @GET@ request and read the JSON response.
-getJSON ::
-  (ApiResponse a) =>
-  Network ->
-  Endo HTTP.Options ->
-  String ->
-  IO (Either Store.Except a)
-getJSON net opts url = do
-  r <- reaching (HTTP.getWith (jsonOpts opts) url)
-  return (r >>= readResponse net)
-
--- | Make a @POST@ request with a body of text and read the JSON response.
-postJSON ::
-  (ApiResponse a) =>
-  Network ->
-  Endo HTTP.Options ->
-  String ->
-  Text ->
-  IO (Either Store.Except a)
-postJSON net opts url body = do
-  r <- reaching (HTTP.postWith (jsonOpts opts) url (Raw "text/plain" (RequestBodyBS (Text.encodeUtf8 body))))
-  return (r >>= readResponse net)
-
 -- | Make a request, and give the error that the server answered with
 -- ('checkStatus'), or the reason why there was no answer, as a value. A
 -- server that is down, a name that does not resolve and a URL that cannot
@@ -416,13 +572,6 @@ reaching act =
   where
     unreached (HttpExceptionRequest _ why) = Store.StringError ("Could not reach the server: " <> show why)
     unreached (InvalidUrlException url why) = Store.StringError ("Not a URL: " <> url <> ": " <> why)
-
--- | Read a response from the JSON of its body.
-readResponse :: (ApiResponse a) => Network -> HTTP.Response BSL.ByteString -> Either Store.Except a
-readResponse net res =
-  case A.eitherDecode (res ^. HTTP.responseBody) >>= A.parseEither (parseResponse net) of
-    Left e -> Left (Store.StringError ("Could not read the response: " <> e))
-    Right a -> Right a
 
 -- | Ask for JSON, and turn error responses into exceptions.
 jsonOpts :: Endo HTTP.Options -> HTTP.Options
@@ -460,15 +609,3 @@ checkStatus req res
       | otherwise = do
           piece <- res ^. HTTP.responseBody
           if BS.null piece then return [] else (piece :) <$> pieces (left - BS.length piece)
-
----------------
--- Utilities --
----------------
-
--- | Split a list into chunks of at most this size.
-chunksOf :: Natural -> [a] -> [[a]]
-chunksOf n xs
-  | null xs = []
-  | otherwise =
-      -- chunks of nothing would never use the list up
-      uncurry (:) $ second (chunksOf n) $ splitAt (fromIntegral (max 1 n)) xs
