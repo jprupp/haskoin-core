@@ -40,9 +40,9 @@
 -- have a source: @StringError \"Unsupported HTTP method\"@, as
 -- t'DelCachedXPub' is now sent with @DELETE@, and @StringError \"Could not
 -- post resource\"@, as a t'PostTx' always has its body. t'GetEvents' has
--- no endpoint of its own: its answer never ends, and 'apiEvents' reads it.
--- The stream of 'apiEvents' is still this module's own, over HTTP as
--- before, until warpy reads a response of lines of JSON.
+-- no instance: its answer never ends, and 'apiEvents' reads it, a line at
+-- a time, as before. A line of the events longer than 64 kB is no longer
+-- refused with @StringError \"A line of the events is too long\"@.
 module Haskoin.Store.WebClient
   ( -- * Calls
     ApiConfig (..),
@@ -119,15 +119,11 @@ module Haskoin.Store.WebClient
   )
 where
 
-import Control.Exception
-import Control.Lens ((.~), (?~), (^.))
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
-import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
 import Data.Char (toUpper)
 import Data.Default (Default, def)
-import Data.Monoid (Endo (..), appEndo)
 import Data.String.Conversions (cs)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
@@ -137,6 +133,7 @@ import Haskoin.Store.Api.Addresses
 import Haskoin.Store.Api.Blocks
 import Haskoin.Store.Api.Client
 import Haskoin.Store.Api.Errors (ApiError (..), encodeError)
+import Haskoin.Store.Api.Events (EventsRequest (..), noEvents)
 import Haskoin.Store.Api.Health
 import Haskoin.Store.Api.Mempool
 import Haskoin.Store.Api.Transactions
@@ -144,17 +141,7 @@ import Haskoin.Store.Api.XPubs
 import Haskoin.Store.Data qualified as Store
 import Haskoin.Store.WebCommon
 import Haskoin.Transaction
-import Network.HTTP.Client
-  ( HttpException (..),
-    ManagerSettings (..),
-    Request (..),
-    defaultManagerSettings,
-  )
-import Network.HTTP.Client.Internal (socketConnection)
 import Network.HTTP.Types.Status
-import Network.Socket qualified as Socket
-import Network.Wreq qualified as HTTP
-import Network.Wreq.Types (ResponseChecker)
 import Numeric.Natural (Natural)
 import Warpy.Client (call)
 import Warpy.Endpoint (Endpoint)
@@ -426,6 +413,10 @@ instance StoreRequest GetDbStats Store.DbStats where
 -- has no end.
 --
 -- > apiEvents def $ \event -> print event >> return True
+--
+-- Kept for compatibility: 'Haskoin.Store.Api.Client.storeEventLines'
+-- replaces it, and 'Haskoin.Store.Api.Client.storeEvents' listens over the
+-- WebSocket.
 apiEvents :: ApiConfig -> (Store.Event -> IO Bool) -> IO (Either Store.Except ())
 apiEvents conf = listenEvents conf Nothing
 
@@ -440,48 +431,22 @@ apiEvents conf = listenEvents conf Nothing
 -- the mempool and another if it leaves unconfirmed, both with its hash, and
 -- the server starts after the first: some events may be told twice, none
 -- is left out. In a fleet any server takes up from an event of another.
+--
+-- Kept for compatibility: 'Haskoin.Store.Api.Client.storeEventLines' with
+-- @after@ replaces it.
 apiEventsAfter :: ApiConfig -> Store.Event -> (Store.Event -> IO Bool) -> IO (Either Store.Except ())
 apiEventsAfter conf = listenEvents conf . Just
 
--- | The events of a server, from now or from after one of them.
+-- | The events of a server, from now or from after one of them, as lines
+-- of JSON over HTTP ('storeEventLines').
 listenEvents :: ApiConfig -> Maybe Store.Event -> (Store.Event -> IO Bool) -> IO (Either Store.Except ())
-listenEvents (ApiConfig net apiHost through) after onEvent = do
-  r <- try (reaching (HTTP.foldGetWith (jsonOpts (via through)) step BS.empty url))
-  return $ case r of
-    Left Stopped -> Right ()
-    Right (Left e) -> Left e
-    Right (Right _) -> Right ()
+listenEvents conf after onEvent =
+  apiClient conf >>= \case
+    Left why -> return (Left why)
+    Right sc -> either (Left . toExcept) Right <$> storeEventLines sc (noEvents {after = name <$> after}) onEvent
   where
-    url = apiHost <> net.name <> "/events" <> maybe "" (("?after=" <>) . cs . name) after
     name (Store.EventBlock h) = blockHashToHex h
     name (Store.EventTx h) = txHashToHex h
-    -- one event a line; a chunk may end in the middle of one
-    step pending chunk = go (pending <> chunk)
-    go bytes = case BS.elemIndex 10 bytes of
-      Nothing
-        -- an event is a hundred bytes: this is not a stream of events
-        | BS.length bytes > maxEventLine -> throwIO (Store.StringError "A line of the events is too long")
-        | otherwise -> return bytes
-      Just i -> do
-        let (line, rest) = (BS.take i bytes, BS.drop (i + 1) bytes)
-        -- A line that is not an event this client knows is left out: a
-        -- newer server may tell of more than blocks and transactions, and
-        -- to stop there would lose the events that follow, without a
-        -- word.
-        continue <- maybe (return True) onEvent (A.decodeStrict line)
-        if continue then go rest else throwIO Stopped
-
--- | The most bytes of a line of @\/events@ that the client keeps while it
--- waits for the end of the line.
-maxEventLine :: Int
-maxEventLine = 65536
-
--- | Thrown inside 'apiEvents' to leave the stream when the caller has
--- heard enough.
-data Stopped = Stopped
-  deriving (Show)
-
-instance Exception Stopped
 
 -- | Requests that can be split into several smaller ones whose results are
 -- concatenated: the requests that 'apiBatch' takes. Its instances are the
@@ -538,74 +503,3 @@ instance Batchable GetAddrsBalance (Store.SerialList Store.Balance) where
 instance Batchable GetAddrsUnspent (Store.SerialList Store.Unspent) where
   resourceBatch = batchOf
   batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getAddrsUnspent sc.network sc.limits)
-
-------------------
--- API Internal --
-------------------
-
--- | Send the requests through a Unix socket, if one is given. The settings
--- make a manager for each request, which a client that calls a local
--- server now and then does not notice.
-via :: Maybe FilePath -> Endo HTTP.Options
-via Nothing = mempty
-via (Just path) = Endo $ HTTP.manager .~ Left (unixSocket path)
-
--- | Settings of an HTTP client whose every connection goes to a Unix
--- socket, whatever host and port the URL names.
-unixSocket :: FilePath -> ManagerSettings
-unixSocket path =
-  defaultManagerSettings
-    { managerRawConnection = return $ \_ _ _ -> do
-        s <- Socket.socket Socket.AF_UNIX Socket.Stream Socket.defaultProtocol
-        Socket.connect s (Socket.SockAddrUnix path) `onException` Socket.close s
-        socketConnection s 8192
-    }
-
--- | Make a request, and give the error that the server answered with
--- ('checkStatus'), or the reason why there was no answer, as a value. A
--- server that is down, a name that does not resolve and a URL that cannot
--- be read are faults a caller has to expect, as much as an error of the
--- server.
-reaching :: IO a -> IO (Either Store.Except a)
-reaching act =
-  (Right <$> act) `catches` [Handler (return . Left), Handler (return . Left . unreached)]
-  where
-    unreached (HttpExceptionRequest _ why) = Store.StringError ("Could not reach the server: " <> show why)
-    unreached (InvalidUrlException url why) = Store.StringError ("Not a URL: " <> url <> ": " <> why)
-
--- | Ask for JSON, and turn error responses into exceptions.
-jsonOpts :: Endo HTTP.Options -> HTTP.Options
-jsonOpts opts =
-  appEndo (opts <> accept <> stat) HTTP.defaults
-  where
-    accept = Endo $ HTTP.header "Accept" .~ ["application/json"]
-    stat = Endo $ HTTP.checkResponse ?~ checkStatus
-
--- | Throw the error in the body of an unsuccessful response as t'Haskoin.Store.Data.Except'.
--- A health check that answers 503 is not an error: its body says what is
--- wrong.
-checkStatus :: ResponseChecker
-checkStatus req res
-  | statusIsSuccessful status = return ()
-  | isHealthPath && code == 503 = return () -- Ignore health checks
-  | otherwise = do
-      -- the whole body, which may come in pieces, up to a size no error
-      -- of the server has
-      body <- BS.concat <$> pieces (65536 :: Int)
-      throwIO $
-        case A.decodeStrict body of
-          Just except -> except :: Store.Except
-          -- not an error of the server: a proxy's page, most likely
-          Nothing ->
-            Store.StringError $
-              "HTTP " <> show code <> ": " <> cs (Text.take 200 (Text.decodeUtf8Lenient body))
-  where
-    code = res ^. HTTP.responseStatus . HTTP.statusCode
-    message = res ^. HTTP.responseStatus . HTTP.statusMessage
-    status = mkStatus code message
-    isHealthPath = "/health" `Text.isInfixOf` cs (path req)
-    pieces left
-      | left <= 0 = return []
-      | otherwise = do
-          piece <- res ^. HTTP.responseBody
-          if BS.null piece then return [] else (piece :) <$> pieces (left - BS.length piece)

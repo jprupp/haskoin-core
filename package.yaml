@@ -73,9 +73,8 @@ library:
     - unordered-containers >= 0.2.10.0
     - vector >= 0.12.1.2
     # the codecs of parameters and of JSON of the API of the store
-    # (Haskoin.Store.Api.*), and later its endpoints and client
+    # (Haskoin.Store.Api.*), its endpoints and its client
     - warpy >= 0.1.0
-    - wreq >= 0.5.4
   other-modules:
     - Haskoin.Crypto.Keys.Extended.Internal
     - Haskoin.Crypto.Keys.Extended.PathIndex

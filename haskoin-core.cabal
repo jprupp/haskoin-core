@@ -231,7 +231,6 @@ library
     , unordered-containers >=0.2.10.0
     , vector >=0.12.1.2
     , warpy >=0.1.0
-    , wreq >=0.5.4
   default-language: Haskell2010
 
 test-suite spec

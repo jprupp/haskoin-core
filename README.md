@@ -1573,7 +1573,10 @@ documentation, moved out of the store's `swagger.yaml`, are in
 change on the wire, both refusals before a request is sent: a list that
 the server requires to have an item, when it is empty, and a transaction
 with witnesses on a network without SegWit; and a wrong method is answered
-405 by the server, which the owner approved.
+405 by the server, which the owner approved. A parameter that does not read
+is answered in the store's words, those of the endpoint where the store has
+its own (`invalid address` on Blockchain.info, `Could not read parameter
+quiet` on `/events`), as `Warpy.Request.refusedWith` gives them.
 
 ```haskell
 import Haskoin (bch)
@@ -1592,8 +1595,9 @@ limits of the server) with warpy's client and the store's errors, over
 HTTP, HTTPS or a Unix socket; `storeBatch`, which splits a long list of
 addresses, transactions or blocks into requests of at most so many items,
 as `apiBatch` did, and reads each answer an item at a time; and
-`storeEvents`, the events over the WebSocket of `/events`. A failure is
-warpy's `Failure ApiError`.
+`storeEvents` and `storeEventLines`, the events over the WebSocket of
+`/events` or as its lines of JSON over HTTP. A failure is warpy's
+`Failure ApiError`.
 
 ```haskell
 import Haskoin (bch)
@@ -1611,7 +1615,8 @@ The old client is a layer over it: `apiCall` calls the request's endpoint
 warpy's failures as the errors that it gave before (`toExcept`). Two of
 those no longer have a source: `DelCachedXPub` is now sent with `DELETE`,
 which the old client refused as an unsupported method, and a `PostTx`
-always has its body. `apiEvents` still reads the events over HTTP itself.
+always has its body; and a line of the events longer than 64 kB, which the
+old client refused, is read. The library no longer depends on wreq.
 
 ## Module overview
 

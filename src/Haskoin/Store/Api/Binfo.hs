@@ -37,10 +37,9 @@
 --
 -- @multiaddr@, @balance@, @unspent@ and @export-history@ are also answered
 -- under @POST@, with their parameters in a form, as the store answers them
--- ('Warpy.Endpoint.alsoPost'). The store's @swagger.yaml@ gave those
--- operations names and words of their own, such as @postBinfoBalance@;
--- warpy names them after the operation under @GET@, with @_post@, and
--- gives them its words.
+-- ('Haskoin.Store.Api.Docs.postedAs'), and the documentation gives those
+-- operations the names and words of the store's @swagger.yaml@, such as
+-- @postBinfoBalance@.
 module Haskoin.Store.Api.Binfo
   ( -- * The whole API
     binfoApi,
@@ -87,7 +86,7 @@ import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
 import Haskoin.Store.Api.Common (anyCaseBool, readNumCodec, xPubDeriveCodec)
-import Haskoin.Store.Api.Docs (documented, explained)
+import Haskoin.Store.Api.Docs (documented, explained, postedAs)
 import Haskoin.Store.Api.Docs.Binfo qualified as D
 import Haskoin.Store.Api.Json.Binfo
 import Haskoin.Store.Data
@@ -110,10 +109,10 @@ import Haskoin.Store.Data
 import Haskoin.Transaction (Tx)
 import Network.HTTP.Types (status400, status404, status409, status429, status503)
 import Numeric.Natural (Natural)
-import Warpy.Endpoint (Endpoint, alsoPost, errorsAt, get)
+import Warpy.Endpoint (Endpoint, errorsAt, get)
 import Warpy.Json (Json (..), aeson, list)
 import Warpy.OpenApi (Described, document)
-import Warpy.Request (Request, capture, defaulted, optional, path, required, within)
+import Warpy.Request (Request, capture, defaulted, optional, path, refusedWith, required, within)
 import Warpy.Response (Response, choice, json, text, withContentType)
 import Warpy.Schema (described, dictionary)
 
@@ -158,7 +157,7 @@ activeRequest net =
     <*> addrs D.binfoActiveP2SHDoc "activeP2SH" (.activeP2SH)
     <*> addrs D.binfoActiveBech32Doc "activeBech32" (.activeBech32)
   where
-    addrs d n sel = explained d (\c -> defaulted n [] c sel) (binfoAddrsCodec net)
+    addrs d n sel = invalidAddress (explained d (\c -> defaulted n [] c sel) (binfoAddrsCodec net))
 
 -- | What @\/blockchain\/multiaddr@ reads.
 data BinfoMultiAddrRequest = BinfoMultiAddrRequest
@@ -185,13 +184,14 @@ data BinfoMultiAddrRequest = BinfoMultiAddrRequest
 -- wallet; also under @POST@.
 getBinfoMultiAddr :: Network -> Endpoint BinfoMultiAddrRequest BinfoMultiAddr
 getBinfoMultiAddr net =
-  alsoPost . errorsAt [status404, status429, status503] . documented D.getBinfoMultiAddrDoc $
+  postedAs D.postBinfoMultiAddrDoc . errorsAt [status404, status429, status503] . documented D.getBinfoMultiAddrDoc $
     get
       "The balances and transactions of a wallet"
       ( path "blockchain/multiaddr"
           *> ( BinfoMultiAddrRequest
                  <$> wallet net (.wallet)
-                 <*> explained D.binfoOnlyShowDoc (\c -> defaulted "onlyShow" [] c (.onlyShow)) (binfoAddrsCodec net)
+                 <*> invalidAddress
+                   (explained D.binfoOnlyShowDoc (\c -> defaulted "onlyShow" [] c (.onlyShow)) (binfoAddrsCodec net))
                  <*> explained D.binfoCountDoc (\c -> optional "n" c (.count)) natCodec
                  <*> offsetRequest (.offset)
                  <*> explained D.binfoNoCompactDoc (\c -> defaulted "noCompact" False c (.noCompact)) anyCaseBool
@@ -217,7 +217,7 @@ data BinfoBalanceRequest = BinfoBalanceRequest
 -- key of a wallet, by its text; also under @POST@.
 getBinfoBalance :: Network -> Endpoint BinfoBalanceRequest (HashMap Text BinfoShortBal)
 getBinfoBalance net =
-  alsoPost . errorsAt [status404, status429, status503] . documented D.getBinfoBalanceDoc $
+  postedAs D.postBinfoBalanceDoc . errorsAt [status404, status429, status503] . documented D.getBinfoBalanceDoc $
     get
       "The balances of a wallet"
       ( path "blockchain/balance"
@@ -281,7 +281,7 @@ data BinfoUnspentRequest = BinfoUnspentRequest
 -- under @POST@.
 getBinfoUnspent :: Network -> Endpoint BinfoUnspentRequest BinfoUnspents
 getBinfoUnspent net =
-  alsoPost . errorsAt [status404, status429, status503] . documented D.getBinfoUnspentDoc $
+  postedAs D.postBinfoUnspentDoc . errorsAt [status404, status429, status503] . documented D.getBinfoUnspentDoc $
     get
       "The unspent outputs of a wallet"
       ( path "blockchain/unspent"
@@ -310,7 +310,7 @@ data BinfoHistoryRequest = BinfoHistoryRequest
 -- between two days, with their values in a currency; also under @POST@.
 getBinfoHistory :: Network -> Endpoint BinfoHistoryRequest [BinfoHistory]
 getBinfoHistory net =
-  alsoPost . errorsAt [status404, status429, status503] . documented D.getBinfoHistoryDoc $
+  postedAs D.postBinfoHistoryDoc . errorsAt [status404, status429, status503] . documented D.getBinfoHistoryDoc $
     get
       "The history of a wallet"
       ( path "blockchain/export-history"
@@ -478,6 +478,10 @@ binfoAnswer = withContentType "application/json; charset=utf-8" . json
 -- | The wallet of a request.
 wallet :: Network -> (i -> BinfoActive) -> Request i BinfoActive
 wallet net sel = within sel (activeRequest net)
+
+-- | The store's words for addresses and keys of a wallet that do not read.
+invalidAddress :: Request i a -> Request i a
+invalidAddress = refusedWith "invalid address"
 
 -- | @offset@, zero by default.
 offsetRequest :: (i -> Natural) -> Request i Natural

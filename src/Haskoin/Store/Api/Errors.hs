@@ -245,6 +245,8 @@ paramExcept = \case
   Unknown ns -> UserError ("Unknown parameter: " <> T.unpack (T.intercalate ", " ns))
   BodyTooLarge _ -> RequestTooLarge
   BadBody _ -> UserError "Failed to parse request body"
+  -- the words of the endpoint for that parameter ('Warpy.Request.refusedWith')
+  Worded w _ -> UserError (T.unpack w)
 
 -- | The body of a 405.
 methodSchema :: Schema

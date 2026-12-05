@@ -38,9 +38,10 @@
 --   @apiBatch@ did; each answer is read an item at a time ('callEach'). The
 --   requests that split are those of the class t'Batched'.
 --
--- * __The events__ ('storeEvents'): new blocks and the transactions that
---   enter or leave the mempool, over the WebSocket of @\/events@, which
---   needs no stream of lines of JSON over HTTP.
+-- * __The events__: new blocks and the transactions that enter or leave
+--   the mempool, over the WebSocket of @\/events@ ('storeEvents'), or as
+--   lines of JSON over HTTP ('storeEventLines'), as the old client read
+--   them.
 --
 -- The old client, "Haskoin.Store.WebClient", is a layer over this one that
 -- keeps its functions and its error type.
@@ -59,17 +60,21 @@ module Haskoin.Store.Api.Client
 
     -- * Events
     storeEvents,
+    storeEventLines,
   )
 where
 
+import Control.Applicative ((<|>))
 import Control.Arrow (second)
+import Data.Aeson.Encoding qualified as E
 import Control.Exception (IOException, catch)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Store.Api.Common (ApiLimits, unknownLimits)
 import Haskoin.Store.Api.Errors (ApiError, storeErrors)
-import Haskoin.Store.Api.Events (EventsRequest, eventsSocket)
+import Haskoin.Store.Api.Events (EventsRequest, eventsRequest, eventsSocket)
+import Haskoin.Store.Api.Json (eventJson)
 import Haskoin.Store.Data (Event)
 import Haskoin.Store.WebCommon
 import Numeric.Natural (Natural)
@@ -83,7 +88,9 @@ import Warpy.Client
     newTransport,
     unixTransport,
   )
-import Warpy.Endpoint (Endpoint)
+import Warpy.Endpoint (Endpoint, get)
+import Warpy.Json (Json (..), jsonOf)
+import Warpy.Response (jsonLines, withContentType)
 import Warpy.Error (Failure)
 import Warpy.Socket (Channel (..), Received (..))
 
@@ -221,3 +228,23 @@ storeEvents sc req onEvent = connect sc.client (eventsSocket sc.network) req loo
     -- the caller has heard enough: a store that has closed its end
     -- already, or that goes away, does not make that a failure
     leave ch = ch.close 1000 "enough" `catch` \(_ :: IOException) -> return ()
+
+-- | Listen to the events of a store as lines of JSON over HTTP, the
+-- stream of @GET \/events@: as 'storeEvents', but over plain HTTP, which a
+-- proxy that knows nothing of WebSocket passes, and over HTTPS. A line
+-- that is not an event this client knows is left out, as a newer store
+-- may tell of more than blocks and transactions; to stop there would lose
+-- the events that follow without a word.
+storeEventLines :: StoreClient -> EventsRequest -> (Event -> IO Bool) -> IO (Either StoreFailure ())
+storeEventLines sc req onEvent = callEach sc.client lenient req (maybe (return True) onEvent)
+  where
+    -- 'getEvents', whose lines are read as events or as nothing
+    lenient =
+      get "The events, as lines of JSON" (eventsRequest sc.network) $
+        withContentType "application/json" (jsonLines anyEvent)
+    anyEvent =
+      jsonOf
+        "EventOrOther"
+        eventJson.schema
+        (maybe E.null_ eventJson.encode)
+        (\v -> (Just <$> eventJson.decode v) <|> pure Nothing)

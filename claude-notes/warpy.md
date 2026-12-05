@@ -55,6 +55,11 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
 - The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its
   `test/data/oas-3.1-*.json`, copied; it needs python3 and `jsonschema`.
 
+- A parameter refused in the store's own words: `refusedWith` around its
+  piece (`Events.hs`, `invalidAddress` of `Binfo.hs`); `paramExcept` of
+  `Errors.hs` turns `Worded` into `UserError`. warpy refuses the first wrong
+  piece in the order of the request: list them in the order the handler read.
+
 ## Clients
 
 - `test/Haskoin/Store/Api/ClientSpec.hs` serves every endpoint with

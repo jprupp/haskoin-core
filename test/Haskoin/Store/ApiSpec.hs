@@ -35,7 +35,7 @@ import Haskoin.Store.Api.Blocks
 import Haskoin.Store.Api.Docs (OpDoc (..))
 import Haskoin.Store.Api.Docs.Binfo qualified as BinfoDocs
 import Haskoin.Store.Api.Docs.Native qualified as NativeDocs
-import Haskoin.Store.Api.Errors (storeErrors)
+import Haskoin.Store.Api.Errors (ApiError (..), storeErrors)
 import Haskoin.Store.Api.Events
 import Haskoin.Store.Api.Health
 import Haskoin.Store.Api.Mempool
@@ -44,6 +44,7 @@ import Haskoin.Store.Api.XPubs
 import Data.Time (Day (..))
 import Haskoin.Store.Data
   ( BinfoAddr (..),
+    Except (..),
     BinfoBlockId (..),
     BinfoFilter (..),
     BinfoTxId (..),
@@ -60,8 +61,9 @@ import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
 import Warpy.Endpoint (Endpoint (..), requestRoundTrips)
+import Warpy.Error (Errors (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
-import Warpy.Request (Refusal (..), Rendered (..), renderRequest)
+import Warpy.Request (Incoming (..), Refusal (..), Rendered (..), Request, parseRequest, renderRequest)
 import Warpy.Tree (toValue)
 
 spec :: Spec
@@ -167,6 +169,27 @@ spec = do
     trips "Q txfee" (const Q.getTxFee) (const binfoTxId)
     trips "Q addressfirstseen" Q.getAddressFirstSeen arbitraryAddress
 
+  describe "A parameter that does not read is answered in the store's words" $ do
+    it "Invalid value for parameter, on the native API" $
+      refused getMempool.request [("limit", "x")]
+        `shouldBe` Just (ApiExcept (UserError "Invalid value for parameter limit: x"))
+    it "The parameter after is not a hash, on /events" $
+      refused (getEvents btc).request [("after", "x")]
+        `shouldBe` Just (ApiExcept (UserError "The parameter after is not a hash"))
+    it "Could not read parameter, on /events" $ do
+      refused (getEvents btc).request [("quiet", "maybe")]
+        `shouldBe` Just (ApiExcept (UserError "Could not read parameter quiet"))
+      refused (getEvents btc).request [("addresses", "nope")]
+        `shouldBe` Just (ApiExcept (UserError "Could not read parameter addresses"))
+    it "the first wrong one in the order the store reads them" $
+      refused (getEvents btc).request [("flags", "x"), ("quiet", "maybe")]
+        `shouldBe` Just (ApiExcept (UserError "Could not read parameter quiet"))
+    it "invalid address, on Blockchain.info" $ do
+      refused (getBinfoBalance btc).request [("active", "nope")]
+        `shouldBe` Just (ApiExcept (UserError "invalid address"))
+      refused (getBinfoMultiAddr btc).request [("onlyShow", "nope")]
+        `shouldBe` Just (ApiExcept (UserError "invalid address"))
+
   describe "The OpenAPI file" $ do
     it "is made for every network, with and without Blockchain.info" $
       forM_' allNets $ \net ->
@@ -224,6 +247,11 @@ spec = do
   where
     isLeft = either (const True) (const False)
     posted d = "postBinfo" `T.isPrefixOf` d.operationId
+
+-- | The error that the store answers to a query string that a request does
+-- not read, or 'Nothing' if it reads.
+refused :: Request i a -> [(Text, Text)] -> Maybe ApiError
+refused r q = either (Just . storeErrors.param) (const Nothing) (parseRequest r (Incoming [] q [] Nothing))
 
 -- | The operations of the generated file that @swagger.yaml@ does not
 -- have: the native endpoints that the store also answers under @POST@,

@@ -31,9 +31,8 @@
 --
 -- Each event is a line of JSON, as the store has written them since
 -- before warpy: not a JSON array, which a client could not read until it
--- ended. warpy has no response of lines of JSON, so 'getEvents' answers
--- the bytes, which the documentation describes; its client reads them with
--- 'eventJson', a line at a time.
+-- ended: a response of lines of JSON ('jsonLines'), which the client reads
+-- a line at a time.
 module Haskoin.Store.Api.Events
   ( EventsRequest (..),
     noEvents,
@@ -43,7 +42,6 @@ module Haskoin.Store.Api.Events
   )
 where
 
-import Data.ByteString.Lazy qualified as L
 import Data.Maybe (isJust)
 import Data.Text (Text)
 
@@ -60,10 +58,9 @@ import Haskoin.Store.Data (DeriveType, Event, EventCommand)
 import Haskoin.Transaction (hexToTxHash)
 import Network.HTTP.Types (status400, status404, status429, status503)
 import Warpy.Codec (Codec (..), separatedOrEmpty)
-import Warpy.Json (Json (..))
 import Warpy.Endpoint (Endpoint, errorsAt, get)
-import Warpy.Request (Request, defaulted, optional, segment)
-import Warpy.Response (bytes)
+import Warpy.Request (Request, defaulted, optional, refusedWith, segment)
+import Warpy.Response (jsonLines, withContentType)
 import Warpy.Schema (Charset (..), Schema (..), Shape (..), Str (..), described, string)
 import Warpy.Socket (SocketEndpoint, describedSocket, websocket)
 
@@ -94,37 +91,55 @@ data EventsRequest = EventsRequest
 noEvents :: EventsRequest
 noEvents = EventsRequest Nothing False [] Nothing [] Nothing Nothing Nothing Nothing
 
--- | The parameters of @\/events@, as the store reads them.
+-- | The parameters of @\/events@, as the store reads them: in the order in
+-- which its handler reads them, each refused with its words (@The
+-- parameter after is not a hash@, @Could not read parameter quiet@), so
+-- that the first wrong one is answered as the store answers it. The store
+-- reads @functions@, @tweak@ and @flags@ only with a @filter@; these read
+-- them always, and refuse one that is wrong without a filter, which the
+-- store ignores.
 eventsRequest :: Network -> Request EventsRequest EventsRequest
 eventsRequest net =
   segment "events"
-    *> ( EventsRequest
-           <$> explained getEventStreamAfterDoc (\c -> optional "after" c (.after)) eventIdCodec
-           <*> explained getEventStreamQuietDoc (\c -> defaulted "quiet" False c (.quiet)) anyCaseBool
-           <*> explained
-             getEventStreamAddressesDoc
-             (\c -> defaulted "addresses" [] c (.addresses))
-             (separatedOrEmpty "," (addressCodec net))
-           <*> explained getEventStreamXpubDoc (\c -> optional "xpub" c (.xpub)) (xPubCodec net)
-           <*> explained
-             getEventStreamDeriveDoc
-             (\c -> defaulted "derive" [] c (.derive))
-             (separatedOrEmpty "," (xPubDeriveCodec net))
-           <*> explained getEventStreamFilterDoc (\c -> optional "filter" c (.filter)) filterCodec
-           <*> explained getEventStreamFunctionsDoc (\c -> optional "functions" c (.functions)) (readNumCodec "Word32")
-           <*> explained getEventStreamTweakDoc (\c -> optional "tweak" c (.tweak)) (readNumCodec "Word32")
-           <*> explained getEventStreamFlagsDoc (\c -> optional "flags" c (.flags)) (readNumCodec "Word32")
+    *> ( inOrder
+           <$> refusedWith
+             "The parameter after is not a hash"
+             (explained getEventStreamAfterDoc (\c -> optional "after" c (.after)) eventIdCodec)
+           <*> worded "quiet" (explained getEventStreamQuietDoc (\c -> defaulted "quiet" False c (.quiet)) anyCaseBool)
+           <*> worded
+             "addresses"
+             ( explained
+                 getEventStreamAddressesDoc
+                 (\c -> defaulted "addresses" [] c (.addresses))
+                 (separatedOrEmpty "," (addressCodec net))
+             )
+           <*> worded
+             "derive"
+             ( explained
+                 getEventStreamDeriveDoc
+                 (\c -> defaulted "derive" [] c (.derive))
+                 (separatedOrEmpty "," (xPubDeriveCodec net))
+             )
+           <*> worded "xpub" (explained getEventStreamXpubDoc (\c -> optional "xpub" c (.xpub)) (xPubCodec net))
+           <*> number getEventStreamFunctionsDoc "functions" (.functions)
+           <*> number getEventStreamTweakDoc "tweak" (.tweak)
+           <*> number getEventStreamFlagsDoc "flags" (.flags)
+           <*> worded "filter" (explained getEventStreamFilterDoc (\c -> optional "filter" c (.filter)) filterCodec)
        )
+  where
+    inOrder a q as d x fu tw fl fi = EventsRequest a q as x d fi fu tw fl
+    worded n = refusedWith ("Could not read parameter " <> n)
+    number d n sel = worded n (explained d (\c -> optional n c sel) (readNumCodec "Word32"))
 
 -- | @GET \/events@: the events as a stream of lines of JSON, one event a
--- line, for as long as the client reads.
-getEvents :: Network -> Endpoint EventsRequest L.ByteString
+-- line, for as long as the client reads ('Warpy.Client.callEach' reads
+-- them as they come). The store has always written them as
+-- @application\/json@, not as the @application\/x-ndjson@ of
+-- 'jsonLines', and still does.
+getEvents :: Network -> Endpoint EventsRequest [Event]
 getEvents net =
   errorsAt [status400, status404, status429, status503] . documented getEventStreamDoc $
-    get "The events, as lines of JSON" (eventsRequest net) (bytes "application/json" linesSchema)
-  where
-    -- the schema of a line, which a body of one line conforms to
-    linesSchema = eventJson.schema
+    get "The events, as lines of JSON" (eventsRequest net) (withContentType "application/json" (jsonLines eventJson))
 
 -- | @\/events@ as a WebSocket: the same parameters, the commands of the
 -- client up ('EventCommand'), and the events down.

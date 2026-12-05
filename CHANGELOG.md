@@ -192,6 +192,15 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- warpy moves to 24e30b4 (warpy-server, for the tests, to 7c8dfed). `/events`
+  answers lines of JSON (`jsonLines`, still as `application/json`), which
+  `callEach` reads: `storeEventLines` of the new client, and `apiEvents`
+  over it, so the old client no longer has a stream of its own and the
+  library no longer depends on wreq. The parameters of `/events` and of
+  the wallets of Blockchain.info are refused in the store's words
+  (`refusedWith`), and in the order in which the store reads them. The
+  operations under `POST` of Blockchain.info have the names and words of
+  the store's file (`postBinfoBalance` and the like, `postedAs`).
 - **`Haskoin.Store.Api.Client`: the client of the store's API over warpy**:
   a `StoreClient` that holds the network and limits that the endpoints take,
   over HTTP, HTTPS or a Unix socket; `storeBatch`, the batches of `apiBatch`

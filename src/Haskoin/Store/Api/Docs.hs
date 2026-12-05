@@ -42,6 +42,7 @@ module Haskoin.Store.Api.Docs
   ( -- * The words of an operation
     OpDoc (..),
     documented,
+    postedAs,
     answerProblems,
 
     -- * The words of a parameter
@@ -100,6 +101,13 @@ documented d e =
     e {E.summary = d.summary, E.description = d.description, E.tags = d.tags, E.operationId = Just d.operationId}
   where
     missing = maybe id (\m -> documentError storeErrors m (ApiExcept ThingNotFound)) d.notFound
+
+-- | An endpoint also answered under @POST@, with its parameters in a form,
+-- whose operation under @POST@ the documentation names and describes as an
+-- operation of its own, as the store's @swagger.yaml@ did
+-- ('Warpy.Endpoint.alsoPostAs').
+postedAs :: OpDoc -> Endpoint i o -> Endpoint i o
+postedAs d = E.alsoPostAs d.operationId d.summary d.description
 
 -- | The examples of an operation that its endpoint does not read, with
 -- why: none, for the endpoint of the network that they were written for.

@@ -18,7 +18,6 @@ import Control.Exception (bracket)
 import Data.Aeson qualified as A
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (serialize)
-import Data.ByteString.Lazy.Char8 qualified as LC
 import Data.HashMap.Strict qualified as HashMap
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (isJust)
@@ -128,6 +127,10 @@ spec = do
         heard <- newIORef []
         storeEvents sc noEvents (\e -> modifyIORef' heard (e :) >> return True) `shouldReturn` Right ()
         reverse <$> readIORef heard `shouldReturn` evs
+      it "as lines over HTTP, through the new client" $ \(sc, _) -> do
+        heard <- newIORef []
+        storeEventLines sc noEvents (\e -> modifyIORef' heard (e :) >> return True) `shouldReturn` Right ()
+        reverse <$> readIORef heard `shouldReturn` evs
       it "over HTTP, through the old layer" $ \(_, conf) -> do
         heard <- newIORef []
         apiEvents conf (\e -> modifyIORef' heard (e :) >> return True) `shouldReturn` Right ()
@@ -154,7 +157,7 @@ route Case {endpoint, output} ref = serve endpoint (\i -> writeIORef ref (Just (
 -- | The routes of the events: lines of JSON over HTTP, and the WebSocket.
 eventRoutes :: [Event] -> [Route () ()]
 eventRoutes evs =
-  [ serve (getEvents net) (\_ -> return (LC.unlines (map A.encode evs))),
+  [ serve (getEvents net) (\_ -> return evs),
     serveSocket (eventsSocket net) (\_ ch -> mapM_ ch.send evs)
   ]
 
