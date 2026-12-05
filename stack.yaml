@@ -11,7 +11,7 @@ extra-deps:
   # Haskoin.Store.Api to the clients under test. Taken by commit until its
   # first release, which must replace this entry by warpy-server-0.1.0.
   - git: https://github.com/jprupp/warpy-server.git
-    commit: 5b471bce8658bda57c12ac0218c981178c298970
+    commit: dc647907ecd670218f68dfb2702519ede8bfdae4
 nix:
   packages:
     - secp256k1

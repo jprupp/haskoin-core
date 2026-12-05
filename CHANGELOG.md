@@ -192,7 +192,7 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
-- warpy moves to b73f6a2. Its `Unknown` refusal now carries the parameters
+- warpy moves to b73f6a2 (warpy-server, for the tests, to dc64790). Its `Unknown` refusal now carries the parameters
   of the route beside those refused; `storeErrors` still names only those
   refused (`Unknown parameter: limt`), as the store always has.
 - `Haskoin.Bitcoind.Rpc` keeps one warpy transport for each node, made at

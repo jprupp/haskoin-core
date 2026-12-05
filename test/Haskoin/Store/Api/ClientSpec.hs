@@ -159,7 +159,7 @@ route Case {endpoint, output} ref = serve endpoint (\i -> writeIORef ref (Just (
 eventRoutes :: [Event] -> [Route () ()]
 eventRoutes evs =
   [ serve (getEvents net) (\_ -> return evs),
-    serveSocket (eventsSocket net) (\_ ch -> mapM_ ch.send evs)
+    serveSocket (eventsSocket net) (\_ -> return (\ch -> mapM_ ch.send evs))
   ]
 
 -- | Run the server of routes on a Unix socket under @\/bch@, as a store
