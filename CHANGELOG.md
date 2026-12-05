@@ -198,7 +198,10 @@ instances besides `Serial`.
   of them all, and `storeOpenApi`, the OpenAPI file made from it. A program
   that calls the store no longer needs haskoin-store. The inputs are the
   request types of `Haskoin.Store.WebCommon`, which now derive `Eq` and
-  `Show`; the specs hold each endpoint to the request of the old client,
+  `Show`; the endpoints of Blockchain.info take records of their own
+  (`Haskoin.Store.Api.Binfo`, with `.Query` for the answers in plain text
+  and `.Params` for their parameters); the specs hold each endpoint to the
+  request of the old client,
   the file to the official schemas of OpenAPI 3.1, and its paths and
   parameters to the store's `swagger.yaml`, a copy of which is in
   `test/data`. `Haskoin.Store.Api.Errors` holds the one error type of the

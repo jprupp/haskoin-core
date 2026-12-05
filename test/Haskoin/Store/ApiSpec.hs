@@ -29,8 +29,11 @@ import Data.Yaml qualified as Yaml
 import Haskoin
 import Haskoin.Store.Api
 import Haskoin.Store.Api.Addresses
+import Haskoin.Store.Api.Binfo
+import Haskoin.Store.Api.Binfo.Query qualified as Q
 import Haskoin.Store.Api.Blocks
 import Haskoin.Store.Api.Docs (OpDoc (..))
+import Haskoin.Store.Api.Docs.Binfo qualified as BinfoDocs
 import Haskoin.Store.Api.Docs.Native qualified as NativeDocs
 import Haskoin.Store.Api.Errors (storeErrors)
 import Haskoin.Store.Api.Events
@@ -38,7 +41,14 @@ import Haskoin.Store.Api.Health
 import Haskoin.Store.Api.Mempool
 import Haskoin.Store.Api.Transactions
 import Haskoin.Store.Api.XPubs
-import Haskoin.Store.Data (DeriveType (..))
+import Data.Time (Day (..))
+import Haskoin.Store.Data
+  ( BinfoAddr (..),
+    BinfoBlockId (..),
+    BinfoFilter (..),
+    BinfoTxId (..),
+    DeriveType (..),
+  )
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
 import Network.HTTP.Types (Method, renderStdMethod)
@@ -138,6 +148,24 @@ spec = do
     trips "GetMempool" (const getMempool) (const (GetMempool <$> maybeOf limit <*> offset))
     trips "GetDsProof" (const getDsProof) (const (T.pack <$> listOf1 (elements "0123456789abcdef")))
     trips "Events" getEvents events
+    trips "BinfoMultiAddr" getBinfoMultiAddr binfoMultiAddr
+    trips "BinfoBalance" getBinfoBalance (\net -> BinfoBalanceRequest <$> active net <*> arbitrary)
+    trips "BinfoRawAddr" getBinfoRawAddr binfoRawAddr
+    trips "BinfoUnspent" getBinfoUnspent (\net -> BinfoUnspentRequest <$> active net <*> nat <*> nat <*> arbitrary)
+    trips "BinfoHistory" getBinfoHistory binfoHistory
+    trips "BinfoRawTx" getBinfoRawTx (const (BinfoTxRequest <$> binfoTxId <*> arbitrary <*> arbitrary))
+    trips "BinfoBlock" getBinfoBlock (const (BinfoBlockRequest <$> binfoBlockId <*> arbitrary <*> arbitrary))
+    trips "BinfoLatest" (const getBinfoLatest) (const (BinfoLatestRequest <$> arbitrary))
+    trips "BinfoMempool" getBinfoMempool (const (BinfoMempoolRequest <$> maybeOf nat <*> nat <*> arbitrary))
+    trips "BinfoBlockHeight" getBinfoBlockHeight (const (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary))
+    trips "BinfoBlocksDay" (const getBinfoBlocksDay) (const (BinfoBlocksDayRequest <$> arbitrary))
+    trips "Q addresstohash" Q.getAddressHash arbitraryAddress
+    trips "Q hashtoaddress" Q.getHashAddress (const arbitraryHash160)
+    trips "Q addrpubkey" Q.getPubKeyAddress (const (snd <$> arbitraryKeyPair))
+    trips "Q hashpubkey" (const Q.getPubKeyHash) (const (T.pack <$> listOf (elements "0123456789abcdef")))
+    trips "Q txresult" Q.getTxResult (\net -> (,) <$> binfoTxId <*> arbitraryAddress net)
+    trips "Q txfee" (const Q.getTxFee) (const binfoTxId)
+    trips "Q addressfirstseen" Q.getAddressFirstSeen arbitraryAddress
 
   describe "The OpenAPI file" $ do
     it "is made for every network, with and without Blockchain.info" $
@@ -148,7 +176,9 @@ spec = do
       forM_' [btc, bch] $ \net ->
         examplesConform storeErrors (storeApi net unknownLimits True) `shouldBe` []
     it "shows each example of an answer of swagger.yaml on a network at least" $
-      forM_' NativeDocs.operations $ \d -> do
+      -- the operations under POST of Blockchain.info show the examples of
+      -- those under GET, which are the same
+      forM_' (NativeDocs.operations <> filter (not . posted) BinfoDocs.operations) $ \d -> do
         let shown net =
               length $
                 concat
@@ -193,6 +223,7 @@ spec = do
       differ `shouldBe` paramDifferences
   where
     isLeft = either (const True) (const False)
+    posted d = "postBinfo" `T.isPrefixOf` d.operationId
 
 -- | The operations of the generated file that @swagger.yaml@ does not
 -- have: the native endpoints that the store also answers under @POST@,
@@ -213,10 +244,12 @@ onlyHere =
 -- | The parameters that differ, by operation: those the generated file has
 -- and @swagger.yaml@ does not, then the reverse. @nocache@, which the store
 -- takes and ignores so that older clients are not refused, and which its
--- file no longer names.
+-- file no longer names; and @no_compact@ of @multiaddr@, the older name of
+-- @noCompact@, which the store still reads.
 paramDifferences :: [((Text, Text), [(Text, Bool)], [(Text, Bool)])]
 paramDifferences =
-  [ (("get", "/xpub/{xpub}"), [("nocache", False)], []),
+  [ (("get", "/blockchain/multiaddr"), [("no_compact", False)], []),
+    (("get", "/xpub/{xpub}"), [("nocache", False)], []),
     (("get", "/xpub/{xpub}/balances"), [("nocache", False)], []),
     (("get", "/xpub/{xpub}/transactions"), [("nocache", False)], []),
     (("get", "/xpub/{xpub}/transactions/full"), [("nocache", False)], []),
@@ -228,8 +261,7 @@ paramDifferences =
 swaggerOperations :: IO (Map.Map (Text, Text) [(Text, Bool)])
 swaggerOperations = do
   doc <- either (error . show) id <$> Yaml.decodeFileEither "test/data/store-swagger.yaml"
-  -- the endpoints of Blockchain.info are not values yet
-  return (Map.filterWithKey (\(_, p) _ -> not ("/blockchain/" `T.isPrefixOf` p)) (operationsOf doc))
+  return (operationsOf doc)
 
 -- | The operations of the generated file of a network.
 generatedOperations :: Network -> Map.Map (Text, Text) [(Text, Bool)]
@@ -255,6 +287,10 @@ operationsOf doc =
       Object o
         | Just (String n) <- KeyMap.lookup "name" o ->
             Just (n, KeyMap.lookup "required" o == Just (Bool True))
+        -- the store's file writes the name of @n@ of @multiaddr@ bare, which
+        -- YAML 1.1, as the package yaml reads it, takes for false
+        | Just (Bool False) <- KeyMap.lookup "name" o ->
+            Just ("n", KeyMap.lookup "required" o == Just (Bool True))
       _ -> Nothing
     resolve (Object o)
       | Just (String r) <- KeyMap.lookup "$ref" o,
@@ -366,6 +402,61 @@ address = elements allNets >>= arbitraryAddress
 
 derive :: Gen DeriveType
 derive = elements [DeriveNormal, DeriveP2SH, DeriveP2WPKH]
+
+nat :: Gen Natural
+nat = natural
+
+-- | Addresses and extended keys of a network.
+binfoAddrs :: Network -> Gen [BinfoAddr]
+binfoAddrs net = listOf (binfoAddr net)
+
+binfoAddr :: Network -> Gen BinfoAddr
+binfoAddr net = oneof [BinfoAddr <$> arbitraryAddress net, BinfoXpub <$> arbitraryXPubKey]
+
+active :: Network -> Gen BinfoActive
+active net = BinfoActive <$> binfoAddrs net <*> binfoAddrs net <*> binfoAddrs net
+
+binfoTxId :: Gen BinfoTxId
+binfoTxId = oneof [BinfoTxIdHash <$> arbitraryTxHash, BinfoTxIdIndex <$> arbitrary]
+
+binfoBlockId :: Gen BinfoBlockId
+binfoBlockId = oneof [BinfoBlockHash <$> arbitraryBlockHash, BinfoBlockIndex <$> arbitrary]
+
+binfoMultiAddr :: Network -> Gen BinfoMultiAddrRequest
+binfoMultiAddr net =
+  BinfoMultiAddrRequest
+    <$> active net
+    <*> binfoAddrs net
+    <*> maybeOf nat
+    <*> nat
+    <*> arbitrary
+    <*> arbitrary
+    <*> maybeOf (elements ["USD", "eur", "Jpy"])
+    <*> arbitrary
+    <*> arbitrary
+    <*> elements
+      [ BinfoFilterAll,
+        BinfoFilterSent,
+        BinfoFilterReceived,
+        BinfoFilterMoved,
+        BinfoFilterConfirmed,
+        BinfoFilterMempool
+      ]
+
+binfoRawAddr :: Network -> Gen BinfoRawAddrRequest
+binfoRawAddr net =
+  BinfoRawAddrRequest
+    <$> binfoAddr net
+    <*> (if net.segWit then derive else pure DeriveNormal)
+    <*> maybeOf nat
+    <*> nat
+    <*> arbitrary
+
+-- | Days from 1970 to 9999, which the store reads, and some it does not.
+binfoHistory :: Network -> Gen BinfoHistoryRequest
+binfoHistory net = BinfoHistoryRequest <$> active net <*> day <*> day <*> maybeOf (pure "USD")
+  where
+    day = ModifiedJulianDay <$> oneof [choose (40587, 2973483), arbitrary]
 
 -- | What a client of @\/events@ may ask for.
 events :: Network -> Gen EventsRequest

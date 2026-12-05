@@ -429,7 +429,10 @@ getBinfoBlockDoc =
             \0,\"fee\":0,\"relayed_by\":\"0.0.0.0\",\"lock_time\":0,\"tx_index\":3395786307389866,\"double_\
             \spend\":false,\"time\":1270916538,\"block_index\":50000,\"block_height\":50000,\"inputs\":[{\"\
             \sequence\":4294967295,\"witness\":\"\",\"script\":\"0415112a1c02c100\",\"index\":0,\"prev_out\
-            \\":null}],\"out\":[{\"type\":0,\"spent\":true,\"value\":5000000000,\"spending_outpoints\":[{\"\
+            \\":\
+            \{\"type\":0,\"spent\":true,\"value\":0,\"spending_outpoints\":[{\"tx_index\":339\
+            \5786307389866,\"n\":0}],\"n\":4294967295,\"tx_index\":0,\"script\":\"\"}\
+            \}],\"out\":[{\"type\":0,\"spent\":true,\"value\":5000000000,\"spending_outpoints\":[{\"\
             \tx_index\":2434377525635237,\"n\":24}],\"n\":0,\"tx_index\":3395786307389866,\"script\":\"4104\
             \a9d6840fdd1497b3067b8066db783acf90bf42071a38fe2cf6d2d8a04835d0b5c45716d8d6012ab5d56c7824c39718\
             \f7bc7486d389cd0047f53785f9a63c0c9dac\",\"addr\":\"bitcoincash:qr52xkse9lqlpmfuzlx2lshmx4qnchlj\
@@ -876,7 +879,10 @@ getBinfoBlockHeightDoc =
             \eight\":536,\"fee\":0,\"relayed_by\":\"0.0.0.0\",\"lock_time\":0,\"tx_index\":3589906961130271\
             \,\"double_spend\":false,\"time\":1231660825,\"block_index\":100,\"block_height\":100,\"inputs\
             \\":[{\"sequence\":4294967295,\"witness\":\"\",\"script\":\"04ffff001d014d\",\"index\":0,\"prev\
-            \_out\":null}],\"out\":[{\"type\":0,\"spent\":false,\"value\":5000000000,\"spending_outpoints\"\
+            \_out\":\
+            \{\"type\":0,\"spent\":true,\"value\":0,\"spending_outpoints\":[{\"tx_index\":358\
+            \9906961130271,\"n\":0}],\"n\":4294967295,\"tx_index\":0,\"script\":\"\"}\
+            \}],\"out\":[{\"type\":0,\"spent\":false,\"value\":5000000000,\"spending_outpoints\"\
             \:[],\"n\":0,\"tx_index\":3589906961130271,\"script\":\"4104e70a02f5af48a1989bf630d92523c9d14c4\
             \5c75f7d1b998e962bff6ff9995fc5bdb44f1793b37495d80324acba7c8f537caaf8432b8d47987313060cc82d8a93a\
             \c\",\"addr\":\"bitcoincash:qqt6g6wul02yakpt05amm0hey67lhh7wagrrqxcmys\"}]}]}]}")
@@ -904,7 +910,10 @@ getBinfoRawTxDoc =
             \_sz\":1,\"vout_sz\":1,\"size\":134,\"weight\":536,\"fee\":0,\"relayed_by\":\"0.0.0.0\",\"lock_\
             \time\":0,\"tx_index\":3589906961130271,\"double_spend\":false,\"time\":1231660825,\"block_inde\
             \x\":100,\"block_height\":100,\"inputs\":[{\"sequence\":4294967295,\"witness\":\"\",\"script\":\
-            \\"04ffff001d014d\",\"index\":0,\"prev_out\":null}],\"out\":[{\"type\":0,\"spent\":false,\"valu\
+            \\"04ffff001d014d\",\"index\":0,\"prev_out\":\
+            \{\"type\":0,\"spent\":true,\"value\":0,\"spending_outpoints\":[{\"tx_index\":358\
+            \9906961130271,\"n\":0}],\"n\":4294967295,\"tx_index\":0,\"script\":\"\"}\
+            \}],\"out\":[{\"type\":0,\"spent\":false,\"valu\
             \e\":5000000000,\"spending_outpoints\":[],\"n\":0,\"tx_index\":3589906961130271,\"script\":\"41\
             \04e70a02f5af48a1989bf630d92523c9d14c45c75f7d1b998e962bff6ff9995fc5bdb44f1793b37495d80324acba7c\
             \8f537caaf8432b8d47987313060cc82d8a93ac\",\"addr\":\"bitcoincash:qqt6g6wul02yakpt05amm0hey67lhh\

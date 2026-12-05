@@ -144,6 +144,8 @@ library
       Haskoin.Store.Api
       Haskoin.Store.Api.Addresses
       Haskoin.Store.Api.Binfo
+      Haskoin.Store.Api.Binfo.Params
+      Haskoin.Store.Api.Binfo.Query
       Haskoin.Store.Api.Blocks
       Haskoin.Store.Api.Common
       Haskoin.Store.Api.Docs

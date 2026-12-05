@@ -1556,7 +1556,10 @@ never compiles haskoin-store: one module for each area (`.Blocks`,
 list of them all in the order of the store's documentation, from which
 `storeOpenApi` makes the OpenAPI file. The inputs are the request types of
 `Haskoin.Store.WebCommon`, and the specs hold each endpoint to the old
-client: the same method, path and query for every generated request. An
+client: the same method, path and query for every generated request. The
+Blockchain.info endpoints, which the old client never called, take records
+of their own (`BinfoMultiAddrRequest` and the like), and read their
+parameters as loosely as the store does (`Haskoin.Store.Api.Binfo.Params`). An
 endpoint whose codecs depend on the network is a function of it, and one
 that gives pages also takes the limits of the server (`ApiLimits`), which
 only its documentation states; a client passes `unknownLimits`. The errors

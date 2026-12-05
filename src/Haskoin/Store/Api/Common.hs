@@ -36,6 +36,10 @@ module Haskoin.Store.Api.Common
     noTxRequest,
     xPubDeriveCodec,
 
+    -- * Codecs of the store's own readers
+    anyCaseBool,
+    readNumCodec,
+
     -- * Responses
     jsonAnswer,
     listAnswer,
@@ -45,6 +49,8 @@ where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32)
+import Text.Read (readMaybe)
+import Warpy.Schema (described, integerBetween, string)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Store.Api.Docs (ParamText (..), explained)
 import Haskoin.Store.Api.Docs.Native (heightParamDoc, limitParamDoc, notxParamDoc, offsetParamDoc)
@@ -123,3 +129,36 @@ jsonAnswer = json
 -- | A list in JSON, which the store may send while it reads it.
 listAnswer :: Json a -> Response [a]
 listAnswer = jsonList
+
+-- | @true@ or @false@ in any case, as the store reads @quiet@ of
+-- @\/events@ and the flags of Blockchain.info (its @readBool@); written in
+-- lowercase. The flags of the native API are stricter ('noTxCodec').
+anyCaseBool :: Codec Bool
+anyCaseBool =
+  Codec
+    { name = "Boolean",
+      schema = described "true or false, in any case" string,
+      parse = \t -> case T.toLower t of
+        "true" -> Right True
+        "false" -> Right False
+        _ -> Left "neither true nor false",
+      render = \b -> if b then "true" else "false",
+      refuse = const Nothing,
+      examples = [True]
+    }
+
+-- | A number of a bounded type as the store reads it with Haskell's 'read'
+-- (its @readNum@): white space around it and parentheses are taken, and a
+-- number out of the type's range wraps around, as 'read' does; written in
+-- decimal. The schema states the range that a client should keep to. The
+-- name is that of the type.
+readNumCodec :: forall a. (Read a, Show a, Integral a, Bounded a) => Text -> Codec a
+readNumCodec n =
+  Codec
+    { name = n,
+      schema = integerBetween (Just (toInteger (minBound :: a))) (Just (toInteger (maxBound :: a))),
+      parse = maybe (Left "not a number") Right . readMaybe . T.unpack,
+      render = T.pack . show,
+      refuse = const Nothing,
+      examples = [0]
+    }

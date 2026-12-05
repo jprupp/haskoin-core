@@ -46,12 +46,12 @@ where
 import Data.ByteString.Lazy qualified as L
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Data.Text qualified as T
+
 import Data.Word (Word32)
 import Haskoin.Address (Address)
 import Haskoin.Crypto.Keys (XPubKey)
 import Haskoin.Network.Data (Network)
-import Haskoin.Store.Api.Common (xPubDeriveCodec)
+import Haskoin.Store.Api.Common (anyCaseBool, readNumCodec, xPubDeriveCodec)
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
 import Haskoin.Store.Api.Json (eventCommandJson, eventJson)
@@ -59,13 +59,12 @@ import Haskoin.Store.Api.Params (addressCodec, xPubCodec)
 import Haskoin.Store.Data (DeriveType, Event, EventCommand)
 import Haskoin.Transaction (hexToTxHash)
 import Network.HTTP.Types (status400, status404, status429, status503)
-import Text.Read (readMaybe)
 import Warpy.Codec (Codec (..), separatedOrEmpty)
 import Warpy.Json (Json (..))
 import Warpy.Endpoint (Endpoint, errorsAt, get)
 import Warpy.Request (Request, defaulted, optional, segment)
 import Warpy.Response (bytes)
-import Warpy.Schema (Charset (..), Schema (..), Shape (..), Str (..), described, integerBetween, string)
+import Warpy.Schema (Charset (..), Schema (..), Shape (..), Str (..), described, string)
 import Warpy.Socket (SocketEndpoint, describedSocket, websocket)
 
 -- | What a client of @\/events@ asks for when it opens.
@@ -112,9 +111,9 @@ eventsRequest net =
              (\c -> defaulted "derive" [] c (.derive))
              (separatedOrEmpty "," (xPubDeriveCodec net))
            <*> explained getEventStreamFilterDoc (\c -> optional "filter" c (.filter)) filterCodec
-           <*> explained getEventStreamFunctionsDoc (\c -> optional "functions" c (.functions)) readCodec
-           <*> explained getEventStreamTweakDoc (\c -> optional "tweak" c (.tweak)) readCodec
-           <*> explained getEventStreamFlagsDoc (\c -> optional "flags" c (.flags)) readCodec
+           <*> explained getEventStreamFunctionsDoc (\c -> optional "functions" c (.functions)) (readNumCodec "Word32")
+           <*> explained getEventStreamTweakDoc (\c -> optional "tweak" c (.tweak)) (readNumCodec "Word32")
+           <*> explained getEventStreamFlagsDoc (\c -> optional "flags" c (.flags)) (readNumCodec "Word32")
        )
 
 -- | @GET \/events@: the events as a stream of lines of JSON, one event a
@@ -152,22 +151,6 @@ eventIdCodec =
       examples = []
     }
 
--- | @true@ or @false@ in any case, as the store reads @quiet@; written in
--- lowercase.
-anyCaseBool :: Codec Bool
-anyCaseBool =
-  Codec
-    { name = "Boolean",
-      schema = described "true or false, in any case" string,
-      parse = \t -> case T.toLower t of
-        "true" -> Right True
-        "false" -> Right False
-        _ -> Left "neither true nor false",
-      render = \b -> if b then "true" else "false",
-      refuse = const Nothing,
-      examples = [True]
-    }
-
 -- | A Bloom filter in hexadecimal, which the store reads with its numbers
 -- as a command @filterload@ and refuses with its own words.
 filterCodec :: Codec Text
@@ -179,17 +162,4 @@ filterCodec =
       render = id,
       refuse = const Nothing,
       examples = []
-    }
-
--- | A number of 32 bits as the store reads the numbers of a filter, with
--- Haskell's 'read'; written in decimal.
-readCodec :: Codec Word32
-readCodec =
-  Codec
-    { name = "Word32",
-      schema = integerBetween (Just 0) (Just (toInteger (maxBound :: Word32))),
-      parse = maybe (Left "not a number") Right . readMaybe . T.unpack,
-      render = T.pack . show,
-      refuse = const Nothing,
-      examples = [0]
     }

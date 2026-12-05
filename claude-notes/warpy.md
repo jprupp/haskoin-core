@@ -48,6 +48,10 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   `alsoPost` on `GET /transactions`: `POST /transactions` is the publication.
 - Two schemas of one name (an answer's schema reused under `described`) fail
   `openApi` with "two schemas are named X": reuse the `Json`'s schema as is.
+- `test/data/store-swagger.yaml` is read by the package yaml, which takes a
+  bare `name: n` for false (YAML 1.1): `operationsOf` of `ApiSpec` maps it.
+- Examples of `swagger.yaml` that the store's encoder no longer writes (a
+  coinbase's `prev_out: null`) fail `answerProblems`: fix them in `Docs/*.hs`.
 - The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its
   `test/data/oas-3.1-*.json`, copied; it needs python3 and `jsonschema`.
 
