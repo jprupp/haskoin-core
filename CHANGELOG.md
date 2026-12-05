@@ -191,6 +191,15 @@ instances besides `Serial`.
   keys and derivations take the network. A value that `encodeParam`
   refuses stops the program when a codec renders it. The `Param` class
   stays until the endpoints move onto warpy.
+- **`Haskoin.Store.Api.Json` and `Haskoin.Store.Api.Json.Binfo`: the JSON
+  of the API of Haskoin Store as codecs of warpy, with schemas.** One codec
+  for each type of `Haskoin.Store.Data` that travels in JSON, those of the
+  Blockchain.info API included, made of the existing encoder and parser,
+  unchanged, so the bytes do not change, and a schema written by hand,
+  as tight as is true of what the encoder writes. Codecs of types whose
+  JSON depends on the network are functions of it. The specs check every
+  generated value against its schema with warpy's `conforms`, its round
+  trip, and its bytes against the store's encoder.
 - **The data formats and the client of Haskoin Store,
   `Haskoin.Store.Data`, `Haskoin.Store.WebCommon` and
   `Haskoin.Store.WebClient`, from the package haskoin-store-data, whose

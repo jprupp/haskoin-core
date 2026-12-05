@@ -13,7 +13,8 @@
 -- Portability : POSIX
 --
 -- The parameters of the API of Haskoin Store as codecs of warpy
--- ('Warpy.Codec.Codec'): one value for each type that has a 'Param'
+-- ('Warpy.Codec.Codec'): one value for each type that has a
+-- t'Haskoin.Store.WebCommon.Param'
 -- instance in "Haskoin.Store.WebCommon", which the server parses with, the
 -- client renders with, and the documentation shows.
 --
@@ -29,15 +30,15 @@
 --
 -- Each codec reads exactly the texts that the store reads today, and
 -- refuses exactly the others: the store's server splits the text of a
--- parameter on commas and gives the pieces to 'parseParam', and a codec
+-- parameter on commas and gives the pieces to 'Haskoin.Store.WebCommon.parseParam', and a codec
 -- here reads the whole text as that does. A parameter of one value refuses a
--- text with a comma, as 'parseParam' refuses two pieces; a list refuses an
+-- text with a comma, as 'Haskoin.Store.WebCommon.parseParam' refuses two pieces; a list refuses an
 -- empty text, which splits into one empty piece. The specs hold each codec
--- to its 'Param' instance on generated values and texts, valid and not.
+-- to its t'Haskoin.Store.WebCommon.Param' instance on generated values and texts, valid and not.
 --
 -- = Values that cannot be written
 --
--- 'encodeParam' answers 'Nothing' for a value that the network cannot write:
+-- 'Haskoin.Store.WebCommon.encodeParam' answers 'Nothing' for a value that the network cannot write:
 -- an address of a kind that the network does not have, a derivation of
 -- SegWit addresses on a network without SegWit, a start that would read back
 -- as another kind of start. A codec of warpy renders every value, so a codec
@@ -52,7 +53,7 @@
 -- network writes them, so their codecs are functions of the t'Network', as
 -- warpy's design says of context known at start. The others are values.
 --
--- The 'Param' instances stay in "Haskoin.Store.WebCommon" and this module
+-- The t'Haskoin.Store.WebCommon.Param' instances stay in "Haskoin.Store.WebCommon" and this module
 -- does not call them: when the class goes, these stand alone.
 module Haskoin.Store.Api.Params
   ( -- * Hashes
@@ -228,7 +229,7 @@ xPubCodec net =
 -- | The type of the addresses derived from an extended public key
 -- (@derive@): @legacy@ (or its old name @normal@), @compat@ or @segwit@.
 -- On a network without SegWit only the legacy type is read, and rendering
--- another stops the program, as 'encodeParam' refuses it.
+-- another stops the program, as 'Haskoin.Store.WebCommon.encodeParam' refuses it.
 deriveCodec :: Network -> Codec DeriveType
 deriveCodec net =
   Codec
@@ -257,7 +258,7 @@ startLimit = 1230768000
 -- | Where a page starts (@height@): a transaction hash, a block height up to
 -- 1230768000, or a Unix time after it. A height above that limit, or a time
 -- at or below it, would read back as the other, so rendering one stops the
--- program, as 'encodeParam' refuses it.
+-- program, as 'Haskoin.Store.WebCommon.encodeParam' refuses it.
 startCodec :: Codec StartParam
 startCodec =
   Codec

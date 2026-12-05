@@ -16,6 +16,8 @@ module Haskoin.Store.Laws
     binaryLaws,
     jsonLaws,
     marshalLaws,
+    codecLaws,
+    codecMarshalLaws,
   )
 where
 
@@ -34,12 +36,26 @@ import Data.Bytes.Serial (Serial (..))
 import Data.Proxy (Proxy (..))
 import Data.Serialize (Serialize)
 import Data.Serialize qualified as Cereal
+import Data.Text qualified as T
 import Data.Typeable (Typeable, typeRep)
-import Haskoin (Network (..), allNets)
+import Haskoin (Network (..), allNets, btc)
 import Haskoin.Util (MarshalJSON (..), decodeSerial, encodeSerial)
 import Test.Hspec (Spec)
 import Test.Hspec.QuickCheck (prop)
-import Test.QuickCheck (Gen, arbitrary, choose, counterexample, elements, forAll, oneof, (.&&.), (===))
+import Test.QuickCheck
+  ( Gen,
+    Property,
+    arbitrary,
+    choose,
+    counterexample,
+    elements,
+    forAll,
+    forAllShow,
+    oneof,
+    (.&&.),
+    (===),
+  )
+import Warpy.Json (Json (..), conforms, encodeJson)
 
 -- | Name of the type of a generator, for the description of a test.
 name :: forall a. (Typeable a) => Gen a -> String
@@ -104,3 +120,28 @@ marshalLaws g = prop (name (g undefined)) . forAll (elements allNets) $ \net ->
     parseMaybe (unmarshalValue net) (marshalValue net x) === Just x
       .&&. (A.decode (encodingToLazyByteString (marshalEncoding net x)) :: Maybe Value)
         === Just (marshalValue net x)
+
+-- | The law of a JSON codec of warpy (see "Haskoin.Store.Api.Json"): what
+-- it writes validates against its schema and decodes back to the value,
+-- and its bytes are those of the encoder given, the store's own.
+codecLaws :: (Eq a, Show a) => Json a -> (a -> A.Encoding) -> Gen a -> Spec
+codecLaws j enc g = prop (T.unpack j.name) (forAll g (codecLaw j enc))
+
+-- | 'codecLaws' for a codec of a network, which is random for each case.
+codecMarshalLaws ::
+  (Eq a, Show a) =>
+  (Network -> Json a) ->
+  (Network -> a -> A.Encoding) ->
+  (Network -> Gen a) ->
+  Spec
+codecMarshalLaws j enc g =
+  prop (T.unpack (j btc).name) . forAllShow (elements allNets) (.name) $ \net ->
+    forAll (g net) (codecLaw (j net) (enc net))
+
+-- | One case of 'codecLaws'.
+codecLaw :: (Eq a) => Json a -> (a -> A.Encoding) -> a -> Property
+codecLaw j enc x =
+  counterexample (T.unpack (T.unlines problems)) (null problems)
+    .&&. encodeJson j x === encodingToLazyByteString (enc x)
+  where
+    problems = conforms j x

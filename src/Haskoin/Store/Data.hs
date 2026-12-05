@@ -45,6 +45,10 @@
 -- Types whose names start with @Binfo@ belong to the API compatible with
 -- Blockchain.info.
 --
+-- "Haskoin.Store.Api.Json" and "Haskoin.Store.Api.Json.Binfo" hold codecs
+-- of warpy for the types that travel in JSON: these encoders and parsers,
+-- unchanged, with a schema of each.
+--
 -- These types live in haskoin-core, apart from the server, so that clients
 -- of the API can use them without depending on RocksDB, Redis or the
 -- server, and so that the server and its clients share one version of the

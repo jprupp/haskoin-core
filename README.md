@@ -1510,11 +1510,39 @@ refuses with `Nothing`, stops the program when a codec renders it: a codec
 of warpy has no way to refuse.
 
 ```haskell
+import Haskoin (bch)
 import Haskoin.Store.Api.Params
 import Warpy (Codec (..))
 
-startCodec.parse "1230768001"   -- => Right (StartParamTime 1230768001)
+startCodec.parse "1230768001"    -- => Right (StartParamTime {time = 1230768001})
 (deriveCodec bch).parse "segwit" -- => Left "the network has no SegWit addresses"
+```
+
+**The JSON.** `Haskoin.Store.Api.Json` holds a JSON codec of warpy
+(`Json`) for each type of `Haskoin.Store.Data` that travels in JSON, and
+`Haskoin.Store.Api.Json.Binfo` one for each type of the Blockchain.info
+API. A codec is the store's own encoder and parser, unchanged, so the bytes
+are those of the API today, with a schema written by hand beside them, which
+the OpenAPI file of the store will show. The schemas are as tight as warpy's
+schemas can make them and still true: required and optional fields, `null`
+only where the encoder writes it, enumerations of fixed words, the bounds of
+each number, hashes as 64 lowercase hexadecimal digits, and a choice of
+shapes where one field decides another (`spent` and `spender` of an
+output). The codecs of types whose JSON depends on the network
+(`transactionJson net`, `unspentJson net`, ...) are functions of it, and
+their schemas are those of that network: `weight` of a block only with
+SegWit, `token` of an output only on Bitcoin Cash. The specs hold each codec
+to its schema with warpy's `conforms` on generated values: what it writes
+validates, decodes back, and is byte for byte what the store's encoder
+writes.
+
+```haskell
+import Haskoin.Store.Api.Json (transactionJson)
+import Warpy (conforms, encodeJson)
+
+-- the same bytes as marshalEncoding btc tx, and no problem with its schema
+encodeJson (transactionJson btc) tx
+conforms (transactionJson btc) tx -- => []
 ```
 
 ## Module overview
@@ -1537,6 +1565,8 @@ modules you need, or to import it qualified.
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
 | `Haskoin.Network`                      | Network constants, compact sizes, Bloom filters                       |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
+| `Haskoin.Store.Api.Json`               | The JSON of the store's API as warpy codecs, with schemas (separate)  |
+| `Haskoin.Store.Api.Json.Binfo`         | The same for its Blockchain.info API (separate import)                |
 | `Haskoin.Store.Api.Params`             | The parameters of the store's API as codecs of warpy (separate)       |
 | `Haskoin.Store.Data`                   | The types of Haskoin Store and their JSON (separate import)           |
 | `Haskoin.Store.WebCommon`              | The requests of the API of Haskoin Store (separate import)            |

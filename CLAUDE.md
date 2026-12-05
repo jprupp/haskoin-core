@@ -194,6 +194,8 @@ Read a file before any work on what its line names.
 - `claude-notes/test-helpers.md`: `testIdentity` and the five identity tests
   (`Haskoin.Util.Arbitrary.Util`), their spec, and a test of any helper that
   makes a `Spec`.
+- `claude-notes/warpy.md`: the codecs of warpy for the store's API
+  (`Haskoin.Store.Api.*`), their specs, and the pin of warpy in `stack.yaml`.
 
 ## Working notes
 
