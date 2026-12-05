@@ -63,7 +63,7 @@ import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
 import Warpy.Endpoint (Endpoint (..), requestRoundTrips)
 import Warpy.Response (Outgoing (..), Response (..))
-import Warpy.Error (Errors (..))
+import Warpy.Error (Errors (..), ParamError (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
 import Warpy.Request (Incoming (..), Refusal (..), Rendered (..), Request, parseRequest, renderRequest)
 import Warpy.Tree (toValue)
@@ -186,6 +186,9 @@ spec = do
     it "the first wrong one in the order the store reads them" $
       refused (getEvents btc).request [("flags", "x"), ("quiet", "maybe")]
         `shouldBe` Just (ApiExcept (UserError "Could not read parameter quiet"))
+    it "Unknown parameter, naming those refused and not those of the route" $
+      storeErrors.param (Unknown ["limt", "ofset"] ["limit", "offset", "height"])
+        `shouldBe` ApiExcept (UserError "Unknown parameter: limt, ofset")
     it "invalid address, on Blockchain.info" $ do
       refused (getBinfoBalance btc).request [("active", "nope")]
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
@@ -213,15 +216,19 @@ spec = do
     it "shows each example of an answer of swagger.yaml on a network at least" $
       -- the operations under POST of Blockchain.info show the examples of
       -- those under GET, which are the same
-      forM_' (NativeDocs.operations <> filter (not . posted) BinfoDocs.operations) $ \d -> do
-        let shown net =
-              length $
-                concat
-                  [ o.answerSamples
-                  | DescribedHttp o <- storeApi net unknownLimits True,
-                    o.operationId == Just d.operationId
-                  ]
-        (d.operationId, sum (map shown allNets) >= length d.answers) `shouldBe` (d.operationId, True)
+      -- the samples of every operation on every network, counted once: the
+      -- API of a network is made once, not once for each operation
+      let shown =
+            Map.fromListWith
+              (+)
+              [ (i, length o.answerSamples)
+              | net <- allNets,
+                DescribedHttp o <- storeApi net unknownLimits True,
+                Just i <- [o.operationId]
+              ]
+       in forM_' (NativeDocs.operations <> filter (not . posted) BinfoDocs.operations) $ \d ->
+            (d.operationId, Map.findWithDefault 0 d.operationId shown >= length d.answers)
+              `shouldBe` (d.operationId, True)
     it "says what every operation, parameter and answer is, and shows each answer" $
       forM_' [btc, bch] $ \net -> undocumented net `shouldBe` []
     it "validates against the official schemas of OpenAPI 3.1" $ do

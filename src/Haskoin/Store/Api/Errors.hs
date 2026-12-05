@@ -242,7 +242,9 @@ paramExcept = \case
   Missing _ n -> UserError ("Missing parameter " <> T.unpack n)
   Invalid InPath _ _ _ -> ThingNotFound
   Invalid _ n t _ -> UserError (T.unpack ("Invalid value for parameter " <> n <> ": " <> t))
-  Unknown ns -> UserError ("Unknown parameter: " <> T.unpack (T.intercalate ", " ns))
+  -- the store names the parameters refused, and not those that the route
+  -- takes, which warpy gives beside them
+  Unknown ns _ -> UserError ("Unknown parameter: " <> T.unpack (T.intercalate ", " ns))
   BodyTooLarge _ -> RequestTooLarge
   BadBody _ -> UserError "Failed to parse request body"
   -- the words of the endpoint for that parameter ('Warpy.Request.refusedWith')
