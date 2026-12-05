@@ -121,6 +121,8 @@ module Haskoin.Store.Api.Json
     databaseWritesJson,
     databaseHealthJson,
     mempoolHealthJson,
+    priceServiceJson,
+    priceHealthJson,
     nodeHealthJson,
     healthCheckJson,
 
@@ -170,6 +172,8 @@ import Haskoin.Store.Data
     HealthCheck,
     MaxHealth,
     MempoolHealth,
+    PriceHealth,
+    PriceService,
     NodeHealth,
     OpenFilesLimit,
     RawResult,
@@ -697,6 +701,31 @@ mempoolHealthJson =
         textField
       ]
 
+-- | What a store saw of its requests to one part of its price service:
+-- @up@ and @success-age@ are written exactly when @asked@ is true, and the
+-- age of the last success is a number when @up@ is true, @null@ for never
+-- when it is false.
+priceServiceJson :: Json PriceService
+priceServiceJson =
+  instances "PriceService" $
+    anyOf
+      [ described "Not asked since the store started" (object [field "asked" (constant (Bool False))]),
+        described "The last request succeeded, success-age seconds ago" $
+          asked True int64Schema,
+        described "The last request failed; the last success was success-age seconds ago, or never (null)" $
+          asked False (nullable int64Schema)
+      ]
+  where
+    asked up age =
+      object [field "asked" (constant (Bool True)), field "up" (constant (Bool up)), field "success-age" age]
+
+-- | How the store stands with its price service, the ticker and the
+-- history. Reported only: it has no @ok@, and never fails the health.
+priceHealthJson :: Json PriceHealth
+priceHealthJson =
+  instances "PriceHealth" $
+    object [field "ticker" priceServiceJson.schema, field "history" priceServiceJson.schema, textField]
+
 -- | How the store stands with its node: @stop@, the reason, is written
 -- exactly when @following@ is false.
 nodeHealthJson :: Json NodeHealth
@@ -736,7 +765,8 @@ healthCheckJson =
         optionalField "node" nodeHealthJson.schema,
         optionalField "redis" (object [field "ok" boolean, textField]),
         optionalField "database" databaseHealthJson.schema,
-        optionalField "mempool" mempoolHealthJson.schema
+        optionalField "mempool" mempoolHealthJson.schema,
+        optionalField "prices" priceHealthJson.schema
       ]
   where
     -- 'show' of a 'Data.Time.UTCTime': a year of four digits at least,

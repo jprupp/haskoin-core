@@ -192,6 +192,14 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- **`/health` reports the price service, and is never failed by it.**
+  `HealthCheck` has `prices :: Maybe PriceHealth`, absent for a store that
+  asks for no prices: for the ticker and the history (`PriceService`),
+  not asked since the start, up with the seconds since its success, or
+  down with the seconds since the last success or never. `isOK` ignores it;
+  `healthText` and `priceText` say when prices are stale or missing, and
+  that this does not fail the check. `priceHealthJson` and
+  `priceServiceJson` give its schema. An answer without `prices` still reads.
 - **`Haskoin.Bitcoind.Rpc` calls the node through warpy's JSON-RPC client**
   (`Warpy.Rpc`), with the same API, errors and behaviour: a connection for
   each call, read by its length, the cookie file read at each request,

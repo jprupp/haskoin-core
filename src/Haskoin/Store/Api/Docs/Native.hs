@@ -182,6 +182,15 @@ healthCheckDoc =
             "the chain is healthy. How its mempool stands, as after a start, is",
             "said in booleans in `mempool`: `synced`, `dirty` and `primed`.",
             "",
+            "Nor do the prices. A server that serves the endpoints of Blockchain.info",
+            "on a chain with a price says in `prices` how its price service answered:",
+            "for the `ticker`, asked on a period, and the `history`, asked when a",
+            "request needs it, whether it was `asked` since the server started,",
+            "whether the last request was `up`, and the seconds since the last",
+            "success (`success-age`, `null` for never). A failed last request means",
+            "stale or missing prices, which the texts say, and does not fail the",
+            "check.",
+            "",
             "A server that cannot reach its Redis answers **503** too, with the",
             "header `Haskoin-Degraded: redis` and `\"redis\": {\"ok\": false}` in the",
             "body: Redis holds the mempool and the cache of extended public keys",
@@ -218,7 +227,9 @@ healthCheckDoc =
             \rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"embedded\":false,\"ok\":true,\"te\
             \xt\":\"The node answers its RPC. Its ZeroMQ messages arrive. It is out of its initial block do\
             \wnload. The store follows the node's chain. The node runs apart from the store.\"},\"time\":\"\
-            \2021-06-14 10:21:43 UTC\"}")
+            \2021-06-14 10:21:43 UTC\",\"prices\":{\"ticker\":{\"asked\":true,\"up\":true,\"success-age\
+            \\":42},\"history\":{\"asked\":false},\"text\":\"The ticker of prices answered its last req\
+            \uest, 42 seconds ago. The history of prices has not been asked since the store started.\"}}")
         ]
     }
 

@@ -52,6 +52,8 @@ spec = do
     codecLaws databaseHealthJson A.toEncoding arbitrary
     codecLaws mempoolHealthJson A.toEncoding arbitrary
     codecLaws nodeHealthJson A.toEncoding arbitrary
+    codecLaws priceServiceJson A.toEncoding arbitrary
+    codecLaws priceHealthJson A.toEncoding arbitrary
     codecLaws healthCheckJson A.toEncoding arbitrary
     codecLaws openFilesLimitJson A.toEncoding arbitrary
     codecLaws dbBlockCacheJson A.toEncoding arbitrary

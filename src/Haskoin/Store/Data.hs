@@ -122,6 +122,9 @@ module Haskoin.Store.Data
     MempoolHealth (..),
     NodeHealth (..),
     following,
+    PriceHealth (..),
+    PriceService (..),
+    priceUnavailable,
     HealthCheck (..),
     healthText,
     blocksText,
@@ -131,6 +134,7 @@ module Haskoin.Store.Data
     databaseText,
     mempoolText,
     nodeText,
+    priceText,
     redisText,
     DbStats (..),
     DbFamilyStats (..),
@@ -2138,6 +2142,91 @@ instance FromJSON NodeHealth where
       embedded <- o .: "embedded"
       return NodeHealth {..}
 
+-- | How a store stands with the outside service that gives it prices: the
+-- @prices@ section of @\/health@. Only a store that serves the endpoints of
+-- Blockchain.info, on a chain that has a price, asks for prices.
+--
+-- The store asks the service in two ways: its ticker, the prices of now by
+-- currency, on a period, and its history, the price at a time, only when a
+-- request needs one (an export of history). So the section says, for each,
+-- only what the store saw of its own requests, and the store sends no
+-- request to find out: whether the last one succeeded, and how long ago the
+-- last success was.
+--
+-- It is reported and never decides: the health of the store ('isOK' of a
+-- t'HealthCheck') ignores it. A store whose price service fails still has
+-- every block and answers every request rightly but for the prices in some
+-- answers of Blockchain.info, which are stale or missing; taking it out of
+-- service would take the blocks away for the prices. It has no @ok@, as
+-- the mempool has none.
+data PriceHealth = PriceHealth
+  { -- | the ticker, asked on a period
+    ticker :: !PriceService,
+    -- | the history, asked when a request needs it
+    history :: !PriceService
+  }
+  deriving (Show, Eq, Generic, NFData)
+
+-- | What a store saw of its requests to one part of its price service. A
+-- state that cannot be is not a value: a success has its age, and a store
+-- that never had one says so, never a zero.
+--
+-- In the JSON, @asked@ is always written, a boolean. @up@, whether the last
+-- request succeeded, and @success-age@, the seconds since the last success
+-- or @null@ for never, are written exactly when @asked@ is true; @up@ true
+-- has a number there. The parser holds to that and guesses nothing.
+data PriceService
+  = -- | the store has not asked since it started: the ticker before its
+    -- first request, the history before a request needed it
+    PriceNotAsked
+  | -- | the last request succeeded, this many seconds ago
+    PriceUp !Int64
+  | -- | the last request failed; the seconds since the last success, or
+    -- 'Nothing' if no request succeeded since the store started
+    PriceDown !(Maybe Int64)
+  deriving (Show, Eq, Generic, NFData)
+
+-- | Whether the last request of the ticker or of the history failed: the
+-- prices that the store gives are stale or missing. A part not asked yet
+-- has not failed.
+priceUnavailable :: PriceHealth -> Bool
+priceUnavailable p = down p.ticker || down p.history
+  where
+    down = \case
+      PriceDown _ -> True
+      _ -> False
+
+instance ToJSON PriceService where
+  toJSON = \case
+    PriceNotAsked -> A.object ["asked" .= False]
+    PriceUp age -> A.object ["asked" .= True, "up" .= True, "success-age" .= age]
+    PriceDown age -> A.object ["asked" .= True, "up" .= False, "success-age" .= age]
+
+instance FromJSON PriceService where
+  parseJSON =
+    A.withObject "PriceService" $ \o -> do
+      asked <- o .: "asked"
+      up <- o .:? "up"
+      -- present and null is never; absent is not asked
+      age <- traverse (const (o .: "success-age")) (KeyMap.lookup "success-age" o)
+      case (asked, up, age) of
+        (False, Nothing, Nothing) -> return PriceNotAsked
+        (False, _, _) -> fail "a price service not asked has no up and no success-age"
+        (True, Just True, Just (Just a)) -> return (PriceUp a)
+        (True, Just True, _) -> fail "a price service that is up needs the age of its success"
+        (True, Just False, Just a) -> return (PriceDown a)
+        (True, _, _) -> fail "a price service asked needs up and success-age"
+
+instance ToJSON PriceHealth where
+  toJSON p = A.object ["ticker" .= p.ticker, "history" .= p.history, "text" .= priceText p]
+
+instance FromJSON PriceHealth where
+  parseJSON =
+    A.withObject "PriceHealth" $ \o -> do
+      ticker <- o .: "ticker"
+      history <- o .: "history"
+      return PriceHealth {..}
+
 -- | Health of the store, as returned by @\/health@. It is healthy if it
 -- has the blocks of its node and hears from it: the node answers, its
 -- ZeroMQ messages arrive and it is out of its initial block download
@@ -2162,7 +2251,10 @@ instance FromJSON NodeHealth where
 -- knowing and not worth taking the store out of service for, so it has a
 -- field of its own, and @\/health@ answers 203 instead of 200.
 --
--- The fields 'node', 'redis', 'database' and 'mempool' may be missing in
+-- Nor do the prices ('prices'): they are reported, and a store whose price
+-- service fails is healthy, which the text says.
+--
+-- The fields 'node', 'redis', 'database', 'mempool' and 'prices' may be missing in
 -- the JSON, where they read as 'Nothing'. So the output of a store from
 -- before them can still be read, and a client from before them reads the
 -- output of a new store. A field that a store from before writes and this
@@ -2193,7 +2285,12 @@ data HealthCheck = HealthCheck
     database :: !(Maybe DatabaseHealth),
     -- | how the store stands with the mempool of its node; 'Nothing' from
     -- a store from before it. It is not one of the checks.
-    mempool :: !(Maybe MempoolHealth)
+    mempool :: !(Maybe MempoolHealth),
+    -- | how the store stands with its price service; 'Nothing' for a store
+    -- that asks for no prices (the endpoints of Blockchain.info are off, or
+    -- the chain has no price), and from a store from before it. It is not
+    -- one of the checks.
+    prices :: !(Maybe PriceHealth)
   }
   deriving (Show, Eq, Generic, NFData)
 
@@ -2223,6 +2320,7 @@ instance ToJSON HealthCheck where
         <> ["redis" .= A.object ["ok" .= up, "text" .= redisText up] | Just up <- [h.redis]]
         <> ["database" .= d | Just d <- [h.database]]
         <> ["mempool" .= m | Just m <- [h.mempool]]
+        <> ["prices" .= p | Just p <- [h.prices]]
     where
       -- the JSON of a check with what it means: the text depends on which
       -- check it is, so it is added here and not by the check's own JSON
@@ -2247,6 +2345,7 @@ instance FromJSON HealthCheck where
       redis <- o .:? "redis" >>= mapM (.: "ok")
       database <- o .:? "database"
       mempool <- o .:? "mempool"
+      prices <- o .:? "prices"
       return HealthCheck {..}
 
 -- | What the health check says of the whole store, in a sentence or two for
@@ -2276,8 +2375,10 @@ healthText h
         ]
           <> [slow | Just d <- [h.database], d.writes == Just WritesDelayed]
           <> [syncingText | Just m <- [h.mempool], not m.synced]
-  | otherwise = "The store is not healthy. " <> T.unwords problems
+          <> stalePrices
+  | otherwise = T.unwords (["The store is not healthy. " <> T.unwords problems] <> stalePrices)
   where
+    stalePrices = [stalePricesText | Just p <- [h.prices], priceUnavailable p]
     slow = "RocksDB delays writes while it compacts the database."
     problems =
       [nodeProblems n | Just n <- [h.node], not (isOK n)]
@@ -2416,6 +2517,28 @@ databaseText d =
         <> ["the errors in the background" | isNothing d.errors]
     capitalised (w : ws) = (T.toUpper (T.take 1 w) <> T.drop 1 w) : ws
     capitalised [] = []
+
+-- | What is said of a store whose price service did not answer its last
+-- request.
+stalePricesText :: Text
+stalePricesText =
+  "Its prices are stale or missing: the price service failed its last request. \
+  \This does not fail the check."
+
+-- | How the store stands with its price service, a t'PriceHealth', for
+-- people: the ticker, then the history.
+priceText :: PriceHealth -> Text
+priceText p =
+  T.unwords $
+    [service "The ticker of prices" p.ticker, service "The history of prices" p.history]
+      <> [stalePricesText | priceUnavailable p]
+  where
+    service name = \case
+      PriceNotAsked -> name <> " has not been asked since the store started."
+      PriceUp age -> name <> " answered its last request, " <> ago age <> "."
+      PriceDown Nothing -> name <> " failed its last request, and has not answered once since the store started."
+      PriceDown (Just age) -> name <> " failed its last request; it last answered " <> ago age <> "."
+    ago age = if age <= 0 then "just now" else duration age <> " ago"
 
 -- | What is said of a store whose shared mempool is not synced.
 syncingText :: Text

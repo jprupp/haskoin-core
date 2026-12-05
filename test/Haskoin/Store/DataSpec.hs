@@ -30,6 +30,7 @@ import Haskoin.Store.Gen
 import Haskoin.Store.Laws
 import Haskoin.Util.Arbitrary
 import Test.Hspec
+import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck hiding (witness)
 
 spec :: Spec
@@ -158,7 +159,8 @@ spec = do
               node = Nothing,
               redis = Nothing,
               database = Nothing,
-              mempool = Nothing
+              mempool = Nothing,
+              prices = Nothing
             }
         nodeUp =
           NodeHealth
@@ -448,7 +450,8 @@ spec = do
                 node = Just nodeUp,
                 redis = Just True,
                 database = Just database {size = Just 412000000000, liveData = Just 405300000000, flushes = Just 0},
-                mempool = Just mempoolFull
+                mempool = Just mempoolFull,
+                prices = Nothing
               }
       healthText reference
         `shouldBe` T.unwords
@@ -464,6 +467,54 @@ spec = do
         `shouldBe` Just
           "RocksDB writes at full speed. Its files hold 412.0 GB, 405.3 GB of \
           \them live data. Nothing waits to be compacted or flushed."
+    it "writes the prices section in one-word booleans and a text, with these exact bytes" $ do
+      let p = PriceHealth {ticker = PriceUp 42, history = PriceNotAsked}
+      A.encode p
+        `shouldBe` "{\"history\":{\"asked\":false},\"text\":\"The ticker of prices answered its last \
+                   \request, 42 seconds ago. The history of prices has not been asked since the store \
+                   \started.\",\"ticker\":{\"asked\":true,\"success-age\":42,\"up\":true}}"
+      forM_ [PriceNotAsked, PriceUp 0, PriceDown Nothing, PriceDown (Just 7)] $ \t ->
+        A.fromJSON (A.toJSON p {ticker = t}) `shouldBe` A.Success p {ticker = t}
+      section "prices" bare `shouldBe` Nothing
+    it "refuses a price service whose fields disagree, or that leaves one out" $
+      forM_
+        [ A.object ["asked" A..= False, "up" A..= False],
+          A.object ["asked" A..= False, "success-age" A..= A.Null],
+          A.object ["asked" A..= True, "up" A..= True, "success-age" A..= A.Null],
+          A.object ["asked" A..= True, "up" A..= True],
+          A.object ["asked" A..= True, "up" A..= False],
+          A.object ["asked" A..= True, "success-age" A..= (3 :: Int)],
+          A.object ["up" A..= True, "success-age" A..= (3 :: Int)]
+        ]
+        $ \v -> (A.fromJSON v :: A.Result PriceService) `shouldSatisfy` \case
+          A.Error _ -> True
+          A.Success _ -> False
+    prop "never fails or passes the health for the prices, in any state of them" $ \h p ->
+      isOK (h :: HealthCheck) {prices = p} === isOK h {prices = Nothing}
+    it "says that stale prices do not fail the check, healthy or not" $ do
+      let down = PriceHealth {ticker = PriceDown (Just 600), history = PriceNotAsked}
+          up = PriceHealth {ticker = PriceUp 30, history = PriceDown Nothing}
+      isOK bare {prices = Just down} `shouldBe` True
+      healthText bare {prices = Just down}
+        `shouldBe` "The store is healthy: it has every block of its node up to height 10. \
+                   \Its prices are stale or missing: the price service failed its last request. \
+                   \This does not fail the check."
+      healthText bare {prices = Just down {ticker = PriceUp 5}} `shouldBe` healthText bare
+      healthText bare {prices = Just up} `shouldBe` healthText bare {prices = Just down}
+      healthText bare {prices = Just down, blocks = BlockHealth (Just 100) 10 2}
+        `shouldSatisfy` T.isSuffixOf "This does not fail the check."
+      priceText down
+        `shouldBe` "The ticker of prices failed its last request; it last answered 10 minutes ago. \
+                   \The history of prices has not been asked since the store started. \
+                   \Its prices are stale or missing: the price service failed its last request. \
+                   \This does not fail the check."
+      priceText up
+        `shouldSatisfy` T.isInfixOf "The history of prices failed its last request, and has not answered once"
+    it "reads an answer from before prices, and leaves the rest of a new one as it was" $ do
+      let p = PriceHealth {ticker = PriceUp 3, history = PriceUp 9}
+      A.fromJSON (without "prices" (A.toJSON bare {prices = Just p})) `shouldBe` A.Success bare
+      A.fromJSON (with "prices" A.Null (A.toJSON bare)) `shouldBe` A.Success bare
+      without "prices" (A.toJSON bare {prices = Just p}) `shouldBe` A.toJSON bare
     it "says how the store stands with the mempool of its node, which is no check" $ do
       let behind = MempoolHealth {dirty = True, known = 3, held = 1, synced = False, primed = True}
       mempoolText mempoolFull `shouldBe` "The shared mempool holds what the node's holds."

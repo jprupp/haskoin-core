@@ -174,6 +174,12 @@ instance Arbitrary MempoolHealth where
       <*> arbitrary
       <*> arbitrary
 
+instance Arbitrary PriceService where
+  arbitrary = oneof [return PriceNotAsked, PriceUp <$> arbitrary, PriceDown <$> arbitrary]
+
+instance Arbitrary PriceHealth where
+  arbitrary = PriceHealth <$> arbitrary <*> arbitrary
+
 instance Arbitrary NodeHealth where
   arbitrary =
     NodeHealth
@@ -222,6 +228,7 @@ instance Arbitrary HealthCheck where
   arbitrary =
     HealthCheck
       <$> arbitrary
+      <*> arbitrary
       <*> arbitrary
       <*> arbitrary
       <*> arbitrary

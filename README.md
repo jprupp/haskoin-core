@@ -1474,7 +1474,13 @@ cannot tell whether RocksDB stops its writes, fails the check. A client that fin
 store until it is healthy again. `embedded` of the `node`
 section says whether the store runs its node, and is not health; nor
 are `mempool`, `last-tx`, `pending-txs` and `redis`, which each say what
-they found. Every check has a `text` for people; a program reads
+they found. Nor is `prices` (`PriceHealth`), written only by a store that
+asks an outside service for the prices of its Blockchain.info endpoints:
+for its ticker and its history, whether the store has `asked` since it
+started, whether the last request was `up`, and the seconds since the
+last success (`success-age`, `null` for never). When a last request
+failed, the texts say that prices are stale or missing and that this does
+not fail the check. Every check has a `text` for people; a program reads
 the booleans.
 
 The JSON of every type, for a client in another language, is in
