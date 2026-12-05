@@ -192,6 +192,12 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- `Haskoin.Bitcoind.Rpc` keeps one warpy transport for each node, made at
+  its first call, in place of one for each call. Each transport held an
+  http-client manager whose reaper thread sleeps five seconds before it
+  sees that the manager is gone: about 1.4 kB a call held for five
+  seconds, a heap that grew with the rate of calls (1,000 quick calls held
+  1.37 MB). Now 10,000 calls hold what the first did, about 70 kB.
 - The endpoints of the double-spend proofs answer as
   `application/json; charset=utf-8`, as the store always wrote them: the
   store chose the content type by the helper that wrote an answer

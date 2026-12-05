@@ -79,6 +79,11 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   (`data/bitcoind/http/`) through `withHttpServer`; the raw HTTP that the
   Podman helpers send is `test/RpcHttp.hs`, no longer the library's.
 
+- A warpy `Transport` is an http-client `Manager`, whose reaper thread
+  lives five seconds after the manager is dropped (`Data.KeyedPool.reap`):
+  never make one per call. Count them with `GHC.Conc.Sync.listThreads`, as
+  the "holds no thread" example of `RpcSpec` does.
+
 ## Tests
 
 - `haskell-dev test` refuses `--qc-max-success`. For more cases, build, then

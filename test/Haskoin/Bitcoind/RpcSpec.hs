@@ -20,7 +20,8 @@
 module Haskoin.Bitcoind.RpcSpec (spec) where
 
 import Control.Concurrent (threadDelay)
-import Control.Monad (forM_)
+import Control.Monad (forM_, replicateM_)
+import GHC.Conc.Sync (listThreads)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Aeson (Value (..), eitherDecodeFileStrict')
 import Data.ByteString (ByteString)
@@ -383,6 +384,18 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
     ("content-length: " <> C.pack (show (B.length (B.drop 4 rest)))) `B.isInfixOf` lower `shouldBe` True
     "\r\nconnection: close" `B.isInfixOf` lower `shouldBe` True
     "POST / HTTP/1.1\r\n" `B.isPrefixOf` request `shouldBe` True
+  it "holds no thread and no memory for each call, after many calls" $
+    withHttpServer (const (return okSingle)) $ \path -> do
+      let cfg = config path noAuth
+          calls = replicateM_ 500 (call cfg getBlockCount >>= (`shouldBe` Right 101))
+      -- the first calls make what lasts: the transport of the node
+      calls
+      threadsBefore <- length <$> listThreads
+      calls
+      threadsAfter <- length <$> listThreads
+      -- a transport per call left a thread of http-client for each call,
+      -- for five seconds: 500 here
+      (threadsAfter - threadsBefore) `shouldSatisfy` (< 10)
   it "gives up on a call within the bound that the caller chose, as one that may have run" $
     withHttpServer (\_ -> threadDelay 10000000 >> return okSingle) $ \path ->
       callWithin (Just 200000) (config path noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)

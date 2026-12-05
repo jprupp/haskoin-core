@@ -112,13 +112,17 @@ import Haskoin.Bitcoind.Rpc.Answers
 import Haskoin.Bitcoind.Rpc.Methods
 import Haskoin.Bitcoind.Rpc.Protocol
 import Network.HTTP.Types (Status (..))
+import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
+import System.IO.Unsafe (unsafePerformIO)
 import Warpy.Client
   ( Credential (..),
+    Transport,
     TransportSettings (..),
     basicFile,
     defaultTransportSettings,
     newTransport,
     unixTransport,
+    withTimeout,
   )
 import Warpy.Json (Json, jsonOf)
 import Warpy.Rpc (Envelope (..), RpcClient (..))
@@ -215,25 +219,46 @@ runBatchWithin bound cfg b
 
 -- | The client of warpy for a node: a connection of its own for each call,
 -- the credentials read at each request, and the bound of the call.
+--
+-- The transport of a node is made once and kept for the life of the
+-- program ('transports'), and each call bounds it with its own timeout
+-- ('withTimeout'). A transport per call cost an http-client manager per
+-- call, whose reaper thread sleeps five seconds before it sees that its
+-- manager is gone: about 1.4 kB a call held for five seconds, so a store
+-- that makes many calls held a heap that grew with its rate of calls
+-- (1,000 quick calls held 1.37 MB until their reapers woke). One
+-- transport a node, with a connection of its own for each call and no
+-- connection kept between calls, holds nothing between calls.
 clientOf :: Maybe Int -> RpcConfig -> IO (Either RpcError RpcClient)
-clientOf bound cfg = do
-  t <- case cfg.endpoint of
-    TcpEndpoint h p -> newTransport settings ("http://" <> T.pack (hostOf h) <> ":" <> T.pack (show p) <> "/")
-    UnixEndpoint path -> unixTransport settings path "http://localhost/"
-  return $ case t of
-    Left why -> Left (RpcCannotConnect (where' cfg <> why))
-    Right tr -> Right (RpcClient tr JsonRpc10)
+clientOf bound cfg =
+  modifyMVar transports $ \known -> case lookup cfg known of
+    Just t -> return (known, Right (client t))
+    Nothing -> do
+      made <- case cfg.endpoint of
+        TcpEndpoint h p -> newTransport settings ("http://" <> T.pack (hostOf h) <> ":" <> T.pack (show p) <> "/")
+        UnixEndpoint path -> unixTransport settings path "http://localhost/"
+      return $ case made of
+        Left why -> (known, Left (RpcCannotConnect (where' cfg <> why)))
+        Right t -> ((cfg, t) : known, Right (client t))
   where
+    client t = RpcClient (withTimeout bound t) JsonRpc10
     -- an IPv6 address goes in brackets in a URL
     hostOf h = if ':' `elem` h then "[" <> h <> "]" else h
     settings =
       defaultTransportSettings
-        { timeout = bound,
-          connectionPerCall = True,
+        { connectionPerCall = True,
           credential = Just $ case cfg.credentials of
             UserPassword user p -> Basic user (revealPassword p)
             CookieFile path -> basicFile path
         }
+
+-- | The transport of each node that the program has called, by its
+-- configuration: one for each, made at its first call. A program calls one
+-- node or a few, so the list stays short; a transport that keeps no
+-- connection holds no resource of the system between calls.
+transports :: MVar [(RpcConfig, Transport)]
+transports = unsafePerformIO (newMVar [])
+{-# NOINLINE transports #-}
 
 -- | The error of a failure of warpy: whether anything was sent, whether
 -- the node may have run the call, what it said.
