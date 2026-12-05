@@ -33,7 +33,7 @@ where
 
 import Data.Aeson (Value)
 import Data.Text (Text)
-import Haskoin.Store.Api.Common (jsonAnswer, listAnswer)
+import Haskoin.Store.Api.Common (listAnswer, utf8JsonAnswer, utf8ListAnswer)
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
 import Haskoin.Store.Api.Json (hashSchema, txHashJson, txHashSchema)
@@ -69,11 +69,12 @@ data DsProofs = DsProofs
   deriving stock (Eq, Show)
 
 -- | @GET \/dsproof@: the ids of the double-spend proofs that the store
--- keeps.
+-- keeps. Written as @application\/json; charset=utf-8@, as the store
+-- always wrote both endpoints of the proofs ('utf8ListAnswer').
 getDsProofs :: Endpoint DsProofs [Text]
 getDsProofs =
   documented getDoubleSpendProofsDoc $
-    get "The ids of the double-spend proofs" (DsProofs <$ segment "dsproof") (listAnswer proofIdJson)
+    get "The ids of the double-spend proofs" (DsProofs <$ segment "dsproof") (utf8ListAnswer proofIdJson)
 
 -- | @GET \/dsproof\/:id@: a double-spend proof, by its id or by the id of
 -- the transaction that it is attached to, as the node showed it. The store
@@ -84,7 +85,7 @@ getDsProof =
     get
       "A double-spend proof"
       (segment "dsproof" *> explained getDoubleSpendProofIdDoc (\c -> capture "id" c id) textCodec)
-      (jsonAnswer proofJson)
+      (utf8JsonAnswer proofJson)
 
 -- | The id of a proof.
 proofIdJson :: Json Text

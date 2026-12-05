@@ -44,6 +44,8 @@ module Haskoin.Store.Api.Common
     -- * Responses
     jsonAnswer,
     listAnswer,
+    utf8JsonAnswer,
+    utf8ListAnswer,
   )
 where
 
@@ -62,7 +64,8 @@ import Haskoin.Store.WebCommon (LimitsParam (..), NoTx (..), OffsetParam (..))
 import Warpy.Codec (Codec (..))
 import Warpy.Json (Json)
 import Warpy.Request (Request, defaulted, optional)
-import Warpy.Response (Response, json, jsonList)
+import Data.ByteString (ByteString)
+import Warpy.Response (Response, json, jsonList, withContentType)
 
 -- | The limits of a server, as its documentation states them: each
 -- 'Nothing' when it is not known, or the server has none.
@@ -131,6 +134,26 @@ jsonAnswer = json
 -- | A list in JSON, which the store may send while it reads it.
 listAnswer :: Json a -> Response [a]
 listAnswer = jsonList
+
+-- | An answer in JSON as the store writes it with its helper
+-- @streamEncoding@: as @application\/json; charset=utf-8@. The store chose
+-- the content type by the helper that wrote an answer, not by the API: every
+-- endpoint of Blockchain.info used that helper, and so did the two of the
+-- double-spend proofs, which are native; its other native endpoints write
+-- @application\/json@ ('jsonAnswer'). So the endpoint of an answer says
+-- which helper the store wrote it with, and the bytes of the header are the
+-- store's.
+utf8JsonAnswer :: Json o -> Response o
+utf8JsonAnswer = withContentType utf8Json . json
+
+-- | 'listAnswer' as @application\/json; charset=utf-8@ ('utf8JsonAnswer'),
+-- still read an item at a time.
+utf8ListAnswer :: Json a -> Response [a]
+utf8ListAnswer = withContentType utf8Json . jsonList
+
+-- | The content type of the store's @streamEncoding@.
+utf8Json :: ByteString
+utf8Json = "application/json; charset=utf-8"
 
 -- | @true@ or @false@ in any case, as the store reads @quiet@ of
 -- @\/events@ and the flags of Blockchain.info (its @readBool@); written in

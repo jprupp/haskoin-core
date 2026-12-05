@@ -15,6 +15,7 @@ module Haskoin.Store.ApiSpec (spec) where
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Foldable (toList)
@@ -52,7 +53,7 @@ import Haskoin.Store.Data
   )
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
-import Network.HTTP.Types (Method, renderStdMethod)
+import Network.HTTP.Types (Method, hContentType, renderStdMethod)
 import Numeric.Natural (Natural)
 import System.Directory (findExecutable, getTemporaryDirectory, removeFile)
 import System.Exit (ExitCode (..))
@@ -61,6 +62,7 @@ import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
 import Warpy.Endpoint (Endpoint (..), requestRoundTrips)
+import Warpy.Response (Outgoing (..), Response (..))
 import Warpy.Error (Errors (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
 import Warpy.Request (Incoming (..), Refusal (..), Rendered (..), Request, parseRequest, renderRequest)
@@ -189,6 +191,16 @@ spec = do
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
       refused (getBinfoMultiAddr btc).request [("onlyShow", "nope")]
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
+
+  describe "The content type, in the bytes the store writes" $ do
+    let contentType :: Endpoint i o -> o -> Maybe ByteString
+        contentType e x = lookup hContentType (e.response.send x).headers
+    it "is application/json; charset=utf-8 for the double-spend proofs, as the store's streamEncoding" $ do
+      contentType getDsProofs [] `shouldBe` Just "application/json; charset=utf-8"
+      contentType getDsProof (Object KeyMap.empty) `shouldBe` Just "application/json; charset=utf-8"
+    it "is application/json; charset=utf-8 for Blockchain.info, and application/json for the native API" $ do
+      contentType getBinfoBlocksDay [] `shouldBe` Just "application/json; charset=utf-8"
+      contentType getMempool [] `shouldBe` Just "application/json"
 
   describe "The OpenAPI file" $ do
     it "is made for every network, with and without Blockchain.info" $

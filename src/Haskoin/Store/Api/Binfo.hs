@@ -28,8 +28,8 @@
 -- = JSON, and its content type
 --
 -- The store answers this API as @application\/json; charset=utf-8@, and
--- its native API as @application\/json@; the answers here say so
--- ('binfoAnswer'). @rawtx@ and @rawblock@ answer hexadecimal text instead
+-- most of its native API as @application\/json@; the answers here say so
+-- ('binfoAnswer', 'Haskoin.Store.Api.Common.utf8JsonAnswer'). @rawtx@ and @rawblock@ answer hexadecimal text instead
 -- when asked, so their answer is one of two ('Warpy.Response.choice'),
 -- which the client tells apart by the content type.
 --
@@ -85,7 +85,7 @@ import Haskoin.Block (Block)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
-import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, xPubDeriveCodec)
+import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, utf8JsonAnswer, xPubDeriveCodec)
 import Haskoin.Store.Api.Docs (documented, explained, postedAs)
 import Haskoin.Store.Api.Docs.Binfo qualified as D
 import Haskoin.Store.Api.Json.Binfo
@@ -113,7 +113,7 @@ import Warpy.Endpoint (Endpoint, errorsAt, get)
 import Warpy.Json (Json (..), aeson, list)
 import Warpy.OpenApi (Described, document)
 import Warpy.Request (Request, capture, defaulted, optional, path, refusedWith, required, within)
-import Warpy.Response (Response, choice, json, text, withContentType)
+import Warpy.Response (Response, choice, text)
 import Warpy.Schema (described, dictionary)
 
 -- | Every endpoint of the Blockchain.info API, in the order of the store's
@@ -473,10 +473,9 @@ getBinfoBlocksDay =
       (binfoAnswer (list binfoBlockInfoJson))
 
 -- | An answer in JSON as the store writes those of Blockchain.info: as
--- @application\/json; charset=utf-8@, where its native API writes
--- @application\/json@.
+-- @application\/json; charset=utf-8@ ('utf8JsonAnswer').
 binfoAnswer :: Json o -> Response o
-binfoAnswer = withContentType "application/json; charset=utf-8" . json
+binfoAnswer = utf8JsonAnswer
 
 -- | The wallet of a request.
 wallet :: Network -> (i -> BinfoActive) -> Request i BinfoActive

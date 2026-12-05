@@ -192,6 +192,12 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- The endpoints of the double-spend proofs answer as
+  `application/json; charset=utf-8`, as the store always wrote them: the
+  store chose the content type by the helper that wrote an answer
+  (`streamEncoding`), which they shared with Blockchain.info, and not by the
+  API. `utf8JsonAnswer` and `utf8ListAnswer` of `Haskoin.Store.Api.Common`
+  say so, and `binfoAnswer` is the first of them.
 - **`/health` reports the price service, and is never failed by it.**
   `HealthCheck` has `prices :: Maybe PriceHealth`, absent for a store that
   asks for no prices: for the ticker and the history (`PriceService`),
