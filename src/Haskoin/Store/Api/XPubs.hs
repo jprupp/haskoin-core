@@ -52,8 +52,7 @@ import Haskoin.Store.Api.Json
 import Haskoin.Store.Api.Params (noCacheCodec, xPubCodec)
 import Haskoin.Store.Data (DeriveType (..), GenericResult, Transaction, TxRef, XPubBal, XPubSummary, XPubUnspent)
 import Haskoin.Store.WebCommon
-import Network.HTTP.Types (status429, status503)
-import Warpy.Endpoint (Endpoint, delete, errorsAt, get)
+import Warpy.Endpoint (Endpoint, delete, get)
 import Warpy.Json (booleanJson)
 import Warpy.Request (Request, capture, defaulted, doc, segment, within)
 
@@ -61,7 +60,7 @@ import Warpy.Request (Request, capture, defaulted, doc, segment, within)
 -- received, sent and hold, and how far they are used.
 getXPub :: Network -> Endpoint GetXPub XPubSummary
 getXPub net =
-  busy . documented getXPubSummaryDoc $
+  documented getXPubSummaryDoc $
     get
       "The summary of an extended public key"
       ( segment "xpub"
@@ -77,7 +76,7 @@ getXPub net =
 -- of an extended public key.
 getXPubTxs :: Network -> ApiLimits -> Endpoint GetXPubTxs [TxRef]
 getXPubTxs net lims =
-  busy . documented getXPubTransactionsDoc $
+  documented getXPubTransactionsDoc $
     get
       "The transactions of an extended public key"
       ( segment "xpub"
@@ -95,7 +94,7 @@ getXPubTxs net lims =
 -- extended public key, whole.
 getXPubTxsFull :: Network -> ApiLimits -> Endpoint GetXPubTxsFull [Transaction]
 getXPubTxsFull net lims =
-  busy . documented getXPubTransactionsFullDoc $
+  documented getXPubTransactionsFullDoc $
     get
       "The transactions of an extended public key, whole"
       ( segment "xpub"
@@ -114,7 +113,7 @@ getXPubTxsFull net lims =
 -- extended public key.
 getXPubBalances :: Network -> Endpoint GetXPubBalances [XPubBal]
 getXPubBalances net =
-  busy . documented getXPubBalancesDoc $
+  documented getXPubBalancesDoc $
     get
       "The balances of an extended public key"
       ( segment "xpub"
@@ -131,7 +130,7 @@ getXPubBalances net =
 -- key.
 getXPubUnspent :: Network -> ApiLimits -> Endpoint GetXPubUnspent [XPubUnspent]
 getXPubUnspent net lims =
-  busy . documented getXPubUnspentDoc $
+  documented getXPubUnspentDoc $
     get
       "The unspent outputs of an extended public key"
       ( segment "xpub"
@@ -159,10 +158,6 @@ delCachedXPub net =
              )
       )
       (jsonAnswer (genericResultJson "BooleanResult" booleanJson))
-
--- | The errors of a wallet that is not ready: 429 and 503.
-busy :: Endpoint i o -> Endpoint i o
-busy = errorsAt [status429, status503]
 
 -- | An extended public key in the path, with its words.
 key :: Network -> (i -> XPubKey) -> Request i XPubKey

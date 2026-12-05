@@ -14,8 +14,8 @@
 --
 -- The words of the documentation of the API of the store that answers like Blockchain.info, as the store's
 -- @swagger.yaml@ had them: for each operation, its summary, description,
--- tags, name, the meaning of its 404 and examples of its answers
--- (the type t'OpDoc'); for each parameter, what it is for and examples
+-- tags, name, the meaning of its 200 and of its 404, its other errors with
+-- an example of each, and examples of its answers (the type t'OpDoc'); for each parameter, what it is for and examples
 -- (the type t'ParamText'). The endpoint values put them on themselves with
 -- 'Haskoin.Store.Api.Docs.documented' and
 -- 'Haskoin.Store.Api.Docs.explained'.
@@ -88,7 +88,7 @@ module Haskoin.Store.Api.Docs.Binfo
 where
 
 import Data.Text qualified as T
-import Haskoin.Store.Api.Docs (OpDoc (..), ParamText (..))
+import Haskoin.Store.Api.Docs (OpDoc (..), ParamText (..), deriveRefused, indexConflict, walletFailed, walletNotReady)
 
 -- | Every operation of this part of the API, in the order of the
 -- documentation.
@@ -139,7 +139,12 @@ getBinfoBalanceDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoBalance",
+      success = Just "Balance object map.",
       notFound = Just "Invalid argument.",
+      errors =
+        [ walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "{\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4Kwu1gzXHD5xBx\
@@ -159,7 +164,9 @@ postBinfoBalanceDoc =
           ],
       tags = ["Blockchain"],
       operationId = "postBinfoBalance",
+      success = Nothing,
       notFound = Just "Invalid argument.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4Kwu1gzXHD5xBx\
@@ -180,7 +187,13 @@ getBinfoRawAddrDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoRawAddr",
+      success = Just "Address balance & transactions.",
       notFound = Just "Invalid argument.",
+      errors =
+        [ deriveRefused,
+          walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "{\"hash160\":\"37d070b3c6716a6174080722579fbdddad39bfb3\",\"address\":\"bitcoincash:qqmaqu9nce\
@@ -229,7 +242,9 @@ getBinfoMempoolDoc =
       description = Just "Unconfirmed transactions, newest first, as Blockchain.info answers.\n",
       tags = ["Blockchain"],
       operationId = "getBinfoMempool",
+      success = Just "Mempool transactions array.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "{\"txs\":[{\"hash\":\"2e77a3d4991383bd9b5fa0e286ba00e5abcf86414edb87581a559957dc674bfa\",\"ver\
@@ -283,23 +298,12 @@ getBinfoMultiAddrDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoMultiAddr",
+      success = Just "Wallet information object.",
       notFound = Just "Invalid argument.",
-      answers = []
-    }
-
--- | @POST \/blockchain\/multiaddr@: Wallet Data
-postBinfoMultiAddrDoc :: OpDoc
-postBinfoMultiAddrDoc =
-  OpDoc
-    { summary = "Wallet Data",
-      description =
-        Just . T.unlines $
-          [ "Like the `GET`, with the parameters in a form in the body, for wallets with",
-            "too many addresses to fit in a URL."
-          ],
-      tags = ["Blockchain"],
-      operationId = "postBinfoMultiAddr",
-      notFound = Just "Invalid argument.",
+      errors =
+        [ walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "{\"addresses\":[{\"address\":\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6x\
@@ -395,9 +399,128 @@ postBinfoMultiAddrDoc =
             \x_index\":\"0e81fa97ae5106f6e967de912908ee261473575e890e815fa78084f9d1b68382\",\"script\":\"76\
             \a914c45f36d8156fa82e2f380452b0c42abd0a7aeedc88ac\",\"addr\":\"bitcoincash:qrz97dkcz4h6st308qz9\
             \9vxy927s57hwmszhkl5hdv\"}],\"result\":-1557,\"balance\":91690}],\"info\":{\"nconnected\":0,\"c\
-            \onversion\":\"1.0e8\",\"symbol_local\":{\"code\":\"EUR\",\"symbol\":\"€\",\"name\":\"Euro\",\"\
+            \onversion\":1.0e8,\"symbol_local\":{\"code\":\"EUR\",\"symbol\":\"€\",\"name\":\"Euro\",\"\
             \conversion\":170436.14609786443,\"symbolAppearsAfter\":false,\"local\":true},\"symbol_btc\":{\
-            \\"code\":\"BCH\",\"symbol\":\"BCH\",\"name\":\"Bitcoin Cash\",\"conversion\":\"1.0e8\",\"symbo\
+            \\"code\":\"BCH\",\"symbol\":\"BCH\",\"name\":\"Bitcoin Cash\",\"conversion\":1.0e8,\"symbo\
+            \lAppearsAfter\":true,\"local\":false},\"latest_block\":{\"hash\":\"0000000000000000005d55b8ab4\
+            \de4c864b815edf9fb52278d69a614c3c7c72a\",\"height\":688824,\"time\":1621613356,\"block_index\":\
+            \688824}},\"recommend_include_fee\":true,\"cash_addr\":true}")
+        ]
+    }
+
+-- | @POST \/blockchain\/multiaddr@: Wallet Data
+postBinfoMultiAddrDoc :: OpDoc
+postBinfoMultiAddrDoc =
+  OpDoc
+    { summary = "Wallet Data",
+      description =
+        Just . T.unlines $
+          [ "Like the `GET`, with the parameters in a form in the body, for wallets with",
+            "too many addresses to fit in a URL."
+          ],
+      tags = ["Blockchain"],
+      operationId = "postBinfoMultiAddr",
+      success = Nothing,
+      notFound = Just "Invalid argument.",
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"addresses\":[{\"address\":\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6x\
+            \LMUqxKK3wNpsgP4Kwu1gzXHD5xBxj5HrLposEYL6PwZzpAMZ\",\"change_index\":28,\"account_index\":74,\"\
+            \final_balance\":84994,\"n_tx\":123,\"total_received\":137003577,\"total_sent\":136918583}],\"w\
+            \allet\":{\"final_balance\":84994,\"n_tx\":2,\"n_tx_filtered\":2,\"total_received\":137003577,\
+            \\"total_sent\":136918583},\"txs\":[{\"hash\":\"2c7316f0b66bf4c5a2078cdaacd679d96c2249a32736ea7\
+            \d3ce36af8b6a215c0\",\"ver\":1,\"vin_sz\":2,\"vout_sz\":3,\"size\":406,\"weight\":1624,\"fee\":\
+            \675,\"relayed_by\":\"0.0.0.0\",\"lock_time\":0,\"tx_index\":\"2c7316f0b66bf4c5a2078cdaacd679d9\
+            \6c2249a32736ea7d3ce36af8b6a215c0\",\"double_spend\":false,\"time\":1613556477,\"block_index\":\
+            \675214,\"block_height\":675214,\"inputs\":[{\"sequence\":4294967295,\"witness\":\"\",\"script\
+            \\":\"47304402200e85d6f05cf9675f60382fda3e245695e12bb478128c701447e8b85d0321921d02200a862465200\
+            \9ce2413718d748194ab020aef2945721c9a29e859de034a00291841210266490eabd32e0a0eb4de6089590e6dbf5bd\
+            \8b5411a3ec4b78cf40091e7200c23\",\"index\":0,\"prev_out\":{\"spent\":true,\"script\":\"76a91437\
+            \be7ac52f6f08899051efe89f228c14a171bb2588ac\",\"xpub\":{\"path\":\"M/0/66\",\"m\":\"xpub6By8JDa\
+            \Pr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4Kwu1gzXHD5xBxj5HrLposEYL6Pw\
+            \ZzpAMZ\"},\"spending_outpoints\":[{\"tx_index\":\"2c7316f0b66bf4c5a2078cdaacd679d96c2249a32736\
+            \ea7d3ce36af8b6a215c0\",\"n\":0}],\"tx_index\":\"671ba5996381a919c7b88415513ca1db54528e3741282a\
+            \44228f7eea4d23ffad\",\"value\":21000,\"addr\":\"bitcoincash:qqmmu7k99ahs3zvs28h738ez3s22zudmy5\
+            \squrulad\",\"n\":1,\"type\":0}},{\"sequence\":4294967295,\"witness\":\"\",\"script\":\"4730440\
+            \22030ade2f8405e47001dfe816fb2047cb4f6beff185c942e325d7b3070dca66622022001c0bb027e88d3ea2fce18c\
+            \47553461dd063a0a26aa0f69252dcce8e26fe8cbc41210269115d4edff9823c494195a0e3a9497d868c61c43c76c37\
+            \f851e28655d4fad60\",\"index\":1,\"prev_out\":{\"spent\":true,\"script\":\"76a914f1d4f42b339a3b\
+            \c881085e4babfb0db98db8887888ac\",\"spending_outpoints\":[{\"tx_index\":\"2c7316f0b66bf4c5a2078\
+            \cdaacd679d96c2249a32736ea7d3ce36af8b6a215c0\",\"n\":1}],\"tx_index\":\"ac99b50918e84857b84a13b\
+            \27a0635a9f0474d6e20ddae0b5d05f3b8503d3e5c\",\"value\":546,\"addr\":\"bitcoincash:qrcafaptxwdrh\
+            \jyppp0yh2lmpkucmwyg0qf590pgku\",\"n\":1,\"type\":0}}],\"out\":[{\"type\":0,\"spent\":true,\"va\
+            \lue\":4485,\"spending_outpoints\":[{\"tx_index\":\"26ce9896f0f64349670735bdc30fb42adadac61348e\
+            \403e78c5f92c3fb697355\",\"n\":2}],\"n\":0,\"tx_index\":\"2c7316f0b66bf4c5a2078cdaacd679d96c224\
+            \9a32736ea7d3ce36af8b6a215c0\",\"script\":\"76a9147cf27910c2aa3e86e9d69f5bb8dc0f677a0e83fb88ac\
+            \\",\"addr\":\"bitcoincash:qp70y7gsc24raphf6604hwxupanh5r5rlvh3jvjjan\",\"xpub\":{\"path\":\"M/\
+            \0/68\",\"m\":\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4K\
+            \wu1gzXHD5xBxj5HrLposEYL6PwZzpAMZ\"}},{\"type\":0,\"spent\":true,\"value\":15840,\"spending_out\
+            \points\":[{\"tx_index\":\"26ce9896f0f64349670735bdc30fb42adadac61348e403e78c5f92c3fb697355\",\
+            \\"n\":3}],\"n\":1,\"tx_index\":\"2c7316f0b66bf4c5a2078cdaacd679d96c2249a32736ea7d3ce36af8b6a21\
+            \5c0\",\"script\":\"76a91457743547f518ef1ebf928e0065036230f246680288ac\",\"addr\":\"bitcoincash\
+            \:qpthgd2875vw784lj28qqegrvgc0y3ngqga8fpcy8k\",\"xpub\":{\"path\":\"M/1/22\",\"m\":\"xpub6By8JD\
+            \aPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4Kwu1gzXHD5xBxj5HrLposEYL6P\
+            \wZzpAMZ\"}},{\"type\":0,\"spent\":false,\"value\":546,\"spending_outpoints\":[],\"n\":2,\"tx_i\
+            \ndex\":\"2c7316f0b66bf4c5a2078cdaacd679d96c2249a32736ea7d3ce36af8b6a215c0\",\"script\":\"76a91\
+            \40c511401eb2e64aee8f1fc3dc49869b32819845f88ac\",\"addr\":\"bitcoincash:qqx9z9qpavhxfthg787rm3y\
+            \cdxejsxvytu8zyrvhsf\"}],\"result\":-675,\"balance\":91015},{\"hash\":\"0e81fa97ae5106f6e967de9\
+            \12908ee261473575e890e815fa78084f9d1b68382\",\"ver\":1,\"vin_sz\":4,\"vout_sz\":3,\"size\":703,\
+            \\"weight\":2812,\"fee\":1557,\"relayed_by\":\"0.0.0.0\",\"lock_time\":0,\"tx_index\":\"0e81fa9\
+            \7ae5106f6e967de912908ee261473575e890e815fa78084f9d1b68382\",\"double_spend\":false,\"time\":16\
+            \13556294,\"block_index\":675214,\"block_height\":675214,\"inputs\":[{\"sequence\":4294967295,\
+            \\"witness\":\"\",\"script\":\"483045022100a3d05e493ed722b9c9519ea77d2d3c139d70bb117497d8e517fb\
+            \8b5b196ceeaf0220608a93847c452c461ad841eabccc75e065c310e8ae93ad6e60953e6c089a297c412103b4c6da64\
+            \74554411af1f6ed8deeeafab9848bc6bfc6cb716f135e7dd674f7a26\",\"index\":0,\"prev_out\":{\"spent\"\
+            \:true,\"script\":\"76a9141369d9bd3ea79896797c4143c97e9748cc06262d88ac\",\"xpub\":{\"path\":\"M\
+            \/0/65\",\"m\":\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4\
+            \Kwu1gzXHD5xBxj5HrLposEYL6PwZzpAMZ\"},\"spending_outpoints\":[{\"tx_index\":\"0e81fa97ae5106f6e\
+            \967de912908ee261473575e890e815fa78084f9d1b68382\",\"n\":0}],\"tx_index\":\"4890ab0fed725daa088\
+            \79afcea302a4c7925c094c98676cab3edcaa186adbc41\",\"value\":7000,\"addr\":\"bitcoincash:qqfknkda\
+            \86ne39ne03q58jt7jayvcp3x95u9mrv7ra\",\"n\":0,\"type\":0}},{\"sequence\":4294967295,\"witness\"\
+            \:\"\",\"script\":\"483045022100b2e36d340c3ba421f762ce1e4adde0a8c7cf550aa30022a4add6ac1003ea1a7\
+            \d02200cd9d8ccba03a33eccd6f4108189962067597d25d969b9f3ab019212a0bb6824412102e14eaaa6cec9deefe59\
+            \83dec61bbb2c9fc82dbbc124d395d97d26494864f30ec\",\"index\":1,\"prev_out\":{\"spent\":true,\"scr\
+            \ipt\":\"76a9148ecd9c021c8650db874940103f1f77e6da14d88e88ac\",\"xpub\":{\"path\":\"M/1/19\",\"m\
+            \\":\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4Kwu1gzXHD5x\
+            \Bxj5HrLposEYL6PwZzpAMZ\"},\"spending_outpoints\":[{\"tx_index\":\"0e81fa97ae5106f6e967de912908\
+            \ee261473575e890e815fa78084f9d1b68382\",\"n\":1}],\"tx_index\":\"4890ab0fed725daa08879afcea302a\
+            \4c7925c094c98676cab3edcaa186adbc41\",\"value\":45732,\"addr\":\"bitcoincash:qz8vm8qzrjr9pku8f9\
+            \qpq0clwlnd59xc3cvrfxdpkr\",\"n\":1,\"type\":0}},{\"sequence\":4294967295,\"witness\":\"\",\"sc\
+            \ript\":\"483045022100ff406af352e0680f20c3efcf8a7915ee8c2f1322073fce5736cdc7d264576ad00220637ce\
+            \c6bd985f68395bc5a29e7c15fd8a5b74dafd169c2aed86e453c91eb196a4121025b8a5938fad2f4e6cc7d7a32dd2b6\
+            \a206a0082e2c6ecdd5ab5a15e855e1a2ff3\",\"index\":2,\"prev_out\":{\"spent\":true,\"script\":\"76\
+            \a914bcd2b9001eea656e1a69f280cdc8dd86dbc8bf9288ac\",\"xpub\":{\"path\":\"M/1/20\",\"m\":\"xpub6\
+            \By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4Kwu1gzXHD5xBxj5HrLpos\
+            \EYL6PwZzpAMZ\"},\"spending_outpoints\":[{\"tx_index\":\"0e81fa97ae5106f6e967de912908ee26147357\
+            \5e890e815fa78084f9d1b68382\",\"n\":2}],\"tx_index\":\"671ba5996381a919c7b88415513ca1db54528e37\
+            \41282a44228f7eea4d23ffad\",\"value\":19515,\"addr\":\"bitcoincash:qz7d9wgqrm4x2ms6d8egpnwgmkrd\
+            \hj9ljg80neqzgv\",\"n\":0,\"type\":0}},{\"sequence\":4294967295,\"witness\":\"\",\"script\":\"4\
+            \730440220445da9cea01832fbb4882b8aeb12189a91f32c9e0eec42c2b8ab0f5af40c38de02202378f8f3e774c3515\
+            \e7082460c34faf5631dbadc0fff0720849aabcc70b41dc44121028c8ec4b2d812141f34ecc23ed6b533ee1c36e1654\
+            \61905dae99595072529957e\",\"index\":3,\"prev_out\":{\"spent\":true,\"script\":\"76a91401b513b7\
+            \affb4ff8ca96d1e25a78431687d7709e88ac\",\"spending_outpoints\":[{\"tx_index\":\"0e81fa97ae5106f\
+            \6e967de912908ee261473575e890e815fa78084f9d1b68382\",\"n\":3}],\"tx_index\":\"adbaa9b985968e423\
+            \69f5dc96890480c84ee68537fb0c200a2a09dc3bdd6c2d3\",\"value\":546,\"addr\":\"bitcoincash:qqqm2ya\
+            \h4la5l7x2jmg7ykncgvtg04msncm9ta8v9e\",\"n\":0,\"type\":0}}],\"out\":[{\"type\":0,\"spent\":tru\
+            \e,\"value\":690,\"spending_outpoints\":[{\"tx_index\":\"26ce9896f0f64349670735bdc30fb42adadac6\
+            \1348e403e78c5f92c3fb697355\",\"n\":0}],\"n\":0,\"tx_index\":\"0e81fa97ae5106f6e967de912908ee26\
+            \1473575e890e815fa78084f9d1b68382\",\"script\":\"76a914be0322af705fa04d0550606dee421dbfc28d7d99\
+            \88ac\",\"addr\":\"bitcoincash:qzlqxg40wp06qng92psxmmjzrklu9rtanyazwxtjqa\",\"xpub\":{\"path\":\
+            \\"M/1/21\",\"m\":\"xpub6By8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNps\
+            \gP4Kwu1gzXHD5xBxj5HrLposEYL6PwZzpAMZ\"}},{\"type\":0,\"spent\":true,\"value\":70000,\"spending\
+            \_outpoints\":[{\"tx_index\":\"26ce9896f0f64349670735bdc30fb42adadac61348e403e78c5f92c3fb697355\
+            \\",\"n\":1}],\"n\":1,\"tx_index\":\"0e81fa97ae5106f6e967de912908ee261473575e890e815fa78084f9d1\
+            \b68382\",\"script\":\"76a914e53b8bc9d022aecb0cdd2f3eb874b6d563e73d8f88ac\",\"addr\":\"bitcoinc\
+            \ash:qrjnhz7f6q32ajcvm5hnawr5km2k8eea3u5mcg7n9s\",\"xpub\":{\"path\":\"M/0/67\",\"m\":\"xpub6By\
+            \8JDaPr5L6oHfgQDc47quD69qH1hTwnFYbuia8paiYxSE9u84KZfYqn6xLMUqxKK3wNpsgP4Kwu1gzXHD5xBxj5HrLposEY\
+            \L6PwZzpAMZ\"}},{\"type\":0,\"spent\":false,\"value\":546,\"spending_outpoints\":[],\"n\":2,\"t\
+            \x_index\":\"0e81fa97ae5106f6e967de912908ee261473575e890e815fa78084f9d1b68382\",\"script\":\"76\
+            \a914c45f36d8156fa82e2f380452b0c42abd0a7aeedc88ac\",\"addr\":\"bitcoincash:qrz97dkcz4h6st308qz9\
+            \9vxy927s57hwmszhkl5hdv\"}],\"result\":-1557,\"balance\":91690}],\"info\":{\"nconnected\":0,\"c\
+            \onversion\":1.0e8,\"symbol_local\":{\"code\":\"EUR\",\"symbol\":\"€\",\"name\":\"Euro\",\"\
+            \conversion\":170436.14609786443,\"symbolAppearsAfter\":false,\"local\":true},\"symbol_btc\":{\
+            \\"code\":\"BCH\",\"symbol\":\"BCH\",\"name\":\"Bitcoin Cash\",\"conversion\":1.0e8,\"symbo\
             \lAppearsAfter\":true,\"local\":false},\"latest_block\":{\"hash\":\"0000000000000000005d55b8ab4\
             \de4c864b815edf9fb52278d69a614c3c7c72a\",\"height\":688824,\"time\":1621613356,\"block_index\":\
             \688824}},\"recommend_include_fee\":true,\"cash_addr\":true}")
@@ -416,7 +539,9 @@ getBinfoBlockDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoBlock",
+      success = Just "Raw block with transaction data.",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"hash\":\"000000001aeae195809d120b5d66a39c83eb48792e068f8ea1fea19d84a4278a\",\"ver\":1,\"pre\
@@ -436,7 +561,13 @@ getBinfoBlockDoc =
             \tx_index\":2434377525635237,\"n\":24}],\"n\":0,\"tx_index\":3395786307389866,\"script\":\"4104\
             \a9d6840fdd1497b3067b8066db783acf90bf42071a38fe2cf6d2d8a04835d0b5c45716d8d6012ab5d56c7824c39718\
             \f7bc7486d389cd0047f53785f9a63c0c9dac\",\"addr\":\"bitcoincash:qr52xkse9lqlpmfuzlx2lshmx4qnchlj\
-            \ns9fmxxydw\"}]}]}")
+            \ns9fmxxydw\"}]}]}"),
+          (200, Left
+            "010000008e0fe627641104e55f51a736f19b4246ff5cf2830d82c6317b51450800000000608398e4ae4d57758ad00549\
+            \00534d957e64cb8d50924e0f28e51e8a6fd6f127baa5c04b15112a1cb2787c0301010000000100000000000000000000\
+            \00000000000000000000000000000000000000000000ffffffff080415112a1c02c100ffffffff0100f2052a01000000\
+            \434104a9d6840fdd1497b3067b8066db783acf90bf42071a38fe2cf6d2d8a04835d0b5c45716d8d6012ab5d56c7824c3\
+            \9718f7bc7486d389cd0047f53785f9a63c0c9dac00000000")
         ]
     }
 
@@ -452,7 +583,9 @@ getBinfoLatestDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoLatest",
+      success = Just "Latest block and list of transactions.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "{\"height\":688824,\"hash\":\"0000000000000000005d55b8ab4de4c864b815edf9fb52278d69a614c3c7c72a\
@@ -568,7 +701,9 @@ getBinfoBlocksDayDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoBlocksDay",
-      notFound = Nothing,
+      success = Just "List of blocks for a 24 hour period ending at given timestamp.",
+      notFound = Just "A time that is not decimal digits within 64 bits.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"hash\":\"000000000000475e465114fac64a267ef55a79f0431af774f0ec90d42ea1f2d6\",\"height\":121\
@@ -866,7 +1001,9 @@ getBinfoBlockHeightDoc =
       description = Just "The blocks at a height, with their transactions, as Blockchain.info answers.\n",
       tags = ["Blockchain"],
       operationId = "getBinfoBlockHeight",
-      notFound = Nothing,
+      success = Just "List of blocks with transaction data.",
+      notFound = Just "A height that is not decimal digits within 32 bits.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"blocks\":[{\"hash\":\"000000007bc154e0fa7ea32218a72fe2c1bb9f86cf8c9ebf9a715ed27fdb229a\",\"\
@@ -903,7 +1040,9 @@ getBinfoRawTxDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoRawTx",
+      success = Just "Transaction data.",
       notFound = Just "Transaction not found.",
+      errors = [indexConflict],
       answers =
         [ (200, Right
             "{\"hash\":\"2d05f0c9c3e1c226e63b5fac240137687544cf631cd616fd34fd188fc9020866\",\"ver\":1,\"vin\
@@ -917,7 +1056,11 @@ getBinfoRawTxDoc =
             \e\":5000000000,\"spending_outpoints\":[],\"n\":0,\"tx_index\":3589906961130271,\"script\":\"41\
             \04e70a02f5af48a1989bf630d92523c9d14c45c75f7d1b998e962bff6ff9995fc5bdb44f1793b37495d80324acba7c\
             \8f537caaf8432b8d47987313060cc82d8a93ac\",\"addr\":\"bitcoincash:qqt6g6wul02yakpt05amm0hey67lhh\
-            \7wagrrqxcmys\"}]}")
+            \7wagrrqxcmys\"}]}"),
+          (200, Left
+            "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff0704ffff001d01\
+            \4dffffffff0100f2052a01000000434104e70a02f5af48a1989bf630d92523c9d14c45c75f7d1b998e962bff6ff9995f\
+            \c5bdb44f1793b37495d80324acba7c8f537caaf8432b8d47987313060cc82d8a93ac00000000")
         ]
     }
 
@@ -933,7 +1076,12 @@ getBinfoUnspentDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoUnspent",
+      success = Just "Unspent outputs.",
       notFound = Just "Invalid argument.",
+      errors =
+        [ walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "{\"notice\":\"\",\"unspent_outputs\":[{\"tx_hash_big_endian\":\"f2ffa044fa3851c88e739ef76f13b9\
@@ -964,7 +1112,9 @@ postBinfoUnspentDoc =
       description = Just "Like the `GET`, with the parameters in a form in the body.\n",
       tags = ["Blockchain"],
       operationId = "postBinfoUnspent",
+      success = Nothing,
       notFound = Just "Invalid argument.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"notice\":\"\",\"unspent_outputs\":[{\"tx_hash_big_endian\":\"f2ffa044fa3851c88e739ef76f13b9\
@@ -998,7 +1148,12 @@ getBinfoHistoryDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoHistory",
+      success = Just "Transaction history with price.",
       notFound = Just "Invalid argument.",
+      errors =
+        [ walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "[{\"tx\":\"f2ffa044fa3851c88e739ef76f13b960a828b5c1c7a71005a9315969c4924103\",\"amount\":-6.75\
@@ -1019,7 +1174,9 @@ postBinfoHistoryDoc =
       description = Just "Like the `GET`, with the parameters in a form in the body.\n",
       tags = ["Blockchain"],
       operationId = "postBinfoHistory",
+      success = Nothing,
       notFound = Just "Invalid argument.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"tx\":\"f2ffa044fa3851c88e739ef76f13b960a828b5c1c7a71005a9315969c4924103\",\"amount\":-6.75\
@@ -1047,8 +1204,13 @@ getAddressHashDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getAddressHash",
+      success = Just "Address hash.",
       notFound = Just "Invalid address.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "37d070b3c6716a6174080722579fbdddad39bfb3")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/hashtoaddress\/{hash}@: Hash Address
@@ -1059,8 +1221,13 @@ getHashAddressDoc =
       description = Just "The pay-to-public-key-hash address of a hash160, as plain text.\n",
       tags = ["Blockchain"],
       operationId = "getHashAddress",
+      success = Just "Hash address.",
       notFound = Just "Invalid hash.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "qqmaqu9nceck5ct5pqrjy4ulhhw66wdlkv2s7f2l9u")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/addrpubkey\/{pubkey}@: Public Key Address
@@ -1071,8 +1238,13 @@ getPubKeyAddressDoc =
       description = Just "The pay-to-public-key-hash address of a public key, as plain text.\n",
       tags = ["Blockchain"],
       operationId = "getPubKeyAddress",
+      success = Just "Public key address.",
       notFound = Just "Invalid public key.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "bitcoincash:qqmaqu9nceck5ct5pqrjy4ulhhw66wdlkv2s7f2l9u")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/pubkeyaddr\/{address}@: Address Public Key
@@ -1091,8 +1263,13 @@ getAddressPubKeyDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getAddressPubKey",
+      success = Just "Address public key.",
       notFound = Just "Invalid address.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "027eb504988cbc043dd4c9fac51685d68718a24d7f9f1d4c07b9f8c3d04327794c")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/hashpubkey\/{pubkey}@: Public Key Hash
@@ -1103,8 +1280,13 @@ getPubKeyHashDoc =
       description = Just "The hash160 of a public key, in hexadecimal, as plain text.\n",
       tags = ["Blockchain"],
       operationId = "getPubKeyHash",
+      success = Just "Public key hash.",
       notFound = Just "Invalid public key.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "37d070b3c6716a6174080722579fbdddad39bfb3")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/getblockcount@: Block Count
@@ -1119,8 +1301,13 @@ getBlockCountDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBlockCount",
+      success = Just "Height of block chain.",
       notFound = Nothing,
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "688824")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/latesthash@: Latest Block Hash
@@ -1131,8 +1318,13 @@ getLatestHashDoc =
       description = Just "The hash of the newest block header, as plain text.\n",
       tags = ["Blockchain"],
       operationId = "getLatestHash",
+      success = Just "Latest block hash.",
       notFound = Nothing,
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "0000000000000000005d55b8ab4de4c864b815edf9fb52278d69a614c3c7c72a")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/bcperblock@: Block Subsidy
@@ -1147,8 +1339,13 @@ getBlockSubsidyDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getBlockSubsidy",
+      success = Just "Block subsidy for next block.",
       notFound = Nothing,
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "6.25")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/txtotalbtcoutput\/{txid}@: Total Output
@@ -1159,8 +1356,13 @@ getTotalOutputDoc =
       description = Just "The total value of the outputs of a transaction, in satoshis, as plain text.\n",
       tags = ["Blockchain"],
       operationId = "getTotalOutput",
+      success = Just "Total amount in transaction outputs.",
       notFound = Just "Invalid transaction.",
-      answers = []
+      errors = [indexConflict],
+      answers =
+        [ (200, Left
+            "99400")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/txtotalbtcinput\/{txid}@: Total Spent
@@ -1175,8 +1377,13 @@ getTotalInputDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getTotalInput",
+      success = Just "Total amount spent by transaction.",
       notFound = Just "Invalid transaction.",
-      answers = []
+      errors = [indexConflict],
+      answers =
+        [ (200, Left
+            "99973")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/txfee\/{txid}@: Transaction Fee
@@ -1191,8 +1398,13 @@ getTxFeeDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getTxFee",
+      success = Just "Fees paid by transaction.",
       notFound = Just "Invalid transaction.",
-      answers = []
+      errors = [indexConflict],
+      answers =
+        [ (200, Left
+            "573")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/txresult\/{txid}\/{address}@: Transaction Address Amount
@@ -1207,8 +1419,13 @@ getTxResultDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getTxResult",
+      success = Just "Value of transaction affecting address balance.",
       notFound = Just "Invalid transaction or address.",
-      answers = []
+      errors = [indexConflict],
+      answers =
+        [ (200, Left
+            "0")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/getreceivedbyaddress\/{address}@: Total Received by Address
@@ -1219,8 +1436,13 @@ getReceivedByAddressDoc =
       description = Just "The total ever received by an address, in satoshis, as plain text.\n",
       tags = ["Blockchain"],
       operationId = "getReceivedByAddress",
+      success = Just "Value of total received by address",
       notFound = Just "Invalid address.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "2275183814")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/getsentbyaddress\/{address}@: Total Sent by Address
@@ -1231,8 +1453,13 @@ getSentByAddressDoc =
       description = Just "The total ever sent from an address, in satoshis, as plain text.\n",
       tags = ["Blockchain"],
       operationId = "getSentByAddress",
+      success = Just "Value of total sent by address",
       notFound = Just "Invalid address.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "2275183814")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/addressbalance\/{address}@: Balance for Address
@@ -1247,8 +1474,13 @@ getAddressBalanceDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getAddressBalance",
+      success = Just "Total unspent balance for address.",
       notFound = Just "Invalid address.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "0")
+        ]
     }
 
 -- | @GET \/blockchain\/q\/addressfirstseen\/{address}@: Address First Seen
@@ -1263,8 +1495,13 @@ getAddressFirstSeenDoc =
           ],
       tags = ["Blockchain"],
       operationId = "getAddressFirstSeen",
+      success = Just "Time when address was first seen.",
       notFound = Just "Invalid address.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Left
+            "1621533785")
+        ]
     }
 
 -- | The parameter @active@ (query).
@@ -1314,7 +1551,8 @@ binfoCashAddrDoc =
         T.unlines
           [ "Write Bitcoin Cash addresses in CashAddr format. They are in the legacy",
             "format by default, as Blockchain.info writes them, so that software written",
-            "for it reads them."
+            "for it reads them: on every network of Bitcoin Cash, with the legacy prefixes",
+            "of the network, regtest and the test networks as mainnet."
           ],
       exampleTexts = ["true"]
     }
@@ -1513,7 +1751,9 @@ getBinfoBlocksDayMillisecondsDoc =
   ParamText
     { about =
         T.unlines
-          [
+          [ "Decimal digits only, at most 18446744073709551615 (64 bits). A sign, any",
+            "other character or a larger number is not found (404). A time after the",
+            "last that a block header can hold is taken as that last one."
           ],
       exampleTexts = ["1304208000000"]
     }
@@ -1524,7 +1764,8 @@ getBinfoBlockHeightHeightDoc =
   ParamText
     { about =
         T.unlines
-          [
+          [ "Decimal digits only, at most 4294967295 (32 bits). A sign, any other",
+            "character or a larger number is not found (404)."
           ],
       exampleTexts = ["100"]
     }
@@ -1585,7 +1826,11 @@ addressParamDoc =
 hashParamDoc :: ParamText
 hashParamDoc =
   ParamText
-    { about = "A hash160 (20 bytes) in hexadecimal.\n",
+    { about =
+        T.unlines
+          [ "A hash160 in hexadecimal: exactly 20 bytes. Another length is not found",
+            "(404), as hexadecimal that does not parse."
+          ],
       exampleTexts = ["37d070b3c6716a6174080722579fbdddad39bfb3"]
     }
 

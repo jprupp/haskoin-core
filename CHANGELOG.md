@@ -279,6 +279,23 @@ instances besides `Serial`.
   server requires to have an item is refused, and so is a transaction with
   witnesses on a network without SegWit; the old client sent both, and the
   server answered an error.
+- **The generated OpenAPI file says all that the hand-written one did.** Each
+  answer 200 has the words of the old file (`success` of `OpDoc`); the 410 of
+  `/transaction/{txid}` and its `/raw`, the 400, 413 and 500 of
+  `POST /transactions`, the 400 of the xpub reads and of `rawaddr`, the 404 of
+  `/blockchain/blocks/{milliseconds}` and `/blockchain/block-height/{height}`
+  and the 409 of the `/q/` reads of a transaction are documented with an
+  example of each body (`errors` of `OpDoc`), and the 429 and 503 of every
+  endpoint of wallets have their own words and examples (`walletNotReady`,
+  `walletFailed`). The examples written for Bitcoin Cash are shown on every
+  network with their addresses written as that network writes them, so that
+  Bitcoin has them too; the answers that had none (raw blocks and
+  transactions, `/dbstats`, the `/q/` reads, the 503 of `/health`) have one,
+  and the examples that the codecs no longer read are corrected: the `/q/`
+  values of a transaction are satoshis, and `conversion` of `multiaddr` is a
+  number. A spec fails when an operation has no summary, a parameter no
+  description, or an answer 2xx no example (`/dsproof/{id}` is listed as the
+  one exception, with its reason). Nothing changes on the wire.
 - **`Haskoin.Store.Api.Json` and `Haskoin.Store.Api.Json.Binfo`: the JSON
   of the API of Haskoin Store as codecs of warpy, with schemas.** One codec
   for each type of `Haskoin.Store.Data` that travels in JSON, those of the

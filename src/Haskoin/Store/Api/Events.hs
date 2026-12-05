@@ -56,7 +56,7 @@ import Haskoin.Store.Api.Json (eventCommandJson, eventJson)
 import Haskoin.Store.Api.Params (addressCodec, xPubCodec)
 import Haskoin.Store.Data (DeriveType, Event, EventCommand)
 import Haskoin.Transaction (hexToTxHash)
-import Network.HTTP.Types (status400, status404, status429, status503)
+import Network.HTTP.Types (status404)
 import Warpy.Codec (Codec (..), separatedOrEmpty)
 import Warpy.Endpoint (Endpoint, errorsAt, get)
 import Warpy.Request (Request, defaulted, optional, refusedWith, segment)
@@ -139,7 +139,7 @@ eventsRequest net =
 -- 'jsonLines', and still does.
 getEvents :: Network -> Endpoint EventsRequest [Event]
 getEvents net =
-  errorsAt [status400, status404, status429, status503] . documented getEventStreamDoc $
+  errorsAt [status404] . documented getEventStreamDoc $
     get "The events, as lines of JSON" (eventsRequest net) (withContentType "application/json" (jsonLines eventJson))
 
 -- | @\/events@ as a WebSocket: the same parameters, the commands of the

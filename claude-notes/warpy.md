@@ -50,6 +50,13 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   `openApi` with "two schemas are named X": reuse the `Json`'s schema as is.
 - `test/data/store-swagger.yaml` is read by the package yaml, which takes a
   bare `name: n` for false (YAML 1.1): `operationsOf` of `ApiSpec` maps it.
+- An example of `Docs/*.hs` is written once, with addresses of any network;
+  `answerOf` and `explained` of `Docs.hs` rewrite them for the other networks,
+  and drop one that still fails. `undocumented` of `ApiSpec` names an
+  operation, parameter or 2xx answer left bare (and the one listed exception).
+- An error that an operation answers goes in its `OpDoc` (`errors`: status,
+  words, body as JSON text); the shared ones are `walletNotReady`,
+  `walletFailed`, `deriveRefused` and `indexConflict` of `Docs.hs`.
 - Examples of `swagger.yaml` that the store's encoder no longer writes (a
   coinbase's `prev_out: null`) fail `answerProblems`: fix them in `Docs/*.hs`.
 - The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its

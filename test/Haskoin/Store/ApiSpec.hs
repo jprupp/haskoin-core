@@ -21,7 +21,7 @@ import Data.ByteString.Lazy qualified as L
 import Data.Foldable (toList)
 import Data.List (sort, (\\))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -222,6 +222,8 @@ spec = do
                     o.operationId == Just d.operationId
                   ]
         (d.operationId, sum (map shown allNets) >= length d.answers) `shouldBe` (d.operationId, True)
+    it "says what every operation, parameter and answer is, and shows each answer" $
+      forM_' [btc, bch] $ \net -> undocumented net `shouldBe` []
     it "validates against the official schemas of OpenAPI 3.1" $ do
       python <- findExecutable "python3"
       case python of
@@ -294,6 +296,83 @@ paramDifferences =
     (("get", "/xpub/{xpub}/transactions"), [("nocache", False)], []),
     (("get", "/xpub/{xpub}/transactions/full"), [("nocache", False)], []),
     (("get", "/xpub/{xpub}/unspent"), [("nocache", False)], [])
+  ]
+
+-- | What the generated file of a network leaves unsaid: an operation without
+-- a summary, a parameter without a description, a successful answer without
+-- an example, but for those that 'noExample' lists. The hand-written file
+-- said all of it, and a gap that opens again is found here.
+undocumented :: Network -> [Text]
+undocumented net = case storeOpenApi net unknownLimits True of
+  Left problems -> problems
+  Right tree -> concatMap operation (operationList (toValue tree))
+  where
+    operation (method, path, op) =
+      [where' <> ": no summary" | text "summary" op == Nothing]
+        <> [where' <> ": parameter " <> name p <> " has no description" | p <- params, text "description" p == Nothing]
+        <> [ where' <> ": the " <> status <> " has no example (" <> ct <> ")"
+           | (status, r) <- responses,
+             T.isPrefixOf "2" status,
+             (ct, m) <- media r,
+             not (has "examples" m || has "example" m),
+             lookup (method, path) noExample == Nothing
+           ]
+      where
+        where' = method <> " " <> path
+        params = [p | Just (Array a) <- [KeyMap.lookup "parameters" op'], p <- toList a]
+        name p = fromMaybe "?" (text "name" p)
+        responses = case KeyMap.lookup "responses" op' of
+          Just (Object o) -> [(Key.toText k, v) | (k, v) <- KeyMap.toList o]
+          _ -> []
+        media r = case at ["content"] r of
+          Just (Object o) -> [(Key.toText k, v) | (k, v) <- KeyMap.toList o]
+          _ -> []
+        op' = case op of
+          Object o -> o
+          _ -> mempty
+    text k v = case at [k] v of
+      Just (String t) | not (T.null (T.strip t)) -> Just t
+      _ -> Nothing
+    has k v = isJust (at [k] v)
+    at [] v = Just v
+    at (k : ks) (Object o) = KeyMap.lookup (Key.fromText k) o >>= at ks
+    at _ _ = Nothing
+
+-- | The operations of an OpenAPI file, with their method and path, and
+-- every @$ref@ of their parameters and answers resolved (and no other, which
+-- may be recursive).
+operationList :: Value -> [(Text, Text, Value)]
+operationList doc =
+  [ (Key.toText m, Key.toText p, shallow op)
+  | Just (Object paths) <- [at ["paths"] doc],
+    (p, Object item) <- KeyMap.toList paths,
+    (m, op) <- KeyMap.toList item,
+    Key.toText m `elem` ["get", "post", "put", "delete"]
+  ]
+  where
+    shallow (Object o) = Object (KeyMap.mapWithKey (\k v -> if k `elem` resolved then each v else v) o)
+    shallow v = v
+    resolved = ["parameters", "responses"]
+    each (Array a) = Array (fmap deref a)
+    each (Object o) = Object (fmap deref o)
+    each v = v
+    deref (Object o)
+      | Just (String r) <- KeyMap.lookup "$ref" o,
+        Just path <- T.stripPrefix "#/" r,
+        Just v <- at (T.splitOn "/" path) doc =
+          v
+    deref v = v
+    at [] v = Just v
+    at (k : ks) (Object o) = KeyMap.lookup (Key.fromText k) o >>= at ks
+    at _ _ = Nothing
+
+-- | The successful answers that cannot show an example, by method and path,
+-- with the reason.
+noExample :: [((Text, Text), Text)]
+noExample =
+  [ ( ("get", "/dsproof/{id}"),
+      "its answer changes its content type in another change, which brings its example"
+    )
   ]
 
 -- | The operations of the store's @swagger.yaml@, a copy of which is in

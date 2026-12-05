@@ -14,8 +14,8 @@
 --
 -- The words of the documentation of the native API of the store, as the store's
 -- @swagger.yaml@ had them: for each operation, its summary, description,
--- tags, name, the meaning of its 404 and examples of its answers
--- (the type t'OpDoc'); for each parameter, what it is for and examples
+-- tags, name, the meaning of its 200 and of its 404, its other errors with
+-- an example of each, and examples of its answers (the type t'OpDoc'); for each parameter, what it is for and examples
 -- (the type t'ParamText'). The endpoint values put them on themselves with
 -- 'Haskoin.Store.Api.Docs.documented' and
 -- 'Haskoin.Store.Api.Docs.explained'.
@@ -102,7 +102,7 @@ module Haskoin.Store.Api.Docs.Native
 where
 
 import Data.Text qualified as T
-import Haskoin.Store.Api.Docs (OpDoc (..), ParamText (..))
+import Haskoin.Store.Api.Docs (OpDoc (..), ParamText (..), deriveRefused, walletFailed, walletNotReady)
 
 -- | Every operation of this part of the API, in the order of the
 -- documentation.
@@ -207,7 +207,9 @@ healthCheckDoc =
           ],
       tags = ["Network"],
       operationId = "healthCheck",
+      success = Nothing,
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "{\"ok\":true,\"text\":\"The store is healthy: it has every block of its node up to height 688,\
@@ -229,7 +231,33 @@ healthCheckDoc =
             \wnload. The store follows the node's chain. The node runs apart from the store.\"},\"time\":\"\
             \2021-06-14 10:21:43 UTC\",\"prices\":{\"ticker\":{\"asked\":true,\"up\":true,\"success-age\
             \\":42},\"history\":{\"asked\":false},\"text\":\"The ticker of prices answered its last req\
-            \uest, 42 seconds ago. The history of prices has not been asked since the store started.\"}}")
+            \uest, 42 seconds ago. The history of prices has not been asked since the store started.\"}}"),
+          (503, Right
+            "{\"ok\":false,\"text\":\"The store is not healthy. The node does not answer its RPC: the store c\
+            \an read nothing more from it until it does. The database is 4 blocks behind the best header, at \
+            \height 688,798, more than the 2 allowed: the store is syncing, or cannot import blocks fast enou\
+            \gh.\",\"net\":\"bch\",\"blocks\":{\"ok\":false,\"max\":2,\"blocks\":688794,\"diff\":4,\"headers\
+            \\":688798,\"text\":\"The database is 4 blocks behind the best header, at height 688,798, more th\
+            \an the 2 allowed: the store is syncing, or cannot import blocks fast enough.\"},\"pending-txs\":\
+            \{\"ok\":true,\"max\":100,\"count\":0,\"text\":\"0 transactions are waiting to be imported, withi\
+            \n the 100 allowed.\"},\"version\":\"2.0.0\",\"last-tx\":{\"ok\":true,\"max\":300,\"age\":0,\"tex\
+            \t\":\"A transaction or block came just now, within the 5 minutes allowed.\"},\"last-block\":{\"o\
+            \k\":true,\"max\":7200,\"age\":3279,\"text\":\"The best header is 54 minutes old, within the 2 ho\
+            \urs allowed.\"},\"redis\":{\"ok\":true,\"text\":\"Redis answers.\"},\"database\":{\"ok\":true,\"\
+            \writes\":\"flowing\",\"pending-compaction-bytes\":0,\"delayed-write-rate\":0,\"running-compactio\
+            \ns\":0,\"running-flushes\":0,\"immutable-memtables\":0,\"size-bytes\":412000000000,\"live-data-b\
+            \ytes\":405300000000,\"background-errors\":0,\"text\":\"RocksDB writes at full speed. Its files h\
+            \old 412.0 GB, 405.3 GB of them live data. Nothing waits to be compacted or flushed.\"},\"mempool\
+            \\":{\"dirty\":true,\"known\":0,\"held\":0,\"synced\":false,\"primed\":true,\"text\":\"Its mempoo\
+            \l is not synced yet: it has not taken in all that its node has. It may have missed some, and is \
+            \about to read the node's mempool again.\"},\"node\":{\"rpc\":false,\"zmq\":true,\"synced\":true,\
+            \\"following\":true,\"embedded\":false,\"ok\":false,\"text\":\"The node does not answer its RPC: \
+            \the store can read nothing more from it until it does. Its ZeroMQ messages arrive. It is out of \
+            \its initial block download. The store follows the node's chain. The node runs apart from the sto\
+            \re.\"},\"time\":\"2021-06-14 10:21:43 UTC\",\"prices\":{\"ticker\":{\"asked\":true,\"up\":true,\
+            \\"success-age\":42},\"history\":{\"asked\":false},\"text\":\"The ticker of prices answered its l\
+            \ast request, 42 seconds ago. The history of prices has not been asked since the store started.\"\
+            \}}")
         ]
     }
 
@@ -253,7 +281,9 @@ getAddressTxsDoc =
           ],
       tags = ["Address"],
       operationId = "getAddressTxs",
+      success = Just "Transaction list starting with most recent.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"txid\":\"00f304a6089a708168cd10d5ad8abd2977c36791156a55b040117cb5a3db7fad\",\"block\":{\"h\
@@ -279,7 +309,9 @@ getAddressTxsFullDoc =
           ],
       tags = ["Address"],
       operationId = "getAddressTxsFull",
+      success = Just "Detailed transactions starting with most recent.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"txid\":\"00f304a6089a708168cd10d5ad8abd2977c36791156a55b040117cb5a3db7fad\",\"size\":225,\
@@ -328,7 +360,9 @@ getMultipleAddressTxsDoc =
           ],
       tags = ["Address"],
       operationId = "getMultipleAddressTxs",
+      success = Just "List of transactions starting with most recent.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"txid\":\"9e5fd342efb429df773d8208e3fde7af9b7440869e5963d761da0b317c4908ef\",\"block\":{\"h\
@@ -352,7 +386,9 @@ getMultipleAddressTxsFullDoc =
           ],
       tags = ["Address"],
       operationId = "getMultipleAddressTxsFull",
+      success = Just "Detailed transactions starting with most recent.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"txid\":\"9e5fd342efb429df773d8208e3fde7af9b7440869e5963d761da0b317c4908ef\",\"size\":225,\
@@ -429,7 +465,9 @@ getBalanceDoc =
           ],
       tags = ["Address"],
       operationId = "getBalance",
+      success = Just "Address balance and other stats.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"address\":\"bitcoincash:qqmaqu9nceck5ct5pqrjy4ulhhw66wdlkv2s7f2l9u\",\"confirmed\":0,\"unco\
@@ -449,7 +487,9 @@ getMultipleAddressBalancesDoc =
           ],
       tags = ["Address"],
       operationId = "getMultipleAddressBalances",
+      success = Just "Address balances and other stats.",
       notFound = Just "Invalid Address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"address\":\"bitcoincash:qqmaqu9nceck5ct5pqrjy4ulhhw66wdlkv2s7f2l9u\",\"confirmed\":0,\"unc\
@@ -475,7 +515,9 @@ getAddressUnspentDoc =
           ],
       tags = ["Address"],
       operationId = "getAddressUnspent",
+      success = Just "List of unspent outputs starting with most recent.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"address\":\"bitcoincash:qqla8n6hwp9f86tc92t6f76680mlkxnqgu5flcqwfe\",\"block\":{\"height\"\
@@ -506,7 +548,9 @@ getMultipleAddressUnspentDoc =
           ],
       tags = ["Address"],
       operationId = "getMultipleAddressUnspent",
+      success = Just "List of unspent outputs starting with most recent.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"address\":\"bitcoincash:qqla8n6hwp9f86tc92t6f76680mlkxnqgu5flcqwfe\",\"block\":{\"height\"\
@@ -543,7 +587,9 @@ getBlockHeadDoc =
           ],
       tags = ["Block"],
       operationId = "getBlockHead",
+      success = Just "Best block data.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "{\"hash\":\"000000000000000001b64b6325acf226dd0b9c012c1d126917bf444f35408961\",\"height\":6887\
@@ -597,8 +643,17 @@ getRawBlockHeadDoc =
           ],
       tags = ["Block"],
       operationId = "getRawBlockHead",
+      success = Just "Bitcoin protocol block. Hex string when using JSON.",
       notFound = Nothing,
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"result\":\"010000006f187fddd5e28aa1b4065daa5d9eae0c487094fb20cf97ca02b81c84000000005b7b25b517\
+            \97f83192f9fd2c3871bfb27570a7d6b56d3a50760613d1a2fc1aeeab346849ffff001d36d95071010100000001000000\
+            \0000000000000000000000000000000000000000000000000000000000ffffffff0704ffff001d0120ffffffff0100f2\
+            \052a0100000043410408ab2f56361f83064e4ce51acc291fb57c2cbcdb1d6562f6278c43a1406b548fd6cefc11bcc29e\
+            \b620d5861cb9ed69dc39f2422f54b06a8af4f78c8276cfdc6bac00000000\"}")
+        ]
     }
 
 -- | @GET \/block\/latest@: Most Recent Blocks
@@ -614,7 +669,9 @@ getLatestBlocksDoc =
           ],
       tags = ["Block"],
       operationId = "getLatestBlocks",
+      success = Just "List of most recent blocks.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "[{\"hash\":\"000000000000000001b64b6325acf226dd0b9c012c1d126917bf444f35408961\",\"height\":688\
@@ -652,7 +709,9 @@ getBlockDoc =
           ],
       tags = ["Block"],
       operationId = "getBlock",
+      success = Just "Block data.",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"hash\":\"000000000003ba27aa200b1cecaad478d2b00432346c3f1f3986da1afd33e506\",\"height\":1000\
@@ -678,8 +737,33 @@ getRawBlockDoc =
           ],
       tags = ["Block"],
       operationId = "getRawBlock",
+      success = Just "Bitcoin protocol block. Hex string when using JSON.",
       notFound = Just "Block not found.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"result\":\"0100000050120119172a610421a6c3011dd330d9df07b63616c2cc1f1cd00200000000006657a9252a\
+            \acd5c0b2940996ecff952228c3067cc38d4885efb5a4ac4247e9f337221b4d4c86041b0f2b5710040100000001000000\
+            \0000000000000000000000000000000000000000000000000000000000ffffffff08044c86041b020602ffffffff0100\
+            \f2052a010000004341041b0e8c2567c12536aa13357b79a073dc4444acb83c4ec7a0e2f99dd7457516c5817242da7969\
+            \24ca4e99947d087fedf9ce467cb9f7c6287078f801df276fdf84ac000000000100000001032e38e9c0a84c6046d687d1\
+            \0556dcacc41d275ec55fc00779ac88fdf357a187000000008c493046022100c352d3dd993a981beba4a63ad15c209275\
+            \ca9470abfcd57da93b58e4eb5dce82022100840792bc1f456062819f15d33ee7055cf7b5ee1af1ebcc6028d9cdb1c3af\
+            \7748014104f46db5e9d61a9dc27b8d64ad23e7383a4e6ca164593c2527c038c0857eb67ee8e825dca65046b82c933158\
+            \6c82e0fd1f633f25f87c161bc6f8a630121df2b3d3ffffffff0200e32321000000001976a914c398efa9c392ba6013c5\
+            \e04ee729755ef7f58b3288ac000fe208010000001976a914948c765a6914d43f2a7ac177da2c2f6b52de3d7c88ac0000\
+            \00000100000001c33ebff2a709f13d9f9a7569ab16a32786af7d7e2de09265e41c61d078294ecf010000008a47304402\
+            \20032d30df5ee6f57fa46cddb5eb8d0d9fe8de6b342d27942ae90a3231e0ba333e02203deee8060fdc70230a7f5b4ad7\
+            \d7bc3e628cbe219a886b84269eaeb81e26b4fe014104ae31c31bf91278d99b8377a35bbce5b27d9fff15456839e91945\
+            \3fc7b3f721f0ba403ff96c9deeb680e5fd341c0fc3a7b90da4631ee39560639db462e9cb850fffffffff0240420f0000\
+            \0000001976a914b0dcbf97eabf4404e31d952477ce822dadbe7e1088acc060d211000000001976a9146b1281eec25ab4\
+            \e1e0793ff4e08ab1abb3409cd988ac0000000001000000010b6072b386d4a773235237f64c1126ac3b240c84b917a390\
+            \9ba1c43ded5f51f4000000008c493046022100bb1ad26df930a51cce110cf44f7a48c3c561fd977500b1ae5d6b6fd13d\
+            \0b3f4a022100c5b42951acedff14abba2736fd574bdb465f3e6f8da12e2c5303954aca7f78f3014104a7135bfe824c97\
+            \ecc01ec7d7e336185c81e2aa2c41ab175407c09484ce9694b44953fcb751206564a9c24dd094d42fdbfdd5aad3e063ce\
+            \6af4cfaaea4ea14fbbffffffff0140420f00000000001976a91439aa3d569e06a1d7926dc4be1193c99bf2eb9ee088ac\
+            \00000000\"}")
+        ]
     }
 
 -- | @GET \/blocks@: Information for Multiple Blocks
@@ -695,7 +779,9 @@ getBlocksDoc =
           ],
       tags = ["Block"],
       operationId = "getBlocks",
+      success = Just "List of block data objects.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "[{\"hash\":\"000000000845517b31c6820d83f25cff46429bf136a7515fe504116427e60f8e\",\"height\":499\
@@ -725,7 +811,9 @@ getBlocksAtHeightDoc =
           ],
       tags = ["Block"],
       operationId = "getBlocksAtHeight",
+      success = Just "Block data objects including orphans.",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"hash\":\"000000008f1a7008320c16b8402b7f11e82951f44ca2663caf6860ab2eeef320\",\"height\":200\
@@ -745,8 +833,17 @@ getRawBlocksAtHeightDoc =
       description = Just "The blocks at a height, serialized as in the peer-to-peer protocol.\n",
       tags = ["Block"],
       operationId = "getRawBlocksAtHeight",
+      success = Just "Bitcoin protocol blocks. Hex strings when using JSON.",
       notFound = Just "Block not found.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "[\"01000000eb68047fb29d78480b567ef6b76be556a2ec975656424508cc1c69b700000000bad58718fc3c6f5474918\
+            \f06c44400c70b4c86d55a3f3ca3493b1d40c2061f2ba00f6b49ffff001d064b3a6d01010000000100000000000000000\
+            \00000000000000000000000000000000000000000000000ffffffff0704ffff001d0138ffffffff0100f2052a0100000\
+            \04341045e071dedd1ed03721c6e9bba28fc276795421a378637fb41090192bb9f208630dcbac5862a3baeb9df3ca6e4e\
+            \256b7fd2404824c20198ca1b004ee2197866433ac00000000\"]")
+        ]
     }
 
 -- | @GET \/block\/time\/{time}@: Block Mined at Time
@@ -766,7 +863,9 @@ getBlockAtTimeDoc =
           ],
       tags = ["Block"],
       operationId = "getBlockAtTime",
+      success = Just "Last block mined at or before specified time.",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"hash\":\"000000008f1a7008320c16b8402b7f11e82951f44ca2663caf6860ab2eeef320\",\"height\":200,\
@@ -786,8 +885,19 @@ getRawBlockAtTimeDoc =
       description = Just "Like `/block/time/{time}`, serialized as in the peer-to-peer protocol.\n",
       tags = ["Block"],
       operationId = "getRawBlockAtTime",
+      success = Just "Bitcoin protocol block mined at or before specified time. Hex string when using JSON.",
       notFound = Just "Block not found.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"result\":\"0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a\
+            \7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c010100000001000000\
+            \0000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d010445546865205469\
+            \6d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261\
+            \696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105c\
+            \d6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac\
+            \00000000\"}")
+        ]
     }
 
 -- | @GET \/block\/mtp\/{time}@: Block at Median Time Past
@@ -807,7 +917,9 @@ getBlockMTPDoc =
           ],
       tags = ["Block"],
       operationId = "getBlockMTP",
+      success = Just "Block at Median Time Past",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "{\"hash\":\"000000007986095d6dce2f41fd76e8008e828282400e46d3b49f39d19e2b7a78\",\"height\":206,\
@@ -827,8 +939,20 @@ getRawBlockMTPDoc =
       description = Just "Like `/block/mtp/{time}`, serialized as in the peer-to-peer protocol.\n",
       tags = ["Block"],
       operationId = "getRawBlockMTP",
+      success = Just . T.unwords $
+          [ "Bitcoin protocol block mined after specified median time past. Hex string when using",
+            "JSON."
+          ],
       notFound = Just "Block not found.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"result\":\"01000000456cd9f21d82d8ad7c72c36f6f0dee1208151118fce2ab161b26e3d700000000ae40981d24\
+            \2770153f1eaa23101d19134cf53fa0a76883d7fd028fd0e4b7cb3209216b49ffff001d79f07f07010100000001000000\
+            \0000000000000000000000000000000000000000000000000000000000ffffffff0704ffff001d010effffffff0100f2\
+            \052a01000000434104bc184a82d824a8ff59576e8b6843767407e4f35edb5ad725460764a30ddf91479fd0eb1b0c2b43\
+            \71a06b3fdae3453262fcf3358afafe3dbebccf2fdefcd0853cac00000000\"}")
+        ]
     }
 
 -- | @GET \/block\/heights@: Blocks at Multiple Heights
@@ -839,7 +963,9 @@ getBlocksAtHeightsDoc =
       description = Just "The blocks at several heights, in one call, all of them for each height.\n",
       tags = ["Block"],
       operationId = "getBlocksAtHeights",
+      success = Just "List of block data objects at specified heights.",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"hash\":\"000000007bc154e0fa7ea32218a72fe2c1bb9f86cf8c9ebf9a715ed27fdb229a\",\"height\":100\
@@ -878,7 +1004,20 @@ getTransactionDoc =
           ],
       tags = ["Transaction"],
       operationId = "getTransaction",
+      success = Just "Detailed transaction object.",
       notFound = Just "Transaction not found.",
+      errors =
+        [ ( 410,
+            "A block replaced the transaction; see Unconfirmed transactions.",
+            T.unwords
+              [ "{\"error\":\"replaced\",\"message\":\"Transaction",
+                "03c16602a41ae7cbc2a25b0d2801fdc3295e2e8ebfb26774030b2f7d538f5568 was replaced by",
+                "4670c8b46211c06aa1a1c42e8c7e090e971c2549d30aac65cdb12876782c2248 in the block at",
+                "height 688805\",\"replaced-by\":",
+                "\"4670c8b46211c06aa1a1c42e8c7e090e971c2549d30aac65cdb12876782c2248\",\"height\":688805}"
+              ]
+          )
+        ],
       answers =
         [ (200, Right
             "{\"txid\":\"03c16602a41ae7cbc2a25b0d2801fdc3295e2e8ebfb26774030b2f7d538f5568\",\"size\":219,\"\
@@ -910,8 +1049,28 @@ getRawTransactionDoc =
           ],
       tags = ["Transaction"],
       operationId = "getRawTransaction",
+      success = Just "Bitcoin protocol transaction. Hex string if using JSON.",
       notFound = Just "Transaction not found.",
-      answers = []
+      errors =
+        [ ( 410,
+            "A block replaced the transaction; see Unconfirmed transactions.",
+            T.unwords
+              [ "{\"error\":\"replaced\",\"message\":\"Transaction",
+                "03c16602a41ae7cbc2a25b0d2801fdc3295e2e8ebfb26774030b2f7d538f5568 was replaced by",
+                "4670c8b46211c06aa1a1c42e8c7e090e971c2549d30aac65cdb12876782c2248 in the block at",
+                "height 688805\",\"replaced-by\":",
+                "\"4670c8b46211c06aa1a1c42e8c7e090e971c2549d30aac65cdb12876782c2248\",\"height\":688805}"
+              ]
+          )
+        ],
+      answers =
+        [ (200, Right
+            "{\"result\":\"02000000018f41695a0a550da609efd0d2810dc5ec9f722d4bbb2b2815f2b160ffdf64ea0201000000\
+            \6441e3dc2001cffff05e62751c071ac05dee8511b9af626fe5b07bf271ce48df66cf4013d4b4b280bb74eac6206d772a\
+            \a24f1e766bc813dc68a461736392ce97f8a04121028d75bdff57fcecff68f2927092b15074a4524a8d8182b6de761f6a\
+            \f3b8c6ba8f0000000002ce040000000000001976a914e7f58a9d4dfa6fdf481f03ff9e696c1c1eadd36688acb4168900\
+            \000000001976a914dd1eee80cebba451dc26f6423881b8836fe86a8388ac00000000\"}")
+        ]
     }
 
 -- | @GET \/transaction\/{txid}\/after\/{height}@: Hard Fork Safety Check
@@ -934,8 +1093,16 @@ cbAfterHeightDoc =
           ],
       tags = ["Transaction"],
       operationId = "cbAfterHeight",
+      success = Just . T.unwords $
+          [ "Specify height of last common block to find out if this transaction is invalid on",
+            "alternate chain."
+          ],
       notFound = Just "Invalid argument.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"result\":true}")
+        ]
     }
 
 -- | @GET \/transactions@: Multiple Detailed Transactions
@@ -951,7 +1118,9 @@ getTransactionsDoc =
           ],
       tags = ["Transaction"],
       operationId = "getTransactions",
+      success = Just "List of detailed transaction objects.",
       notFound = Just "Invalid argument.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"txid\":\"02ea64dfff60b1f215282bbb4b2d729fecc50d81d2d0ef09a60d550a5a69418f\",\"size\":217,\
@@ -1019,7 +1188,39 @@ postTransactionDoc =
           ],
       tags = ["Transaction"],
       operationId = "postTransaction",
+      success = Nothing,
       notFound = Nothing,
+      errors =
+        [ ( 400,
+            T.unlines
+              [ "The transaction was refused, and `message` says why:",
+                "",
+                "* The body is not one transaction in hexadecimal: `Failed to parse",
+                "  request body`.",
+                "* The node refused it: `A node refused the transaction: ` and the",
+                "  reason that the node gave, such as `insufficient fee, rejecting",
+                "  replacement ...` or `txn-mempool-conflict (code 18)`."
+              ],
+            "{\"error\":\"user-error\",\"message\":\"Failed to parse request body\"}"
+          ),
+          ( 413,
+            T.unlines
+              [ "`request-too-large`: the body is longer than a transaction of the",
+                "network can be in hexadecimal: 8,000,000 characters on networks with SegWit and",
+                "2,000,000 on Bitcoin Cash, and some white space."
+              ],
+            "{\"error\":\"request-too-large\",\"message\":\"Request body too large\"}"
+          ),
+          ( 500,
+            T.unlines
+              [ "`server-error`: the node did not answer, or answered what the",
+                "server cannot read. Nothing is known of the transaction; the",
+                "server has no other place to send it. Ask again when `/health`",
+                "says that the node answers."
+              ],
+            "{\"error\":\"server-error\",\"message\":\"Server error\"}"
+          )
+        ],
       answers =
         [ (200, Right
             "{\"txid\":\"0b7cb07d848959fbd02ad6e2ed21fac888b8e8011c6b8c5362d05c703066ae67\"}"),
@@ -1037,7 +1238,9 @@ getBlockTransactionsDoc =
       description = Just "The full transactions of a block, in the order of the block.\n",
       tags = ["Transaction", "Block"],
       operationId = "getBlockTransactions",
+      success = Just "Detailed transactions from specified Block.",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"txid\":\"8c14f0db3df150123e6f3dbbf30f8b955a8249b62ac1d1ff16284aefa3d06d87\",\"size\":135,\
@@ -1107,7 +1310,9 @@ getRawBlockTransactionsDoc =
           ],
       tags = ["Transaction", "Block"],
       operationId = "getRawBlockTransactions",
+      success = Just "Bitcoin protocol transactions. Hex strings if using JSON.",
       notFound = Just "Block not found.",
+      errors = [],
       answers =
         [ (200, Right
             "[\"01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff08044c860\
@@ -1144,7 +1349,9 @@ getRawTransactionsDoc =
           ],
       tags = ["Transaction"],
       operationId = "getRawTransactions",
+      success = Just "Bitcoin protocol transactions. Hex strings if using JSON.",
       notFound = Just "Invalid argument.",
+      errors = [],
       answers =
         [ (200, Right
             "[\"02000000018f41695a0a550da609efd0d2810dc5ec9f722d4bbb2b2815f2b160ffdf64ea02010000006441e3dc2\
@@ -1175,7 +1382,9 @@ getMempoolDoc =
           ],
       tags = ["Transaction"],
       operationId = "getMempool",
+      success = Just "List of transaction hashes from mempool.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "[\"a60e3b0775e08877d0a8edac874090034f2fa55a15fb339b98b18abb5c8cbdf3\",\"c9c50b1f75b4a69319c51f\
@@ -1200,7 +1409,9 @@ getDoubleSpendProofsDoc =
           ],
       tags = ["Transaction"],
       operationId = "getDoubleSpendProofs",
+      success = Nothing,
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "[\"6c5ae5e9a9b2ac4f0b0e3d7e1b56c2d5d6b50e5db2c3b1b7b0f2c7a0d4e1f3a9\"]")
@@ -1228,7 +1439,9 @@ getDoubleSpendProofDoc =
           ],
       tags = ["Transaction"],
       operationId = "getDoubleSpendProof",
+      success = Nothing,
       notFound = Just "No proof of that id, and none attached to a transaction of that id.",
+      errors = [],
       answers = []
     }
 
@@ -1346,7 +1559,19 @@ getEventStreamDoc =
           ],
       tags = ["Block", "Transaction"],
       operationId = "getEventStream",
+      success = Nothing,
       notFound = Just "The server has no event with the hash given in `after`.",
+      errors =
+        [ ( 400,
+            T.unlines
+              [ "A parameter could not be read, or names too much to watch, or an",
+                "xpub too deep to derive addresses, at depth 254 or 255."
+              ],
+            "{\"error\":\"user-error\",\"message\":\"Could not read parameter quiet\"}"
+          ),
+          walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "{\"type\":\"tx\",\"id\":\"3e225aa5d41b0f7560ee641f86b00728adc626102b348f9d319e0fdfd848a0db\"}")
@@ -1371,7 +1596,9 @@ getAddressTokensDoc =
           ],
       tags = ["Tokens"],
       operationId = "getAddressTokens",
+      success = Just "Token balances of the address.",
       notFound = Just "Invalid address.",
+      errors = [],
       answers =
         [ (200, Right
             "[{\"address\":\"bchreg:qzpdpp48htve8dsl5w2009xts33gvz44ts853ucllm\",\"category\":\"084c120da82\
@@ -1393,7 +1620,9 @@ getTokenHoldersDoc =
           ],
       tags = ["Tokens"],
       operationId = "getTokenHolders",
+      success = Just "Token balances of the holders.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "[{\"address\":\"bchreg:qzpdpp48htve8dsl5w2009xts33gvz44ts853ucllm\",\"category\":\"084c120da82\
@@ -1415,7 +1644,9 @@ getTokenUnspentDoc =
           ],
       tags = ["Tokens"],
       operationId = "getTokenUnspent",
+      success = Just "Unspent outputs, newest first.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "[{\"address\":\"bchreg:qzpdpp48htve8dsl5w2009xts33gvz44ts853ucllm\",\"block\":{\"height\":151,\
@@ -1439,7 +1670,9 @@ getTokenTransactionsDoc =
           ],
       tags = ["Tokens"],
       operationId = "getTokenTransactions",
+      success = Just "Transactions, newest first.",
       notFound = Nothing,
+      errors = [],
       answers =
         [ (200, Right
             "[{\"txid\":\"d74025d2a71dd0de1e721bf3323d2d5b86aae867713c18cb0971fce46e2f6b7f\",\"block\":{\"h\
@@ -1465,7 +1698,13 @@ getXPubSummaryDoc =
           ],
       tags = ["Address"],
       operationId = "getXPubSummary",
+      success = Just "Information about extended public key.",
       notFound = Just "Invalid extended public key.",
+      errors =
+        [ deriveRefused,
+          walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "{\"balance\":{\"confirmed\":84994,\"unconfirmed\":0,\"received\":137003577,\"utxo\":3},\"indic\
@@ -1490,8 +1729,13 @@ deleteCachedXPubDoc =
           ],
       tags = ["Address"],
       operationId = "deleteCachedXPub",
+      success = Just "True if xpub got deleted from cache.",
       notFound = Just "Invalid argument.",
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"result\":true}")
+        ]
     }
 
 -- | @GET \/xpub\/{xpub}\/transactions\/full@: Detailed Extended Public Key Transactions
@@ -1506,7 +1750,13 @@ getXPubTransactionsFullDoc =
           ],
       tags = ["Address"],
       operationId = "getXPubTransactionsFull",
+      success = Just "List of transaction objects.",
       notFound = Just "Invalid extended public key.",
+      errors =
+        [ deriveRefused,
+          walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "[{\"txid\":\"f2ffa044fa3851c88e739ef76f13b960a828b5c1c7a71005a9315969c4924103\",\"size\":406,\
@@ -1609,7 +1859,13 @@ getXPubTransactionsDoc =
           ],
       tags = ["Address"],
       operationId = "getXPubTransactions",
+      success = Just "List of transactions.",
       notFound = Just "Invalid extended public key.",
+      errors =
+        [ deriveRefused,
+          walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "[{\"txid\":\"f2ffa044fa3851c88e739ef76f13b960a828b5c1c7a71005a9315969c4924103\",\"block\":{\"h\
@@ -1634,7 +1890,13 @@ getXPubBalancesDoc =
           ],
       tags = ["Address"],
       operationId = "getXPubBalances",
+      success = Just "Balances only for used addresses.",
       notFound = Just "Invalid extended public key.",
+      errors =
+        [ deriveRefused,
+          walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "[{\"path\":[0,0],\"balance\":{\"address\":\"bitcoincash:qpyq63tvlk0pca8mah6a8c0zxrvq8qvjzymrrn\
@@ -1658,7 +1920,13 @@ getXPubUnspentDoc =
           ],
       tags = ["Address"],
       operationId = "getXPubUnspent",
+      success = Just "List of unspent output objects.",
       notFound = Just "Invalid extended public key.",
+      errors =
+        [ deriveRefused,
+          walletNotReady,
+          walletFailed
+        ],
       answers =
         [ (200, Right
             "[{\"unspent\":{\"address\":\"bitcoincash:qz3k0wyd62g3njyucgcnpd72zq0r7rpsmumj82gvl4\",\"block\
@@ -1697,8 +1965,28 @@ getDbStatsDoc =
           ],
       tags = ["Network"],
       operationId = "getDbStats",
+      success = Just "The state of the database.",
       notFound = Nothing,
-      answers = []
+      errors = [],
+      answers =
+        [ (200, Right
+            "{\"families\":[{\"name\":\"default\",\"memtable-bytes\":4194304,\"table-reader-bytes\":1048576,\
+            \\"immutable-memtables\":0,\"pending-compaction-bytes\":0,\"live-data-bytes\":52428800,\"sst-file\
+            \-bytes\":54525952,\"files-per-level\":[1,3,8],\"estimated-keys\":410000,\"text\":\"Column family\
+            \ default: its files hold 0.1 GB, 0.1 GB of them live data.\"},{\"name\":\"tx\",\"memtable-bytes\
+            \\":67108864,\"table-reader-bytes\":9437184,\"immutable-memtables\":0,\"pending-compaction-bytes\
+            \\":0,\"live-data-bytes\":120000000000,\"sst-file-bytes\":124000000000,\"files-per-level\":[2,4,1\
+            \2,40,310],\"estimated-keys\":1500000000,\"text\":\"Column family tx: its files hold 124.0 GB, 12\
+            \0.0 GB of them live data.\"}],\"total\":{\"memtable-bytes\":71303168,\"table-reader-bytes\":1048\
+            \5760,\"immutable-memtables\":0,\"pending-compaction-bytes\":0,\"live-data-bytes\":120052428800,\
+            \\"sst-file-bytes\":124054525952,\"table-files\":380,\"estimated-keys\":1500410000,\"memory-bytes\
+            \\":8081788928,\"text\":\"Every column family together: 380 table files holding 124.1 GB, 120.1 GB \
+            \of them live data; memtables, table readers and the block cache use 8.1 GB.\"},\"block-cache\":{\"capac\
+            \ity-bytes\":8589934592,\"usage-bytes\":8000000000,\"pinned-bytes\":10485760,\"text\":\"The block cache ho\
+            \lds 8.0 GB of its 8.6 GB.\"},\"running-compactions\":1,\"running-flushes\":0,\"write-stopped\":f\
+            \alse,\"delayed-write-rate-bytes-per-second\":0,\"background-errors\":0,\"open-files-limit\":\"un\
+            \limited\",\"text\":\"RocksDB writes at full speed. 1 compaction running.\"}")
+        ]
     }
 
 -- | The parameter @address@ (path).

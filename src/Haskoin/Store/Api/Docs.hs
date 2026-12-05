@@ -43,6 +43,10 @@ module Haskoin.Store.Api.Docs
     OpDoc (..),
     documented,
     postedAs,
+    walletNotReady,
+    walletFailed,
+    deriveRefused,
+    indexConflict,
     answerProblems,
 
     -- * The words of a parameter
@@ -54,31 +58,42 @@ module Haskoin.Store.Api.Docs
   )
 where
 
+import Data.Aeson qualified as A
 import Data.ByteString.Lazy qualified as L
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Haskoin.Address (addrToText, textToAddr)
+import Haskoin.Network.Constants (allNets)
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Errors (ApiError (..), storeErrors)
 import Haskoin.Store.Data (Except (..))
-import Network.HTTP.Types (mkStatus)
+import Network.HTTP.Types (mkStatus, status200)
 import Warpy.Codec (Codec (..), withCodecExamples)
-import Warpy.Endpoint (Endpoint (..), documentError, exampleAnswers)
+import Warpy.Endpoint (Endpoint (..), ErrorSample (..), documentError, exampleAnswers)
 import Warpy.Endpoint qualified as E
 import Warpy.OpenApi (Contact (..), Info (..), License (..))
 import Warpy.Request (Request, doc)
-import Warpy.Response (Response (..))
+import Warpy.Response (Outcome (..), Response (..))
 
 -- | What the documentation says of an operation: its summary, description
--- and tags, the name of the operation, what a 404 means for it, and
--- examples of its answers.
+-- and tags, the name of the operation, what its 200 and its 404 mean for
+-- it, the other errors that it answers with examples, and examples of its
+-- answers.
 data OpDoc = OpDoc
   { summary :: !Text,
     -- | in CommonMark
     description :: !(Maybe Text),
     tags :: ![Text],
     operationId :: !Text,
+    -- | what a 200 means here, in place of the generic \"Success\"
+    success :: !(Maybe Text),
     -- | what a 404 means here, if the operation answers one
     notFound :: !(Maybe Text),
+    -- | the other errors that the operation answers: the status, what it
+    -- means here, and an example of its body, as JSON text
+    errors :: ![(Int, Text, Text)],
     -- | examples of answers: the status, and the body, as text for a
     -- response of text ('Left') or as JSON ('Right')
     answers :: ![(Int, Either Text Text)]
@@ -97,10 +112,59 @@ data ParamText = ParamText
 -- the examples of its answers that it reads.
 documented :: OpDoc -> Endpoint i o -> Endpoint i o
 documented d e =
-  missing . exampleAnswers [x | Right x <- map (answerOf e) d.answers] $
-    e {E.summary = d.summary, E.description = d.description, E.tags = d.tags, E.operationId = Just d.operationId}
+  refused . missing . exampleAnswers [x | Right x <- map (answerOf e) d.answers] $
+    e
+      { E.summary = d.summary,
+        E.description = d.description,
+        E.tags = d.tags,
+        E.operationId = Just d.operationId,
+        E.response = maybe id succeeds d.success e.response
+      }
   where
     missing = maybe id (\m -> documentError storeErrors m (ApiExcept ThingNotFound)) d.notFound
+    refused x = foldl' (flip errorOf) x d.errors
+    -- the 200 with the words of the operation, whatever it is written in
+    succeeds m r = r {outcomes = map (describe m) r.outcomes}
+    describe m o
+      | o.status == status200 = Outcome o.status m o.contentType o.schema o.exampleValues
+      | otherwise = o
+
+-- | An error of an operation in its words, with an example of its body,
+-- as 'Warpy.Endpoint.documentError' does for one that 'storeErrors'
+-- writes.
+errorOf :: (Int, Text, Text) -> Endpoint i o -> Endpoint i o
+errorOf (st, meaning, body) e =
+  e
+    { E.errorStatuses = e.errorStatuses <> [s | s `notElem` e.errorStatuses],
+      E.errorSamples = e.errorSamples <> [ErrorSample s meaning (L.fromStrict (TE.encodeUtf8 body))]
+    }
+  where
+    s = mkStatus st ""
+
+-- | A wallet that is not in the cache yet, for an operation that reads
+-- one: 429, in the store's words, with the body that it sends.
+walletNotReady :: (Int, Text, Text)
+walletNotReady =
+  ( 429,
+    T.unwords
+      [ "A wallet asked for is not in the cache yet, and cannot be there soon: many wallets are waiting to be",
+        "read, or this one is large; another server that shares the cache may be reading it, which this one waits",
+        "for as long as it would for its own. Unless its queue is full, or it is not in sync with the network,",
+        "the server goes on reading it. Ask again after `Retry-After` seconds, when the server expects to have",
+        "it, or ask another server. A request for several wallets is refused if one of them is not ready, with",
+        "the longest wait of those that are not."
+      ],
+    "{\"error\":\"server-busy\"}"
+  )
+
+-- | Reading a wallet into the cache failed, for an operation that reads
+-- one: 503, with the body that the store sends and @Retry-After: 1@.
+walletFailed :: (Int, Text, Text)
+walletFailed =
+  ( 503,
+    "Reading a wallet into the cache failed. Ask again after a second (`Retry-After` is always one second).",
+    "{\"error\":\"server-error\",\"message\":\"Server error\"}"
+  )
 
 -- | An endpoint also answered under @POST@, with its parameters in a form,
 -- whose operation under @POST@ the documentation names and describes as an
@@ -114,22 +178,88 @@ postedAs d = E.alsoPostAs d.operationId d.summary d.description
 answerProblems :: OpDoc -> Endpoint i o -> [Text]
 answerProblems d e = [why | Left why <- map (answerOf e) d.answers]
 
--- | An example of an answer, read with the response of the endpoint.
+-- | A short number that names several transactions, for an operation of
+-- Blockchain.info that takes one: 409, with their ids.
+indexConflict :: (Int, Text, Text)
+indexConflict =
+  ( 409,
+    "Transaction index conflict.",
+    T.unwords
+      [ "{\"error\":\"multiple-tx-index\",\"message\":\"Multiple txs match that index\",\"txids\":",
+        "[\"2d05f0c9c3e1c226e63b5fac240137687544cf631cd616fd34fd188fc9020866\",",
+        "\"369c2a28fc84b060e4423e26ac898fa4ce9eda8943a36d0a48df66e6a6275aa6\"]}"
+      ]
+  )
+
+-- | A wallet that cannot be read as asked, for an operation that reads an
+-- extended public key: 400, as the store answers it.
+deriveRefused :: (Int, Text, Text)
+deriveRefused =
+  ( 400,
+    T.unwords
+      [ "The wallet has no transactions with this `derive`, but has some with another kind of address; the",
+        "message names it. A query parameter that does not parse also gives 400, and so does an xpub at depth",
+        "254 or 255, which has no addresses two levels below it."
+      ],
+    T.unwords
+      [ "{\"error\":\"user-error\",\"message\":\"This xpub has no transactions with derive=legacy, but has",
+        "some with derive=segwit; ask with derive=segwit.\"}"
+      ]
+  )
+
+-- | An example of an answer, read with the response of the endpoint. The
+-- examples are written with the addresses of Bitcoin Cash; an endpoint of
+-- another network reads them with those addresses written as that network
+-- writes them ('translated'), so that every network shows its own.
 answerOf :: Endpoint i o -> (Int, Either Text Text) -> Either Text o
-answerOf e (st, body) =
-  case e.response.receive (mkStatus st "") (Just contentType) (L.fromStrict (TE.encodeUtf8 text)) of
-    Nothing -> Left (T.pack (show st) <> ": not an answer of the endpoint")
-    Just (Left why) -> Left (T.pack (show st) <> ": " <> why)
-    Just (Right x) -> Right x
+answerOf e (st, body) = case (readIt text, [x | Right x <- map readIt others]) of
+  (Left _, x : _) -> Right x
+  (own, _) -> own
   where
     (contentType, text) = either ("text/plain; charset=utf-8",) ("application/json",) body
+    others = case body of
+      Right _ -> [t | n <- allNets, Just t <- [translated n text]]
+      Left _ -> [t | n <- allNets, let t = translateAddress n text, t /= text]
+    readIt t =
+      case e.response.receive (mkStatus st "") (Just contentType) (L.fromStrict (TE.encodeUtf8 t)) of
+        Nothing -> Left (T.pack (show st) <> ": not an answer of the endpoint")
+        Just (Left why) -> Left (T.pack (show st) <> ": " <> why)
+        Just (Right x) -> Right x
+
+-- | A JSON text with its addresses written for a network, or 'Nothing' if
+-- it holds none to change. The examples of the store's documentation have
+-- the addresses of Bitcoin Cash, and of its test networks.
+translated :: Network -> Text -> Maybe Text
+translated n t = do
+  v <- A.decode (L.fromStrict (TE.encodeUtf8 t))
+  let w = strings (translateAddress n) v
+  if w == v then Nothing else Just (TE.decodeUtf8 (L.toStrict (A.encode w)))
+  where
+    strings f = \case
+      A.String s -> A.String (f s)
+      A.Array a -> A.Array (fmap (strings f) a)
+      A.Object o -> A.Object (fmap (strings f) o)
+      other -> other
+
+-- | A string that is an address of a network, written as another network
+-- writes it; any other string as it is. The pieces of a list separated by commas
+-- are each tried, as the store's parameters of lists are.
+translateAddress :: Network -> Text -> Text
+translateAddress n = T.intercalate "," . map one . T.splitOn ","
+  where
+    one s = fromMaybe s (listToMaybe [a | m <- allNets, Just a <- [textToAddr m s]] >>= addrToText n)
 
 -- | A parameter with its words: what it is for, and the examples of its
 -- text that its codec reads, in place of the codec's own if there are any.
 explained :: ParamText -> (Codec a -> Request i b) -> Codec a -> Request i b
 explained p piece c = doc (T.strip p.about) (piece examples)
   where
-    examples = case [x | Right x <- map c.parse p.exampleTexts] of
+    -- the examples of Bitcoin Cash are shown on the other networks with
+    -- their addresses written as those networks write them
+    readable t = case c.parse t of
+      Right x -> [x]
+      Left _ -> take 1 [x | n <- allNets, Right x <- [c.parse (translateAddress n t)], translateAddress n t /= t]
+    examples = case concatMap readable p.exampleTexts of
       [] -> c
       xs -> withCodecExamples xs c
 

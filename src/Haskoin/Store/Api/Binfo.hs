@@ -107,7 +107,7 @@ import Haskoin.Store.Data
     DeriveType (..),
   )
 import Haskoin.Transaction (Tx)
-import Network.HTTP.Types (status400, status404, status409, status429, status503)
+import Network.HTTP.Types (status404)
 import Numeric.Natural (Natural)
 import Warpy.Endpoint (Endpoint, errorsAt, get)
 import Warpy.Json (Json (..), aeson, list)
@@ -184,7 +184,7 @@ data BinfoMultiAddrRequest = BinfoMultiAddrRequest
 -- wallet; also under @POST@.
 getBinfoMultiAddr :: Network -> Endpoint BinfoMultiAddrRequest BinfoMultiAddr
 getBinfoMultiAddr net =
-  postedAs D.postBinfoMultiAddrDoc . errorsAt [status404, status429, status503] . documented D.getBinfoMultiAddrDoc $
+  postedAs D.postBinfoMultiAddrDoc . errorsAt [status404] . documented D.getBinfoMultiAddrDoc $
     get
       "The balances and transactions of a wallet"
       ( path "blockchain/multiaddr"
@@ -217,7 +217,7 @@ data BinfoBalanceRequest = BinfoBalanceRequest
 -- key of a wallet, by its text; also under @POST@.
 getBinfoBalance :: Network -> Endpoint BinfoBalanceRequest (HashMap Text BinfoShortBal)
 getBinfoBalance net =
-  postedAs D.postBinfoBalanceDoc . errorsAt [status404, status429, status503] . documented D.getBinfoBalanceDoc $
+  postedAs D.postBinfoBalanceDoc . errorsAt [status404] . documented D.getBinfoBalanceDoc $
     get
       "The balances of a wallet"
       ( path "blockchain/balance"
@@ -248,7 +248,7 @@ data BinfoRawAddrRequest = BinfoRawAddrRequest
 -- which its documentation does not list, and neither does this.
 getBinfoRawAddr :: Network -> Endpoint BinfoRawAddrRequest BinfoRawAddr
 getBinfoRawAddr net =
-  errorsAt [status400, status404, status429, status503] . documented D.getBinfoRawAddrDoc $
+  errorsAt [status404] . documented D.getBinfoRawAddrDoc $
     get
       "The balance and transactions of an address or extended key"
       ( path "blockchain/rawaddr"
@@ -281,7 +281,7 @@ data BinfoUnspentRequest = BinfoUnspentRequest
 -- under @POST@.
 getBinfoUnspent :: Network -> Endpoint BinfoUnspentRequest BinfoUnspents
 getBinfoUnspent net =
-  postedAs D.postBinfoUnspentDoc . errorsAt [status404, status429, status503] . documented D.getBinfoUnspentDoc $
+  postedAs D.postBinfoUnspentDoc . errorsAt [status404] . documented D.getBinfoUnspentDoc $
     get
       "The unspent outputs of a wallet"
       ( path "blockchain/unspent"
@@ -310,7 +310,7 @@ data BinfoHistoryRequest = BinfoHistoryRequest
 -- between two days, with their values in a currency; also under @POST@.
 getBinfoHistory :: Network -> Endpoint BinfoHistoryRequest [BinfoHistory]
 getBinfoHistory net =
-  postedAs D.postBinfoHistoryDoc . errorsAt [status404, status429, status503] . documented D.getBinfoHistoryDoc $
+  postedAs D.postBinfoHistoryDoc . errorsAt [status404] . documented D.getBinfoHistoryDoc $
     get
       "The history of a wallet"
       ( path "blockchain/export-history"
@@ -338,7 +338,7 @@ data BinfoTxRequest = BinfoTxRequest
 -- several transactions is answered 409.
 getBinfoRawTx :: Network -> Endpoint BinfoTxRequest (Either BinfoTx Tx)
 getBinfoRawTx net =
-  errorsAt [status404, status409] . documented D.getBinfoRawTxDoc $
+  errorsAt [status404] . documented D.getBinfoRawTxDoc $
     get
       "A transaction"
       ( path "blockchain/rawtx"
