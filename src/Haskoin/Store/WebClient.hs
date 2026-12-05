@@ -85,6 +85,7 @@ module Haskoin.Store.WebClient
 
     -- * Health
     GetHealth (..),
+    GetDbStats (..),
 
     -- * Parameters
     StartParam (..),

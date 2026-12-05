@@ -74,6 +74,7 @@ module Haskoin.Store.WebCommon
     GetXPubUnspent (..),
     DelCachedXPub (..),
     GetHealth (..),
+    GetDbStats (..),
     (<:>),
     (<+>),
     (<++>),
@@ -199,6 +200,9 @@ instance ApiResponse Store.XPubSummary where
   parseResponse _ = A.parseJSON
 
 instance ApiResponse Store.HealthCheck where
+  parseResponse _ = A.parseJSON
+
+instance ApiResponse Store.DbStats where
   parseResponse _ = A.parseJSON
 
 instance ApiResponse Store.TxId where
@@ -377,6 +381,10 @@ data DelCachedXPub = DelCachedXPub !XPubKey !Store.DeriveType
 
 -- | Request for health of the store: @GET \/health@.
 data GetHealth = GetHealth
+
+-- | Request for the state of the database of the store, as typed numbers:
+-- @GET \/dbstats@. See t'Haskoin.Store.Data.DbStats'.
+data GetDbStats = GetDbStats
 
 ------------
 -- Blocks --
@@ -613,6 +621,9 @@ instance ApiResource DelCachedXPub (Store.GenericResult Bool) where
 
 instance ApiResource GetHealth Store.HealthCheck where
   resourcePath _ _ = "/health"
+
+instance ApiResource GetDbStats Store.DbStats where
+  resourcePath _ _ = "/dbstats"
 
 -------------
 -- Helpers --

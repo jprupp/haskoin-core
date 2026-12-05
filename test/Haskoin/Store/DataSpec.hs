@@ -59,6 +59,7 @@ spec = do
     jsonLaws (arbitrary :: Gen HealthCheck)
     jsonLaws (arbitrary :: Gen NodeHealth)
     jsonLaws (arbitrary :: Gen MempoolHealth)
+    jsonLaws (arbitrary :: Gen DbStats)
     jsonLaws (arbitrary :: Gen Event)
     jsonLaws (arbitrary :: Gen TxId)
     jsonLaws (arbitrary :: Gen (GenericResult XPubSummary))
@@ -391,6 +392,204 @@ spec = do
         _ -> False
 
   -- Other programs read these formats: they must not change by accident.
+  describe "Database statistics" $ do
+    -- record updates of these fields would be ambiguous: other types have
+    -- them, so the values are made with these
+    let familyOf name levels live =
+          DbFamilyStats
+            { name,
+              memtableBytes = Just 67108864,
+              tableReaderBytes = Just 512000000,
+              immutableMemtables = Just 0,
+              pendingCompactionBytes = Just 0,
+              liveDataBytes = live,
+              sstFileBytes = Just 54000000000,
+              filesPerLevel = levels,
+              estimatedKeys = Just 1100000000
+            }
+        family = familyOf "tx" (Just [2, 10, 95, 820]) (Just 52000000000)
+        statsOf families blockCache openFilesLimit =
+          DbStats
+            { families,
+              blockCache,
+              runningCompactions = Just 1,
+              runningFlushes = Just 0,
+              writeStopped = Just False,
+              delayedWriteRate = Just 0,
+              backgroundErrors = Just 0,
+              openFilesLimit
+            }
+        cache = DbBlockCache (Just 4294967296) (Just 4200000000) (Just 1048576)
+        twoOf f = statsOf [f, familyOf "default" (Just [0]) (Just 0)] cache (OpenFilesAtMost 5000)
+        stats = twoOf family
+        untexted = \case
+          A.Object o -> A.Object (fmap untexted (KeyMap.delete "text" o))
+          A.Array a -> A.Array (fmap untexted a)
+          v -> v
+        refused v = (A.fromJSON v :: A.Result DbStats) `shouldSatisfy` \case
+          A.Error _ -> True
+          A.Success _ -> False
+        modify f = \case
+          A.Object o -> A.Object (f o)
+          v -> v
+        adjust f k o = maybe o (\v -> KeyMap.insert k (f v) o) (KeyMap.lookup k o)
+        inFamilies f = modify (adjust (\case A.Array a -> A.Array (fmap f a); v -> v) "families")
+    it "reads a literal sample, totals included" $ do
+      let literal =
+            "{\"families\":[{\"name\":\"tx\",\"memtable-bytes\":100,\"table-reader-bytes\":20,\
+            \\"immutable-memtables\":1,\"pending-compaction-bytes\":0,\"live-data-bytes\":900,\
+            \\"sst-file-bytes\":1000,\"files-per-level\":[1,2],\"estimated-keys\":50}],\
+            \\"total\":{\"memtable-bytes\":100,\"table-reader-bytes\":20,\"immutable-memtables\":1,\
+            \\"pending-compaction-bytes\":0,\"live-data-bytes\":900,\"sst-file-bytes\":1000,\
+            \\"table-files\":3,\"estimated-keys\":50,\"memory-bytes\":130},\
+            \\"block-cache\":{\"capacity-bytes\":64,\"usage-bytes\":10,\"pinned-bytes\":null},\
+            \\"running-compactions\":0,\"running-flushes\":0,\"write-stopped\":false,\
+            \\"delayed-write-rate-bytes-per-second\":0,\"background-errors\":0,\
+            \\"open-files-limit\":\"unlimited\"}"
+          expected =
+            DbStats
+              { families =
+                  [ DbFamilyStats
+                      { name = "tx",
+                        memtableBytes = Just 100,
+                        tableReaderBytes = Just 20,
+                        immutableMemtables = Just 1,
+                        pendingCompactionBytes = Just 0,
+                        liveDataBytes = Just 900,
+                        sstFileBytes = Just 1000,
+                        filesPerLevel = Just [1, 2],
+                        estimatedKeys = Just 50
+                      }
+                  ],
+                blockCache = DbBlockCache (Just 64) (Just 10) Nothing,
+                runningCompactions = Just 0,
+                runningFlushes = Just 0,
+                writeStopped = Just False,
+                delayedWriteRate = Just 0,
+                backgroundErrors = Just 0,
+                openFilesLimit = OpenFilesUnlimited
+              }
+      A.fromJSON (json literal) `shouldBe` A.Success expected
+      -- the texts aside, which the next examples check
+      untexted (A.toJSON expected) `shouldBe` json literal
+    it "adds up the column families and the memory" $ do
+      let t = dbTotals stats
+      t.memtableBytes `shouldBe` Just (2 * 67108864)
+      t.liveDataBytes `shouldBe` Just 52000000000
+      t.tableFiles `shouldBe` Just 927
+      t.memoryBytes `shouldBe` Just (2 * 67108864 + 2 * 512000000 + 4200000000)
+      (dbTotals (statsOf [] cache OpenFilesUnlimited)).tableFiles `shouldBe` Just 0
+    it "keeps a property that RocksDB does not give apart from 0" $ do
+      let unknown = twoOf (familyOf "tx" (Just [1]) Nothing)
+          t = dbTotals unknown
+      -- a total without one of its parts is not known either
+      t.liveDataBytes `shouldBe` Nothing
+      t.sstFileBytes `shouldBe` Just 108000000000
+      (dbTotals (statsOf [family] (DbBlockCache (Just 1) Nothing Nothing) OpenFilesUnlimited)).memoryBytes
+        `shouldBe` Nothing
+      A.fromJSON (A.toJSON unknown) `shouldBe` A.Success unknown
+      A.toJSON unknown `shouldNotBe` A.toJSON (twoOf (familyOf "tx" (Just [1]) (Just 0)))
+      case A.toJSON unknown of
+        A.Object o ->
+          (KeyMap.lookup "total" o >>= \case A.Object t' -> KeyMap.lookup "live-data-bytes" t'; _ -> Nothing)
+            `shouldBe` Just A.Null
+        _ -> expectationFailure "not an object"
+    it "says in words what each part means" $ do
+      familyText family
+        `shouldBe` "Column family tx: memtables 64.0 MiB, table readers (indexes and filters) 488.2 MiB. \
+                   \On disk, 50.2 GiB of table files in 927 files (2, 10, 95, 820 by level), live data 48.4 GiB. \
+                   \About 1,100,000,000 keys. Nothing to compact. No full memtable waits to be flushed."
+      blockCacheText cache
+        `shouldBe` "Block cache: used 3.9 GiB of 4.0 GiB (97.7%), pinned by reads in progress 1.0 MiB."
+      totalsText stats
+        `shouldBe` "Memory of RocksDB outside the GHC heap: 4.9 GiB, of which memtables 128.0 MiB, \
+                   \table readers 976.5 MiB and block cache 3.9 GiB. Table files: 100.5 GiB, live data 48.4 GiB. \
+                   \927 table files, within the 5,000 open files allowed: all stay open."
+      dbStatsText stats
+        `shouldBe` "The database keeps up with the writes of the store. Writes go through at full speed. \
+                   \Compaction has nothing to rewrite. Running now: 1 compaction and 0 flushes."
+      -- the JSON carries them, beside the numbers
+      case A.toJSON stats of
+        A.Object o -> do
+          KeyMap.lookup "text" o `shouldBe` Just (A.String (dbStatsText stats))
+          (KeyMap.lookup "total" o >>= \case A.Object t -> KeyMap.lookup "text" t; _ -> Nothing)
+            `shouldBe` Just (A.String (totalsText stats))
+        _ -> expectationFailure "not an object"
+    it "says what needs attention, and what is not known" $ do
+      let sick =
+            DbStats
+              { families = [familyOf "tx" Nothing Nothing],
+                blockCache = DbBlockCache (Just 0) Nothing Nothing,
+                runningCompactions = Nothing,
+                runningFlushes = Just 1,
+                writeStopped = Just False,
+                delayedWriteRate = Just 16777216,
+                backgroundErrors = Just 2,
+                openFilesLimit = OpenFilesAtMost 20
+              }
+      familyText (familyOf "tx" Nothing Nothing)
+        `shouldBe` "Column family tx: memtables 64.0 MiB, table readers (indexes and filters) 488.2 MiB. \
+                   \On disk, 50.2 GiB of table files, in a number of files not known, live data not known. \
+                   \About 1,100,000,000 keys. Nothing to compact. No full memtable waits to be flushed."
+      blockCacheText sick.blockCache
+        `shouldBe` "Block cache: used not known of 0 bytes, pinned by reads in progress not known."
+      totalsText sick
+        `shouldBe` "Memory of RocksDB outside the GHC heap: not known, of which memtables 64.0 MiB, \
+                   \table readers 488.2 MiB and block cache not known. Table files: 50.2 GiB, live data not known. \
+                   \The number of table files is not known."
+      dbStatsText sick
+        `shouldBe` "The database needs attention. \
+                   \RocksDB slows writes down to 16.0 MiB a second, to let compactions catch up. \
+                   \Compaction has nothing to rewrite. \
+                   \2 errors in the background since the database opened: RocksDB may refuse writes. \
+                   \What runs now is not known."
+      dbStatsText (statsOf [family] cache (OpenFilesAtMost 900))
+        `shouldBe` "The database needs attention. Writes go through at full speed. Compaction has nothing to rewrite. \
+                   \There are more table files than open files allowed: RocksDB closes and opens them again, \
+                   \and reads their indexes and filters each time. Running now: 1 compaction and 0 flushes."
+      totalsText (statsOf [family] cache (OpenFilesAtMost 900))
+        `shouldSatisfy` T.isSuffixOf
+          "927 table files, more than the 900 open files allowed: RocksDB closes some and opens them again."
+      dbStatsText sick {writeStopped = Just True, delayedWriteRate = Nothing}
+        `shouldBe` "The database needs attention. \
+                   \RocksDB has stopped every write until compactions or flushes catch up: the store imports nothing. \
+                   \Compaction has nothing to rewrite. \
+                   \2 errors in the background since the database opened: RocksDB may refuse writes. \
+                   \What runs now is not known."
+      let late =
+            DbFamilyStats
+              { name = "unspent",
+                memtableBytes = Just 0,
+                tableReaderBytes = Just 0,
+                immutableMemtables = Just 2,
+                pendingCompactionBytes = Just 70000000000,
+                liveDataBytes = Just 0,
+                sstFileBytes = Just 0,
+                filesPerLevel = Just [],
+                estimatedKeys = Just 1
+              }
+      dbStatsText (statsOf [late] cache OpenFilesUnlimited)
+        `shouldBe` "The database needs attention. Writes go through at full speed. \
+                   \Compaction is far behind, with 65.1 GiB to rewrite. \
+                   \Flushes are behind: full memtables wait in a column family. \
+                   \Running now: 1 compaction and 0 flushes."
+      dbStatsText sick {writeStopped = Nothing, delayedWriteRate = Just 0}
+        `shouldSatisfy` T.isInfixOf "Whether writes are stopped or slowed down is not known."
+    it "refuses a missing key, a wrong total, a family named twice, a bad number or limit" $ do
+      let good = A.toJSON stats
+      A.fromJSON good `shouldBe` A.Success stats
+      refused (modify (KeyMap.delete "running-flushes") good)
+      refused (inFamilies (modify (KeyMap.delete "estimated-keys")) good)
+      refused (modify (adjust (modify (KeyMap.insert "table-files" (A.Number 1))) "total") good)
+      refused (modify (KeyMap.delete "total") good)
+      refused (A.toJSON (statsOf [family, family] cache OpenFilesUnlimited))
+      refused (inFamilies (modify (KeyMap.insert "memtable-bytes" (A.Number (-1)))) good)
+      refused (inFamilies (modify (KeyMap.insert "memtable-bytes" (A.Number 1.5))) good)
+      refused (modify (KeyMap.insert "open-files-limit" (A.String "many")) good)
+      refused (modify (KeyMap.insert "open-files-limit" (A.Number (-1))) good)
+      let unlimited = statsOf [family] cache OpenFilesUnlimited
+      A.fromJSON (A.toJSON unlimited) `shouldBe` A.Success unlimited
+
   describe "Wire format" $ do
     let txid = TxHash (sha256 B.empty)
         txidHex = "55b852781b9995a44c939b64e441ae2724b96f99c8f4fb9a141cfc9842c4b0e3"

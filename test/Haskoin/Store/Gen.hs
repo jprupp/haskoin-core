@@ -184,6 +184,41 @@ instance Arbitrary NodeHealth where
       <*> frequency [(1, Just . cs <$> listOf1 arbitraryPrintableChar), (3, return Nothing)]
       <*> arbitrary
 
+instance Arbitrary OpenFilesLimit where
+  arbitrary = oneof [return OpenFilesUnlimited, OpenFilesAtMost <$> arbitrary]
+
+instance Arbitrary DbBlockCache where
+  arbitrary = DbBlockCache <$> arbitrary <*> arbitrary <*> arbitrary
+
+instance Arbitrary DbFamilyStats where
+  arbitrary =
+    DbFamilyStats
+      <$> (cs <$> listOf1 arbitraryPrintableChar)
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> frequency [(1, return Nothing), (3, Just <$> small arbitrary)]
+      <*> arbitrary
+
+-- | Column families with names of their own: the parser refuses a name
+-- given twice.
+instance Arbitrary DbStats where
+  arbitrary =
+    DbStats
+      <$> (named <$> small (arbitrary :: Gen DbFamilyStats))
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+      <*> arbitrary
+    where
+      named = zipWith (\i DbFamilyStats {..} -> DbFamilyStats {name = name <> "-" <> cs (show i), ..}) [0 :: Int ..]
+
 instance Arbitrary HealthCheck where
   arbitrary =
     HealthCheck

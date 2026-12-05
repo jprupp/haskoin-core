@@ -217,6 +217,24 @@ instances besides `Serial`.
     block files, so there is no field for that, and a `shared` key in a JSON
     is ignored); and `nodeText`. The `headers` of `BlockHealth` are the
     node's.
+  - **Added:** `DbStats`, the state of the store's RocksDB database that
+    `/dbstats` now answers in JSON instead of text, and the request
+    `GetDbStats`: per column family (`DbFamilyStats`) the bytes of its
+    memtables and table readers, its full memtables, the bytes that
+    compaction has to rewrite, its live data and table files, its files per
+    level and its estimated keys; the block cache (`DbBlockCache`: capacity,
+    usage, pinned); the compactions and flushes running, whether writes are
+    stopped or slowed, the background errors, and the limit of open files
+    (`OpenFilesLimit`). Each number is an integer with its unit in its
+    name, and `null` (a `Maybe`) when RocksDB does not give it, never 0.
+    `dbTotals` adds the column families up (`DbTotals`, the `total` of
+    the JSON, with the memory of RocksDB); the parser refuses a `total`
+    that is not their sum, a missing key and a column family named twice.
+    As in the health check, each part of the JSON has a `text` for an
+    operator, which the parser ignores: `dbStatsText` (whether the database
+    keeps up, or what needs attention), `familyText`, `blockCacheText` and
+    `totalsText`, with memory in GiB and MiB and a value not given said to
+    be not known.
 
 - **Clients of the full node, `Haskoin.Bitcoind.Rpc` and `Haskoin.Bitcoind.Zmq`.**
   The library leaves the network and the rules to a node, and these are how

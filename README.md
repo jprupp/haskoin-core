@@ -1325,7 +1325,8 @@ imports: `import Haskoin` does not bring them in.
 
 - `Haskoin.Store.Data`: the types that the server answers with (blocks,
   transactions, balances, unspent outputs, extended public keys, health
-  checks, events, and the Blockchain.info compatible formats), with their
+  checks, the state of its database (`DbStats`, from `/dbstats`), events,
+  and the Blockchain.info compatible formats), with their
   JSON. The types that the server keeps in its database also have a binary
   encoding, for the server's own use.
 - `Haskoin.Store.WebCommon`: the requests of the API, one type per endpoint,
