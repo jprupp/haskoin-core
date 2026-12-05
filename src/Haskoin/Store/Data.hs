@@ -596,6 +596,12 @@ nullBalance _ = False
 -- t'TokenData' of haskoin-core: a category can have up to
 -- 'maxTokenAmount' tokens, more than a JSON number holds exactly in many
 -- languages.
+--
+-- The parser reads them back exactly as they are written: decimal digits
+-- and nothing else. The amounts held, confirmed and unconfirmed, are at
+-- most 'maxTokenAmount', the whole supply that CashTokens allows a
+-- category; the amount received counts tokens again each time they come
+-- back to the address, and is bounded only by its type.
 data TokenBalance = TokenBalance
   { -- | address that holds the tokens
     address :: !Address,
@@ -681,15 +687,20 @@ instance MarshalJSON Network TokenBalance where
     A.withObject "TokenBalance" $ \o -> do
       address <- o .: "address" >>= addrFromJSON net
       category <- o .: "category"
-      confirmedTokens <- o .: "confirmed" >>= amount
-      unconfirmedTokens <- o .: "unconfirmed" >>= amount
+      confirmedTokens <- o .: "confirmed" >>= held
+      unconfirmedTokens <- o .: "unconfirmed" >>= held
       nfts <- o .: "nfts"
       tokenUtxo <- o .: "utxo"
       tokenTxs <- o .: "txs"
-      receivedTokens <- o .: "received" >>= amount
+      receivedTokens <- o .: "received" >>= count
       return TokenBalance {..}
     where
-      amount = maybe (fail "Not a token amount") return . readMaybe . T.unpack
+      -- what an address holds of a category is at most its whole supply,
+      -- which CashTokens bounds by 'maxTokenAmount'
+      held = maybe (fail "Not a token amount up to 9223372036854775807") return . countText maxTokenAmount
+      -- what it ever received counts tokens again each time they come
+      -- back, and has only the bound of its type
+      count = maybe (fail "Not a count of tokens of 64 bits") return . countText maxBound
 
 -- | The tokens of a category that an address that never held any holds.
 zeroTokenBalance :: Address -> TxHash -> TokenBalance
@@ -1345,6 +1356,21 @@ decimal :: forall a. (Integral a, Bounded a) => Text -> Maybe a
 decimal t
   | T.null t || T.length t > 20 || T.any (\c -> c < '0' || c > '9') t = Nothing
   | n > toInteger (maxBound :: a) = Nothing
+  | otherwise = Just (fromInteger n)
+  where
+    n = T.foldl' (\acc c -> acc * 10 + toInteger (fromEnum c - fromEnum '0')) 0 t
+
+-- | A count as 'show' writes it, read back exactly: decimal digits and
+-- nothing else (no sign, no spaces, no @+@), no zero in front but in @0@
+-- itself, and at most the bound given. 'Text.Read.readMaybe' would also
+-- read @-1@ into a 'Word64', as its largest value, and spaces around: a
+-- wrong amount, with no error. Unlike 'decimal', which reads the numbers
+-- of requests, it refuses zeros in front, which the encoder never writes.
+countText :: Word64 -> Text -> Maybe Word64
+countText bound t
+  | T.null t || T.length t > 20 || T.any (\c -> c < '0' || c > '9') t = Nothing
+  | T.length t > 1 && T.take 1 t == "0" = Nothing
+  | n > toInteger bound = Nothing
   | otherwise = Just (fromInteger n)
   where
     n = T.foldl' (\acc c -> acc * 10 + toInteger (fromEnum c - fromEnum '0')) 0 t

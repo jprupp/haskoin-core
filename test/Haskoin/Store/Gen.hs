@@ -264,12 +264,16 @@ arbitraryTokenBalance net =
   TokenBalance
     <$> arbitraryAddress net
     <*> arbitraryTxHash
+    <*> held
+    <*> held
     <*> arbitrary
     <*> arbitrary
     <*> arbitrary
     <*> arbitrary
-    <*> arbitrary
-    <*> arbitrary
+  where
+    -- an address holds at most the whole supply of a category, and the
+    -- parser refuses more; the bounds themselves too
+    held = oneof [choose (0, maxTokenAmount), elements [0, maxTokenAmount]]
 
 arbitraryUnspent :: Network -> Gen Unspent
 arbitraryUnspent net =

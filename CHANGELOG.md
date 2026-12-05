@@ -769,6 +769,16 @@ instances besides `Serial`.
 
 ### Fixed
 
+- **The JSON parser of `TokenBalance` reads its amounts exactly as they
+  are written.** It read them with `readMaybe`, which took `"-1"` as
+  18446744073709551615, and spaces around, a wrong amount with no error.
+  It now reads decimal digits and nothing else: no sign, no spaces, no
+  `+`, no zero in front but in `0`. `confirmed` and `unconfirmed`, what
+  an address holds, are at most 9223372036854775807 (`maxTokenAmount`),
+  the supply that CashTokens allows a category; `received` counts tokens
+  again each time they come back, and has the bound of its type. The
+  schema of `tokenBalanceJson` says 19 digits for the amounts held. No
+  other parser of `Haskoin.Store.Data` read a number with `readMaybe`.
 - **`mnemonicToSeed` gives the same seed for a passphrase in every build: it
   refuses a passphrase with a code point that Unicode does not assign.**
   The passphrase is normalised with the Unicode data of the build, from the

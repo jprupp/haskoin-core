@@ -267,11 +267,22 @@ addressSchema =
 xPubSchema :: Schema
 xPubSchema = named "XPubKey" (described "An extended public key, as BIP 32 exports it" string)
 
--- | A count of 64 bits written as a string of decimal digits, as the store
--- writes amounts of tokens, which a JSON number does not hold exactly in
--- many languages.
+-- | An amount of tokens that an address holds, written as a string of
+-- decimal digits, as the store writes amounts of tokens, which a JSON
+-- number does not hold exactly in many languages: at most 9223372036854775807,
+-- the supply that CashTokens allows a category, so at most 19 digits.
+--
+-- The parser also refuses a zero in front, and a number above that bound;
+-- warpy's schemas cannot say either yet. A pattern is coming in warpy:
+-- @^(0|[1-9][0-9]*)$@ then.
 amountSchema :: Schema
-amountSchema = lengthBetween (Just 1) (Just 20) decimalString
+amountSchema = lengthBetween (Just 1) (Just 19) decimalString
+
+-- | A count of tokens of 64 bits written as a string of decimal digits:
+-- at most 20 digits, with no zero in front (not checked yet, as for
+-- 'amountSchema').
+countSchema :: Schema
+countSchema = lengthBetween (Just 1) (Just 20) decimalString
 
 -- | The tokens of an output (CashTokens), as @TokenData@ of
 -- "Haskoin.Script" writes them: the category, the fungible amount as a
@@ -527,7 +538,7 @@ tokenBalanceJson =
         field "nfts" word64Schema,
         field "utxo" word64Schema,
         field "txs" word64Schema,
-        field "received" amountSchema
+        field "received" countSchema
       ]
 
 -- | An unspent output.

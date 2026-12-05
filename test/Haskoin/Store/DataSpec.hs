@@ -97,6 +97,25 @@ spec = do
     marshalLaws arbitraryBinfoRawAddr
     marshalLaws arbitraryBinfoMempool
 
+  describe "Token balance" $ do
+    let balance = zeroTokenBalance (PubKeyAddress (ripemd160 B.empty)) (TxHash (sha256 B.empty))
+        with key v = case marshalValue btc balance of
+          A.Object o -> A.Object (KeyMap.insert key (A.String v) o)
+          other -> other
+        readWith key v = parseMaybe (unmarshalValue btc) (with key v) :: Maybe TokenBalance
+    it "reads amounts written as the encoder writes them, up to their bounds" $ do
+      (.confirmedTokens) <$> readWith "confirmed" "9223372036854775807" `shouldBe` Just maxTokenAmount
+      (.unconfirmedTokens) <$> readWith "unconfirmed" "0" `shouldBe` Just 0
+      (.receivedTokens) <$> readWith "received" "18446744073709551615" `shouldBe` Just maxBound
+    it "refuses a sign, spaces, a plus, a zero in front, and a number out of range" $
+      forM_ ["confirmed", "unconfirmed", "received"] $ \key ->
+        forM_ ["-1", "-0", " 1", "1 ", "+1", "01", "00", "", "1e3", "0x10", "1.0", "18446744073709551616"] $ \v ->
+          readWith key v `shouldBe` Nothing
+    it "refuses an amount held above the supply that CashTokens allows" $ do
+      readWith "confirmed" "9223372036854775808" `shouldBe` Nothing
+      readWith "unconfirmed" "9223372036854775808" `shouldBe` Nothing
+      (.receivedTokens) <$> readWith "received" "9223372036854775808" `shouldBe` Just 9223372036854775808
+
   describe "Health check" $ do
     let bare =
           HealthCheck
