@@ -189,14 +189,16 @@ instances besides `Serial`.
   `Haskoin.Store.WebCommon` (16), reading and writing exactly what the
   instances do, refusals included. Those of addresses, extended public
   keys and derivations take the network. A value that `encodeParam`
-  refuses stops the program when a codec renders it. The `Param` class
-  stays until the endpoints move onto warpy.
+  refuses, and an empty list that the server would refuse, the codec
+  refuses with the reason, and warpy's client sends nothing for it. The
+  `Param` class stays until the endpoints move onto warpy.
 - **`Haskoin.Store.Api.Json` and `Haskoin.Store.Api.Json.Binfo`: the JSON
   of the API of Haskoin Store as codecs of warpy, with schemas.** One codec
   for each type of `Haskoin.Store.Data` that travels in JSON, those of the
   Blockchain.info API included, made of the existing encoder and parser,
   unchanged, so the bytes do not change, and a schema written by hand,
-  as tight as is true of what the encoder writes. Codecs of types whose
+  as tight as is true of what the encoder writes, with patterns for the
+  forms of addresses, extended keys, paths, times and token amounts. Codecs of types whose
   JSON depends on the network are functions of it. The specs check every
   generated value against its schema with warpy's `conforms`, its round
   trip, and its bytes against the store's encoder.

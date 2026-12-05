@@ -73,16 +73,20 @@ module Haskoin.Store.Api.Json
     hexSchema,
     addressSchema,
     xPubSchema,
+    tokenAmountSchema,
     word32Schema,
     word64Schema,
     int32Schema,
     int64Schema,
     tokenDataSchema,
 
+    -- * Patterns of strings
+    base58Pattern,
+    addressPattern,
+    derivationPathPattern,
+
     -- * Small values
     txHashJson,
-    booleanJson,
-    nullableJson,
 
     -- * Wrappers of answers
     serialListJson,
@@ -187,6 +191,8 @@ import Haskoin.Store.Data
 import Haskoin.Transaction (TxHash)
 import Haskoin.Util (MarshalJSON (..))
 import Warpy.Json (Json (..), aeson, jsonOf)
+import Warpy.Pattern (Pattern)
+import Warpy.Pattern qualified as P
 import Warpy.Schema
   ( Field,
     Schema,
@@ -194,19 +200,20 @@ import Warpy.Schema
     array,
     boolean,
     constant,
-    decimalString,
     described,
     enum,
     field,
     hexString,
     integerBetween,
     lengthBetween,
+    matching,
     named,
     nullSchema,
     nullable,
     object,
     optionalField,
     string,
+    withFields,
   )
 
 -----------------------
@@ -254,35 +261,71 @@ blockHashSchema = named "BlockHash" (described "A block hash, in hexadecimal, as
 hexSchema :: Schema
 hexSchema = hexString Nothing
 
+-- | One or more characters of Base58, the alphabet of Bitcoin's legacy
+-- addresses and of extended keys: the digits and letters but @0@, @O@, @I@
+-- and @l@. Its length is not fixed: an address of Base58 has fewer
+-- characters when its hash starts with zero bytes.
+base58Pattern :: Pattern
+base58Pattern = P.oneOrMore (P.charIn [('1', '9'), ('A', 'H'), ('J', 'N'), ('P', 'Z'), ('a', 'k'), ('m', 'z')])
+
+-- | An address as 'Haskoin.Address.addrToText' writes it on any network:
+-- Base58; Bech32 or Bech32m in lowercase, a prefix, @1@ and at least six
+-- characters of its alphabet; or CashAddr in lowercase, a prefix, a colon
+-- and characters of the same alphabet. One pattern for every network, so
+-- that the schemas that hold an address are not functions of the network:
+-- the prefixes differ between networks, the forms do not.
+addressPattern :: Pattern
+addressPattern =
+  P.alternatives
+    [ base58Pattern,
+      prefix <> P.literal "1" <> P.times 6 Nothing bech32Char,
+      prefix <> P.literal ":" <> P.oneOrMore bech32Char
+    ]
+  where
+    prefix = P.oneOrMore (P.charIn [('a', 'z')])
+    -- @qpzry9x8gf2tvdw0s3jn54khce6mua7l@, the alphabet of Bech32 and of
+    -- CashAddr: the digits but 1, the letters but b, i and o
+    bech32Char = P.charIn [('0', '0'), ('2', '9'), ('a', 'a'), ('c', 'h'), ('j', 'n'), ('p', 'z')]
+
+-- | A path below an extended public key as the store writes it: @M@, then
+-- each soft index after a slash, in decimal digits: @M\/0\/3@.
+derivationPathPattern :: Pattern
+derivationPathPattern = P.literal "M" <> P.anyNumberOf (P.literal "/" <> P.oneOrMore P.digit)
+
 -- | An address in its text form on the network of the store; a named
--- schema. Only a string: its forms (CashAddr, Base58, Bech32) have no
--- pattern in warpy's schemas.
+-- schema, with the forms of 'addressPattern'.
 addressSchema :: Schema
 addressSchema =
   named "Address" $
-    described "An address, in its text form on the network: CashAddr on Bitcoin Cash, else Base58 or Bech32" string
+    described "An address, in its text form on the network: CashAddr on Bitcoin Cash, else Base58 or Bech32" $
+      matching addressPattern string
 
--- | An extended public key, as BIP 32 exports it for the network; a named
--- schema.
+-- | An extended public key, as BIP 32 exports it for the network: Base58;
+-- a named schema.
 xPubSchema :: Schema
-xPubSchema = named "XPubKey" (described "An extended public key, as BIP 32 exports it" string)
+xPubSchema = named "XPubKey" (described "An extended public key, as BIP 32 exports it" (matching base58Pattern string))
 
--- | An amount of tokens that an address holds, written as a string of
--- decimal digits, as the store writes amounts of tokens, which a JSON
--- number does not hold exactly in many languages: at most 9223372036854775807,
--- the supply that CashTokens allows a category, so at most 19 digits.
---
--- The parser also refuses a zero in front, and a number above that bound;
--- warpy's schemas cannot say either yet. A pattern is coming in warpy:
--- @^(0|[1-9][0-9]*)$@ then.
-amountSchema :: Schema
-amountSchema = lengthBetween (Just 1) (Just 19) decimalString
+-- | A count in decimal digits as Haskell's 'show' writes it: no zero in
+-- front but in @0@ itself, of at most so many digits.
+countText :: Int -> Schema
+countText n =
+  lengthBetween (Just 1) (Just n) $
+    matching (P.alternatives [P.literal "0", P.charIn [('1', '9')] <> P.anyNumberOf P.digit]) string
+
+-- | A fungible amount of tokens (CashTokens), written as a string of
+-- decimal digits, which a JSON number does not hold exactly in many
+-- languages: at most 9223372036854775807, the supply that CashTokens allows
+-- a category, so at most 19 digits, with no zero in front. The bound
+-- itself is not a pattern of digits: a 19-digit string above it conforms,
+-- and the parsers refuse it.
+tokenAmountSchema :: Schema
+tokenAmountSchema = countText 19
 
 -- | A count of tokens of 64 bits written as a string of decimal digits:
--- at most 20 digits, with no zero in front (not checked yet, as for
--- 'amountSchema').
+-- at most 20 digits, with no zero in front. As for 'tokenAmountSchema', a
+-- string above the bound conforms and the parser refuses it.
 countSchema :: Schema
-countSchema = lengthBetween (Just 1) (Just 20) decimalString
+countSchema = countText 20
 
 -- | The tokens of an output (CashTokens), as @TokenData@ of
 -- "Haskoin.Script" writes them: the category, the fungible amount as a
@@ -292,7 +335,7 @@ tokenDataSchema =
   named "TokenData" $
     object
       [ field "category" txHashSchema,
-        field "amount" (lengthBetween (Just 1) (Just 19) decimalString),
+        field "amount" tokenAmountSchema,
         optionalField "nft" nftSchema
       ]
   where
@@ -325,24 +368,6 @@ marshalled n s net = jsonOf n s (marshalEncoding net) (unmarshalValue net)
 txHashJson :: Json TxHash
 txHashJson = instances "TxHash" txHashSchema
 
--- | @true@ or @false@, as aeson writes a t'Bool'.
-booleanJson :: Json Bool
-booleanJson = Json "Boolean" boolean E.bool A.parseJSON []
-
--- | A value of a codec, or @null@ for 'Nothing', as aeson writes a 'Maybe':
--- the same bytes as 'Data.Aeson.toEncoding' of a 'Maybe' when the codec is that of
--- the type's instances.
-nullableJson :: Json a -> Json (Maybe a)
-nullableJson j =
-  Json
-    { name = "Nullable " <> j.name,
-      schema = nullable j.schema,
-      encode = maybe E.null_ j.encode,
-      decode = \case
-        Null -> return Nothing
-        v -> Just <$> j.decode v,
-      examples = Nothing : map Just (take 1 j.examples)
-    }
 
 --------------
 -- Wrappers --
@@ -533,8 +558,8 @@ tokenBalanceJson =
     object
       [ field "address" addressSchema,
         field "category" txHashSchema,
-        field "confirmed" amountSchema,
-        field "unconfirmed" amountSchema,
+        field "confirmed" tokenAmountSchema,
+        field "unconfirmed" tokenAmountSchema,
         field "nfts" word64Schema,
         field "utxo" word64Schema,
         field "txs" word64Schema,
@@ -598,6 +623,10 @@ xPubSummaryJson =
 -- their type.
 textField :: Field
 textField = field "text" (described "What it says, for people; it may change between versions" string)
+
+-- | A schema of a check with the @text@ that @\/health@ adds to it.
+withText :: Schema -> Schema
+withText = withFields [textField]
 
 -- | The fields of a t'BlockHealth'.
 blockHealthFields :: [Field]
@@ -695,13 +724,13 @@ healthCheckJson :: Json HealthCheck
 healthCheckJson =
   instances "HealthCheck" $
     object
-      [ field "blocks" (object (blockHealthFields <> [textField])),
-        field "last-block" (object (timeHealthFields <> [textField])),
-        field "last-tx" (object (timeHealthFields <> [textField])),
-        field "pending-txs" (object (maxHealthFields <> [textField])),
+      [ field "blocks" (withText blockHealthJson.schema),
+        field "last-block" (withText timeHealthJson.schema),
+        field "last-tx" (withText timeHealthJson.schema),
+        field "pending-txs" (withText maxHealthJson.schema),
         field "net" string,
         field "version" string,
-        field "time" (described "The time of the check, as Haskell shows it: 2023-11-14 22:13:20 UTC" string),
+        field "time" (described "The time of the check, as Haskell shows it: 2023-11-14 22:13:20 UTC" timeText),
         field "ok" boolean,
         textField,
         optionalField "node" nodeHealthJson.schema,
@@ -709,6 +738,26 @@ healthCheckJson =
         optionalField "database" databaseHealthJson.schema,
         optionalField "mempool" mempoolHealthJson.schema
       ]
+  where
+    -- 'show' of a 'Data.Time.UTCTime': a year of four digits at least,
+    -- below zero with a minus, and fractions of a second if there are any
+    timeText = matching timePattern string
+    timePattern =
+      P.perhaps (P.literal "-")
+        <> P.times 4 Nothing P.digit
+        <> P.literal "-"
+        <> two
+        <> P.literal "-"
+        <> two
+        <> P.literal " "
+        <> two
+        <> P.literal ":"
+        <> two
+        <> P.literal ":"
+        <> two
+        <> P.perhaps (P.literal "." <> P.oneOrMore P.digit)
+        <> P.literal " UTC"
+    two = P.times 2 (Just 2) P.digit
 
 ------------------
 -- The database --
@@ -775,7 +824,7 @@ dbStatsJson =
   instances "DbStats" $
     object
       [ field "families" (array dbFamilyStatsJson.schema),
-        field "total" (object (dbTotalsFields <> [textField])),
+        field "total" (withText dbTotalsJson.schema),
         field "block-cache" dbBlockCacheJson.schema,
         field "running-compactions" (nullable word64Schema),
         field "running-flushes" (nullable word64Schema),

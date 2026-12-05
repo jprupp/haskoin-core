@@ -26,15 +26,15 @@ packages:
   original:
     hackage: podman-test-0.1.0
 - completed:
-    commit: eccf2ae22eb4d67057b74129be65e0e88991b84f
+    commit: 2f44ab01783a6a16237d5a3f6997d7aedf2c1b1c
     git: https://github.com/jprupp/warpy.git
     name: warpy
     pantry-tree:
-      sha256: 2d091229dcd20c470625ad636a6be4e33ebe9150d67d6503290d93fc928aa156
-      size: 2177
+      sha256: fe97f4d4eb7575d5c19ca39f06801daba7c168b51f9ac6c7390f2b53b77faf4e
+      size: 2363
     version: 0.1.0
   original:
-    commit: eccf2ae22eb4d67057b74129be65e0e88991b84f
+    commit: 2f44ab01783a6a16237d5a3f6997d7aedf2c1b1c
     git: https://github.com/jprupp/warpy.git
 snapshots:
 - completed:

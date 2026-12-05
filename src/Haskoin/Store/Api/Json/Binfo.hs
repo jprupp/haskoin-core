@@ -62,8 +62,10 @@ import Data.Aeson (Value (..))
 import Data.Text (Text)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Json
-  ( addressSchema,
+  ( addressPattern,
+    addressSchema,
     blockHashSchema,
+    derivationPathPattern,
     hashSchema,
     hexSchema,
     int32Schema,
@@ -108,6 +110,7 @@ import Warpy.Schema
     boolean,
     constant,
     described,
+    matching,
     field,
     hexString,
     integerBetween,
@@ -158,7 +161,7 @@ binfoRawAddrJson net =
     schema =
       object
         [ field "hash160" (nullable (hexString (Just 40))),
-          field "address" (described "An address, or an extended public key" string),
+          field "address" (described "An address, or an extended public key" (matching addressPattern string)),
           field "n_tx" word64Schema,
           field "n_unredeemed" word64Schema,
           field "total_received" word64Schema,
@@ -355,7 +358,10 @@ binfoSpenderJson =
 binfoXPubPathJson :: Network -> Json BinfoXPubPath
 binfoXPubPathJson =
   marshalled "BinfoXPubPath" $
-    object [field "m" xPubSchema, field "path" (described "The path below the key: M/0/3" string)]
+    object
+      [ field "m" xPubSchema,
+        field "path" (described "The path below the key: M/0/3" (matching derivationPathPattern string))
+      ]
 
 -- | The chain and the prices in @\/blockchain\/multiaddr@.
 binfoInfoJson :: Json BinfoInfo

@@ -18,15 +18,16 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   haskoin-store's `Web.hs`); the client joins `encodeParam` with commas. So
   an empty list goes out as `""` and is refused: a round trip of a list must
   go through the joined text, not `encodeParam >>= parseParam`.
-- A `Codec` of warpy renders every value; where `encodeParam` is `Nothing`
-  the codecs call `error`. A spec of that catches `ErrorCall` with
-  `try (evaluate ...)`, as `renders` of `ParamsSpec.hs`.
+- Where `encodeParam` is `Nothing` a codec's `refuse` gives the reason, and
+  `render` must still be total. `commaList` also refuses `[]`, which
+  `encodeParam` writes as `""`: `renders` of `ParamsSpec.hs` allows that.
 
 ## JSON
 
 - The checks of `/health` and the `total` of `/dbstats` add a `text` that the
-  type's own JSON lacks, and warpy has no `allOf`: their schemas are built
-  from field lists (`blockHealthFields`, `dbTotalsFields` in `Json.hs`).
+  type's own JSON lacks: `withText` (warpy's `withFields`) in `Json.hs`.
+- `matching` stops the program on a schema with a charset (`decimalString`,
+  `hexString`): give a pattern to `string` and say the digits in it.
 - Integer schemas take exact type bounds (`boundedSchema Word64`, with
   `RequiredTypeArguments`): warpy writes the OpenAPI format only for them.
 - `codecLaws` and `codecMarshalLaws` of `test/Haskoin/Store/Laws.hs` check a

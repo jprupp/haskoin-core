@@ -1506,8 +1506,9 @@ every codec to its `Param` instance on generated values and texts. The
 codecs of addresses, extended public keys and derivations are functions of
 the network, which decides how they are written. A value that the network
 cannot write (a SegWit address on Bitcoin Cash, say), which `encodeParam`
-refuses with `Nothing`, stops the program when a codec renders it: a codec
-of warpy has no way to refuse.
+refuses with `Nothing`, the codec refuses too, with the reason (its field
+`refuse`), and so does a list that the server requires to have an item when
+it is empty: warpy's client fails such a call before it sends anything.
 
 ```haskell
 import Haskoin (bch)
@@ -1526,7 +1527,9 @@ are those of the API today, with a schema written by hand beside them, which
 the OpenAPI file of the store will show. The schemas are as tight as warpy's
 schemas can make them and still true: required and optional fields, `null`
 only where the encoder writes it, enumerations of fixed words, the bounds of
-each number, hashes as 64 lowercase hexadecimal digits, and a choice of
+each number, hashes as 64 lowercase hexadecimal digits, patterns of the
+forms of addresses, extended keys, paths, times and amounts written as
+digits (`addressPattern`, `base58Pattern`, ...), and a choice of
 shapes where one field decides another (`spent` and `spender` of an
 output). The codecs of types whose JSON depends on the network
 (`transactionJson net`, `unspentJson net`, ...) are functions of it, and

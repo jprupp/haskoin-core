@@ -10,8 +10,8 @@
 -- every text, valid or not, and the same values refused.
 module Haskoin.Store.Api.ParamsSpec (spec) where
 
-import Control.Exception (ErrorCall, evaluate, try)
 import Data.ByteString qualified as B
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
@@ -59,10 +59,17 @@ spec = do
     it "read a height up to 1230768000 and a time after it" $ do
       startCodec.parse "1230768000" `shouldBe` Right (StartParamHeight 1230768000)
       startCodec.parse "1230768001" `shouldBe` Right (StartParamTime 1230768001)
-    it "stop the program for a value that the network cannot write" $ do
+    it "refuse a value that the network cannot write, saying why" $ do
       let segwit = WitnessPubKeyAddress (ripemd160 B.empty)
-      (try (evaluate ((addressCodec bch).render segwit)) :: IO (Either ErrorCall Text))
-        >>= (`shouldSatisfy` isLeft)
+      (addressCodec bch).refuse segwit `shouldBe` Just "the address has no text form on bch"
+      (addressCodec btc).refuse segwit `shouldBe` Nothing
+      (deriveCodec bch).refuse DeriveP2WPKH `shouldBe` Just "bch has no SegWit addresses"
+      startCodec.refuse (StartParamHeight 1230768001) `shouldBe` Just "a height above 1230768000 reads as a time"
+    it "refuse an empty list that the server would refuse, and its items' refusals" $ do
+      txHashesCodec.refuse [] `shouldBe` Just "an empty list, which the server refuses"
+      heightsCodec.refuse (HeightsParam []) `shouldBe` Just "an empty list, which the server refuses"
+      let segwit = WitnessPubKeyAddress (ripemd160 B.empty)
+      (addressesCodec bch).refuse [segwit] `shouldBe` Just "the address has no text form on bch"
   where
     isLeft = either (const True) (const False)
 
@@ -101,7 +108,7 @@ arbitraryStart =
 -- network for each case.
 agree :: (Eq a, Show a, Param a) => String -> (Network -> Codec a) -> (Network -> Gen a) -> Spec
 agree name codec gen = describe name $ do
-  prop "renders what encodeParam writes, and stops the program where it refuses" $
+  prop "renders what encodeParam writes, and refuses where it refuses" $
     onNet $ \net -> forAll (gen net) (renders net (codec net))
   prop "parses what parseParam reads from the split text, and refuses the rest" $
     onNet $ \net -> forAll (texts net gen) $ \t ->
@@ -116,14 +123,17 @@ agree name codec gen = describe name $ do
     onNet f = forAllShow (elements allNets) (.name) f
 
 -- | The text that a codec renders, against the pieces that 'encodeParam'
--- writes, joined by commas as the client sends them.
+-- writes, joined by commas as the client sends them; and its refusals
+-- against the values that 'encodeParam' cannot write. The codec also
+-- refuses what 'encodeParam' writes and 'parseParam' refuses, the empty
+-- list, which the old client sent for the server to refuse.
 renders :: (Param a, Show a) => Network -> Codec a -> a -> Property
-renders net c x = ioProperty $ do
-  new <- try (evaluate (c.render x)) :: IO (Either ErrorCall Text)
-  return $ case (encodeParam net x, new) of
-    (Just pieces, Right t) -> t === T.intercalate "," pieces
-    (Nothing, Left _) -> property True
-    (old, _) -> counterexample (show (x, old, either (const Nothing) Just new)) False
+renders net c x = case (encodeParam net x, c.refuse x) of
+  (Just pieces, Nothing) -> c.render x === T.intercalate "," pieces
+  (Nothing, Just _) -> property True
+  (Just pieces, Just _)
+    | isNothing (parseParam net (T.splitOn "," (T.intercalate "," pieces)) `asTypeOf` Just x) -> property True
+  (old, new) -> counterexample (show (x, old, new)) False
 
 -- | Texts to parse: what the client writes for generated values, those
 -- texts changed a little, lists of them, and noise made of the characters

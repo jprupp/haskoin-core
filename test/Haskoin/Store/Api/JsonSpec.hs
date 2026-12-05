@@ -22,7 +22,7 @@ import Haskoin.Store.Laws (codecLaws, codecMarshalLaws)
 import Haskoin.Util.Arbitrary
 import Test.Hspec
 import Test.QuickCheck
-import Warpy.Json (Json (..), conforms)
+import Warpy.Json (Json (..), booleanJson, conforms, nullableJson)
 
 spec :: Spec
 spec = do
