@@ -60,7 +60,8 @@
 -- 3. The network: the user runs @bitcoin-cli@ with no argument when the
 --    file chooses the network wanted (@regtest=1@, @chain=testnet4@),
 --    else with the argument of the network ('networkArgument'). Both are
---    tried, in that order.
+--    tried, in that order. 'findDefaultNode' takes no network: it is the
+--    first try alone, on whatever network the files choose (see below).
 -- 4. @datadir@ set in the file changes the data directory, but no other
 --    file is read from it. The network's folder is under it.
 -- 5. The RPC: @rpcconnect@ (127.0.0.1 by default, with a port or not),
@@ -89,6 +90,43 @@
 -- Nothing is created, changed or removed: Bitcoin Cash Node's
 -- @bitcoin-cli@ creates the data directory when it is missing, and this
 -- module does not.
+--
+-- = The network the files choose
+--
+-- A program that is told no network, such as Haskoin Store started with no
+-- option, follows the node that runs: 'findDefaultNode' is the node that
+-- @bitcoin-cli@ of a kind talks to when run with no argument at all, and
+-- 'findLocalNode' of that network gives the same t'LocalNode'. Both nodes
+-- choose the network the same way (@GetChainArg@ of
+-- @src\/common\/args.cpp@ of Core, @GetChainName@ of
+-- @src\/util\/system.cpp@ of Bitcoin Cash Node, called by @AppInitRPC@ of
+-- @src\/bitcoin-cli.cpp@ through @SelectBaseParams@):
+--
+-- * from the options of the network in the default section only: a
+--   @regtest=1@ under @[regtest]@ chooses nothing, and main is taken;
+-- * each flag by its last value (@regtest=1@ then @regtest=0@ is off),
+--   where every other option takes its first;
+-- * more than one network chosen is an error of both ('ChainConflict'),
+--   and so, in Core, is @chain=@ with any flag, even @chain=main@;
+-- * the main file is read first, its network decides which section's
+--   @includeconf@ is read, and the network is chosen again on all the
+--   files: an included file may choose it, and the node follows. Its
+--   @bitcoin-cli@ reads no included file and would stay on main; this
+--   module follows the node, as everywhere else.
+--
+-- They differ in the names: Core knows @testnet@, @testnet4@, @signet@,
+-- @regtest@ and @chain=NAME@ (any of @main@, @test@, @testnet4@,
+-- @signet@, @regtest@, its first value winning; another name is refused,
+-- 'UnknownChain'); Bitcoin Cash Node knows @testnet@, @testnet4@,
+-- @scalenet@, @chipnet@ and @regtest@, and no @chain@. Both
+-- @bitcoin-cli@ pass over an option that they do not know, and so does
+-- Core's node, so @chipnet=1@ is main for Core, and @signet=1@ or
+-- @chain=regtest@ main for Bitcoin Cash Node's @bitcoin-cli@ (its node
+-- refuses such a file and does not start). The section of testnet4 is
+-- @[testnet4]@ for Core and @[test4]@ for Bitcoin Cash Node, and its port
+-- 48332 and 28332. This is why the kind is an argument, and why
+-- 'findDefaultNodes' gives the reading of each kind: the probe of a
+-- reading says which node answers there.
 --
 -- = What is not handled
 --
@@ -284,14 +322,14 @@ findLocalNode env want = findNode env want.kind (Just want.chain)
 -- argument at all would talk to, with the same data directory, section of
 -- the network, port and credentials. It is 'findLocalNode' of that network
 -- whenever the files choose one that the node runs, with 'arguments' empty;
--- the rules of the files are the same code (see the head of the module,
--- "The network the files choose").
+-- the rules of the files are the same code (see the head of the module on
+-- the network that the files choose).
 --
 -- The kind is given because the two nodes read @bitcoin.conf@ by different
 -- rules: Core knows @chain=@ and @signet=1@, Bitcoin Cash Node knows
 -- @scalenet=1@ and @chipnet=1@, and each ignores the options of the other,
 -- so one file can choose a network for one node and main for the other.
--- What answers is then 'probeLocalNode''s to say; 'findDefaultNodes' reads
+-- What answers is then for 'probeLocalNode' to say; 'findDefaultNodes' reads
 -- the files by both rules at once. Errors: 'ChainConflict' when the files
 -- choose two networks, which both nodes refuse; 'UnknownChain' when Core's
 -- @chain=@ names no network; and those of 'findLocalNode'.

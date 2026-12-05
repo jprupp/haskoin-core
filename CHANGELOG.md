@@ -278,6 +278,17 @@ instances besides `Serial`.
   syntax. Checked offline and against both nodes in Podman, with the
   node's own `bitcoin-cli`. Two new dependencies, `directory` and
   `filepath`, both shipped with GHC.
+- **`findDefaultNode`, the user's node with no network given,** in
+  `Haskoin.Bitcoind.Local`: the node that `bitcoin-cli` of a kind run
+  with no argument talks to, on the network that `bitcoin.conf` and its
+  included files choose by that node's rules (main when they choose none;
+  two networks refused, as by the node), with the data directory, section,
+  port and credentials of that network. It equals `findLocalNode` of that
+  network, whose search it shares. `findDefaultNodes` gives the reading of
+  each kind, Bitcoin Core first, since one file can choose a network for one
+  node and main for the other (`chipnet=1`); `chainOfName` in
+  `Haskoin.Bitcoind.Config` turns the `chain` of a probe back into a
+  `Chain`.
 - **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
   addresses of an extended key and of a public key hold, and
   **`indicesFrom`**, the indices of the lists of children.

@@ -56,3 +56,9 @@ module headers.
 - `LocalNodes.hs` runs one regtest node per home in one container (`sh -c`, the
   temp folder mounted at the same path with `:z`); ready when every `-debuglogfile`
   has "Done loading", which both nodes log after the RPC warmup ends.
+- No network given (`findDefaultNode`): the network flags are read from the default section only, each by its
+  last value; the main file's network picks whose `includeconf` is read, then it is chosen again on all files
+  (`ReadConfigFiles`, both nodes). The node's names, ports and sections differ: see the module head of `Local`.
+- Core's node reads its file with `ignore_invalid_keys` true (`common/init.cpp`), Bitcoin Cash Node's with false
+  (`bitcoind.cpp`): a Core-only option (`chain=`, `signet=`) stops a Bitcoin Cash Node; its cli passes over it.
+- In `LocalNodes.hs`, the homes started by their file alone are those whose resolution has `arguments` empty.

@@ -1311,6 +1311,31 @@ main = do
         other -> T.putStrLn (describeProbe other)
 ```
 
+A program that is told no network at all asks for the node that runs:
+`findDefaultNode env kind` is the node that `bitcoin-cli` of that kind
+talks to when run with no argument, on the network that `bitcoin.conf`
+chooses (`regtest=1`, `chain=testnet4`, `chipnet=1`..., in the default
+section or in an included file), main when it chooses none, with that
+network's section, port and cookie; two networks chosen at once are
+refused, as the nodes refuse them. The kind stays an argument because the
+two nodes know different options: `chipnet=1` chooses a network for
+Bitcoin Cash Node and nothing for Bitcoin Core, which takes main.
+`findDefaultNodes env` reads the files by both nodes' rules; probe each
+reading, and the one that answers says which node runs:
+
+```haskell
+import Haskoin.Bitcoind.Local
+
+followWhatRuns :: IO (Maybe (LocalNode, NodeFacts))
+followWhatRuns = do
+  env <- currentEnvironment
+  readings <- findDefaultNodes env
+  probes <- mapM (\node -> (,) node <$> probeLocalNode node) [n | (_, Right n) <- readings]
+  return $ case [(n, f) | (n, Answering f) <- probes] of
+    found : _ -> Just found
+    [] -> Nothing
+```
+
 Nothing is written in the node's data directory, and the password never
 appears in an error. The search does not look at the running processes: a
 node of the user is one that runs from the data directory in the user's
