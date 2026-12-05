@@ -15,6 +15,7 @@ import Data.Aeson.Types (parseMaybe)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
+import Data.Default (def)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (Serial, serialize)
 import Data.HashMap.Strict qualified as HashMap
@@ -96,6 +97,34 @@ spec = do
     marshalLaws arbitraryBinfoUnspent
     marshalLaws arbitraryBinfoRawAddr
     marshalLaws arbitraryBinfoMempool
+
+  describe "Blockchain.info multiaddr" $ do
+    let cashNets = filter ((== BitcoinCash) . (.chain)) allNets
+        firstAddress net m = case marshalValue net m of
+          A.Object o -> case KeyMap.lookup "addresses" o of
+            Just (A.Array as) | [A.Object b] <- foldr (:) [] as -> KeyMap.lookup "address" b
+            _ -> Nothing
+          _ -> Nothing
+        multiAddr a cashAddr =
+          BinfoMultiAddr
+            { addresses = [BinfoAddrBalance a 1 2 1 1],
+              wallet = BinfoWallet 1 1 1 2 1,
+              txs = [],
+              info = BinfoInfo 0 1 def def (BinfoBlockInfo (BlockHash (sha256 B.empty)) 1 1 1),
+              recommendFee = True,
+              cashAddr
+            }
+    it "writes legacy addresses on every network of Bitcoin Cash when not asked for CashAddr" $
+      forM_ cashNets $ \net -> do
+        let a = PubKeyAddress (ripemd160 B.empty)
+        firstAddress net (multiAddr a False) `shouldBe` A.String <$> addrToBase58 net a
+        firstAddress net (multiAddr a True) `shouldBe` A.String <$> addrToText net a
+        parseMaybe (unmarshalValue net) (marshalValue net (multiAddr a False)) `shouldBe` Just (multiAddr a False)
+    it "writes on mainnet the bytes that it wrote through btc" $
+      forAll (arbitraryBinfoMultiAddr bch) $ \m ->
+        let legacy = m {cashAddr = False} :: BinfoMultiAddr
+         in encodingToLazyByteString (marshalEncoding bch legacy)
+              === encodingToLazyByteString (marshalEncoding btc legacy)
 
   describe "Token balance" $ do
     let balance = zeroTokenBalance (PubKeyAddress (ripemd160 B.empty)) (TxHash (sha256 B.empty))

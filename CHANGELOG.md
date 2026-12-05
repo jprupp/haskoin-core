@@ -769,6 +769,18 @@ instances besides `Serial`.
 
 ### Fixed
 
+- **`/blockchain/multiaddr` writes legacy addresses on every network of
+  Bitcoin Cash when it is asked to, not only on mainnet.** The encoder of
+  `BinfoMultiAddr` switched to the legacy form of Base58 when `cashAddr`
+  was false only on mainnet `bch`, by comparing the network with it; the
+  test networks and regtest of Bitcoin Cash wrote CashAddr anyway. The
+  chain of the network (its `chain` field) decides now. **This changes
+  the answers on the test networks and regtest of Bitcoin Cash**, which now
+  write legacy addresses with their own prefixes where they wrote CashAddr;
+  mainnet writes the same bytes as before. The parser already read either
+  form. The generators of the specs only made answers in CashAddr on
+  Bitcoin Cash, which is why no test saw it; they now make both, on every
+  network.
 - **The JSON parser of `TokenBalance` reads its amounts exactly as they
   are written.** It read them with `readMaybe`, which took `"-1"` as
   18446744073709551615, and spaces around, a wrong amount with no error.

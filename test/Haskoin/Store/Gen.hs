@@ -42,7 +42,6 @@ module Haskoin.Store.Gen
 where
 
 import Data.ByteString qualified as B
-import Data.Maybe (isJust)
 import Data.String.Conversions (cs)
 import Haskoin
 import Haskoin.Store.Data
@@ -377,13 +376,19 @@ instance Arbitrary BinfoTxId where
 
 arbitraryBinfoMultiAddr :: Network -> Gen BinfoMultiAddr
 arbitraryBinfoMultiAddr net = do
-  b <- arbitraryBinfoBalance net
+  -- on Bitcoin Cash the answer is in CashAddr or in the legacy form, which
+  -- has only the addresses of Base58: those of public key and script hashes
+  cashAddr <- if net.chain == BitcoinCash then arbitrary else return False
+  let addrs
+        | net.chain == BitcoinCash && not cashAddr =
+            oneof [arbitraryPubKeyAddress, arbitraryScriptAddress]
+        | otherwise = arbitraryAddress net
+  b <- binfoBalanceOf addrs
   let addresses = [b]
   wallet <- arbitrary
-  txs <- small (arbitraryBinfoTx net)
+  txs <- small (binfoTxOf addrs)
   info <- arbitrary
   recommendFee <- arbitrary
-  let cashAddr = isJust net.cashAddrPrefix
   return BinfoMultiAddr {..}
 
 arbitraryBinfoRawAddr :: Network -> Gen BinfoRawAddr
@@ -405,8 +410,12 @@ instance Arbitrary BinfoShortBal where
   arbitrary = BinfoShortBal <$> arbitrary <*> arbitrary <*> arbitrary
 
 arbitraryBinfoBalance :: Network -> Gen BinfoBalance
-arbitraryBinfoBalance net = do
-  address <- arbitraryAddress net
+arbitraryBinfoBalance = binfoBalanceOf . arbitraryAddress
+
+-- | 'arbitraryBinfoBalance' with addresses of the generator given.
+binfoBalanceOf :: Gen Address -> Gen BinfoBalance
+binfoBalanceOf addrs = do
+  address <- addrs
   txs <- arbitrary
   received <- arbitrary
   sent <- arbitrary
@@ -446,11 +455,15 @@ arbitraryBinfoBlock net = do
   return BinfoBlock {..}
 
 arbitraryBinfoTx :: Network -> Gen BinfoTx
-arbitraryBinfoTx net = do
+arbitraryBinfoTx = binfoTxOf . arbitraryAddress
+
+-- | 'arbitraryBinfoTx' with addresses of the generator given.
+binfoTxOf :: Gen Address -> Gen BinfoTx
+binfoTxOf addrs = do
   txid <- arbitraryTxHash
   version <- arbitrary
-  inputs <- small1 (arbitraryBinfoTxInput net)
-  outputs <- small1 (arbitraryBinfoTxOutput net)
+  inputs <- small1 (binfoTxInputOf addrs)
+  outputs <- small1 (binfoTxOutputOf addrs)
   let inputCount = fromIntegral $ length inputs
       outputCount = fromIntegral $ length outputs
   size <- arbitrary
@@ -468,16 +481,24 @@ arbitraryBinfoTx net = do
   return BinfoTx {..}
 
 arbitraryBinfoTxInput :: Network -> Gen BinfoTxInput
-arbitraryBinfoTxInput net = do
+arbitraryBinfoTxInput = binfoTxInputOf . arbitraryAddress
+
+-- | 'arbitraryBinfoTxInput' with addresses of the generator given.
+binfoTxInputOf :: Gen Address -> Gen BinfoTxInput
+binfoTxInputOf addrs = do
   sequence <- arbitrary
   witness <- B.pack <$> listOf arbitrary
   script <- B.pack <$> listOf arbitrary
   index <- arbitrary
-  output <- arbitraryBinfoTxOutput net
+  output <- binfoTxOutputOf addrs
   return BinfoTxInput {..}
 
 arbitraryBinfoTxOutput :: Network -> Gen BinfoTxOutput
-arbitraryBinfoTxOutput net = do
+arbitraryBinfoTxOutput = binfoTxOutputOf . arbitraryAddress
+
+-- | 'arbitraryBinfoTxOutput' with addresses of the generator given.
+binfoTxOutputOf :: Gen Address -> Gen BinfoTxOutput
+binfoTxOutputOf addrs = do
   typ <- arbitrary
   spent <- arbitrary
   value <- arbitrary
@@ -485,8 +506,9 @@ arbitraryBinfoTxOutput net = do
   txidx <- arbitrary
   script <- B.pack <$> listOf arbitrary
   spenders <- arbitrary
-  address <- arbitraryMaybe (arbitraryAddress net)
-  xpub <- arbitraryMaybe $ arbitraryBinfoXPubPath net
+  address <- arbitraryMaybe addrs
+  -- the path of a key is the same on every network
+  xpub <- arbitraryMaybe $ arbitraryBinfoXPubPath btc
   return BinfoTxOutput {..}
 
 instance Arbitrary BinfoSpender where

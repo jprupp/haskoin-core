@@ -131,7 +131,9 @@ binfoTxIdJson =
     described "A transaction id, or its short number" (anyOf [txHashSchema, word64Schema])
 
 -- | The answer of @\/blockchain\/multiaddr@. @cash_addr@ is written, and
--- true, only when the addresses are in CashAddr.
+-- true, only when the addresses are in CashAddr; without it, on every
+-- network of Bitcoin Cash, they are in the legacy form of Base58. Both are
+-- strings to the schema.
 binfoMultiAddrJson :: Network -> Json BinfoMultiAddr
 binfoMultiAddrJson net =
   marshalled "BinfoMultiAddr" schema net

@@ -3470,7 +3470,8 @@ data BinfoMultiAddr = BinfoMultiAddr
     info :: !BinfoInfo,
     -- | always 'True'
     recommendFee :: !Bool,
-    -- | addresses are shown in CashAddr format
+    -- | addresses are shown in CashAddr format; on a network of Bitcoin
+    -- Cash, 'False' writes them in the legacy form of Base58
     cashAddr :: !Bool
   }
   deriving (Eq, Show, Generic, NFData)
@@ -3486,7 +3487,7 @@ instance MarshalJSON Network BinfoMultiAddr where
       ]
         ++ ["cash_addr" .= True | m.cashAddr]
     where
-      net = if not m.cashAddr && net' == bch then btc else net'
+      net = binfoAddressNetwork m.cashAddr net'
 
   unmarshalValue net =
     A.withObject "BinfoMultiAddr" $ \o -> do
@@ -3509,7 +3510,23 @@ instance MarshalJSON Network BinfoMultiAddr where
           if m.cashAddr then "cash_addr" `A.pair` A.bool True else mempty
         ]
     where
-      net = if not m.cashAddr && net' == bch then btc else net'
+      net = binfoAddressNetwork m.cashAddr net'
+
+-- | The network to write the addresses of a t'BinfoMultiAddr' for: on a
+-- network of Bitcoin Cash, when the answer is not in CashAddr, the same
+-- network without its CashAddr prefix, which writes the legacy form of
+-- Base58 with the prefixes of the network; else the network itself.
+--
+-- The chain decides, so that the test networks and regtest of Bitcoin Cash
+-- write the legacy form as mainnet does. Up to haskoin-core 4.0.0 only
+-- mainnet did, by comparing the network with @bch@, and the others wrote
+-- CashAddr whatever was asked. On mainnet the bytes are those it wrote,
+-- through @btc@, which has the same prefixes: an address with no Base58
+-- form (a P2SH32 or a token-aware address) is @null@ in both.
+binfoAddressNetwork :: Bool -> Network -> Network
+binfoAddressNetwork cashAddr net
+  | net.chain == BitcoinCash && not cashAddr = net {cashAddrPrefix = Nothing}
+  | otherwise = net
 
 -- | Response of @\/blockchain\/rawaddr\/:addr@.
 data BinfoRawAddr = BinfoRawAddr
