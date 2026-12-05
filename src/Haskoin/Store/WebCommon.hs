@@ -241,150 +241,193 @@ data ProxyBox = forall p. (Param p) => ProxyBox !(Proxy p)
 
 -- | Request for a block by hash: @GET \/block\/:block@.
 data GetBlock = GetBlock !BlockHash !NoTx
+  deriving (Eq, Show)
 
 -- | Request for several blocks by hash: @GET \/blocks?blocks=…@.
 data GetBlocks = GetBlocks ![BlockHash] !NoTx
+  deriving (Eq, Show)
 
 -- | Request for a block by hash, serialized as in the peer-to-peer protocol: @GET \/block\/:block\/raw@.
 newtype GetBlockRaw = GetBlockRaw BlockHash
+  deriving (Eq, Show)
 
 -- | Request for the best block: @GET \/block\/best@.
 newtype GetBlockBest = GetBlockBest NoTx
+  deriving (Eq, Show)
 
 -- | Request for the best block, serialized: @GET \/block\/best\/raw@.
 data GetBlockBestRaw = GetBlockBestRaw
+  deriving (Eq, Show)
 
 -- | Request for the best block and its ancestors, up to 100 blocks: @GET \/block\/latest@.
 newtype GetBlockLatest = GetBlockLatest NoTx
+  deriving (Eq, Show)
 
 -- | Request for the blocks at a height: @GET \/block\/height\/:height@.
 data GetBlockHeight = GetBlockHeight !HeightParam !NoTx
+  deriving (Eq, Show)
 
 -- | Request for the blocks at several heights: @GET \/block\/heights?heights=…@.
 data GetBlockHeights = GetBlockHeights !HeightsParam !NoTx
+  deriving (Eq, Show)
 
 -- | Request for the blocks at a height, serialized: @GET \/block\/height\/:height\/raw@.
 newtype GetBlockHeightRaw = GetBlockHeightRaw HeightParam
+  deriving (Eq, Show)
 
 -- | Request for the last block with a timestamp at or before a time: @GET \/block\/time\/:time@.
 data GetBlockTime = GetBlockTime !TimeParam !NoTx
+  deriving (Eq, Show)
 
 -- | Request for the last block with a timestamp at or before a time, serialized: @GET \/block\/time\/:time\/raw@.
 newtype GetBlockTimeRaw = GetBlockTimeRaw TimeParam
+  deriving (Eq, Show)
 
 -- | Request for the first block with a median time past at or after a time: @GET \/block\/mtp\/:time@.
 data GetBlockMTP = GetBlockMTP !TimeParam !NoTx
+  deriving (Eq, Show)
 
 -- | Request for the first block with a median time past at or after a time,
 -- serialized: @GET \/block\/mtp\/:time\/raw@.
 newtype GetBlockMTPRaw = GetBlockMTPRaw TimeParam
+  deriving (Eq, Show)
 
 -- Transactions
 
 -- | Request for a transaction: @GET \/transaction\/:txid@.
 newtype GetTx = GetTx TxHash
+  deriving (Eq, Show)
 
 -- | Request for several transactions: @GET \/transactions?txids=…@.
 newtype GetTxs = GetTxs [TxHash]
+  deriving (Eq, Show)
 
 -- | Request for a transaction, serialized: @GET \/transaction\/:txid\/raw@.
 newtype GetTxRaw = GetTxRaw TxHash
+  deriving (Eq, Show)
 
 -- | Request for several transactions, serialized: @GET \/transactions\/raw?txids=…@.
 newtype GetTxsRaw = GetTxsRaw [TxHash]
+  deriving (Eq, Show)
 
 -- | Request for the transactions of a block: @GET \/transactions\/block\/:block@.
 newtype GetTxsBlock = GetTxsBlock BlockHash
+  deriving (Eq, Show)
 
 -- | Request for the transactions of a block, serialized: @GET \/transactions\/block\/:block\/raw@.
 newtype GetTxsBlockRaw = GetTxsBlockRaw BlockHash
+  deriving (Eq, Show)
 
 -- | Request for whether any ancestor of a transaction is a coinbase confirmed
 -- after a height, or null if it cannot be computed within limits:
 -- @GET \/transaction\/:txid\/after\/:height@.
 data GetTxAfter = GetTxAfter !TxHash !HeightParam
+  deriving (Eq, Show)
 
 -- | Request to broadcast a transaction: @POST \/transactions@.
 newtype PostTx = PostTx Tx
+  deriving (Eq, Show)
 
 -- | Request for hashes of mempool transactions, newest first: @GET \/mempool@.
 data GetMempool = GetMempool !(Maybe LimitParam) !OffsetParam
+  deriving (Eq, Show)
 
 -- | Request for stream of new blocks and mempool transactions: @GET \/events@.
 data GetEvents = GetEvents
+  deriving (Eq, Show)
 
 -- Address
 
 -- | Request for transactions of an address: @GET \/address\/:address\/transactions@.
 data GetAddrTxs = GetAddrTxs !Address !LimitsParam
+  deriving (Eq, Show)
 
 -- | Request for transactions of several addresses: @GET \/address\/transactions?addresses=…@.
 data GetAddrsTxs = GetAddrsTxs ![Address] !LimitsParam
+  deriving (Eq, Show)
 
 -- | Request for full transactions of an address: @GET \/address\/:address\/transactions\/full@.
 data GetAddrTxsFull = GetAddrTxsFull !Address !LimitsParam
+  deriving (Eq, Show)
 
 -- | Request for full transactions of several addresses: @GET \/address\/transactions\/full?addresses=…@.
 data GetAddrsTxsFull = GetAddrsTxsFull ![Address] !LimitsParam
+  deriving (Eq, Show)
 
 -- | Request for balance of an address: @GET \/address\/:address\/balance@.
 newtype GetAddrBalance = GetAddrBalance Address
+  deriving (Eq, Show)
 
 -- | Request for balances of several addresses: @GET \/address\/balances?addresses=…@.
 newtype GetAddrsBalance = GetAddrsBalance [Address]
+  deriving (Eq, Show)
 
 -- | Request for unspent outputs of an address: @GET \/address\/:address\/unspent@.
 data GetAddrUnspent = GetAddrUnspent !Address !LimitsParam
+  deriving (Eq, Show)
 
 -- | Request for unspent outputs of several addresses: @GET \/address\/unspent?addresses=…@.
 data GetAddrsUnspent = GetAddrsUnspent ![Address] !LimitsParam
+  deriving (Eq, Show)
 
 -- | Request for the token balances of an address, one per category
 -- (CashTokens): @GET \/address\/:address\/tokens@.
 newtype GetAddrTokens = GetAddrTokens Address
+  deriving (Eq, Show)
 
 -- Tokens
 
 -- | Request for the holders of the tokens of a category, one token balance
 -- per address: @GET \/token\/:category\/holders@.
 data GetTokenHolders = GetTokenHolders !TxHash !(Maybe LimitParam) !OffsetParam
+  deriving (Eq, Show)
 
 -- | Request for the unspent outputs that hold tokens of a category:
 -- @GET \/token\/:category\/unspent@.
 data GetTokenUnspent = GetTokenUnspent !TxHash !LimitsParam
+  deriving (Eq, Show)
 
 -- | Request for the transactions that touch tokens of a category:
 -- @GET \/token\/:category\/transactions@.
 data GetTokenTxs = GetTokenTxs !TxHash !LimitsParam
+  deriving (Eq, Show)
 
 -- XPubs
 
 -- | Request for summary of an extended public key: @GET \/xpub\/:xpub@.
 data GetXPub = GetXPub !XPubKey !Store.DeriveType !NoCache
+  deriving (Eq, Show)
 
 -- | Request for transactions of an extended public key: @GET \/xpub\/:xpub\/transactions@.
 data GetXPubTxs = GetXPubTxs !XPubKey !Store.DeriveType !LimitsParam !NoCache
+  deriving (Eq, Show)
 
 -- | Request for full transactions of an extended public key: @GET \/xpub\/:xpub\/transactions\/full@.
 data GetXPubTxsFull = GetXPubTxsFull !XPubKey !Store.DeriveType !LimitsParam !NoCache
+  deriving (Eq, Show)
 
 -- | Request for balances of the used addresses of an extended public key: @GET \/xpub\/:xpub\/balances@.
 data GetXPubBalances = GetXPubBalances !XPubKey !Store.DeriveType !NoCache
+  deriving (Eq, Show)
 
 -- | Request for unspent outputs of an extended public key: @GET \/xpub\/:xpub\/unspent@.
 data GetXPubUnspent = GetXPubUnspent !XPubKey !Store.DeriveType !LimitsParam !NoCache
+  deriving (Eq, Show)
 
 -- | Request to remove an extended public key from the cache: @DELETE \/xpub\/:xpub@.
 data DelCachedXPub = DelCachedXPub !XPubKey !Store.DeriveType
+  deriving (Eq, Show)
 
 -- Health
 
 -- | Request for health of the store: @GET \/health@.
 data GetHealth = GetHealth
+  deriving (Eq, Show)
 
 -- | Request for the state of the database of the store, as typed numbers:
 -- @GET \/dbstats@. See t'Haskoin.Store.Data.DbStats'.
 data GetDbStats = GetDbStats
+  deriving (Eq, Show)
 
 ------------
 -- Blocks --

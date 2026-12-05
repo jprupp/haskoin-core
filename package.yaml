@@ -125,6 +125,11 @@ tests:
       - temporary >= 1.3
       # the validator of the schemas of the JSON codecs (Warpy.Schema)
       - warpy >= 0.1.0
+      # the store's swagger.yaml, which ApiSpec compares the endpoints with,
+      # and the validator of the OpenAPI file that it runs
+      - yaml >= 0.11
+      - process >= 1.6
+      - http-types >= 0.12
 benchmarks:
   bench:
     main: Bench.hs

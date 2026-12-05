@@ -192,6 +192,21 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- **`Haskoin.Store.Api`: every endpoint of the API of Haskoin Store as a
+  value of warpy**, by area (`Blocks`, `Transactions`, `Addresses`,
+  `XPubs`, `Mempool`, `Health`, `Events`, `Binfo`), with `storeApi`, the list
+  of them all, and `storeOpenApi`, the OpenAPI file made from it. A program
+  that calls the store no longer needs haskoin-store. The inputs are the
+  request types of `Haskoin.Store.WebCommon`, which now derive `Eq` and
+  `Show`; the specs hold each endpoint to the request of the old client,
+  the file to the official schemas of OpenAPI 3.1, and its paths and
+  parameters to the store's `swagger.yaml`, a copy of which is in
+  `test/data`. `Haskoin.Store.Api.Errors` holds the one error type of the
+  API, and `Haskoin.Store.Api.Docs` the words of the documentation, moved
+  out of `swagger.yaml`. Before a request is sent, an empty list that the
+  server requires to have an item is refused, and so is a transaction with
+  witnesses on a network without SegWit; the old client sent both, and the
+  server answered an error.
 - **`Haskoin.Store.Api.Json` and `Haskoin.Store.Api.Json.Binfo`: the JSON
   of the API of Haskoin Store as codecs of warpy, with schemas.** One codec
   for each type of `Haskoin.Store.Data` that travels in JSON, those of the

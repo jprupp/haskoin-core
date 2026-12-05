@@ -1548,6 +1548,39 @@ encodeJson (transactionJson btc) tx
 conforms (transactionJson btc) tx -- => []
 ```
 
+**The endpoints.** `Haskoin.Store.Api` holds every endpoint of the store
+as a value of warpy (`Endpoint`), so that a program that calls the store
+never compiles haskoin-store: one module for each area (`.Blocks`,
+`.Transactions`, `.Addresses` with the tokens, `.XPubs`, `.Mempool`,
+`.Health`, `.Events` with its WebSocket, `.Binfo`), and `storeApi`, the
+list of them all in the order of the store's documentation, from which
+`storeOpenApi` makes the OpenAPI file. The inputs are the request types of
+`Haskoin.Store.WebCommon`, and the specs hold each endpoint to the old
+client: the same method, path and query for every generated request. An
+endpoint whose codecs depend on the network is a function of it, and one
+that gives pages also takes the limits of the server (`ApiLimits`), which
+only its documentation states; a client passes `unknownLimits`. The errors
+of the API are one type, `ApiError` of `Haskoin.Store.Api.Errors`: an
+`Except` of the store, or one of the answers that the store writes by hand
+(a wallet not ready, 429 with `Retry-After`; a reading that failed, 503; a
+transaction replaced, 410), with their bytes. The words of the
+documentation, moved out of the store's `swagger.yaml`, are in
+`Haskoin.Store.Api.Docs`, its examples of answers as values. Two things
+change on the wire, both refusals before a request is sent: a list that
+the server requires to have an item, when it is empty, and a transaction
+with witnesses on a network without SegWit; and a wrong method is answered
+405 by the server, which the owner approved.
+
+```haskell
+import Haskoin (bch)
+import Haskoin.Store.Api.Blocks (getBlock)
+import Haskoin.Store.WebCommon (GetBlock (..), NoTx (..))
+import Warpy (renderRequest)
+
+-- the request of the old client: GET /block/<hash>?notx=true
+renderRequest (getBlock bch).request (GetBlock hash (NoTx True))
+```
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -1568,6 +1601,9 @@ modules you need, or to import it qualified.
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
 | `Haskoin.Network`                      | Network constants, compact sizes, Bloom filters                       |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
+| `Haskoin.Store.Api`                    | The endpoints of the store's API as values of warpy (separate import) |
+| `Haskoin.Store.Api.Errors`             | The one error type of the store's API and its codec (separate)        |
+| `Haskoin.Store.Api.Docs`               | The words of the store's documentation, as values (separate)          |
 | `Haskoin.Store.Api.Json`               | The JSON of the store's API as warpy codecs, with schemas (separate)  |
 | `Haskoin.Store.Api.Json.Binfo`         | The same for its Blockchain.info API (separate import)                |
 | `Haskoin.Store.Api.Params`             | The parameters of the store's API as codecs of warpy (separate)       |

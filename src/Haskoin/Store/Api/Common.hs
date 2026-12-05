@@ -1,0 +1,125 @@
+{-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE NoFieldSelectors #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- |
+-- Module      : Haskoin.Store.Api.Common
+-- Copyright   : (c) Haskoin Developers
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- What the endpoints of the API of Haskoin Store share: the limits of a
+-- server that its documentation states (the type t'ApiLimits'), the parameters of a
+-- page of results, the flag that leaves out the transactions of a block,
+-- the derivation of the addresses of an extended public key as the store's
+-- routes read it, and the responses in JSON.
+--
+-- = Limits are an argument
+--
+-- How many results a page has at most, and by default, is the server's
+-- setting: the client sends a number, and the server cuts it down. The
+-- documentation of a server can still state its limits, so the endpoints
+-- take them as an argument, as warpy's design says of what is known when a
+-- program starts; a client that does not know them passes 'unknownLimits',
+-- and the wire is the same either way.
+module Haskoin.Store.Api.Common
+  ( -- * Limits
+    ApiLimits (..),
+    unknownLimits,
+
+    -- * Pieces of requests
+    pageRequest,
+    noTxRequest,
+    xPubDeriveCodec,
+
+    -- * Responses
+    jsonAnswer,
+    listAnswer,
+  )
+where
+
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Word (Word32)
+import Haskoin.Network.Data (Network (..))
+import Haskoin.Store.Api.Docs (ParamText (..), explained)
+import Haskoin.Store.Api.Docs.Native (heightParamDoc, limitParamDoc, notxParamDoc, offsetParamDoc)
+import Haskoin.Store.Api.Params (deriveCodec, limitCodec, noTxCodec, offsetCodec, startCodec)
+import Haskoin.Store.Data (DeriveType (..), textToDeriveType)
+import Haskoin.Store.WebCommon (LimitsParam (..), NoTx (..), OffsetParam (..))
+import Warpy.Codec (Codec (..))
+import Warpy.Json (Json)
+import Warpy.Request (Request, defaulted, optional)
+import Warpy.Response (Response, json, jsonList)
+
+-- | The limits of a server, as its documentation states them: each
+-- 'Nothing' when it is not known, or the server has none.
+data ApiLimits = ApiLimits
+  { -- | the most items of a list in an answer
+    maxItems :: !(Maybe Word32),
+    -- | the most full transactions in an answer
+    maxFullItems :: !(Maybe Word32),
+    -- | the items of a list when the request gives no limit
+    defItems :: !(Maybe Word32),
+    -- | the largest offset of a page
+    maxOffset :: !(Maybe Word32)
+  }
+  deriving stock (Eq, Show)
+
+-- | The limits of a server that a client does not know.
+unknownLimits :: ApiLimits
+unknownLimits = ApiLimits Nothing Nothing Nothing Nothing
+
+-- | The parameters of a page of results, @limit@, @offset@ and @height@ (the
+-- start), as the store reads them; whether its items are full
+-- transactions, which have a maximum of their own. The client leaves out an
+-- offset of zero, as the store's client does.
+pageRequest :: ApiLimits -> Bool -> Request LimitsParam LimitsParam
+pageRequest lims full =
+  LimitsParam
+    <$> explained (limits limitParamDoc) (\c -> optional "limit" c (.limit)) limitCodec
+    <*> explained offsetParamDoc (\c -> defaulted "offset" (OffsetParam 0) c (.offset)) offsetCodec
+    <*> explained heightParamDoc (\c -> optional "height" c (.start)) startCodec
+  where
+    most = if full then maybe lims.maxItems Just lims.maxFullItems else lims.maxItems
+    limits p =
+      p
+        { about =
+            T.unlines
+              ( [T.strip p.about]
+                  <> [" This server gives " <> count m <> " at most." | Just m <- [most]]
+                  <> [" It gives " <> count d <> " when no limit is given." | Just d <- [lims.defItems]]
+              )
+        }
+    count n = T.pack (show n)
+
+-- | @notx@: leave out the transactions of a block but its coinbase. The
+-- client leaves it out when false.
+noTxRequest :: (i -> NoTx) -> Request i NoTx
+noTxRequest sel = explained notxParamDoc (\c -> defaulted "notx" (NoTx False) c sel) noTxCodec
+
+-- | The type of the addresses of an extended public key, as the store's
+-- routes of extended keys read it: as 'deriveCodec' writes it and refuses,
+-- but read on a network without SegWit as legacy whatever the text names,
+-- as the store's @readDerive@ does.
+xPubDeriveCodec :: Network -> Codec DeriveType
+xPubDeriveCodec net = c {parse = parseIt}
+  where
+    c = deriveCodec net
+    parseIt t
+      | net.segWit = c.parse t
+      | otherwise = case textToDeriveType t of
+          Just _ -> Right DeriveNormal
+          Nothing -> Left ("not legacy, normal, compat or segwit: " <> t :: Text)
+
+-- | An answer in JSON, as the store's native endpoints send it.
+jsonAnswer :: Json o -> Response o
+jsonAnswer = json
+
+-- | A list in JSON, which the store may send while it reads it.
+listAnswer :: Json a -> Response [a]
+listAnswer = jsonList

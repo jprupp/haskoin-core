@@ -33,6 +33,24 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
 - `codecLaws` and `codecMarshalLaws` of `test/Haskoin/Store/Laws.hs` check a
   codec: `conforms`, and the bytes against the store's encoder.
 
+## Endpoints
+
+- `Docs/Native.hs` and `Docs/Binfo.hs` are generated from the store's
+  `swagger.yaml` (one `OpDoc` per operation, one `ParamText` per parameter);
+  a change of its words is made there by hand, and `ApiSpec` checks that every
+  example answer of it decodes (`answerProblems`) on some network.
+- `ApiSpec` compares each endpoint with the old client through
+  `ApiResource` (`queryPath`, `queryParams`, `encodeParam`); the request
+  types of `WebCommon.hs` derive `Eq` and `Show` for it and for
+  `requestRoundTrips`.
+- `openApi` writes a second operation `<id>_post` for `alsoPost`; the store's
+  `swagger.yaml` lists none, so `onlyHere` of `ApiSpec` names them. Never
+  `alsoPost` on `GET /transactions`: `POST /transactions` is the publication.
+- Two schemas of one name (an answer's schema reused under `described`) fail
+  `openApi` with "two schemas are named X": reuse the `Json`'s schema as is.
+- The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its
+  `test/data/oas-3.1-*.json`, copied; it needs python3 and `jsonschema`.
+
 ## Tests
 
 - `haskell-dev test` refuses `--qc-max-success`. For more cases, build, then
