@@ -60,6 +60,7 @@ import Haskoin.Block (blockHashToHex)
 import Haskoin.Crypto (Hash160)
 import Haskoin.Crypto.Keys (PublicKey, xPubExport, xPubImport)
 import Haskoin.Network.Data (Network (..))
+import Haskoin.Store.Api.Common (decimalNatural)
 import Haskoin.Store.Api.Json (addressSchema, blockHashSchema, txHashSchema, xPubSchema)
 import Haskoin.Store.Data
   ( BinfoAddr (..),
@@ -76,22 +77,18 @@ import Haskoin.Store.Data
 import Haskoin.Transaction (txHashToHex)
 import Haskoin.Util (decodeHex, decodeSerial, encodeHex)
 import Numeric.Natural (Natural)
-import Text.Read (readMaybe)
 import Warpy.Codec (Codec (..))
-import Warpy.Schema (anyOf, described, enum, hexString, integerBetween, string)
+import Warpy.Schema (anyOf, decimalString, described, enum, hexString, integerBetween, string)
 
 -- | A count, an offset or a number of confirmations, as the store reads
--- them (its @readNat@): an integer through Haskell's 'read', so with white
--- space around it or in parentheses, and refused when negative; written in
--- decimal.
+-- them (its @readNat@): decimal digits and nothing else
+-- ('Haskoin.Store.Api.Common.decimalNatural'); written in decimal.
 natCodec :: Codec Natural
 natCodec =
   Codec
     { name = "Natural",
-      schema = integerBetween (Just 0) Nothing,
-      parse = \t -> case readMaybe (T.unpack t) :: Maybe Integer of
-        Just n | n >= 0 -> Right (fromInteger n)
-        _ -> Left "not a whole number",
+      schema = described "Decimal digits only" decimalString,
+      parse = maybe (Left "not decimal digits") Right . decimalNatural,
       render = T.pack . show,
       refuse = const Nothing,
       examples = [10]
@@ -137,15 +134,15 @@ binfoAddrText net (BinfoAddr a) =
 binfoAddrText net (BinfoXpub x) = Right (xPubExport net x)
 
 -- | A hash of 160 bits in hexadecimal, as @\/blockchain\/q\/hashtoaddress@
--- reads it with cereal's 'Data.Serialize.decode': the first twenty bytes, and any bytes
--- after them are ignored. Written as its twenty bytes.
+-- reads it: exactly twenty bytes; another length matches no route (404),
+-- as the store answers it. Written as its twenty bytes.
 hash160Codec :: Codec Hash160
 hash160Codec =
   Codec
     { name = "Hash160",
       schema = described "A hash of 160 bits, in hexadecimal" (hexString (Just 40)),
       parse = \t ->
-        maybe (Left "not a hash of 160 bits") Right (decodeHex t >>= either (const Nothing) Just . S.decode),
+        maybe (Left "not a hash of 160 bits") Right (decodeHex t >>= either (const Nothing) Just . decodeSerial),
       render = encodeHex . S.encode,
       refuse = const Nothing,
       examples = []

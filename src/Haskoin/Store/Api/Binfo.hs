@@ -85,7 +85,7 @@ import Haskoin.Block (Block)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
-import Haskoin.Store.Api.Common (anyCaseBool, readNumCodec, xPubDeriveCodec)
+import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, xPubDeriveCodec)
 import Haskoin.Store.Api.Docs (documented, explained, postedAs)
 import Haskoin.Store.Api.Docs.Binfo qualified as D
 import Haskoin.Store.Api.Json.Binfo
@@ -426,7 +426,9 @@ data BinfoBlockHeightRequest = BinfoBlockHeightRequest
   deriving stock (Eq, Show)
 
 -- | @GET \/blockchain\/block-height\/:height@: the blocks at a height,
--- those of other chains included.
+-- those of other chains included. The height is decimal digits that fit
+-- 32 bits; anything else, @-1@ among them, matches no route (404), as the
+-- store answers it.
 getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest [BinfoBlock]
 getBinfoBlockHeight net =
   documented D.getBinfoBlockHeightDoc $
@@ -437,7 +439,7 @@ getBinfoBlockHeight net =
                  <$> explained
                    D.getBinfoBlockHeightHeightDoc
                    (\c -> capture "height" c (.height))
-                   (readNumCodec "BlockHeight")
+                   (boundedCodec "BlockHeight")
                  <*> txidIndexRequest (.txidIndex)
              )
           <* jsonOnly
@@ -446,7 +448,8 @@ getBinfoBlockHeight net =
 
 -- | What @\/blockchain\/blocks\/:milliseconds@ reads.
 newtype BinfoBlocksDayRequest = BinfoBlocksDayRequest
-  { -- | a time in milliseconds since 1970, read with Haskell's 'read'
+  { -- | a time in milliseconds since 1970: decimal digits that fit 64 bits;
+    -- anything else is not found (404), as the store answers it
     milliseconds :: Word64
   }
   deriving stock (Eq, Show)
@@ -463,7 +466,7 @@ getBinfoBlocksDay =
                  <$> explained
                    D.getBinfoBlocksDayMillisecondsDoc
                    (\c -> capture "milliseconds" c (.milliseconds))
-                   (readNumCodec "Milliseconds")
+                   (boundedCodec "Milliseconds")
              )
           <* jsonOnly
       )

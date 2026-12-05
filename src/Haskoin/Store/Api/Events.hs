@@ -49,7 +49,7 @@ import Data.Word (Word32)
 import Haskoin.Address (Address)
 import Haskoin.Crypto.Keys (XPubKey)
 import Haskoin.Network.Data (Network)
-import Haskoin.Store.Api.Common (anyCaseBool, readNumCodec, xPubDeriveCodec)
+import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, xPubDeriveCodec)
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
 import Haskoin.Store.Api.Json (eventCommandJson, eventJson)
@@ -94,7 +94,8 @@ noEvents = EventsRequest Nothing False [] Nothing [] Nothing Nothing Nothing Not
 -- | The parameters of @\/events@, as the store reads them: in the order in
 -- which its handler reads them, each refused with its words (@The
 -- parameter after is not a hash@, @Could not read parameter quiet@), so
--- that the first wrong one is answered as the store answers it. The store
+-- that the first wrong one is answered as the store answers it. The
+-- numbers are decimal digits that fit 32 bits ('boundedCodec'). The store
 -- reads @functions@, @tweak@ and @flags@ only with a @filter@; these read
 -- them always, and refuse one that is wrong without a filter, which the
 -- store ignores.
@@ -129,7 +130,7 @@ eventsRequest net =
   where
     inOrder a q as d x fu tw fl fi = EventsRequest a q as x d fi fu tw fl
     worded n = refusedWith ("Could not read parameter " <> n)
-    number d n sel = worded n (explained d (\c -> optional n c sel) (readNumCodec "Word32"))
+    number d n sel = worded n (explained d (\c -> optional n c sel) (boundedCodec "Word32"))
 
 -- | @GET \/events@: the events as a stream of lines of JSON, one event a
 -- line, for as long as the client reads ('Warpy.Client.callEach' reads

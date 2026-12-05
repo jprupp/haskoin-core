@@ -7,15 +7,21 @@
 -- | The codecs of "Haskoin.Store.Api.Params" hold to the 'Param' instances
 -- of "Haskoin.Store.WebCommon", which the store's server and client use
 -- today: the same text written for every value, the same values read from
--- every text, valid or not, and the same values refused.
+-- every text, valid or not, and the same values refused. The store's own
+-- readers of numbers and of a hash, which no class holds, have their law
+-- stated directly.
 module Haskoin.Store.Api.ParamsSpec (spec) where
 
 import Data.ByteString qualified as B
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Word (Word64)
+import Data.Word (Word32, Word64)
 import Haskoin
+import Control.Monad (forM_)
+import Data.Aeson (Value (..))
+import Haskoin.Store.Api.Binfo.Params (hash160Codec, natCodec)
+import Haskoin.Store.Api.Common (boundedCodec)
 import Haskoin.Store.Api.Params
 import Haskoin.Store.Data (DeriveType (..))
 import Haskoin.Store.WebCommon
@@ -25,6 +31,7 @@ import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
 import Warpy.Codec (Codec (..))
+import Warpy.Schema (validate)
 
 spec :: Spec
 spec = do
@@ -70,8 +77,42 @@ spec = do
       heightsCodec.refuse (HeightsParam []) `shouldBe` Just "an empty list, which the server refuses"
       let segwit = WitnessPubKeyAddress (ripemd160 B.empty)
       (addressesCodec bch).refuse [segwit] `shouldBe` Just "the address has no text form on bch"
+
+  -- the store's own readers (its readNat, readBounded and the hash of
+  -- hashtoaddress), whose law is stated here, as no class of the old
+  -- client holds them
+  describe "The store's exact readers" $ do
+    prop "read a natural from its decimal digits, and only from them" $
+      forAll arbitraryNatural $ \n ->
+        natCodec.parse (natCodec.render n) == Right n && natCodec.render n == T.pack (show n)
+    prop "read a bounded number exactly when its digits fit the type" $
+      forAll arbitraryNatural $ \n ->
+        let w32 = boundedCodec "Word32" :: Codec Word32
+         in w32.parse (T.pack (show n))
+              === if n <= fromIntegral (maxBound :: Word32)
+                then Right (fromIntegral n)
+                else Left "larger than 4294967295"
+    prop "write every bounded number as digits that read back and conform to the schema" $
+      \(w :: Word64) ->
+        let c = boundedCodec "Word64" :: Codec Word64
+         in c.parse (c.render w) === Right w .&&. validate c.schema (String (c.render w)) === []
+    it "refuse a sign, hexadecimal, parentheses, white space and nothing" $
+      forM_ ["-1", "-0", "+1", "0x1", "(1)", " 1", "1 ", "", "1e3", "1.0", "\x0661"] $ \t -> do
+        natCodec.parse t `shouldSatisfy` isLeft
+        (boundedCodec "Word32" :: Codec Word32).parse t `shouldSatisfy` isLeft
+    it "take leading zeros, and refuse one more than the largest" $ do
+      natCodec.parse "007" `shouldBe` Right 7
+      (boundedCodec "Word32" :: Codec Word32).parse "4294967295" `shouldBe` Right maxBound
+      (boundedCodec "Word32" :: Codec Word32).parse "4294967296" `shouldSatisfy` isLeft
+      (boundedCodec "Word64" :: Codec Word64).parse "18446744073709551616" `shouldSatisfy` isLeft
+    prop "read a hash of 160 bits from exactly twenty bytes" $
+      forAll arbitraryBS $ \bs ->
+        isRight (hash160Codec.parse (encodeHex bs)) === (B.length bs == 20)
+    prop "write a hash of 160 bits that reads back" $
+      forAll (ripemd160 <$> arbitraryBS) $ \h -> hash160Codec.parse (hash160Codec.render h) === Right h
   where
     isLeft = either (const True) (const False)
+    isRight = not . isLeft
 
 -- | An address of any network, so that some are of another network than
 -- the one they are written for, and some have no text form there.

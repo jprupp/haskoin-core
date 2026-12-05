@@ -1560,7 +1560,9 @@ list of them all in the order of the store's documentation, from which
 client: the same method, path and query for every generated request. The
 Blockchain.info endpoints, which the old client never called, take records
 of their own (`BinfoMultiAddrRequest` and the like), and read their
-parameters as loosely as the store does (`Haskoin.Store.Api.Binfo.Params`). An
+parameters exactly as the store does (`Haskoin.Store.Api.Binfo.Params`):
+numbers in decimal digits only and within their type, a hash of 160 bits
+of exactly twenty bytes. An
 endpoint whose codecs depend on the network is a function of it, and one
 that gives pages also takes the limits of the server (`ApiLimits`), which
 only its documentation states; a client passes `unknownLimits`. The errors

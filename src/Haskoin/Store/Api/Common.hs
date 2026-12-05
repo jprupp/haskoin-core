@@ -38,7 +38,8 @@ module Haskoin.Store.Api.Common
 
     -- * Codecs of the store's own readers
     anyCaseBool,
-    readNumCodec,
+    decimalNatural,
+    boundedCodec,
 
     -- * Responses
     jsonAnswer,
@@ -49,8 +50,9 @@ where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32)
-import Text.Read (readMaybe)
-import Warpy.Schema (described, integerBetween, string)
+import Data.Text.Read qualified as TR
+import Numeric.Natural (Natural)
+import Warpy.Schema (decimalString, described, string)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Store.Api.Docs (ParamText (..), explained)
 import Haskoin.Store.Api.Docs.Native (heightParamDoc, limitParamDoc, notxParamDoc, offsetParamDoc)
@@ -147,18 +149,35 @@ anyCaseBool =
       examples = [True]
     }
 
--- | A number of a bounded type as the store reads it with Haskell's 'read'
--- (its @readNum@): white space around it and parentheses are taken, and a
--- number out of the type's range wraps around, as 'read' does; written in
--- decimal. The schema states the range that a client should keep to. The
--- name is that of the type.
-readNumCodec :: forall a. (Read a, Show a, Integral a, Bounded a) => Text -> Codec a
-readNumCodec n =
+-- | A whole number as the store reads its counts, offsets, heights and
+-- times (its @readNat@): decimal digits and nothing else, so no sign (not
+-- even @-0@ or @+1@), no hexadecimal, no parentheses and no white space,
+-- which Haskell's 'read' took before the store was made exact; leading
+-- zeros are digits like any other. 'Nothing' for anything else.
+decimalNatural :: Text -> Maybe Natural
+decimalNatural t = case TR.decimal t of
+  Right (n, rest) | T.null rest -> Just n
+  _ -> Nothing
+
+-- | A number of a bounded type without sign as the store reads it (its
+-- @readBounded@): 'decimalNatural' within the type, and refused past its
+-- largest value, where 'read' wrapped around to another number (@-1@ to
+-- the largest, @4294967296@ to @0@ in 32 bits). Written in decimal. The
+-- schema is the pattern of the digits, a string, since a client writes it
+-- in a path or a query, and the description states the largest. The name
+-- is that of the type.
+boundedCodec :: forall a. (Show a, Integral a, Bounded a) => Text -> Codec a
+boundedCodec n =
   Codec
     { name = n,
-      schema = integerBetween (Just (toInteger (minBound :: a))) (Just (toInteger (maxBound :: a))),
-      parse = maybe (Left "not a number") Right . readMaybe . T.unpack,
+      schema = described ("Decimal digits only, of a number from 0 to " <> top) decimalString,
+      parse = \t -> case decimalNatural t of
+        Just v | toInteger v <= toInteger (maxBound :: a) -> Right (fromIntegral v)
+        Just _ -> Left ("larger than " <> top)
+        Nothing -> Left "not decimal digits",
       render = T.pack . show,
       refuse = const Nothing,
       examples = [0]
     }
+  where
+    top = T.pack (show (toInteger (maxBound :: a)))

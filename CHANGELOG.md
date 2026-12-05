@@ -192,6 +192,13 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- The codecs of the store's own readers are as exact as the store now is:
+  counts, offsets and confirmations of Blockchain.info (`natCodec`), its
+  block height and time in a path, and the Bloom filter numbers of
+  `/events` (`boundedCodec`, in place of `readNumCodec`) read decimal digits
+  and nothing else, within their type, so `-1`, `+1`, `0x1`, `(1)` and a
+  number past the type are refused; `hash160Codec` reads exactly twenty
+  bytes. Their schemas are strings of decimal digits.
 - warpy moves to 24e30b4 (warpy-server, for the tests, to 7c8dfed). `/events`
   answers lines of JSON (`jsonLines`, still as `application/json`), which
   `callEach` reads: `storeEventLines` of the new client, and `apiEvents`
