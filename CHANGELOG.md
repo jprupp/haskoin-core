@@ -225,6 +225,14 @@ instances besides `Serial`.
     with every block up to the best header, which it did not know. The
     parser reads `null` and refuses a section without `headers`. Code that
     built a `BlockHealth` wraps the height in `Just`.
+  - **Changed:** every field of `DatabaseHealth` is a `Maybe`: `Nothing`,
+    `null` in the JSON, for a property that RocksDB does not give, which
+    the store reported as 0. A store that cannot read whether its writes
+    are stopped (`writes` is `Nothing`) fails the check; a number that
+    cannot be read decides nothing, and `databaseText` says that it is not
+    known. `size` is the bytes of the table files that the database reads
+    now (`rocksdb.live-sst-files-size`), without the files that only an old
+    version still holds. The parser reads `null` and refuses a missing key.
   - **Added:** `DbStats`, the state of the store's RocksDB database that
     `/dbstats` now answers in JSON instead of text, and the request
     `GetDbStats`: per column family (`DbFamilyStats`) the bytes of its

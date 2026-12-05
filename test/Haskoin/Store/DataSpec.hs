@@ -124,15 +124,15 @@ spec = do
           MempoolHealth {dirty = False, known = 0, held = 0, synced = True, primed = True}
         database =
           DatabaseHealth
-            { writes = WritesFlowing,
-              pendingCompaction = 0,
-              delayedWriteRate = 0,
-              compactions = 0,
-              flushes = 1,
-              memtables = 0,
-              size = 70000000000,
-              liveData = 69000000000,
-              errors = 0
+            { writes = Just WritesFlowing,
+              pendingCompaction = Just 0,
+              delayedWriteRate = Just 0,
+              compactions = Just 0,
+              flushes = Just 1,
+              memtables = Just 0,
+              size = Just 70000000000,
+              liveData = Just 69000000000,
+              errors = Just 0
             }
         text key = \case
           A.Object o ->
@@ -284,7 +284,7 @@ spec = do
               ]
           )
     it "says what is wrong with a store that is not healthy, and nothing else" $ do
-      let sick = bare {blocks = BlockHealth (Just 100) 10 2, database = Just database {writes = WritesStopped}}
+      let sick = bare {blocks = BlockHealth (Just 100) 10 2, database = Just database {writes = Just WritesStopped}}
       healthText sick
         `shouldBe` T.unwords
           [ "The store is not healthy.",
@@ -294,8 +294,49 @@ spec = do
             "Its files hold 70.0 GB, 69.0 GB of them live data.",
             "1 flush running."
           ]
-      isOK bare {database = Just database {writes = WritesStopped}} `shouldBe` False
-      isOK bare {database = Just database {writes = WritesDelayed}} `shouldBe` True
+      isOK bare {database = Just database {writes = Just WritesStopped}} `shouldBe` False
+      isOK bare {database = Just database {writes = Just WritesDelayed}} `shouldBe` True
+    it "fails the database when RocksDB does not say how writes go, and says what is not known" $ do
+      let unknown =
+            DatabaseHealth
+              { writes = Nothing,
+                pendingCompaction = Nothing,
+                delayedWriteRate = Nothing,
+                compactions = Nothing,
+                flushes = Nothing,
+                memtables = Nothing,
+                size = Nothing,
+                liveData = Nothing,
+                errors = Nothing
+              }
+      isOK unknown `shouldBe` False
+      isOK bare {database = Just unknown} `shouldBe` False
+      databaseText unknown
+        `shouldBe` "RocksDB does not say whether it stops or slows down writes: \
+                   \the store cannot tell whether it imports blocks. The size of its files is not known. \
+                   \Nothing waits to be compacted or flushed. Not known: the bytes to compact, \
+                   \the compactions running, the flushes running, the full tables in memory, \
+                   \the errors in the background."
+      -- a number that cannot be read decides nothing
+      let sizeless = database {size = Nothing, liveData = Nothing, errors = Nothing}
+      isOK sizeless `shouldBe` True
+      databaseText sizeless
+        `shouldBe` "RocksDB writes at full speed. The size of its files is not known. 1 flush running. \
+                   \Not known: the errors in the background."
+      databaseText database {liveData = Nothing}
+        `shouldSatisfy` T.isInfixOf "Its files hold 70.0 GB, live data not known."
+      -- null in the JSON, never 0, and read back
+      A.fromJSON (A.toJSON unknown) `shouldBe` A.Success unknown
+      case A.toJSON unknown of
+        A.Object o -> do
+          KeyMap.lookup "writes" o `shouldBe` Just A.Null
+          KeyMap.lookup "size-bytes" o `shouldBe` Just A.Null
+          KeyMap.lookup "ok" o `shouldBe` Just (A.Bool False)
+        _ -> expectationFailure "not an object"
+      -- a key left out is refused: null is the only way to say not known
+      (A.fromJSON (without "size-bytes" (A.toJSON database)) :: A.Result DatabaseHealth) `shouldSatisfy` \case
+        A.Error _ -> True
+        A.Success _ -> False
     it "fails the blocks while the best block of the node is not known, and writes null" $ do
       let unknown = BlockHealth {headers = Nothing, blocks = 10, max = 2}
           known = BlockHealth {headers = Just 11, blocks = 10, max = 2}
@@ -326,14 +367,20 @@ spec = do
       ahead `shouldSatisfy` T.isInfixOf "does not answer its RPC"
       rest `shouldSatisfy` (not . T.null)
     it "writes numbers as people read them, and leaves out the work that is nothing" $ do
-      let busy = database {pendingCompaction = 1234567890123, compactions = 3, flushes = 0, memtables = 2}
+      let busy =
+            database
+              { pendingCompaction = Just 1234567890123,
+                compactions = Just 3,
+                flushes = Just 0,
+                memtables = Just 2
+              }
       databaseText busy
         `shouldBe` T.unwords
           [ "RocksDB writes at full speed.",
             "Its files hold 70.0 GB, 69.0 GB of them live data.",
             "1.2 TB to compact, 3 compactions running, 2 full tables in memory to flush."
           ]
-      databaseText database {size = 0, liveData = 0, flushes = 0}
+      databaseText database {size = Just 0, liveData = Just 0, flushes = Just 0}
         `shouldBe` "RocksDB writes at full speed. The database has written no files yet: \
                    \what it holds is in memory. Nothing waits to be compacted or flushed."
       pendingTxsText (MaxHealth 12345 10000)
@@ -352,7 +399,7 @@ spec = do
                 time = 1623666103,
                 node = Just nodeUp,
                 redis = Just True,
-                database = Just database {size = 412000000000, liveData = 405300000000, flushes = 0},
+                database = Just database {size = Just 412000000000, liveData = Just 405300000000, flushes = Just 0},
                 mempool = Just mempoolFull
               }
       healthText reference

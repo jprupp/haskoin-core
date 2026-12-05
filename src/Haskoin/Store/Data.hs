@@ -1860,33 +1860,48 @@ writesName = \case
 -- writes are normal while a store syncs, and if they make it fall behind,
 -- t'BlockHealth' says so. The other numbers say why writes are slow, and
 -- are not judged: a store that syncs runs compactions all the time.
+--
+-- Each number is read from a property of RocksDB, and one that RocksDB
+-- does not give is 'Nothing', @null@ in the JSON: not known, never 0. A
+-- store that cannot read whether its writes are stopped fails the check
+-- ('writes' is 'Nothing'): it cannot say that it imports blocks. A number
+-- that cannot be read decides nothing, and the text says that it is not
+-- known.
 data DatabaseHealth = DatabaseHealth
-  { -- | whether writes go through
-    writes :: !DatabaseWrites,
+  { -- | whether writes go through; 'Nothing' when RocksDB does not say
+    -- whether it stops writes, or how much it slows them down
+    writes :: !(Maybe DatabaseWrites),
     -- | bytes that RocksDB estimates it has to compact, over every column
     -- family
-    pendingCompaction :: !Word64,
+    pendingCompaction :: !(Maybe Word64),
     -- | bytes a second that writes are slowed to, 0 when they are not
-    delayedWriteRate :: !Word64,
+    delayedWriteRate :: !(Maybe Word64),
     -- | compactions running
-    compactions :: !Word32,
+    compactions :: !(Maybe Word32),
     -- | flushes of memory to files running
-    flushes :: !Word32,
+    flushes :: !(Maybe Word32),
     -- | tables in memory that are full and wait to be flushed, over every
     -- column family
-    memtables :: !Word32,
-    -- | bytes of the files of the database, over every column family
-    size :: !Word64,
+    memtables :: !(Maybe Word32),
+    -- | bytes of the table files that the database reads now, over every
+    -- column family (@rocksdb.live-sst-files-size@: the files that only an
+    -- old version, held by a read or a compaction, still needs are not
+    -- counted)
+    size :: !(Maybe Word64),
     -- | bytes of those files that hold live data, as RocksDB estimates
-    liveData :: !Word64,
+    liveData :: !(Maybe Word64),
     -- | errors of the work in the background since the database opened;
     -- after one, RocksDB may refuse writes
-    errors :: !Word64
+    errors :: !(Maybe Word64)
   }
   deriving (Show, Eq, Generic, NFData)
 
 instance Healthy DatabaseHealth where
-  isOK d = d.writes /= WritesStopped
+  isOK d = case d.writes of
+    Just WritesFlowing -> True
+    Just WritesDelayed -> True
+    Just WritesStopped -> False
+    Nothing -> False
 
 instance ToJSON DatabaseHealth where
   toJSON d =
@@ -2229,7 +2244,7 @@ healthText h
             Just True -> ", and its Redis answers."
             _ -> "."
         ]
-          <> [slow | Just d <- [h.database], d.writes == WritesDelayed]
+          <> [slow | Just d <- [h.database], d.writes == Just WritesDelayed]
           <> [syncingText | Just m <- [h.mempool], not m.synced]
   | otherwise = "The store is not healthy. " <> T.unwords problems
   where
@@ -2328,31 +2343,47 @@ databaseText :: DatabaseHealth -> Text
 databaseText d =
   T.unwords $
     [ case d.writes of
-        WritesFlowing -> "RocksDB writes at full speed."
-        WritesDelayed ->
+        Just WritesFlowing -> "RocksDB writes at full speed."
+        Just WritesDelayed ->
           T.unwords
-            [ "RocksDB delays writes to " <> bytes d.delayedWriteRate <> " a second,",
+            [ "RocksDB delays writes to " <> maybe "a rate not known" bytes d.delayedWriteRate <> " a second,",
               "to let compactions catch up."
             ]
-        WritesStopped -> "RocksDB stopped writes until compactions or flushes catch up: the store imports nothing.",
-      if d.size == 0
-        then "The database has written no files yet: what it holds is in memory."
-        else "Its files hold " <> bytes d.size <> ", " <> bytes d.liveData <> " of them live data.",
+        Just WritesStopped ->
+          "RocksDB stopped writes until compactions or flushes catch up: the store imports nothing."
+        Nothing ->
+          "RocksDB does not say whether it stops or slows down writes: \
+          \the store cannot tell whether it imports blocks.",
+      case (d.size, d.liveData) of
+        (Just 0, _) -> "The database has written no files yet: what it holds is in memory."
+        (Just n, live) -> "Its files hold " <> bytes n <> ", " <> maybe "live data not known" liveText live <> "."
+        (Nothing, _) -> "The size of its files is not known.",
       if null work
         then "Nothing waits to be compacted or flushed."
         else T.intercalate ", " work <> "."
     ]
-      <> [ plural d.errors "error" <> " in the background since the database opened: see the log of the store."
-         | d.errors > 0
+      <> ["Not known: " <> T.intercalate ", " unknown <> "." | not (null unknown)]
+      <> [ plural n "error" <> " in the background since the database opened: see the log of the store."
+         | Just n <- [d.errors],
+           n > 0
          ]
   where
-    -- what RocksDB has to do, without the parts that are nothing
+    liveText l = bytes l <> " of them live data"
+    -- what RocksDB has to do, without the parts that are nothing or not
+    -- known
     work =
       capitalised $
-        [bytes d.pendingCompaction <> " to compact" | d.pendingCompaction > 0]
-          <> [plural d.compactions "compaction" <> " running" | d.compactions > 0]
-          <> [plural d.flushes "flush" <> " running" | d.flushes > 0]
-          <> [plural d.memtables "full table" <> " in memory to flush" | d.memtables > 0]
+        [bytes n <> " to compact" | Just n <- [d.pendingCompaction], n > 0]
+          <> [plural n "compaction" <> " running" | Just n <- [d.compactions], n > 0]
+          <> [plural n "flush" <> " running" | Just n <- [d.flushes], n > 0]
+          <> [plural n "full table" <> " in memory to flush" | Just n <- [d.memtables], n > 0]
+    -- what RocksDB did not say, of the work and the errors
+    unknown =
+      ["the bytes to compact" | isNothing d.pendingCompaction]
+        <> ["the compactions running" | isNothing d.compactions]
+        <> ["the flushes running" | isNothing d.flushes]
+        <> ["the full tables in memory" | isNothing d.memtables]
+        <> ["the errors in the background" | isNothing d.errors]
     capitalised (w : ws) = (T.toUpper (T.take 1 w) <> T.drop 1 w) : ws
     capitalised [] = []
 

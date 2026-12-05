@@ -1460,7 +1460,9 @@ with the node's headers (`blocks`), the best header is recent and the
 database takes writes. Until the store has heard its node's best block,
 `headers` and `diff` of `blocks` are `null` (`Nothing`) and the store is
 not healthy: it cannot claim the blocks of a chain whose head it does not
-know. Ask again once its link to the node is up. A client that finds it unhealthy should use another
+know. Ask again once its link to the node is up. A number of the `database` section
+that RocksDB does not give is `null`; a `writes` of `null`, the store
+cannot tell whether RocksDB stops its writes, fails the check. A client that finds it unhealthy should use another
 store until it is healthy again. `embedded` of the `node`
 section says whether the store runs its node, and is not health; nor
 are `mempool`, `last-tx`, `pending-txs` and `redis`, which each say what
