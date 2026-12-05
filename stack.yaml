@@ -3,7 +3,13 @@ extra-deps:
   - base16-2.0
   - secp256k1-haskell-3.1.1
   - podman-test-0.1.0
+  # warpy is not on Hackage yet: taken by commit until its first release,
+  # which must replace this entry by the Hackage version (warpy-0.1.0)
+  - git: https://github.com/jprupp/warpy.git
+    commit: eccf2ae22eb4d67057b74129be65e0e88991b84f
 nix:
   packages:
     - secp256k1
     - pkg-config
+    # warpy's dependencies (websockets, http-client) need zlib
+    - zlib

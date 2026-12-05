@@ -177,6 +177,13 @@ instances besides `Serial`.
 
 ### Added
 
+- **A dependency on warpy** (<https://github.com/jprupp/warpy>), the HTTP
+  API framework that the API of Haskoin Store moves onto: endpoints as
+  values, with codecs of parameters and of JSON, schemas and an OpenAPI
+  generator. warpy is not on Hackage yet, so `stack.yaml` takes it by
+  git commit; the release must replace that entry by the Hackage version.
+  It adds two packages to a clean build, warpy and websockets, and zlib to
+  the `nix:` packages of `stack.yaml`.
 - **The data formats and the client of Haskoin Store,
   `Haskoin.Store.Data`, `Haskoin.Store.WebCommon` and
   `Haskoin.Store.WebClient`, from the package haskoin-store-data, whose

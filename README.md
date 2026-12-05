@@ -1477,6 +1477,25 @@ reads what the server writes, the binary encodings of the database
 round-trip and agree between `Serial`, cereal and binary, on good bytes and
 on bad ones, and the format of the basic types is pinned.
 
+#### The API of the store on warpy
+
+The store's HTTP API is moving onto [warpy](https://github.com/jprupp/warpy),
+an HTTP API framework by the same maintainer in which an endpoint is a plain
+value, read three ways: the server routes it, the client calls it, and the
+OpenAPI file documents it. haskoin-core depends on warpy for that. The move
+goes in steps, and nothing of the old API changes on the way; the classes
+`Param` and `ApiResource` and the client `apiCall` stay until the new values
+replace them.
+
+**The dependency.** warpy is not on Hackage yet: `stack.yaml` takes it from
+its git repository by commit, an `extra-deps` entry that the release must
+replace by the Hackage version. A program built with Stack that depends on
+haskoin-core needs the same entry in its own `stack.yaml` until then. To a
+clean build of haskoin-core it adds two packages, warpy and websockets: the
+rest of what warpy needs (http-client, http-client-tls, aeson) the library
+needed already. Its WebSocket and HTTP dependencies link zlib, which the
+`nix:` section of `stack.yaml` lists for `stack --nix`.
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as

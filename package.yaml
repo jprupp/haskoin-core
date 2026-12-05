@@ -72,6 +72,9 @@ library:
     - unicode-transforms >= 0.4
     - unordered-containers >= 0.2.10.0
     - vector >= 0.12.1.2
+    # the codecs of parameters and of JSON of the API of the store
+    # (Haskoin.Store.Api.*), and later its endpoints and client
+    - warpy >= 0.1.0
     - wreq >= 0.5.4
   other-modules:
     - Haskoin.Crypto.Keys.Extended.Internal
@@ -120,6 +123,8 @@ tests:
       - lens >= 4.18.1
       - podman-test >= 0.1
       - temporary >= 1.3
+      # the validator of the schemas of the JSON codecs (Warpy.Schema)
+      - warpy >= 0.1.0
 benchmarks:
   bench:
     main: Bench.hs
