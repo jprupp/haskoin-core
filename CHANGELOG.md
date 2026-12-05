@@ -207,8 +207,8 @@ instances besides `Serial`.
     health types have no binary form, so no binary encoding changes.
   - **Added:** `NodeHealth`, the `node` field of `HealthCheck` and the
     `node` section of `/health`: the booleans `rpc` (the node answers its
-    JSON-RPC), `zmq` (its ZeroMQ messages arrive, with no gap left
-    unrepaired), `synced` (it is out of its initial block download) and
+    JSON-RPC), `zmq` (the store's subscription to its ZeroMQ
+    messages is connected), `synced` (it is out of its initial block download) and
     `following` (the store still takes its blocks; false once its follower
     has stopped, and then `stop`, a text written only then, holds the
     follower's reason; the Haskell record has `stop :: Maybe Text` and the

@@ -1426,7 +1426,7 @@ URL says what to watch, or `quiet=true` for blocks alone.
 whether the store is fit to serve. The store has no peers and validates
 nothing: a full node of the chain does both, and the store follows it. So
 the store is healthy when its `node` section passes (`rpc`: the node answers
-its JSON-RPC; `zmq`: its ZeroMQ messages arrive with no gap left unrepaired;
+its JSON-RPC; `zmq`: the store's subscription to its ZeroMQ messages is connected;
 `synced`: it is out of its initial block download; `following`: the store
 still takes its blocks; false once its follower has stopped, and then a
 `stop` text, written only then, gives the follower's reason), its database keeps up

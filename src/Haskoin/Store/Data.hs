@@ -1992,11 +1992,13 @@ data NodeHealth = NodeHealth
     -- address and credentials that the store has for its RPC
     rpc :: !Bool,
     -- | the subscription to the ZeroMQ messages of the node is connected,
-    -- and no gap in them is left unrepaired. When false, the store may not
-    -- hear of new blocks and transactions, or has not yet read again what
-    -- it missed; a client should go to another store until it is true
-    -- again, and if it stays false, the operator should look at the node's
-    -- ZeroMQ addresses
+    -- and nothing else: one word, one meaning. A gap in the messages is
+    -- not told here: the store repairs one by reading again, and the
+    -- repair shows where its effect is, in @dirty@ of t'MempoolHealth'
+    -- for the pool and in t'BlockHealth' for the chain. When false, the
+    -- store does not hear of new blocks and transactions; a client should
+    -- go to another store until it is true again, and if it stays false,
+    -- the operator should look at the node's ZeroMQ addresses
     zmq :: !Bool,
     -- | the node is out of its initial block download: it has the chain
     -- of the network. When false, the node is still downloading and
@@ -2353,7 +2355,7 @@ nodeText :: NodeHealth -> Text
 nodeText n =
   T.unwords
     [ if n.rpc then "The node answers its RPC." else noRpcText,
-      if n.zmq then "Its ZeroMQ messages arrive, with no gap left to repair." else noZmqText,
+      if n.zmq then "Its ZeroMQ messages arrive." else noZmqText,
       if n.synced then "It is out of its initial block download." else downloadText,
       maybe "The store follows the node's chain." notFollowingText n.stop,
       if n.embedded then "The store runs the node itself." else "The node runs apart from the store."
@@ -2381,11 +2383,12 @@ notFollowingText reason =
 noRpcText :: Text
 noRpcText = "The node does not answer its RPC: the store can read nothing more from it until it does."
 
--- | What is said of a store whose ZeroMQ messages do not arrive whole.
+-- | What is said of a store whose subscription to the ZeroMQ messages of
+-- its node is not connected.
 noZmqText :: Text
 noZmqText =
-  "The ZeroMQ messages of the node do not arrive, or a gap in them is not repaired yet: \
-  \the store may miss new blocks and transactions until they do."
+  "The ZeroMQ messages of the node do not arrive: \
+  \the store does not hear of new blocks and transactions until they do."
 
 -- | What is said of a node in its initial block download.
 downloadText :: Text

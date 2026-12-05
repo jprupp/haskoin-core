@@ -189,12 +189,12 @@ spec = do
       refused (without "stop" stopped)
     it "says in words how the store stands with its node" $ do
       nodeText nodeUp
-        `shouldBe` "The node answers its RPC. Its ZeroMQ messages arrive, with no gap left to repair. \
+        `shouldBe` "The node answers its RPC. Its ZeroMQ messages arrive. \
                    \It is out of its initial block download. The store follows the node's chain. \
                    \The store runs the node itself."
       nodeText nodeUp {rpc = False, embedded = False}
         `shouldBe` "The node does not answer its RPC: the store can read nothing more from it until it does. \
-                   \Its ZeroMQ messages arrive, with no gap left to repair. \
+                   \Its ZeroMQ messages arrive. \
                    \It is out of its initial block download. The store follows the node's chain. \
                    \The node runs apart from the store."
     it "fails the health when the node does not answer, and says why first" $ do
@@ -204,13 +204,12 @@ spec = do
         `shouldSatisfy` T.isPrefixOf
           "The store is not healthy. The node does not answer its RPC: \
           \the store can read nothing more from it until it does. The database is 90 blocks behind"
-    it "fails the health when the ZeroMQ messages do not arrive whole" $ do
+    it "fails the health when the ZeroMQ messages do not arrive" $ do
       let h = bare {node = Just nodeUp {zmq = False}}
       isOK h `shouldBe` False
       healthText h
-        `shouldBe` "The store is not healthy. The ZeroMQ messages of the node do not arrive, \
-                   \or a gap in them is not repaired yet: the store may miss new blocks and \
-                   \transactions until they do."
+        `shouldBe` "The store is not healthy. The ZeroMQ messages of the node do not arrive: \
+                   \the store does not hear of new blocks and transactions until they do."
     it "fails the health while the node is in its initial block download" $ do
       -- a record update of synced would be ambiguous: MempoolHealth has one
       let node' =
