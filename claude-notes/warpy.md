@@ -70,6 +70,15 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
 - `storeEvents` stopping early: the server may have closed already, and
   `close` throws "Broken pipe"; it is caught there, not a failure.
 
+## JSON-RPC (`Haskoin.Bitcoind.Rpc` onto `Warpy.Rpc`, not yet moved)
+
+- What `Warpy.Rpc` at 24e30b4 lacks against the present client: its
+  `RpcNoAnswer` is also a connection never made (`RpcCannotConnect`); its
+  `RpcRefused` drops the body (`RpcHttpStatus` keeps 200 bytes); http-client
+  sets no TCP keepalive (`connectEndpoint` does, and the client has no timer).
+- `Transport` is abstract, its credential fixed: the cookie read per request
+  needs a transport, so an http-client `Manager`, per call.
+
 ## Tests
 
 - `haskell-dev test` refuses `--qc-max-success`. For more cases, build, then
