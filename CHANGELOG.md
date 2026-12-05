@@ -184,6 +184,13 @@ instances besides `Serial`.
   git commit; the release must replace that entry by the Hackage version.
   It adds two packages to a clean build, warpy and websockets, and zlib to
   the `nix:` packages of `stack.yaml`.
+- **`Haskoin.Store.Api.Params`: the parameters of the API of Haskoin Store
+  as codecs of warpy**, one for each `Param` instance of
+  `Haskoin.Store.WebCommon` (16), reading and writing exactly what the
+  instances do, refusals included. Those of addresses, extended public
+  keys and derivations take the network. A value that `encodeParam`
+  refuses stops the program when a codec renders it. The `Param` class
+  stays until the endpoints move onto warpy.
 - **The data formats and the client of Haskoin Store,
   `Haskoin.Store.Data`, `Haskoin.Store.WebCommon` and
   `Haskoin.Store.WebClient`, from the package haskoin-store-data, whose

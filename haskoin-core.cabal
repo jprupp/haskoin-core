@@ -141,6 +141,7 @@ library
       Haskoin.Script.Common
       Haskoin.Script.SigHash
       Haskoin.Script.Standard
+      Haskoin.Store.Api.Params
       Haskoin.Store.Data
       Haskoin.Store.WebClient
       Haskoin.Store.WebCommon
@@ -243,6 +244,7 @@ test-suite spec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec
+      Haskoin.Store.Api.ParamsSpec
       Haskoin.Store.DataSpec
       Haskoin.Store.Gen
       Haskoin.Store.Laws

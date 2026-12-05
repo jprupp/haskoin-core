@@ -1496,6 +1496,27 @@ rest of what warpy needs (http-client, http-client-tls, aeson) the library
 needed already. Its WebSocket and HTTP dependencies link zlib, which the
 `nix:` section of `stack.yaml` lists for `stack --nix`.
 
+**The parameters.** `Haskoin.Store.Api.Params` holds a codec of warpy
+(`Codec`) for each type that has a `Param` instance in
+`Haskoin.Store.WebCommon`: `blockHashCodec`, `txHashesCodec`,
+`addressCodec net`, `deriveCodec net`, `startCodec`, `limitCodec` and the
+rest. Each reads exactly the texts that the store reads today and refuses
+the others, a comma included where one value is expected; the specs hold
+every codec to its `Param` instance on generated values and texts. The
+codecs of addresses, extended public keys and derivations are functions of
+the network, which decides how they are written. A value that the network
+cannot write (a SegWit address on Bitcoin Cash, say), which `encodeParam`
+refuses with `Nothing`, stops the program when a codec renders it: a codec
+of warpy has no way to refuse.
+
+```haskell
+import Haskoin.Store.Api.Params
+import Warpy (Codec (..))
+
+startCodec.parse "1230768001"   -- => Right (StartParamTime 1230768001)
+(deriveCodec bch).parse "segwit" -- => Left "the network has no SegWit addresses"
+```
+
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -1516,6 +1537,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
 | `Haskoin.Network`                      | Network constants, compact sizes, Bloom filters                       |
 | `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
+| `Haskoin.Store.Api.Params`             | The parameters of the store's API as codecs of warpy (separate)       |
 | `Haskoin.Store.Data`                   | The types of Haskoin Store and their JSON (separate import)           |
 | `Haskoin.Store.WebCommon`              | The requests of the API of Haskoin Store (separate import)            |
 | `Haskoin.Store.WebClient`              | The HTTP client of Haskoin Store (separate import)                    |

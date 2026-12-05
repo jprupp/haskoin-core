@@ -700,6 +700,10 @@ paramLabel = proxyLabel . asProxy
 -------------
 
 -- | Type that can be a parameter of a request.
+--
+-- "Haskoin.Store.Api.Params" has a codec of warpy for each instance, which
+-- reads and writes the same texts; they replace this class when the
+-- endpoints move onto warpy.
 class Param a where
   -- | Name of the parameter in URLs.
   proxyLabel :: Proxy a -> Text

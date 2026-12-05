@@ -1,0 +1,348 @@
+{-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE NoFieldSelectors #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- |
+-- Module      : Haskoin.Store.Api.Params
+-- Copyright   : (c) Haskoin Developers
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- The parameters of the API of Haskoin Store as codecs of warpy
+-- ('Warpy.Codec.Codec'): one value for each type that has a 'Param'
+-- instance in "Haskoin.Store.WebCommon", which the server parses with, the
+-- client renders with, and the documentation shows.
+--
+-- = Why
+--
+-- The store moves onto warpy, where an endpoint is a value made of codecs
+-- (see warpy's DESIGN.md, section 13). This module is the first step: the
+-- codecs, beside the class that they replace. The class stays until the
+-- endpoints and the client are moved; nothing here changes what the old
+-- code does.
+--
+-- = The same text, the same refusals
+--
+-- Each codec reads exactly the texts that the store reads today, and
+-- refuses exactly the others: the store's server splits the text of a
+-- parameter on commas and gives the pieces to 'parseParam', and a codec
+-- here reads the whole text as that does. A parameter of one value refuses a
+-- text with a comma, as 'parseParam' refuses two pieces; a list refuses an
+-- empty text, which splits into one empty piece. The specs hold each codec
+-- to its 'Param' instance on generated values and texts, valid and not.
+--
+-- = Values that cannot be written
+--
+-- 'encodeParam' answers 'Nothing' for a value that the network cannot write:
+-- an address of a kind that the network does not have, a derivation of
+-- SegWit addresses on a network without SegWit, a start that would read back
+-- as another kind of start. A codec of warpy renders every value, so a codec
+-- here stops the program with 'error' for those values, naming the
+-- parameter. That is loud where the old client returned a @UserError@
+-- (query) or also called 'error' (path); warpy has no render that can
+-- refuse, and a made-up text would ask the server for something else.
+--
+-- = The network
+--
+-- Addresses, extended public keys and derivations are written as the
+-- network writes them, so their codecs are functions of the t'Network', as
+-- warpy's design says of context known at start. The others are values.
+--
+-- The 'Param' instances stay in "Haskoin.Store.WebCommon" and this module
+-- does not call them: when the class goes, these stand alone.
+module Haskoin.Store.Api.Params
+  ( -- * Hashes
+    blockHashCodec,
+    blockHashesCodec,
+    txHashCodec,
+    txHashesCodec,
+
+    -- * Addresses and keys
+    addressCodec,
+    addressesCodec,
+    xPubCodec,
+    deriveCodec,
+
+    -- * Pages
+    startCodec,
+    offsetCodec,
+    limitCodec,
+
+    -- * Blocks
+    heightCodec,
+    heightsCodec,
+    timeCodec,
+
+    -- * Flags
+    noCacheCodec,
+    noTxCodec,
+  )
+where
+
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
+import Data.List.NonEmpty qualified as NE
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Word (Word64)
+import Haskoin.Address (Address, addrToText, textToAddr)
+import Haskoin.Block (BlockHash, blockHashToHex, hexToBlockHash)
+import Haskoin.Crypto.Keys (XPubKey, xPubExport, xPubImport)
+import Haskoin.Network.Data (Network (..))
+import Haskoin.Store.Data (DeriveType (..), deriveTypeToText, textToDeriveType)
+import Haskoin.Store.WebCommon
+  ( HeightParam (..),
+    HeightsParam (..),
+    LimitParam (..),
+    NoCache (..),
+    NoTx (..),
+    OffsetParam (..),
+    StartParam (..),
+    TimeParam (..),
+  )
+import Haskoin.Transaction (TxHash (..), hexToTxHash, txHashToHex)
+import Warpy.Codec (Codec (..), bool, bounded, describedCodec, mapCodec, natural, separated, withCodecExamples)
+import Warpy.Schema
+  ( Charset (..),
+    Schema (..),
+    Shape (..),
+    Str (..),
+    anyOf,
+    described,
+    enum,
+    integerBetween,
+    string,
+  )
+
+-- | The text of a parameter of one value: the text, unless it has a comma,
+-- which the server reads as two values, and refuses.
+single :: Text -> Either Text a -> Either Text a
+single t r
+  | T.any (== ',') t = Left "one value is expected, and a comma separates two"
+  | otherwise = r
+
+-- | A list in one parameter, separated by commas, as 'separated' of warpy
+-- reads it and documents it, but written from any list: the empty list is
+-- written as the empty text, which reads back as one empty item and is
+-- refused, as the store's client and server do today.
+commaList :: Codec a -> Codec [a]
+commaList c =
+  Codec
+    { name = s.name,
+      schema = s.schema,
+      parse = fmap NE.toList . s.parse,
+      render = T.intercalate "," . map c.render,
+      examples = [NE.toList x | x <- s.examples]
+    }
+  where
+    s = separated "," c
+
+-- | Sixty-four hexadecimal digits of either case, as the store reads a hash;
+-- it writes them in lowercase.
+hashText :: Text -> Schema
+hashText d =
+  described d (Schema Nothing Nothing [] (SString (Str (Just 64) (Just 64) (Just HexAny) Nothing)))
+
+-- | A value of a literal that the module itself writes, or the program
+-- stops: for the examples of the documentation only.
+literal :: Text -> Maybe a -> a
+literal t = maybe (error ("Haskoin.Store.Api.Params: not a valid literal: " <> T.unpack t)) id
+
+-- | Stop the program for a value that the network cannot write in a
+-- parameter, naming the parameter and the reason.
+unwritable :: Text -> String -> a
+unwritable n why =
+  error ("Haskoin.Store.Api.Params: the parameter " <> T.unpack n <> " cannot be written: " <> why)
+
+-- | A block hash (@block@), in the hexadecimal of block explorers, with its
+-- bytes reversed.
+blockHashCodec :: Codec BlockHash
+blockHashCodec =
+  Codec
+    { name = "BlockHash",
+      schema = hashText "A block hash, in hexadecimal, as block explorers show it",
+      parse = \t -> single t (maybe (Left "not a block hash") Right (hexToBlockHash t)),
+      render = blockHashToHex,
+      examples = [literal genesis (hexToBlockHash genesis)]
+    }
+  where
+    genesis = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+
+-- | Block hashes separated by commas (@blocks@).
+blockHashesCodec :: Codec [BlockHash]
+blockHashesCodec = commaList blockHashCodec
+
+-- | A transaction hash (@txid@, and the category of tokens), in the
+-- hexadecimal of block explorers.
+txHashCodec :: Codec TxHash
+txHashCodec =
+  Codec
+    { name = "TxHash",
+      schema = hashText "A transaction id, in hexadecimal, as block explorers show it",
+      parse = \t -> single t (maybe (Left "not a transaction hash") Right (hexToTxHash t)),
+      render = txHashToHex,
+      examples = [literal coinbase (hexToTxHash coinbase)]
+    }
+  where
+    coinbase = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
+
+-- | Transaction hashes separated by commas (@txids@).
+txHashesCodec :: Codec [TxHash]
+txHashesCodec = commaList txHashCodec
+
+-- | An address of the network (@address@), in its text form there:
+-- CashAddr on Bitcoin Cash, Base58 or Bech32 on Bitcoin, as 'textToAddr'
+-- reads and 'addrToText' writes. Rendering an address that has no text form
+-- on the network stops the program.
+addressCodec :: Network -> Codec Address
+addressCodec net =
+  Codec
+    { name = "Address",
+      schema = described ("An address of " <> T.pack net.name <> ", in its text form there") string,
+      parse = \t -> single t (maybe (Left "not an address of the network") Right (textToAddr net t)),
+      render = \a -> maybe (unwritable "address" ("no text form on " <> net.name)) id (addrToText net a),
+      examples = []
+    }
+
+-- | Addresses of the network separated by commas (@addresses@).
+addressesCodec :: Network -> Codec [Address]
+addressesCodec = commaList . addressCodec
+
+-- | An extended public key (@xpub@), exported for the network as BIP 32
+-- says ('xPubExport'), and read back with 'xPubImport', which refuses white
+-- space around it.
+xPubCodec :: Network -> Codec XPubKey
+xPubCodec net =
+  Codec
+    { name = "XPubKey",
+      schema = described "An extended public key, as BIP 32 exports it for the network" string,
+      parse = \t -> single t (maybe (Left "not an extended public key of the network") Right (xPubImport net t)),
+      render = xPubExport net,
+      examples = []
+    }
+
+-- | The type of the addresses derived from an extended public key
+-- (@derive@): @legacy@ (or its old name @normal@), @compat@ or @segwit@.
+-- On a network without SegWit only the legacy type is read, and rendering
+-- another stops the program, as 'encodeParam' refuses it.
+deriveCodec :: Network -> Codec DeriveType
+deriveCodec net =
+  Codec
+    { name = "DeriveType",
+      schema =
+        described "The type of the addresses derived from the key; normal is an old name of legacy" $
+          enum (if net.segWit then ["legacy", "normal", "compat", "segwit"] else ["legacy", "normal"]),
+      parse = \t -> single t $ case textToDeriveType t of
+        Nothing -> Left "not legacy, normal, compat or segwit"
+        Just d
+          | allowed d -> Right d
+          | otherwise -> Left "the network has no SegWit addresses",
+      render = \d ->
+        if allowed d
+          then deriveTypeToText d
+          else unwritable "derive" (net.name <> " has no SegWit addresses"),
+      examples = [DeriveNormal]
+    }
+  where
+    allowed d = net.segWit || d == DeriveNormal
+
+-- | Heights up to this are heights, and larger numbers times, in a start.
+startLimit :: Integer
+startLimit = 1230768000
+
+-- | Where a page starts (@height@): a transaction hash, a block height up to
+-- 1230768000, or a Unix time after it. A height above that limit, or a time
+-- at or below it, would read back as the other, so rendering one stops the
+-- program, as 'encodeParam' refuses it.
+startCodec :: Codec StartParam
+startCodec =
+  Codec
+    { name = "Start",
+      schema =
+        described
+          "A transaction hash, a block height up to 1230768000, or a Unix time after it"
+          (anyOf [hashText "A transaction id", integerBetween (Just 0) (Just (toInteger (maxBound :: Word64)))]),
+      parse = \t ->
+        single t . maybe (Left "not a transaction hash, a height or a time") Right $
+          hashStart t <|> heightStart t <|> timeStart t,
+      render = \case
+        StartParamHash h -> txHashToHex (TxHash h)
+        StartParamHeight h
+          | toInteger h <= startLimit -> T.pack (show h)
+          | otherwise -> unwritable "height" "a height above 1230768000 reads as a time"
+        StartParamTime u
+          | toInteger u > startLimit -> T.pack (show u)
+          | otherwise -> unwritable "height" "a time at or before 1230768000 reads as a height",
+      examples = [StartParamHeight 800000, StartParamTime 1700000000]
+    }
+  where
+    hashStart t = do
+      guard (T.length t == 64)
+      TxHash h <- hexToTxHash t
+      return (StartParamHash h)
+    heightStart t = do
+      h <- either (const Nothing) Just (natural.parse t)
+      guard (toInteger h <= startLimit)
+      return (StartParamHeight h)
+    timeStart t = do
+      u <- either (const Nothing) Just ((bounded "UnixTime" :: Codec Word64).parse t)
+      guard (toInteger u > startLimit)
+      return (StartParamTime u)
+
+-- | Results to skip (@offset@): decimal digits and nothing else.
+offsetCodec :: Codec OffsetParam
+offsetCodec =
+  describedCodec "Results to skip after the start" $
+    mapCodec "Offset" (Right . OffsetParam) (.get) natural
+
+-- | Results to give at most (@limit@); @0@ asks for the most the server
+-- gives. Decimal digits and nothing else.
+limitCodec :: Codec LimitParam
+limitCodec =
+  describedCodec "Results to give at most; 0 asks for the most the server gives" $
+    mapCodec "Limit" (Right . LimitParam) (.get) natural
+
+-- | A block height (@height@): decimal digits and nothing else.
+heightCodec :: Codec HeightParam
+heightCodec =
+  withCodecExamples [HeightParam 0, HeightParam 800000] $
+    describedCodec "A block height" $
+      mapCodec "Height" (Right . HeightParam) (.get) natural
+
+-- | Block heights separated by commas (@heights@).
+heightsCodec :: Codec HeightsParam
+heightsCodec =
+  Codec
+    { name = c.name,
+      schema = c.schema,
+      parse = fmap HeightsParam . c.parse,
+      render = c.render . (.get),
+      examples = [HeightsParam [0, 1]]
+    }
+  where
+    c = commaList natural
+
+-- | A Unix time in seconds (@time@), that fits in 64 bits.
+timeCodec :: Codec TimeParam
+timeCodec =
+  withCodecExamples [TimeParam 1700000000] $
+    describedCodec "A Unix time, in seconds" $
+      mapCodec "Time" (Right . TimeParam) (.get) (bounded "UnixTime")
+
+-- | Whether to answer without the cache of extended public keys
+-- (@nocache@): @true@ or @false@.
+noCacheCodec :: Codec NoCache
+noCacheCodec =
+  describedCodec "Answer without the cache of extended public keys" $
+    mapCodec "NoCache" (Right . NoCache) (.get) bool
+
+-- | Whether to leave out the transactions of a block but its coinbase
+-- (@notx@): @true@ or @false@.
+noTxCodec :: Codec NoTx
+noTxCodec =
+  describedCodec "Leave out the transaction ids of a block, but that of its coinbase" $
+    mapCodec "NoTx" (Right . NoTx) (.get) bool
