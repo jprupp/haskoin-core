@@ -100,7 +100,7 @@ spec = do
   describe "Health check" $ do
     let bare =
           HealthCheck
-            { blocks = BlockHealth 10 10 2,
+            { blocks = BlockHealth (Just 10) 10 2,
               lastBlock = TimeHealth 5 100,
               lastTx = TimeHealth 5 100,
               pendingTxs = MaxHealth 0 100,
@@ -199,7 +199,7 @@ spec = do
                    \It is out of its initial block download. The store follows the node's chain. \
                    \The node runs apart from the store."
     it "fails the health when the node does not answer, and says why first" $ do
-      let h = bare {node = Just nodeUp {rpc = False}, blocks = BlockHealth 100 10 2}
+      let h = bare {node = Just nodeUp {rpc = False}, blocks = BlockHealth (Just 100) 10 2}
       isOK h `shouldBe` False
       healthText h
         `shouldSatisfy` T.isPrefixOf
@@ -284,7 +284,7 @@ spec = do
               ]
           )
     it "says what is wrong with a store that is not healthy, and nothing else" $ do
-      let sick = bare {blocks = BlockHealth 100 10 2, database = Just database {writes = WritesStopped}}
+      let sick = bare {blocks = BlockHealth (Just 100) 10 2, database = Just database {writes = WritesStopped}}
       healthText sick
         `shouldBe` T.unwords
           [ "The store is not healthy.",
@@ -296,6 +296,35 @@ spec = do
           ]
       isOK bare {database = Just database {writes = WritesStopped}} `shouldBe` False
       isOK bare {database = Just database {writes = WritesDelayed}} `shouldBe` True
+    it "fails the blocks while the best block of the node is not known, and writes null" $ do
+      let unknown = BlockHealth {headers = Nothing, blocks = 10, max = 2}
+          known = BlockHealth {headers = Just 11, blocks = 10, max = 2}
+          refused v = (A.fromJSON v :: A.Result BlockHealth) `shouldSatisfy` \case
+            A.Error _ -> True
+            A.Success _ -> False
+      isOK unknown `shouldBe` False
+      isOK known `shouldBe` True
+      A.toJSON unknown
+        `shouldBe` json "{\"headers\":null,\"blocks\":10,\"diff\":null,\"max\":2,\"ok\":false}"
+      A.toJSON known
+        `shouldBe` json "{\"headers\":11,\"blocks\":10,\"diff\":1,\"max\":2,\"ok\":true}"
+      A.fromJSON (json "{\"headers\":null,\"blocks\":10,\"max\":2}") `shouldBe` A.Success unknown
+      A.fromJSON (json "{\"headers\":11,\"blocks\":10,\"max\":2}") `shouldBe` A.Success known
+      -- a missing best header is refused: null is the only way to say unknown
+      refused (json "{\"blocks\":10,\"max\":2}")
+      refused (json "{\"headers\":\"eleven\",\"blocks\":10,\"max\":2}")
+      blocksText unknown
+        `shouldBe` "The best block of the node is not known yet: \
+                   \the store has not heard it from its node since it started."
+      let waiting = bare {blocks = unknown, node = Just nodeUp {rpc = False}}
+      isOK bare {blocks = unknown, redis = Nothing} `shouldBe` False
+      healthText bare {blocks = unknown, redis = Nothing}
+        `shouldBe` "The store is not healthy. The best block of the node is not known yet: \
+                   \the store has not heard it from its node since it started."
+      -- in the order of the reasons: the node first, then the blocks
+      let (ahead, rest) = T.breakOn "The best block of the node is not known yet" (healthText waiting)
+      ahead `shouldSatisfy` T.isInfixOf "does not answer its RPC"
+      rest `shouldSatisfy` (not . T.null)
     it "writes numbers as people read them, and leaves out the work that is nothing" $ do
       let busy = database {pendingCompaction = 1234567890123, compactions = 3, flushes = 0, memtables = 2}
       databaseText busy
@@ -314,7 +343,7 @@ spec = do
     it "writes the example of the API reference of haskoin-store" $ do
       let reference =
             HealthCheck
-              { blocks = BlockHealth 688798 688794 2,
+              { blocks = BlockHealth (Just 688798) 688794 2,
                 lastBlock = TimeHealth 3279 7200,
                 lastTx = TimeHealth 0 300,
                 pendingTxs = MaxHealth 0 100,
@@ -362,7 +391,7 @@ spec = do
       healthText quiet `shouldBe` healthText bare
       -- behind on its blocks, it is not
       let HealthCheck {database = quietDatabase, ..} = quiet
-      isOK HealthCheck {blocks = BlockHealth 100 10 2, database = quietDatabase, ..} `shouldBe` False
+      isOK HealthCheck {blocks = BlockHealth (Just 100) 10 2, database = quietDatabase, ..} `shouldBe` False
     it "says whether the mempool is dirty, synced and primed, in booleans, which are no check either" $ do
       let syncing = MempoolHealth {dirty = False, known = 60000, held = 20000, synced = False, primed = False}
       isOK bare {mempool = Just syncing} `shouldBe` True

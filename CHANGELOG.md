@@ -217,6 +217,14 @@ instances besides `Serial`.
     block files, so there is no field for that, and a `shared` key in a JSON
     is ignored); and `nodeText`. The `headers` of `BlockHealth` are the
     node's.
+  - **Changed:** `headers` of `BlockHealth` is a `Maybe`: `Nothing`, `null`
+    in the JSON with `diff` `null` too, while the store has not heard its
+    node's best block since it started. The check of the blocks fails then
+    (`isOK`), and `blocksText` and `healthText` say why. A store that had
+    not heard it wrote its own height there, and called itself healthy
+    with every block up to the best header, which it did not know. The
+    parser reads `null` and refuses a section without `headers`. Code that
+    built a `BlockHealth` wraps the height in `Just`.
   - **Added:** `DbStats`, the state of the store's RocksDB database that
     `/dbstats` now answers in JSON instead of text, and the request
     `GetDbStats`: per column family (`DbFamilyStats`) the bytes of its

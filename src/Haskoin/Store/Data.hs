@@ -1722,9 +1722,18 @@ class Healthy a where
 -- initial block download, its headers run far ahead of its blocks and of
 -- the store's, and this check fails: the store cannot answer for the head
 -- of the chain yet, and t'NodeHealth' says why.
+--
+-- The check fails too while the store does not know the best block of its
+-- node ('headers' is 'Nothing'): it cannot say that it has every block of
+-- a chain whose head it has not heard. In the JSON, @headers@ and @diff@
+-- are then @null@, never a number that was not measured; the parser reads
+-- @null@ back, and refuses a section without @headers@.
 data BlockHealth = BlockHealth
-  { -- | height of the best header of the node
-    headers :: !BlockHeight,
+  { -- | height of the best header of the node; 'Nothing' while the store
+    -- has not heard its node's best block since it started. That lasts
+    -- until the store's link to its node is up: a client should ask again
+    -- in a moment, or go to another store meanwhile
+    headers :: !(Maybe BlockHeight),
     -- | height of the best block in the database
     blocks :: !BlockHeight,
     -- | blocks the database may lag behind
@@ -1733,21 +1742,25 @@ data BlockHealth = BlockHealth
   deriving (Show, Eq, Generic, NFData)
 
 instance Healthy BlockHealth where
-  isOK x =
-    -- as integers: the difference of two heights does not fit their type
-    toInteger x.headers - toInteger x.blocks <= toInteger x.max
+  isOK x = case blocksBehind x of
+    Nothing -> False
+    Just behind -> behind <= toInteger x.max
+
+-- | How many blocks the database is behind the best header of the node,
+-- negative when it is ahead; 'Nothing' while the best header is not known.
+-- As integers: the difference of two heights does not fit their type.
+blocksBehind :: BlockHealth -> Maybe Integer
+blocksBehind b = (\top -> toInteger top - toInteger b.blocks) <$> b.headers
 
 instance ToJSON BlockHealth where
   toJSON h =
     A.object
       [ "headers" .= h.headers,
         "blocks" .= h.blocks,
-        "diff" .= diff,
+        "diff" .= blocksBehind h,
         "max" .= h.max,
         "ok" .= isOK h
       ]
-    where
-      diff = toInteger h.headers - toInteger h.blocks
 
 instance FromJSON BlockHealth where
   parseJSON =
@@ -2206,10 +2219,13 @@ instance FromJSON HealthCheck where
 -- t'HealthCheck'). The text says so, as the status of @\/health@ does.
 healthText :: HealthCheck -> Text
 healthText h
-  | null problems =
+  -- a store with no problem has passed the check of the blocks, which
+  -- needs the best header
+  | null problems,
+    Just top <- h.blocks.headers =
       T.unwords $
         [ "The store is healthy:",
-          "it has every block of its node up to height " <> shown h.blocks.headers <> case h.redis of
+          "it has every block of its node up to height " <> shown top <> case h.redis of
             Just True -> ", and its Redis answers."
             _ -> "."
         ]
@@ -2227,27 +2243,31 @@ healthText h
 
 -- | What the check of the blocks found, a t'BlockHealth', for people.
 blocksText :: BlockHealth -> Text
-blocksText b
-  | behind < 0 =
-      T.unwords
-        [ "The database is at height " <> shown b.blocks <> ",",
-          "ahead of the best header at " <> shown b.headers <> ":",
-          "the headers catch up in a moment."
-        ]
-  | behind == 0 = "The database has every block up to the best header, at height " <> shown b.headers <> "."
-  | isOK b =
-      T.unwords
-        [ "The database is " <> plural behind "block" <> " behind the best header,",
-          "at height " <> shown b.headers <> ", within the " <> shown b.max <> " allowed."
-        ]
-  | otherwise =
-      T.unwords
-        [ "The database is " <> plural behind "block" <> " behind the best header,",
-          "at height " <> shown b.headers <> ", more than the " <> shown b.max <> " allowed:",
-          "the store is syncing, or cannot import blocks fast enough."
-        ]
-  where
-    behind = toInteger b.headers - toInteger b.blocks
+blocksText b = case b.headers of
+  Nothing ->
+    "The best block of the node is not known yet: \
+    \the store has not heard it from its node since it started."
+  Just top
+    | behind < 0 ->
+        T.unwords
+          [ "The database is at height " <> shown b.blocks <> ",",
+            "ahead of the best header at " <> shown top <> ":",
+            "the headers catch up in a moment."
+          ]
+    | behind == 0 -> "The database has every block up to the best header, at height " <> shown top <> "."
+    | behind <= toInteger b.max ->
+        T.unwords
+          [ "The database is " <> plural behind "block" <> " behind the best header,",
+            "at height " <> shown top <> ", within the " <> shown b.max <> " allowed."
+          ]
+    | otherwise ->
+        T.unwords
+          [ "The database is " <> plural behind "block" <> " behind the best header,",
+            "at height " <> shown top <> ", more than the " <> shown b.max <> " allowed:",
+            "the store is syncing, or cannot import blocks fast enough."
+          ]
+    where
+      behind = toInteger top - toInteger b.blocks
 
 -- | What the check of the age of the best header found, for people.
 lastBlockText :: TimeHealth -> Text

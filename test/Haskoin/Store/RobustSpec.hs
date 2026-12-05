@@ -145,7 +145,7 @@ spec = do
     it "do not wrap around when one is taken from a smaller one" $ do
       td <- generate (arbitraryTxData)
       txDataFee td {prevs = IntMap.empty} `shouldBe` 0
-      isOK BlockHealth {headers = 3000000000, blocks = 10, max = 2} `shouldBe` False
+      isOK BlockHealth {headers = Just 3000000000, blocks = 10, max = 2} `shouldBe` False
 
   describe "Order" $
     it "of xpub paths has no two different ones equal" $ do
