@@ -1473,8 +1473,10 @@ that RocksDB does not give is `null`; a `writes` of `null`, the store
 cannot tell whether RocksDB stops its writes, fails the check. A client that finds it unhealthy should use another
 store until it is healthy again. `embedded` of the `node`
 section says whether the store runs its node, and is not health; nor
-are `mempool`, `last-tx`, `pending-txs` and `redis`, which each say what
-they found. Nor is `prices` (`PriceHealth`), written only by a store that
+are `mempool`, `last-tx` and `pending-txs`, which each say what
+they found. Nor is `reorganising`, true while the store reorganises its
+chain: it holds requests back, deletes its mempool, reorganises and answers
+again, and is healthy all along. Nor is `prices` (`PriceHealth`), written only by a store that
 asks an outside service for the prices of its Blockchain.info endpoints:
 for its ticker and its history, whether the store has `asked` since it
 started, whether the last request was `up`, and the seconds since the

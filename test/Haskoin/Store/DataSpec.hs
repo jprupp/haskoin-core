@@ -157,7 +157,7 @@ spec = do
               version = "1.9.0",
               time = 1700000000,
               node = Nothing,
-              redis = Nothing,
+              reorganising = False,
               database = Nothing,
               mempool = Nothing,
               prices = Nothing
@@ -303,28 +303,28 @@ spec = do
       A.toJSON mempoolFull `shouldSatisfy` \case
         A.Object o -> not (KeyMap.member "sources" o || KeyMap.member "sourced" o)
         _ -> False
-    it "reads what a store wrote before there was a check of Redis" $ do
-      A.fromJSON (without "redis" (A.toJSON bare {redis = Just False})) `shouldBe` A.Success bare
+    it "refuses a report without reorganising, which is never guessed" $
+      (A.fromJSON (without "reorganising" (A.toJSON bare)) :: A.Result HealthCheck) `shouldSatisfy` \case
+        A.Error _ -> True
+        A.Success _ -> False
     it "refuses a time that it cannot read, instead of failing when the time is used" $ do
       (A.fromJSON (with "time" (A.String "yesterday") (A.toJSON bare)) :: A.Result HealthCheck)
         `shouldSatisfy` \case
           A.Error _ -> True
           A.Success _ -> False
     it "says in words what the whole store and each check found" $ do
-      let encoded = A.toJSON bare {node = Just nodeUp, database = Just database, redis = Just True}
+      let encoded = A.toJSON bare {node = Just nodeUp, database = Just database}
       encoded `shouldSatisfy` \case
         A.Object o ->
           KeyMap.lookup "text" o
             == Just
               ( A.String
-                  "The store is healthy: it has every block of its node up to height 10, \
-                  \and its Redis answers."
+                  "The store is healthy: it has every block of its node up to height 10."
               )
         _ -> False
       text "blocks" encoded
         `shouldBe` Just (A.String "The database has every block up to the best header, at height 10.")
       text "node" encoded `shouldBe` Just (A.String (nodeText nodeUp))
-      text "redis" encoded `shouldBe` Just (A.String "Redis answers.")
       text "database" encoded
         `shouldBe` Just
           ( A.String . T.unwords $
@@ -408,8 +408,8 @@ spec = do
         `shouldBe` "The best block of the node is not known yet: \
                    \the store has not heard it from its node since it started."
       let waiting = bare {blocks = unknown, node = Just nodeUp {rpc = False}}
-      isOK bare {blocks = unknown, redis = Nothing} `shouldBe` False
-      healthText bare {blocks = unknown, redis = Nothing}
+      isOK bare {blocks = unknown, node = Nothing} `shouldBe` False
+      healthText bare {blocks = unknown, node = Nothing}
         `shouldBe` "The store is not healthy. The best block of the node is not known yet: \
                    \the store has not heard it from its node since it started."
       -- in the order of the reasons: the node first, then the blocks
@@ -448,7 +448,7 @@ spec = do
                 version = "2.0.0",
                 time = 1623666103,
                 node = Just nodeUp,
-                redis = Just True,
+                reorganising = False,
                 database = Just database {size = Just 412000000000, liveData = Just 405300000000, flushes = Just 0},
                 mempool = Just mempoolFull,
                 prices = Nothing
@@ -557,13 +557,17 @@ spec = do
         A.Success _ -> False
     it "reads what a store wrote before the database had a check" $ do
       A.fromJSON (without "database" (A.toJSON bare {database = Just database})) `shouldBe` A.Success bare
-    it "is fit to serve without its Redis, and says that it is without" $ do
-      isOK bare {redis = Just False} `shouldBe` True
-      A.toJSON bare {redis = Just False} `shouldSatisfy` \case
-        A.Object o -> KeyMap.lookup "redis" o == Just (A.object ["ok" A..= False, "text" A..= redisText False])
+    it "is healthy while it reorganises its chain, and says that it is reorganising" $ do
+      let busy = bare {reorganising = True}
+      isOK busy `shouldBe` True
+      A.toJSON busy `shouldSatisfy` \case
+        A.Object o -> KeyMap.lookup "reorganising" o == Just (A.Bool True)
         _ -> False
+      healthText busy
+        `shouldBe` "The store is healthy: it has every block of its node up to height 10. \
+                   \It is reorganising its chain: requests wait until it is done, and its mempool fills again after."
       A.toJSON bare `shouldSatisfy` \case
-        A.Object o -> not (KeyMap.member "redis" o)
+        A.Object o -> KeyMap.lookup "reorganising" o == Just (A.Bool False)
         _ -> False
 
   -- Other programs read these formats: they must not change by accident.

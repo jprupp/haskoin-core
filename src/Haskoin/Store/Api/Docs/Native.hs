@@ -191,11 +191,11 @@ healthCheckDoc =
             "stale or missing prices, which the texts say, and does not fail the",
             "check.",
             "",
-            "A server that cannot reach its Redis answers **503** too, with the",
-            "header `Haskoin-Degraded: redis` and `\"redis\": {\"ok\": false}` in the",
-            "body: Redis holds the mempool and the cache of extended public keys",
-            "that every server of the fleet answers from. A 503 comes with",
-            "`Retry-After: 5`.",
+            "Nor does a reorganisation of the chain. A server reorganises in one",
+            "step: it holds requests back, deletes its mempool, reorganises, and",
+            "answers again. It stays healthy meanwhile, and `reorganising` is true.",
+            "",
+            "A 503 comes with `Retry-After: 5`.",
             "",
             "The checks of the blocks and of the age of the best header are run in",
             "the background every second (unless the operator changed it) and at",
@@ -212,52 +212,50 @@ healthCheckDoc =
       errors = [],
       answers =
         [ (200, Right
-            "{\"ok\":true,\"text\":\"The store is healthy: it has every block of its node up to height 688,\
-            \794, and its Redis answers.\",\"net\":\"bch\",\"blocks\":{\"ok\":true,\"max\":2,\"blocks\":688\
-            \794,\"diff\":0,\"headers\":688794,\"text\":\"The database has every block up to the best heade\
-            \r, at height 688,794.\"},\"pending-txs\":{\"ok\":true,\"max\":100,\"count\":0,\"text\":\"0 tra\
-            \nsactions are waiting to be imported, within the 100 allowed.\"},\"version\":\"2.0.0\",\"last-\
-            \tx\":{\"ok\":true,\"max\":300,\"age\":0,\"text\":\"A transaction or block came just now, withi\
-            \n the 5 minutes allowed.\"},\"last-block\":{\"ok\":true,\"max\":7200,\"age\":3279,\"text\":\"T\
-            \he best header is 54 minutes old, within the 2 hours allowed.\"},\"redis\":{\"ok\":true,\"text\
-            \\":\"Redis answers.\"},\"database\":{\"ok\":true,\"writes\":\"flowing\",\"pending-compaction-b\
-            \ytes\":0,\"delayed-write-rate\":0,\"running-compactions\":1,\"running-flushes\":0,\"immutable-\
-            \memtables\":0,\"size-bytes\":412000000000,\"live-data-bytes\":405300000000,\"background-errors\
-            \\":0,\"text\":\"RocksDB writes at full speed. Its files hold 412.0 GB, 405.3 GB of them live d\
-            \ata. 1 compaction running.\"},\"mempool\":{\"dirty\":false,\"known\":0,\"held\":0,\"synced\":t\
-            \rue,\"primed\":true,\"text\":\"The shared mempool holds what the node's holds.\"},\"node\":{\"\
-            \rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"embedded\":false,\"ok\":true,\"te\
-            \xt\":\"The node answers its RPC. Its ZeroMQ messages arrive. It is out of its initial block do\
-            \wnload. The store follows the node's chain. The node runs apart from the store.\"},\"time\":\"\
-            \2021-06-14 10:21:43 UTC\",\"prices\":{\"ticker\":{\"asked\":true,\"up\":true,\"success-age\
-            \\":42},\"history\":{\"asked\":false},\"text\":\"The ticker of prices answered its last req\
-            \uest, 42 seconds ago. The history of prices has not been asked since the store started.\"}}"),
+            "{\"ok\":true,\"text\":\"The store is healthy: it has every block of its node up to height 688,79\
+            \4.\",\"reorganising\":false,\"net\":\"bch\",\"blocks\":{\"ok\":true,\"max\":2,\"blocks\":688794,\
+            \\"diff\":0,\"headers\":688794,\"text\":\"The database has every block up to the best header, at \
+            \height 688,794.\"},\"pending-txs\":{\"ok\":true,\"max\":100,\"count\":0,\"text\":\"0 transaction\
+            \s are waiting to be imported, within the 100 allowed.\"},\"version\":\"2.0.0\",\"last-tx\":{\"ok\
+            \\":true,\"max\":300,\"age\":0,\"text\":\"A transaction or block came just now, within the 5 minu\
+            \tes allowed.\"},\"last-block\":{\"ok\":true,\"max\":7200,\"age\":3279,\"text\":\"The best header\
+            \ is 54 minutes old, within the 2 hours allowed.\"},\"database\":{\"ok\":true,\"writes\":\"flowin\
+            \g\",\"pending-compaction-bytes\":0,\"delayed-write-rate\":0,\"running-compactions\":1,\"running-\
+            \flushes\":0,\"immutable-memtables\":0,\"size-bytes\":412000000000,\"live-data-bytes\":4053000000\
+            \00,\"background-errors\":0,\"text\":\"RocksDB writes at full speed. Its files hold 412.0 GB, 405\
+            \.3 GB of them live data. 1 compaction running.\"},\"mempool\":{\"dirty\":false,\"known\":0,\"hel\
+            \d\":0,\"synced\":true,\"primed\":true,\"text\":\"The shared mempool holds what the node's holds.\
+            \\"},\"node\":{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"embedded\":false,\"\
+            \ok\":true,\"text\":\"The node answers its RPC. Its ZeroMQ messages arrive. It is out of its init\
+            \ial block download. The store follows the node's chain. The node runs apart from the store.\"},\
+            \\"time\":\"2021-06-14 10:21:43 UTC\",\"prices\":{\"ticker\":{\"asked\":true,\"up\":true,\"succes\
+            \s-age\":42},\"history\":{\"asked\":false},\"text\":\"The ticker of prices answered its last requ\
+            \est, 42 seconds ago. The history of prices has not been asked since the store started.\"}}"),
           (503, Right
             "{\"ok\":false,\"text\":\"The store is not healthy. The node does not answer its RPC: the store c\
             \an read nothing more from it until it does. The database is 4 blocks behind the best header, at \
             \height 688,798, more than the 2 allowed: the store is syncing, or cannot import blocks fast enou\
-            \gh.\",\"net\":\"bch\",\"blocks\":{\"ok\":false,\"max\":2,\"blocks\":688794,\"diff\":4,\"headers\
-            \\":688798,\"text\":\"The database is 4 blocks behind the best header, at height 688,798, more th\
-            \an the 2 allowed: the store is syncing, or cannot import blocks fast enough.\"},\"pending-txs\":\
-            \{\"ok\":true,\"max\":100,\"count\":0,\"text\":\"0 transactions are waiting to be imported, withi\
-            \n the 100 allowed.\"},\"version\":\"2.0.0\",\"last-tx\":{\"ok\":true,\"max\":300,\"age\":0,\"tex\
-            \t\":\"A transaction or block came just now, within the 5 minutes allowed.\"},\"last-block\":{\"o\
-            \k\":true,\"max\":7200,\"age\":3279,\"text\":\"The best header is 54 minutes old, within the 2 ho\
-            \urs allowed.\"},\"redis\":{\"ok\":true,\"text\":\"Redis answers.\"},\"database\":{\"ok\":true,\"\
-            \writes\":\"flowing\",\"pending-compaction-bytes\":0,\"delayed-write-rate\":0,\"running-compactio\
-            \ns\":0,\"running-flushes\":0,\"immutable-memtables\":0,\"size-bytes\":412000000000,\"live-data-b\
-            \ytes\":405300000000,\"background-errors\":0,\"text\":\"RocksDB writes at full speed. Its files h\
-            \old 412.0 GB, 405.3 GB of them live data. Nothing waits to be compacted or flushed.\"},\"mempool\
-            \\":{\"dirty\":true,\"known\":0,\"held\":0,\"synced\":false,\"primed\":true,\"text\":\"Its mempoo\
-            \l is not synced yet: it has not taken in all that its node has. It may have missed some, and is \
-            \about to read the node's mempool again.\"},\"node\":{\"rpc\":false,\"zmq\":true,\"synced\":true,\
-            \\"following\":true,\"embedded\":false,\"ok\":false,\"text\":\"The node does not answer its RPC: \
-            \the store can read nothing more from it until it does. Its ZeroMQ messages arrive. It is out of \
-            \its initial block download. The store follows the node's chain. The node runs apart from the sto\
-            \re.\"},\"time\":\"2021-06-14 10:21:43 UTC\",\"prices\":{\"ticker\":{\"asked\":true,\"up\":true,\
-            \\"success-age\":42},\"history\":{\"asked\":false},\"text\":\"The ticker of prices answered its l\
-            \ast request, 42 seconds ago. The history of prices has not been asked since the store started.\"\
-            \}}")
+            \gh.\",\"reorganising\":false,\"net\":\"bch\",\"blocks\":{\"ok\":false,\"max\":2,\"blocks\":68879\
+            \4,\"diff\":4,\"headers\":688798,\"text\":\"The database is 4 blocks behind the best header, at h\
+            \eight 688,798, more than the 2 allowed: the store is syncing, or cannot import blocks fast enoug\
+            \h.\"},\"pending-txs\":{\"ok\":true,\"max\":100,\"count\":0,\"text\":\"0 transactions are waiting\
+            \ to be imported, within the 100 allowed.\"},\"version\":\"2.0.0\",\"last-tx\":{\"ok\":true,\"max\
+            \\":300,\"age\":0,\"text\":\"A transaction or block came just now, within the 5 minutes allowed.\
+            \\"},\"last-block\":{\"ok\":true,\"max\":7200,\"age\":3279,\"text\":\"The best header is 54 minut\
+            \es old, within the 2 hours allowed.\"},\"database\":{\"ok\":true,\"writes\":\"flowing\",\"pendin\
+            \g-compaction-bytes\":0,\"delayed-write-rate\":0,\"running-compactions\":0,\"running-flushes\":0,\
+            \\"immutable-memtables\":0,\"size-bytes\":412000000000,\"live-data-bytes\":405300000000,\"backgro\
+            \und-errors\":0,\"text\":\"RocksDB writes at full speed. Its files hold 412.0 GB, 405.3 GB of the\
+            \m live data. Nothing waits to be compacted or flushed.\"},\"mempool\":{\"dirty\":true,\"known\":\
+            \0,\"held\":0,\"synced\":false,\"primed\":true,\"text\":\"Its mempool is not synced yet: it has n\
+            \ot taken in all that its node has. It may have missed some, and is about to read the node's memp\
+            \ool again.\"},\"node\":{\"rpc\":false,\"zmq\":true,\"synced\":true,\"following\":true,\"embedded\
+            \\":false,\"ok\":false,\"text\":\"The node does not answer its RPC: the store can read nothing mo\
+            \re from it until it does. Its ZeroMQ messages arrive. It is out of its initial block download. T\
+            \he store follows the node's chain. The node runs apart from the store.\"},\"time\":\"2021-06-14 \
+            \10:21:43 UTC\",\"prices\":{\"ticker\":{\"asked\":true,\"up\":true,\"success-age\":42},\"history\
+            \\":{\"asked\":false},\"text\":\"The ticker of prices answered its last request, 42 seconds ago. \
+            \The history of prices has not been asked since the store started.\"}}")
         ]
     }
 

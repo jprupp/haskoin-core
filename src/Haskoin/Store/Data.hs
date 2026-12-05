@@ -135,7 +135,6 @@ module Haskoin.Store.Data
     mempoolText,
     nodeText,
     priceText,
-    redisText,
     DbStats (..),
     DbFamilyStats (..),
     DbBlockCache (..),
@@ -2244,17 +2243,16 @@ instance FromJSON PriceHealth where
 -- of its mempool while it had every block. What an operator wants to know
 -- of the mempool is in 'mempool', and @synced@ above all.
 --
--- The check of Redis is not one of them. A store that has a Redis cache and
--- cannot reach it still answers every request, from its own database, so it
--- is fit to serve, and 'isOK' says so. What it lost is that its answers are
--- the ones that the stores sharing that Redis give together. That is worth
--- knowing and not worth taking the store out of service for, so it has a
--- field of its own, and @\/health@ answers 203 instead of 200.
+-- Nor does a reorganisation ('reorganising'). A store reorganises its
+-- chain as one step: it stops answering, deletes its mempool, reorganises
+-- and answers again, so a request waits for the reorganisation and never
+-- reads half of one. The store is healthy all along, since it is doing its
+-- work, and the field says that it is busy with it.
 --
 -- Nor do the prices ('prices'): they are reported, and a store whose price
 -- service fails is healthy, which the text says.
 --
--- The fields 'node', 'redis', 'database', 'mempool' and 'prices' may be missing in
+-- The fields 'node', 'database', 'mempool' and 'prices' may be missing in
 -- the JSON, where they read as 'Nothing'. So the output of a store from
 -- before them can still be read, and a client from before them reads the
 -- output of a new store. A field that a store from before writes and this
@@ -2278,9 +2276,9 @@ data HealthCheck = HealthCheck
     -- | how the store stands with its node; 'Nothing' from a store from
     -- before it. It fails the health when it is not 'isOK'.
     node :: !(Maybe NodeHealth),
-    -- | whether the Redis cache answers; 'Nothing' for a store that has
-    -- none
-    redis :: !(Maybe Bool),
+    -- | whether the store is reorganising its chain, during which it holds
+    -- the requests back; it is not one of the checks. Always written.
+    reorganising :: !Bool,
     -- | the state of the database; 'Nothing' from a store from before it
     database :: !(Maybe DatabaseHealth),
     -- | how the store stands with the mempool of its node; 'Nothing' from
@@ -2314,10 +2312,10 @@ instance ToJSON HealthCheck where
         "version" .= h.version,
         "time" .= show (posixSecondsToUTCTime $ fromIntegral h.time),
         "ok" .= isOK h,
-        "text" .= healthText h
+        "text" .= healthText h,
+        "reorganising" .= h.reorganising
       ]
         <> ["node" .= n | Just n <- [h.node]]
-        <> ["redis" .= A.object ["ok" .= up, "text" .= redisText up] | Just up <- [h.redis]]
         <> ["database" .= d | Just d <- [h.database]]
         <> ["mempool" .= m | Just m <- [h.mempool]]
         <> ["prices" .= p | Just p <- [h.prices]]
@@ -2342,7 +2340,7 @@ instance FromJSON HealthCheck where
       utcTime <- o .: "time" >>= \t -> maybe (fail ("Not a time: " <> t)) return (readMaybe t)
       time <- maybe (fail "A time before 1970, or too far ahead") return (unixSeconds utcTime)
       node <- o .:? "node"
-      redis <- o .:? "redis" >>= mapM (.: "ok")
+      reorganising <- o .: "reorganising"
       database <- o .:? "database"
       mempool <- o .:? "mempool"
       prices <- o .:? "prices"
@@ -2358,9 +2356,8 @@ instance FromJSON HealthCheck where
 -- health changes. A program should read @ok@ and the numbers, not the text,
 -- which may change between versions.
 --
--- A store whose Redis does not answer is healthy by 'isOK', since it has
--- what it needs to import blocks, but it answers no request (see
--- t'HealthCheck'). The text says so, as the status of @\/health@ does.
+-- A store that is reorganising its chain is healthy (see t'HealthCheck'),
+-- and the text says that it is reorganising, whatever else it says.
 healthText :: HealthCheck -> Text
 healthText h
   -- a store with no problem has passed the check of the blocks, which
@@ -2369,15 +2366,19 @@ healthText h
     Just top <- h.blocks.headers =
       T.unwords $
         [ "The store is healthy:",
-          "it has every block of its node up to height " <> shown top <> case h.redis of
-            Just True -> ", and its Redis answers."
-            _ -> "."
+          "it has every block of its node up to height " <> shown top <> "."
         ]
+          <> reorganisingText
           <> [slow | Just d <- [h.database], d.writes == Just WritesDelayed]
           <> [syncingText | Just m <- [h.mempool], not m.synced]
           <> stalePrices
-  | otherwise = T.unwords (["The store is not healthy. " <> T.unwords problems] <> stalePrices)
+  | otherwise =
+      T.unwords (["The store is not healthy. " <> T.unwords problems] <> reorganisingText <> stalePrices)
   where
+    reorganisingText =
+      [ "It is reorganising its chain: requests wait until it is done, and its mempool fills again after."
+      | h.reorganising
+      ]
     stalePrices = [stalePricesText | Just p <- [h.prices], priceUnavailable p]
     slow = "RocksDB delays writes while it compacts the database."
     problems =
@@ -2385,7 +2386,6 @@ healthText h
         <> [blocksText h.blocks | not (isOK h.blocks)]
         <> [lastBlockText h.lastBlock | not (isOK h.lastBlock)]
         <> [databaseText d | Just d <- [h.database], not (isOK d)]
-        <> [redisText False | h.redis == Just False]
 
 -- | What the check of the blocks found, a t'BlockHealth', for people.
 blocksText :: BlockHealth -> Text
@@ -2610,12 +2610,6 @@ noZmqText =
 downloadText :: Text
 downloadText =
   "The node is in its initial block download: its chain is behind the network's, and so is the store's."
-
--- | What the check of Redis found, for people: whether it answers.
-redisText :: Bool -> Text
-redisText True = "Redis answers."
-redisText False =
-  "Redis does not answer: the store knows no mempool and answers no request, with 503, until it is back."
 
 -- | A whole number in decimal, with its thousands set apart by commas, as
 -- people read them: @812,347@.

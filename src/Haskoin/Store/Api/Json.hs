@@ -762,8 +762,8 @@ healthCheckJson =
         field "time" (described "The time of the check, as Haskell shows it: 2023-11-14 22:13:20 UTC" timeText),
         field "ok" boolean,
         textField,
+        field "reorganising" (described "The store is reorganising its chain; not one of the checks" boolean),
         optionalField "node" nodeHealthJson.schema,
-        optionalField "redis" (object [field "ok" boolean, textField]),
         optionalField "database" databaseHealthJson.schema,
         optionalField "mempool" mempoolHealthJson.schema,
         optionalField "prices" priceHealthJson.schema

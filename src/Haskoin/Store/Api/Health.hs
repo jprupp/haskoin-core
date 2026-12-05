@@ -21,8 +21,7 @@
 -- @\/health@ answers 503 when the store is not healthy, with the same body
 -- as a 200: a load balancer reads the status, a person the body. So its
 -- response takes both statuses, chosen by the report ('isOK'), and the
--- client reads a 503 as a report; @Retry-After: 5@ comes with a 503, and
--- @Haskoin-Degraded: redis@ when Redis does not answer.
+-- client reads a 503 as a report; @Retry-After: 5@ comes with a 503.
 module Haskoin.Store.Api.Health
   ( getHealth,
     getDbStats,
@@ -48,23 +47,19 @@ getHealth =
       "The health of the server"
       (GetHealth <$ segment "health")
       ( withHeaders
-          [ ("Retry-After", "With a 503: seconds after which to ask again, five"),
-            ("Haskoin-Degraded", "redis, with a 503, when the server cannot reach its Redis")
-          ]
+          [("Retry-After", "With a 503: seconds after which to ask again, five")]
           extra
           . statuses
             [ (status200, "The server is healthy"),
               (status503, "The server is not healthy: the body says which check failed")
             ]
-            (\h -> if healthy h then status200 else status503)
+            (\h -> if isOK h then status200 else status503)
           $ jsonAnswer healthCheckJson
       )
   where
-    healthy h = isOK h && h.redis /= Just False
     extra h
-      | not (isOK h) = [("Retry-After", "5")]
-      | h.redis == Just False = [("Retry-After", "5"), ("Haskoin-Degraded", "redis")]
-      | otherwise = []
+      | isOK h = []
+      | otherwise = [("Retry-After", "5")]
 
 -- | @GET \/dbstats@: the statistics of the database of the server.
 getDbStats :: Endpoint GetDbStats DbStats

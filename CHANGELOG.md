@@ -336,6 +336,16 @@ instances besides `Serial`.
     matched on these, or built a `HealthCheck` or a `MempoolHealth`, drops
     them; the JSON of a store from before still reads, without them. The
     health types have no binary form, so no binary encoding changes.
+  - **Removed:** the `redis` field of `HealthCheck`, its `redis` section in
+    `/health`, `redisText`, and the 503 with `Haskoin-Degraded: redis` of
+    `getHealth`: Redis is a hard dependency of the store, which stops
+    without it, so a running store always has it.
+  - **Added:** `reorganising :: Bool` in `HealthCheck`, and the boolean
+    `reorganising` in `/health`, always written and required when read. A
+    store reorganises its chain in one step: it holds requests back,
+    deletes its mempool, reorganises and answers again. It is healthy
+    meanwhile (`isOK` does not read the field), and `healthText` says that
+    it is reorganising.
   - **Added:** `NodeHealth`, the `node` field of `HealthCheck` and the
     `node` section of `/health`: the booleans `rpc` (the node answers its
     JSON-RPC), `zmq` (the store's subscription to its ZeroMQ
