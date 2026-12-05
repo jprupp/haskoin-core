@@ -248,6 +248,9 @@ toExcept = \case
   Unexpected st body -> fromBody st body
   Undecodable _ why -> Store.StringError ("Could not read the response: " <> Text.unpack why)
   Unreachable why -> Store.StringError ("Could not reach the server: " <> Text.unpack why)
+  -- sent, and no answer: a timeout or a dropped connection, which the old
+  -- client gave in the same words as a server never reached
+  Unanswered why -> Store.StringError ("Could not reach the server: " <> Text.unpack why)
   -- a parameter of the query string that cannot be written
   Unwritable _ _ -> Store.UserError "Invalid Param"
   where

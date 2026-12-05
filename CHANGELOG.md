@@ -192,6 +192,10 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- warpy moves to c69f21c (warpy-server, for the tests, to 5b471bc). The
+  old client gives a call that was sent and got no answer (`Unanswered`: a
+  timeout, a dropped connection) as it gave a server never reached, and
+  `storeEvents` listens over `wss://` to a store at `https://`.
 - The codecs of the store's own readers are as exact as the store now is:
   counts, offsets and confirmations of Blockchain.info (`natCodec`), its
   block height and time in a path, and the Bloom filter numbers of

@@ -213,8 +213,8 @@ chunksOf n xs
 -- store may tell of more than blocks and transactions.
 --
 -- The request says where to start ('Haskoin.Store.Api.Events.noEvents'
--- for now) and what to hear about. Over @https:\/\/@ warpy cannot open a
--- WebSocket yet.
+-- for now) and what to hear about. A store at @https:\/\/@ is listened
+-- to over @wss:\/\/@.
 storeEvents :: StoreClient -> EventsRequest -> (Event -> IO Bool) -> IO (Either StoreFailure ())
 storeEvents sc req onEvent = connect sc.client (eventsSocket sc.network) req loop
   where

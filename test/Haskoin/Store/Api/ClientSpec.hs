@@ -114,6 +114,7 @@ spec = do
         toExcept (Unexpected status500 "{\"error\":\"server-error\",\"message\":\"\"}") `shouldBe` ServerError
         toExcept (Undecodable status200 "no") `shouldBe` StringError "Could not read the response: no"
         toExcept (Unreachable "down") `shouldBe` StringError "Could not reach the server: down"
+        toExcept (Unanswered "timed out") `shouldBe` StringError "Could not reach the server: timed out"
         toExcept (Unwritable "addresses" "an empty list") `shouldBe` UserError "Invalid Param"
     describe "Batches" $ do
       it "of the old layer call the server once a part and join the answers in order" $ \(_, conf) -> do
