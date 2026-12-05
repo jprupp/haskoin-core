@@ -343,13 +343,13 @@ spec = do
       let behind = MempoolHealth {dirty = True, known = 3, held = 1, synced = False, primed = True}
       mempoolText mempoolFull `shouldBe` "The shared mempool holds what the node's holds."
       mempoolText behind
-        `shouldBe` "Its mempool is not synced yet: it has not taken in all that its node has. \
+        `shouldBe` "Its mempool is not synced yet: it has not taken in all that it read of its node's mempool. \
                    \It may have missed some, and is about to read the node's mempool again. \
                    \3 transactions are on the way to the shared mempool, 1 held."
       isOK bare {mempool = Just behind} `shouldBe` True
       healthText bare {mempool = Just behind}
         `shouldBe` "The store is healthy: it has every block of its node up to height 10. \
-                   \Its mempool is not synced yet: it has not taken in all that its node has."
+                   \Its mempool is not synced yet: it has not taken in all that it read of its node's mempool."
       A.fromJSON (without "mempool" (A.toJSON bare {mempool = Just behind})) `shouldBe` A.Success bare
     it "is healthy at the head of the chain, whatever the state of the mempool" $ do
       -- no transaction for an hour, and more waiting than allowed: each

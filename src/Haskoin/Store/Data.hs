@@ -1921,11 +1921,13 @@ data MempoolHealth = MempoolHealth
     -- | transactions held: being offered, or waiting for one that they
     -- spend from
     held :: !Word32,
-    -- | whether the shared mempool holds the mempool of the node: the store
-    -- has read it and taken in every transaction that it named, and all
-    -- that it heard of since. It is never unknown: false means that the
-    -- store is still taking in the node's mempool, or may have missed part
-    -- of it ('dirty') and is about to read it again
+    -- | whether the shared mempool holds the mempool of the node as the
+    -- store last read it: the store has taken in every transaction that
+    -- the reading named, and has missed nothing since. What the node took
+    -- after the reading is on its way, and leaves it true: a busy node
+    -- never stops taking transactions. It is never unknown: false means
+    -- that the store is still taking in what it read, or may have missed
+    -- part of the mempool ('dirty') and is about to read it again
     synced :: !Bool,
     -- | whether the shared mempool has been @synced@ at least once since
     -- the store started, as a pump is primed once it was first filled: a
@@ -2326,7 +2328,7 @@ databaseText d =
 
 -- | What is said of a store whose shared mempool is not synced.
 syncingText :: Text
-syncingText = "Its mempool is not synced yet: it has not taken in all that its node has."
+syncingText = "Its mempool is not synced yet: it has not taken in all that it read of its node's mempool."
 
 -- | How the store stands with the mempool of its node, a t'MempoolHealth',
 -- for people.
