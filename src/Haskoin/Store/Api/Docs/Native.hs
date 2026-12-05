@@ -1442,7 +1442,21 @@ getDoubleSpendProofDoc =
       success = Nothing,
       notFound = Just "No proof of that id, and none attached to a transaction of that id.",
       errors = [],
-      answers = []
+      answers =
+        [ (200, Right
+            "{\"dspid\":\"6c5ae5e9a9b2ac4f0b0e3d7e1b56c2d5d6b50e5db2c3b1b7b0f2c7a0d4e1f3a9\",\"txid\":\"03c16\
+            \602a41ae7cbc2a25b0d2801fdc3295e2e8ebfb26774030b2f7d538f5568\",\"outpoint\":{\"txid\":\"02ea64dff\
+            \f60b1f215282bbb4b2d729fecc50d81d2d0ef09a60d550a5a69418f\",\"vout\":1},\"spenders\":[{\"txversion\
+            \\":2,\"sequence\":0,\"locktime\":0,\"hashprevouts\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\
+            \aaaaaaaaaaaaaaaaaaaaaa\",\"hashsequence\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\
+            \bbbbbbbbbbbb\",\"hashoutputs\":\"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\
+            \c\",\"pushdata\":[\"30440220011111111111111111111111111111111111111111111111111111111141\"]},{\"\
+            \txversion\":2,\"sequence\":0,\"locktime\":0,\"hashprevouts\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\
+            \aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"hashsequence\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\
+            \bbbbbbbbbbbbbbbbbbbbb\",\"hashoutputs\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddd\
+            \dddddddddd\",\"pushdata\":[\"3044022002222222222222222222222222222222222222222222222222222222224\
+            \1\"]}]}")
+        ]
     }
 
 -- | @GET \/events@: Stream Blocks and Transactions

@@ -294,8 +294,7 @@ instances besides `Serial`.
   and the examples that the codecs no longer read are corrected: the `/q/`
   values of a transaction are satoshis, and `conversion` of `multiaddr` is a
   number. A spec fails when an operation has no summary, a parameter no
-  description, or an answer 2xx no example (`/dsproof/{id}` is listed as the
-  one exception, with its reason). Nothing changes on the wire.
+  description, or an answer 2xx no example. Nothing changes on the wire.
 - **`Haskoin.Store.Api.Json` and `Haskoin.Store.Api.Json.Binfo`: the JSON
   of the API of Haskoin Store as codecs of warpy, with schemas.** One codec
   for each type of `Haskoin.Store.Data` that travels in JSON, those of the

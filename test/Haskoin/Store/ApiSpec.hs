@@ -367,13 +367,9 @@ operationList doc =
     at _ _ = Nothing
 
 -- | The successful answers that cannot show an example, by method and path,
--- with the reason.
+-- with the reason: none.
 noExample :: [((Text, Text), Text)]
-noExample =
-  [ ( ("get", "/dsproof/{id}"),
-      "its answer changes its content type in another change, which brings its example"
-    )
-  ]
+noExample = []
 
 -- | The operations of the store's @swagger.yaml@, a copy of which is in
 -- the test data, with their parameters and whether each is required.
