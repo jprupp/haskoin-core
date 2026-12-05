@@ -42,6 +42,7 @@ spec = describe "Haskoin.Bitcoind.Local" $ do
   lookupSpec
   valuesSpec
   findSpec
+  defaultSpec
   probeSpec
   zmqSpec
 
@@ -392,6 +393,135 @@ findSpec = describe "findLocalNode" $ do
       `shouldBe` "/Users/u/Library/Application Support/Bitcoin"
     defaultDataDirectory (Environment Nothing "/" Unix) `shouldBe` "/.bitcoin"
     defaultDataDirectory (Environment (Just "") "/" Unix) `shouldBe` "/.bitcoin"
+
+-- | The node found with no network given, checked to be what
+-- 'findLocalNode' finds for the network that it names, with no argument.
+foundDefault :: Environment -> NodeKind -> IO LocalNode
+foundDefault env k = do
+  n <- findDefaultNode env k >>= either (fail . T.unpack . describeConfigError) return
+  n.arguments `shouldBe` []
+  findLocalNode env n.network `shouldReturn` Right n
+  return n
+
+-- | The problem of a search with no network given that fails, with its line.
+defaultFailure :: Environment -> NodeKind -> IO (Maybe Int, ConfigProblem)
+defaultFailure env k =
+  findDefaultNode env k >>= \case
+    Left e -> return (e.line, e.problem)
+    Right x -> fail ("found " <> show x)
+
+defaultSpec :: Spec
+defaultSpec = describe "findDefaultNode" $ do
+  it "takes main, its port and the cookie of the main folder when there is no file" $
+    withHome $ \env dataDir -> forM_ both $ \k -> do
+      n <- foundDefault env k
+      n.network `shouldBe` NodeNetwork k Main
+      n.configFile `shouldBe` ConfigAbsent (dataDir </> "bitcoin.conf")
+      n.rpc `shouldBe` RpcConfig (TcpEndpoint "127.0.0.1" 8332) (CookieFile (dataDir </> ".cookie"))
+      (n.dataDirectory, n.blocksDirectory) `shouldBe` (dataDir, dataDir </> "blocks")
+  it "takes the network of each spelling that the node knows, and main for the other node's" $
+    withHome $ \env dataDir -> do
+      let core =
+            [ ("testnet=1\n", Testnet3, 18332),
+              ("chain=test\n", Testnet3, 18332),
+              ("testnet4=1\n", Testnet4, 48332),
+              ("chain=testnet4\n", Testnet4, 48332),
+              ("signet=1\n", Signet, 38332),
+              ("chain=signet\n", Signet, 38332),
+              ("regtest=\n", Regtest, 18443),
+              ("chain=regtest\n", Regtest, 18443),
+              ("chain=main\n", Main, 8332),
+              ("scalenet=1\nchipnet=1\n", Main, 8332)
+            ]
+          bchn =
+            [ ("testnet=1\n", Testnet3, 18332),
+              ("testnet4=1\n", Testnet4, 28332),
+              ("scalenet=1\n", Scalenet, 38332),
+              ("chipnet=1\n", Chipnet, 48332),
+              ("regtest=\n", Regtest, 18443),
+              ("chain=regtest\nsignet=1\n", Main, 8332)
+            ]
+      forM_ [(BitcoinCore, core), (BitcoinCashNode, bchn)] $ \(k, cases) ->
+        forM_ cases $ \(file, c, port) -> do
+          write (dataDir </> "bitcoin.conf") file
+          n <- foundDefault env k
+          (file, n.network, n.rpc.endpoint) `shouldBe` (file, NodeNetwork k c, TcpEndpoint "127.0.0.1" port)
+          n.rpc.credentials `shouldBe` CookieFile (dataDir </> dataSubdirectory c </> ".cookie")
+  it "reads the network from the default section only, the last value winning" $
+    withHome $ \env dataDir -> forM_ both $ \k -> do
+      write (dataDir </> "bitcoin.conf") "[regtest]\nregtest=1\n[test]\ntestnet=1\n"
+      fmap (.network.chain) (foundDefault env k) `shouldReturn` Main
+      write (dataDir </> "bitcoin.conf") "regtest=1\nregtest=0\ntestnet=1\n"
+      fmap (.network.chain) (foundDefault env k) `shouldReturn` Testnet3
+      write (dataDir </> "bitcoin.conf") "regtest=1\nnoregtest=1\n"
+      fmap (.network.chain) (foundDefault env k) `shouldReturn` Main
+  it "takes the network's section over the default one, by the name of the section of each node" $
+    withHome $ \env dataDir -> do
+      let conf = dataDir </> "bitcoin.conf"
+      write conf . B.concat $
+        [ "testnet4=1\nrpcuser=u\nrpcpassword=p\nrpcport=1\n",
+          "[main]\nrpcport=2\n[testnet4]\nrpcport=3\nrpcpassword=core\n[test4]\nrpcport=4\nrpcpassword=bchn\n"
+        ]
+      core <- foundDefault env BitcoinCore
+      (core.rpc.endpoint, core.rpc.credentials, core.portFrom)
+        `shouldBe` (TcpEndpoint "127.0.0.1" 3, UserPassword "u" (password "core"), Written (Origin conf 8))
+      bchn <- foundDefault env BitcoinCashNode
+      (bchn.rpc.endpoint, bchn.rpc.credentials, bchn.portFrom)
+        `shouldBe` (TcpEndpoint "127.0.0.1" 4, UserPassword "u" (password "bchn"), Written (Origin conf 11))
+  it "refuses a network-only option in the default section alone, off main, as the node does" $
+    withHome $ \env dataDir -> do
+      write (dataDir </> "bitcoin.conf") "regtest=1\nrpcport=1\n[main]\nrpcport=2\n"
+      forM_ both $ \k ->
+        defaultFailure env k `shouldReturn` (Just 2, NetworkOnlyOutsideSection "rpcport" "regtest")
+      write (dataDir </> "bitcoin.conf") "rpcport=1\n"
+      forM_ both $ \k -> fmap (.rpc.endpoint) (foundDefault env k) `shouldReturn` TcpEndpoint "127.0.0.1" 1
+  it "refuses two networks, as each node does, and Core's chain= that names none" $
+    withHome $ \env dataDir -> do
+      let conflict k file names = do
+            write (dataDir </> "bitcoin.conf") file
+            defaultFailure env k >>= \case
+              (Just _, ChainConflict ns) -> ns `shouldMatchList` names
+              other -> expectationFailure (show other)
+      forM_ both $ \k -> conflict k "regtest=1\ntestnet=1\n" ["regtest", "testnet"]
+      conflict BitcoinCore "chain=regtest\ntestnet4=1\n" ["chain", "testnet4"]
+      conflict BitcoinCore "chain=main\nsignet=1\n" ["chain", "signet"]
+      conflict BitcoinCashNode "testnet4=1\nchipnet=1\n" ["testnet4", "chipnet"]
+      write (dataDir </> "bitcoin.conf") "chain=regtest\nchain=test\n"
+      fmap (.network.chain) (foundDefault env BitcoinCore) `shouldReturn` Regtest
+      write (dataDir </> "bitcoin.conf") "rpcuser=a\nchain=nonet\n"
+      defaultFailure env BitcoinCore `shouldReturn` (Just 2, UnknownChain "nonet")
+  it "follows an includeconf that chooses the network, as the node does and its bitcoin-cli does not" $
+    withHome $ \env dataDir -> do
+      write (dataDir </> "bitcoin.conf") "includeconf=net.conf\n"
+      write (dataDir </> "net.conf") "regtest=1\n[regtest]\nrpcport=18555\n"
+      forM_ both $ \k -> do
+        n <- foundDefault env k
+        (n.network.chain, n.rpc.endpoint) `shouldBe` (Regtest, TcpEndpoint "127.0.0.1" 18555)
+        n.configFile `shouldBe` ConfigRead (dataDir </> "bitcoin.conf") [dataDir </> "net.conf"]
+      write (dataDir </> "bitcoin.conf") "testnet=1\nincludeconf=net.conf\n"
+      forM_ both $ \k -> defaultFailure env k >>= \case
+        (Just _, ChainConflict ns) -> ns `shouldMatchList` ["regtest", "testnet"]
+        other -> expectationFailure (show other)
+  it "reads the files of the default data directory of the environment" $
+    withSystemTempDirectory "haskoin-local" $ \tmp -> do
+      let env = Environment {home = Just tmp, workingDirectory = tmp, platform = MacOS}
+          dataDir = tmp </> "Library" </> "Application Support" </> "Bitcoin"
+      createDirectoryIfMissing True dataDir
+      write (dataDir </> "bitcoin.conf") "regtest=1\n"
+      forM_ both $ \k -> do
+        n <- foundDefault env k
+        (n.network.chain, n.dataDirectory) `shouldBe` (Regtest, dataDir </> "regtest")
+  it "reads the files by both nodes' rules at once, which can choose different networks" $
+    withHome $ \env dataDir -> do
+      write (dataDir </> "bitcoin.conf") "chipnet=1\n"
+      found' <- findDefaultNodes env
+      [(k, (.network) <$> n) | (k, n) <- found']
+        `shouldBe` [ (BitcoinCore, Right (NodeNetwork BitcoinCore Main)),
+                     (BitcoinCashNode, Right (NodeNetwork BitcoinCashNode Chipnet))
+                   ]
+  it "names the network of a node by the chain that it reports" $
+    forM_ both $ \k -> forM_ (chainsOf k) $ \c ->
+      (chainName (NodeNetwork k c) >>= chainOfName k) `shouldBe` Just c
 
 -- | Take every permission from a file or folder for an action, and give
 -- them back after. The action learns whether this user is then refused.

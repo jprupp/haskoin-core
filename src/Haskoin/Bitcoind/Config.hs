@@ -97,6 +97,7 @@ module Haskoin.Bitcoind.Config
     nodeNetworkOf,
     chainsOf,
     chainName,
+    chainOfName,
     dataSubdirectory,
     defaultRpcPort,
     networkArgument,
@@ -208,6 +209,13 @@ chainName (NodeNetwork k c) = case (k, c) of
   (BitcoinCashNode, Chipnet) -> Just "chip"
   (_, Regtest) -> Just "regtest"
   _ -> Nothing
+
+-- | The network of a node that a name of 'chainName' names, or 'Nothing'
+-- when the node has no network of that name: what to look for after
+-- 'Haskoin.Bitcoind.Local.probeLocalNode' tells the @chain@ of a node of
+-- another network than the one taken.
+chainOfName :: NodeKind -> Text -> Maybe Chain
+chainOfName k t = find (\c -> chainName (NodeNetwork k c) == Just t) (chainsOf k)
 
 -- | The folder of a network under the data directory: none for main.
 dataSubdirectory :: Chain -> FilePath

@@ -134,6 +134,8 @@ module Haskoin.Bitcoind.Local
     configPath,
     Source (..),
     findLocalNode,
+    findDefaultNode,
+    findDefaultNodes,
 
     -- * Probing it
     Probe (..),
@@ -272,36 +274,92 @@ data LocalNode = LocalNode
 -- and with which credentials, as @bitcoin-cli@ computes them from the
 -- options that the node reads, from the files of the data directory in the
 -- home of the environment; or the error that @bitcoin-cli@ or the node
--- would stop on, with its file and line. It reads files only, and changes none; whether something answers
--- is 'probeLocalNode'.
+-- would stop on, with its file and line. It reads files only, and changes
+-- none; whether something answers is 'probeLocalNode'.
 findLocalNode :: Environment -> NodeNetwork -> IO (Either ConfigError LocalNode)
-findLocalNode env want = case chainName want of
-  Nothing -> return (Left (ConfigError confPath Nothing NotANetworkOfNode))
-  Just wanted ->
-    attempt [] >>= \case
-      Right (Left other)
-        | other /= wanted,
-          Just a <- networkArgument want ->
-            attempt [a] >>= \case
-              Right (Left again) -> return (Left (ConfigError confPath Nothing (OtherNetworkChosen again)))
-              Right (Right n) -> return (Right n)
-              Left e -> return (Left e)
-      Right (Left other) -> return (Left (ConfigError confPath Nothing (OtherNetworkChosen other)))
-      Right (Right n) -> return (Right n)
+findLocalNode env want = findNode env want.kind (Just want.chain)
+
+-- | The node of the user of a kind, on the network that the files choose,
+-- main when they choose none: what that node's @bitcoin-cli@ run with no
+-- argument at all would talk to, with the same data directory, section of
+-- the network, port and credentials. It is 'findLocalNode' of that network
+-- whenever the files choose one that the node runs, with 'arguments' empty;
+-- the rules of the files are the same code (see the head of the module,
+-- "The network the files choose").
+--
+-- The kind is given because the two nodes read @bitcoin.conf@ by different
+-- rules: Core knows @chain=@ and @signet=1@, Bitcoin Cash Node knows
+-- @scalenet=1@ and @chipnet=1@, and each ignores the options of the other,
+-- so one file can choose a network for one node and main for the other.
+-- What answers is then 'probeLocalNode''s to say; 'findDefaultNodes' reads
+-- the files by both rules at once. Errors: 'ChainConflict' when the files
+-- choose two networks, which both nodes refuse; 'UnknownChain' when Core's
+-- @chain=@ names no network; and those of 'findLocalNode'.
+findDefaultNode :: Environment -> NodeKind -> IO (Either ConfigError LocalNode)
+findDefaultNode env kind = findNode env kind Nothing
+
+-- | The node of the user as each node would read the files, Bitcoin Core
+-- first: 'findDefaultNode' of both kinds, for a program that is given no
+-- network and must learn from the machine which node and network to follow.
+--
+-- Both readings are returned, not the first that succeeds, because a
+-- reading that succeeds can still be the wrong node's. A file of Bitcoin
+-- Cash Node with @chipnet=1@ is a file of main for Core, which ignores
+-- the option; one with @testnet4=1@ is testnet4 for both, at port 28332
+-- for Bitcoin Cash Node and 48332 for Core. Probing only Core's reading
+-- would find nothing running and never learn that a Bitcoin Cash Node
+-- runs. The caller probes each reading that succeeds ('probeLocalNode'),
+-- once for two readings that give the same 'rpc', and follows the one that
+-- answers 'Answering'; a reading whose probe answers 'OtherNode' names, in
+-- its facts, the kind whose reading is the right one.
+findDefaultNodes :: Environment -> IO [(NodeKind, Either ConfigError LocalNode)]
+findDefaultNodes env = mapM (\k -> (,) k <$> findDefaultNode env k) [minBound .. maxBound]
+
+-- | The search of 'findLocalNode' (a network given) and of
+-- 'findDefaultNode' (none: the files choose), one code for both.
+findNode :: Environment -> NodeKind -> Maybe Chain -> IO (Either ConfigError LocalNode)
+findNode env kind = \case
+  Nothing ->
+    readFiles [] >>= \case
       Left e -> return (Left e)
+      Right (opts, cfg, net) -> case chainOfName kind (decodeLatin1 net) of
+        Just c -> resolve (NodeNetwork kind c) [] opts cfg net
+        -- only Core's chain= can name a network that does not exist
+        Nothing -> return (Left (unknownChain opts net))
+  Just c -> do
+    let want = NodeNetwork kind c
+    case chainName want of
+      Nothing -> return (Left (ConfigError confPath Nothing NotANetworkOfNode))
+      Just wanted ->
+        attempt want [] >>= \case
+          Right (Left other)
+            | other /= wanted,
+              Just a <- networkArgument want ->
+                attempt want [a] >>= \case
+                  Right (Left again) -> return (Left (ConfigError confPath Nothing (OtherNetworkChosen again)))
+                  Right (Right n) -> return (Right n)
+                  Left e -> return (Left e)
+          Right (Left other) -> return (Left (ConfigError confPath Nothing (OtherNetworkChosen other)))
+          Right (Right n) -> return (Right n)
+          Left e -> return (Left e)
   where
-    kind = want.kind
     base0 = defaultDataDirectory env
     confPath = base0 </> "bitcoin.conf"
     -- the node, when the files choose the network wanted with these
     -- arguments, or else the network that they choose
-    attempt :: [Text] -> IO (Either ConfigError (Either Text LocalNode))
-    attempt args =
+    attempt :: NodeNetwork -> [Text] -> IO (Either ConfigError (Either Text LocalNode))
+    attempt want args =
       readFiles args >>= \case
         Left e -> return (Left e)
         Right (opts, cfg, net)
           | Just net /= (C.pack . T.unpack <$> chainName want) -> return (Right (Left (decodeLatin1 net)))
-          | otherwise -> fmap Right <$> resolve args opts cfg net
+          | otherwise -> fmap Right <$> resolve want args opts cfg net
+    -- Core's error for a chain= that names no network ("Unknown chain"),
+    -- on the line that set it
+    unknownChain :: Options -> ByteString -> ConfigError
+    unknownChain opts net = case lookupOption opts Nothing False "chain" of
+      Just e -> ConfigError e.origin.file (Just e.origin.line) (UnknownChain (decodeLatin1 net))
+      Nothing -> ConfigError confPath Nothing (UnknownChain (decodeLatin1 net))
     readFiles :: [Text] -> IO (Either ConfigError (Options, ConfigFile, ByteString))
     readFiles args = do
       isFolder <- doesDirectoryExist confPath
@@ -362,8 +420,8 @@ findLocalNode env want = case chainName want of
         case found of
           Left e -> return (Left e)
           Right x -> fmap (x :) <$> readIncludes rest
-    resolve :: [Text] -> Options -> ConfigFile -> ByteString -> IO (Either ConfigError LocalNode)
-    resolve args opts cfg net = do
+    resolve :: NodeNetwork -> [Text] -> Options -> ConfigFile -> ByteString -> IO (Either ConfigError LocalNode)
+    resolve want args opts cfg net = do
       let look = lookupOption opts (Just net)
           wrong :: Origin -> ConfigProblem -> Either ConfigError a
           wrong o p = Left (ConfigError o.file (Just o.line) p)

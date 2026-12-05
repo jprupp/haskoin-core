@@ -387,6 +387,21 @@ examples = do
         Answering f -> do
           (f.kind, f.chain, f.pruned) `shouldBe` (Just w.flavor.kind, "regtest", False)
         other -> expectationFailure (n <> ": " <> show other)
+  it "finds with no network given each node that its file alone started, and main where no file is" $ \w -> do
+    let k = w.flavor.kind
+    forM_ (answeringHomes k) $ \n -> do
+      l <- nodeOf w n
+      d <- findDefaultNode (envOf w.root n) k
+      if null l.arguments
+        then do
+          d `shouldBe` Right l
+          fmap answering (probeLocalNode (bridgedNode w l)) `shouldReturn` True
+        else case d of
+          Right m -> do
+            (n, m.network, m.arguments) `shouldBe` (n, NodeNetwork k Main, [])
+            probeLocalNode m
+              `shouldReturn` NotRunning (NoCookie (w.root </> n </> ".bitcoin" </> ".cookie"))
+          Left e -> expectationFailure (n <> ": " <> show e)
   it "finds the blocks where the resolution says" $ \w ->
     forM_ ["datadir", "default"] $ \n -> do
       l <- nodeOf w n
