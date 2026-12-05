@@ -6,7 +6,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- |
--- Module      : Haskoin.Bitcoind.Rpc.Http
+-- Module      : RpcHttp
 -- Copyright   : (c) Haskoin Developers
 -- License     : MIT
 -- Maintainer  : jprupp@protonmail.ch
@@ -17,8 +17,13 @@
 -- that asks the node to close the connection after its answer
 -- (@Connection: close@), and the answer read by its @Content-Length@, so
 -- that it is complete as soon as its last byte has arrived.
--- "Haskoin.Bitcoind.Rpc" sends the request and gives 'readAnswer' the bytes
--- of the connection as they come.
+-- The helpers of the nodes in Podman ("BitcoinCore", "BitcoinCashNode")
+-- send the request and give 'readAnswer' the bytes of the connection as
+-- they come: the raw HTTP of the nodes, under the control of the tests.
+-- It was the library's own HTTP until "Haskoin.Bitcoind.Rpc" moved onto
+-- warpy, which reads answers the same way (by their length, a connection
+-- for each call); what it found of the nodes, below, is why warpy is set
+-- so.
 --
 -- = What the nodes send
 --
@@ -71,7 +76,7 @@
 --
 -- No size is imposed on an answer: a block of Bitcoin Cash can be tens of
 -- megabytes, twice that in hexadecimal, and the node is trusted.
-module Haskoin.Bitcoind.Rpc.Http
+module RpcHttp
   ( -- * Requests
     httpRequest,
 

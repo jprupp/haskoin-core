@@ -41,7 +41,7 @@ module headers.
   TCP on `127.0.0.1`; a `Native` socket is made by the node in `/podman-test`.
 - Each spec: under 25 s in all, 4 s of examples, the rest the pod. A refused
   password costs 250 ms on Bitcoin Core. A call that takes 50 ms on Core reads
-  to the end of the connection: Core closes late (`Rpc.Http`, cost example).
+  to the end of the connection: Core closes late (`test/RpcHttp.hs`, cost example).
 - A Haskell string `"\x05ERROR"` is byte 0x5E then `RROR`: the hex escape eats
   the `E`. Write `"\x05\&ERROR"`.
 

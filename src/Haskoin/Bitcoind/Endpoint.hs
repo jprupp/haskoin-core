@@ -11,9 +11,10 @@
 -- Portability : POSIX
 --
 -- Where a full node answers: a TCP host and port, or a Unix socket, and the
--- connection to it that both clients of the node use, the JSON-RPC client
--- ("Haskoin.Bitcoind.Rpc") and the ZeroMQ subscriber
--- ("Haskoin.Bitcoind.Zmq").
+-- connection to it that the ZeroMQ subscriber ("Haskoin.Bitcoind.Zmq")
+-- opens. The JSON-RPC client ("Haskoin.Bitcoind.Rpc") is told where the
+-- node is by an endpoint, and connects through warpy, which sets the same
+-- keepalive.
 --
 -- = Why both kinds
 --
@@ -93,8 +94,8 @@ describeEndpoint = \case
 -- | A connection to an endpoint, with the kernel's keepalive probes on a
 -- TCP connection (see the head of the module). The first address that a
 -- name resolves to that accepts the connection is used. It throws the
--- 'IOError' of the system when no connection can be made; the clients turn
--- that into a value of their own type of errors.
+-- 'IOError' of the system when no connection can be made; the subscriber
+-- turns that into a value of its own type of errors.
 connectEndpoint :: Endpoint -> IO Socket
 connectEndpoint = \case
   UnixEndpoint path ->

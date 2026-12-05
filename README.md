@@ -1240,17 +1240,24 @@ _ <- zmqFollow btc (TcpEndpoint "127.0.0.1" 28332) [HashBlock, HashTx] stopAfter
 Each RPC method is a typed value (`getBlockchainInfo`, `getBlockRaw`,
 `getRawMempool`, `sendRawTransaction`, `testMempoolAccept`,
 `getZmqNotifications` and others), run alone with `call` or with others in
-one request with `one` and `runBatch`. A call gives its result or an
+one request with `one` and `runBatch`; any other method is called by its
+name with arguments of JSON (`rawMethod`). A call gives its result or an
 `RpcError` that keeps apart a node that cannot be reached
-(`RpcCannotConnect`), one that may have run the call without answering
-(`RpcNoAnswer`), one that is starting (`RpcWarmingUp`), an error of the node
-with its code (`RpcNodeError`) and an answer that cannot be read. Nothing is
-retried, and the password is never shown. Each call is one request of
-HTTP/1.1 on a connection of its own, its answer read by its `Content-Length`:
-about 0.2 ms over TCP and 0.5 ms through a relay on the same machine. Read to
-the end of the connection, as HTTP/1.0 must, a call took 50 ms on Bitcoin
-Core, which closes late; a connection kept open would hold up the stop of
-Bitcoin Cash Node for 30 s (`Haskoin.Bitcoind.Rpc.Http` says why).
+(`RpcCannotConnect`: nothing was sent), one that may have run the call
+without answering (`RpcNoAnswer`), one that is starting (`RpcWarmingUp`), a
+refusal with its status and body (`RpcHttpStatus`, such as the 403 of a
+method that `-rpcwhitelist` forbids), an error of the node with its code
+(`RpcNodeError`) and an answer that cannot be read. Nothing is retried, and
+the password is never shown. The calls go through the JSON-RPC client of
+[warpy](https://github.com/jprupp/warpy) (`Warpy.Rpc`): each call is one
+request of HTTP/1.1 on a connection of its own, with TCP keepalive, its
+answer read by its `Content-Length`, and the cookie file read again for
+each request. Read to the end of the connection, as HTTP/1.0 must, a call
+took 50 ms on Bitcoin Core, which closes late; a connection kept open would
+hold up the stop of Bitcoin Cash Node for 30 s. A call waits as long as the
+node takes; `callWithin` and `runBatchWithin` bound it, with the nodes' own
+values: `rpcClientTimeout` (900 s, as `bitcoin-cli`) or `rpcServerTimeout`
+(30 s, after which the node gives up).
 
 Where the nodes differ, the types say so. `getRawMempoolSequence`, the
 mempool with the sequence that places it among the messages of the topic

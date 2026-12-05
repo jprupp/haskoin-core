@@ -114,7 +114,6 @@ library
       Haskoin.Bitcoind.Local
       Haskoin.Bitcoind.Rpc
       Haskoin.Bitcoind.Rpc.Answers
-      Haskoin.Bitcoind.Rpc.Http
       Haskoin.Bitcoind.Rpc.Methods
       Haskoin.Bitcoind.Rpc.Protocol
       Haskoin.Bitcoind.Zmq
@@ -280,6 +279,7 @@ test-suite spec
       Haskoin.Util.ArbitrarySpec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
+      RpcHttp
       Paths_haskoin_core
   hs-source-dirs:
       test

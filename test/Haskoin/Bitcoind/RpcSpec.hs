@@ -6,9 +6,11 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE TypeApplications #-}
 
--- | The JSON-RPC client without a node: the HTTP that it writes and reads,
--- the envelope and the errors of JSON-RPC, the readers of the answers, and
--- whole calls against a scripted server on a Unix socket.
+-- | The JSON-RPC client without a node: the raw HTTP of the nodes that the
+-- helpers of the Podman specs read ("RpcHttp"), the envelope and the errors
+-- of JSON-RPC as the client gives them, the readers of the answers, and
+-- whole calls against a scripted server on a Unix socket, which answers
+-- the bytes that the nodes sent.
 --
 -- The answers in @data\/bitcoind\/@ are the results that Bitcoin Core 32.1
 -- (@core-…@) and Bitcoin Cash Node 29.2.0 (@bchn-…@) gave on regtest, with
@@ -17,7 +19,9 @@
 -- HTTP below were read with @curl --http1.0@ from the same nodes.
 module Haskoin.Bitcoind.RpcSpec (spec) where
 
+import Control.Concurrent (threadDelay)
 import Control.Monad (forM_)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Aeson (Value (..), eitherDecodeFileStrict')
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -27,7 +31,7 @@ import Data.Text qualified as T
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.FakeServer (withHttpServer, withHttpServerHolding, withSocketFolder)
 import Haskoin.Bitcoind.Rpc
-import Haskoin.Bitcoind.Rpc.Http
+import RpcHttp
   ( AnswerFailure (..),
     Framing (..),
     HttpAnswer (..),
@@ -36,7 +40,7 @@ import Haskoin.Bitcoind.Rpc.Http
     parseHead,
     parseHttpAnswer,
   )
-import Haskoin.Bitcoind.Rpc.Protocol (batchCalls, decodeBatch, decodeSingle)
+import Haskoin.Bitcoind.Rpc.Protocol (batchCalls)
 import Haskoin.Block.Common (BlockHash, blockHashToHex, hexToBlockHash)
 import Haskoin.Transaction.Common (txHashToHex)
 import System.FilePath ((</>))
@@ -82,7 +86,7 @@ cutAt [] b = [b]
 cutAt (n : ns) b = let (x, y) = B.splitAt n b in x : cutAt ns y
 
 httpSpec :: Spec
-httpSpec = describe "Haskoin.Bitcoind.Rpc.Http" $ do
+httpSpec = describe "RpcHttp" $ do
   it "reads every answer of HTTP/1.1 of both nodes by its Content-Length" $
     forM_ nodes $ \node -> forM_ http11 $ \(name, code) -> do
       bytes <- recordedHttp (node <> "-" <> name)
@@ -133,49 +137,98 @@ httpSpec = describe "Haskoin.Bitcoind.Rpc.Http" $ do
 
 protocolSpec :: Spec
 protocolSpec = describe "Haskoin.Bitcoind.Rpc.Protocol" $ do
-  it "reads a batch of answers, each with its result or its error" $ do
-    let b = (,) <$> one getBlockCount <*> one (getBlockHash 9999)
-    answer <- either (fail . show) return . parseHttpAnswer . pure =<< recordedHttp "bchn-batch11"
-    decodeBatch b answer.status answer.body
-      `shouldBe` Right (Right 0, Left (RpcNodeError (-8) "Block height out of range"))
+  it "reads a batch of answers of both nodes, each with its result or its error" $
+    forM_ nodes $ \node -> do
+      recorded' <- recordedHttp (node <> "-batch11")
+      let b = (,) <$> one getBlockCount <*> one (getBlockHash 9999)
+      withHttpServer (const (return recorded')) $ \path ->
+        runBatch (config path noAuth) b
+          `shouldReturn` Right (Right 0, Left (RpcNodeError (-8) "Block height out of range"))
   it "matches the answers of a batch to the calls by their ids, not their places" $
-    property $ \(Shuffled order) ->
+    property $ \(Shuffled order) -> ioProperty $ do
       let n = length order
           b = traverse (one . getBlockHash . fromIntegral) [0 .. n - 1]
           body = C.pack ("[" <> commas [answerWithId i | i <- order] <> "]")
-       in decodeBatch b 200 body == Right [Right (hashOf i) | i <- [0 .. n - 1]]
+      r <- batchAnswered 200 body b
+      return (r == Right [Right (hashOf i) | i <- [0 .. n - 1]])
   it "refuses a batch with an answer missing, or with no id" $ do
     let b = (,) <$> one getBlockCount <*> one getBlockCount
-    decodeBatch b 200 "[{\"result\":1,\"error\":null,\"id\":0}]" `shouldSatisfy` isLeft'
-    decodeBatch b 200 "[{\"result\":1,\"error\":null},{\"result\":1,\"error\":null,\"id\":1}]"
-      `shouldSatisfy` isLeft'
+    batchAnswered 200 "[{\"result\":1,\"error\":null,\"id\":0}]" b >>= (`shouldSatisfy` malformed)
+    batchAnswered 200 "[{\"result\":1,\"error\":null},{\"result\":1,\"error\":null,\"id\":1}]" b
+      >>= (`shouldSatisfy` malformed)
+  it "gives the error of a batch refused whole, as by a node that warms up" $ do
+    let b = (,) <$> one getBlockCount <*> one getBlockCount
+    batchAnswered 500 "{\"result\":null,\"error\":{\"code\":-28,\"message\":\"Loading\"},\"id\":null}" b
+      `shouldReturn` Left (RpcWarmingUp (-28) "Loading")
   it "numbers the calls of a batch in their order" $
     map fst (batchCalls ((,) <$> one getBlockCount <*> one getBestBlockHash))
       `shouldBe` ["getblockcount", "getbestblockhash"]
-  it "reads a node that warms up apart from other errors" $ do
+  it "reads a node that warms up apart from other errors, as both nodes answer" $ do
     let warming = "{\"result\":null,\"error\":{\"code\":-28,\"message\":\"Loading block index\226\128\166\"},\"id\":0}"
-    decodeSingle getBlockCount 500 warming `shouldBe` Left (RpcWarmingUp (-28) "Loading block index\8230")
-    missing <- either (fail . show) return . parseHttpAnswer . pure =<< recordedHttp "core-notfound404"
-    decodeSingle getBlockCount missing.status missing.body
-      `shouldBe` Left (RpcNodeError (-32601) "Method not found")
-  it "reads a refusal of the credentials, and a status with no JSON-RPC" $ do
-    decodeSingle getBlockCount 401 "" `shouldBe` Left RpcUnauthorized
-    decodeSingle getBlockCount 503 "Work queue depth exceeded"
-      `shouldBe` Left (RpcHttpStatus 503 "Work queue depth exceeded")
-    decodeSingle getBlockCount 200 "not json" `shouldSatisfy` isLeft'
+    answered 500 warming getBlockCount `shouldReturn` Left (RpcWarmingUp (-28) "Loading block index\8230")
+    forM_ [("core", "Loading banlist\8230"), ("bchn", "Loading block index...")] $ \(node, message) -> do
+      warm <- recordedHttp (node <> "-warmup")
+      recordedCall warm getBlockCount `shouldReturn` Left (RpcWarmingUp (-28) message)
+    forM_ nodes $ \node -> do
+      missing <- recordedHttp (node <> "-notfound404")
+      recordedCall missing getBlockCount `shouldReturn` Left (RpcNodeError (-32601) "Method not found")
+  it "reads a refusal of the credentials, of a method, and a status with no JSON-RPC, with its body" $ do
+    forM_ nodes $ \node -> do
+      refused <- recordedHttp (node <> "-unauthorized401")
+      recordedCall refused getBlockCount `shouldReturn` Left RpcUnauthorized
+      forbidden <- recordedHttp (node <> "-forbidden403")
+      recordedCall forbidden getBlockCount `shouldReturn` Left (RpcHttpStatus 403 "")
+    answered 503 "Work queue depth exceeded" getBlockCount
+      `shouldReturn` Left (RpcHttpStatus 503 "Work queue depth exceeded")
+    answered 503 (C.replicate 300 'x') getBlockCount `shouldReturn` Left (RpcHttpStatus 503 (T.replicate 200 "x"))
+    answered 200 "not json" getBlockCount >>= (`shouldSatisfy` malformed)
   it "reads an error with no code or no message as malformed, never as a result" $ do
-    decodeSingle getBlockCount 500 "{\"result\":null,\"error\":{\"message\":\"x\"},\"id\":0}"
-      `shouldSatisfy` malformed
-    decodeSingle getBlockCount 500 "{\"result\":null,\"error\":{\"code\":-1},\"id\":0}"
-      `shouldSatisfy` malformed
-    decodeSingle getBlockCount 200 "{\"result\":\"many\",\"error\":null,\"id\":0}" `shouldSatisfy` malformed
+    answered 500 "{\"result\":null,\"error\":{\"message\":\"x\"},\"id\":0}" getBlockCount
+      >>= (`shouldSatisfy` malformed)
+    answered 500 "{\"result\":null,\"error\":{\"code\":-1},\"id\":0}" getBlockCount
+      >>= (`shouldSatisfy` malformed)
+    answered 200 "{\"result\":\"many\",\"error\":null,\"id\":0}" getBlockCount >>= (`shouldSatisfy` malformed)
   where
     answerWithId i =
       "{\"result\":\"" <> T.unpack (blockHashToHex (hashOf i)) <> "\",\"error\":null,\"id\":" <> show i <> "}"
     commas = foldr1 (\a b -> a <> "," <> b)
-    malformed = \case
-      Left (RpcMalformed _) -> True
-      _ -> False
+    -- a call of a node that answers these bytes
+    recordedCall bytes m = withHttpServer (const (return bytes)) $ \path -> call (config path noAuth) m
+
+-- | An answer of HTTP\/1.1 of a status and a body, with its length, as the
+-- nodes write one.
+httpAnswer :: Int -> ByteString -> ByteString
+httpAnswer code body =
+  mconcat
+    [ "HTTP/1.1 " <> C.pack (show code) <> " Status\r\n",
+      "Content-Type: application/json\r\n",
+      "Content-Length: " <> C.pack (show (B.length body)) <> "\r\n",
+      "Connection: close\r\n\r\n",
+      body
+    ]
+
+-- | A call of a scripted node that answers a status and a body.
+answered :: Int -> ByteString -> Method a -> IO (Either RpcError a)
+answered code body m = withHttpServer (const (return (httpAnswer code body))) $ \path -> call (config path noAuth) m
+
+-- | A batch sent to a scripted node that answers a status and a body.
+batchAnswered :: Int -> ByteString -> Batch a -> IO (Either RpcError a)
+batchAnswered code body b =
+  withHttpServer (const (return (httpAnswer code body))) $ \path -> runBatch (config path noAuth) b
+
+-- | The node at a socket.
+config :: FilePath -> Credentials -> RpcConfig
+config path = RpcConfig (UnixEndpoint path)
+
+-- | A user and password that the scripted node does not check.
+noAuth :: Credentials
+noAuth = UserPassword "test" (password "test")
+
+-- | Whether a call gave an answer that cannot be read.
+malformed :: Either RpcError a -> Bool
+malformed = \case
+  Left (RpcMalformed _) -> True
+  _ -> False
 
 -- | A permutation of 1 to 20 numbers from 0.
 newtype Shuffled = Shuffled [Int]
@@ -315,10 +368,26 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
   it "has the answer when its last byte comes, with the connection still open" $
     withHttpServerHolding okSingle $ \path ->
       timeout 5000000 (call (config path noAuth) getBlockCount) `shouldReturn` Just (Right 101)
-  it "refuses an answer in chunks as malformed" $ do
-    let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n101\r\n0\r\n\r\n"
-    withHttpServer (const (return chunked)) $ \path ->
-      call (config path noAuth) getBlockCount >>= (`shouldSatisfy` malformed)
+  it "reads an answer of HTTP/1.0 of both nodes, which ends with the connection" $
+    forM_ nodes $ \node -> do
+      bytes <- recordedHttp (node <> "-ok10")
+      withHttpServer (const (return bytes)) $ \path ->
+        call (config path noAuth) getBlockCount `shouldReturn` Right 0
+  it "asks the node to close the connection, and sends the length of the body" $ do
+    seen <- newIORef ""
+    withHttpServer (\r -> writeIORef seen r >> return okSingle) $ \path ->
+      call (config path noAuth) getBlockCount `shouldReturn` Right 101
+    request <- readIORef seen
+    let (headers, rest) = B.breakSubstring "\r\n\r\n" request
+        lower = C.map toLowerAscii headers
+    ("content-length: " <> C.pack (show (B.length (B.drop 4 rest)))) `B.isInfixOf` lower `shouldBe` True
+    "\r\nconnection: close" `B.isInfixOf` lower `shouldBe` True
+    "POST / HTTP/1.1\r\n" `B.isPrefixOf` request `shouldBe` True
+  it "gives up on a call within the bound that the caller chose, as one that may have run" $
+    withHttpServer (\_ -> threadDelay 10000000 >> return okSingle) $ \path ->
+      callWithin (Just 200000) (config path noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
+  it "takes the bounds of the nodes: 900 s for bitcoin-cli, 30 s for the server" $
+    (rpcClientTimeout, rpcServerTimeout) `shouldBe` (900000000, 30000000)
   it "never shows a password, in a configuration or an error" $
     property $ \(ASCIIString s) ->
       let secret = "pw-" <> s
@@ -328,16 +397,12 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
     okSingle =
       "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 35\r\nConnection: close\r\n\r\n\
       \{\"result\":101,\"error\":null,\"id\":0}\n"
-    config path = RpcConfig (UnixEndpoint path)
-    noAuth = UserPassword "test" (password "test")
+    toLowerAscii c = if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c
     cannotConnect = \case
       Left (RpcCannotConnect _) -> True
       _ -> False
     noAnswer = \case
       Left (RpcNoAnswer _) -> True
-      _ -> False
-    malformed = \case
-      Left (RpcMalformed _) -> True
       _ -> False
 
 -- | The path of a recorded answer.

@@ -70,14 +70,14 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
 - `storeEvents` stopping early: the server may have closed already, and
   `close` throws "Broken pipe"; it is caught there, not a failure.
 
-## JSON-RPC (`Haskoin.Bitcoind.Rpc` onto `Warpy.Rpc`, not yet moved)
+## JSON-RPC (`Haskoin.Bitcoind.Rpc` on `Warpy.Rpc`)
 
-- What `Warpy.Rpc` at 24e30b4 lacks against the present client: its
-  `RpcNoAnswer` is also a connection never made (`RpcCannotConnect`); its
-  `RpcRefused` drops the body (`RpcHttpStatus` keeps 200 bytes); http-client
-  sets no TCP keepalive (`connectEndpoint` does, and the client has no timer).
-- `Transport` is abstract, its credential fixed: the cookie read per request
-  needs a transport, so an http-client `Manager`, per call.
+- A call of Haskoin (`Method a`, arguments given) becomes a `W.Method ()
+  Value` when sent (`asWarpy`); warpy's own `RpcFailure` and `RpcError`
+  clash with ours by name: import `Warpy.Rpc` qualified.
+- `RpcSpec` checks the client against the recorded bytes of both nodes
+  (`data/bitcoind/http/`) through `withHttpServer`; the raw HTTP that the
+  Podman helpers send is `test/RpcHttp.hs`, no longer the library's.
 
 ## Tests
 

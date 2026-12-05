@@ -192,6 +192,19 @@ instances besides `Serial`.
   refuses, and an empty list that the server would refuse, the codec
   refuses with the reason, and warpy's client sends nothing for it. The
   `Param` class stays until the endpoints move onto warpy.
+- **`Haskoin.Bitcoind.Rpc` calls the node through warpy's JSON-RPC client**
+  (`Warpy.Rpc`), with the same API, errors and behaviour: a connection for
+  each call, read by its length, the cookie file read at each request,
+  nothing sent twice, and `RpcCannotConnect` only where nothing was sent.
+  An answer in chunks, which neither node sends, is read where it was
+  refused.
+  `callWithin` and `runBatchWithin` bound a call, with the nodes' own values
+  `rpcClientTimeout` (900 s) and `rpcServerTimeout` (30 s); `call` and
+  `runBatch` still wait as long as the node takes. `Haskoin.Bitcoind.Rpc.Http`
+  leaves the library (the helpers of the Podman specs keep it as
+  `test/RpcHttp.hs`), and `Haskoin.Bitcoind.Rpc.Protocol` no longer exports
+  `encodeBatch`, `decodeBatch`, `decodeSingle` and `singleBody`; it exports
+  `readResult`, `finishBatch` and `nodeError`.
 - warpy moves to c69f21c (warpy-server, for the tests, to 5b471bc). The
   old client gives a call that was sent and got no answer (`Unanswered`: a
   timeout, a dropped connection) as it gave a server never reached, and

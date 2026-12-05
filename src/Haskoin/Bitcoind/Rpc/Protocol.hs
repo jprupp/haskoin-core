@@ -13,9 +13,11 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- JSON-RPC as the two nodes speak it, pure: what a call is ('Method'), how
--- calls go together in one request ('Batch'), the body of the request, and
--- the reading of the answer into results or errors ('RpcError').
+-- JSON-RPC as the two nodes speak it, pure: what a call is ('Method'),
+-- how calls go together in one request ('Batch'), and what a call that
+-- failed says ('RpcError'). The envelope, the request and the reading of
+-- the answers are warpy's ("Warpy.Rpc"), which "Haskoin.Bitcoind.Rpc"
+-- calls; this module is what Haskoin adds to them.
 --
 -- = The envelope
 --
@@ -40,6 +42,16 @@
 --
 -- 'Batch' is an 'Applicative': calls of different types go in one request,
 -- and each gives its own result or its own error, as the node gave it.
+--
+-- = Why a method is a call, and not warpy's method
+--
+-- A t'Method' here is a call with its arguments given, and the reader of
+-- its result: @getBlockHash 9999@. warpy's @Method p r@ is the method
+-- before its arguments, with a schema for each; Haskoin documents no
+-- schema of the node's methods, and its users, as Haskoin Store, name the
+-- methods of a batch by its calls ('batchCalls') to tell an operator what
+-- to allow. "Haskoin.Bitcoind.Rpc" makes a method of warpy of each call
+-- when it sends it.
 module Haskoin.Bitcoind.Rpc.Protocol
   ( -- * Errors
     RpcError (..),
@@ -52,24 +64,15 @@ module Haskoin.Bitcoind.Rpc.Protocol
     Batch,
     one,
     batchCalls,
-    encodeBatch,
-    decodeBatch,
-    decodeSingle,
-    singleBody,
+    readResult,
+    finishBatch,
+    nodeError,
   )
 where
 
-import Data.Aeson (Value (..), object, (.=))
-import Data.Aeson qualified as A
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.ByteString (ByteString)
-import Data.ByteString.Lazy qualified as BL
-import Data.Foldable (toList)
-import Data.IntMap.Strict qualified as IntMap
-import Data.Scientific (toBoundedInteger)
+import Data.Aeson (Value (..))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding (decodeUtf8Lenient)
 
 -- | Why a call gave no result. The constructors keep apart what a caller
 -- must treat apart: whether the call reached the node, whether the node
@@ -179,80 +182,17 @@ readResult m v = case m.result v of
   Right a -> Right a
   Left why -> Left (RpcMalformed (m.name <> ": " <> why))
 
--- | The body of a request that makes the calls of a batch, each with its
--- place as its id.
-encodeBatch :: Batch a -> ByteString
-encodeBatch b =
-  BL.toStrict . A.encode $ zipWith envelope [0 :: Int ..] (batchCalls b)
+-- | Give the answers of the calls of a batch, in the order of the calls,
+-- to the batch: what it was built to give, or why the answers are not
+-- those of its calls.
+finishBatch :: Batch a -> [Either RpcError Value] -> Either RpcError a
+finishBatch b answers = case b.readAnswers answers of
+  Just (a, []) -> Right a
+  _ -> Left (RpcMalformed "the answers do not match the calls")
 
--- | The body of a request that makes one call, with the id 0.
-singleBody :: Method a -> ByteString
-singleBody m = BL.toStrict (A.encode (envelope (0 :: Int) (m.name, m.params)))
-
-envelope :: Int -> (Text, [Value]) -> Value
-envelope i (name, params) =
-  object ["jsonrpc" .= ("1.0" :: Text), "id" .= i, "method" .= name, "params" .= params]
-
--- | Read the answer of a single call: its HTTP status and body.
-decodeSingle :: Method a -> Int -> ByteString -> Either RpcError a
-decodeSingle m status body = do
-  v <- jsonBody status body
-  case v of
-    Object o -> answerOf o >>= readResult m
-    _ -> Left (RpcMalformed (m.name <> ": the answer is not an object"))
-
--- | Read the answer of a batch: its HTTP status and body. An error of the
--- whole is an error of the request; the result of each call holds its own
--- error otherwise. An empty batch is answered without a request.
-decodeBatch :: Batch a -> Int -> ByteString -> Either RpcError a
-decodeBatch b status body = do
-  let count = length (batchCalls b)
-  v <- jsonBody status body
-  items <- case v of
-    Array a -> Right (toList a)
-    -- a whole request refused, as a batch sent to a node that is starting
-    Object o -> answerOf o >> Left (RpcMalformed "the node answered a batch with a single answer")
-    _ -> Left (RpcMalformed "the answer of a batch is not an array")
-  byId <- IntMap.fromList <$> mapM idAndAnswer items
-  answers <-
-    maybe
-      (Left (RpcMalformed "the node gave no answer to a call of the batch"))
-      Right
-      (mapM (`IntMap.lookup` byId) [0 .. count - 1])
-  case b.readAnswers answers of
-    Just (a, []) -> Right a
-    _ -> Left (RpcMalformed "the answers do not match the calls")
-  where
-    idAndAnswer = \case
-      Object o
-        | Just (Number n) <- KeyMap.lookup "id" o,
-          Just i <- toBoundedInteger n ->
-            Right (i, answerOf o)
-      _ -> Left (RpcMalformed "an answer of the batch has no id")
-
--- | The JSON of a body, or the error that its status says when it has none.
-jsonBody :: Int -> ByteString -> Either RpcError Value
-jsonBody status body = case A.eitherDecodeStrict body of
-  Right v -> Right v
-  Left why
-    | status == 401 -> Left RpcUnauthorized
-    | status /= 200 -> Left (RpcHttpStatus status (decodeUtf8Lenient (BL.toStrict (BL.take 200 (BL.fromStrict body)))))
-    | otherwise -> Left (RpcMalformed ("the body is not JSON: " <> T.pack why))
-
--- | The result of an answer, or its error: an error that is not null wins,
--- and a result may be null.
-answerOf :: A.Object -> Either RpcError Value
-answerOf o = case (KeyMap.lookup "error" o, KeyMap.lookup "result" o) of
-  (Just e, _) | e /= Null -> Left (errorOf e)
-  (_, Just r) -> Right r
-  _ -> Left (RpcMalformed "an answer with neither a result nor an error")
-
--- | The error of an answer, with its code and its message.
-errorOf :: Value -> RpcError
-errorOf = \case
-  Object e
-    | Just (Number c) <- KeyMap.lookup "code" e,
-      Just code <- toBoundedInteger c,
-      Just (String message) <- KeyMap.lookup "message" e ->
-        if code == warmupCode then RpcWarmingUp code message else RpcNodeError code message
-  other -> RpcMalformed ("an error without a code and a message: " <> T.take 200 (T.pack (show other)))
+-- | The error that the node gave, with its code and its message: a node
+-- that warms up apart ('warmupCode').
+nodeError :: Int -> Text -> RpcError
+nodeError code message
+  | code == warmupCode = RpcWarmingUp code message
+  | otherwise = RpcNodeError code message

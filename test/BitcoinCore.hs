@@ -67,7 +67,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import Haskoin.Bitcoind.Rpc.Http (HttpAnswer (..), httpRequest, readAnswer)
+import RpcHttp (HttpAnswer (..), httpRequest, readAnswer)
 import Network.Socket (close)
 import Network.Socket.ByteString (recv, sendAll)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
@@ -322,7 +322,7 @@ rpcBatch (Node addr _) calls = do
 
 -- | Send a request to the node on a connection of its own, and give the body
 -- of its answer, read by its @Content-Length@ as the library reads it
--- ("Haskoin.Bitcoind.Rpc.Http"): the node answers an error with a status
+-- ("RpcHttp"): the node answers an error with a status
 -- that is not 200 and the error in the body, so only the body is kept. An
 -- answer cut short or not of HTTP is a failure.
 exchange :: Address -> ByteString -> IO ByteString
