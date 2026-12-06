@@ -47,17 +47,23 @@ module Main (main) where
 import Control.DeepSeq (NFData)
 import Control.Monad (unless, (<=<))
 import Control.Monad.State.Strict (State, runState)
+import Crypto.Hash (Context, RIPEMD160 (..), SHA256 (..), hashWith)
+import Crypto.Hash.IO (hashInternalContextSize, hashInternalFinalize, hashInternalInit, hashInternalUpdate)
 import Data.Aeson (ToJSON (toEncoding))
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, unsafeToEncoding)
 import Data.Base16.Types (extractBase16)
 import Data.Binary qualified as Binary
 import Data.Bits (shiftR, xor)
+import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Base16 (encodeBase16)
 import Data.ByteString.Builder (Builder, char7, lazyByteStringHex, toLazyByteString, word8)
 import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Lazy.Base16 qualified as L16
+import Data.ByteString.Short (ShortByteString)
+import Data.ByteString.Short qualified as Short
+import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
 import Data.Bytes.Get (isEmpty, runGetS)
 import Data.Bytes.Put (runPutL, runPutS)
 import Data.Bytes.Serial (Serial (deserialize, serialize))
@@ -68,9 +74,13 @@ import Data.Serialize qualified as Cereal
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as LT
-import Data.Word (Word32, Word64)
+import Data.Word (Word32, Word64, Word8)
+import Foreign.Marshal.Alloc (allocaBytesAligned)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Haskoin
+import Haskoin.Crypto.Hash.Kernel qualified as Kernel
 import Numeric (showIntAtBase)
+import System.IO.Unsafe (unsafeDupablePerformIO)
 import Test.Tasty.Bench
 
 main :: IO ()
@@ -81,7 +91,8 @@ main =
       bgroup "json" jsonBenchmarks,
       bgroup "base58" base58Benchmarks,
       bgroup "serial" serialBenchmarks,
-      bgroup "headers" headerBenchmarks
+      bgroup "headers" headerBenchmarks,
+      bgroup "sha256" sha256Benchmarks
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
@@ -90,14 +101,18 @@ main =
 -- tasty-bench finds the reference by its full name, to print how many times
 -- as long as the reference the library takes.
 versus :: [String] -> String -> Benchmarkable -> Benchmarkable -> Benchmark
-versus groups name old new =
+versus = versusNamed "as in 1.6.0"
+
+-- | 'versus' with another name for the reference, such as @crypton@ for the
+-- hashes that the library computed with crypton before its SHA-256 kernel.
+versusNamed :: String -> [String] -> String -> Benchmarkable -> Benchmarkable -> Benchmark
+versusNamed reference groups name old new =
   bgroup
     name
     [ bench reference old,
       bcompare (intercalate " && " (zipWith field [0 :: Int ..] path)) (bench "now" new)
     ]
   where
-    reference = "as in 1.6.0"
     path = reference : name : reverse groups
     field 0 s = "$NF == \"" <> s <> "\""
     field i s = "$(NF-" <> show i <> ") == \"" <> s <> "\""
@@ -573,3 +588,101 @@ headerBenchmarks =
           sk = fromMaybe (error "no skip") (fst (runState (getAncestor (skipHeight h) par) mem))
           node = BlockNode bh h (par.work + headerWork bh) (headerHash sk.header)
        in snd (runState (addBlockHeader node >> setBestBlockHeader node) mem)
+
+-- SHA-256
+
+-- | SHA-256 on the sizes that Bitcoin hashes most: a hash (the second round
+-- of a double hash, a key), a pair of nodes of a Merkle tree, a block
+-- header, a transaction of ordinary size, and a megabyte, against the C code
+-- of crypton that the library used before its own kernel
+-- (@cbits\/haskoin_sha256.c@). The reference, named @crypton@, is a copy of
+-- the functions of the library before the kernel: crypton's C over memory
+-- held for the call, which allocates only the result.
+--
+-- The functions of the library take the fastest implementation of the
+-- kernel that the processor runs. The group @implementations@ times each
+-- implementation that it runs by name, through the functions of
+-- "Haskoin.Crypto.Hash.Kernel" that take one, so that one machine with the
+-- SHA instructions also shows what a processor without them runs.
+sha256Benchmarks :: [Benchmark]
+sha256Benchmarks =
+  [ bgroup
+      name
+      [ versusNamed "crypton" ["sha256", name] "sha256" (nf sha256Crypton input) (nf sha256 input),
+        versusNamed "crypton" ["sha256", name] "doubleSHA256" (nf doubleSha256Crypton input) (nf doubleSHA256 input)
+      ]
+  | (name, size) <- [("32 B", 32), ("64 B", 64), ("80 B", 80), ("250 B", 250), ("1 MB", 1000000)],
+    let input = bytes 80 size
+  ]
+    <> [ versusNamed "crypton" ["sha256"] "doubleSHA256Pair"
+           (nf (uncurry pairCrypton) pair)
+           (nf (uncurry doubleSHA256Pair) pair),
+         versusNamed "crypton" ["sha256"] "addressHash" (nf addressHashCrypton key) (nf addressHash key),
+         bgroup "implementations" (map implementationBenchmarks Kernel.implementations)
+       ]
+  where
+    pair = (sha256 (B.pack [1]), sha256 (B.pack [2]))
+    key = bytes 81 33
+
+-- | The hashes of the kernel with one implementation: one message of the
+-- sizes of a pair of nodes and of a megabyte, the double hash of a block
+-- header, and a level of 2,000 nodes of a Merkle tree, which the eight lanes
+-- of AVX2 hash eight pairs at a time.
+implementationBenchmarks :: Kernel.Implementation -> Benchmark
+implementationBenchmarks impl =
+  bgroup
+    (show impl)
+    [ bench "sha256, 64 B" (nf (Kernel.sha256With impl) (bytes 82 64)),
+      bench "sha256, 1 MB" (nf (Kernel.sha256With impl) (bytes 83 1000000)),
+      bench "doubleSha256, 80 B" (nf (Kernel.doubleSha256With impl) (bytes 84 80)),
+      bench "doubleSha256Pairs, 2,000 nodes" (nf (Kernel.doubleSha256PairsWith impl) (bytes 85 64000))
+    ]
+
+-- | 'sha256' before the kernel.
+sha256Crypton :: ByteString -> ShortByteString
+sha256Crypton b =
+  unsafeDupablePerformIO . BA.withByteArray b $ \input ->
+    withSHA256 $ \context digest -> do
+      hashSHA256 context input (B.length b) digest
+      Short.packCStringLen (castPtr digest, 32)
+
+-- | 'doubleSHA256' before the kernel.
+doubleSha256Crypton :: ByteString -> ShortByteString
+doubleSha256Crypton b =
+  unsafeDupablePerformIO . BA.withByteArray b $ \input ->
+    withSHA256 $ \context digest -> do
+      hashSHA256 context input (B.length b) digest
+      hashSHA256 context digest 32 digest
+      Short.packCStringLen (castPtr digest, 32)
+
+-- | 'doubleSHA256Pair' before the kernel.
+pairCrypton :: Hash256 -> Hash256 -> ShortByteString
+pairCrypton a b =
+  unsafeDupablePerformIO $
+    allocaBytesAligned (size + 64) 16 $ \context -> do
+      let input = context `plusPtr` size
+      Short.copyToPtr a.get 0 input 32
+      Short.copyToPtr b.get 0 (input `plusPtr` 32) 32
+      hashSHA256 context input 64 input
+      hashSHA256 context input 32 input
+      Short.packCStringLen (castPtr input, 32)
+  where
+    size = hashInternalContextSize SHA256
+
+-- | 'addressHash' before the kernel: the pure interface of crypton.
+addressHashCrypton :: ByteString -> ByteString
+addressHashCrypton = BA.convert . hashWith RIPEMD160 . hashWith SHA256
+
+-- | Memory for a SHA-256 context of crypton and a digest after it.
+withSHA256 :: (Ptr (Context SHA256) -> Ptr Word8 -> IO a) -> IO a
+withSHA256 action =
+  allocaBytesAligned (size + 32) 16 $ \context -> action context (context `plusPtr` size)
+  where
+    size = hashInternalContextSize SHA256
+
+-- | One SHA-256 with crypton's context, into the digest.
+hashSHA256 :: Ptr (Context SHA256) -> Ptr Word8 -> Int -> Ptr Word8 -> IO ()
+hashSHA256 context input len digest = do
+  hashInternalInit context
+  hashInternalUpdate context input (fromIntegral len)
+  hashInternalFinalize context (castPtr digest)

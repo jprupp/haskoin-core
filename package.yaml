@@ -16,6 +16,11 @@ extra-source-files:
   - data/*.txt
   - README.md
   - CHANGELOG.md
+  # the header of the SHA-256 kernel, and the checks of the kernel under the
+  # sanitizers of the C compiler (cbits/check/run.sh)
+  - cbits/*.h
+  - cbits/check/*.c
+  - cbits/check/run.sh
 dependencies:
   - aeson >= 1.4.6.0
   - array >= 0.5.4.0
@@ -53,6 +58,16 @@ dependencies:
   - vector >= 0.12.1.2
 library:
   source-dirs: src
+  # The SHA-256 kernel (Haskoin.Crypto.Hash.Kernel): plain C, with the SHA
+  # instructions of x86-64 behind a function attribute and a test of the
+  # processor, so no flag of the compiler names them. -O2 so that the C is
+  # always optimised, also when the Haskell is built without optimisation, as
+  # haskell-dev does. The header is installed, so that the C code of a
+  # package that depends on this one includes it and calls the kernel.
+  c-sources: cbits/haskoin_sha256.c
+  include-dirs: cbits
+  install-includes: haskoin_sha256.h
+  cc-options: -Wall -Wextra -O2
   other-modules:
     Haskoin.Crypto.Keys.Extended.Internal
   when:

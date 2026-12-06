@@ -78,9 +78,6 @@ import Crypto.Hash
   ( Digest,
     SHA256,
     digestFromByteString,
-    hashFinalize,
-    hashUpdate,
-    hashUpdates,
   )
 import Crypto.Secp256k1
 import Data.Aeson
@@ -238,12 +235,7 @@ mastCommitment = \case
 
 hashBranch :: Digest SHA256 -> Digest SHA256 -> Digest SHA256
 hashBranch hashA hashB =
-  hashFinalize $
-    hashUpdates
-      (initTaggedHash "TapBranch")
-      [ min hashA hashB,
-        max hashA hashB
-      ]
+  tapDigest "TapBranch" (BA.convert (min hashA hashB) <> BA.convert (max hashA hashB))
 
 -- | The hash of a leaf of the tree, the tapleaf hash of BIP 341:
 -- @hash_TapLeaf(v || compact_size(size of s) || s)@, the tagged hash of the
@@ -262,10 +254,7 @@ leafHash leafVersion = leafHashBytes leafVersion . runPutS . serialize
 -- of opcodes, which a 'Script' cannot hold.
 leafHashBytes :: TapLeafVersion -> ByteString -> Digest SHA256
 leafHashBytes leafVersion scriptBytes =
-  hashFinalize
-    . hashUpdate (initTaggedHash "TapLeaf")
-    . runPutS
-    $ do
+  tapDigest "TapLeaf" . runPutS $ do
       putWord8 leafVersion
       putVarIntBytes scriptBytes
 
@@ -408,11 +397,8 @@ taprootOutputSecKey secret mast =
 
 taprootCommitment :: PubKey -> Maybe (Digest SHA256) -> ByteString
 taprootCommitment internalKey merkleRoot =
-  BA.convert
-    . hashFinalize
-    . maybe id (flip hashUpdate) merkleRoot
-    . (`hashUpdate` exportXOnlyPubKey internalKey)
-    $ initTaggedHash "TapTweak"
+  encodeSerial . taggedHash "TapTweak" $
+    exportXOnlyPubKey internalKey <> maybe BS.empty BA.convert merkleRoot
 
 -- | The output script of a Taproot output: witness version 1 and the
 -- x-only output key of 'taprootOutputKey', which gives no key for a tree
@@ -844,9 +830,11 @@ taprootSigHashWith hashes i sh annexM leafM = do
   where
     noOutput = "taprootSigHash: SIGHASH_SINGLE without an output at the input index"
 
--- | The tagged hash of BIP 340: SHA256 of the hash of the tag twice, then
--- the message
-taggedHash :: ByteString -> ByteString -> Hash256
-taggedHash tag message = sha256 (tagHash <> tagHash <> message)
-  where
-    tagHash = runPutS (serialize (sha256 tag))
+-- | 'taggedHash' as a node of the tree of scripts, whose type is crypton's
+-- digest. A t'Hash256' always has the 32 bytes of a digest, so a failed
+-- conversion is a mistake of this library, and stops loudly.
+tapDigest :: ByteString -> ByteString -> Digest SHA256
+tapDigest tag message =
+  case digestFromByteString (encodeSerial (taggedHash tag message)) of
+    Just digest -> digest
+    Nothing -> error "Haskoin.Transaction.Taproot.tapDigest: a SHA-256 that is not 32 bytes"

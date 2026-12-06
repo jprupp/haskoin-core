@@ -6,7 +6,7 @@
 module Haskoin.Crypto.HashSpec (spec) where
 
 import Control.Exception (evaluate)
-import Crypto.Hash (hashFinalize, hashUpdate)
+import Crypto.Hash (SHA256 (..), hashWith)
 import Data.Bits
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
@@ -96,12 +96,24 @@ spec =
       it "32-bit checksum is the first four bytes of the double SHA-256" $
         -- double SHA-256 of "" starts with 5d f6 e0 e2
         (checkSum32 ("" :: ByteString)).get `shouldBe` 0x5df6e0e2
+      prop "32-bit checksum is what crypton's pure interface gives" $
+        forAll arbitraryBS $ \bs ->
+          let viaCrypton =
+                foldl (\acc w -> acc `shiftL` 8 .|. fromIntegral w) 0 $
+                  take 4 (BA.unpack (hashWith SHA256 (hashWith SHA256 bs)))
+           in (checkSum32 bs).get === viaCrypton
       it "tagged hash is SHA-256 of the hashed tag twice and the message" $ do
         -- sha256(sha256("TapLeaf") || sha256("TapLeaf") || msg), as in BIP340
         taggedHex "TapLeaf" ""
           `shouldBe` "5212c288a377d1f8164962a5a13429f9ba6a7b84e59776a52c6637df2106facb"
         taggedHex "TapLeaf" "abc"
           `shouldBe` "83a56308a9c56f467e8df293da5ae5fdbc85b871952a83c4bf0575ee948ec230"
+      prop "tagged hash is what crypton's SHA-256 gives for the same bytes" $
+        forAll arbitraryBS $ \tag ->
+          forAll arbitraryBS $ \msg ->
+            let tagHash = BA.convert (hashWith SHA256 tag) :: ByteString
+                viaCrypton = BA.convert (hashWith SHA256 (tagHash <> tagHash <> msg)) :: ByteString
+             in runPutS (serialize (taggedHash tag msg)) === viaCrypton
       it "split512 gives the two halves of a 512-bit hash" $
         -- SHA-512 of "" is cf83e135…d36ce9ce followed by 47d0d13c…f927da3e
         split512 (sha512 ("" :: ByteString))
@@ -133,7 +145,7 @@ spec =
 -- | Hex of the BIP340 tagged hash of a message.
 taggedHex :: ByteString -> ByteString -> Text
 taggedHex tag msg =
-  encodeHex (BA.convert (hashFinalize (hashUpdate (initTaggedHash tag) msg)))
+  encodeHex (runPutS (serialize (taggedHash tag msg)))
 
 joinSplit512 :: Hash256 -> Hash256 -> Bool
 joinSplit512 a b = split512 (join512 (a, b)) == (a, b)

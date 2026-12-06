@@ -62,6 +62,9 @@ extra-source-files:
     data/test_vectors_aserti3-2d_run12.txt
     README.md
     CHANGELOG.md
+    cbits/haskoin_sha256.h
+    cbits/check/sha256_check.c
+    cbits/check/run.sh
 
 source-repository head
   type: git
@@ -80,6 +83,7 @@ library
       Haskoin.Block.Merkle
       Haskoin.Crypto
       Haskoin.Crypto.Hash
+      Haskoin.Crypto.Hash.Kernel
       Haskoin.Crypto.Keys
       Haskoin.Crypto.Keys.Common
       Haskoin.Crypto.Keys.Extended
@@ -143,6 +147,13 @@ library
       Haskoin.Crypto.Keys.Extended.Internal
   hs-source-dirs:
       src
+  cc-options: -Wall -Wextra -O2
+  include-dirs:
+      cbits
+  install-includes:
+      haskoin_sha256.h
+  c-sources:
+      cbits/haskoin_sha256.c
   build-depends:
       QuickCheck >=2.13.2
     , aeson >=1.4.6.0
@@ -189,6 +200,7 @@ test-suite spec
       Haskoin.Address.CashAddrSpec
       Haskoin.AddressSpec
       Haskoin.BlockSpec
+      Haskoin.Crypto.Hash.KernelSpec
       Haskoin.Crypto.HashSpec
       Haskoin.Crypto.Keys.ExtendedSpec
       Haskoin.Crypto.Keys.MnemonicSpec

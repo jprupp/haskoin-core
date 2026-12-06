@@ -185,6 +185,8 @@ Read a file before any work on what its line names.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer
   (`decodePsbt`, `signPsbt`, `finalizePsbt`): what they refuse and when,
   where they differ from Bitcoin Core, their cost and their tests.
+- `claude-notes/sha256.md`: the SHA-256 kernel in C (`Haskoin.Crypto.Hash.Kernel`,
+  `cbits/`): timing each implementation, its tests and C check, other architectures.
 - `claude-notes/signing.md`: the signer and the verifier of whole
   transactions (`signTx`, `signInput`, `verifyStdTx`, `judgeInputs`) and
   the digests they share between inputs: their cost and its tests.

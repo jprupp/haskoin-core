@@ -15,7 +15,7 @@ module Haskoin.Transaction.TaprootSpec (spec) where
 import Control.Applicative ((<|>))
 import Control.Exception (evaluate)
 import Control.Monad (forM, forM_, void, (<=<))
-import Crypto.Hash (Digest, SHA256, digestFromByteString, hashFinalize, hashUpdate)
+import Crypto.Hash (Digest, SHA256, digestFromByteString)
 import Data.Aeson
 import Data.Aeson.Types
 import Data.ByteArray qualified as BA
@@ -686,12 +686,15 @@ bip86Vectors =
 -- The two are the same byte for a length below 128 only.
 leafHashBefore152 :: Word8 -> Script -> Digest SHA256
 leafHashBefore152 version script =
-  hashFinalize . hashUpdate (initTaggedHash "TapLeaf") . runPutS $ do
-    putWord8 version
-    serialize (Base128.VarInt (BS.length bytes))
-    putByteString bytes
+  case digestFromByteString (runPutS (serialize (taggedHash "TapLeaf" leaf))) of
+    Just digest -> digest
+    Nothing -> error "leafHashBefore152: a tagged hash that is not 32 bytes"
   where
     bytes = runPutS (serialize script)
+    leaf = runPutS $ do
+      putWord8 version
+      serialize (Base128.VarInt (BS.length bytes))
+      putByteString bytes
 
 -- | @taproot_tree_helper@ of BIP 341, written from the text of the BIP with
 -- SHA256 alone: for each leaf its script bytes and its path, and the hash

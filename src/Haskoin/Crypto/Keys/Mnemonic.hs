@@ -33,10 +33,8 @@ module Haskoin.Crypto.Keys.Mnemonic
 where
 
 import Control.Monad (unless, when)
-import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA512)
 import Data.Bits (shiftL, shiftR)
-import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Char (isAscii)
@@ -49,6 +47,7 @@ import Data.Text.Encoding qualified as E
 import Data.Text.Normalize (NormalizationMode (NFKD), normalize)
 import Data.Vector (Vector, (!))
 import Data.Vector qualified as V
+import Haskoin.Crypto.Hash.Kernel qualified as Kernel
 import Haskoin.Util
 import Unicode.Char qualified as UC
 
@@ -163,7 +162,7 @@ fromMnemonic ms = do
 
 -- | Compute 'Checksum'.
 calcCS :: Int -> Entropy -> Checksum
-calcCS len = getBits len . BA.convert . hashWith SHA256
+calcCS len = getBits len . Kernel.sha256
 
 numCS :: Int -> Entropy -> Integer
 numCS len =
