@@ -1,10 +1,10 @@
 resolver: nightly-2026-10-28
 extra-deps:
-  # No component of haskoin-core depends on base16. secp256k1-haskell 3.1.1
-  # needs version 2.0, and the snapshot has 1.0, which crypton takes. Drop
-  # this line with the move to secp256k1-haskell 3.1.2, which has no base16.
-  - base16-2.0
-  - secp256k1-haskell-3.0.0
+  # secp256k1-haskell 3.1.2 has no dependency on base16 and is not on
+  # Hackage yet: taken by commit until its release, which must replace this
+  # entry by the Hackage version (secp256k1-haskell-3.1.2)
+  - git: https://github.com/jprupp/secp256k1-haskell.git
+    commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
   - podman-test-0.1.0
   # warpy is not on Hackage yet: taken by commit until its first release,
   # which must replace this entry by the Hackage version (warpy-0.1.0)

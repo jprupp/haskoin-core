@@ -5,9 +5,14 @@ cabal-version: 1.12
 -- see: https://github.com/sol/hpack
 
 name:           haskoin-core
-version:        3.0.0
-synopsis:       Bitcoin & Bitcoin Cash library for Haskell
-description:    Please see the README on GitHub at <https://github.com/jprupp/haskoin-core#readme>
+version:        4.0.0
+synopsis:       Bitcoin and Bitcoin Cash library for Haskell
+description:    Keys, addresses, scripts, transactions, blocks, signing and PSBTs of
+                Bitcoin and Bitcoin Cash, as pure code, and the data formats and the HTTP
+                client of Haskoin Store. The validation of transactions and blocks, the
+                chain and the peer-to-peer network are left to a node (bitcoind). Needs
+                libsecp256k1 0.4.0 or later. Please see the README on GitHub at
+                <https://github.com/jprupp/haskoin-core#readme>.
 category:       Bitcoin, Finance, Network
 homepage:       http://github.com/jprupp/haskoin-core#readme
 bug-reports:    http://github.com/jprupp/haskoin-core/issues
@@ -227,7 +232,7 @@ library
     , network >=3.1.1.1
     , ram >=0.22.0
     , scientific >=0.3.6.2
-    , secp256k1-haskell >=3.0.0 && <3.1
+    , secp256k1-haskell >=3.1.2 && <3.2
     , split >=0.2.3.3
     , string-conversions >=0.4.0.1
     , text >=2.0
@@ -323,7 +328,7 @@ test-suite spec
     , podman-test >=0.1
     , process >=1.6
     , ram >=0.22.0
-    , secp256k1-haskell >=3.0.0 && <3.1
+    , secp256k1-haskell >=3.1.2 && <3.2
     , string-conversions >=0.4.0.1
     , temporary >=1.3
     , text >=1.2.3.0

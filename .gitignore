@@ -24,3 +24,5 @@ cabal.project.local~
 .ghc.environment.*
 TAGS
 tags
+# The work folder of the benchmarks, when they are built apart
+.stack-work-bench/

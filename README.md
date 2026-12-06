@@ -5,12 +5,15 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jprupp/haskoin-core/blob/master/LICENSE)
 
 Haskoin Core is a Bitcoin and Bitcoin Cash library for Haskell. It covers keys,
-addresses, scripts, transactions, PSBTs, block headers and the peer-to-peer
-message format.
+addresses, scripts, transactions, signing, PSBTs and blocks as data, the
+data formats and the client of [Haskoin Store](https://github.com/jprupp/haskoin-store),
+and the JSON-RPC and ZeroMQ clients of a full node.
 
-It does no I/O of its own. It never opens a socket or writes a file. You can use
-it in a wallet, a block explorer or a node, and bring your own networking and
-storage.
+Apart from its clients, of the store and of the node, it does no I/O of its
+own: it never opens a socket or writes a file. You can use it in a wallet or
+a block explorer, and bring your own storage. It does not speak to peers,
+keep a chain or validate blocks: a node (bitcoind) does that, and a program
+asks it, with the clients here or others.
 
 - [API documentation](https://hackage.haskell.org/package/haskoin-core)
 - [Changelog](https://github.com/jprupp/haskoin-core/blob/master/CHANGELOG.md)
@@ -31,47 +34,55 @@ storage.
 
 ## Features
 
-| Area         | What you get                                                                                                         |
-| ------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Networks     | Bitcoin and Bitcoin Cash: mainnet, testnet3, testnet4 and regtest; Bitcoin testnet3 is deprecated                    |
-| Keys         | secp256k1 keys, WIF, BIP-32 extended keys and paths, BIP-39 mnemonics, SLIP-39 Shamir shares                         |
-| Signatures   | Deterministic ECDSA (RFC 6979) and BIP-340 Schnorr                                                                   |
-| Addresses    | Base58, Bech32, Bech32m and CashAddr, including P2SH32 and the token-aware CashAddr types                            |
-| Scripts      | Script parsing and serialization, standard templates, BIP-67 sorted multisig, the CashTokens prefix                  |
-| Transactions | Building, signing and verifying P2PK, P2PKH, P2SH, multisig, P2WPKH, P2WSH, nested SegWit and Taproot key path spends |
-| Wallet tools | Coin selection, and weight, size and fee estimates                                                                   |
-| PSBT         | Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370, BIP-371)                                                |
-| Taproot      | Script trees, output keys, witnesses, control blocks and signature hashes (BIP-341, BIP-342)                         |
-| Blocks       | Header validation, proof of work, the difficulty rules of both chains, Merkle trees and an in-memory header chain    |
-| Peer-to-peer | Message encoding, including `addrv2`, compact blocks and compact filter messages, and BIP-37 Bloom filters           |
-| Protocol     | State machines of how Bitcoin Core and Bitcoin Cash Node treat a peer, one per network                               |
-| Testing      | QuickCheck generators for the library's types                                                                        |
+- **Networks.** Bitcoin and Bitcoin Cash: mainnet, testnet3, testnet4 and
+  regtest; Bitcoin testnet3 is deprecated.
+- **Keys.** secp256k1 keys, WIF, BIP-32 extended keys and paths, BIP-39
+  mnemonics, SLIP-39 Shamir shares.
+- **Signatures.** Deterministic ECDSA (RFC 6979) and BIP-340 Schnorr.
+- **SHA-256.** A kernel in C that hashes with the SHA instructions of x86-64
+  where the processor has them, four to seven times as fast as before, and
+  otherwise with plain C, chosen at run time: the ids of transactions and
+  blocks, the Merkle root and the signature hashes use it. Its header is
+  installed for the C code of other packages. See
+  [The SHA-256 kernel](#the-sha-256-kernel).
+- **Addresses.** Base58, Bech32, Bech32m and CashAddr, including P2SH32 and the
+  token-aware CashAddr types.
+- **Scripts.** Script parsing and serialization, standard templates, BIP-67
+  sorted multisig, the CashTokens prefix.
+- **Transactions.** Building, signing and verifying P2PK, P2PKH, P2SH,
+  multisig, P2WPKH, P2WSH, nested SegWit and Taproot key path spends, and
+  on Bitcoin Cash the spends of coins that hold CashTokens.
+- **Wallet tools.** Coin selection, and weight, size and fee estimates.
+- **PSBT.** Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370,
+  BIP-371).
+- **Taproot.** Script trees, output keys, witnesses, control blocks and
+  signature hashes (BIP-341, BIP-342).
+- **Blocks.** Blocks and headers as data: serialization, hashes, the compact
+  target, the Merkle root, the subsidy, in ticks too for the one-minute
+  blocks of Bitcoin Cash.
+- **Bloom.** BIP-37 Bloom filters and the match of a transaction against one.
+- **Haskoin Store.** The types of its REST API, with their JSON and binary
+  forms, its requests, and a client for it.
+- **Full node.** A JSON-RPC client and a ZeroMQ subscriber of Bitcoin Core
+  and Bitcoin Cash Node, over TCP or a Unix socket.
+- **Testing.** QuickCheck generators for the library's types.
 
 ### What is not included
 
-- **Peer connections and chain sync.** Use
-  [haskoin-node](https://github.com/jprupp/haskoin-node).
-- **Address and transaction indexing.** Use
-  [haskoin-store](https://github.com/jprupp/haskoin-store).
-- **A script interpreter.** `verifyStdTx` recognises the standard templates. It
-  is not a consensus check.
+- **Peer connections, chain management, proof of work and the validation
+  of blocks and of the scripts of transactions.** A node does that: run
+  bitcoind (Bitcoin Core or Bitcoin Cash Node) and ask it, with the clients
+  of [Talking to a full node](#talking-to-a-full-node). The code that did
+  it here is kept, unreleased, on the branch `validation` of this repository.
+- **Address and transaction indexing.** Run
+  [haskoin-store](https://github.com/jprupp/haskoin-store), and talk to it
+  with the client here.
 - **Signet, output descriptors, Miniscript and MuSig2.**
-- **Signing with Schnorr signatures, `SIGHASH_UTXOS` and token outputs of
-  Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature, of one key
-  or in a multisig, and the spend of a coin that holds tokens.
-  Nothing here signs them, and `verifyStdTx` does not read them. The tokens
-  of an output and its address are read: see [Bitcoin Cash](#bitcoin-cash).
-- **The adaptive block size limit of Bitcoin Cash.** Bitcoin Cash Node raises
-  its block size limit when blocks fill up, and takes a block message of twice
-  that limit. The library has fixed numbers for a block of 32 MB:
-  `maxBlockSize`, and `maxMessageSize` of 64,000,000 bytes. No block is near
-  them today. When the limit of the chain rises, set larger numbers in your
-  copy of the network: see [Peer-to-peer messages](#peer-to-peer-messages).
-- **BIP-324 encrypted transport.**
-- **Short ids of BIP-152 and the filters of BIP-158.** The library reads and
-  writes the messages that carry them, but computes no short id of a
-  transaction, so it cannot rebuild a block from a `cmpctblock` message alone,
-  and it neither builds a filter nor tests a script against one.
+- **Signing with Schnorr signatures and `SIGHASH_UTXOS` on Bitcoin Cash.**
+  `judgeInputs` verifies a Schnorr signature, of one key or in a multisig.
+  Nothing here signs one, and `verifyStdTx` does not read one. ECDSA signs
+  and verifies the spends of coins that hold tokens: see
+  [CashTokens](#cashtokens).
 - **BIP-39 word lists other than English.**
 
 ## Installation
@@ -79,7 +90,10 @@ storage.
 ### System library
 
 Haskoin Core needs [libsecp256k1](https://github.com/bitcoin-core/secp256k1)
-0.2.0 or later, and `pkg-config` to find it.
+0.4.0 or later, built with its `ellswift` module (on by default), which the
+binding secp256k1-haskell 3.1 links, and `pkg-config` to find it. Ubuntu
+24.04 ships 0.2.0, which is too old; Ubuntu 26.04, Fedora, Homebrew and
+Nixpkgs ship versions that do.
 
 ```sh
 # Debian and Ubuntu
@@ -92,14 +106,16 @@ brew install secp256k1 pkg-config
 nix-shell -p secp256k1 pkg-config
 ```
 
-Check what you have with `pkg-config --modversion libsecp256k1`. Debian 11 and
-other older systems ship a version below 0.2.0. On those, build the library from
-source and enable its recovery module with `./configure --enable-module-recovery`.
+Check what you have with `pkg-config --modversion libsecp256k1`. On a system
+with an older version, build the library from source and enable its recovery
+module with `./configure --enable-module-recovery`; the `ellswift` module is on
+by default.
 
 ### Compiler
 
-The library is tested with GHC 9.10 and 9.12. It cannot build below GHC 9.2,
-because it uses `OverloadedRecordDot`.
+The library is tested with GHC 9.10 and 9.12. It cannot build below GHC 9.10,
+because `idx`, which writes the index of a derivation path step, takes a
+required type argument. Your own code needs no language extension to call it.
 
 ### With Cabal
 
@@ -126,9 +142,8 @@ dependency. Use the [latest version from Hackage](https://hackage.haskell.org/pa
 ```yaml
 resolver: nightly-2026-10-28
 extra-deps:
-  - haskoin-core-3.0.1
-  - base16-2.0
-  - secp256k1-haskell-3.0.0
+  - haskoin-core-4.0.0
+  - secp256k1-haskell-3.1.2
 ```
 
 ## Quick start
@@ -152,13 +167,13 @@ mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon aban
 main :: IO ()
 main = do
   seed <- either fail pure (mnemonicToSeed "" mnemonic)
-  let master = makeXPrvKey seed
-      -- Hardened steps need the private key.
-      account = derivePath ("m/84'/0'/0'" :: HardPath) master
-      accountPub = deriveXPubKey account
-      -- The remaining steps only need the public key.
-      receiving = derivePubPath ("m/0" :: SoftPath) accountPub
-      (address, _publicKey) = deriveWitnessAddr receiving 0
+  master <- either fail pure (makeXPrvKey seed)
+  -- Hardened steps need the private key.
+  account <- either fail pure (derivePath ("m/84'/0'/0'" :: HardPath) master)
+  let accountPub = deriveXPubKey account
+  -- The remaining steps only need the public key.
+  receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
+  (address, _publicKey) <- either fail pure (deriveWitnessAddr receiving (idx 0))
   print (addrToText btc address)
   -- => Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 ```
@@ -209,8 +224,15 @@ Cash. Before 3.0.0 it was `bchTest` and `bchtest`. Its CashAddr prefix is still
 `bchtest`, which every Bitcoin Cash test network shares.
 
 The constants of each network are those of the reference node: Bitcoin Core
-32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash. Bitcoin Core
-has no checkpoints, so the Bitcoin networks have none either.
+32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash, which the field
+`chain` names. The record holds what the library and the programs built on it
+read: the prefixes of addresses and keys, the magic bytes, the genesis block,
+SegWit, the fork id and the halving interval. It holds none of the rules of a
+chain, such as proof of work or activation heights: those are the node's. One
+activation is there all the same, `fasterBlocksTime`, the median time past from
+which the blocks of Bitcoin Cash are one minute apart (May 2027), since it
+changes the subsidy that a program reading the chain states: see
+[Blocks and headers](#blocks-and-headers).
 
 ### Record fields
 
@@ -245,13 +267,12 @@ you do not control:
   them as literals. Those instances call `error` on bad input. For input you
   do not control, use `hexToTxHash`, `hexToBlockHash`, `parsePath` and
   `textToAddr`.
-- The derivation functions of extended keys that return no `Maybe` or `Either`
-  throw `DerivationException` for a key or a path that has no such child:
-  `derivePath`, `derivePubPath`, `prvSubKey`, `pubSubKey`, `hardSubKey`,
-  `deriveAddr` and the other address functions. For a key or a path you do
-  not control, use `tryDerivePath`, `tryDerivePubPath`, `tryPrvSubKey`,
-  `tryPubSubKey`, `tryHardSubKey` and `applyPath`, which return
-  `Either String`. See [Extended keys](#extended-keys).
+
+The derivation functions of extended keys throw nothing: they return
+`Either String`. The index of a path step is a `PathIndex`, which cannot be
+out of range, so a constant index is checked by the compiler and an index
+read at run time is checked once, by `pathIndex`. See
+[Extended keys](#extended-keys).
 
 ### Amounts
 
@@ -316,14 +337,12 @@ Mark the `serialize` and `deserialize` of such a type `INLINEABLE`, so that GHC
 can compile them for the monads of that module.
 
 **Equal after a write and a read.** A value that is written and read is equal
-to itself. Two types hold more than their bytes say, and their `==` and `hash`
-look at what is written. A `Tx` keeps its witness in a list beside its inputs:
-no list and a list of empty stacks are the same transaction, and so are a list
-with and without the empty stacks of the last inputs, or with stacks beyond the
-inputs. A `MerkleBlock` keeps its flags one by one, and they are written as
-whole bytes: a proof built with five flags is read with eight. `show` and the
-fields still give what the value was built with, so compare the values, not
-their fields.
+to itself. A `Tx` holds more than its bytes say, and its `==` and `hash` look
+at what is written. It keeps its witness in a list beside its inputs: no list
+and a list of empty stacks are the same transaction, and so are a list with
+and without the empty stacks of the last inputs, or with stacks beyond the
+inputs. `show` and the fields still give what the value was built with, so
+compare the values, not their fields.
 
 ### Hash byte order
 
@@ -336,8 +355,11 @@ straight in. The serialized bytes keep the internal order.
 The examples below are fragments of `main` in this program. Paste one in place of
 the comment to run it. If an example starts with `import` lines, add them to the
 top of the file. A `-- =>` comment shows what the line above it prints.
+`DuplicateRecordFields` lets an example build a record by its fields when
+another record with a field of the same name is in scope.
 
 ```haskell
+{-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -353,7 +375,7 @@ main = do
   seed <-
     either fail pure $
       mnemonicToSeed "" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
-  let master = makeXPrvKey seed
+  master <- either fail pure (makeXPrvKey seed)
   -- Paste an example here.
   pure ()
 ```
@@ -430,60 +452,98 @@ only normal steps, which a public key can derive. A `DerivPath` can mix both.
 Hardened steps can be written `'`, `h` or `H`.
 
 ```haskell
-let account = derivePath ("m/84'/0'/0'" :: HardPath) master
-    accountPub = deriveXPubKey account
+account <- either fail pure (derivePath ("m/84'/0'/0'" :: HardPath) master)
+let accountPub = deriveXPubKey account
 
 print (xPubExport btc accountPub)
 -- => "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
 
 -- The account's public key derives all its receiving addresses.
-let receiving = derivePubPath ("m/0" :: SoftPath) accountPub
-    addresses = [address | (address, _, _) <- deriveWitnessAddrs receiving 0]
+receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
+addresses <- either fail pure (map (\(address, _, _) -> address) <$> deriveWitnessAddrs receiving (idx 0))
 print (map (addrToText btc) (take 2 addresses))
 -- => [Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",Just "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"]
 ```
 
 Pick the address function that matches the wallet standard:
 
-| Standard | Address type        | Path          | One address               | Endless list               |
+| Standard | Address type        | Path          | One address               | List of addresses          |
 | -------- | ------------------- | ------------- | ------------------------- | -------------------------- |
 | BIP-44   | P2PKH               | `m/44'/0'/0'` | `deriveAddr`              | `deriveAddrs`              |
 | BIP-49   | P2WPKH nested in P2SH | `m/49'/0'/0'` | `deriveCompatWitnessAddr` | `deriveCompatWitnessAddrs` |
 | BIP-84   | P2WPKH              | `m/84'/0'/0'` | `deriveWitnessAddr`       | `deriveWitnessAddrs`       |
-| BIP-86   | Taproot             | `m/86'/0'/0'` | See [Taproot](#taproot)   |                            |
+| BIP-86   | Taproot             | `m/86'/0'/0'` | `deriveTaprootAddr`       | `deriveTaprootAddrs`       |
 
-The two functions of BIP-49 take the network first, and return `Nothing` on a
-network without SegWit: `deriveCompatWitnessAddr btc account 0`. A nested
+A list of addresses runs from the index given to the last, 2^31 - 1, and
+ends there: take the prefix you need. The hash that the three kinds of
+address of a key hold is `xPubKeyHash` (`pubKeyHash` for a `PublicKey`).
+
+The two functions of BIP-49 take the network first, and return `Left` on a
+network without SegWit: `deriveCompatWitnessAddr btc account (idx 0)`. A nested
 SegWit address is an ordinary P2SH address, so it has a text on Bitcoin Cash
 too, and there any miner can take the coins sent to it. See
 [Bitcoin Cash](#bitcoin-cash).
+
+The two functions of BIP-86 give the Taproot address of a single key, spent
+by its key path: the child key is the internal key, tweaked with no script
+tree, as Bitcoin Core's descriptor `tr(KEY)` derives it. They return `Left`
+where BIP 341 gives no output key for the tweak, about once in 2^128 keys,
+and the list leaves such an index out, as it leaves out an invalid child.
+`xPubTaprootAddr` gives the address of one extended key, and `p2trAddr` the
+address of an output key that is already tweaked. For a key that commits to
+scripts, see [Taproot](#taproot).
 
 `xPrvExport` and `xPubExport` write the standard `xprv` and `xpub` forms.
 `xPrvImport` and `xPubImport` read them back, and refuse white space around
 the key, as `fromWif` does. The `ypub` and `zpub` prefixes are not supported.
 
+#### Indices and paths in code
+
+The index of a path step is a `PathIndex`: 0 to 2^31 - 1, without the hard
+bit, which the step holds apart. `:|` is a hardened step and `:/` a soft one.
+Write a constant index with `idx`, which the compiler checks:
+
+```haskell
+let account = Deriv :| idx 84 :| idx 0 :| idx 0 :: HardPath
+    change = Deriv :/ idx 1 :: SoftPath
+print (account ++/ change)
+-- => DerivPath "/84'/0'/0'/1"
+```
+
+`idx 2147483648` does not compile: GHC says
+`Cannot satisfy: 2147483648 <= 2147483647`. That catches the usual mistake
+of a hardened index written with its hard bit, such as `0x8000002c` for
+`44'`. There is no `Num` instance, so a bare `44` is not an index: a literal
+of a type of its own goes through `fromInteger` at run time, where the
+compiler cannot check it, and an index out of range would have to throw, or
+wrap around and silently name another key.
+
+An index known only at run time goes through `pathIndex`, which returns
+`Nothing` for 2^31 or more, and `fromPathIndex` gives the number back:
+
+```haskell
+print (pathIndex 7, pathIndex 2147483648)
+-- => (Just (idx 7),Nothing)
+```
+
+A `KeyIndex` is a whole child number, with the hard bit set for a hardened
+child: the field `index` of an extended key, and the numbers of `pathToList`
+and `listToPath`. `splitKeyIndex` turns one into the hard bit and a
+`PathIndex`.
+
+#### Keys without the child
+
 Not every key has the child you ask for. BIP-32 writes the depth of a key in
 one byte, so a key at depth 255 has no children, and a path cannot lead below
-that depth. The index of a child is below 2^31, for a hardened child too.
-`xPubImport` and `xPrvImport` read a key at depth 255, as Bitcoin Core does,
-so such a key can come from another party. The functions above are for keys
-and paths that your program made: `derivePath`, `derivePubPath` and the
-address functions throw `DerivationException` in these cases, and the
-exception comes when the key or the address is first used, which can be far
-from the call. For an extended key or a path that comes from outside, do one
-of these:
-
-- Check the key once, before you derive from it: a key at depth `d` has
-  descendants for `255 - d` steps.
-- Derive with the functions that return `Either String`: `tryPubSubKey`,
-  `tryPrvSubKey` and `tryHardSubKey` for one step, `tryDerivePubPath` and
-  `tryDerivePath` for a path. The address functions have no such form of
-  their own: `xPubAddr <$> tryPubSubKey key 0` gives the address of
-  `deriveAddr key 0`. `xPubWitnessAddr` and `xPubCompatWitnessAddr btc` take
-  the place of `xPubAddr` for the other two kinds.
-
-The multisig functions `deriveMSAddr`, `deriveMSAddrs`, `derivePathMSAddr`
-and `derivePathMSAddrs` return `Either String` and do not throw.
+that depth. `xPubImport` and `xPrvImport` read a key at depth 255, as Bitcoin
+Core does, so such a key can come from another party. The derivation
+functions return `Either String` for that case, and for the child key that
+BIP-32 calls invalid, which happens less than once in 2^127 derivations:
+`prvSubKey`, `pubSubKey` and `hardSubKey` for one step, `derivePath` and
+`derivePubPath` for a path, the address functions and the multisig
+functions. None of them throws. To meet only the last case, check the key
+once, before you derive from it: a key at depth `d` has descendants for
+`255 - d` steps.
 
 `parsePath` reads a path at run time. It returns a `ParsedPath`, which
 `applyPath` applies to a private or a public key.
@@ -579,8 +639,8 @@ print (opName btc OP_SUBSTR, opName bch OP_SUBSTR)
 -- => ("OP_SUBSTR","OP_SPLIT")
 ```
 
-Which opcodes a chain enables, and from which block, is a matter for a script
-interpreter, which this library does not have.
+Which opcodes a chain enables, and what each does, is a matter for the script
+interpreter of that chain, which is the node's.
 
 `payToWitnessScriptAddress` and `payToNestedScriptAddress` give the P2WSH and
 P2SH-P2WSH addresses of a script. `payToNestedScriptAddress` takes the network
@@ -597,8 +657,8 @@ the network: see [Bitcoin Cash](#bitcoin-cash).
 
 ```haskell
 -- The key at m/84'/0'/0'/0/0 and its address.
-let key = derivePath ("m/84'/0'/0'/0/0" :: DerivPath) master
-    address = xPubWitnessAddr (deriveXPubKey key)
+key <- either fail pure (derivePath ("m/84'/0'/0'/0/0" :: DerivPath) master)
+let address = xPubWitnessAddr (deriveXPubKey key)
 
 -- The coin to spend, and the transaction that paid it. Both are made up.
 -- The coin holds 100,000 satoshi.
@@ -613,12 +673,14 @@ unsigned <-
   either fail pure $
     buildAddrTx btc [coin] [("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g", 99000)]
 
--- SigInput describes the coin. The last argument is the redeem script.
+-- SigInput describes the coin: its script, its amount, its tokens (none:
+-- tokens exist only on Bitcoin Cash), the outpoint, the hash type, and the
+-- redeem script.
 signed <-
   either fail pure $
-    signTx btc unsigned [SigInput coinScript amount coin sigHashAll Nothing] [key.key]
+    signTx btc unsigned [SigInput coinScript amount Nothing coin sigHashAll Nothing] [key.key]
 
-print (verifyStdTx btc signed [(coinScript, amount, coin)])
+print (verifyStdTx btc signed [(coinScript, amount, Nothing, coin)])
 -- => True
 print (txVirtualSize signed)
 -- => 110
@@ -644,6 +706,11 @@ Fill in `SigInput` and pick the signing function by the type of the coin:
 | P2SH-P2WPKH      | `PayWitnessPKHash`     | `Nothing`                | `signNestedWitnessTx` |
 | P2SH-P2WSH       | `PayWitnessScriptHash` | `Just script`            | `signNestedWitnessTx` |
 | Taproot key path | `PayWitness 1 key`     | `Nothing`                | `signTx`              |
+
+The field `tokens` is `Nothing` for every coin of Bitcoin, and for a coin of
+Bitcoin Cash without tokens; for a coin of Bitcoin Cash that holds tokens it is
+their `TokenData`: see [CashTokens](#cashtokens). It has no default, so that
+no caller forgets it.
 
 For multisig, each signer can call `signTx` with their own keys. `mergeTxs`
 combines the results for legacy inputs. For SegWit multisig, use a [PSBT](#psbt).
@@ -673,44 +740,6 @@ print $ do
 `makeSignatureWith` signs one input from the same hashes. The legacy digest of
 Bitcoin shares nothing between the inputs: it hashes a copy of the whole
 transaction for each of them, by its design.
-
-### Judging a transaction without a node
-
-A full node checks a transaction by running the script of every coin that
-it spends. This library runs no scripts. But most of what makes a
-transaction bad needs none, and `Haskoin.Transaction.Judge`, a separate
-import, checks that: a coin that is not there, more paid than is held, a
-lock time that has not passed, tokens of Bitcoin Cash made from nothing,
-and the signature of a coin locked to one key, which is most coins.
-
-It answers two questions:
-
-| Function | The question | What it holds the transaction to |
-| --- | --- | --- |
-| `judge` | Somebody wants to publish it: would a node relay it? | The rules of the chain, and the rules of relay that have not changed in years |
-| `judgeRelayed` | A peer sent it: could a node have taken it? | Only what no node takes, whatever its policy |
-
-Both give a `Refusal` with the reason, or `Nothing` when every signature
-was verified, or the first input that could not be judged:
-
-```haskell
-import Haskoin
-import Haskoin.Transaction.Judge (Refusal, judgeRelayed)
-
--- The outputs that the inputs of the transaction spend, in order.
-relayed :: Tx -> [TxOut] -> Either Refusal (Maybe Int)
-relayed = judgeRelayed btc
-```
-
-An input that could not be judged is no reason to refuse. It spends a coin
-locked by a script, which is a normal thing to do, and only a full node can
-say whether it is good. What to do with such a transaction depends on who
-vouches for it: from a node of your own it is as good as any, and from a
-stranger it is a claim that nothing here supports.
-
-This is not validation. A transaction that passes may still be one that no
-node takes: a script that fails, a fee too low, a conflict with another
-transaction.
 
 ### Coin selection and fees
 
@@ -858,8 +887,8 @@ Some other useful functions:
 ### Taproot
 
 ```haskell
-let key = derivePath ("m/86'/0'/0'/0/0" :: DerivPath) master
-    internalKey = (deriveXPubKey key).key
+key <- either fail pure (derivePath ("m/86'/0'/0'/0/0" :: DerivPath) master)
+let internalKey = (deriveXPubKey key).key
 
 -- Nothing means that the output has no script tree.
 output <- either fail pure (taprootScriptOutput (TaprootOutput internalKey Nothing))
@@ -873,9 +902,9 @@ let coin = OutPoint "11111111111111111111111111111111111111111111111111111111111
 
 signed <-
   either fail pure $
-    signTx btc unsigned [SigInput output 100000 coin sigHashDefault Nothing] [key.key]
+    signTx btc unsigned [SigInput output 100000 Nothing coin sigHashDefault Nothing] [key.key]
 
-print (verifyStdTx btc signed [(output, 100000, coin)])
+print (verifyStdTx btc signed [(output, 100000, Nothing, coin)])
 -- => True
 ```
 
@@ -958,8 +987,8 @@ Pass `bch` wherever the examples above pass `btc`. A few things differ.
 
 ```haskell
 -- The BIP-44 coin type of Bitcoin Cash is 145.
-let key = derivePath ("m/44'/145'/0'/0/0" :: DerivPath) master
-    address = xPubAddr (deriveXPubKey key)
+key <- either fail pure (derivePath ("m/44'/145'/0'/0/0" :: DerivPath) master)
+let address = xPubAddr (deriveXPubKey key)
 
 -- addrToText writes CashAddr on Bitcoin Cash.
 print (addrToText bch address)
@@ -1090,8 +1119,58 @@ The other side of that choice: nothing in the address says that an output
 holds tokens. A server that lists the unspent outputs of an address must give
 the tokens of each one too, from `splitTokenData`, so that a wallet can leave
 them out. A wallet that spends such an output as a plain coin burns its tokens,
-or signs without the token prefix and has the transaction refused. Nothing in
-this library signs these outputs.
+or signs without the token prefix and has the transaction refused.
+
+##### Spending coins that hold tokens
+
+The digest that a signature of Bitcoin Cash commits to covers the tokens of
+the coin it spends: the token prefix goes after the outpoint and before the
+script code (`SignatureHash` of Bitcoin Cash Node). A signature made without
+them does not verify, and the node refuses the transaction. So `SigInput` has
+the field `tokens`, and the coins of `verifyStdTx` and `mergeTxs` have the
+tokens after the amount. `buildTokenTx` builds outputs that hold tokens.
+
+```haskell
+-- A coin of 100,000 satoshi that holds 1,000 tokens, on a made-up outpoint.
+let key = PrivateKey "0000000000000000000000000000000000000000000000000000000000000001" True
+    coinScript = PayPKHash (addressHash (encodeSerial (derivePublicKey key)))
+    coin = OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0
+    category = "2222222222222222222222222222222222222222222222222222222222222222"
+    tokens = TokenData category 1000 Nothing
+
+-- Send 600 tokens on, keep 400. The outputs hold the satoshi a node asks of
+-- an output with tokens; the rest is the fee.
+unsigned <-
+  either fail pure $
+    buildTokenTx
+      bch
+      [coin]
+      [ (coinScript, 20000, Just (TokenData category 600 Nothing)),
+        (coinScript, 20000, Just (TokenData category 400 Nothing))
+      ]
+signed <-
+  either fail pure $
+    signTx bch unsigned [SigInput coinScript 100000 (Just tokens) coin sigHashAll Nothing] [key.key]
+
+print (verifyStdTx bch signed [(coinScript, 100000, Just tokens, coin)])
+-- => True
+-- The same signature does not verify for the coin without its tokens.
+print (verifyStdTx bch signed [(coinScript, 100000, Nothing, coin)])
+-- => False
+```
+
+`signTx` signs such a coin in every form that it signs on Bitcoin Cash: P2PK,
+P2PKH, a bare multisig and P2SH of those. `judgeInputs` reads the tokens from
+the script field of the coin. On Bitcoin the field `tokens` must be `Nothing`:
+`signTx`, `mergeTxs` and `buildTokenTx` fail otherwise, and `verifyStdTx` does
+not verify such an input. The tests sign such spends, and have Bitcoin Cash
+Node take them on regtest.
+
+What is not done: `SIGHASH_UTXOS`, which came with CashTokens and makes a
+signature commit to the coins of every input, is refused by the digests (it
+needs the coins of all the inputs, which `SigInput` does not have); Schnorr
+signatures; and coins of P2SH32. `signPsbt` leaves a coin with tokens alone:
+Bitcoin Cash Node has its own form of PSBT, which the library does not read.
 
 Before 3.0.0 these outputs had no address. An index of addresses built with an
 older version left them out, and must be rebuilt, or have them added, before it
@@ -1108,258 +1187,643 @@ network upgrades.
 ```haskell
 print (headerHash btc.genesisHeader)
 -- => "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
-print (isValidPOW btc btc.genesisHeader)
--- => True
 
 -- 3.125 BTC since the halving at this height.
 print (computeSubsidy btc 840000)
 -- => 312500000
+
+-- The Merkle root of the genesis block is its one transaction's id.
+print (buildMerkleRoot (map txHash (genesisBlock btc).txs) == Right btc.genesisHeader.merkle)
+-- => True
 ```
 
-`connectBlocks` validates headers and adds them to a chain. This covers proof of
-work, difficulty, timestamps, versions and checkpoints. It runs in any monad with
-a `BlockHeaders` instance. `StateT HeaderMemory` is the in-memory one: it keeps
-every header under its block hash, in about 300 bytes each on a main network.
-Write your own instance to keep headers in a database, and key it by the whole
-hash too. A key made of a part of the hash lets a peer replace a stored header
-with another one, where proof of work is cheap.
+Blocks and headers are data here: their types, serialization, JSON and hashes,
+the compact form of a target (`decodeCompact`, `encodeCompact`), and the
+Merkle root of the transactions of a block (`buildMerkleRoot`), which refuses
+a mutated tree, as Bitcoin Core does. The library keeps no chain of headers and
+checks no proof of work: a program that needs a chain asks a node for it.
 
-Give `connectBlocks` all the headers of a `headers` message at once rather than
-one by one with `connectBlock`. On Bitcoin Cash the difficulty depends on an
-anchor block far down the chain. On mainnet and testnet4 the `Network` record
-holds that block (`asertAnchorBlock`), as Bitcoin Cash Node does, and finding
-it is a walk down the chain: about 80 reads at height 100,000, and about 75 on
-mainnet today. On other networks, such as regtest, it is a binary search of
-about 1,500 reads at height 100,000.
-`connectBlocks` finds it once for the whole run, so either way it pays this
-cost once rather than for each header.
+#### One-minute blocks on Bitcoin Cash
 
-The emergency difficulty rule of Bitcoin Cash (EDA) starts at `edaHeight`, the
-block of the fork of August 2017, and the retarget rule of Bitcoin applies
-below it. This is what the UAHF specification says, and it is the rule under
-which those blocks were mined. Bitcoin Cash Node applies the EDA to every block
-below the DAA. Both accept the real chains. They differ only on a made-up chain
-that leaves the real one below the fork, where the library asks for more work,
-since the EDA only ever asks for less. A `Network` of your own with
-`edaHeight = Just 1` follows the node at every height.
-
-On such a network a rule of Bitcoin Cash can have no answer for a header: the
-DAA needs a parent at or above the retarget interval and at height 147 at
-least (`daaFirstParent`), and the EDA needs six blocks below the parent.
-Bitcoin Cash Node stops on an assertion there. `connectBlocks` refuses the
-header with the reason, as `Left`. The eight networks of the library never
-reach those cases.
-
-Once the best block has the `minimumChainWork` of the network, a fork with less
-work is refused. Below that work nothing bounds the side chains a peer can send,
-so a node that is still syncing should not keep headers from a peer it does not
-trust.
-
-This example needs the [mtl](https://hackage.haskell.org/package/mtl) package.
+Bitcoin Cash makes its blocks one minute apart instead of ten from May 2027
+(CHIP-2025-03 "Faster Blocks"). What was counted in blocks is then counted in
+*ticks*, seconds of the target time between blocks: a block of ten minutes adds
+600 ticks to the chain, a block of one minute 60. The subsidy is a tenth, and
+halves at the same ticks as before. `computeSubsidy` counts blocks of ten
+minutes: it is right on Bitcoin, and on Bitcoin Cash up to the block that
+switched. `Haskoin.Network.Ticks` is right on both:
 
 ```haskell
-import Control.Monad.State.Strict (runStateT)
-
--- Mine three regtest headers on top of the genesis block.
-let net = btcRegTest
-    headers = appendBlocks net 7 net.genesisHeader 3
-    now = net.genesisHeader.timestamp + 3600
-
-(result, chain) <- runStateT (connectBlocks net now headers) (initialChain net)
-nodes <- either fail pure result
-
--- The nodes come back with the highest one first.
-print (map (.height) nodes)
--- => [3,2,1]
-print chain.best.height
--- => 3
+-- On a chain of Bitcoin Cash that switched at block 1,000,000: that block is
+-- still one of ten minutes, the next one is of one minute.
+print (blockSubsidy bch (Just 1000000) 1000000)
+-- => 312500000
+print (blockSubsidy bch (Just 1000000) 1000001)
+-- => 31250000
+print (blockTicks (Just 1000000) 1000001)
+-- => 600000060
 ```
 
-`buildMerkleRoot` and `buildPartialMerkle` compute Merkle trees.
-`merkleBlockTxs` checks a partial tree from a `merkleblock` message against the
-Merkle root of its header, and gives the matches. `extractMatches` compares the
-tree with nothing: it returns the root that the tree builds, for a caller that
-compares it with a root itself. The header and the number of transactions are
-claims of the sender, which the caller must check.
+The height at which a chain switched is not known in advance: it is the first
+block whose median time past is at or after `fasterBlocksTime` of the network,
+and it may differ between two branches until one is buried.
+`fasterBlocksHeight net timeAt tip` finds it for the chain that ends at a block,
+given how to read the time of the block of that chain at a height: from the
+headers in memory, or from a database. It is `Nothing` until the chain has
+switched, and on Bitcoin.
 
-### Peer-to-peer messages
+### The SHA-256 kernel
 
-The library encodes and decodes messages. Moving the bytes is up to you.
+Bitcoin hashes nearly everything with SHA-256, most of it twice: the id of
+each transaction and block, each node of a Merkle tree, each signature hash.
+Most x86-64 processors made since about 2017 (AMD Zen, Intel from Ice Lake)
+have instructions that compute SHA-256, and crypton, which the library hashed
+with before, does not use them. The library has its own kernel in C
+(`cbits/haskoin_sha256.c`), which asks the processor once, at the first
+hash, which implementation it can run: the SHA instructions, else plain C.
+The same program runs on any processor; on other architectures only the
+plain C is compiled. `sha256`, `doubleSHA256`, `doubleSHA256Pair` and the
+SHA-256 of `addressHash` use it, and so `txHash`, `headerHash`, `taggedHash`,
+`buildMerkleRoot` and the signature hashes, with the same results. A double
+SHA-256 of 250 bytes, a transaction of ordinary size, takes 281 ns with the
+instructions where it took 1,472 ns (see the CHANGELOG for every size).
+
+`Haskoin.Crypto.Hash.Kernel` gives the kernel as bytes, for a program that
+hashes in bulk: a message in pieces without copying them together, and many
+messages in one call. Without the SHA instructions, a processor with AVX2
+hashes eight messages of a batch at once, about three times as fast as one
+after the other; `buildMerkleRoot` hashes each level of its tree that way.
 
 ```haskell
-import Data.Bytes.Get (runGetS)
+import qualified Haskoin.Crypto.Hash.Kernel as Kernel
 
-let bytes = runPutS (putMessage btc MVerAck)
-
-print (encodeHex bytes)
--- => "f9beb4d976657261636b000000000000000000005df6e0e2"
-print (runGetS (getMessage btc) bytes)
--- => Right MVerAck
+print (encodeHex (Kernel.doubleSha256Pieces ["ab", "c"]))
+-- => "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"
+print Kernel.implementations
+-- => [ShaNi,Avx2,Portable] on a processor with both, [Portable] on ARM
 ```
 
-`getMessage` checks the network magic and the checksum, and bounds the payload by
-the `maxPayloadSize` of its command. Read the 24-byte `MessageHeader` first to
-learn how many more bytes to take from the socket, and refuse a length above
-`maxPayloadSize net command` before you read them.
+Nothing makes the library take a slower implementation: a program always
+hashes with the fastest code its processor runs. The functions of
+`Haskoin.Crypto.Hash.Kernel` that end in `With` take an implementation of
+`Kernel.implementations` for their own call only, so that the tests and the
+benchmarks check and time each one on the same machine.
 
-Where the two reference nodes read a message in different ways, `getMessage`
-reads it as the node of the network does:
+A message of 64 KiB or more is hashed with a `safe` foreign call, which lets
+the garbage collector run in other threads meanwhile; a shorter one with an
+`unsafe` call, which costs much less but holds the collector up for its
+length.
 
-- A transaction is read and written in the extended format of BIP 144 on a
-  network with SegWit, and in the old format on a network without it. There
-  `putMessage` writes a transaction without its witness: Bitcoin Cash Node
-  would read the marker of BIP 144 as an input count of zero.
-- A `sendcmpct` whose first byte is neither 0 nor 1 fails on Bitcoin. BIP 152
-  allows only those two values, and Bitcoin Core disconnects the peer that
-  sends another one. On Bitcoin Cash any byte but 0 means "announce", as in
-  Bitcoin Cash Node.
-- A position in a compact block message has 16 bits on Bitcoin and 32 bits on
-  Bitcoin Cash.
-- A message that carries a block may have 4,000,000 bytes on Bitcoin and
-  64,000,000 on Bitcoin Cash. The second number is fixed in the library, and
-  the node works it out from a block size limit that can grow. To read larger
-  blocks, pass your own copy of the network:
+The C code of another package can call the kernel directly. haskoin-core
+installs the header `haskoin_sha256.h`, which documents each function, and
+its library holds the symbols, all named `haskoin_sha256...`. A package that
+depends on haskoin-core needs nothing more in its `package.yaml`:
 
-  ```haskell
-  let larger = bch {maxMessageSize = 128000000, maxBlockSize = 64000000}
-  ```
+```c
+#include "haskoin_sha256.h"
 
-A `reject` is read whatever its code. `RejectCode` holds the byte, and the
-eight codes that BIP 61 names are patterns, such as `RejectDust`. A match on
-them needs a last case for the other bytes:
+void transaction_id(uint8_t id[HASKOIN_SHA256_SIZE], const uint8_t *tx, size_t size)
+{
+    haskoin_sha256d(id, tx, size);
+}
+```
+
+### Bloom filters
+
+A Bloom filter of BIP 37 picks transactions by what they pay to or spend,
+without saying exactly what: it answers "maybe" for what was put in it and,
+at a rate the maker chooses, for other things too. A client of Haskoin Store
+sends one to choose the transactions that its stream of events tells it of,
+as a light client once sent one to a node. The filter, its serialization and
+its limits are those of the reference nodes, so a filter made for a node
+works here too.
 
 ```haskell
-let why code = case code of
-      RejectDust -> "an output is too small"
-      RejectInsufficientFee -> "the fee is too low"
-      _ -> "refused: " <> show code
+import Data.Maybe (isJust)
 
-print (map why [RejectDust, RejectCode 0x44])
--- => ["an output is too small","refused: RejectCode 68"]
+-- A filter for ten items with one false match in a thousand.
+let filter0 = bloomCreate 10 0.001 0 BloomUpdateAll
+    txid = txHash btc.genesisTx
+    filter1 = bloomInsert filter0 (runPutS (serialize txid))
+print (bloomContains filter1 (runPutS (serialize txid)))
+-- => True
+-- The filter holds the id of the genesis transaction, which then matches.
+print (isJust (bloomRelevantUpdate btc filter1 btc.genesisTx))
+-- => True
 ```
 
-`Message` has a constructor for each message type. `bloomCreate`, `bloomInsert`
-and `bloomContains` build BIP-37 filters for `filterload`.
+`bloomRelevantUpdate net filter tx` says whether a transaction matches, and
+gives the filter with the outputs that it follows added, as a node does
+(`BloomUpdateAll` follows every matching output). It takes the network,
+because Bitcoin Cash Node matches the locking script of an output that
+carries tokens, and a bare multisig of at most 16 keys.
 
-A node that serves such a client tests a transaction that it relays with
-`bloomRelevantUpdate`, and the transactions of a block with
-`bloomRelevantBlock`. The second gives one flag for each transaction, and the
-filter as the block left it, which the node keeps for the peer.
+### Talking to a full node
+
+The full node of each chain, Bitcoin Core for Bitcoin and Bitcoin Cash Node
+for Bitcoin Cash, speaks to the network and holds the rules; this library
+does neither. A program talks to the node through two clients:
+`Haskoin.Bitcoind.Rpc` asks over JSON-RPC, and `Haskoin.Bitcoind.Zmq` hears
+over ZeroMQ. Both reach the node on a TCP port or a Unix socket
+(`Haskoin.Bitcoind.Endpoint`). They are separate imports: `import Haskoin`
+does not bring them in.
+
+The two go together by one rule: nothing is read from the RPC on a clock.
+The program hears through ZeroMQ that a block or a transaction came, and
+reads what it needs over the RPC then. It reads the state of the node whole
+only when it may have missed something: at the start, after each new
+connection to the publisher (`Subscribed`), and when the counter of a topic
+skipped (`Skipped`). A loop that asks the node every few seconds is late by
+its period, works the node for nothing, and hides a lost publisher behind
+answers that look right.
 
 ```haskell
--- The key that the first block of Bitcoin pays to.
-let key =
-      fromJust . decodeHex $
-        "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61de\
-        \b649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f"
-    wanted = bloomInsert (bloomCreate 10 0.0001 0 BloomUpdateP2PubKeyOnly) key
-    block = genesisBlock btc
-    (flags, after) = bloomRelevantBlock btc wanted block.txs
+import qualified Data.ByteString as B
+import qualified Data.Text.IO as T
+import Haskoin.Bitcoind.Endpoint (Endpoint (..))
+import Haskoin.Bitcoind.Rpc
+import Haskoin.Bitcoind.Zmq
 
-print flags
--- => [True]
--- The filter now holds the outpoint of the output that pays to the key, so
--- the transaction that spends it will match too.
-print (after == wanted)
--- => False
--- A merkleblock message is built from the flags.
-print (fst (buildPartialMerkle (zip (map txHash block.txs) flags)))
--- => [True]
+let node = RpcConfig (TcpEndpoint "127.0.0.1" 8332) (CookieFile "/var/lib/bitcoind/.cookie")
+    failed = T.putStrLn . describeRpcError
+    -- read the state of the node whole: here, only its height
+    readAll = call node getBlockchainInfo >>= either failed (print . (.blocks))
+    -- connect again or not, on an event of the program: here, never
+    stopAfter end = T.putStrLn (describeZmqEnd end) >> pure False
+    onEvent event = case event of
+      Subscribed -> readAll
+      Received m -> case (m.continuity, m.notice) of
+        (Skipped _, _) -> readAll
+        (_, Right (BlockHashNotice h)) -> call node (getBlockRaw h) >>= either failed (print . B.length)
+        _ -> pure ()
+      Ended _ -> pure ()
+_ <- zmqFollow btc (TcpEndpoint "127.0.0.1" 28332) [HashBlock, HashTx] stopAfter onEvent
 ```
 
-Both functions take the network, because Bitcoin Cash Node does not match as
-Bitcoin Core does. A block of Bitcoin Cash holds its transactions in the order
-of their ids, so a transaction may stand before the one it spends. The node
-reads the outputs of the whole block first and the inputs after, and
-`bloomRelevantBlock` does the same. A fold of `bloomRelevantUpdate` over such a
-block misses that transaction: use it for one transaction, not for a block. On
-Bitcoin Cash the tokens that an output carries in front of its locking script
-are not matched, and the bare multisig that `BloomUpdateP2PubKeyOnly` follows
-has at most 16 keys, each a direct push, where Bitcoin takes 20 keys pushed in
-any way.
+Each RPC method is a typed value (`getBlockchainInfo`, `getBlockRaw`,
+`getRawMempool`, `sendRawTransaction`, `testMempoolAccept`,
+`getZmqNotifications` and others), run alone with `call` or with others in
+one request with `one` and `runBatch`; any other method is called by its
+name with arguments of JSON (`rawMethod`). A call gives its result or an
+`RpcError` that keeps apart a node that cannot be reached
+(`RpcCannotConnect`: nothing was sent), one that may have run the call
+without answering (`RpcNoAnswer`), one that is starting (`RpcWarmingUp`), a
+refusal with its status and body (`RpcHttpStatus`, such as the 403 of a
+method that `-rpcwhitelist` forbids), an error of the node with its code
+(`RpcNodeError`) and an answer that cannot be read. Nothing is retried, and
+the password is never shown. The calls go through the JSON-RPC client of
+[warpy](https://github.com/jprupp/warpy) (`Warpy.Rpc`): each call is one
+request of HTTP/1.1 on a connection of its own, with TCP keepalive, its
+answer read by its `Content-Length`, and the cookie file read again for
+each request. Read to the end of the connection, as HTTP/1.0 must, a call
+took 50 ms on Bitcoin Core, which closes late; a connection kept open would
+hold up the stop of Bitcoin Cash Node for 30 s. A call waits as long as the
+node takes; `callWithin` and `runBatchWithin` bound it, with the nodes' own
+values: `rpcClientTimeout` (900 s, as `bitcoin-cli`) or `rpcServerTimeout`
+(30 s, after which the node gives up).
 
-`bloomCreate` is total. A count of 0 or less, or a rate of 1 or more, gives the
-filter of no bytes, which matches everything. A rate of 0 or less gives the
-largest filter.
+Where the nodes differ, the types say so. `getRawMempoolSequence`, the
+mempool with the sequence that places it among the messages of the topic
+`sequence`, is Bitcoin Core's; the size of a mempool entry is a virtual size
+on Bitcoin Core and a size in bytes on Bitcoin Cash Node (`EntrySize`); the
+fee check of `sendRawTransactionWith` and the hashes of `getTxOutSetInfo`
+are each one node's. Each difference was seen on both nodes.
 
-### Protocol machines
+The topics are `hashblock`, `hashtx`, `rawblock` and `rawtx` on both nodes,
+`sequence` on Bitcoin Core and `hashds` and `rawds` (double spends) on
+Bitcoin Cash Node. Neither node serves its RPC on a Unix socket, so a socket
+of the RPC is a relay such as `socat`; both publish ZeroMQ on one, written
+`unix:PATH` for Bitcoin Core and `ipc://PATH` for Bitcoin Cash Node
+(`nodeZmqOption`). The ZeroMQ client is ZMTP 3.0 written in Haskell, not a
+binding of libzmq: it needs no library of the system, and it reports every
+end of a connection (`Ended`) where libzmq would connect again unseen. It
+has no timer of its own: when to connect again is the caller's choice
+(`zmqFollow`), and a dead TCP connection is found by the kernel's keepalive
+probes. A node whose Unix socket has its queue of waiting connections full
+is waited for, as a blocking socket does, not refused at once (warpy's
+`openUnix`; it needs a program linked with `-threaded`). The headers of the
+modules say more.
 
-The messages are half of the protocol. The other half is what a node does with
-them: which messages it drops before the handshake, which ones cost the peer
-its connection or its address, when it pings and how long it waits, what a
-whitelisted peer may do. No BIP says it; the code of the reference nodes does.
-`Haskoin.Network.Protocol` translates that code into pure state machines, one
-per network: Bitcoin Core 32.1 for the Bitcoin networks and Bitcoin Cash Node
-29.2.0 for the Bitcoin Cash networks. A program that talks to these nodes can
-use them to know what the node will do, and its tests can use them as an
-oracle.
+#### Finding the user's own node
 
-A machine models how the node treats one peer. `start` opens a connection from
-a `Setup` (who opened it, the peer's permissions, its address network), and
-`step` feeds it one input: a message, a framing error, a tick of the clock, or
-news from the rest of the node. It returns what the node did, and each
-`Effect` carries a `Cite` of the upstream file and line that decides it. The
-machine reads nothing on its own: an `Env` gives the time and the answers about
-the chain and the mempool.
+A program that runs beside a node of its user need not be told where it is.
+`Haskoin.Bitcoind.Local` finds it from its files as the node's own
+`bitcoin-cli` would with no arguments: the default data directory
+(`~/.bitcoin` on Linux, `~/Library/Application Support/Bitcoin` on macOS),
+`bitcoin.conf` read by that node's rules (sections, the options that count
+outside `[main]` only in their network's section, `includeconf`, negations,
+which of repeated values wins, `datadir`, `blocksdir`, `rpcconnect`,
+`rpcport`, `rpccookiefile`, `rpcuser` and `rpcpassword`), and the defaults
+of each chain and network. Both nodes use `~/.bitcoin` and the same ports,
+so the program says which node and network it wants (`NodeNetwork`), and
+the probe tells a node of the other chain by the name in its `subversion`
+(`/Satoshi:` or `/Bitcoin Cash Node:`), which a user cannot change, and the
+network by its `chain`. `Haskoin.Bitcoind.Zmq.Discover` then asks the node
+where it publishes the topics that the program needs, or writes for the user
+the lines to add to its `bitcoin.conf`, in that node's syntax:
 
 ```haskell
-import qualified Data.Set as Set
-import Haskoin
-import Haskoin.Network.Protocol
+import qualified Data.Map.Strict as Map
+import qualified Data.Text.IO as T
+import Haskoin.Bitcoind.Local
+import Haskoin.Bitcoind.Zmq (Topic (..))
+import Haskoin.Bitcoind.Zmq.Discover
 
-let -- A peer that connects to the node, with no permissions.
-    setup =
-      Setup
-        { connectionType = Inbound,
-          permissions = Set.empty,
-          peerNetwork = AddrIPv4,
-          peerIsLocal = False,
-          transport = TransportV1,
-          openedAt = seconds 1700000000,
-          seed = 42
-        }
-    -- A node that has only the genesis block of its network.
-    envOf net =
-      let info =
-            BlockInfo
-              { hash = headerHash net.genesisHeader,
-                height = 0,
-                status = HaveData,
-                inActiveChain = True,
-                work = 0,
-                time = net.genesisHeader.timestamp
-              }
-       in defaultEnv info (genesisBlock net) (seconds 1700000001)
-    -- The peer sends verack before version.
-    tryIt net =
-      snd (step (envOf net) (start (machine net) setup) (Receive MVerAck))
-
-print (map (.action) (tryIt btc))
--- => [Ignore]
-print (map (.action) (tryIt bch))
--- => [Misbehave 10]
-print (map (.because) (tryIt bch))
--- => [Cite {file = "src/net_processing.cpp", line = 2311, reason = "missing-version"}]
+main :: IO ()
+main = do
+  env <- currentEnvironment
+  findLocalNode env (NodeNetwork BitcoinCore Main) >>= \case
+    Left e -> T.putStrLn (describeConfigError e)
+    Right node ->
+      probeLocalNode node >>= \case
+        Answering facts -> do
+          print facts.version
+          discoverZmq node.rpc (configPath node.configFile) [HashBlock, HashTx] >>= \case
+            Left problem -> T.putStr (describeZmqDiscovery problem)
+            Right sockets -> print (Map.toList sockets)
+        other -> T.putStrLn (describeProbe other)
 ```
 
-Bitcoin Core drops the early `verack`; Bitcoin Cash Node adds 10 to the peer's
-ban score, so ten such messages get its address discouraged. The report in
-[`doc/protocol`](doc/protocol/README.md) describes the protocol of both nodes
-in prose, with the same references, and lists where they differ. It changes
-with the machines: `scripts/protocol-cites.sh` prints every citation next to
-the upstream line it names, which is how both are brought to a new release.
+A program that is told no network at all asks for the node that runs:
+`findDefaultNode env kind` is the node that `bitcoin-cli` of that kind
+talks to when run with no argument, on the network that `bitcoin.conf`
+chooses (`regtest=1`, `chain=testnet4`, `chipnet=1`..., in the default
+section or in an included file), main when it chooses none, with that
+network's section, port and cookie; two networks chosen at once are
+refused, as the nodes refuse them. The kind stays an argument because the
+two nodes know different options: `chipnet=1` chooses a network for
+Bitcoin Cash Node and nothing for Bitcoin Core, which takes main.
+`findDefaultNodes env` reads the files by both nodes' rules; probe each
+reading, and the one that answers says which node runs:
 
-What the machines leave out: validation, the chain and the mempool, which come
-from the `Env`; decisions that span peers, such as which peer to download a
-block from, which come in as notifications; and bytes, since a machine sees
-whole messages.
+```haskell
+import Haskoin.Bitcoind.Local
 
-When `getMessage` refuses the payload of a message, pass the machine
-`BadFrame (BadPayload command payload)`. A node reads some payloads that the
-parser refuses, and the bytes let a machine answer as its node does. The
-Bitcoin Core machine does this for a `sendcmpct` whose first byte is neither 0
-nor 1: Bitcoin Core discourages the address of the peer and disconnects, where
-it only drops another message that it cannot read.
+followWhatRuns :: IO (Maybe (LocalNode, NodeFacts))
+followWhatRuns = do
+  env <- currentEnvironment
+  readings <- findDefaultNodes env
+  probes <- mapM (\node -> (,) node <$> probeLocalNode node) [n | (_, Right n) <- readings]
+  return $ case [(n, f) | (n, Answering f) <- probes] of
+    found : _ -> Just found
+    [] -> Nothing
+```
+
+Nothing is written in the node's data directory, and the password never
+appears in an error. The search does not look at the running processes: a
+node of the user is one that runs from the data directory in the user's
+home, with a cookie the user can read. Windows is not handled.
+
+### Haskoin Store: its data and its client
+
+[Haskoin Store](https://github.com/jprupp/haskoin-store) indexes the chain of
+a node and serves it over a REST API. Three modules hold what a program needs
+to talk to it, and what the store itself writes and reads. They are separate
+imports: `import Haskoin` does not bring them in.
+
+- `Haskoin.Store.Data`: the types that the server answers with (blocks,
+  transactions, balances, unspent outputs, extended public keys, health
+  checks, the state of its database (`DbStats`, from `/dbstats`), events,
+  and the Blockchain.info compatible formats), with their
+  JSON. The types that the server keeps in its database also have a binary
+  encoding, for the server's own use.
+- `Haskoin.Store.WebCommon`: the requests of the API, one type per endpoint,
+  with their paths and parameters.
+- `Haskoin.Store.WebClient`: `apiCall`, which sends a request and reads the
+  answer, and `apiEvents`, which listens to the events of a server. It is
+  kept for compatibility, a layer over the client on warpy
+  (`Haskoin.Store.Api.Client`, below), with its functions and errors
+  unchanged.
+
+The types and the client live with the rest of the library, rather than in a
+package of their own (haskoin-store-data, up to 5.0.0), so that a wallet that
+reads balances from a store and signs with this library depends on one
+package, and the store and its clients cannot use two versions of the types
+of the chain.
+
+```haskell
+import Haskoin.Store.WebClient
+
+-- the requests go to https://api.haskoin.com/btc/...
+let cfg = ApiConfig {net = btc, host = "https://api.haskoin.com/", socket = Nothing}
+addr <- maybe (fail "not an address") pure (textToAddr btc "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
+balance <- apiCall cfg (GetAddrBalance addr)
+print balance
+```
+
+The client appends the name of the network to the host, as in the layout of
+api.haskoin.com; `def` of `Data.Default` is that host on Bitcoin Cash. The API
+speaks JSON, and so does the client. Errors come back as `Left` an `Except`. A
+store on the same machine may listen on a Unix socket (`--socket`): give its
+path in `socket`, and every request goes to it, whatever host the URL names:
+
+```haskell
+let local = ApiConfig {net = btc, host = "http://localhost/", socket = Just "/run/haskoin-store/web.sock"}
+```
+
+#### Tokens of Bitcoin Cash in the store
+
+On Bitcoin Cash an output can hold tokens (CashTokens), written at the front
+of its script field. `scriptTokens net script` reads them from the script of
+a `StoreOutput`, a `StoreInput` or an `Unspent`, which have no field of their
+own for them. Their JSON has a `token` field on the Bitcoin Cash networks:
+the category, the fungible amount as a string, and the non-fungible token,
+or `null`. On Bitcoin the field is not there.
+
+The token requests:
+
+- `GetAddrTokens address` (`/address/:address/tokens`): a `TokenBalance` for
+  each category that the address holds or once held;
+- `GetTokenHolders category limit offset` (`/token/:category/holders`): a
+  `TokenBalance` for each address that holds something of the category now;
+- `GetTokenUnspent category limits` (`/token/:category/unspent`): the
+  `Unspent` outputs that hold it, newest first;
+- `GetTokenTxs category limits` (`/token/:category/transactions`): the
+  `TxRef`s that moved it, newest first.
+
+A `TokenBalance` counts the mempool, as a `Balance` does: `confirmedTokens`
+is what blocks hold and the mempool does not spend, and `unconfirmedTokens`
+what the mempool adds, so their sum is what the address holds now. `nfts`
+counts its non-fungible tokens, `tokenUtxo` the unspent outputs that hold
+the category, `tokenTxs` the transactions that moved it to or from the
+address, and `receivedTokens` every fungible token it ever received. A
+category is the `TxHash` of the transaction whose output 0 the first
+transaction of the tokens spent. On Bitcoin the server answers these
+requests with empty lists.
+
+#### Events
+
+`apiEvents` calls a function with each new block and each transaction that
+enters or leaves the mempool, for as long as the function answers `True`.
+After a lost connection, `apiEventsAfter` takes up from the last event
+heard, so nothing is missed; if the server no longer has that event it
+answers `ThingNotFound`, and the client reads what it follows again.
+
+Over the WebSocket at `/events` a client can also choose the transactions
+it hears about. `EventCommand` is what it sends: addresses to watch,
+extended public keys (one command for each type of address), or a Bloom
+filter (see [Bloom filters](#bloom-filters)), each a JSON object sent in a
+text frame. The library has no WebSocket client of its own; send the
+command with the one you use:
+
+```haskell
+import Haskoin.Store.Data (EventCommand (..))
+
+-- a text frame: {"type":"watch","addresses":["bc1q..."]}
+let frame = marshalJSON btc (EventWatch [addr])
+```
+
+An address that has no text form on the network (a SegWit address on
+Bitcoin Cash, say) cannot be written in JSON: the field holds `null`, or is
+left out where it is optional. The store never makes such an address, since
+it takes them from the scripts of the network. Blocks are always told. A
+connection that has sent no command hears of every transaction, unless its
+URL says what to watch, or `quiet=true` for blocks alone.
+
+#### Health
+
+`apiCall cfg GetHealth` reads `/health`, a `Health`: `h.ok`, whether the
+store is fit to serve; `h.degraded`, whether it is fit and a check is
+degraded, so that someone should look; `h.text`, what it found in a
+sentence or two for people; and `h.checks`, the checks that it made. Each `Check` has a
+`status` (`Passing`, `Degraded` or `Failing`, with `c.ok` and
+`c.degraded` as in the JSON), a `text` for people, and a `detail`: one
+constructor for each type of check that this version knows, with its
+record, and `OtherDetail` for any other, which keeps the type's name and
+its raw JSON.
+
+```haskell
+import Haskoin.Store.Data (BlocksHealth (..), Check (..), Detail (..), Health (..), NodeHealth (..))
+
+-- what to tell an operator about a store, from its health
+report :: Health -> [String]
+report h = concatMap one h.checks
+  where
+    one :: Check -> [String]
+    one c = case c.detail of
+      NodeDetail n | not n.rpc -> ["its node does not answer"]
+      BlocksDetail b -> ["at height " <> show b.blocks]
+      _ | not c.ok -> ["failing: " <> show c.text]
+      _ -> []
+```
+
+The store has no peers and validates nothing: a full node of the chain
+does both, and the store follows it. So it is healthy when its `node`
+check passes (`rpc`: the node answers its JSON-RPC; `zmq`: the store's
+subscription to its ZeroMQ messages is connected; `synced`: the node is
+out of its initial block download; `following`: the store still takes its
+blocks, and when false, `stop` gives the follower's reason), when its
+`blocks` check passes (the database is at most `max-lag` blocks behind the
+node's best header, and that header at most `max-age` seconds old; until
+the store has heard its node's best block, `headers` and `lag` are `null`
+and the check fails), when its `database` check passes (RocksDB does
+not stop its writes, and says whether it does), and, in a fleet, when its
+`fleet` check passes (its node is neither on another chain than the block
+that the keeper holds next, `conflict`, nor two blocks or more behind it,
+`behind`). Nothing else fails it:
+delayed writes or errors in the background make the `database` check
+degraded; no transaction for a while, or many waiting, make the `mempool`
+check degraded; a price service that failed its last request makes the
+`prices` check degraded, for a store that serves the endpoints of
+Blockchain.info; a fleet whose shared mempool fills again from the
+keeper's node, after a change of keeper or a loss of its Redis, makes the
+`fleet` check degraded (`rebuilding`), since answers show only part of the
+mempool meanwhile. A store that reorganises its chain says so in
+`reorganising` of its `node` check, and goes on answering from the fleet
+tip: it is healthy all along. A store that is
+not ready yet, while it waits for its node or builds its database by the
+bootstrap, answers with a `preparation` check that fails.
+
+A client keeps to three rules, which a newer store relies on: it ignores
+a check of a type that it does not know, and a field of `data` that it
+does not know; it does not need any check to be there, since checks come
+and go between versions; and it reads `ok` and the data, never the texts,
+whose words change. `Health` keeps to them itself: a check of a type that
+this version does not know, or of a known type whose data it cannot read,
+becomes an `OtherDetail` with its status and text, so a client of an
+older haskoin-core never fails on the `/health` of a newer store.
+
+The JSON of every type, for a client in another language, is in
+[`swagger.yaml`](https://github.com/jprupp/haskoin-store/blob/master/swagger.yaml)
+in the haskoin-store repository. The tests check every type by law: JSON
+round-trips, the fast encoders write the same JSON as `toJSON`, the client
+reads what the server writes, the binary encodings of the database
+round-trip and agree between `Serial`, cereal and binary, on good bytes and
+on bad ones, and the format of the basic types is pinned.
+
+#### The API of the store on warpy
+
+The store's HTTP API is moving onto [warpy](https://github.com/jprupp/warpy),
+an HTTP API framework by the same maintainer in which an endpoint is a plain
+value, read three ways: the server routes it, the client calls it, and the
+OpenAPI file documents it. haskoin-core depends on warpy for that. The move
+goes in steps, and nothing of the old API changes on the way; the classes
+`Param` and `ApiResource` and the client `apiCall` stay until the new values
+replace them.
+
+**The dependency.** warpy is not on Hackage yet: `stack.yaml` takes it from
+its git repository by commit, an `extra-deps` entry that the release must
+replace by the Hackage version. A program built with Stack that depends on
+haskoin-core needs the same entry in its own `stack.yaml` until then. To a
+clean build of haskoin-core it adds two packages, warpy and websockets: the
+rest of what warpy needs (http-client, http-client-tls, aeson) the library
+needed already. Its WebSocket and HTTP dependencies link zlib, which the
+`nix:` section of `stack.yaml` lists for `stack --nix`.
+
+**The parameters.** `Haskoin.Store.Api.Params` holds a codec of warpy
+(`Codec`) for each type that has a `Param` instance in
+`Haskoin.Store.WebCommon`: `blockHashCodec`, `txHashesCodec`,
+`addressCodec net`, `deriveCodec net`, `startCodec`, `limitCodec` and the
+rest. Each reads exactly the texts that the store reads today and refuses
+the others, a comma included where one value is expected; the specs hold
+every codec to its `Param` instance on generated values and texts. The
+codecs of addresses, extended public keys and derivations are functions of
+the network, which decides how they are written. A value that the network
+cannot write (a SegWit address on Bitcoin Cash, say), which `encodeParam`
+refuses with `Nothing`, the codec refuses too, with the reason (its field
+`refuse`), and so does a list that the server requires to have an item when
+it is empty: warpy's client fails such a call before it sends anything.
+
+```haskell
+import Haskoin (bch)
+import Haskoin.Store.Api.Params
+import Warpy (Codec (..))
+
+startCodec.parse "1230768001"    -- => Right (StartParamTime {time = 1230768001})
+(deriveCodec bch).parse "segwit" -- => Left "the network has no SegWit addresses"
+```
+
+**The JSON.** `Haskoin.Store.Api.Json` holds a JSON codec of warpy
+(`Json`) for each type of `Haskoin.Store.Data` that travels in JSON, and
+`Haskoin.Store.Api.Json.Binfo` one for each type of the Blockchain.info
+API. A codec is the store's own encoder and parser, unchanged, so the bytes
+are those of the API today, with a schema written by hand beside them, which
+the OpenAPI file of the store will show. The schemas are as tight as warpy's
+schemas can make them and still true: required and optional fields, `null`
+only where the encoder writes it, enumerations of fixed words, the bounds of
+each number, hashes as 64 lowercase hexadecimal digits, patterns of the
+forms of addresses, extended keys, paths, times and amounts written as
+digits (`addressPattern`, `base58Pattern`, ...), and a choice of
+shapes where one field decides another (`spent` and `spender` of an
+output). The codecs of types whose JSON depends on the network
+(`transactionJson net`, `unspentJson net`, ...) are functions of it, and
+their schemas are those of that network: `weight` of a block only with
+SegWit, `token` of an output only on Bitcoin Cash. The specs hold each codec
+to its schema with warpy's `conforms` on generated values: what it writes
+validates, decodes back, and is byte for byte what the store's encoder
+writes.
+
+```haskell
+import Haskoin.Store.Api.Json (transactionJson)
+import Warpy (conforms, encodeJson)
+
+-- the same bytes as marshalEncoding btc tx, and no problem with its schema
+encodeJson (transactionJson btc) tx
+conforms (transactionJson btc) tx -- => []
+```
+
+**The endpoints.** `Haskoin.Store.Api` holds every endpoint of the store
+as a value of warpy (`Endpoint`), so that a program that calls the store
+never compiles haskoin-store: one module for each area (`.Blocks`,
+`.Transactions`, `.Addresses` with the tokens, `.XPubs`, `.Mempool`,
+`.Health`, `.Events` with its WebSocket, `.Binfo`), and `storeApi`, the
+list of them all in the order of the store's documentation, from which
+`storeOpenApi` makes the OpenAPI file. The inputs are the request types of
+`Haskoin.Store.WebCommon`, and the specs hold each endpoint to the old
+client: the same method, path and query for every generated request. The
+Blockchain.info endpoints, which the old client never called, take records
+of their own (`BinfoMultiAddrRequest` and the like), and read their
+parameters exactly as the store does (`Haskoin.Store.Api.Binfo.Params`):
+numbers in decimal digits only and within their type, a hash of 160 bits
+of exactly twenty bytes. An
+endpoint whose codecs depend on the network is a function of it, and one
+that gives pages also takes the limits of the server (`ApiLimits`), which
+only its documentation states; a client passes `unknownLimits`. The errors
+of the API are one type, `ApiError` of `Haskoin.Store.Api.Errors`: an
+`Except` of the store, or one of the answers that the store writes by hand
+(a wallet not ready, 429 with `Retry-After`; a reading that failed, 503),
+with their bytes. The words of the
+documentation, moved out of the store's `swagger.yaml`, are in
+`Haskoin.Store.Api.Docs`, its examples of answers as values. A text is written
+as the lines of its source, wrapped under 120 columns, and made one with
+`prose` of that module: it joins the lines of a paragraph, or of an item of a
+list, with spaces and keeps the blank lines, the items, the rows of a table
+and the fenced code, so that the file has no line break inside a paragraph
+and the viewer wraps. The examples
+of parameters, which the page of the reference (Swagger UI) sends when a
+reader tries an operation without typing, are values of the network that
+the endpoints are made for, valid on every network: the genesis block, its
+height (0), time and transaction, the address of the key that the genesis
+block of Bitcoin pays, written for the network, and the master public key
+of the first test vector of BIP 32 (`exampleBlockHash` and the others of
+`Haskoin.Store.Api.Params`). A required parameter for which no value is
+valid everywhere has none (a category of tokens, the id of a double-spend
+proof, `/blockchain/q/pubkeyaddr`, the body of `POST /transactions`), and
+an optional one has none, so that a trial is the plain call; the one
+exception is `active` of the wallet reads of Blockchain.info, which answer
+nothing without it. Two things
+change on the wire, both refusals before a request is sent: a list that
+the server requires to have an item, when it is empty, and a transaction
+with witnesses on a network without SegWit; and a wrong method is answered
+405 by the server, which the owner approved. A parameter that does not read
+is answered in the store's words, those of the endpoint where the store has
+its own (`invalid address` on Blockchain.info, `Could not read parameter
+quiet` on `/events`), as `Warpy.Request.refusedWith` gives them.
+
+```haskell
+import Haskoin (bch)
+import Haskoin.Store.Api.Blocks (getBlock)
+import Haskoin.Store.WebCommon (GetBlock (..), NoTx (..))
+import Warpy (renderRequest)
+
+-- the request of the old client: GET /block/<hash>?notx=true
+renderRequest (getBlock bch).request (GetBlock hash (NoTx True))
+```
+
+**The client.** A call is `storeCall`, with an endpoint value and its
+input. `Haskoin.Store.Api.Client` adds what is particular to this API: a
+`StoreClient`, which holds once what the endpoints take (the network, the
+limits of the server) with warpy's client and the store's errors, over
+HTTP, HTTPS or a Unix socket; `storeBatch`, which splits a long list of
+addresses, transactions or blocks into requests of at most so many items,
+as `apiBatch` did, and reads each answer an item at a time; and
+`storeEvents` and `storeEventLines`, the events over the WebSocket of
+`/events` or as its lines of JSON over HTTP. A failure is warpy's
+`Failure ApiError`.
+
+A call sends one request, and gives what came of it. A client may instead
+be set to recover (`recovery`, off by default), and then every call of the
+module goes through warpy's `callWith`: a store that answers "not now"
+(429 or 503 with `Retry-After`) is asked again after the wait it names, a
+redirect is followed by warpy's safe rules, and a store not reached is
+tried again, within the bounds of a `Recovery` (`defaultRecovery`: ten
+requests, five redirects, a minute of waiting). A request that got no
+answer is sent again only for `GET` and `DELETE`, never `POST /transactions`.
+The client gives the last failure when it gives up, and `onStep` tells each
+step, for a log. A call made with warpy's `call` on `store.client` sends one
+request whatever the setting.
+
+```haskell
+import Haskoin (bch)
+import Haskoin.Store.Api.Addresses (getAddrBalance)
+import Haskoin.Store.Api.Client
+import Haskoin.Store.WebCommon (GetAddrBalance (..))
+
+let url = "https://api.haskoin.com/"
+Right store <- newStoreClient (storeConfig bch url) {recovery = Just defaultRecovery}
+balance <- storeCall store (getAddrBalance store.network) (GetAddrBalance addr)
+```
+
+The old client is a layer over it: `apiCall` calls the request's endpoint
+(the class `StoreRequest`, whose instances are the request types), and gives
+warpy's failures as the errors that it gave before (`toExcept`). Two of
+those no longer have a source: `DelCachedXPub` is now sent with `DELETE`,
+which the old client refused as an unsupported method, and a `PostTx`
+always has its body; and a line of the events longer than 64 kB, which the
+old client refused, is read. The library no longer depends on wreq. Unlike
+the old client, neither follows a redirect (a `Redirected` failure, given by
+`toExcept` as `StringError "HTTP 301: redirected to …"`) or takes a proxy
+from `http_proxy` or `https_proxy`: a request goes straight to its host.
 
 ## Module overview
 
@@ -1367,20 +1831,36 @@ it only drops another message that it cannot read.
 separate. It exports many short names, so you may prefer to import only the
 modules you need, or to import it qualified.
 
-| Module                        | Contents                                                             |
-| ----------------------------- | -------------------------------------------------------------------- |
-| `Haskoin.Address`             | Address types and Base58, Bech32 and CashAddr encoding               |
-| `Haskoin.Block`               | Block types, header chain, validation, difficulty and Merkle trees   |
-| `Haskoin.Crypto`              | Hashes, keys, signatures and the `Crypto.Secp256k1` API              |
-| `Haskoin.Crypto.Keys.Slip39`  | SLIP-39 secret sharing (separate import)                             |
-| `Haskoin.Network`             | Network constants, P2P messages, Bloom filters                       |
-| `Haskoin.Network.Protocol`    | State machines of the reference nodes' protocol (separate import)    |
-| `Haskoin.Script`              | Scripts, standard templates, signature hashes and CashTokens         |
-| `Haskoin.Transaction`         | Transaction types, builder, signing, SegWit, Taproot and PSBT        |
-| `Haskoin.Transaction.Judge`   | What can be said of a transaction without a node (separate import)   |
-| `Haskoin.Util`                | Hexadecimal helpers, `Marshal` and small utilities                   |
-| `Haskoin.Util.Direct`         | Serializers run straight on a buffer (separate import)               |
-| `Haskoin.Util.Arbitrary`      | QuickCheck generators such as `arbitraryTx` (separate import)        |
+| Module                                 | Contents                                                              |
+| -------------------------------------- | --------------------------------------------------------------------- |
+| `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding                |
+| `Haskoin.Bitcoind.Endpoint`            | Where a node listens: a TCP port or a Unix socket (separate import)   |
+| `Haskoin.Bitcoind.Rpc`                 | The JSON-RPC client of Bitcoin Core and Bitcoin Cash Node (separate)  |
+| `Haskoin.Bitcoind.Zmq`                 | The ZeroMQ subscriber of the same nodes (separate import)             |
+| `Haskoin.Bitcoind.Config`              | `bitcoin.conf` read by the rules of either node (separate import)     |
+| `Haskoin.Bitcoind.Local`               | The user's own node, found from its files and probed (separate)       |
+| `Haskoin.Bitcoind.Zmq.Discover`        | The ZeroMQ sockets of a node, or the lines to add (separate import)   |
+| `Haskoin.Block`                        | Block and header types, hashes, compact targets and the Merkle root   |
+| `Haskoin.Crypto`                       | Hashes, keys, signatures and the `Crypto.Secp256k1` API               |
+| `Haskoin.Crypto.Hash.Kernel`           | The SHA-256 kernel: bytes, pieces, batches (separate import)          |
+| `Haskoin.Crypto.Keys.Slip39`           | SLIP-39 secret sharing (separate import)                              |
+| `Haskoin.Network`                      | Network constants, compact sizes, Bloom filters, ticks and subsidy    |
+| `Haskoin.Script`                       | Scripts, standard templates, signature hashes and CashTokens          |
+| `Haskoin.Store.Api`                    | The endpoints of the store's API as values of warpy (separate import) |
+| `Haskoin.Store.Api.Client`             | The client of the store's API over warpy (separate import)            |
+| `Haskoin.Store.Api.Errors`             | The one error type of the store's API and its codec (separate)        |
+| `Haskoin.Store.Api.Docs`               | The words of the store's documentation, as values (separate)          |
+| `Haskoin.Store.Api.Json`               | The JSON of the store's API as warpy codecs, with schemas (separate)  |
+| `Haskoin.Store.Api.Json.Binfo`         | The same for its Blockchain.info API (separate import)                |
+| `Haskoin.Store.Api.Params`             | The parameters of the store's API as codecs of warpy (separate)       |
+| `Haskoin.Store.Data`                   | The types of Haskoin Store and their JSON (separate import)           |
+| `Haskoin.Store.WebCommon`              | The requests of the API of Haskoin Store (separate import)            |
+| `Haskoin.Store.WebClient`              | The old client of Haskoin Store, over the new one (separate import)   |
+| `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT         |
+| `Haskoin.Transaction.Judge`            | The largest transaction of a network, `maxTxSize` (separate import)   |
+| `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                    |
+| `Haskoin.Util.Direct`                  | Serializers run straight on a buffer (separate import)                |
+| `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)         |
 
 ## Security notes
 
@@ -1406,7 +1886,7 @@ test network before you use it on mainnet.
   unsigned. To accept others, set `acceptedSigHashes` on the `Signer`.
 - **Verification.** `verifyStdTx` checks the signatures of the standard templates,
   and that outputs do not exceed inputs. It is not a script interpreter and does
-  not apply every consensus rule. It answers `True` only for inputs in a form
+  not apply every consensus rule: only a node does. It answers `True` only for inputs in a form
   that Bitcoin Core relays. It answers `False` for a script that it does not
   read, and for an input that a block may hold and that nodes do not relay: a
   signature with a high S, a key in the hybrid form, an input script with a
@@ -1453,7 +1933,7 @@ Then run it from the top folder of haskoin-core:
 haskell-dev test                                # build, then run all the tests
 haskell-dev test Psbt                           # the specs with Psbt in their module name
 haskell-dev test Psbt Block                     # the specs of several modules
-haskell-dev test --match "/Haskoin.Block/asert/"  # one path, in one process
+haskell-dev test --match "/Haskoin.Block/merkle trees/"  # one path, in one process
 haskell-dev test --seed 12345                   # run a failure again
 haskell-dev test --jobs 4                       # fewer processes, to save memory
 haskell-dev build                               # build without optimisation
@@ -1461,12 +1941,21 @@ haskell-dev docs                                # build the documentation and ch
 ```
 
 `test` builds first, so a separate `build` is not needed. A clean build takes
-about 30 seconds, and a run of all the tests 5 to 10, against minutes for
-`stack test`. The tests run in several processes at once, and
+about 30 seconds, against minutes for `stack test`, and a run of all the
+tests under half a minute once the image of the node is built. The tests run in several processes at once, and
 `haskell-dev.toml` tells the script which spec modules are slow, so that it
 shares them between the processes. When a test fails, the output gives the
 seed: run the test again alone with `--seed` and `--match` on its path, which
 prints the usual output of hspec.
+
+A property of the tests runs 10 random cases, not the 100 of QuickCheck
+(`test/SpecHook.hs`), and a behaviour that takes a network runs on one
+network of each chain, `btc` and `bch` (`test/Chains.hs`), where the code
+branches by chain. The tests state the edges as examples: the boundaries,
+each kind of value with code of its own, the vectors of the specifications
+and of the reference nodes. The random cases are there to try what nobody
+thought of. To search longer, raise the count of a run:
+`stack test --test-arguments='--qc-max-success=1000'`.
 
 Do not mix the two kinds of build in one
 folder. When no source has changed, Stack does not see that the flags have,
@@ -1480,6 +1969,15 @@ runs the code that a rule replaces, never the code that it puts in its place.
 The rules of `putShortBytes` in `Haskoin.Util.Direct` write every hash of an
 optimised build, and `encodeShortDirect` runs their code in either build for
 the tests: give a new rule such a function and a test of it.
+
+The SHA-256 kernel in C (`cbits/haskoin_sha256.c`) has a check of its own,
+which the Haskell tests cannot make: `cbits/check/run.sh` compiles
+`cbits/check/sha256_check.c` with the address and undefined-behaviour
+sanitizers of the C compiler and runs it, every length from 0 to 300 bytes
+at 16 alignments, each message at the very end of its memory, so that a
+read one byte past it stops the check. `SANITIZERS= cbits/check/run.sh`
+runs it without them, where their libraries are missing, and
+`cbits/check/run.sh bench` prints the rate of each implementation.
 
 `package.yaml` is the source of the package description. Change it rather than
 `haskoin-core.cabal`, which [hpack](https://github.com/sol/hpack) generates. Stack
@@ -1498,18 +1996,86 @@ cases to meet it: a generator that stops making a kind fails a test there,
 where every property would still pass. When you add a kind of value to a
 generator, add it to the list of its test in that spec.
 
-Some tests check the library against a node of Bitcoin Core 32.1 on regtest:
-the library signs the PSBTs that Bitcoin Core makes, for every kind of coin,
-and Bitcoin Core accepts the transactions; twelve wallets sign a PSBT of nine
-coins, and the library must combine, finalize and extract it as Bitcoin Core
-does. They need rootless [Podman](https://podman.io/) on Linux: each group of
+Some tests check the library against a real node on regtest, Bitcoin Core
+32.1 or Bitcoin Cash Node 29.2.0:
+
+- the library signs the PSBTs that Bitcoin Core makes, for every kind of coin,
+  and Bitcoin Core accepts the transactions; twelve wallets sign a PSBT of
+  nine coins, and the library must combine, finalize and extract it as
+  Bitcoin Core does (`PsbtSpec`);
+- Bitcoin Cash Node takes the coins with CashTokens that the library signs,
+  and refuses a coin whose tokens are not written as tokens are
+  (`BchnTokensSpec`);
+- the clients of `Haskoin.Bitcoind.Rpc` and `Haskoin.Bitcoind.Zmq` call
+  the node and hear what it publishes (`test/Haskoin/Bitcoind/NodeClients.hs`,
+  run by `BitcoinCoreSpec` and `BitcoinCashNodeSpec`);
+- `Haskoin.Bitcoind.Local` finds a node from the files of a home, and the
+  node, and its own `bitcoin-cli`, read those files as the library does
+  (`test/Haskoin/Bitcoind/LocalNodes.hs`, run by `LocalCoreSpec` and
+  `LocalBchnSpec`).
+
+A node in a container costs more than any other test, so a check runs on
+both nodes only where what it checks differs between them and the library
+has code for the difference. What the library does the same way whatever
+the node (HTTP over TCP, batches, the cost of a call, `stop`, a node that is
+stopped, elsewhere or refuses the credentials, a `datadir`, an unreadable
+cookie) runs on Bitcoin Core alone, and the recorded answers of both nodes
+in `data/bitcoind/` check it again without a node. Each difference that the
+library has code for keeps a test against the node it concerns:
+
+On both nodes, each difference with the example that keeps it:
+
+- the `warnings` of `getblockchaininfo`, a list or a text: "reads the
+  chain, with the warnings as its node writes them";
+- the hash of the coin set, `muhash` or `ecmh`: "reads the coin set with
+  the hashes of its node";
+- the size of a transaction, `vsize` or `size`, and the high-fee option,
+  `maxfeerate` or `allowhighfees`: "tests, sends and reads back a
+  transaction of the mempool";
+- transactions with or without SegWit: the same example
+  (`getrawtransaction`) and "hears a transaction and a block" (`rawtx`);
+- `getrawmempool` with its sequence, which Core alone has: "lists the
+  mempool with its sequence on Bitcoin Core only";
+- which node answers (`nodeKindOf`), and the `hwm` that Core alone gives
+  of its sockets: "reads the node, its calls, its sockets and its uptime";
+- the topics of ZeroMQ, `sequence` or `hashds` and `rawds`: "hears a
+  transaction and a block" and "finds every topic on TCP";
+- the option of a Unix socket of ZeroMQ, `unix:` or `ipc://`
+  (`nodeZmqOption`): "hears a transaction and a block" and "finds a topic
+  on a Unix socket";
+- sections, the default section and the value of `rpcport` (home
+  `sections`), a negated option (`negated`), `rpcconnect`, which Core reads
+  and Bitcoin Cash Node refuses in its file (`connect`), and the argument of
+  the network, `-chain=regtest` or `-regtest` (`default`): "resolves each
+  home as the node reads it", and "sees the node refuse its file" for
+  `rpcconnect`;
+- `includeconf`, which neither `bitcoin-cli` reads, and the options that
+  each `bitcoin-cli` takes: "sees the node's own bitcoin-cli succeed
+  exactly where the probe finds the node";
+- the network chosen when none is given: "finds with no network given
+  each node that its file alone started";
+- the advice for a missing topic, with the node's name, its option and a
+  topic it cannot publish: "finds a topic on a Unix socket, ..., and writes
+  the missing ones".
+
+On one node: a node that closes the connection late, "makes 200 calls in
+a few seconds" (Bitcoin Core); PSBT, `PsbtSpec` (Bitcoin Core); CashTokens,
+`BchnTokensSpec` (Bitcoin Cash Node).
+
+Rules of the files that a test home does not reach (a folder named as a
+file, an empty or negated `datadir`, `blocksdir` or `rpccookiefile`, the
+forms of `rpcconnect`, the ports of testnet4) are checked without a node,
+by `LocalSpec`, against what each node's source does.
+
+They need rootless [Podman](https://podman.io/) on Linux: each group of
 these tests starts a node of its own in a container, through
 [podman-test](https://github.com/jprupp/podman-test), so test processes that
-run at once share nothing. The first run builds the image of the node, which
-downloads Ubuntu and Bitcoin Core and takes a minute or two; after that a node
-starts in a few seconds. Without Podman these tests are pending, and say why;
-set `PODMAN_TEST_SKIP` to leave them out on purpose. The image and the RPC
-client are in `test/BitcoinCore.hs`.
+run at once share nothing. The first run builds the image of each node,
+which downloads Ubuntu and the node and takes a minute or two; after that a
+node starts in a few seconds. Without Podman these tests are pending, and
+say why; set `PODMAN_TEST_SKIP` to leave them out on purpose. The image and
+the RPC client of the tests are in `test/BitcoinCore.hs`;
+`test/BitcoinCashNode.hs` has those of Bitcoin Cash Node.
 
 `data/psbt_complex_core32.json` comes from such a node. To make a new one, run
 the tests with the path of the file in `HASKOIN_COMPLEX_PSBT`, and format it
@@ -1528,14 +2094,20 @@ functions that a server calls for every input and output it shows: hex,
 Base58. The group `serial` times the binary encoding of hashes, outpoints,
 transactions, headers, blocks and addresses, written and read through cereal,
 through `runPutS` and `runGetS`, and through `encodeSerial` and `decodeSerial`,
-and the hashing of transactions and headers. The group `headers` times
-`connectBlocks` on a batch of 2,000 headers, the most that a `headers` message
-holds, on top of a Bitcoin Cash chain of 100,000 that uses the aserti3-2d
-difficulty rule, the case where a node syncing headers spends its time.
+and the hashing of transactions and headers. The group `merkle` times
+`buildMerkleRoot` over 2,000 transaction hashes, and `doubleSHA256Pair`, the hash of one
+pair of nodes, next to the same hash written through `runPutS`. The group
+`sha256` times `sha256` and `doubleSHA256` of 32, 64, 80 and 250 bytes and
+of 1 MB, `doubleSHA256Pair` and `addressHash`, next to the same hashes with
+the C code of crypton, which the library used before its own kernel; the
+reference is the line `crypton`. The kernel takes the SHA instructions
+where the processor has them. Its subgroup `implementations` times each
+implementation that the processor runs, by name, so that one machine with
+the instructions also shows what a processor without them runs.
 
 A function that fails at once on its input would be timed as fast, and
 nothing in the report would tell. So each benchmark of a function that can
-fail, such as a decoder or `connectBlocks`, first checks its result on its
+fail, such as a decoder or `buildMerkleRoot`, first checks its result on its
 input, once and outside of the timing. A wrong result stops the run with the
 name of the benchmark.
 
@@ -1544,8 +2116,17 @@ stack bench                                                 # at -O1, as the pac
 stack bench --ghc-options -O2                               # at -O2
 stack bench --benchmark-arguments '-p hexBuilder'           # one group
 stack bench --benchmark-arguments '-p /All.serial/'         # the binary encodings
+stack bench --benchmark-arguments '-p /All.sha256.implementations/'  # each SHA-256 implementation
 stack bench --benchmark-arguments '--csv before.csv'        # keep the timings
 stack bench --benchmark-arguments '--baseline before.csv'   # compare with them
+```
+
+To build them without running them, or to keep their build apart from that
+of `haskell-dev`, give Stack a work folder of their own, which git ignores:
+
+```sh
+stack build --bench --no-run-benchmarks --work-dir .stack-work-bench
+stack bench --work-dir .stack-work-bench
 ```
 
 Each line shows the memory allocated next to the time. The time of an encoder
@@ -1563,12 +2144,11 @@ the function of the library is the line `now`, which ends with its time as a
 multiple of the reference:
 
 ```
-encodeHex
-  250 B
-    as in 1.6.0:                                           OK
-      680  ns ±  55 ns
-    now:                                                   OK
-      310  ns ±  20 ns, 0.46x
+txHashToHex
+  as in 1.6.0:                                             OK
+    400  ns ±  28 ns
+  now:                                                     OK
+    69.1 ns ± 5.2 ns, 0.17x
 ```
 
 Below `1.00x` the library is faster than the reference. `hexBuilder` and
@@ -1582,6 +2162,28 @@ Quote a timing in the changelog or in the documentation only with the level it
 was measured at, and only after running it here. The entries of 1.6.3 and
 1.6.4 in the changelog quoted timings that did not hold at `-O1`, and one that
 did not hold at either level, which is why this suite exists.
+
+The hex encoders and decoders (`encodeHex`, `encodeHexLazy`, `decodeHex`,
+`decodeHexLazy`) have no reference since 4.0.0. It was base16, which
+haskoin-core 1.6.0 encoded with and 3.0.1 decoded with, and which the package
+no longer depends on. The last run against it, twice at each level on one
+machine, gave these shares of base16's time (lower is faster):
+
+| Function        | Level | 32 B        | 250 B       | 1 MB        |
+| --------------- | ----- | ----------- | ----------- | ----------- |
+| `decodeHex`     | `-O1` | 0.16 - 0.18 | 0.14 - 0.16 | 0.14 - 0.15 |
+| `decodeHex`     | `-O2` | 0.32 - 0.33 | 0.55 - 0.58 | 0.53 - 0.85 |
+| `decodeHexLazy` | `-O1` | 0.42 - 0.43 | 0.47 - 0.52 | 0.55        |
+| `decodeHexLazy` | `-O2` | 0.47 - 0.49 | 0.51 - 0.54 | 0.55 - 0.58 |
+| `encodeHex`     | `-O1` | 0.54        | 0.46 - 0.54 | 0.31 - 0.34 |
+| `encodeHex`     | `-O2` | 0.43 - 0.44 | 0.47 - 0.48 | 0.31 - 0.32 |
+
+The lazy decoder is timed on lazy text in one chunk; in the chunks of a
+serialized block or in chunks of 100 bytes it took 0.45 to 0.54 at either
+level. base16's decoders are faster at `-O2` than at `-O1` because they are
+inlined into the caller. The lines `as in 1.6.0` of `txHashToHex` and
+`blockHashToHex` serialize and reverse the hash as 1.6.0 did, with the hex of
+`encodeHex` instead of base16's.
 
 A reference is a copy of the old code compiled into the benchmark, not the old
 library. To time an old release itself, check out its tag, copy `bench/` and
@@ -1608,8 +2210,6 @@ Pull requests are welcome.
 
 ## Related projects
 
-- [haskoin-node](https://github.com/jprupp/haskoin-node) connects to peers and
-  syncs headers and blocks.
 - [haskoin-store](https://github.com/jprupp/haskoin-store) indexes the block chain
   and serves it over a REST API.
 - [secp256k1-haskell](https://github.com/jprupp/secp256k1-haskell) is the binding

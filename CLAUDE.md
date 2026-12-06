@@ -255,12 +255,15 @@ Read a file before any work on what its line names.
 - "haskell-dev: not in a git repository", in a copy of the tree made with
   `git archive`: run `git init` in the copy. No commit is needed.
 - A run under a memory limit: a clean `haskell-dev build` needs 1.2 GB for
-  GHC, and each of the eight test processes about 100 MB.
-- A refactor that should change no compiled code, such as of an `INLINE`
-  writer: in a copy, run `stack build` before and after with `--ghc-options`
-  set to `-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file`,
-  and `cmp` the `.dump-simpl` files under `.stack-work/dist`. Equal files
-  need no timing.
+  GHC, and each of the eight test processes about 100 MB. Run a new test
+  under a cap (`systemd-run --user --scope -p MemoryMax=8G
+  -p MemorySwapMax=0 --`): a failing one can take tens of GB.
+- The release build of the benchmarks, apart from `haskell-dev`:
+  `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`.
+  Git ignores that folder; `stack sdist` takes the same `--work-dir`. Under
+  `systemd-run`, a pattern `-p '$2 == "x"'` must be written `$$2`.
+- A refactor that should change no compiled code (an `INLINE` writer): in a copy, `cmp` the `.dump-simpl` files of
+  `stack build --ghc-options '-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file'` before and after.
 - A test of a cost: `timeout` around `evaluate`, as `taprootCostSpec` of
   `PsbtSpec.hs`. Size it so that the old code is 4 times over the limit and
   the right code takes a tenth of it at most, both built with `stack test`
@@ -275,6 +278,6 @@ Read a file before any work on what its line names.
 - The seconds that `haskell-dev test` prints change with the load of the
   machine: 3 to 9 for one spec. To time examples, run the built `spec` of
   `.stack-work/dist` with `--match "/Module/" --times`.
-- The long-line check of the whole tree prints about 1450 old lines. CI
+- The long-line check of the whole tree prints about 1430 old lines. CI
   checks the added lines only: `check-long-lines master` (jprupp/tools) does
   the same on commits, `git diff -U0 | grep '^+' | awk 'length > 120'` before.
