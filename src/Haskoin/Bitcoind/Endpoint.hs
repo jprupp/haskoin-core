@@ -42,6 +42,19 @@
 -- clients add no timer of their own. A Unix socket needs no probe: its
 -- other end is on the same machine, and the kernel closes it when the
 -- process that held it ends.
+--
+-- = A node that is busy
+--
+-- A node whose listener on a Unix socket has its queue of waiting
+-- connections full (a burst of connections, a node slow to accept) does not
+-- refuse a new one: a blocking @connect@ waits in the kernel until the node
+-- accepts. The sockets of the package network are non-blocking, and on
+-- Linux their @connect@ to such a listener fails at once with EAGAIN, which
+-- ended a subscriber's session for a moment's load. So a Unix socket is
+-- connected with warpy's 'Warpy.Client.openUnix', which waits as a blocking
+-- socket does, and which an asynchronous exception (a 'System.Timeout.timeout',
+-- a cancellation) ends. It needs the threaded runtime: without it, or off
+-- Linux, a busy listener fails the connection as before.
 module Haskoin.Bitcoind.Endpoint
   ( -- * Where a node answers
     Endpoint (..),
@@ -53,25 +66,24 @@ module Haskoin.Bitcoind.Endpoint
   )
 where
 
-import Control.Exception (IOException, bracketOnError, throwIO, try)
+import Control.Exception (IOException, bracketOnError, catch, throwIO, try)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Text qualified as T
 import Network.Socket
   ( AddrInfo (..),
-    Family (AF_UNIX),
-    SockAddr (SockAddrUnix),
     Socket,
     SocketOption (KeepAlive),
     SocketType (Stream),
     close,
     connect,
     defaultHints,
-    defaultProtocol,
     getAddrInfo,
     setSocketOption,
     socket,
   )
 import Network.Socket.ByteString (recv)
+import Warpy.Client (CannotConnect (..), openUnix)
 
 -- | Where a node answers.
 data Endpoint
@@ -93,15 +105,15 @@ describeEndpoint = \case
 
 -- | A connection to an endpoint, with the kernel's keepalive probes on a
 -- TCP connection (see the head of the module). The first address that a
--- name resolves to that accepts the connection is used. It throws the
--- 'IOError' of the system when no connection can be made; the subscriber
--- turns that into a value of its own type of errors.
+-- name resolves to that accepts the connection is used. A Unix socket whose
+-- listener is busy is waited for, not refused (see the head of the module).
+-- It throws an 'IOError' when no connection can be made, with the words of
+-- the system; the subscriber turns that into a value of its own type of
+-- errors.
 connectEndpoint :: Endpoint -> IO Socket
 connectEndpoint = \case
   UnixEndpoint path ->
-    bracketOnError (socket AF_UNIX Stream defaultProtocol) close $ \sock -> do
-      connect sock (SockAddrUnix path)
-      return sock
+    openUnix path `catch` \(CannotConnect why) -> ioError (userError (T.unpack why))
   TcpEndpoint host port -> do
     found <- getAddrInfo (Just defaultHints {addrSocketType = Stream}) (Just host) (Just (show port))
     tryEach found

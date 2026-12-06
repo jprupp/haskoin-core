@@ -2,6 +2,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | Servers on a Unix socket for the specs of the clients of a node, which
 -- play the node's side from a script: an HTTP server that answers each
@@ -14,13 +15,14 @@ module Haskoin.Bitcoind.FakeServer
     withHttpServer,
     withHttpServerHolding,
     withPublisher,
+    withBusyPublisher,
     Publisher (..),
   )
 where
 
 import Control.Concurrent (forkIO, killThread)
-import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
-import Control.Exception (bracket, finally, try)
+import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, readMVar, tryPutMVar)
+import Control.Exception (IOException, bracket, finally, try)
 import Control.Monad (forever, replicateM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -111,19 +113,56 @@ withPublisher :: Publisher -> (FilePath -> IO [ByteString] -> IO a) -> IO a
 withPublisher p act = withSocketFolder $ \dir -> do
   let path = dir </> "zmq.sock"
   subs <- newEmptyMVar
-  let serve conn = do
-        sendAll conn greeting
-        _ <- receiveExactly conn 64
-        -- the READY of the subscriber: a command frame of a short size
-        _ <- readShortFrame conn
-        sendAll conn (encodeFrame (Frame True False (encodeCommand (Command "READY" [("Socket-Type", p.socketType)]))))
-        got <- replicateM p.subscriptions (readShortFrame conn)
-        _ <- tryPutMVar subs got
-        mapM_ (sendAll conn) p.script
-  serving path serve (act path (readMVar subs))
+  serving path (publish p subs) (act path (readMVar subs))
+
+-- | A ZeroMQ publisher at a socket of a new folder whose listener is busy:
+-- its backlog is 1 and its queue is full, and it accepts nothing until the
+-- action given to the test is run. The test gets the path and that action.
+-- A connection tried before then finds no room: a socket of the package
+-- network, non-blocking, fails at once with EAGAIN on Linux, where a
+-- blocking one waits in the kernel until the publisher accepts.
+withBusyPublisher :: Publisher -> (FilePath -> IO () -> IO a) -> IO a
+withBusyPublisher p act = withSocketFolder $ \dir -> do
+  let path = dir </> "zmq.sock"
+  subs <- newEmptyMVar
+  go <- newEmptyMVar
+  bracket (socket AF_UNIX Stream defaultProtocol) close $ \listener -> do
+    bind listener (SockAddrUnix path)
+    listen listener 1
+    -- fill the queue with connections that say nothing: the first that
+    -- finds no room ends the loop
+    fillers <- fill path []
+    let accepting = mapM_ close fillers >> putMVar go ()
+        -- the fillers, closed, are accepted first and fail at once
+        serveOne = do
+          (conn, _) <- accept listener
+          _ <- try @IOException (publish p subs conn) `finally` close conn
+          return ()
+    t <- forkIO (readMVar go >> forever serveOne)
+    act path accepting `finally` (killThread t >> mapM_ close fillers)
   where
-    readShortFrame conn = do
-      header <- receiveExactly conn 2
+    fill path held = do
+      filler <- socket AF_UNIX Stream defaultProtocol
+      try @IOException (connect filler (SockAddrUnix path)) >>= \case
+        Right () -> fill path (filler : held)
+        Left _ -> close filler >> return held
+
+-- | Serve a connection as a publisher: the greeting, the READY, the
+-- subscriptions (the first connection's are put in the variable), then the
+-- script.
+publish :: Publisher -> MVar [ByteString] -> Socket -> IO ()
+publish p subs conn = do
+  sendAll conn greeting
+  _ <- receiveExactly conn 64
+  -- the READY of the subscriber: a command frame of a short size
+  _ <- readShortFrame conn
+  sendAll conn (encodeFrame (Frame True False (encodeCommand (Command "READY" [("Socket-Type", p.socketType)]))))
+  got <- replicateM p.subscriptions (readShortFrame conn)
+  _ <- tryPutMVar subs got
+  mapM_ (sendAll conn) p.script
+  where
+    readShortFrame c = do
+      header <- receiveExactly c 2
       case header of
-        Just h -> maybe B.empty id <$> receiveExactly conn (fromIntegral (B.index h 1))
+        Just h -> maybe B.empty id <$> receiveExactly c (fromIntegral (B.index h 1))
         Nothing -> return B.empty

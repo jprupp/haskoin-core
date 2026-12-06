@@ -6,7 +6,12 @@ extra-deps:
   # warpy is not on Hackage yet: taken by commit until its first release,
   # which must replace this entry by the Hackage version (warpy-0.1.0)
   - git: https://github.com/jprupp/warpy.git
-    commit: b73f6a2f0d3c69c4b263d5a9edc827d39f1d82c1
+    commit: ab324f8c24c709c10fca48224f66a9689355ec5c
+  # warpy-server, for the test suite only: it serves the endpoints of
+  # Haskoin.Store.Api to the clients under test. Taken by commit until its
+  # first release, which must replace this entry by warpy-server-0.1.0.
+  - git: https://github.com/jprupp/warpy-server.git
+    commit: faa03faced3dcacd4e0b35dc0282dfb9e00bab63
 nix:
   packages:
     - secp256k1

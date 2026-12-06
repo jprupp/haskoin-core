@@ -1,0 +1,511 @@
+{-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE NoFieldSelectors #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- |
+-- Module      : Haskoin.Store.Api.Binfo
+-- Copyright   : (c) Haskoin Developers
+-- License     : MIT
+-- Maintainer  : jprupp@protonmail.ch
+-- Stability   : experimental
+-- Portability : POSIX
+--
+-- The Blockchain.info API of Haskoin Store, as values of warpy: the
+-- endpoints that answer JSON here, those that answer plain text in
+-- "Haskoin.Store.Api.Binfo.Query", and 'binfoApi', the list of them all.
+--
+-- = Inputs of their own
+--
+-- The old client of the store never called this API, so there are no
+-- request types of "Haskoin.Store.WebCommon" to reuse: each endpoint takes
+-- a record of what its route reads, with the store's defaults, which the
+-- client leaves out. The parameters are read as the store reads them
+-- ("Haskoin.Store.Api.Binfo.Params"), and @format@, which the store takes
+-- only as @json@ but on @rawtx@ and @rawblock@, is never sent.
+--
+-- = JSON, and its content type
+--
+-- The store answers this API as @application\/json; charset=utf-8@, and
+-- most of its native API as @application\/json@; the answers here say so
+-- ('binfoAnswer', 'Haskoin.Store.Api.Common.utf8JsonAnswer'). @rawtx@ and @rawblock@ answer hexadecimal text instead
+-- when asked, so their answer is one of two ('Warpy.Response.choice'),
+-- which the client tells apart by the content type.
+--
+-- = Under POST
+--
+-- @multiaddr@, @balance@, @unspent@ and @export-history@ are also answered
+-- under @POST@, with their parameters in a form, as the store answers them
+-- ('Haskoin.Store.Api.Docs.postedAs'), and the documentation gives those
+-- operations the names and words of the store's @swagger.yaml@, such as
+-- @postBinfoBalance@.
+module Haskoin.Store.Api.Binfo
+  ( -- * The whole API
+    binfoApi,
+
+    -- * Wallets
+    BinfoActive (..),
+    BinfoMultiAddrRequest (..),
+    getBinfoMultiAddr,
+    BinfoBalanceRequest (..),
+    getBinfoBalance,
+    BinfoRawAddrRequest (..),
+    getBinfoRawAddr,
+    BinfoUnspentRequest (..),
+    getBinfoUnspent,
+    BinfoHistoryRequest (..),
+    getBinfoHistory,
+
+    -- * Blocks and transactions
+    BinfoTxRequest (..),
+    getBinfoRawTx,
+    BinfoBlockRequest (..),
+    getBinfoBlock,
+    BinfoLatestRequest (..),
+    getBinfoLatest,
+    BinfoMempoolRequest (..),
+    getBinfoMempool,
+    BinfoBlockHeightRequest (..),
+    getBinfoBlockHeight,
+    BinfoBlocksDayRequest (..),
+    getBinfoBlocksDay,
+
+    -- * Pieces
+    binfoAnswer,
+  )
+where
+
+import Data.HashMap.Strict (HashMap)
+import Data.Text (Text)
+import Data.Time (Day)
+import Data.Word (Word32, Word64)
+import Haskoin.Block (Block)
+import Haskoin.Network.Data (Network)
+import Haskoin.Store.Api.Binfo.Params
+import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
+import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, utf8JsonAnswer, xPubDeriveCodec)
+import Haskoin.Store.Api.Docs (documented, explained, postedAs)
+import Haskoin.Store.Api.Params (exampleTime)
+import Haskoin.Store.Api.Docs.Binfo qualified as D
+import Haskoin.Store.Api.Json.Binfo
+import Haskoin.Store.Data
+  ( BinfoAddr,
+    BinfoBlock,
+    BinfoBlockId,
+    BinfoBlockInfo,
+    BinfoFilter (..),
+    BinfoHeader,
+    BinfoHistory,
+    BinfoMempool,
+    BinfoMultiAddr,
+    BinfoRawAddr,
+    BinfoShortBal,
+    BinfoTx,
+    BinfoTxId,
+    BinfoUnspents,
+    DeriveType (..),
+  )
+import Haskoin.Transaction (Tx)
+import Network.HTTP.Types (status404)
+import Numeric.Natural (Natural)
+import Warpy.Codec (withCodecExamples)
+import Warpy.Endpoint (Endpoint, errorsAt, get)
+import Warpy.Json (Json (..), aeson, list)
+import Warpy.OpenApi (Described, document)
+import Warpy.Request (Request, capture, defaulted, optional, path, refusedWith, required, within)
+import Warpy.Response (Response, choice, text)
+import Warpy.Schema (described, dictionary)
+
+-- | Every endpoint of the Blockchain.info API, in the order of the store's
+-- documentation, for the list of the whole API ("Haskoin.Store.Api").
+binfoApi :: Network -> [Described]
+binfoApi net =
+  [ document (getBinfoBalance net),
+    document (getBinfoRawAddr net),
+    document (getBinfoMempool net),
+    document (getBinfoMultiAddr net),
+    document (getBinfoBlock net),
+    document getBinfoLatest,
+    document (getBinfoBlocksDay net),
+    document (getBinfoBlockHeight net),
+    document (getBinfoRawTx net),
+    document (getBinfoUnspent net),
+    document (getBinfoHistory net)
+  ]
+    <> queryApi net
+
+-- | The addresses and extended public keys of a wallet: @active@, whose
+-- extended keys give legacy addresses, @activeP2SH@, nested SegWit, and
+-- @activeBech32@, native SegWit. The store reads addresses only in
+-- @active@.
+data BinfoActive = BinfoActive
+  { active :: ![BinfoAddr],
+    activeP2SH :: ![BinfoAddr],
+    activeBech32 :: ![BinfoAddr]
+  }
+  deriving stock (Eq, Show)
+
+-- | The parameters of a wallet, each left out when empty. @active@ has an
+-- example, the address of the key that the genesis block of Bitcoin pays,
+-- although it may be left out: the endpoints that read a wallet answer
+-- nothing without one, and a reader who tries them wants an answer.
+activeRequest :: Network -> Request BinfoActive BinfoActive
+activeRequest net =
+  BinfoActive
+    <$> addrs D.binfoActiveDoc "active" (.active) (binfoAddrsWithExample net)
+    <*> addrs D.binfoActiveP2SHDoc "activeP2SH" (.activeP2SH) (binfoAddrsCodec net)
+    <*> addrs D.binfoActiveBech32Doc "activeBech32" (.activeBech32) (binfoAddrsCodec net)
+  where
+    addrs d n sel = invalidAddress . explained d (\c -> defaulted n [] c sel)
+
+-- | What @\/blockchain\/multiaddr@ reads.
+data BinfoMultiAddrRequest = BinfoMultiAddrRequest
+  { wallet :: !BinfoActive,
+    -- | the part of the wallet to show, all of it when empty
+    onlyShow :: ![BinfoAddr],
+    -- | @n@: the most transactions, the server's default if none
+    count :: !(Maybe Natural),
+    offset :: !Natural,
+    -- | @noCompact@
+    noCompact :: !Bool,
+    -- | @no_compact@, the older name, which the store still reads; either
+    -- one true keeps the answer whole
+    noCompactOld :: !Bool,
+    currency :: !(Maybe Text),
+    cashAddr :: !Bool,
+    -- | @txidindex@: transactions by hash, not by short number
+    txidIndex :: !Bool,
+    filter :: !BinfoFilter
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/multiaddr@: the balances and transactions of a
+-- wallet; also under @POST@.
+getBinfoMultiAddr :: Network -> Endpoint BinfoMultiAddrRequest BinfoMultiAddr
+getBinfoMultiAddr net =
+  postedAs D.postBinfoMultiAddrDoc . errorsAt [status404] . documented D.getBinfoMultiAddrDoc $
+    get
+      "The balances and transactions of a wallet"
+      ( path "blockchain/multiaddr"
+          *> ( BinfoMultiAddrRequest
+                 <$> wallet net (.wallet)
+                 <*> invalidAddress
+                   (explained D.binfoOnlyShowDoc (\c -> defaulted "onlyShow" [] c (.onlyShow)) (binfoAddrsCodec net))
+                 <*> explained D.binfoCountDoc (\c -> optional "n" c (.count)) natCodec
+                 <*> offsetRequest (.offset)
+                 <*> explained D.binfoNoCompactDoc (\c -> defaulted "noCompact" False c (.noCompact)) anyCaseBool
+                 <*> explained D.binfoNoCompactDoc (\c -> defaulted "no_compact" False c (.noCompactOld)) anyCaseBool
+                 <*> currencyRequest (.currency)
+                 <*> cashAddrRequest (.cashAddr)
+                 <*> txidIndexRequest (.txidIndex)
+                 <*> explained D.binfoFilterDoc (\c -> defaulted "filter" BinfoFilterAll c (.filter)) binfoFilterCodec
+             )
+          <* jsonOnly
+      )
+      (binfoAnswer (binfoMultiAddrJson net))
+
+-- | What @\/blockchain\/balance@ reads.
+data BinfoBalanceRequest = BinfoBalanceRequest
+  { wallet :: !BinfoActive,
+    -- | addresses in CashAddr on Bitcoin Cash, legacy if false
+    cashAddr :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/balance@: the balance of each address and extended
+-- key of a wallet, by its text; also under @POST@.
+getBinfoBalance :: Network -> Endpoint BinfoBalanceRequest (HashMap Text BinfoShortBal)
+getBinfoBalance net =
+  postedAs D.postBinfoBalanceDoc . errorsAt [status404] . documented D.getBinfoBalanceDoc $
+    get
+      "The balances of a wallet"
+      ( path "blockchain/balance"
+          *> (BinfoBalanceRequest <$> wallet net (.wallet) <*> cashAddrRequest (.cashAddr))
+          <* jsonOnly
+      )
+      (binfoAnswer balancesJson)
+  where
+    balancesJson =
+      aeson "BinfoBalances" $
+        described "The balance of each address and extended key, by its text" (dictionary binfoShortBalJson.schema)
+
+-- | What @\/blockchain\/rawaddr\/:address@ reads.
+data BinfoRawAddrRequest = BinfoRawAddrRequest
+  { address :: !BinfoAddr,
+    -- | the addresses of an extended key
+    derive :: !DeriveType,
+    -- | the most transactions, the server's default if none
+    limit :: !(Maybe Natural),
+    offset :: !Natural,
+    txidIndex :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/rawaddr\/:address@: the balance and transactions of
+-- an address or of an extended public key. The store answers it also at
+-- @\/blockchain\/address\/:address@ and @\/blockchain\/xpub\/:address@,
+-- which its documentation does not list, and neither does this.
+getBinfoRawAddr :: Network -> Endpoint BinfoRawAddrRequest BinfoRawAddr
+getBinfoRawAddr net =
+  errorsAt [status404] . documented D.getBinfoRawAddrDoc $
+    get
+      "The balance and transactions of an address or extended key"
+      ( path "blockchain/rawaddr"
+          *> ( BinfoRawAddrRequest
+                 <$> explained D.addressParamDoc (\c -> capture "address" c (.address)) (binfoAddrWithExample net)
+                 <*> explained
+                   D.xpubDeriveDoc
+                   (\c -> defaulted "derive" DeriveNormal c (.derive))
+                   (xPubDeriveCodec net)
+                 <*> explained D.binfoLimitDoc (\c -> optional "limit" c (.limit)) natCodec
+                 <*> offsetRequest (.offset)
+                 <*> txidIndexRequest (.txidIndex)
+             )
+          <* jsonOnly
+      )
+      (binfoAnswer (binfoRawAddrJson net))
+
+-- | What @\/blockchain\/unspent@ reads.
+data BinfoUnspentRequest = BinfoUnspentRequest
+  { wallet :: !BinfoActive,
+    -- | the most outputs: 250 by default, and never more than 1000
+    limit :: !Natural,
+    -- | the fewest confirmations of an output
+    confirmations :: !Natural,
+    txidIndex :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/unspent@: the unspent outputs of a wallet; also
+-- under @POST@.
+getBinfoUnspent :: Network -> Endpoint BinfoUnspentRequest BinfoUnspents
+getBinfoUnspent net =
+  postedAs D.postBinfoUnspentDoc . errorsAt [status404] . documented D.getBinfoUnspentDoc $
+    get
+      "The unspent outputs of a wallet"
+      ( path "blockchain/unspent"
+          *> ( BinfoUnspentRequest
+                 <$> wallet net (.wallet)
+                 <*> explained D.binfoLimitDoc (\c -> defaulted "limit" 250 c (.limit)) natCodec
+                 <*> explained D.binfoConfirmationsDoc (\c -> defaulted "confirmations" 0 c (.confirmations)) natCodec
+                 <*> txidIndexRequest (.txidIndex)
+             )
+          <* jsonOnly
+      )
+      (binfoAnswer (binfoUnspentsJson net))
+
+-- | What @\/blockchain\/export-history@ reads.
+data BinfoHistoryRequest = BinfoHistoryRequest
+  { wallet :: !BinfoActive,
+    -- | the first day
+    start :: !Day,
+    -- | the last day
+    end :: !Day,
+    currency :: !(Maybe Text)
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/export-history@: the transactions of a wallet
+-- between two days, with their values in a currency; also under @POST@.
+getBinfoHistory :: Network -> Endpoint BinfoHistoryRequest [BinfoHistory]
+getBinfoHistory net =
+  postedAs D.postBinfoHistoryDoc . errorsAt [status404] . documented D.getBinfoHistoryDoc $
+    get
+      "The history of a wallet"
+      ( path "blockchain/export-history"
+          *> ( BinfoHistoryRequest
+                 <$> wallet net (.wallet)
+                 <*> explained D.binfoStartDoc (\c -> required "start" c (.start)) (binfoDayWithExample net)
+                 <*> explained D.binfoEndDoc (\c -> required "end" c (.end)) (binfoDayWithExample net)
+                 <*> currencyRequest (.currency)
+             )
+          <* jsonOnly
+      )
+      (binfoAnswer (list binfoHistoryJson))
+
+-- | What @\/blockchain\/rawtx\/:txid@ reads.
+data BinfoTxRequest = BinfoTxRequest
+  { txid :: !BinfoTxId,
+    -- | the transaction in hexadecimal, not in JSON
+    hex :: !Bool,
+    txidIndex :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/rawtx\/:txid@: a transaction, in JSON or, with
+-- @format=hex@, serialized in hexadecimal. A short number that names
+-- several transactions is answered 409.
+getBinfoRawTx :: Network -> Endpoint BinfoTxRequest (Either BinfoTx Tx)
+getBinfoRawTx net =
+  errorsAt [status404] . documented D.getBinfoRawTxDoc $
+    get
+      "A transaction"
+      ( path "blockchain/rawtx"
+          *> ( BinfoTxRequest
+                 <$> explained D.binfoTxIdDoc (\c -> capture "txid" c (.txid)) (binfoTxIdWithExample net)
+                 <*> hexRequest (.hex)
+                 <*> txidIndexRequest (.txidIndex)
+             )
+      )
+      (choice (binfoAnswer (binfoTxJson net)) (text txHexCodec))
+
+-- | What @\/blockchain\/rawblock\/:block@ reads.
+data BinfoBlockRequest = BinfoBlockRequest
+  { block :: !BinfoBlockId,
+    -- | the block in hexadecimal, not in JSON
+    hex :: !Bool,
+    txidIndex :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/rawblock\/:block@: a block by hash or by height, in
+-- JSON or, with @format=hex@, serialized in hexadecimal.
+getBinfoBlock :: Network -> Endpoint BinfoBlockRequest (Either BinfoBlock Block)
+getBinfoBlock net =
+  errorsAt [status404] . documented D.getBinfoBlockDoc $
+    get
+      "A block"
+      ( path "blockchain/rawblock"
+          *> ( BinfoBlockRequest
+                 <$> explained D.binfoBlockIdDoc (\c -> capture "block" c (.block)) (binfoBlockIdWithExample net)
+                 <*> hexRequest (.hex)
+                 <*> txidIndexRequest (.txidIndex)
+             )
+      )
+      (choice (binfoAnswer (binfoBlockJson net)) (text blockHexCodec))
+
+-- | What @\/blockchain\/latestblock@ reads.
+newtype BinfoLatestRequest = BinfoLatestRequest
+  { txidIndex :: Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/latestblock@: the best block, with the ids of its
+-- transactions.
+getBinfoLatest :: Endpoint BinfoLatestRequest BinfoHeader
+getBinfoLatest =
+  documented D.getBinfoLatestDoc $
+    get
+      "The best block"
+      (path "blockchain/latestblock" *> (BinfoLatestRequest <$> txidIndexRequest (.txidIndex)) <* jsonOnly)
+      (binfoAnswer binfoHeaderJson)
+
+-- | What @\/blockchain\/unconfirmed-transactions@ reads.
+data BinfoMempoolRequest = BinfoMempoolRequest
+  { -- | the most transactions, the server's default if none
+    limit :: !(Maybe Natural),
+    offset :: !Natural,
+    txidIndex :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/unconfirmed-transactions@: the transactions of the
+-- mempool.
+getBinfoMempool :: Network -> Endpoint BinfoMempoolRequest BinfoMempool
+getBinfoMempool net =
+  documented D.getBinfoMempoolDoc $
+    get
+      "The transactions of the mempool"
+      ( path "blockchain/unconfirmed-transactions"
+          *> ( BinfoMempoolRequest
+                 <$> explained D.binfoLimitDoc (\c -> optional "limit" c (.limit)) natCodec
+                 <*> offsetRequest (.offset)
+                 <*> txidIndexRequest (.txidIndex)
+             )
+          <* jsonOnly
+      )
+      (binfoAnswer (binfoMempoolJson net))
+
+-- | What @\/blockchain\/block-height\/:height@ reads.
+data BinfoBlockHeightRequest = BinfoBlockHeightRequest
+  { -- | read with Haskell's 'read', as the store reads it
+    height :: !Word32,
+    txidIndex :: !Bool
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/block-height\/:height@: the blocks at a height,
+-- those of other chains included. The height is decimal digits that fit
+-- 32 bits; anything else, @-1@ among them, matches no route (404), as the
+-- store answers it.
+getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest [BinfoBlock]
+getBinfoBlockHeight net =
+  documented D.getBinfoBlockHeightDoc $
+    get
+      "The blocks at a height"
+      ( path "blockchain/block-height"
+          *> ( BinfoBlockHeightRequest
+                 <$> explained
+                   D.getBinfoBlockHeightHeightDoc
+                   (\c -> capture "height" c (.height))
+                   (withCodecExamples [0] (boundedCodec "BlockHeight"))
+                 <*> txidIndexRequest (.txidIndex)
+             )
+          <* jsonOnly
+      )
+      (binfoAnswer (binfoBlocksJson net))
+
+-- | What @\/blockchain\/blocks\/:milliseconds@ reads.
+newtype BinfoBlocksDayRequest = BinfoBlocksDayRequest
+  { -- | a time in milliseconds since 1970: decimal digits that fit 64 bits;
+    -- anything else is not found (404), as the store answers it
+    milliseconds :: Word64
+  }
+  deriving stock (Eq, Show)
+
+-- | @GET \/blockchain\/blocks\/:milliseconds@: the blocks of the day before
+-- a time.
+getBinfoBlocksDay :: Network -> Endpoint BinfoBlocksDayRequest [BinfoBlockInfo]
+getBinfoBlocksDay net =
+  documented D.getBinfoBlocksDayDoc $
+    get
+      "The blocks of a day"
+      ( path "blockchain/blocks"
+          *> ( BinfoBlocksDayRequest
+                 <$> explained
+                   D.getBinfoBlocksDayMillisecondsDoc
+                   (\c -> capture "milliseconds" c (.milliseconds))
+                   (withCodecExamples [1000 * exampleTime net] (boundedCodec "Milliseconds"))
+             )
+          <* jsonOnly
+      )
+      (binfoAnswer (list binfoBlockInfoJson))
+
+-- | An answer in JSON as the store writes those of Blockchain.info: as
+-- @application\/json; charset=utf-8@ ('utf8JsonAnswer').
+binfoAnswer :: Json o -> Response o
+binfoAnswer = utf8JsonAnswer
+
+-- | The wallet of a request.
+wallet :: Network -> (i -> BinfoActive) -> Request i BinfoActive
+wallet net sel = within sel (activeRequest net)
+
+-- | The store's words for addresses and keys of a wallet that do not read.
+invalidAddress :: Request i a -> Request i a
+invalidAddress = refusedWith "invalid address"
+
+-- | @offset@, zero by default.
+offsetRequest :: (i -> Natural) -> Request i Natural
+offsetRequest sel = explained D.binfoOffsetDoc (\c -> defaulted "offset" 0 c sel) natCodec
+
+-- | @txidindex@, false by default.
+txidIndexRequest :: (i -> Bool) -> Request i Bool
+txidIndexRequest sel = explained D.binfoTxIdIndexDoc (\c -> defaulted "txidindex" False c sel) anyCaseBool
+
+-- | @cashaddr@, false by default.
+cashAddrRequest :: (i -> Bool) -> Request i Bool
+cashAddrRequest sel = explained D.binfoCashAddrDoc (\c -> defaulted "cashaddr" False c sel) anyCaseBool
+
+-- | @currency@, the server's default if none.
+currencyRequest :: (i -> Maybe Text) -> Request i (Maybe Text)
+currencyRequest sel = explained D.binfoCurrencyDoc (\c -> optional "currency" c sel) currencyCodec
+
+-- | @format@ of @rawtx@ and @rawblock@: JSON by default.
+hexRequest :: (i -> Bool) -> Request i Bool
+hexRequest sel = explained D.binfoFormatDoc (\c -> defaulted "format" False c sel) hexFormatCodec
+
+-- | @format@ of the endpoints that answer only JSON, which the client
+-- never sends.
+jsonOnly :: Request i ()
+jsonOnly = explained D.binfoJsonFormatDoc (\c -> defaulted "format" () c (const ())) jsonFormatCodec

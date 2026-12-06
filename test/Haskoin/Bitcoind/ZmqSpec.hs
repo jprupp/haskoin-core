@@ -10,14 +10,16 @@
 -- publisher on a Unix socket.
 module Haskoin.Bitcoind.ZmqSpec (spec) where
 
-import Control.Concurrent.MVar (modifyMVar_, newMVar, readMVar)
+import Control.Concurrent (forkFinally, yield)
+import Control.Concurrent.MVar (modifyMVar_, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Text qualified as T
 import Data.Word (Word32)
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
-import Haskoin.Bitcoind.FakeServer (Publisher (..), withPublisher)
+import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
+import Haskoin.Bitcoind.FakeServer (Publisher (..), withBusyPublisher, withPublisher)
 import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
 import Haskoin.Bitcoind.Zmq
 import Haskoin.Bitcoind.Zmq.Wire
@@ -25,6 +27,7 @@ import Haskoin.Block.Common (blockHashToHex)
 import Haskoin.Network.Constants (bchRegTest, btcRegTest)
 import Haskoin.Transaction.Common (txHashToHex)
 import Haskoin.Util.Helpers (decodeHex)
+import System.Timeout (timeout)
 import Test.Hspec
 import Test.QuickCheck
 
@@ -181,6 +184,24 @@ connectionSpec = describe "Haskoin.Bitcoind.Zmq connections" $ do
     end `shouldSatisfy` \case
       CouldNotConnect _ -> True
       _ -> False
+  it "waits for room when the node's listener is busy, and then subscribes" $
+    withBusyPublisher (Publisher 1 "PUB" [message "hashtx" (B.replicate 32 3) 6]) $ \path accepting -> do
+      done <- newEmptyMVar
+      t <- forkFinally (collectEvents (zmqConnect btcRegTest (UnixEndpoint path) [HashTx])) (putMVar done)
+      -- it has tried to connect: it waits in the kernel, or it gave up
+      let parked = \case
+            ThreadBlocked BlockedOnForeignCall -> True
+            ThreadFinished -> True
+            ThreadDied -> True
+            _ -> False
+          settle = threadStatus t >>= \s -> if parked s then return () else yield >> settle
+      settle
+      accepting
+      timeout 10000000 (takeMVar done) >>= \case
+        Just (Right (events, end)) -> do
+          end `shouldBe` ClosedByNode
+          [m.counter | Received m <- events] `shouldBe` [6]
+        other -> expectationFailure ("the subscriber did not end: " <> show (fmap (fmap snd) other))
   it "connects again when the caller says so, and reports each end" $
     withPublisher (Publisher 1 "PUB" [message "hashtx" (B.replicate 32 1) 0]) $ \path _ -> do
       ends <- newIORef (0 :: Int)

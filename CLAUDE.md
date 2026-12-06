@@ -191,9 +191,13 @@ Read a file before any work on what its line names.
   the digests they share between inputs: their cost and its tests.
 - `claude-notes/slip39.md`: SLIP-39 shares (`Haskoin.Crypto.Keys.Slip39`),
   their tests and where the literal values of the tests come from.
+- `claude-notes/store-data.md`: the data formats and the client of Haskoin
+  Store (`Haskoin.Store.*`): their language pragmas, warnings, health.
 - `claude-notes/test-helpers.md`: `testIdentity` and the five identity tests
   (`Haskoin.Util.Arbitrary.Util`), their spec, and a test of any helper that
   makes a `Spec`.
+- `claude-notes/warpy.md`: the codecs of warpy for the store's API
+  (`Haskoin.Store.Api.*`), their specs, and the pin of warpy in `stack.yaml`.
 
 ## Working notes
 

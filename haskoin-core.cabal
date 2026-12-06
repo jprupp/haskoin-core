@@ -139,6 +139,29 @@ library
       Haskoin.Script.Common
       Haskoin.Script.SigHash
       Haskoin.Script.Standard
+      Haskoin.Store.Api
+      Haskoin.Store.Api.Addresses
+      Haskoin.Store.Api.Binfo
+      Haskoin.Store.Api.Binfo.Params
+      Haskoin.Store.Api.Binfo.Query
+      Haskoin.Store.Api.Blocks
+      Haskoin.Store.Api.Client
+      Haskoin.Store.Api.Common
+      Haskoin.Store.Api.Docs
+      Haskoin.Store.Api.Docs.Binfo
+      Haskoin.Store.Api.Docs.Native
+      Haskoin.Store.Api.Errors
+      Haskoin.Store.Api.Events
+      Haskoin.Store.Api.Health
+      Haskoin.Store.Api.Json
+      Haskoin.Store.Api.Json.Binfo
+      Haskoin.Store.Api.Mempool
+      Haskoin.Store.Api.Params
+      Haskoin.Store.Api.Transactions
+      Haskoin.Store.Api.XPubs
+      Haskoin.Store.Data
+      Haskoin.Store.WebClient
+      Haskoin.Store.WebCommon
       Haskoin.Transaction
       Haskoin.Transaction.Builder
       Haskoin.Transaction.Builder.Sign
@@ -243,6 +266,17 @@ test-suite spec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec
+      Haskoin.Store.Api.ClientSpec
+      Haskoin.Store.Api.DescriptionsSpec
+      Haskoin.Store.Api.ExamplesSpec
+      Haskoin.Store.Api.JsonSpec
+      Haskoin.Store.Api.ParamsSpec
+      Haskoin.Store.ApiSpec
+      Haskoin.Store.DataSpec
+      Haskoin.Store.Gen
+      Haskoin.Store.Laws
+      Haskoin.Store.RobustSpec
+      Haskoin.Store.WebCommonSpec
       Haskoin.Transaction.JudgeSpec
       Haskoin.Transaction.PsbtSpec
       Haskoin.Transaction.TaprootSpec
@@ -280,6 +314,7 @@ test-suite spec
     , lens-aeson >=1.1
     , network >=3.1.1.1
     , podman-test >=0.1
+    , process >=1.6
     , ram >=0.22.0
     , secp256k1-haskell >=3.0.0 && <3.1
     , string-conversions >=0.4.0.1
@@ -288,6 +323,11 @@ test-suite spec
     , time >=1.9.3
     , unordered-containers >=0.2.10.0
     , vector >=0.12.1.2
+    , wai >=3.2
+    , warp >=3.4
+    , warpy >=0.1.0
+    , warpy-server >=0.1.0
+    , yaml >=0.11
   default-language: Haskell2010
   build-tool-depends: hspec-discover:hspec-discover
 
