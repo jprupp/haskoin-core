@@ -48,18 +48,6 @@ extra-source-files:
     data/taproot_mainnet_spends.json
     data/bip39_wordlist.txt
     data/slip39_wordlist.txt
-    data/test_vectors_aserti3-2d_run01.txt
-    data/test_vectors_aserti3-2d_run02.txt
-    data/test_vectors_aserti3-2d_run03.txt
-    data/test_vectors_aserti3-2d_run04.txt
-    data/test_vectors_aserti3-2d_run05.txt
-    data/test_vectors_aserti3-2d_run06.txt
-    data/test_vectors_aserti3-2d_run07.txt
-    data/test_vectors_aserti3-2d_run08.txt
-    data/test_vectors_aserti3-2d_run09.txt
-    data/test_vectors_aserti3-2d_run10.txt
-    data/test_vectors_aserti3-2d_run11.txt
-    data/test_vectors_aserti3-2d_run12.txt
     README.md
     CHANGELOG.md
     cbits/haskoin_sha256.h
@@ -79,7 +67,6 @@ library
       Haskoin.Address.CashAddr
       Haskoin.Block
       Haskoin.Block.Common
-      Haskoin.Block.Headers
       Haskoin.Block.Merkle
       Haskoin.Crypto
       Haskoin.Crypto.Hash
@@ -91,29 +78,10 @@ library
       Haskoin.Crypto.Keys.Slip39
       Haskoin.Crypto.Signature
       Haskoin.Network
-      Haskoin.Network.BlockFilter
       Haskoin.Network.Bloom
       Haskoin.Network.Common
-      Haskoin.Network.CompactBlock
       Haskoin.Network.Constants
       Haskoin.Network.Data
-      Haskoin.Network.Message
-      Haskoin.Network.Protocol
-      Haskoin.Network.Protocol.BitcoinCashNode
-      Haskoin.Network.Protocol.BitcoinCashNode.Blocks
-      Haskoin.Network.Protocol.BitcoinCashNode.Constants
-      Haskoin.Network.Protocol.BitcoinCashNode.Handshake
-      Haskoin.Network.Protocol.BitcoinCashNode.Options
-      Haskoin.Network.Protocol.BitcoinCashNode.Relay
-      Haskoin.Network.Protocol.BitcoinCashNode.State
-      Haskoin.Network.Protocol.BitcoinCore
-      Haskoin.Network.Protocol.BitcoinCore.Blocks
-      Haskoin.Network.Protocol.BitcoinCore.Constants
-      Haskoin.Network.Protocol.BitcoinCore.Handshake
-      Haskoin.Network.Protocol.BitcoinCore.Machine
-      Haskoin.Network.Protocol.BitcoinCore.Relay
-      Haskoin.Network.Protocol.BitcoinCore.State
-      Haskoin.Network.Protocol.Types
       Haskoin.Script
       Haskoin.Script.CashToken
       Haskoin.Script.Common
@@ -134,7 +102,6 @@ library
       Haskoin.Util.Arbitrary.Block
       Haskoin.Util.Arbitrary.Crypto
       Haskoin.Util.Arbitrary.Keys
-      Haskoin.Util.Arbitrary.Message
       Haskoin.Util.Arbitrary.Network
       Haskoin.Util.Arbitrary.Script
       Haskoin.Util.Arbitrary.Spelling
@@ -207,8 +174,6 @@ test-suite spec
       Haskoin.Crypto.Keys.Slip39Spec
       Haskoin.Crypto.KeysSpec
       Haskoin.Crypto.SignatureSpec
-      Haskoin.Network.Protocol.BitcoinCashNodeSpec
-      Haskoin.Network.Protocol.BitcoinCoreSpec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec

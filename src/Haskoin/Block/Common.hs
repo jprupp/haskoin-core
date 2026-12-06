@@ -22,14 +22,9 @@ module Haskoin.Block.Common
     Timestamp,
     BlockHeader (..),
     headerHash,
-    BlockLocator,
-    GetBlocks (..),
-    GetHeaders (..),
-    BlockHeaderCount,
     BlockHash (..),
     blockHashToHex,
     hexToBlockHash,
-    Headers (..),
     decodeCompact,
     encodeCompact,
   )
@@ -42,7 +37,6 @@ import Data.Aeson.Encoding
 import Data.Binary (Binary (..))
 import Data.Bits
 import Data.ByteString qualified as B
-import Data.ByteString.Lazy qualified as L
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
@@ -86,7 +80,7 @@ instance Serial Block where
   {-# INLINEABLE serialize #-}
 
 -- | Through cereal a block is written and read on a buffer directly, like
--- its transactions: see the instance of 'Tx'.
+-- its transactions: see the instance of t'Tx'.
 instance Serialize Block where
   get = getDirect deserialize
   put b = putDirect (serialize b)
@@ -159,7 +153,7 @@ instance ToJSON BlockHash where
 blockHashToHex :: BlockHash -> Text
 blockHashToHex (BlockHash h) = reversedHex h
 
--- | Convert a human-readable hex block hash into a 'BlockHash'. Bytes are
+-- | Convert a human-readable hex block hash into a t'BlockHash'. Bytes are
 -- reversed as normal. The text must hold exactly 32 bytes of hex.
 hexToBlockHash :: Text -> Maybe BlockHash
 hexToBlockHash = fmap BlockHash . hexToReversedHash
@@ -181,12 +175,12 @@ hexToReversedHash hex = do
   guard (B.length bs == 32)
   eitherToMaybe $ runGetS deserialize $ B.reverse bs
 
--- | Data type recording information of a 'Block'. The hash of a block is
+-- | Data type recording information of a t'Block'. The hash of a block is
 -- defined as the hash of this data structure, serialized. The block mining
 -- process involves finding a partial hash collision by varying the nonce in the
--- 'BlockHeader' and/or additional entropy in the coinbase 'Transaction' of this
--- 'Block'. Variations in the coinbase will result in different merkle roots in
--- the 'BlockHeader'.
+-- t'BlockHeader' or additional entropy in the coinbase transaction of this
+-- t'Block'. Variations in the coinbase will result in different merkle roots in
+-- the t'BlockHeader'.
 --
 -- The JSON form shows the previous block hash and the Merkle root in display
 -- order, like the @getblockheader@ RPC call of Bitcoin Core.
@@ -281,116 +275,9 @@ instance Serialize BlockHeader where
   put h = putDirect (serialize h)
   get = getDirect deserialize
 
--- | Compute hash of 'BlockHeader'.
+-- | Compute hash of t'BlockHeader'.
 headerHash :: BlockHeader -> BlockHash
 headerHash h = BlockHash (doubleSHA256 (encodeDirect (serialize h)))
-
--- | A block locator is a set of block headers, denser towards the best block
--- and sparser towards the genesis block. It starts at the highest block known.
--- It is used by a node to synchronize against the network. When the locator is
--- provided to a peer, it will send back block hashes starting from the first
--- block in the locator that it recognizes.
-type BlockLocator = [BlockHash]
-
--- | Data type representing a getblocks message request. It is used in the
--- bitcoin protocol to retrieve blocks from a peer by providing it a
--- 'BlockLocator' object. The response to a 'GetBlocks' message is an 'Inv'
--- message containing a list of block hashes that the peer believes this node is
--- missing. The number of block hashes in that inv message will end at the stop
--- block hash, at at the tip of the chain, or after 500 entries, whichever comes
--- earlier.
-data GetBlocks = GetBlocks
-  { version :: !Word32,
-    -- | block locator object
-    locator :: !BlockLocator,
-    -- | hash of the last desired block
-    stop :: !BlockHash
-  }
-  deriving (Eq, Show, Read, Generic, NFData)
-
--- | A locator of more than 'maxLocatorSize' hashes fails the parse. Bitcoin
--- Core and Bitcoin Cash Node disconnect a peer that sends one.
-instance Serial GetBlocks where
-  deserialize =
-    GetBlocks
-      <$> getWord32le
-      <*> getVarIntListMax "getblocks" maxLocatorSize deserialize
-      <*> deserialize
-  serialize (GetBlocks v xs h) = do
-    putWord32le v
-    putVarIntList serialize xs
-    serialize h
-
-instance Serialize GetBlocks where
-  put = serialize
-  get = deserialize
-
-instance Binary GetBlocks where
-  put = serialize
-  get = deserialize
-
--- | Similar to the 'GetBlocks' message type but for retrieving block headers
--- only. The response to a 'GetHeaders' request is a 'Headers' message
--- containing a list of block headers. A maximum of 2000 block headers can be
--- returned. 'GetHeaders' is used by simplified payment verification (SPV)
--- clients to exclude block contents when synchronizing the block chain.
-data GetHeaders = GetHeaders
-  { version :: !Word32,
-    -- | block locator object
-    locator :: !BlockLocator,
-    -- | hash of the last desired block header
-    stop :: !BlockHash
-  }
-  deriving (Eq, Show, Read, Generic, NFData)
-
--- | A locator of more than 'maxLocatorSize' hashes fails the parse. Bitcoin
--- Core and Bitcoin Cash Node disconnect a peer that sends one.
-instance Serial GetHeaders where
-  deserialize =
-    GetHeaders
-      <$> getWord32le
-      <*> getVarIntListMax "getheaders" maxLocatorSize deserialize
-      <*> deserialize
-  serialize (GetHeaders v xs h) = do
-    putWord32le v
-    putVarIntList serialize xs
-    serialize h
-
-instance Serialize GetHeaders where
-  put = serialize
-  get = deserialize
-
-instance Binary GetHeaders where
-  put = serialize
-  get = deserialize
-
--- | 'BlockHeader' type with a transaction count as 'VarInt'
-type BlockHeaderCount = (BlockHeader, VarInt)
-
--- | The 'Headers' type is used to return a list of block headers in
--- response to a 'GetHeaders' message.
-newtype Headers = Headers
-  { -- | list of block headers with transaction count
-    list :: [BlockHeaderCount]
-  }
-  deriving (Eq, Show, Read, Generic, NFData)
-
--- | A message of more than 'maxHeadersSize' headers fails the parse, as soon
--- as the count is read. Bitcoin Core and Bitcoin Cash Node check the count
--- before they read the headers, and punish a peer that sends more.
-instance Serial Headers where
-  deserialize =
-    Headers <$> getVarIntListMax "headers" maxHeadersSize (liftM2 (,) deserialize deserialize)
-  serialize (Headers xs) =
-    putVarIntList (\(a, b) -> serialize a >> serialize b) xs
-
-instance Serialize Headers where
-  put = serialize
-  get = deserialize
-
-instance Binary Headers where
-  put = serialize
-  get = deserialize
 
 -- | Decode the compact number used in the difficulty target of a block.
 --
@@ -430,13 +317,15 @@ decodeCompact nCompact = (if neg then res * (-1) else res, over)
            )
 
 -- | Encode an 'Integer' to the compact number format used in the difficulty
--- target of a block. The exponent is a single byte, so numbers that need more
--- than 255 bytes cannot be encoded and raise an error, as the assertion in
--- Bitcoin Core does.
-encodeCompact :: Integer -> Word32
+-- target of a block. The exponent is a single byte, so a number that needs
+-- more than 255 bytes has no compact form: the result is then 'Nothing',
+-- where Bitcoin Core has an assertion. Its numbers have 256 bits, and every
+-- target of a block, which is at most the proof-of-work limit of the network,
+-- has a compact form. Version 3.0.0 raised an error.
+encodeCompact :: Integer -> Maybe Word32
 encodeCompact i
-  | nSize > 255 = error "encodeCompact: number too large for the compact format"
-  | otherwise = nCompact
+  | nSize > 255 = Nothing
+  | otherwise = Just nCompact
   where
     i' = abs i
     neg = i < 0

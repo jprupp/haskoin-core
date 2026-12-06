@@ -44,9 +44,8 @@
 -- The README says how to run a part of it and how to compare two runs.
 module Main (main) where
 
-import Control.DeepSeq (NFData)
+import Control.DeepSeq (NFData (..))
 import Control.Monad (unless, (<=<))
-import Control.Monad.State.Strict (State, runState)
 import Crypto.Hash (Context, RIPEMD160 (..), SHA256 (..), hashWith)
 import Crypto.Hash.IO (hashInternalContextSize, hashInternalFinalize, hashInternalInit, hashInternalUpdate)
 import Data.Aeson (ToJSON (toEncoding))
@@ -68,7 +67,7 @@ import Data.Bytes.Get (isEmpty, runGetS)
 import Data.Bytes.Put (runPutL, runPutS)
 import Data.Bytes.Serial (Serial (deserialize, serialize))
 import Data.Char (chr)
-import Data.List (foldl', intercalate)
+import Data.List (intercalate)
 import Data.Maybe (fromMaybe)
 import Data.Serialize qualified as Cereal
 import Data.Text (Text)
@@ -91,7 +90,7 @@ main =
       bgroup "json" jsonBenchmarks,
       bgroup "base58" base58Benchmarks,
       bgroup "serial" serialBenchmarks,
-      bgroup "headers" headerBenchmarks,
+      bgroup "merkle" merkleBenchmarks,
       bgroup "sha256" sha256Benchmarks
     ]
 
@@ -425,14 +424,6 @@ serialBenchmarks =
       | (name, tx) <- take 2 transactions
       ],
     codec ("Block of " <> show blockSize <> " transactions") block,
-    -- a block as a node gets it from a peer and sends it to one; half of
-    -- the time is the checksum of the payload
-    bgroup
-      ("Message with a block of " <> show blockSize <> " transactions")
-      [ bench "putMessage" (nf (runPutS . putMessage btc) message),
-        env (expecting "getMessage" (Right message) getBlock (runPutS (putMessage btc message))) $
-          bench "getMessage" . nf getBlock
-      ],
     bgroup "hash" $
       [ bgroup
           name
@@ -450,8 +441,6 @@ serialBenchmarks =
   ]
   where
     outpoint = OutPoint txid 1
-    message = MBlock block
-    getBlock = runGetS (getMessage btc)
 
 -- | A value written and read through cereal and through the bytes package.
 codec :: (Serial a, Cereal.Serialize a, NFData a, Eq a) => String -> a -> Benchmark
@@ -523,71 +512,20 @@ blockTransactions = map transaction [1 .. fromIntegral blockSize]
       ]
     witness seed = [bytes (seed + 600) 72, bytes (seed + 700) 33]
 
--- | Connecting a batch of 2,000 headers, the most a peer sends in one
--- @headers@ message, on top of a chain of 100,000 headers that already uses
--- the aserti3-2d difficulty algorithm of Bitcoin Cash. That algorithm needs
--- the anchor block of the chain, which is far below the tip, and a node
--- syncing headers spends its time here. The headers are mined at the easiest
--- target of a test network, so that the chain can be built in a moment, and
--- kept in the memory store of the library, so that the figure is the cost of
--- the validation and not of a database.
---
--- The network is regtest, which has no 'asertAnchorBlock', so 'connectBlocks'
--- searches for the anchor once. 'connectBlock' of a single header is timed
--- twice: on that network, where it searches, and with the anchor set as on
--- mainnet, where it walks to it.
---
--- Each case is run once before it is timed, and the suite stops if its headers
--- do not connect: a failure that came early would otherwise look fast.
-headerBenchmarks :: [Benchmark]
-headerBenchmarks =
-  [ env (checked (connectBlocks net now batch) (length batch)) $ \ ~(mem, hs) ->
-      bench "connectBlocks 2000 at 100000" $
-        nf (\hs' -> fst (runState (connectBlocks net now hs') mem)) hs,
-    env (checked (fmap pure <$> connectBlock net now next) 1) $ \ ~(mem, _) ->
-      bench "connectBlock 1 at 100000, anchor searched" $
-        nf (\h -> fst (runState (connectBlock net now h) mem)) next,
-    env (checked (fmap pure <$> connectBlock anchorNet now next) 1) $ \ ~(mem, _) ->
-      bench "connectBlock 1 at 100000, anchor known" $
-        nf (\h -> fst (runState (connectBlock anchorNet now h) mem)) next
+-- | The Merkle root of a block, which a program computes to check that a
+-- block holds the transactions its header names, and the hash of a pair of
+-- nodes that it is made of. The
+-- reference writes the pair through 'runPutS', as haskoin-core 1.6.0 did,
+-- and allocates a buffer of the default size for 64 bytes.
+merkleBenchmarks :: [Benchmark]
+merkleBenchmarks =
+  [ versus ["merkle"] "doubleSHA256Pair" (nf (uncurry hashPairAsIn160) pair) (nf (uncurry doubleSHA256Pair) pair),
+    bench "buildMerkleRoot of 2,000 txids" (nf buildMerkleRoot txids)
   ]
   where
-    base = 100000
-    (old, batch) = splitAt base (appendBlocks net 0 net.genesisHeader (base + 2000))
-    next = case batch of
-      h : _ -> h
-      [] -> error "Bench: no header to connect"
-    now = net.genesisHeader.timestamp + 600 * fromIntegral (base + 3000)
-    net =
-      bchRegTest
-        { powNoRetarget = False,
-          minDiffBlocks = False,
-          edaHeight = Nothing,
-          daaHeight = Nothing,
-          asertActivationTime = Just (net.genesisHeader.timestamp + 600 * 20),
-          checkpoints = []
-        }
-    -- The same network with the anchor of this chain set, as on mainnet.
-    anchorNet = (net :: Network) {asertAnchorBlock = Just (anchor.height, headerHash anchor.header)}
-    anchor = fromMaybe (error "Bench: no anchor") (fst (runState (asertAnchor net chain.best) chain))
-    -- The store and the batch, once the given connection gave the number of
-    -- headers expected.
-    checked :: State HeaderMemory (Either String [BlockNode]) -> Int -> IO (HeaderMemory, [BlockHeader])
-    checked run n = case fst (runState run chain) of
-      Right nodes
-        | length nodes == n -> return (chain, batch)
-        | otherwise -> fail ("Bench: connected " <> show (length nodes) <> " headers instead of " <> show n)
-      Left err -> fail ("Bench: the headers do not connect: " <> err)
-    -- The store holding the first headers, built directly, without
-    -- validation, so that building it is quick.
-    chain = foldl' add (initialChain net) old
-    add :: HeaderMemory -> BlockHeader -> HeaderMemory
-    add mem bh =
-      let par = mem.best
-          h = par.height + 1
-          sk = fromMaybe (error "no skip") (fst (runState (getAncestor (skipHeight h) par) mem))
-          node = BlockNode bh h (par.work + headerWork bh) (headerHash sk.header)
-       in snd (runState (addBlockHeader node >> setBestBlockHeader node) mem)
+    pair = (sha256 (B.pack [1]), sha256 (B.pack [2]))
+    txids = [TxHash (sha256 (B.pack [fromIntegral i, fromIntegral (i `shiftR` 8)])) | i <- [0 .. 1999 :: Int]]
+    hashPairAsIn160 a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
 
 -- SHA-256
 

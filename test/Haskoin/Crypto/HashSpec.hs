@@ -14,7 +14,6 @@ import Data.ByteString.Builder
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.ByteString.Short qualified as Short
-import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Default (def)
@@ -24,7 +23,7 @@ import Data.String.Conversions
 import Data.Text (Text)
 import Data.Word
 import Haskoin.Block
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (msg)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Test.HUnit
@@ -155,11 +154,11 @@ joinSplit512 a b = split512 (join512 (a, b)) == (a, b)
 decEncCompact :: Integer -> Bool
 decEncCompact i
   -- Integer completely fits inside the mantisse
-  | abs i <= 0x007fffff = decodeCompact (encodeCompact i) == (i, False)
+  | abs i <= 0x007fffff = maybe (i, True) decodeCompact (encodeCompact i) == (i, False)
   -- Otherwise precision will be lost and the decoded result will
   -- be smaller than the original number
-  | i >= 0 = fst (decodeCompact (encodeCompact i)) < i
-  | otherwise = fst (decodeCompact (encodeCompact i)) > i
+  | i >= 0 = fst (maybe (i, True) decodeCompact (encodeCompact i)) < i
+  | otherwise = fst (maybe (i, True) decodeCompact (encodeCompact i)) > i
 
 -- Test vectors from:
 -- https://github.com/bitcoin/bitcoin/blob/master/src/test/crypto_tests.cpp

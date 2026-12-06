@@ -175,13 +175,9 @@ Read a file before any work on what its line names.
   of extended keys: what exists on which network, the legacy and nested
   forms, the limit of a P2SH redeem script, and their tests.
 - `claude-notes/bloom.md`: Bloom filters (`Haskoin.Network.Bloom`): the match
-  of a transaction and of a block on each chain, `bloomCreate`, their tests.
-- `claude-notes/difficulty.md`: the work a new header must show, on Bitcoin
-  or on Bitcoin Cash (EDA, DAA, aserti3-2d), and the tests of those rules.
+  of a transaction on each chain, `bloomCreate`, their tests.
 - `claude-notes/keys.md`: `fromWif`, `fromMiniKey`, the Base58 importers of
   extended keys and `verifyCashSchnorr`: what a test needs to reach each check.
-- `claude-notes/protocol.md`: the protocol machines of the reference nodes
-  (`Haskoin.Network.Protocol`), their report in `doc/protocol/` and citations.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer
   (`decodePsbt`, `signPsbt`, `finalizePsbt`): what they refuse and when,
   where they differ from Bitcoin Core, their cost and their tests.
@@ -204,9 +200,8 @@ Read a file before any work on what its line names.
   `src/Haskoin/Util/Arbitrary/` holds the generators, and its `Util.hs` holds
   `testIdentity`, `testSerial` and `testJson`. A change there is a change of
   the public API. The helpers of one spec are at the top of its file.
-- `==` and `shouldBe` on a `Tx` or a `MerkleBlock` do not see how the witness
-  list or the flags are written (`txContent`, `merkleBlockContent`). A test
-  of that form compares the field `witness` or `flags`.
+- `==` and `shouldBe` on a `Tx` do not see how the witness list is written
+  (`txContent`). A test of that form compares the field `witness`.
 - A function that calls `decodeDirect` (or `wholeTx`) without its bytes
   argument, and is not `INLINE`, is nine times slower on the release build,
   as `decodeTx` was. Write `f bytes = ... bytes`.

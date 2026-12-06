@@ -8,24 +8,21 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- This module provides basic types used for the Bitcoin networking protocol
--- together with @Data.Serialize@ instances for efficiently serializing and
--- de-serializing them.
+-- The networks that the library knows ("Haskoin.Network.Constants"), the
+-- record that sets one apart from another ("Haskoin.Network.Data"), the
+-- variable-length integers and strings of the serialization
+-- ("Haskoin.Network.Common"), and the Bloom filters of BIP 37
+-- ("Haskoin.Network.Bloom"), which a client of Haskoin Store sends to
+-- choose the events it hears of.
 module Haskoin.Network
   ( module Data,
     module Constants,
     module Common,
-    module Message,
     module Bloom,
-    module CompactBlock,
-    module BlockFilter,
   )
 where
 
-import Haskoin.Network.BlockFilter as BlockFilter
 import Haskoin.Network.Bloom as Bloom
 import Haskoin.Network.Common as Common
-import Haskoin.Network.CompactBlock as CompactBlock
 import Haskoin.Network.Constants as Constants
 import Haskoin.Network.Data as Data
-import Haskoin.Network.Message as Message
