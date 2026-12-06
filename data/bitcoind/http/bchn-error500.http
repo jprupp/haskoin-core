@@ -1,0 +1,7 @@
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+Date: Fri, 04 Dec 2026 16:53:56 GMT
+Content-Length: 81
+Connection: close
+
+{"result":null,"error":{"code":-8,"message":"Block height out of range"},"id":0}

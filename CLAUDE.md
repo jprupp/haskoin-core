@@ -178,6 +178,9 @@ Read a file before any work on what its line names.
   of a transaction on each chain, `bloomCreate`, their tests.
 - `claude-notes/keys.md`: `fromWif`, `fromMiniKey`, the Base58 importers of
   extended keys and `verifyCashSchnorr`: what a test needs to reach each check.
+- `claude-notes/node-clients.md`: the JSON-RPC and ZeroMQ clients of the full node
+  (`Haskoin.Bitcoind.*`): probing the nodes, traps of their answers, the node specs,
+  and finding the user's node from its files.
 - `claude-notes/psbt.md`: the PSBT decoder, signer and finalizer
   (`decodePsbt`, `signPsbt`, `finalizePsbt`): what they refuse and when,
   where they differ from Bitcoin Core, their cost and their tests.
@@ -210,8 +213,9 @@ Read a file before any work on what its line names.
 - A new refusal of `signTx` or `signInput`: the generators of
   `Util/Arbitrary/Transaction.hs` and `Spelling.hs` sign with them, and the
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
-- `test/BitcoinCore.hs` is the one helper module of the test suite: it needs
-  podman-test, which the library must not. It runs Bitcoin Core for `PsbtSpec`.
+- `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs` are the helper modules
+  of the test suite: they need podman-test, which the library must not. They
+  run the nodes for `PsbtSpec`.
 - Calls to Bitcoin Core in the tests are positional: check the order in the
   RPC `help METHOD`. `walletcreatefundedpsbt` takes a lock time before options.
 - A new module: `stack build --dry-run` writes `haskoin-core.cabal` again in
@@ -257,6 +261,8 @@ Read a file before any work on what its line names.
 - A test of the order of a type that defines `compare` only: with this GHC
   `a < b` calls `compare b a`. State the order with `compare` in both
   directions, as `sortsBefore` of `ExtendedSpec.hs`.
+- `haskell-dev test Script` also runs the Podman specs whose names hold the
+  word, for minutes: add `--match "/Haskoin.Script/"`.
 - `--match "/Module/name/"` runs nothing unless `name` is the whole name of
   a `describe`. Without slashes, a part of the name is enough.
 - The seconds that `haskell-dev test` prints change with the load of the

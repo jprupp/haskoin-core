@@ -1,0 +1,9 @@
+[
+  {
+    "txid": "44f9aba24b54a51c2965f7c1debd6f0d4bfd6ba72e1946fc37d2043eadab4141",
+    "wtxid": "055fbd2c2be7b700e671640628dec1974896558b695973b682b9342641ad815e",
+    "allowed": false,
+    "reject-reason": "txn-already-in-mempool",
+    "reject-details": "txn-already-in-mempool"
+  }
+]

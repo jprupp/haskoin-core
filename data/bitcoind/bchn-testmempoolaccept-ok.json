@@ -1,0 +1,12 @@
+[
+  {
+    "txid": "7191c17311f300f993a81a0797558c3991ded9f0c7b66e31fd7d1aa7139c33d1",
+    "allowed": true,
+    "size": 185,
+    "vsize": 185,
+    "fees": {
+      "base": 0.001,
+      "effective-feerate": 0.0054054
+    }
+  }
+]

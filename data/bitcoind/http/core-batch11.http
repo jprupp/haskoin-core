@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Fri, 04 Dec 2026 16:53:52 GMT
+Content-Length: 116
+Connection: close
+
+[{"result":0,"error":null,"id":0},{"result":null,"error":{"code":-8,"message":"Block height out of range"},"id":1}]

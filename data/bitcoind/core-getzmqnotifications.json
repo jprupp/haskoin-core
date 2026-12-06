@@ -1,0 +1,32 @@
+[
+  {
+    "type": "pubhashblock",
+    "address": "tcp://127.0.0.1:28332",
+    "hwm": 1000
+  },
+  {
+    "type": "pubhashtx",
+    "address": "tcp://127.0.0.1:28332",
+    "hwm": 1000
+  },
+  {
+    "type": "pubhashtx",
+    "address": "tcp://127.0.0.1:28333",
+    "hwm": 1000
+  },
+  {
+    "type": "pubrawblock",
+    "address": "tcp://127.0.0.1:28332",
+    "hwm": 1000
+  },
+  {
+    "type": "pubrawtx",
+    "address": "ipc:///tmp/z.sock",
+    "hwm": 1000
+  },
+  {
+    "type": "pubsequence",
+    "address": "tcp://127.0.0.1:28332",
+    "hwm": 1000
+  }
+]

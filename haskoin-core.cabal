@@ -48,6 +48,48 @@ extra-source-files:
     data/taproot_mainnet_spends.json
     data/bip39_wordlist.txt
     data/slip39_wordlist.txt
+    data/bitcoind/bchn-getblockchaininfo.json
+    data/bitcoind/bchn-getblockheader.json
+    data/bitcoind/bchn-getmempoolentry.json
+    data/bitcoind/bchn-getnetworkinfo.json
+    data/bitcoind/bchn-getrawmempool.json
+    data/bitcoind/bchn-getrpcinfo.json
+    data/bitcoind/bchn-gettxoutsetinfo.json
+    data/bitcoind/bchn-getzmqnotifications.json
+    data/bitcoind/bchn-testmempoolaccept-dup.json
+    data/bitcoind/bchn-testmempoolaccept-ok.json
+    data/bitcoind/bchn-testmempoolaccept-unsigned.json
+    data/bitcoind/bchn-uptime.json
+    data/bitcoind/core-getblockchaininfo.json
+    data/bitcoind/core-getblockheader.json
+    data/bitcoind/core-getmempoolentry.json
+    data/bitcoind/core-getnetworkinfo.json
+    data/bitcoind/core-getrawmempool-seq.json
+    data/bitcoind/core-getrawmempool.json
+    data/bitcoind/core-getrpcinfo.json
+    data/bitcoind/core-gettxoutsetinfo.json
+    data/bitcoind/core-getzmqnotifications.json
+    data/bitcoind/core-testmempoolaccept-dup.json
+    data/bitcoind/core-testmempoolaccept-ok.json
+    data/bitcoind/core-testmempoolaccept-two.json
+    data/bitcoind/core-testmempoolaccept-unsigned.json
+    data/bitcoind/core-uptime.json
+    data/bitcoind/http/bchn-batch11.http
+    data/bitcoind/http/bchn-error500.http
+    data/bitcoind/http/bchn-forbidden403.http
+    data/bitcoind/http/bchn-notfound404.http
+    data/bitcoind/http/bchn-ok10.http
+    data/bitcoind/http/bchn-ok11.http
+    data/bitcoind/http/bchn-unauthorized401.http
+    data/bitcoind/http/bchn-warmup.http
+    data/bitcoind/http/core-batch11.http
+    data/bitcoind/http/core-error500.http
+    data/bitcoind/http/core-forbidden403.http
+    data/bitcoind/http/core-notfound404.http
+    data/bitcoind/http/core-ok10.http
+    data/bitcoind/http/core-ok11.http
+    data/bitcoind/http/core-unauthorized401.http
+    data/bitcoind/http/core-warmup.http
     README.md
     CHANGELOG.md
     cbits/haskoin_sha256.h
@@ -65,6 +107,16 @@ library
       Haskoin.Address.Base58
       Haskoin.Address.Bech32
       Haskoin.Address.CashAddr
+      Haskoin.Bitcoind.Config
+      Haskoin.Bitcoind.Endpoint
+      Haskoin.Bitcoind.Local
+      Haskoin.Bitcoind.Rpc
+      Haskoin.Bitcoind.Rpc.Answers
+      Haskoin.Bitcoind.Rpc.Methods
+      Haskoin.Bitcoind.Rpc.Protocol
+      Haskoin.Bitcoind.Zmq
+      Haskoin.Bitcoind.Zmq.Discover
+      Haskoin.Bitcoind.Zmq.Wire
       Haskoin.Block
       Haskoin.Block.Common
       Haskoin.Block.Merkle
@@ -139,9 +191,12 @@ library
     , crypton >=1.0.0
     , data-default >=0.7.1.1
     , deepseq >=1.4.4.0
+    , directory >=1.3
     , entropy >=0.4.1.5
+    , filepath >=1.4
     , hashable >=1.3.0.0
     , hspec >=2.7.1
+    , http-types >=0.12
     , murmur3 >=1.0.3
     , network >=3.1.1.1
     , ram >=0.22.0
@@ -155,16 +210,28 @@ library
     , unicode-transforms >=0.4
     , unordered-containers >=0.2.10.0
     , vector >=0.12.1.2
+    , warpy >=0.1.0
   default-language: Haskell2010
 
 test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      BitcoinCashNode
       BitcoinCore
       Haskoin.Address.Bech32Spec
       Haskoin.Address.CashAddrSpec
       Haskoin.AddressSpec
+      Haskoin.Bitcoind.BitcoinCashNodeSpec
+      Haskoin.Bitcoind.BitcoinCoreSpec
+      Haskoin.Bitcoind.FakeServer
+      Haskoin.Bitcoind.LocalBchnSpec
+      Haskoin.Bitcoind.LocalCoreSpec
+      Haskoin.Bitcoind.LocalNodes
+      Haskoin.Bitcoind.LocalSpec
+      Haskoin.Bitcoind.NodeClients
+      Haskoin.Bitcoind.RpcSpec
+      Haskoin.Bitcoind.ZmqSpec
       Haskoin.BlockSpec
       Haskoin.Crypto.Hash.KernelSpec
       Haskoin.Crypto.HashSpec
@@ -185,10 +252,11 @@ test-suite spec
       Haskoin.Util.ArbitrarySpec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
+      RpcHttp
       Paths_haskoin_core
   hs-source-dirs:
       test
-  ghc-options: -Wall -Wcompat -Wredundant-constraints
+  ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded
   build-depends:
       HUnit >=1.6.0.0
     , QuickCheck >=2.13.2
@@ -202,9 +270,12 @@ test-suite spec
     , crypton >=1.0.0
     , data-default >=0.7.1.1
     , deepseq >=1.4.4.0
+    , directory >=1.3
+    , filepath >=1.4
     , hashable >=1.3.0.0
     , haskoin-core
     , hspec >=2.10.0
+    , http-types >=0.12
     , lens >=4.18.1
     , lens-aeson >=1.1
     , network >=3.1.1.1
@@ -212,6 +283,7 @@ test-suite spec
     , ram >=0.22.0
     , secp256k1-haskell >=3.0.0 && <3.1
     , string-conversions >=0.4.0.1
+    , temporary >=1.3
     , text >=1.2.3.0
     , time >=1.9.3
     , unordered-containers >=0.2.10.0

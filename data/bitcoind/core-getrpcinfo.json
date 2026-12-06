@@ -1,0 +1,9 @@
+{
+  "active_commands": [
+    {
+      "method": "getrpcinfo",
+      "duration": 15
+    }
+  ],
+  "logpath": "/chain/regtest/debug.log"
+}
