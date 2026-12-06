@@ -12,7 +12,13 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- This module defines various utility functions used across the library.
+-- This module defines various utility functions used across the library:
+-- hexadecimal and integer forms of bytes, small helpers of 'Maybe' and
+-- 'Either', the options of the JSON instances, and the binary encoding of
+-- the stored forms of the library and of haskoin-store, in which counts are
+-- 64-bit big-endian words. Those serialization helpers are not the Bitcoin
+-- protocol, which counts with a t'Haskoin.Network.Common.VarInt': use them
+-- for storage only.
 module Haskoin.Util.Helpers
   ( -- * ByteString Helpers
     bsToInteger,
@@ -31,8 +37,6 @@ module Haskoin.Util.Helpers
     -- * Maybe & Either Helpers
     eitherToMaybe,
     maybeToEither,
-    liftEither,
-    liftMaybe,
 
     -- * Other Helpers
     updateIndex,
@@ -45,8 +49,6 @@ module Haskoin.Util.Helpers
     lst3,
 
     -- * JSON Utilities
-    dropFieldLabel,
-    dropSumLabels,
 
     -- * Serialization Helpers
     putList,
@@ -74,12 +76,9 @@ module Haskoin.Util.Helpers
 where
 
 import Control.Monad
-import Control.Monad.Except (ExceptT (..), liftEither)
-import Crypto.Secp256k1
 import Data.Aeson (eitherDecodeFileStrict)
 import Data.Aeson.Encoding
 import Data.Aeson.Types
-import Data.Base16.Types
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -95,12 +94,9 @@ import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe qualified as BU
 import Data.Bytes.Get
 import Data.Bytes.Put
-import Data.Bytes.Serial
-import Data.Char (toLower)
 import Data.Int
 import Data.IntMap (IntMap)
 import Data.IntMap qualified as IntMap
-import Data.List
 import Data.Serialize qualified as S
 import Data.Text (Text)
 import Data.Text.Encoding qualified as T
@@ -109,8 +105,8 @@ import Data.Text.Lazy.Encoding qualified as LT
 import Data.Word
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
-import GHC.Num (integerLog2)
-import Test.Hspec
+import GHC.Num (integerLog2, integerToNatural)
+import Numeric.Natural (Natural)
 
 -- ByteString helpers
 
@@ -124,24 +120,24 @@ import Test.Hspec
 -- this takes close to linear time.
 bsToInteger :: ByteString -> Integer
 bsToInteger bytes
-  | B.length bytes <= 8 = toInteger (B.foldl' append (0 :: Word64) bytes)
+  | B.length bytes <= 8 = toInteger (B.foldl' push (0 :: Word64) bytes)
   | otherwise = bsToInteger high `shiftL` (8 * B.length low) .|. bsToInteger low
   where
     (high, low) = B.splitAt (B.length bytes `div` 2) bytes
-    append word byte = word `shiftL` 8 .|. fromIntegral byte
+    push acc byte = acc `shiftL` 8 .|. fromIntegral byte
 
--- | Encode an 'Integer' to a 'ByteString' as big endian, in the fewest bytes
--- that hold it: zero is one zero byte. Raises an error for a negative
--- number, which has no such form. A caller with a number that may be
--- negative checks the sign first.
+-- | Encode a 'Natural' to a 'ByteString' as big endian, in the fewest bytes
+-- that hold it: zero is one zero byte. A negative number has no such form,
+-- and the type takes none: version 3.0.0 took an 'Integer' and raised an
+-- error for a negative one. 'GHC.Num.integerToNatural' gives the absolute
+-- value of an 'Integer'.
 --
 -- The time is close to linear in the length of the number: it is cut in
 -- halves that are written on their own, as 'bsToInteger' reads them.
-integerToBS :: Integer -> ByteString
-integerToBS n
-  | n < 0 = error "integerToBS not defined for negative values"
-  | otherwise = BI.unsafeCreate count (\ptr -> pokeBigEndian ptr count n)
+integerToBS :: Natural -> ByteString
+integerToBS m = BI.unsafeCreate count (\ptr -> pokeBigEndian ptr count n)
   where
+    n = toInteger m
     count = byteCount n
 
 -- | The number of bytes that hold a number that is not negative. Zero takes
@@ -166,9 +162,9 @@ pokeBigEndian ptr count n
   where
     -- the half of the bytes that are least significant
     low = count `div` 2
-    word = fromInteger n :: Word64
+    low64 = fromInteger n :: Word64
     byteAt :: Int -> Word8
-    byteAt i = fromIntegral (word `shiftR` (8 * i))
+    byteAt i = fromIntegral (low64 `shiftR` (8 * i))
 
 -- Hexadecimal
 --
@@ -314,19 +310,19 @@ decodeHexLazy t =
 
 -- | Obtain 'Int' bits from beginning of 'ByteString'. Resulting 'ByteString'
 -- will be smallest required to hold that many bits, padded with zeroes to the
--- right. Raises an error when the 'ByteString' does not hold that many
--- bits, instead of returning fewer bits than asked.
-getBits :: Int -> ByteString -> ByteString
+-- right. 'Nothing' when the 'ByteString' does not hold that many bits, or
+-- for a negative count, instead of returning fewer bits than asked; version
+-- 3.0.0 raised an error.
+getBits :: Int -> ByteString -> Maybe ByteString
 getBits b bs
-  | b < 0 || b > 8 * B.length bs =
-      error ("getBits: " <> show b <> " bits asked of " <> show (B.length bs) <> " bytes")
-  | r == 0 = B.take q bs
-  | otherwise = i `B.snoc` l
+  | b < 0 || b > 8 * B.length bs = Nothing
+  | r == 0 = Just (B.take q bs)
+  | otherwise = do
+      (i, l) <- B.unsnoc (B.take (q + 1) bs)
+      -- zero unneeded bits
+      return (i `B.snoc` (l .&. (0xff `shiftL` (8 - r))))
   where
     (q, r) = b `quotRem` 8
-    s = B.take (q + 1) bs
-    i = B.init s
-    l = B.last s .&. (0xff `shiftL` (8 - r)) -- zero unneeded bits
 
 -- Maybe and Either monad helpers
 
@@ -340,10 +336,6 @@ eitherToMaybe _ = Nothing
 -- 'Right' and 'Nothing' is mapped to 'Left'. Default 'Left' required.
 maybeToEither :: b -> Maybe a -> Either b a
 maybeToEither err = maybe (Left err) Right
-
--- | Lift a 'Maybe' computation into the 'ExceptT' monad.
-liftMaybe :: (Monad m) => b -> Maybe a -> ExceptT b m a
-liftMaybe err = liftEither . maybeToEither err
 
 -- Various helpers
 
@@ -396,24 +388,6 @@ snd3 (_, b, _) = b
 lst3 :: (a, b, c) -> c
 lst3 (_, _, c) = c
 
--- | Field label goes lowercase and first @n@ characters get removed.
-dropFieldLabel :: Int -> Options
-dropFieldLabel n =
-  defaultOptions
-    { fieldLabelModifier = map toLower . drop n
-    }
-
--- | Transformation from 'dropFieldLabel' is applied with argument @f@, plus
--- constructor tags are lowercased and first @c@ characters removed. @tag@ is
--- used as the name of the object field name that will hold the transformed
--- constructor tag as its value.
-dropSumLabels :: Int -> Int -> String -> Options
-dropSumLabels c f tag =
-  (dropFieldLabel f)
-    { constructorTagModifier = map toLower . drop c,
-      sumEncoding = defaultTaggedObject {tagFieldName = tag}
-    }
-
 -- | Convert from one power-of-two base to another, as long as it fits in a
 -- 'Word'. With padding, leftover bits fill one more output digit. Without
 -- padding, the conversion fails when the leftover bits could hold a whole
@@ -459,12 +433,18 @@ convertBits pad frombits tobits i
 -- Serialization helpers
 --
 
+-- | Write a signed 32-bit number as four bytes, two's complement, most
+-- significant first. The serializers of the library write unsigned words;
+-- this is for the few stored numbers that can be negative, such as the
+-- short form of 'putInteger'. 'getInt32be' reads it back.
 putInt32be :: (MonadPut m) => Int32 -> m ()
 putInt32be n
   | n < 0 = putWord32be (complement (fromIntegral (abs n)) + 1)
   | otherwise = putWord32be (fromIntegral (abs n))
 {-# INLINEABLE putInt32be #-}
 
+-- | Read what 'putInt32be' wrote: four bytes, two's complement, most
+-- significant first.
 getInt32be :: (MonadGet m) => m Int32
 getInt32be = do
   n <- getWord32be
@@ -473,12 +453,16 @@ getInt32be = do
     else return (fromIntegral n)
 {-# INLINEABLE getInt32be #-}
 
+-- | Write a signed 64-bit number as eight bytes, two's complement, most
+-- significant first. 'getInt64be' reads it back.
 putInt64be :: (MonadPut m) => Int64 -> m ()
 putInt64be n
   | n < 0 = putWord64be (complement (fromIntegral (abs n)) + 1)
   | otherwise = putWord64be (fromIntegral (abs n))
 {-# INLINEABLE putInt64be #-}
 
+-- | Read what 'putInt64be' wrote: eight bytes, two's complement, most
+-- significant first.
 getInt64be :: (MonadGet m) => m Int64
 getInt64be = do
   n <- getWord64be
@@ -506,7 +490,7 @@ putInteger n
   | otherwise = do
       putWord8 0x01
       putWord8 (fromIntegral (signum n))
-      putLengthBytes (B.reverse (integerToBS (abs n)))
+      putLengthBytes (B.reverse (integerToBS (integerToNatural n)))
   where
     lo = fromIntegral (minBound :: Int32)
     hi = fromIntegral (maxBound :: Int32)
@@ -548,7 +532,7 @@ getInteger =
 -- | Write a value that may be absent: the byte 0x00 for 'Nothing', and the
 -- byte 0x01 then the value for 'Just'.
 putMaybe :: (MonadPut m) => (a -> m ()) -> Maybe a -> m ()
-putMaybe f Nothing = putWord8 0x00
+putMaybe _ Nothing = putWord8 0x00
 putMaybe f (Just x) = putWord8 0x01 >> f x
 {-# INLINEABLE putMaybe #-}
 
@@ -562,12 +546,18 @@ getMaybe f =
     _ -> fail "Not a Maybe"
 {-# INLINEABLE getMaybe #-}
 
+-- | Write bytes after their length as a 64-bit big-endian count. This is the
+-- form of the storage encodings of this library and of haskoin-store, not of
+-- the Bitcoin protocol, which counts with a t'Haskoin.Network.Common.VarInt'.
+-- 'getLengthBytes' reads it back.
 putLengthBytes :: (MonadPut m) => ByteString -> m ()
 putLengthBytes bs = do
   putWord64be (fromIntegral (B.length bs))
   putByteString bs
 {-# INLINEABLE putLengthBytes #-}
 
+-- | Read what 'putLengthBytes' wrote. A count that does not fit an 'Int' fails
+-- the parse (@getCount@).
 getLengthBytes :: (MonadGet m) => m ByteString
 getLengthBytes = getByteString =<< getCount
 {-# INLINEABLE getLengthBytes #-}
@@ -588,31 +578,44 @@ getCount = do
 -- second element silently replaced the first.
 getIntMap :: (MonadGet m) => m Int -> m a -> m (IntMap a)
 getIntMap i m = do
-  pairs <- getList (getTwo i m)
-  let keys = map fst pairs
+  entries <- getList (getTwo i m)
+  let keys = map fst entries
   unless (and (zipWith (<) keys (drop 1 keys))) $
     fail "getIntMap: the keys are not in ascending order"
-  return (IntMap.fromDistinctAscList pairs)
+  return (IntMap.fromDistinctAscList entries)
 {-# INLINEABLE getIntMap #-}
 
+-- | Write a map as a 64-bit count and its pairs in ascending order of key,
+-- each key with the first function and each element with the second, the
+-- only order that 'getIntMap' accepts.
 putIntMap :: (MonadPut m) => (Int -> m ()) -> (a -> m ()) -> IntMap a -> m ()
 putIntMap f g = putList (putTwo f g) . IntMap.toAscList
 {-# INLINEABLE putIntMap #-}
 
+-- | Write a pair, the first element with the first function and the second
+-- with the second. 'getTwo' reads it back.
 putTwo :: (MonadPut m) => (a -> m ()) -> (b -> m ()) -> (a, b) -> m ()
 putTwo f g (x, y) = f x >> g y
 {-# INLINEABLE putTwo #-}
 
+-- | Read a pair that 'putTwo' wrote: the first element, then the second.
 getTwo :: (MonadGet m) => m a -> m b -> m (a, b)
 getTwo f g = (,) <$> f <*> g
 {-# INLINEABLE getTwo #-}
 
+-- | Write a list as a 64-bit big-endian count, then each element with the
+-- function given. This is the list of the storage encodings of this library,
+-- such as a derivation path; the Bitcoin protocol counts a list with a
+-- t'Haskoin.Network.Common.VarInt' instead. 'getList' reads it back.
 putList :: (MonadPut m) => (a -> m ()) -> [a] -> m ()
 putList f ls = do
   putWord64be (fromIntegral (length ls))
   mapM_ f ls
 {-# INLINEABLE putList #-}
 
+-- | Read what 'putList' wrote. A count that does not fit an 'Int' fails the
+-- parse (@getCount@), and so does a count of more elements than the input
+-- holds.
 getList :: (MonadGet m) => m a -> m [a]
 getList f = do
   l <- getCount
@@ -623,18 +626,27 @@ getList f = do
 -- Test Helpers
 --
 
+-- | Whether the putter and the getter of cereal given read a value back as
+-- it was written: the identity test of a serializer written by hand, for a
+-- property test. 'Haskoin.Util.Arbitrary.Util.testIdentity' covers the
+-- serializers of the classes.
 customCerealID :: (Eq a) => S.Get a -> S.Putter a -> a -> Bool
 customCerealID g p a = (S.runGet g . S.runPut . p) a == Right a
 
+-- | Read a JSON file of test vectors from the folder @data@ of the package,
+-- failing with the name of the file and the error of aeson. It is for the
+-- test suite, which runs from the root of the package.
 readTestFile :: (FromJSON a) => FilePath -> IO a
 readTestFile fp =
-  eitherDecodeFileStrict ("data/" <> fp) >>= either (error . message) return
+  eitherDecodeFileStrict ("data/" <> fp) >>= either (fail . message) return
   where
     message aesonErr = "Could not read test file " <> fp <> ": " <> aesonErr
 
+-- | Like 'readTestFile', reading the JSON with the parser given, for vectors
+-- whose layout no 'FromJSON' instance fits.
 readTestFileParser :: (Value -> Parser a) -> FilePath -> IO a
 readTestFileParser p fp = do
   v <- readTestFile fp
   case parse p v of
-    Error s -> error s
+    Error s -> fail s
     Success x -> return x

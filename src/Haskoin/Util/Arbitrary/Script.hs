@@ -12,24 +12,21 @@
 -- Portability : POSIX
 module Haskoin.Util.Arbitrary.Script where
 
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.ByteString qualified as B
 import Data.Maybe
 import Data.Word
-import Haskoin.Address
 import Haskoin.Crypto.Keys.Common
-import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction.Common
 import Haskoin.Util
-import Haskoin.Util.Arbitrary.Address
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Keys
 import Haskoin.Util.Arbitrary.Util
 import Test.QuickCheck
 
--- | Arbitrary 'Script' with random script ops.
+-- | Arbitrary t'Script' with random script ops.
 arbitraryScript :: Gen Script
 arbitraryScript = Script <$> listOf arbitraryScriptOp
 
@@ -231,11 +228,11 @@ arbitraryIntScriptOp =
 arbitraryPushDataType :: Gen PushDataType
 arbitraryPushDataType = elements [OPCODE, OPDATA1, OPDATA2, OPDATA4]
 
--- | Arbitrary 'SigHash' (including invalid/unknown sighash codes).
+-- | Arbitrary t'SigHash' (including invalid or unknown sighash codes).
 arbitrarySigHash :: Gen SigHash
 arbitrarySigHash = fromIntegral <$> (arbitrary :: Gen Word32)
 
--- | Arbitrary valid 'SigHash'. On a network with a fork id, the
+-- | Arbitrary valid t'SigHash'. On a network with a fork id, the
 -- 'SIGHASH_FORKID' flag is always set, since every signature there must
 -- carry it.
 arbitraryValidSigHash :: Network -> Gen SigHash
@@ -247,6 +244,8 @@ arbitraryValidSigHash net = do
   f2 <- elements [id, setAnyoneCanPay]
   return $ f1 $ f2 sh
 
+-- | Arbitrary t'SigHashFlag': one of the five flags, each alone, for the
+-- tests of the flag functions. 'arbitrarySigHash' draws whole sighash types.
 arbitrarySigHashFlag :: Gen SigHashFlag
 arbitrarySigHashFlag =
   elements
@@ -257,7 +256,7 @@ arbitrarySigHashFlag =
       SIGHASH_ANYONECANPAY
     ]
 
--- | Arbitrary message hash, private key and corresponding 'TxSignature'. The
+-- | Arbitrary message hash, private key and corresponding t'TxSignature'. The
 -- signature is generated deterministically using a random message and a random
 -- private key.
 arbitraryTxSignature :: Network -> Gen (TxHash, SecKey, TxSignature)
@@ -345,16 +344,6 @@ arbitraryScriptOutput net =
       -- have CashAddr.
       ++ [arbitrarySH32Output | isJust net.cashAddrPrefix]
 
--- | Arbitrary 'ScriptOutput' of type 'PayPK', 'PayPKHash' or 'PayMS'
--- (Not 'PayScriptHash', 'DataCarrier', or SegWit)
-arbitrarySimpleOutput :: Gen ScriptOutput
-arbitrarySimpleOutput =
-  oneof
-    [ arbitraryPKOutput,
-      arbitraryPKHashOutput,
-      arbitraryMSOutput
-    ]
-
 -- | Arbitrary 'ScriptOutput' of type 'PayPK'
 arbitraryPKOutput :: Gen ScriptOutput
 arbitraryPKOutput = PayPK . snd <$> arbitraryKeyPair
@@ -387,43 +376,34 @@ arbitraryWitOutput = do
   let bs = B.pack ws
   return $ PayWitness ver bs
 
--- | Arbitrary 'ScriptOutput' of type 'PayMS'.
+-- | Arbitrary 'ScriptOutput' of type 'PayMulSig'.
 arbitraryMSOutput :: Gen ScriptOutput
 arbitraryMSOutput = do
   (m, n) <- arbitraryMSParam
   keys <- map snd <$> vectorOf n arbitraryKeyPair
   return $ PayMulSig keys m
 
--- | Arbitrary 'ScriptOutput' of type 'PayMS', only using compressed keys.
-arbitraryMSOutputC :: Gen ScriptOutput
-arbitraryMSOutputC = do
-  (m, n) <- arbitraryMSParam
-  keys <-
-    map snd
-      <$> vectorOf n (arbitraryKeyPair `suchThat` ((.compress) . snd))
-  return $ PayMulSig keys m
-
--- | Arbitrary multisig that fits a pay-to-script-hash redeem script: up to
--- 7 keys of any form, or up to 15 compressed keys.
-arbitraryP2SHMSOutput :: Gen ScriptOutput
-arbitraryP2SHMSOutput =
+-- | The keys and the number of signatures of a multisig that fits a
+-- pay-to-script-hash redeem script: up to 7 keys of any form, or up to 15
+-- compressed keys.
+p2shMultisig :: Gen ([PublicKey], Int)
+p2shMultisig =
   oneof
     [ do
         (m, n) <- arbitraryP2SHMSParam
         keys <- map snd <$> vectorOf n arbitraryKeyPair
-        return $ PayMulSig keys m,
-      arbitraryP2SHMSOutputC
+        return (keys, m),
+      p2shMultisigC
     ]
 
--- | Arbitrary multisig of compressed keys that fits a pay-to-script-hash
--- redeem script: up to 15 keys.
-arbitraryP2SHMSOutputC :: Gen ScriptOutput
-arbitraryP2SHMSOutputC = do
+-- | Like 'p2shMultisig', with compressed keys only: up to 15 keys.
+p2shMultisigC :: Gen ([PublicKey], Int)
+p2shMultisigC = do
   (m, n) <- arbitraryP2SHMSParamC
   keys <-
     map snd
       <$> vectorOf n (arbitraryKeyPair `suchThat` ((.compress) . snd))
-  return $ PayMulSig keys m
+  return (keys, m)
 
 -- | Arbitrary 'ScriptOutput' of type 'PayScript32Hash'.
 arbitrarySH32Output :: Gen ScriptOutput
@@ -431,11 +411,7 @@ arbitrarySH32Output = PayScript32Hash <$> arbitraryHash256
 
 -- | Arbitrary 'ScriptOutput' of type 'PayScriptHash'.
 arbitrarySHOutput :: Gen ScriptOutput
-arbitrarySHOutput = do
-  address <- arbitraryScriptAddress
-  case addressHash160 address of
-    Just h -> return $ PayScriptHash h
-    Nothing -> error "Could not get Hash160 from address"
+arbitrarySHOutput = PayScriptHash <$> arbitraryHash160
 
 -- | Arbitrary 'ScriptOutput' of type 'DataCarrier', with any number of
 -- pushes, including none and empty ones.
@@ -460,16 +436,6 @@ arbitraryNestedWitnessInput :: Gen ScriptInput
 arbitraryNestedWitnessInput =
   NestedWitnessInput <$> oneof [arbitraryWPKHashOutput, arbitraryWSHOutput]
 
--- | Arbitrary 'ScriptInput' of type 'SpendPK', 'SpendPKHash' or 'SpendMulSig'
--- (not 'ScriptHashInput')
-arbitrarySimpleInput :: Network -> Gen ScriptInput
-arbitrarySimpleInput net =
-  oneof
-    [ arbitraryPKInput net,
-      arbitraryPKHashInput net,
-      arbitraryMSInput net
-    ]
-
 -- | Arbitrary 'ScriptInput' of type 'SpendPK'.
 arbitraryPKInput :: Network -> Gen ScriptInput
 arbitraryPKInput net = RegularInput . SpendPK <$> arbitraryTxSignatureEmpty net
@@ -478,13 +444,6 @@ arbitraryPKInput net = RegularInput . SpendPK <$> arbitraryTxSignatureEmpty net
 arbitraryPKHashInput :: Network -> Gen ScriptInput
 arbitraryPKHashInput net = do
   sig <- arbitraryTxSignatureEmpty net
-  key <- snd <$> arbitraryKeyPair
-  return $ RegularInput $ SpendPKHash sig key
-
--- | Like 'arbitraryPKHashInput' without empty signatures.
-arbitraryPKHashInputFull :: Network -> Gen ScriptInput
-arbitraryPKHashInputFull net = do
-  sig <- lst3 <$> arbitraryTxSignature net
   key <- snd <$> arbitraryKeyPair
   return $ RegularInput $ SpendPKHash sig key
 
@@ -523,40 +482,19 @@ arbitrarySHInput net =
 -- redeem script is at most 520 bytes long, as a pay-to-script-hash redeem
 -- script must be.
 arbitraryMulSigSHInput :: Network -> Gen ScriptInput
-arbitraryMulSigSHInput net =
-  arbitraryP2SHMSOutput >>= \case
-    rdm@(PayMulSig _ m) -> do
-      sigs <- vectorOf m (arbitraryTxSignatureEmpty net)
-      return $ ScriptHashInput (SpendMulSig sigs) rdm
-    _ -> undefined
+arbitraryMulSigSHInput net = do
+  (keys, m) <- p2shMultisig
+  sigs <- vectorOf m (arbitraryTxSignatureEmpty net)
+  return $ ScriptHashInput (SpendMulSig sigs) (PayMulSig keys m)
 
 -- | Arbitrary 'ScriptInput' of type 'ScriptHashInput' containing a
--- 'RedeemScript' of type 'PayMulSig' and an input of type 'SpendMulSig'.
-arbitraryMulSigSHInputC :: Network -> Gen ScriptInput
-arbitraryMulSigSHInputC net =
-  arbitraryP2SHMSOutputC >>= \case
-    rdm@(PayMulSig _ m) -> do
-      sigs <- vectorOf m (arbitraryTxSignatureEmpty net)
-      return $ ScriptHashInput (SpendMulSig sigs) rdm
-    _ -> undefined
-
--- | Like 'arbitraryMulSigSHCInput' with no empty signatures.
-arbitraryMulSigSHInputFull :: Network -> Gen ScriptInput
-arbitraryMulSigSHInputFull net =
-  arbitraryP2SHMSOutput >>= \case
-    rdm@(PayMulSig _ m) -> do
-      sigs <- map lst3 <$> vectorOf m (arbitraryTxSignature net)
-      return $ ScriptHashInput (SpendMulSig sigs) rdm
-    _ -> undefined
-
--- | Like 'arbitraryMulSigSHCInput' with no empty signatures.
+-- 'RedeemScript' of type 'PayMulSig' and an input of type 'SpendMulSig',
+-- only using compressed keys, with no empty signatures.
 arbitraryMulSigSHInputFullC :: Network -> Gen ScriptInput
-arbitraryMulSigSHInputFullC net =
-  arbitraryP2SHMSOutputC >>= \case
-    rdm@(PayMulSig _ m) -> do
-      sigs <- map lst3 <$> vectorOf m (arbitraryTxSignature net)
-      return $ ScriptHashInput (SpendMulSig sigs) rdm
-    _ -> undefined
+arbitraryMulSigSHInputFullC net = do
+  (keys, m) <- p2shMultisigC
+  sigs <- map lst3 <$> vectorOf m (arbitraryTxSignature net)
+  return $ ScriptHashInput (SpendMulSig sigs) (PayMulSig keys m)
 
 -- | Arbitrary valid t'TokenData'. The amounts cover every size of compact
 -- number up to 'maxTokenAmount', and the commitments every length up to 300

@@ -47,11 +47,9 @@ where
 import Control.DeepSeq
 import Control.Monad
 import Data.Aeson
-import Data.Aeson.Encoding
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Builder (char7)
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
@@ -62,8 +60,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word8)
 import GHC.Generics (Generic)
-import Haskoin.Network.Data (Network (..))
-import Haskoin.Util (hexBuilder)
+import Haskoin.Network.Data (ChainFamily (..), Network (..))
 import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding)
 
 -- | Data type representing a transaction script. Scripts are defined as lists
@@ -125,7 +122,7 @@ data PushDataType
     OPDATA4
   deriving (Show, Read, Eq, Generic, Hashable, NFData)
 
--- | Data type representing an operator allowed inside a 'Script'.
+-- | Data type representing an operator allowed inside a t'Script'.
 --
 -- One type serves both chains, with one constructor for each byte. Bitcoin
 -- and Bitcoin Cash split a script into opcodes in the same way: the same
@@ -420,7 +417,7 @@ opName net op = case op of
     | bitcoinCashOnly -> "OP_UNKNOWN"
     | otherwise -> T.pack (show op)
   where
-    bitcoinCash = isJust net.sigHashForkId
+    bitcoinCash = net.chain == BitcoinCash
     bitcoinCashNames =
       [ (OP_BEGIN, "OP_BEGIN"),
         (OP_UNTIL, "OP_UNTIL"),
@@ -435,7 +432,11 @@ opName net op = case op of
         (OP_RSHIFTBIN, "OP_RSHIFTBIN")
       ]
     -- The opcodes from 0xbb on, which Bitcoin Core does not define.
-    bitcoinCashOnly = B.head (runPutS (serialize op)) >= 0xbb
+    -- Every opcode writes its byte first: an empty write is a broken
+    -- invariant of 'serialize', not an opcode of Bitcoin.
+    bitcoinCashOnly = case B.uncons (runPutS (serialize op)) of
+      Just (b, _) -> b >= 0xbb
+      Nothing -> error ("opName: the opcode " <> show op <> " wrote no byte")
     -- A byte without a constructor. One built by hand for a byte that has
     -- a constructor is named as that constructor.
     invalid b
@@ -833,7 +834,7 @@ isMinimalPush op = maybe False (\bs -> opPushData bs == op) (pushOpData op)
 opPushData :: ByteString -> ScriptOp
 opPushData bs
   | len == 0 = OP_0
-  | len == 1, Right op <- intToScriptOp (fromIntegral (B.head bs)) = op
+  | [b] <- B.unpack (B.take 2 bs), Right op <- intToScriptOp (fromIntegral b) = op
   | bs == B.singleton 0x81 = OP_1NEGATE
   | len <= 0x4b = OP_PUSHDATA bs OPCODE
   | len <= 0xff = OP_PUSHDATA bs OPDATA1

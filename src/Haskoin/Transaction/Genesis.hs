@@ -67,5 +67,10 @@ testnet4GenesisTx =
     )
     (hex "21000000000000000000000000000000000000000000000000000000000000000000ac")
 
+-- | The bytes of a hex literal of this module. A literal that is not hex is
+-- a mistake in this module, not an input to handle: it raises an error, as
+-- the 'Data.String.IsString' instances of hashes do, rather than give a
+-- genesis transaction with other bytes. The tests of the genesis blocks
+-- reach every literal.
 hex :: Text -> ByteString
-hex = fromMaybe (error "genesis script is not valid hex") . decodeHex
+hex t = fromMaybe (error ("Haskoin.Transaction.Genesis: not hex: " <> show t)) (decodeHex t)

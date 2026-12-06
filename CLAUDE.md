@@ -205,6 +205,8 @@ Read a file before any work on what its line names.
 - A function that calls `decodeDirect` (or `wholeTx`) without its bytes
   argument, and is not `INLINE`, is nine times slower on the release build,
   as `decodeTx` was. Write `f bytes = ... bytes`.
+- `encodeDirect (serialize x)` where the `serialize` of x's type is not `INLINEABLE` allocates twice what
+  `runPutS` does. Add the pragma, and check with the bench group `serial`.
 - A new refusal of `signTx` or `signInput`: the generators of
   `Util/Arbitrary/Transaction.hs` and `Spelling.hs` sign with them, and the
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
@@ -218,6 +220,8 @@ Read a file before any work on what its line names.
 - A change of a function that a README example calls: nothing compiles
   the README. Copy the example into a `main` and build it with
   `stack exec -- ghc -O0`, then run it for the `-- =>` lines.
+- "This binding for `idx` shadows the existing binding": a local named `idx`
+  hides the `idx` of path indices that `Haskoin` exports. Rename the local.
 - "Non type-variable argument in the constraint: HasField": a local function
   without a signature uses `x.field` on its argument. Give it a signature, or
   write the expression where it is used.

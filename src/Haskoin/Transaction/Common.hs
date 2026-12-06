@@ -44,16 +44,14 @@ module Haskoin.Transaction.Common
   )
 where
 
-import Control.Applicative ((<|>))
 import Control.DeepSeq
-import Control.Monad (forM_, guard, liftM2, mzero, replicateM, unless, when, (<=<))
+import Control.Monad (guard, liftM2, mzero, replicateM, unless, (<=<))
 import Data.Aeson as A
 import Data.Aeson.Encoding qualified as E
 import Data.Bifunctor (first)
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Builder (char7)
 import Data.ByteString.Lazy qualified as BL
 import Data.Bytes.Get
 import Data.Bytes.Put
@@ -125,7 +123,7 @@ nosigTxHash Tx {..} =
   TxHash (doubleSHA256 (encodeDirect (serialize tx)))
   where
     tx = Tx {inputs = map clr inputs, witness = [], ..}
-    clr TxIn {..} = TxIn {script = B.empty, ..}
+    clr (TxIn o _ s) = TxIn o B.empty s
 
 -- | Convert transaction hash to hex form, reversing bytes.
 txHashToHex :: TxHash -> Text
@@ -234,7 +232,7 @@ txWeight tx = 3 * sizeDirect (putLegacyTx tx) + sizeDirect (serialize tx)
 --
 -- Bitcoin Core charges a transaction that is dense in signature operations
 -- for 5 virtual bytes per operation when that is more than this size
--- (@GetVirtualTransactionSize@ in @policy/policy.cpp@). This function does
+-- (@GetVirtualTransactionSize@ in @policy\/policy.cpp@). This function does
 -- not count signature operations.
 txVirtualSize :: Tx -> Int
 txVirtualSize tx = (txWeight tx + 3) `div` 4
@@ -574,7 +572,7 @@ instance ToJSON TxOut where
           "outputscript" `E.pair` hexEncoding (BL.fromStrict s)
         ]
 
--- | The 'OutPoint' refers to a transaction output being spent.
+-- | The t'OutPoint' refers to a transaction output being spent.
 data OutPoint = OutPoint
   { -- | hash of previous transaction
     hash :: !TxHash,
@@ -596,7 +594,7 @@ instance Binary OutPoint where
   get = deserialize
 
 -- | Read on a buffer directly, and written through the builder of cereal,
--- like a 'TxOut'.
+-- like a t'TxOut'.
 instance Serialize OutPoint where
   put = serialize
   get = getDirect deserialize

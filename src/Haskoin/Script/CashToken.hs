@@ -237,7 +237,11 @@ instance Serial TokenData where
         cap = flags .&. 0x0f
     when (flags .&. reservedBit /= 0) $ invalid "reserved bit is set"
     unless (hasNft || hasAmount) $ invalid "must encode at least one token"
-    when (cap > 2) $ invalid "capability must be none, mutable or minting"
+    capability <- case cap of
+      0 -> return NoCapability
+      1 -> return MutableCapability
+      2 -> return MintingCapability
+      _ -> invalid "capability must be none, mutable or minting"
     when (not hasNft && cap /= 0) $ invalid "capability requires an NFT"
     when (not hasNft && hasCommitment) $ invalid "commitment requires an NFT"
     commitment <-
@@ -258,7 +262,7 @@ instance Serial TokenData where
           return n
         else return 0
     let nft
-          | hasNft = Just NFToken {capability = toEnum (fromIntegral cap), commitment}
+          | hasNft = Just NFToken {capability, commitment}
           | otherwise = Nothing
     return TokenData {category, amount, nft}
     where
@@ -359,7 +363,7 @@ instance FromJSON TokenData where
         not (T.null s)
           && T.length s <= 19
           && T.all isDigit s
-          && (s == "0" || T.head s /= '0')
+          && (s == "0" || T.take 1 s /= "0")
       digit acc c = acc * 10 + fromIntegral (ord c - ord '0')
       inRange :: Word64 -> Parser Word64
       inRange n

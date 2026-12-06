@@ -11,7 +11,7 @@
 module Haskoin.TransactionSpec (spec) where
 
 import Control.Exception (evaluate)
-import Control.Monad (forM_, guard, unless)
+import Control.Monad (forM_, guard)
 import Data.Aeson (decode, eitherDecode, encode, toJSON, withObject, (.:))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -31,18 +31,19 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Address
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction
+import Haskoin.Transaction.Common qualified as C
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
-import Test.QuickCheck
+import Test.QuickCheck hiding (vector)
 import Text.Read (readMaybe)
 
 identityTests :: IdentityTests
@@ -281,7 +282,9 @@ testBuildAddrTx net a coin
   where
     out = either error id $ do
       tx <- buildAddrTx net [] [(fromJust (addrToText net a), coin.getTestCoin)]
-      decodeSerial (head tx.outputs).script
+      case tx.outputs of
+        o : _ -> decodeSerial o.script
+        [] -> Left "buildAddrTx: no output"
 
 -- The guess is an upper bound on the virtual size that counts 72 bytes
 -- per signature. A signature with a short r or s is 1 or 2 bytes less.
@@ -372,9 +375,9 @@ testChooseCoins coins outs target byteFee =
       property $ target == 0 || not (any covers (takeWhile ((<= maxStandardTxWeight) . weight) (drop 1 (inits coins))))
   where
     value = sum . map (toInteger . coinValue)
-    weight cs = guessTxWeight (map coinInputKind cs) outs
+    weight cns = guessTxWeight (map coinInputKind cns) outs
     -- The fee rate times the virtual size, which is the weight over four, rounded up
-    fee cs = toInteger byteFee * toInteger ((weight cs + 3) `div` 4)
+    fee cns = toInteger byteFee * toInteger ((weight cns + 3) `div` 4)
     covers prefix = value prefix >= toInteger target + fee prefix
 
 {- Signing Transactions -}
@@ -386,8 +389,9 @@ testDetSignTx net (tx, sigis, prv) =
     verify1 = verifyStdTx net tx verData
     verify2 = verifyStdTx net txSigP verData
     verify3 = verifyStdTx net txSigC verData
-    txSigP = either error id $ signTx net tx sigis (map (.key) (tail prv))
-    txSigC = either error id $ signTx net txSigP sigis [(head prv).key]
+    (firstKey, otherKeys) = splitKeys "testDetSignTx" prv
+    txSigP = either error id $ signTx net tx sigis (map (.key) otherKeys)
+    txSigC = either error id $ signTx net txSigP sigis [firstKey.key]
     sigData SigInput {..} = (script, value, outpoint)
     verData = map sigData sigis
 
@@ -400,10 +404,11 @@ testDetSignNestedTx net (tx, sigis, prv) =
     verify3 = verifyStdTx net txSigC verData
     txSigP =
       either error id $
-        signNestedWitnessTx net tx sigis ((.key) <$> tail prv)
+        signNestedWitnessTx net tx sigis ((.key) <$> otherKeys)
     txSigC =
       either error id $
-        signNestedWitnessTx net txSigP sigis [(head prv).key]
+        signNestedWitnessTx net txSigP sigis [firstKey.key]
+    (firstKey, otherKeys) = splitKeys "testDetSignNestedTx" prv
     verData = handleSegwit <$> sigis
     handleSegwit (SigInput s v o _ _)
       | isSegwit s = (either error id (toP2SH =<< encodeOutput s), v, o)
@@ -1108,10 +1113,11 @@ mergeSpec =
           (k2, p2) = fixedKey 2
       let ms = PayMulSig [p1, p2] 2
           so = PayScriptHash (fromJust (either (const Nothing) addressHash160 (payToScriptAddress ms)))
-          ops = [OutPoint (fromJust (hexToTxHash genesisTxId)) 0, OutPoint (fromJust (hexToTxHash genesisTxId)) 1]
+          op0 = OutPoint (fromJust (hexToTxHash genesisTxId)) 0
+          ops = [op0, OutPoint (fromJust (hexToTxHash genesisTxId)) 1]
           tx = buildTx ops [(PayPKHash (fromJust (addressHash160 (pubKeyAddr p1))), 90000)]
           coins = [(so, 100000, op) | op <- ops]
-          sigi = SigInput so 100000 (head ops) sigHashAll (Just ms)
+          sigi = SigInput so 100000 op0 sigHashAll (Just ms)
       a <- either fail return (signTx btc tx [sigi] [k1.key])
       b <- either fail return (signTx btc tx [sigi] [k2.key])
       merged <- either fail return (mergeTxs btc [a, b] coins)
@@ -1177,7 +1183,9 @@ mergeSpec =
       b <- either fail return (signTx btc tx sigis [k2.key])
       merged <- either fail return (mergeTxInput btc [a, b] a ((ms, 100000), 1))
       verifyStdInput btc merged coins 1 `shouldBe` True
-      (head merged.inputs).script `shouldBe` (head a.inputs).script
+      mergedIn : _ <- return merged.inputs
+      firstIn : _ <- return a.inputs
+      mergedIn.script `shouldBe` firstIn.script
       verifyStdInput btc merged coins 0 `shouldBe` False
 
     it "mergeTxInput leaves the transaction as it is when no transaction to merge has signed the input" $ do
@@ -1295,11 +1303,11 @@ taprootSigningSpec =
       byOutput <- either fail return (signTx btc tx [sigi] [tweaked])
       byInternal `shouldBe` byOutput
       map length byInternal.witness `shouldBe` [1]
-      map (B.length . head) byInternal.witness `shouldBe` [64]
+      map (map B.length . take 1) byInternal.witness `shouldBe` [[64]]
       verifyStdTx btc byInternal [(so, 100000, op)] `shouldBe` True
       -- A signature with a hash type is 65 bytes and verifies as well
       withType <- either fail return (signTx btc tx [sigi {sighash = setAnyoneCanPay sigHashAll}] [k.key])
-      map (B.length . head) withType.witness `shouldBe` [65]
+      map (map B.length . take 1) withType.witness `shouldBe` [[65]]
       verifyStdTx btc withType [(so, 100000, op)] `shouldBe` True
       -- Another key does not sign
       let (other, _) = fixedKey 2
@@ -1629,7 +1637,8 @@ consensusSpec =
           sigi = SigInput (PayWitnessPKHash h) 100000 op sigHashAll Nothing
           program = B.pack [0x00, 0x14] <> runPutS (serialize h)
       signed <- either fail return (signNestedWitnessTx btc tx [sigi] [k1.key])
-      (head signed.inputs).script `shouldBe` B.singleton 0x16 <> program
+      signedIn : _ <- return signed.inputs
+      signedIn.script `shouldBe` B.singleton 0x16 <> program
       verifyStdInput btc signed [(coin, 100000, op)] 0 `shouldBe` True
       verifyStdInput btc (withInputScript signed 0 (B.pack [0x4c, 0x16] <> program)) [(coin, 100000, op)] 0 `shouldBe` False
 
@@ -1768,8 +1777,12 @@ signerSpec =
       signWith bch (PayPKHash h1) 0x04 `shouldBe` Left "makeSignature: the hash type 4 is not one a node accepts"
       signWith bch (PayPKHash h1) 0x21 `shouldBe` Left "makeSignature: the hash type 33 is not one a node accepts"
       signed <- either fail return (signWith bch (PayPKHash h1) 0x01)
+      signedIn : _ <- return signed.inputs
       -- The signature is the first push of the input script, and its last byte the hash type
-      fmap (\si -> case si of RegularInput (SpendPKHash (TxSignature _ sh) _) -> Just sh; _ -> Nothing) (unmarshal bch (head signed.inputs).script)
+      let hashType si = case si of
+            RegularInput (SpendPKHash (TxSignature _ sh) _) -> Just sh
+            _ -> Nothing
+      fmap hashType (unmarshal bch signedIn.script)
         `shouldBe` Right (Just 0x41)
 
     it "refuses a pay-to-script-hash coin whose redeem script is over 520 bytes" $ do
@@ -1830,7 +1843,7 @@ signerSpec =
       let hu = keyHash p1u
           sigi = SigInput (PayWitnessPKHash hu) 100000 op sigHashAll Nothing
           coinOf = [Just (TxOut 100000 (encodeSerial (PayWitnessPKHash hu)))]
-          paysLess = signed' {outputs = [o {value = o.value - 1} | o <- signed'.outputs]} :: Tx
+          paysLess = signed' {C.outputs = [TxOut (o.value - 1) o.script | o <- signed'.outputs]} :: Tx
           signed' = either error id (signInput btc tx 0 sigi k1u)
       map (map B.length) signed'.witness `shouldSatisfy` (\w -> map (drop 1) w == [[65]])
       verifyStdInput btc signed' [(PayWitnessPKHash hu, 100000, op)] 0 `shouldBe` False
@@ -1876,3 +1889,10 @@ signerSpec =
       signTx btc (withWitness two [[]]) [sigi] [k1.key] `shouldBe` Left "Invalid number of witness stacks"
       signTx btc (withWitness two [[]]) [SigInput wsh 100000 (coinAt 1) sigHashAll (Just ms)] [k1.key] `shouldBe` Left "Invalid number of witness stacks"
       signTx btc two [sigi] [k1.key] `shouldSatisfy` isRight
+
+-- | The first key of a generated list and the others. The generators give
+-- one key at least; an empty list raises an error that names the test.
+splitKeys :: String -> [PrivateKey] -> (PrivateKey, [PrivateKey])
+splitKeys name keys = case keys of
+  k : ks -> (k, ks)
+  [] -> error (name <> ": no private key")

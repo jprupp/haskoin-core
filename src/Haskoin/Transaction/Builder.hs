@@ -44,7 +44,6 @@ module Haskoin.Transaction.Builder
     chooseCoins,
     chooseCoinsSink,
     countMulSig,
-    greedyAddSink,
     maxStandardTxWeight,
 
     -- * Size and fee estimation
@@ -60,8 +59,8 @@ module Haskoin.Transaction.Builder
 where
 
 import Control.Monad (foldM, join, mfilter, unless, when)
-import Control.Monad.Identity (runIdentity)
-import Crypto.Secp256k1
+import Data.Functor.Identity (runIdentity)
+import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (popCount, testBit)
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
@@ -70,6 +69,7 @@ import Data.Conduit (ConduitT, Void, await, runConduit, (.|))
 import Data.Conduit.List (sourceList)
 import Data.Either (fromRight, rights)
 import Data.List (nub, transpose, zip4)
+import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import Data.String.Conversions (cs)
@@ -105,7 +105,7 @@ class Coin c where
   coinInputKind :: c -> InputKind
 
 -- | The weight above which nodes do not relay a transaction: the
--- @MAX_STANDARD_TX_WEIGHT@ of Bitcoin Core (@policy/policy.h@). A Bitcoin
+-- @MAX_STANDARD_TX_WEIGHT@ of Bitcoin Core (@policy\/policy.h@). A Bitcoin
 -- Cash transaction has no witness, so its weight is four times its size,
 -- and the limit is the 100,000 bytes of @MAX_STANDARD_TX_SIZE@ in Bitcoin
 -- Cash Node.
@@ -239,61 +239,6 @@ selectionWeight outputBytes sel = 4 * base + witness
       | sel.hasStack = 2 + sel.stackBytes
       | otherwise = 0
 
--- | Select coins greedily by starting from an empty solution. If the 'continue'
--- flag is set, the algorithm will try to find a better solution in the stream
--- after a solution is found. If the next solution found is not strictly better
--- than the previously found solution, the algorithm stops and returns the
--- previous solution. If the continue flag is not set, the algorithm will return
--- the first solution it finds in the stream.
---
--- The fee function is called on the coins taken so far each time a coin is
--- added. Amounts are added as unbounded integers, so that no sum wraps
--- around. The result is 'Nothing' when no selection covers the target and
--- its fee, or when the change does not fit in 64 bits. 'chooseCoinsSink'
--- does not use this function: it also bounds the weight of the selection.
-greedyAddSink ::
-  (Monad m, Coin c) =>
-  -- | value to send
-  Word64 ->
-  -- | fee of a transaction that spends the coins given
-  ([c] -> Word64) ->
-  -- | try to find better solutions
-  Bool ->
-  -- | coin selection and change
-  ConduitT c Void m (Maybe ([c], Word64))
-greedyAddSink target guessFee continue =
-  go [] 0 Nothing
-  where
-    -- The goal is the value we must reach (including the fee) for a certain
-    -- selection of coins.
-    goal coins = toInteger target + toInteger (guessFee coins)
-    go acc aTot previous =
-      await >>= \case
-        -- A coin is available in the stream
-        Just coin -> do
-          let tot = aTot + toInteger (coinValue coin)
-          if tot < goal (coin : acc)
-            then -- We have not yet reached the goal. Add the coin to the
-            -- accumulator
-              go (coin : acc) tot previous
-            else
-              if not continue
-                then return $ solution (coin : acc, tot)
-                else -- This solution is the first one, or it is better than
-                -- the previous one: continue searching for better solutions
-                -- in the stream. Otherwise, stop here and return the
-                -- previous solution.
-                  if maybe True ((tot <) . snd) previous
-                    then go [] 0 (Just (coin : acc, tot))
-                    else return $ solution =<< previous
-        -- We reached the end of the stream
-        Nothing -> return $ solution =<< previous
-    solution (coins, tot)
-      | change > toInteger (maxBound :: Word64) = Nothing
-      | otherwise = Just (coins, fromInteger change)
-      where
-        change = tot - goal coins
-
 {- Size and fee estimation -}
 
 -- | The kind of input a coin is spent with, which decides the bytes it
@@ -403,7 +348,7 @@ guessTxWeight inputs outputs = 4 * base + witness
 -- Bitcoin Core charges for signature operations as well: its size for fee
 -- purposes is the larger of this size and 5 virtual bytes per signature
 -- operation (@GetVirtualTransactionSize@ with @DEFAULT_BYTES_PER_SIGOP@ of
--- 20, in @policy/policy.cpp@). That only exceeds the size for transactions
+-- 20, in @policy\/policy.cpp@). That only exceeds the size for transactions
 -- dense in signature operations, such as one that pays to many bare
 -- multisig outputs. This estimate, like 'txVirtualSize', leaves it out.
 guessTxSize :: [InputKind] -> [OutputKind] -> Int
@@ -429,7 +374,7 @@ guessTxFee feeRate inputs outputs = do
 -- the default dust relay fee of Bitcoin Core, 3,000 satoshi per 1,000
 -- virtual bytes: three satoshi for each byte of the output and of the
 -- smallest input that spends it. This is @GetDustThreshold@ of Bitcoin
--- Core (@policy/policy.cpp@), which counts 148 bytes for the input of an
+-- Core (@policy\/policy.cpp@), which counts 148 bytes for the input of an
 -- output without a witness and 67 for the input of a witness program. It
 -- gives 546 satoshi for pay-to-public-key-hash, 294 for
 -- pay-to-witness-public-key-hash, and 330 for pay-to-witness-script-hash
@@ -511,7 +456,7 @@ push n
   | n <= 0xffff = 3 + n
   | otherwise = 5 + n
 
--- | The bytes of a count as a 'VarInt'
+-- | The bytes of a count as a t'Haskoin.Network.Common.VarInt'
 varIntSize :: Int -> Int
 varIntSize n
   | n < 0xfd = 1
@@ -714,16 +659,20 @@ mergeTxInput ::
   ((ScriptOutput, Word64), Int) ->
   Either String Tx
 mergeTxInput net txs tx ((so, val), i) = do
-  when (i < 0 || any ((<= i) . length . (.inputs)) (tx : txs)) $
-    Left "mergeTxInput: input index out of range"
-  merged <- mergeScripts net (txSigHashes tx) so val i (map ((.script) . (!! i) . (.inputs)) txs)
+  -- the input at the index in each transaction, or the refusal of the index
+  let inputAt t = case drop i t.inputs of
+        inp : _ | i >= 0 -> Right inp
+        _ -> Left "mergeTxInput: input index out of range"
+  _ <- inputAt tx
+  scripts <- mapM (fmap (.script) . inputAt) txs
+  merged <- mergeScripts net (txSigHashes tx) so val i scripts
   return $ case merged of
     Nothing -> tx
     Just script -> tx {inputs = updateIndex i tx.inputs (withScript script)}
 
 -- | The input with another input script
 withScript :: B.ByteString -> TxIn -> TxIn
-withScript newScript TxIn {..} = TxIn {script = newScript, ..}
+withScript newScript (TxIn o _ s) = TxIn o newScript s
 
 -- | The input script of a multisig input with the signatures of the input
 -- scripts given, which are those of the input in each transaction to
@@ -1268,10 +1217,10 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
           PayScriptHash h
             | forked,
               null ws,
-              Just items@(_ : _ : _) <- pushes,
-              addressHash (last items) == h,
-              Right redeem@(PayMulSig keys asked) <- decodeSerial (last items),
-              bits : sigs <- init items ->
+              Just items <- pushes,
+              Just (bits : sigs, redeemBytes) <- L.unsnoc items,
+              addressHash redeemBytes == h,
+              Right redeem@(PayMulSig keys asked) <- decodeSerial redeemBytes ->
                 cashMultisig redeem keys asked bits sigs
           _ -> InputUndecided
       where
@@ -1309,22 +1258,23 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
         -- Forged is said of the hash type "all" only. With another hash
         -- type a signature that verifies is verified, and one that does
         -- not is left alone.
-        signed sig key digest
-          | B.null sig || not (readable (B.last sig)) = InputUndecided
-          | otherwise = case digest (fromIntegral (B.last sig)) of
-              Left _ -> InputUndecided
-              Right m
-                -- on Bitcoin Cash a signature of 64 bytes is a Schnorr one
-                | forked && B.length body == 64 -> sure (verifyCashSchnorr key body m)
-                | otherwise -> maybe InputUndecided (\s -> sure (verifyHashSig m s key)) (ecdsaSig body)
+        signed sig key digest =
+          case B.unsnoc sig of
+            Just (body, ht)
+              | readable ht -> case digest (fromIntegral ht) of
+                  Left _ -> InputUndecided
+                  Right m
+                    -- on Bitcoin Cash a signature of 64 bytes is a Schnorr one
+                    | forked && B.length body == 64 -> sure ht (verifyCashSchnorr key body m)
+                    | otherwise -> maybe InputUndecided (\s -> sure ht (verifyHashSig m s key)) (ecdsaSig body)
+            _ -> InputUndecided
           where
-            body = B.init sig
             -- Bitcoin takes a high S in a block. On Bitcoin Cash no block
             -- holds one, and 'verifyHashSig' verifies it like a low S.
             ecdsaSig = mfilter (\s -> not forked || isCanonicalHalfOrder s) . decodeStrictSig
-            sure ok
+            sure ht ok
               | ok = InputVerified
-              | B.last sig == (if forked then 0x41 else 0x01) = InputForged
+              | ht == (if forked then 0x41 else 0x01) = InputForged
               | otherwise = InputUndecided
         -- The hash types whose digest is computed here. On Bitcoin Cash:
         -- all, none or single, with the fork id, alone or with "anyone
@@ -1350,13 +1300,15 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
           where
             field = B.foldr (\w acc -> acc * 256 + toInteger w) 0 bits :: Integer
             signers = [k | (n, k) <- zip [0 ..] keys, testBit field n]
-            good (key, sig) =
-              B.length sig == 65
-                && readable (B.last sig)
-                && either
-                  (const False)
-                  (verifyCashSchnorr key.point (B.init sig))
-                  (encodeOutput script >>= \code -> cashDigest code (fromIntegral (B.last sig)))
+            good (key, sig) = case B.unsnoc sig of
+              Just (body, ht) ->
+                B.length sig == 65
+                  && readable ht
+                  && either
+                    (const False)
+                    (verifyCashSchnorr key.point body)
+                    (encodeOutput script >>= \code -> cashDigest code (fromIntegral ht))
+              Nothing -> False
             cashDigest code = txSigHashCashTokenWith net spent.sigHashes prefix code val i
         taproot program sig = fromRight InputUndecided $ do
           key <- maybe (Left "not a key") Right (importXOnlyPubKey program)

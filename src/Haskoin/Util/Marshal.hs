@@ -33,13 +33,29 @@ import Data.Bytes.Put
 import Data.Bytes.Serial
 import Haskoin.Util.Direct (decodeDirect, encodeDirect)
 
+-- | A binary encoding that needs a parameter, the network in every instance
+-- of this library, to be written or read. It is 'Serial' with that parameter
+-- added, and nothing else: an instance writes and reads the bytes an
+-- ordinary serializer would, given the network.
+--
+-- The functional dependency fixes the parameter by the type, so that a call
+-- needs no annotation. Use 'Serial' for a type whose bytes are the same on
+-- every network, and this class only when they are not.
 class Marshal s a | a -> s where
+  -- | Write the value for the parameter given.
   marshalPut :: (MonadPut m) => s -> a -> m ()
+
+  -- | Read a value for the parameter given, from the start of the input,
+  -- leaving what follows it; 'unmarshal' requires that nothing follows.
   marshalGet :: (MonadGet m) => s -> m a
 
+-- | The bytes of a value for the parameter given, such as the 78 bytes of an
+-- extended key on a network. 'unmarshal' reads them back.
 marshal :: (Marshal s a) => s -> a -> ByteString
 marshal s = runPutS . marshalPut s
 
+-- | Like 'marshal', as lazy bytes, for a value written into a larger lazy
+-- stream.
 marshalLazy :: (Marshal s a) => s -> a -> Lazy.ByteString
 marshalLazy s = runPutL . marshalPut s
 
@@ -57,10 +73,10 @@ unmarshalLazy s = runGetS (marshalGetAll s) . Lazy.toStrict
 -- | Read a value and require that the input ends there.
 marshalGetAll :: (Marshal s a, MonadGet m) => s -> m a
 marshalGetAll s = do
-  value <- marshalGet s
+  result <- marshalGet s
   done <- isEmpty
   unless done $ fail "unmarshal: bytes left over after the value"
-  return value
+  return result
 
 -- | Write a value of an ordinary 'Serial' type to bytes. It is the
 -- counterpart of 'marshal' for the types that need nothing to be read or
@@ -96,20 +112,39 @@ encodeSerial x = encodeDirect (serialize x)
 -- 'Haskoin.Address.scriptToAddressBS' pays for every script it parses.
 decodeSerial :: (Serial a) => ByteString -> Either String a
 decodeSerial = decodeDirect $ do
-  value <- deserialize
+  result <- deserialize
   done <- isEmpty
   unless done $ fail "decodeSerial: bytes left over after the value"
-  return value
+  return result
 {-# INLINE decodeSerial #-}
 
+-- | A JSON encoding that needs a parameter, the network in every instance of
+-- this library: a private key is its WIF text, an extended key the Base58 of
+-- its version bytes. It is 'ToJSON' and 'FromJSON' with that parameter
+-- added; the ordinary classes cannot be given these types, as an instance
+-- has nowhere to take the network from.
+--
+-- 'marshalValue' cannot fail, so a type that has no JSON form on some
+-- network does not belong here: an address uses
+-- 'Haskoin.Address.addrToJSON', which gives a 'Maybe', instead.
 class MarshalJSON s a | a -> s where
+  -- | The JSON value of a value for the parameter given.
   marshalValue :: s -> a -> Value
+
+  -- | The JSON encoding of a value, written directly. The default goes
+  -- through 'marshalValue'; an instance overrides it only to be faster.
   marshalEncoding :: s -> a -> Encoding
   marshalEncoding x = value . marshalValue x
+
+  -- | Read a value for the parameter given from its JSON value.
   unmarshalValue :: s -> Value -> Parser a
 
+-- | The JSON text of a value for the parameter given, as lazy bytes.
 marshalJSON :: (MarshalJSON s a) => s -> a -> Lazy.ByteString
 marshalJSON s = toLazyByteString . fromEncoding . marshalEncoding s
 
+-- | Read a value for the parameter given from JSON text. 'Nothing' if the
+-- text is not JSON or does not hold such a value; to learn why, use
+-- 'unmarshalValue' with 'Data.Aeson.Types.parseEither'.
 unmarshalJSON :: (MarshalJSON s a) => s -> Lazy.ByteString -> Maybe a
 unmarshalJSON s = parseMaybe (unmarshalValue s) <=< decode

@@ -7,15 +7,14 @@
 -- Portability : POSIX
 module Haskoin.Util.Arbitrary.Keys where
 
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (clearBit)
-import Data.Coerce (coerce)
-import Data.List (foldl')
 import Data.Word (Word32)
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Keys.Extended
 import Haskoin.Crypto.Keys.Extended.Internal (Fingerprint (..))
+import Haskoin.Crypto.Keys.Extended.PathIndex (PathIndex (..))
 import Haskoin.Crypto.Signature
 import Haskoin.Util.Arbitrary.Crypto
 import Test.QuickCheck
@@ -41,6 +40,8 @@ arbitraryKeyPairC = do
   k <- wrapSecKey True <$> arbitrary
   return (k, derivePublicKey k)
 
+-- | Arbitrary t'Fingerprint': any four bytes, as the fingerprint of a parent
+-- key or of a master key in a derivation record may be.
 arbitraryFingerprint :: Gen Fingerprint
 arbitraryFingerprint = Fingerprint <$> arbitrary
 
@@ -67,21 +68,25 @@ arbitraryXKeyPair = (\k -> (k, deriveXPubKey k)) <$> arbitraryXPrvKey
 genIndex :: Gen Word32
 genIndex = (`clearBit` 31) <$> arbitrary
 
+-- | Arbitrary index of a path step, from the whole range 0 to 2^31 - 1.
+arbitraryPathIndex :: Gen PathIndex
+arbitraryPathIndex = PathIndex <$> genIndex
+
 -- | Arbitrary BIP-32 path index. Can be hardened or not.
 arbitraryBip32PathIndex :: Gen Bip32PathIndex
 arbitraryBip32PathIndex =
   oneof
-    [ Bip32SoftIndex <$> genIndex,
-      Bip32HardIndex <$> genIndex
+    [ Bip32SoftIndex <$> arbitraryPathIndex,
+      Bip32HardIndex <$> arbitraryPathIndex
     ]
 
 -- | Arbitrary BIP-32 derivation path composed of only hardened derivations.
 arbitraryHardPath :: Gen HardPath
-arbitraryHardPath = foldl' (:|) Deriv <$> listOf genIndex
+arbitraryHardPath = foldl' (:|) Deriv <$> listOf arbitraryPathIndex
 
 -- | Arbitrary BIP-32 derivation path composed of only non-hardened derivations.
 arbitrarySoftPath :: Gen SoftPath
-arbitrarySoftPath = foldl' (:/) Deriv <$> listOf genIndex
+arbitrarySoftPath = foldl' (:/) Deriv <$> listOf arbitraryPathIndex
 
 -- | Arbitrary derivation path composed of hardened and non-hardened derivations.
 arbitraryDerivPath :: Gen DerivPath

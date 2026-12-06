@@ -8,8 +8,7 @@
 -- the marshalling classes.
 module Haskoin.UtilSpec (spec) where
 
-import Control.Exception (ErrorCall, evaluate)
-import Control.Monad.Except (ExceptT, runExceptT)
+import Control.Exception (evaluate)
 import Data.Aeson
 import Data.Aeson.Encoding (encodingToLazyByteString)
 import Data.ByteString (ByteString)
@@ -34,7 +33,6 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.Lazy.Encoding qualified as TLE
 import Data.Word (Word8)
-import GHC.Generics (Generic)
 import Haskoin.Crypto
 import Haskoin.Network.Constants (btc)
 import Haskoin.Util
@@ -53,25 +51,6 @@ identityTests =
         ]
     }
 
--- A record and a sum type for the JSON options
-data Point = Point {ptX :: Int, ptY :: Int}
-  deriving (Eq, Show, Generic)
-
-instance ToJSON Point where
-  toJSON = genericToJSON (dropFieldLabel 2)
-
-instance FromJSON Point where
-  parseJSON = genericParseJSON (dropFieldLabel 2)
-
-data Shape = SCircle {scRadius :: Int} | SSquare {ssSide :: Int}
-  deriving (Eq, Show, Generic)
-
-instance ToJSON Shape where
-  toJSON = genericToJSON (dropSumLabels 1 2 "type")
-
-instance FromJSON Shape where
-  parseJSON = genericParseJSON (dropSumLabels 1 2 "type")
-
 spec :: Spec
 spec =
   describe "utility functions" $ do
@@ -83,8 +62,6 @@ spec =
         integerToBS 1 `shouldBe` "\x01"
         integerToBS 256 `shouldBe` "\x01\x00"
         integerToBS 0xdeadbeef `shouldBe` "\xde\xad\xbe\xef"
-      it "integerToBS refuses a negative number" $
-        evaluate (integerToBS (-1)) `shouldThrow` anyErrorCall
       it "bsToInteger reads big-endian bytes, and nothing as zero" $ do
         bsToInteger "\x01\x00" `shouldBe` 256
         bsToInteger "\x00\x00\x01" `shouldBe` 1
@@ -112,7 +89,7 @@ spec =
       prop "integerToBS writes the hex digits of a number, two for each byte" $
         forAll arbitraryBS $ \bs ->
           let digits = showHex (numberOf bs) ""
-           in encodeHex (integerToBS (numberOf bs)) === T.pack (['0' | odd (length digits)] <> digits)
+           in encodeHex (integerToBS (fromInteger (numberOf bs))) === T.pack (['0' | odd (length digits)] <> digits)
       -- The helpers used to take one byte at a time, and moved the whole
       -- number at every step: on these sizes bsToInteger took 22 seconds,
       -- and integerToBS and putInteger 10 seconds each.
@@ -177,27 +154,22 @@ spec =
 
     describe "getBits" $ do
       it "takes that many bits from the start, padded with zero bits" $ do
-        getBits 4 "\xff\x00" `shouldBe` "\xf0"
-        getBits 8 "\xff\x00" `shouldBe` "\xff"
-        getBits 12 "\xff\xff" `shouldBe` "\xff\xf0"
-        getBits 0 "\xff" `shouldBe` ""
+        getBits 4 "\xff\x00" `shouldBe` Just "\xf0"
+        getBits 8 "\xff\x00" `shouldBe` Just "\xff"
+        getBits 12 "\xff\xff" `shouldBe` Just "\xff\xf0"
+        getBits 0 "\xff" `shouldBe` Just ""
       it "gives every bit of the bytes when asked for all of them" $ do
-        getBits 8 "\xff" `shouldBe` "\xff"
-        getBits 16 "\xab\xcd" `shouldBe` "\xab\xcd"
-        getBits 0 "" `shouldBe` ""
-      it "raises an error when the bytes do not hold that many bits" $ do
-        evaluate (getBits 12 "\xff") `shouldThrow` anyErrorCall
-        evaluate (getBits 4 "") `shouldThrow` anyErrorCall
-        evaluate (getBits (-1) "\xff") `shouldThrow` anyErrorCall
+        getBits 8 "\xff" `shouldBe` Just "\xff"
+        getBits 16 "\xab\xcd" `shouldBe` Just "\xab\xcd"
+        getBits 0 "" `shouldBe` Just ""
+      it "gives Nothing when the bytes do not hold that many bits" $ do
+        getBits 12 "\xff" `shouldBe` Nothing
+        getBits 4 "" `shouldBe` Nothing
+        getBits (-1) "\xff" `shouldBe` Nothing
 
     describe "Maybe and Either" $ do
       prop "eitherToMaybe" testEitherToMaybe
       prop "maybeToEither" testMaybeToEither
-      it "liftMaybe and liftEither lift into ExceptT" $ do
-        runExceptT (liftMaybe "none" (Just (1 :: Int))) `shouldReturn` Right 1
-        runExceptT (liftMaybe "none" (Nothing :: Maybe Int)) `shouldReturn` Left "none"
-        runExceptT (liftEither (Right (2 :: Int)) :: ExceptT' Int) `shouldReturn` Right 2
-        runExceptT (liftEither (Left "bad") :: ExceptT' Int) `shouldReturn` Left "bad"
 
     describe "updateIndex" $ do
       it "changes the element at the index, and nothing when the index is out of range" $ do
@@ -225,18 +197,9 @@ spec =
 
     describe "Triples" $
       it "fst3, snd3 and lst3 take the parts of a triple" $ do
-        fst3 (1 :: Int, "b", 'c') `shouldBe` 1
-        snd3 (1 :: Int, "b", 'c') `shouldBe` "b"
-        lst3 (1 :: Int, "b", 'c') `shouldBe` 'c'
-
-    describe "JSON options" $ do
-      it "dropFieldLabel drops the prefix of a field and lowers its case" $ do
-        encode (Point 1 2) `shouldBe` "{\"x\":1,\"y\":2}"
-        decode "{\"x\":1,\"y\":2}" `shouldBe` Just (Point 1 2)
-      it "dropSumLabels also drops the prefix of a constructor, which goes in the tag field" $ do
-        encode (SCircle 3) `shouldBe` "{\"radius\":3,\"type\":\"circle\"}"
-        encode (SSquare 4) `shouldBe` "{\"side\":4,\"type\":\"square\"}"
-        decode "{\"type\":\"square\",\"side\":4}" `shouldBe` Just (SSquare 4)
+        fst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 1
+        snd3 (1 :: Int, "b" :: String, 'c') `shouldBe` "b"
+        lst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 'c'
 
     describe "convertBits" $ do
       -- 0xff is 11111111: the group 11111 and 111 padded to 11100
@@ -405,7 +368,7 @@ spec =
     describe "Marshalling" $ do
       let key = fromJust (secKey (B.replicate 32 1))
           public = PublicKey (derivePubKey key) True
-          xprv = makeXPrvKey (B.replicate 32 1)
+          xprv = either error id (makeXPrvKey (B.replicate 32 1))
       it "marshal and unmarshal round trip, strict and lazy" $ do
         unmarshal btc (marshal btc xprv) `shouldBe` Right xprv
         unmarshalLazy btc (marshalLazy btc xprv) `shouldBe` Right xprv
@@ -447,13 +410,9 @@ spec =
       it "readTestFile raises an error for a file that is not there" $
         (readTestFile "no-such-file.json" :: IO Value) `shouldThrow` anyException
 
-type ExceptT' a = ExceptTString a
-
-type ExceptTString a = ExceptT String IO a
-
 -- | integerToBS takes no negative number, so the absolute value is tested.
 bytesOfNonNegative :: Integer -> Bool
-bytesOfNonNegative i = bsToInteger (integerToBS $ abs i) == abs i
+bytesOfNonNegative i = bsToInteger (integerToBS (fromInteger (abs i))) == abs i
 
 -- | Whether 'convertBits' refuses these widths. The comparison is made
 -- inside a time limit, so that a result that never ends cannot be forced
@@ -477,11 +436,11 @@ testMatchTemplate :: [Int] -> Int -> Bool
 testMatchTemplate as i = catMaybes res == bs
   where
     res = matchTemplate as bs (==)
-    idx =
+    pick =
       if null as
         then 0
         else i `mod` length as
-    bs = permutations as !! idx
+    bs = permutations as !! pick
 
 testMatchTemplateLen :: [Int] -> [Int] -> Bool
 testMatchTemplateLen as bs = length bs == length res

@@ -4,6 +4,10 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
+-- The instances of 'Sig' are orphans on purpose: the type belongs to
+-- secp256k1-haskell, and the classes to other packages that it does not know.
+{-# OPTIONS_GHC -Wno-orphans #-}
+
 -- |
 -- Module      : Haskoin.Crypto.Signature
 -- Copyright   : No rights reserved
@@ -29,10 +33,11 @@ module Haskoin.Crypto.Signature
   )
 where
 
+import GHC.Num (integerToNatural)
 import Control.Monad (unless, when)
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
+import Crypto.Secp256k1.Internal.Base (Msg (..))
 import Data.Aeson
-import Data.Aeson.Encoding
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -40,19 +45,17 @@ import Data.ByteString.Lazy qualified as L
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
-import Data.Maybe (catMaybes, fromMaybe)
+import Data.Maybe (catMaybes)
 import Data.Serialize (Serialize (..))
 import Haskoin.Crypto.Hash
 import Haskoin.Util.Helpers
-import Haskoin.Util.Marshal
 import Numeric (showHex)
 
--- | Convert 256-bit hash into a 'Msg' for signing or verification.
+-- | Convert 256-bit hash into a t'Msg' for signing or verification. A
+-- 'Hash256' always has the 32 bytes of a message: its constructor is not
+-- exported, and every function that makes one makes 32 bytes.
 hashToMsg :: Hash256 -> Msg
-hashToMsg =
-  fromMaybe e . msg . runPutS . serialize
-  where
-    e = error "Could not convert 32-byte hash to secp256k1 message"
+hashToMsg = Msg . runPutS . serialize
 
 -- | Sign a 256-bit hash using secp256k1 elliptic curve.
 signHash :: SecKey -> Hash256 -> Sig
@@ -219,7 +222,12 @@ verifyCashSchnorr pub sig h
       points -> combinePubKeys points
     -- Euler's criterion
     isSquare y = powMod y ((fieldP - 1) `div` 2) fieldP == 1
-    word256 n = let b = integerToBS n in BS.replicate (32 - BS.length b) 0 <> b
+    -- every number written here is reduced modulo a positive one; a
+    -- negative one is a broken invariant, not a number to take the
+    -- absolute value of
+    word256 n
+      | n < 0 = error "verifyCashSchnorr: a negative number where every number is reduced modulo a positive one"
+      | otherwise = let b = integerToBS (integerToNatural n) in BS.replicate (32 - BS.length b) 0 <> b
     fieldP = 2 ^ (256 :: Int) - 2 ^ (32 :: Int) - 977 :: Integer
     orderN = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
     powMod _ 0 _ = 1

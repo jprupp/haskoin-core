@@ -43,6 +43,7 @@ module Haskoin.Util.Arbitrary.Spelling
   )
 where
 
+import GHC.Num (integerToNatural)
 import Control.Applicative ((<|>))
 import Crypto.Secp256k1
 import Data.ByteString (ByteString)
@@ -178,9 +179,12 @@ recipe net = \case
   LongPush ->
     Recipe <$> arbitraryLegacySigInput net <*> pure False <*> pure (onInputScript longerPush)
   LongProgramPush ->
-    Recipe <$> witness <*> pure True <*> pure (onInputScript longerPush)
+    Recipe <$> witnessInput <*> pure True <*> pure (onInputScript longerPush)
   HighS ->
-    Recipe <$> oneof (arbitraryLegacySigInput net : [witness | net.segWit]) <*> arbitrary <*> pure (return . withHighS)
+    Recipe
+      <$> oneof (arbitraryLegacySigInput net : [witnessInput | net.segWit])
+      <*> arbitrary
+      <*> pure (return . withHighS)
   HybridKey -> do
     secret <- arbitraryPrivateKey
     let shown = hybridKey (derivePubKey secret.key)
@@ -203,7 +207,7 @@ recipe net = \case
       <*> pure (onCoinScript longerPush)
   where
     bareMultisig = arbitraryMSSigInput net
-    witness
+    witnessInput
       | net.segWit = arbitraryWitnessSigInput net
       | otherwise = error "arbitraryRespelled: this network has no SegWit"
     keyHashCoin [] = error "arbitraryRespelled: this network has no SegWit"
@@ -234,7 +238,11 @@ highS item = do
   (der, hashType) <- B.unsnoc item
   (r, s) <- B.splitAt 32 . (.get) . exportCompactSig <$> decodeStrictSig der
   let order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
-      other = integerToBS (order - bsToInteger s)
+      -- s is below the order, so the difference is not negative
+      high = order - bsToInteger s
+      other
+        | high < 0 = error "highS: an S value above the order of the curve"
+        | otherwise = integerToBS (integerToNatural high)
   flipped <- importCompactSig =<< compactSig (r <> B.replicate (32 - B.length other) 0 <> other)
   return (exportSig flipped `B.snoc` hashType)
 

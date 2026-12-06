@@ -14,7 +14,6 @@ module Haskoin.Util.Arbitrary.Address where
 import qualified Data.ByteString as B
 import Data.Maybe (isJust)
 import Haskoin.Address
-import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Util
@@ -46,6 +45,9 @@ arbitraryBitcoinAddress =
       arbitraryWitnessAddress
     ]
 
+-- | Arbitrary address that the network given can have: one of
+-- 'arbitraryBitcoinCashAddress' on a network with a CashAddr prefix, and one
+-- of 'arbitraryBitcoinAddress' on any other.
 arbitraryAddress :: Network -> Gen Address
 arbitraryAddress net =
   if isJust net.cashAddrPrefix
@@ -75,25 +77,29 @@ arbitraryWitnessPubKeyAddress = witnessPubKeyAddress <$> arbitraryHash160
 arbitraryWitnessScriptAddress :: Gen Address
 arbitraryWitnessScriptAddress = witnessScriptAddress <$> arbitraryHash256
 
+-- | Arbitrary SegWit address of a version from 1 to 16 and a program of 2 to
+-- 40 bytes, any that BIP 141 allows for those versions, mostly of no known
+-- meaning, to test that unknown versions pass through.
 arbitraryWitnessAddress :: Gen Address
 arbitraryWitnessAddress = do
   ver <- choose (1, 16)
   len <- choose (2, 40)
   ws <- vectorOf len arbitrary
   let bs = B.pack ws
-  case witnessAddress ver bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary WitnessAddress"
+  -- the version and the length drawn are always valid: a refusal is a bug
+  -- of the generator or of 'witnessAddress', and must not be hidden by an
+  -- address of another kind
+  maybe (error ("arbitraryWitnessAddress: no address of version " <> show ver)) return (witnessAddress ver bs)
 
 -- | Arbitrary Taproot address: witness version 1 with a 32-byte program.
 -- 'arbitraryWitnessAddress' almost never draws that combination.
 arbitraryTaprootAddress :: Gen Address
 arbitraryTaprootAddress = do
   bs <- B.pack <$> vectorOf 32 arbitrary
-  case witnessAddress 1 bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary Taproot address"
+  maybe (error "arbitraryTaprootAddress: no address of version 1 for 32 bytes") return (witnessAddress 1 bs)
 
+-- | Arbitrary pay-to-script-hash address with a 32-byte hash, the P2SH32 of
+-- Bitcoin Cash.
 arbitraryScript32Address :: Gen Address
 arbitraryScript32Address = script32Address <$> arbitraryHash256
 
@@ -103,17 +109,15 @@ arbitraryTokenAddress :: Gen Address
 arbitraryTokenAddress = do
   (ver, len) <- elements [(2, 20), (3, 20), (3, 32)]
   bs <- B.pack <$> vectorOf len arbitrary
-  case cashAddress ver bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary token-aware address"
+  maybe (error ("arbitraryTokenAddress: no address of type " <> show ver)) return (cashAddress ver bs)
 
+-- | Arbitrary CashAddr of any type from 0 to 15 and any hash length that the
+-- CashAddr spec allows, from 20 to 64 bytes, to test the encoding beyond the
+-- types in use.
 arbitraryCashAddress :: Gen Address
 arbitraryCashAddress = do
   ver <- choose (0, 15)
-  len <- choose (0, 7)
-  let lbs = [20, 24, 28, 32, 40, 48, 56, 64] !! len
+  lbs <- elements [20, 24, 28, 32, 40, 48, 56, 64]
   ws <- vectorOf lbs arbitrary
   let bs = B.pack ws
-  case cashAddress ver bs of
-    Just a -> return a
-    Nothing -> error "Error generating arbitrary CashAddress"
+  maybe (error ("arbitraryCashAddress: no address of type " <> show ver)) return (cashAddress ver bs)

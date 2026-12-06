@@ -40,32 +40,24 @@ module Haskoin.Crypto.Keys.Common
 where
 
 import Control.DeepSeq
-import Control.Monad (guard, mzero, unless, (<=<))
+import Control.Monad (guard, unless, (<=<))
 import Crypto.Secp256k1
 import Data.Aeson
-  ( Encoding,
-    FromJSON,
+  ( FromJSON,
     ToJSON (..),
     Value (String),
-    object,
     parseJSON,
     withText,
   )
-import Data.Aeson.Encoding (text, unsafeToEncoding)
-import Data.Aeson.Types (Parser)
+import Data.Aeson.Encoding (text)
 import Data.Binary (Binary (..))
-import Data.Bool (bool)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.ByteString.Builder (char7)
 import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Hashable
-import Data.Maybe (fromMaybe)
 import Data.Serialize (Serialize (..))
-import Data.String (IsString, fromString)
-import Data.String.Conversions (cs)
 import Data.Text qualified as T
 import GHC.Generics (Generic)
 import Haskoin.Address.Base58
@@ -234,9 +226,9 @@ tweakSecKey k =
 fromMiniKey :: ByteString -> Maybe PrivateKey
 fromMiniKey bs = do
   guard (BS.length bs `elem` [22, 30])
-  guard (BS.head bs == letterS)
+  guard (BS.take 1 bs == BS.singleton letterS)
   guard (BS.all (`BS.elem` base58Alphabet) bs)
-  guard (BS.head checkHash == 0x00)
+  guard (BS.take 1 checkHash == BS.singleton 0x00)
   wrapSecKey False <$> (decodeSecKey . runPutS . serialize . sha256) bs
   where
     checkHash = runPutS $ serialize $ sha256 $ bs `BS.append` "?"
@@ -265,13 +257,13 @@ fromWif net wif = do
   (prefix, rest) <- BS.uncons bs
   -- Check that this is a private key
   guard (prefix == net.secretPrefix)
-  case BS.length rest of
+  case (BS.length rest, BS.unsnoc rest) of
     -- Uncompressed format
-    32 -> wrapSecKey False <$> decodeSecKey rest
+    (32, _) -> wrapSecKey False <$> decodeSecKey rest
     -- Compressed format: the key is followed by a 0x01 flag byte
-    33 -> do
-      guard $ BS.last rest == 0x01
-      wrapSecKey True <$> decodeSecKey (BS.init rest)
+    (33, Just (key, flag)) -> do
+      guard $ flag == 0x01
+      wrapSecKey True <$> decodeSecKey key
     -- Bad length
     _ -> Nothing
 

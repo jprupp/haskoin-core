@@ -19,7 +19,6 @@ module Haskoin.Crypto.Keys.Slip39Spec (spec) where
 import Control.DeepSeq (force)
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import Control.Monad.State.Strict (State, evalState, modify, runState, state)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.Random (drgNewTest, getRandomBytes, withDRG)
 import Data.Aeson (FromJSON (..), withObject, (.:))
@@ -524,7 +523,7 @@ spec = do
       it ("draws the shares of " <> T.unpack c.caseDescription <> " from the verifier's random values") $
         -- every value that the source gives is in the shares, and the
         -- source is asked for no byte more
-        runState (fmap (>>= traverse (traverse encodeShare)) (generateSharesFromCase scripted c)) (drawnBytes c)
+        runSource (fmap (>>= traverse (traverse encodeShare)) (generateSharesFromCase scripted c)) (drawnBytes c)
           `shouldBe` (Right c.caseMnemonics, B.empty)
     it "gives the 2-of-3 case these three mnemonics" $
       -- The second split case, written out: the first three words are the
@@ -586,33 +585,37 @@ spec = do
     it "refuses a source of random bytes that gives the same bytes twice" $
       -- a source that gives zeros: the random parts of the three splits at
       -- a threshold of 2 are equal
-      evalState (generateSharesFrom recordedZeros (Scheme 2 [(2, 2), (2, 2)]) True 0 "" "ABCDEFGHIJKLMNOP") []
+      evalSource (generateSharesFrom recordedZeros (Scheme 2 [(2, 2), (2, 2)]) True 0 "" "ABCDEFGHIJKLMNOP") []
         `shouldBe` Left "Two of the random values are equal: each one must be drawn on its own"
     it "asks its source for nothing when the master secret has 15 bytes" $
-      runState (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNO") []
+      runSource (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNO") []
         `shouldBe` (Left "The master secret must have at least 16 bytes, not 15", [])
     it "asks its source for nothing when the scheme, the exponent or the passphrase is refused" $ do
-      runState (generateSharesFrom recordedZeros (Scheme 1 [(1, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") []
+      runSource (generateSharesFrom recordedZeros (Scheme 1 [(1, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") []
         `shouldBe` (Left "A group with a member threshold of 1 has one member, but group 1 has 3", [])
-      runState (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 16 "" "ABCDEFGHIJKLMNOP") []
+      runSource (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 16 "" "ABCDEFGHIJKLMNOP") []
         `shouldBe` (Left "The iteration exponent must be between 0 and 15, not 16", [])
-      runState (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 0 "caf\x00e9" "ABCDEFGHIJKLMNOP") []
+      runSource (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 0 "caf\x00e9" "ABCDEFGHIJKLMNOP") []
         `shouldBe` (Left "The passphrase must contain only printable ASCII characters, code points 32 to 126", [])
     it "asks its source for 2 and 12 bytes to split 16 bytes 2-of-3" $
       -- 2 for the identifier, nothing for the split among one group, and
       -- 16 - 4 = 12 for the random part of the digest share
-      snd (runState (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") [])
+      snd (runSource (generateSharesFrom recordedZeros (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") [])
         `shouldBe` [2, 12]
     it "asks its source for 2, 32 and 28 bytes to split 32 bytes 3-of-5" $
       -- 2 for the identifier, 32 for the one random share, and 32 - 4 = 28
       -- for the random part of the digest share
-      snd (runState (generateSharesFrom recordedZeros (Scheme 1 [(3, 5)]) True 0 "" "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345") [])
+      snd
+        ( runSource
+            (generateSharesFrom recordedZeros (Scheme 1 [(3, 5)]) True 0 "" "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345")
+            []
+        )
         `shouldBe` [2, 32, 28]
     it "refuses a source that gives fewer bytes than asked" $
-      fst (runState (generateSharesFrom (\_ -> return "x") (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") ())
+      fst (runSource (generateSharesFrom (\_ -> return "x") (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") ())
         `shouldBe` Left "The source of random bytes gave 1 bytes where 2 were asked for"
     it "refuses a source that gives more bytes than asked" $
-      fst (runState (generateSharesFrom (\_ -> return "xyz") (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") ())
+      fst (runSource (generateSharesFrom (\_ -> return "xyz") (Scheme 1 [(2, 3)]) True 0 "" "ABCDEFGHIJKLMNOP") ())
         `shouldBe` Left "The source of random bytes gave 3 bytes where 2 were asked for"
     it "reads the identifier from the first two bytes of its source, the high byte first" $
       -- 0x30 × 256 + 0x39 = 12345
@@ -641,7 +644,7 @@ spec = do
       draw (1, 2, 3, 4, 5) `shouldNotBe` draw (6, 7, 8, 9, 10)
     it "rebuilds a secret of 16 to 64 bytes from a threshold of the shares of any small scheme" $
       property $
-        forAll splitOfAnyScheme $ \(scheme, ext, passphrase, secret, drawn) ->
+        forAll splitOfAnyScheme $ \(scheme, _, passphrase, secret, drawn) ->
           case drawn of
             Left err -> counterexample err False
             Right groups ->
@@ -745,7 +748,7 @@ spec = do
       if secret /= ""
         then it (T.unpack d <> ": gives the master secret and its BIP-32 key") $ do
           combineMnemonics "TREZOR" ms `shouldBe` Right (hex secret)
-          xPrvExport btc (makeXPrvKey (hex secret)) `shouldBe` xprv
+          xPrvExport btc <$> makeXPrvKey (hex secret) `shouldBe` Right xprv
         else
           it (T.unpack d <> ": is refused") $
             combineMnemonics "TREZOR" ms `shouldBe` Left (refusalOf n)
@@ -874,13 +877,13 @@ bytesOf n = B.pack <$> vectorOf n arbitrary
 
 -- | A source of random bytes that gives zeros and records how many bytes
 -- each request asked for, in order.
-recordedZeros :: Int -> State [Int] ByteString
-recordedZeros n = modify (++ [n]) >> return (B.replicate n 0)
+recordedZeros :: Int -> Source [Int] ByteString
+recordedZeros n = Source (\ns -> (B.replicate n 0, ns ++ [n]))
 
 -- | A source of random bytes that gives the bytes of its state from the
 -- front, as many as asked for, and fewer when they run out.
-scripted :: Int -> State ByteString ByteString
-scripted n = state (B.splitAt n)
+scripted :: Int -> Source ByteString ByteString
+scripted n = Source (B.splitAt n)
 
 -- | The bytes that the split of a case draws, in the order of the
 -- reference implementation: two bytes of identifier with the high byte
@@ -902,7 +905,7 @@ generateSharesFromCase source c =
 drawnIdentifier :: ByteString -> Either String [[Int]]
 drawnIdentifier bytes =
   map (map (.identifier))
-    <$> evalState (generateSharesFrom scripted (Scheme 1 [(1, 1)]) True 0 "" "ABCDEFGHIJKLMNOP") bytes
+    <$> evalSource (generateSharesFrom scripted (Scheme 1 [(1, 1)]) True 0 "" "ABCDEFGHIJKLMNOP") bytes
 
 -- | The last n elements of a list.
 lastN :: Int -> [a] -> [a]
@@ -931,3 +934,23 @@ splitOfAnyScheme = do
 -- that hold the extendable flag, and a word of the list to put there.
 changedWord :: Gen (Int, Text)
 changedWord = (,) <$> choose (2, 19) <*> elements (V.toList slip39WordList)
+
+-- | A source of random bytes with a state of its own: a function from the
+-- state before to the bytes and the state after.
+newtype Source s a = Source (s -> (a, s))
+
+runSource :: Source s a -> s -> (a, s)
+runSource (Source f) = f
+
+evalSource :: Source s a -> s -> a
+evalSource m = fst . runSource m
+
+instance Functor (Source s) where
+  fmap f (Source g) = Source (\s -> let (a, s') = g s in (f a, s'))
+
+instance Applicative (Source s) where
+  pure a = Source (\s -> (a, s))
+  Source f <*> Source g = Source (\s -> let (h, s') = f s; (a, s'') = g s' in (h a, s''))
+
+instance Monad (Source s) where
+  Source g >>= k = Source (\s -> let (a, s') = g s in runSource (k a) s')

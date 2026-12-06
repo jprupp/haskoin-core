@@ -19,13 +19,26 @@
 -- = The problem
 --
 -- A full node checks a transaction by running the script of every coin
--- that it spends. This library has no interpreter of scripts. But most of
--- what makes a transaction bad needs none: a coin that is not there, more
--- paid than is held, a lock time that has not passed, tokens made from
--- nothing, and the signature of a coin that is locked to one key, which
--- is most coins. A program that indexes the chain, relays transactions or
--- builds them can check all of that, and say of the rest that it does not
--- know.
+-- that it spends, with every coin the transaction spends, its height and
+-- whether a coinbase made it, and the state of the chain. This library has
+-- no script interpreter: that full check is the node's. Most of what makes a
+-- transaction bad needs much less: a coin that is not there, more paid than
+-- is held, a lock time that has not passed, tokens made from nothing, and
+-- the signature of a coin that is locked to one key, which is most coins.
+-- A wallet, or a program that builds or relays transactions, can check all
+-- of that from the outputs it knows of, and say of the rest that it does
+-- not know.
+--
+-- = When to use which
+--
+-- * 'judge' or 'judgeRelayed': the caller knows the outputs that the
+--   transaction spends, but not all that a node would know of them, or
+--   wants a quick answer that runs no interpreter: a wallet that checks
+--   what it is about to sign or publish, an indexer that sorts what peers
+--   send.
+-- * a node (@testmempoolaccept@ of Bitcoin Core): the caller wants the
+--   answer of the node itself, scripts included, with its reject string.
+--   Only a node can say "valid" of a spend of a script.
 --
 -- = Two questions
 --
@@ -51,7 +64,7 @@
 --
 -- Not validation. A transaction that passes may still be one that no node
 -- takes: a script that fails, a fee too low, a conflict with another
--- transaction. And nothing here looks at a mempool.
+-- transaction. A node answers those; nothing here looks at a mempool.
 --
 -- The names of this module are not exported by "Haskoin" or by
 -- "Haskoin.Transaction": @Coin@ is already the name of a class there
@@ -94,6 +107,7 @@ import Haskoin.Network.Data (Network (..))
 import Haskoin.Script.CashToken (NFToken (..), TokenData (..), splitTokenData)
 import Haskoin.Script.Common (Script (..), isMinimalPush, isPushOp)
 import Haskoin.Transaction.Builder (InputVerdict (..), judgeInputs)
+import Haskoin.Util.Helpers (encodeHex)
 import Haskoin.Transaction.Common
   ( OutPoint (..),
     Tx (..),
@@ -372,7 +386,7 @@ isDust net o
   | otherwise = toInteger o.value < 3 * toInteger (made + spent)
   where
     s = o.script
-    unspendable = (not (B.null s) && B.head s == 0x6a) || B.length s > 10000
+    unspendable = B.take 1 s == B.singleton 0x6a || B.length s > 10000
     made = 8 + lengthOfLength + B.length s
     lengthOfLength
       | B.length s < 0xfd = 1
@@ -383,11 +397,13 @@ isDust net o
     spent
       | net.segWit && witnessProgram = 67
       | otherwise = 148
-    witnessProgram =
-      B.length s >= 4
-        && B.length s <= 42
-        && (B.head s == 0 || (B.head s >= 0x51 && B.head s <= 0x60))
-        && fromIntegral (B.index s 1) == B.length s - 2
+    witnessProgram = case B.unpack (B.take 2 s) of
+      [version, size] ->
+        B.length s >= 4
+          && B.length s <= 42
+          && (version == 0 || (version >= 0x51 && version <= 0x60))
+          && fromIntegral size == B.length s - 2
+      _ -> False
 
 -- | The tokens that an output holds: their category, a non-fungible token
 -- with its capability and commitment, and an amount of fungible ones.
@@ -448,9 +464,7 @@ tokenRules tx spent = do
     readOut :: (Int, TxOut) -> Either Refusal (Maybe Tokens)
     readOut (i, o) = either (const (Left (BadTokens i))) Right (readTokens o.script)
     -- the id of a category as people write it: the bytes reversed
-    named = concatMap hex . B.unpack . B.reverse
-    hex w = [digits !! fromIntegral (w `div` 16), digits !! fromIntegral (w `mod` 16)]
-    digits = "0123456789abcdef"
+    named = cs . encodeHex . B.reverse
     -- capabilities: 0 none, 1 mutable, 2 minting
     nftsBacked given held
       | any ((== 2) . fst) held = True

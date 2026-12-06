@@ -59,10 +59,7 @@ where
 import Control.Applicative ((<|>))
 import Control.DeepSeq
 import Control.Monad (guard, unless)
-import Crypto.Secp256k1
 import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), withText)
-import Data.Aeson.Encoding (Encoding, text)
-import Data.Aeson.Types (Parser)
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -70,7 +67,6 @@ import Data.Bytes.Get
 import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Function (on)
-import Data.Hashable
 import Data.List (sortBy)
 import Data.Serialize (Serialize (..))
 import Data.Word (Word8)
@@ -213,7 +209,7 @@ maxRedeemScriptSize = 520
 maxWitnessScriptSize :: Int
 maxWitnessScriptSize = 10000
 
--- | Tries to decode a 'ScriptOutput' from a 'Script'. This can fail if the
+-- | Tries to decode a 'ScriptOutput' from a t'Script'. This can fail if the
 -- script is not recognized as any of the standard output types.
 --
 -- The templates are matched on their exact bytes, as Bitcoin Core matches
@@ -251,7 +247,7 @@ maxWitnessScriptSize = 10000
 -- else: hash the bytes of that script.
 --
 -- Three kinds of script that the @Solver@ of Bitcoin Core classifies are not
--- decoded here, because a 'PublicKey' holds a point of the curve:
+-- decoded here, because a t'PublicKey' holds a point of the curve:
 --
 -- * A pay-to-public-key output, or a multisig output, with a key of the
 --   hybrid form (first byte 0x06 or 0x07). The @Solver@ only checks the size
@@ -326,7 +322,7 @@ opWitnessVersion :: ScriptOp -> Maybe Word8
 opWitnessVersion OP_0 = Just 0
 opWitnessVersion op = fromIntegral <$> eitherToMaybe (scriptOpToInt op)
 
--- | Computes a 'Script' from a standard 'ScriptOutput'. Fails for a value
+-- | Computes a t'Script' from a standard 'ScriptOutput'. Fails for a value
 -- that no script can express: a 'PayMulSig' whose required count is not
 -- between 1 and its number of keys, or with more than 'maxMultisigKeys' keys,
 -- and a 'PayWitness' whose version is not 1 to 16 or whose program is not 2
@@ -382,7 +378,7 @@ encodeOutput s =
     -- Provably unspendable output
     (DataCarrier ds) -> Right $ OP_RETURN : map opPushData ds
 
--- | The 'Script' of a 'ScriptOutput' is the binary form. Writing a value that
+-- | The t'Script' of a 'ScriptOutput' is the binary form. Writing a value that
 -- 'encodeOutput' rejects fails with an 'error' call, since 'serialize'
 -- cannot report a failure.
 instance Serial ScriptOutput where
@@ -472,8 +468,8 @@ matchPayMulSig (Script ops) = case splitAt (length ops - 2) ops of
 opMultisigCount :: ScriptOp -> Maybe Int
 opMultisigCount op = case op of
   OP_PUSHDATA bs OPCODE
-    | B.length bs == 1,
-      let n = fromIntegral (B.head bs),
+    | [b] <- B.unpack bs,
+      let n = fromIntegral b,
       n > 16 && n <= maxMultisigKeys ->
         Just n
   _ -> eitherToMaybe $ scriptOpToInt op
@@ -611,7 +607,7 @@ decodeSimpleInputFor net rdm ops = case (rdm, ops) of
   where
     f = sigOp net
 
--- | Heuristic to decode a 'ScriptInput' from a 'Script'. This function fails if
+-- | Heuristic to decode a 'ScriptInput' from a t'Script'. This function fails if
 -- the script can not be parsed as a standard script input.
 --
 -- A script whose last element is a standard output script is the input of a
@@ -623,9 +619,9 @@ decodeSimpleInputFor net rdm ops = case (rdm, ops) of
 -- What this function reads is the standard form that nodes relay, not every
 -- input that a block may hold:
 --
--- * A signature must be a 'TxSignature': strict DER, a low S value and a
+-- * A signature must be a t'TxSignature': strict DER, a low S value and a
 --   defined hash type. An input with a signature that is valid by consensus
---   alone does not decode. See 'TxSignature'.
+--   alone does not decode. See t'TxSignature'.
 --
 -- * The redeem script must be in the form that 'encodeOutput' writes, byte
 --   for byte, so that 'Haskoin.Address.inputAddress' is always the hash of
@@ -684,7 +680,7 @@ encodeInput net s = case s of
   NestedWitnessInput o ->
     Script [opPushData $ encodeSerial o]
 
--- | Encode a standard 'SimpleInput' into opcodes as an input 'Script'.
+-- | Encode a standard 'SimpleInput' into opcodes as an input t'Script'.
 encodeSimpleInput :: Network -> SimpleInput -> Script
 encodeSimpleInput net s =
   Script $

@@ -214,17 +214,19 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Base64 (decodeBase64Untyped, encodeBase64')
 import Data.Char (toUpper)
-import Data.List (find, minimumBy, nubBy, stripPrefix)
+import Data.List (find, nubBy, stripPrefix)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, mapMaybe, maybeToList)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (comparing)
 import Data.Serialize qualified as S
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash (Hash160, addressHash, doubleSHA256, ripemd160, sha256)
 import Haskoin.Crypto.Keys.Common
-import Haskoin.Crypto.Keys.Extended
+import Haskoin.Crypto.Keys.Extended hiding ((:|))
 import Haskoin.Crypto.Signature (hashToMsg, verifyHashSig)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Data
@@ -237,7 +239,6 @@ import Haskoin.Transaction.Segwit (isSegwit)
 import Haskoin.Transaction.Taproot
 import Haskoin.Util
 import Numeric (showHex)
-import Text.Read (readMaybe)
 
 {- A PSBT -}
 
@@ -516,8 +517,11 @@ hasSignatures m = hasPartialSignatures m || isFinal m || any ((`elem` [tapKeySig
 setInputSequence :: Int -> Word32 -> Psbt -> Either String Psbt
 setInputSequence i sequence' psbt = do
   unless (psbt.version == Version2) $ Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
-  unless (i >= 0 && i < length psbt.inputs) $ Left ("The PSBT has no input " <> show i)
-  when (hasSignatures (psbt.inputs !! i)) $ Left ("Input " <> show i <> " is signed already: its sequence may not change")
+  input <- case drop i psbt.inputs of
+    m : _ | i >= 0 -> Right m
+    _ -> Left ("The PSBT has no input " <> show i)
+  when (hasSignatures input) $
+    Left ("Input " <> show i <> " is signed already: its sequence may not change")
   let inputs = [if j == i then insertPlainField sequenceType (word32le sequence') m else m | (j, m) <- zip [0 ..] psbt.inputs]
   tx <- transactionOf psbt.globals inputs psbt.outputs
   return $ Psbt Version2 tx psbt.globals inputs psbt.outputs
@@ -790,6 +794,11 @@ bytesOf n what = BytesParser $ \bytes ->
     then Left ("The PSBT ends inside " <> what)
     else Right (B.splitAt n bytes)
 
+-- | Read one byte, or fail at the end of the bytes.
+byteOf :: String -> BytesParser Word8
+byteOf what = BytesParser $ \bytes ->
+  maybe (Left ("The PSBT ends inside " <> what)) Right (B.uncons bytes)
+
 -- | All the bytes left
 restOf :: BytesParser ByteString
 restOf = BytesParser $ \bytes -> Right (bytes, B.empty)
@@ -799,7 +808,7 @@ restOf = BytesParser $ \bytes -> Right (bytes, B.empty)
 -- Bitcoin Core reads it
 compactSizeOf :: String -> BytesParser Word64
 compactSizeOf what = do
-  first' <- B.head <$> bytesOf 1 what
+  first' <- byteOf what
   case first' of
     0xfd -> longer 2 0xfd
     0xfe -> longer 4 0x10000
@@ -835,7 +844,7 @@ mapOf what = go Map.empty
           keyBytes <- bytesOf keyLength what
           either refuse return (checkKeyType what keyBytes)
           value <- sizedBytes what
-          let key = Key (B.head keyBytes) (B.tail keyBytes)
+          key <- maybe (refuse (capital what <> " has an empty key")) (return . uncurry Key) (B.uncons keyBytes)
           when (Map.member key m) $
             refuse (capital what <> " has the key " <> showKey key <> " twice")
           go (Map.insert key value m)
@@ -962,8 +971,8 @@ lockTimeOf globals inputs = do
   case () of
     _
       | null asking -> Right fallback
-      | length heights == length asking -> Right (maximum heights)
-      | length times == length asking -> Right (maximum times)
+      | length heights == length asking, h : hs <- heights -> Right (foldl' max h hs)
+      | length times == length asking, t : ts <- times -> Right (foldl' max t ts)
       | otherwise -> Left "No lock time fits every input: some require a height, others a time"
 
 -- | A field a map must have, decoded. Its absence, or a value out of shape,
@@ -1104,44 +1113,55 @@ isCompressedKeyBytes bytes = B.length bytes == 33 && isPublicKeyBytes bytes
 -- a master key, which has no parent fingerprint and the child number 0:
 -- Bitcoin Core reads no other key of depth 0 (@CExtPubKey::Decode@).
 isXpubBytes :: ByteString -> Bool
-isXpubBytes bytes = B.length bytes == 78 && isCompressedKeyBytes (B.drop 45 bytes) && (depth /= 0 || B.all (== 0) parentAndChild)
-  where
-    depth = B.index bytes 4
-    parentAndChild = B.take 8 (B.drop 5 bytes)
+isXpubBytes bytes = case B.uncons (B.drop 4 bytes) of
+  Just (depth, rest) ->
+    B.length bytes == 78
+      && isCompressedKeyBytes (B.drop 45 bytes)
+      && (depth /= 0 || B.all (== 0) (B.take 8 rest))
+  -- too short to be an extended key, as the test of its length says too
+  Nothing -> False
 
 -- | Whether the bytes are a signature as a script holds one: in the
 -- encoding BIP 66 requires, with its sighash byte last. This is
--- @IsValidSignatureEncoding@ of Bitcoin Core (script/interpreter.cpp),
+-- @IsValidSignatureEncoding@ of Bitcoin Core (@script\/interpreter.cpp@),
 -- line for line. It checks the shape of the bytes, not the range of the
 -- two numbers.
 isSignatureEncoding :: ByteString -> Bool
-isSignatureEncoding sig =
+isSignatureEncoding sig = isJust $ do
+  let size = B.length sig
+      -- a byte past the end gives 'Nothing', so that the encoding is
+      -- invalid, never a byte made up; the size bounds come first anyway
+      byte = B.indexMaybe sig
   -- Minimum and maximum size
-  size >= 9
-    && size <= 73
-    -- A signature is of type 0x30 (compound)
-    && at 0 == 0x30
-    -- The length covers the entire signature, without the sighash byte
-    && fromIntegral (at 1) == size - 3
-    -- The length of the S element is still inside the signature
-    && 5 + lenR < size
-    -- The lengths of the two elements add up to the signature
-    && lenR + lenS + 7 == size
-    -- R is an integer, not empty, not negative, with no needless zero byte
-    && at 2 == 0x02
-    && lenR /= 0
-    && at 4 .&. 0x80 == 0
-    && not (lenR > 1 && at 4 == 0x00 && at 5 .&. 0x80 == 0)
-    -- S is an integer, not empty, not negative, with no needless zero byte
-    && at (lenR + 4) == 0x02
-    && lenS /= 0
-    && at (lenR + 6) .&. 0x80 == 0
-    && not (lenS > 1 && at (lenR + 6) == 0x00 && at (lenR + 7) .&. 0x80 == 0)
-  where
-    size = B.length sig
-    at = B.index sig
-    lenR = fromIntegral (at 3) :: Int
-    lenS = fromIntegral (at (5 + lenR)) :: Int
+  guard (size >= 9 && size <= 73)
+  -- A signature is of type 0x30 (compound)
+  b0 <- byte 0
+  guard (b0 == 0x30)
+  -- The length covers the entire signature, without the sighash byte
+  b1 <- byte 1
+  guard (fromIntegral b1 == size - 3)
+  -- The length of the S element is still inside the signature
+  lenR <- fromIntegral <$> byte 3
+  guard (5 + lenR < size)
+  -- The lengths of the two elements add up to the signature
+  lenS <- fromIntegral <$> byte (5 + lenR)
+  guard (lenR + lenS + 7 == size)
+  -- R is an integer, not empty, not negative, with no needless zero byte
+  b2 <- byte 2
+  guard (b2 == 0x02)
+  guard (lenR /= (0 :: Int))
+  b4 <- byte 4
+  b5 <- byte 5
+  guard (b4 .&. 0x80 == 0)
+  guard (not (lenR > 1 && b4 == 0x00 && b5 .&. 0x80 == 0))
+  -- S is an integer, not empty, not negative, with no needless zero byte
+  sTag <- byte (lenR + 4)
+  guard (sTag == 0x02)
+  guard (lenS /= (0 :: Int))
+  s0 <- byte (lenR + 6)
+  s1 <- byte (lenR + 7)
+  guard (s0 .&. 0x80 == 0)
+  guard (not (lenS > 1 && s0 == 0x00 && s1 .&. 0x80 == 0))
 
 -- The unsigned transaction is checked apart, by 'unsignedTxOf', and the
 -- version by 'versionOf'
@@ -1162,7 +1182,7 @@ globalFields =
     -- the fifth byte of the key
     xpubValue keyData value = do
       derivation <- decodeDerivation value
-      unless (length (pathToList derivation.path) == fromIntegral (B.index keyData 4)) $
+      unless (Just (length (pathToList derivation.path)) == (fromIntegral <$> B.indexMaybe keyData 4)) $
         Left "has a path that is not as deep as the key"
     countValue value = () <$ decodeCount value
     flagsValue value = unless (B.length value == 1) $ Left "is not a byte of flags"
@@ -1222,8 +1242,9 @@ inputFields =
     -- id flag is let through here, since the decoder knows no network; the
     -- signer and the finalizer check it.
     partialSigValue value =
-      unless (isSignatureEncoding value && not (isSigHashUnknown (fromIntegral (B.last value)))) $
-        Left "is not a signature in the encoding of BIP 66 with a defined sighash byte"
+      let definedSigHash = maybe False (not . isSigHashUnknown . fromIntegral . snd) (B.unsnoc value)
+       in unless (isSignatureEncoding value && definedSigHash) $
+            Left "is not a signature in the encoding of BIP 66 with a defined sighash byte"
     txOutValue value = () <$ (decodeTxOut value :: Either String TxOut)
     witnessValue value = () <$ decodeWitness value
     txHashValue value = () <$ decodeTxHash value
@@ -1393,6 +1414,9 @@ insertDerivation t public derivation = Map.insert (Key t (encodeSerial public)) 
 inputDerivations :: PsbtMap -> Either String [(PublicKey, Derivation)]
 inputDerivations = derivationsOf inDerivationType
 
+-- | Adds a PSBT_IN_BIP32_DERIVATION record (0x06): the fingerprint and path from which a public key of the
+-- input derives (BIP 174). An updater adds one per key of the input that a signer may hold; 'xPrvSigner'
+-- finds its keys through them. Replaces the record of the same key.
 insertInputDerivation :: PublicKey -> Derivation -> PsbtMap -> PsbtMap
 insertInputDerivation = insertDerivation inDerivationType
 
@@ -1402,6 +1426,9 @@ insertInputDerivation = insertDerivation inDerivationType
 outputDerivations :: PsbtMap -> Either String [(PublicKey, Derivation)]
 outputDerivations = derivationsOf outDerivationType
 
+-- | Adds a PSBT_OUT_BIP32_DERIVATION record (0x02): the fingerprint and path of a public key of the output
+-- (BIP 174). An updater adds it for change; it is a claim, as 'outputDerivations' says. Replaces the record of
+-- the same key.
 insertOutputDerivation :: PublicKey -> Derivation -> PsbtMap -> PsbtMap
 insertOutputDerivation = insertDerivation outDerivationType
 
@@ -1414,6 +1441,10 @@ xpubRecords net m =
     derivation <- first (("The value of the key " <> showKey key <> " ") <>) (decodeDerivation value)
     return $ (\xpub -> (xpub, derivation)) <$> eitherToMaybe (unmarshal net key.keyData)
 
+-- | Adds a PSBT_GLOBAL_XPUB record (0x01) to the global map: an extended public key, written for the network
+-- given, with the fingerprint and path of its derivation (BIP 174). An updater adds one for each account key
+-- that signers need to recognise their inputs and change; the field is optional. Replaces the record of the
+-- same key.
 insertXpubRecord :: Network -> XPubKey -> Derivation -> PsbtMap -> PsbtMap
 insertXpubRecord net xpub derivation = Map.insert (Key xpubType (marshal net xpub)) (encodeDerivation derivation)
 
@@ -1433,6 +1464,10 @@ deletePlainField t = Map.delete (Key t B.empty)
 nonWitnessUtxo :: PsbtMap -> Either String (Maybe Tx)
 nonWitnessUtxo = traverse (first ("The previous transaction " <>) . decodeTx) . plainField nonWitnessUtxoType
 
+-- | Sets PSBT_IN_NON_WITNESS_UTXO (0x00): the whole transaction the input spends from (BIP 174). An updater
+-- adds it for a coin that is not SegWit, where it is the only proof of the amount. Bitcoin Core adds it for a
+-- SegWit version 0 coin too, and the signers of this module want it there ('requirePreviousTx'); a Taproot
+-- coin needs only 'insertWitnessUtxo'. Replaces the transaction already there.
 insertNonWitnessUtxo :: Tx -> PsbtMap -> PsbtMap
 insertNonWitnessUtxo = insertPlainField nonWitnessUtxoType . S.encode
 
@@ -1440,6 +1475,9 @@ insertNonWitnessUtxo = insertPlainField nonWitnessUtxoType . S.encode
 witnessUtxo :: PsbtMap -> Either String (Maybe TxOut)
 witnessUtxo = traverse (first ("The witness output " <>) . decodeTxOut) . plainField witnessUtxoType
 
+-- | Sets PSBT_IN_WITNESS_UTXO (0x01): the output a SegWit input spends, alone (BIP 174). An updater adds it
+-- for every SegWit coin; for Taproot it is enough, as the digest of BIP 341 commits to every amount.
+-- Replaces the output already there.
 insertWitnessUtxo :: TxOut -> PsbtMap -> PsbtMap
 insertWitnessUtxo = insertPlainField witnessUtxoType . S.encode
 
@@ -1453,6 +1491,10 @@ partialSignatures = publicKeyRecords partialSigType Right
 hasPartialSignatures :: PsbtMap -> Bool
 hasPartialSignatures = any ((== partialSigType) . (.keyType)) . Map.keys
 
+-- | Adds a PSBT_IN_PARTIAL_SIG record (0x02): an ECDSA signature by the public key given, as it goes in a
+-- script, with its sighash byte last (BIP 174). A signer adds one per key it signs with; the finalizer
+-- removes them all. This does not check the signature: 'signPsbt' is the signer that does. Replaces the
+-- signature of the same key.
 insertPartialSignature :: PublicKey -> ByteString -> PsbtMap -> PsbtMap
 insertPartialSignature public = Map.insert (Key partialSigType (encodeSerial public))
 
@@ -1465,6 +1507,9 @@ deletePartialSignatures = Map.filterWithKey (\key _ -> key.keyType /= partialSig
 sigHashType :: PsbtMap -> Either String (Maybe SigHash)
 sigHashType = traverse (fmap fromIntegral . first ("The sighash type " <>) . decodeWord32le) . plainField sigHashTypeType
 
+-- | Sets PSBT_IN_SIGHASH_TYPE (0x03): the sighash type the input must be signed with (BIP 174). Optional; an
+-- updater sets it to ask for a type other than the default, and 'signPsbt' refuses the PSBT if its signer
+-- does not accept that type. Replaces the type already there.
 insertSigHashType :: SigHash -> PsbtMap -> PsbtMap
 insertSigHashType = insertPlainField sigHashTypeType . word32le . fromIntegral
 
@@ -1485,6 +1530,8 @@ insertScriptField t = insertPlainField t . S.encode
 inputRedeemScript :: PsbtMap -> Either String (Maybe Script)
 inputRedeemScript = scriptField inRedeemScriptType "The redeem script"
 
+-- | Sets PSBT_IN_REDEEM_SCRIPT (0x04): the redeem script of the P2SH coin the input spends (BIP 174),
+-- present when the coin is P2SH, nested SegWit included. Replaces the script already there.
 insertInputRedeemScript :: Script -> PsbtMap -> PsbtMap
 insertInputRedeemScript = insertScriptField inRedeemScriptType
 
@@ -1493,6 +1540,8 @@ insertInputRedeemScript = insertScriptField inRedeemScriptType
 inputWitnessScript :: PsbtMap -> Either String (Maybe Script)
 inputWitnessScript = scriptField inWitnessScriptType "The witness script"
 
+-- | Sets PSBT_IN_WITNESS_SCRIPT (0x05): the witness script of the P2WSH coin the input spends, nested or
+-- not (BIP 174). Replaces the script already there.
 insertInputWitnessScript :: Script -> PsbtMap -> PsbtMap
 insertInputWitnessScript = insertScriptField inWitnessScriptType
 
@@ -1500,6 +1549,9 @@ insertInputWitnessScript = insertScriptField inWitnessScriptType
 finalScriptSig :: PsbtMap -> Maybe ByteString
 finalScriptSig = plainField finalScriptSigType
 
+-- | Sets PSBT_IN_FINAL_SCRIPTSIG (0x07): the input script of a finalized input, as raw bytes (BIP 174). The
+-- finalizer sets it, with 'insertFinalScriptWitness' for a SegWit input; a nested SegWit input has both.
+-- Replaces the script already there.
 insertFinalScriptSig :: ByteString -> PsbtMap -> PsbtMap
 insertFinalScriptSig = insertPlainField finalScriptSigType
 
@@ -1507,6 +1559,8 @@ insertFinalScriptSig = insertPlainField finalScriptSigType
 finalScriptWitness :: PsbtMap -> Either String (Maybe WitnessStack)
 finalScriptWitness = traverse decodeWitness . plainField finalScriptWitnessType
 
+-- | Sets PSBT_IN_FINAL_SCRIPTWITNESS (0x08): the witness of a finalized SegWit input (BIP 174). The
+-- finalizer sets it. Replaces the witness already there.
 insertFinalScriptWitness :: WitnessStack -> PsbtMap -> PsbtMap
 insertFinalScriptWitness = insertPlainField finalScriptWitnessType . encodeWitness
 
@@ -1514,6 +1568,8 @@ insertFinalScriptWitness = insertPlainField finalScriptWitnessType . encodeWitne
 outputRedeemScript :: PsbtMap -> Either String (Maybe Script)
 outputRedeemScript = scriptField outRedeemScriptType "The redeem script"
 
+-- | Sets PSBT_OUT_REDEEM_SCRIPT (0x00): the redeem script of a P2SH output (BIP 174), so that a signer can
+-- recognise change. Replaces the script already there.
 insertOutputRedeemScript :: Script -> PsbtMap -> PsbtMap
 insertOutputRedeemScript = insertScriptField outRedeemScriptType
 
@@ -1521,6 +1577,8 @@ insertOutputRedeemScript = insertScriptField outRedeemScriptType
 outputWitnessScript :: PsbtMap -> Either String (Maybe Script)
 outputWitnessScript = scriptField outWitnessScriptType "The witness script"
 
+-- | Sets PSBT_OUT_WITNESS_SCRIPT (0x01): the witness script of a P2WSH output, nested or not (BIP 174).
+-- Replaces the script already there.
 insertOutputWitnessScript :: Script -> PsbtMap -> PsbtMap
 insertOutputWitnessScript = insertScriptField outWitnessScriptType
 
@@ -1530,6 +1588,9 @@ insertOutputWitnessScript = insertScriptField outWitnessScriptType
 tapKeySig :: PsbtMap -> Either String (Maybe TaprootSignature)
 tapKeySig = optionalField "The key path signature" tapKeySigType decodeTaprootSig
 
+-- | Sets PSBT_IN_TAP_KEY_SIG (0x13): the Schnorr signature of a Taproot input spent by its key path, of 64
+-- bytes, or 65 with a sighash byte other than the default (BIP 371). A signer sets it. Replaces the
+-- signature already there.
 insertTapKeySig :: TaprootSignature -> PsbtMap -> PsbtMap
 insertTapKeySig = insertPlainField tapKeySigType . encodeTaprootSig
 
@@ -1544,6 +1605,9 @@ tapScriptSigs m =
     signature <- first (("The value of the key " <> showKey key <> " ") <>) (decodeTaprootSig value)
     return ((leafKey, leaf), signature)
 
+-- | Adds a PSBT_IN_TAP_SCRIPT_SIG record (0x14): a Schnorr signature for the script path of a Taproot input,
+-- by the x-only key and for the leaf hash given (BIP 371). A signer adds one per key and leaf it signs.
+-- Replaces the signature of the same key and leaf.
 insertTapScriptSig :: PubKey -> Digest SHA256 -> TaprootSignature -> PsbtMap -> PsbtMap
 insertTapScriptSig leafKey leaf signature =
   Map.insert (Key tapScriptSigType (exportXOnlyPubKey leafKey <> BA.convert leaf)) (encodeTaprootSig signature)
@@ -1573,13 +1637,17 @@ tapLeafScriptEntries :: PsbtMap -> [Either String TapLeafScript]
 tapLeafScriptEntries m =
   [ do
       _ <- first (const ("The key " <> showKey key <> " is not a control block")) (decodeControlBlock key.keyData)
-      when (B.null value) $ Left ("The value of the key " <> showKey key <> " has no leaf version")
-      script <- first (("The value of the key " <> showKey key <> " ") <>) (decodeScript (B.init value))
-      return (TapLeafScript key.keyData script (B.last value))
+      (body, version) <-
+        maybe (Left ("The value of the key " <> showKey key <> " has no leaf version")) Right (B.unsnoc value)
+      script <- first (("The value of the key " <> showKey key <> " ") <>) (decodeScript body)
+      return (TapLeafScript key.keyData script version)
   | (key, value) <- Map.toAscList m,
     key.keyType == tapLeafScriptType
   ]
 
+-- | Adds a PSBT_IN_TAP_LEAF_SCRIPT record (0x15): a leaf script that may spend the Taproot input, keyed by the
+-- control block that proves it is in the output key (BIP 371). An updater adds one per leaf a signer may
+-- use. Replaces the record of the same control block.
 insertTapLeafScript :: TapLeafScript -> PsbtMap -> PsbtMap
 insertTapLeafScript leaf =
   Map.insert (Key tapLeafScriptType leaf.controlBlock) (S.encode leaf.script <> B.singleton leaf.leafVersion)
@@ -1626,6 +1694,9 @@ insertTapDerivation t public d = Map.insert (Key t (exportXOnlyPubKey public)) (
 inputTapDerivations :: PsbtMap -> Either String [(PubKey, TapDerivation)]
 inputTapDerivations = tapDerivationsOf inTapDerivationType
 
+-- | Adds a PSBT_IN_TAP_BIP32_DERIVATION record (0x16): how an x-only key of a Taproot input derives, and the
+-- hashes of the leaves it appears in, none for the internal key (BIP 371). An updater adds one per key a
+-- signer may hold. Replaces the record of the same key.
 insertInputTapDerivation :: PubKey -> TapDerivation -> PsbtMap -> PsbtMap
 insertInputTapDerivation = insertTapDerivation inTapDerivationType
 
@@ -1635,6 +1706,9 @@ insertInputTapDerivation = insertTapDerivation inTapDerivationType
 outputTapDerivations :: PsbtMap -> Either String [(PubKey, TapDerivation)]
 outputTapDerivations = tapDerivationsOf outTapDerivationType
 
+-- | Adds a PSBT_OUT_TAP_BIP32_DERIVATION record (0x07): how an x-only key of a Taproot output derives, and the
+-- leaves it appears in (BIP 371). A claim, as for 'insertOutputDerivation'. Replaces the record of the same
+-- key.
 insertOutputTapDerivation :: PubKey -> TapDerivation -> PsbtMap -> PsbtMap
 insertOutputTapDerivation = insertTapDerivation outTapDerivationType
 
@@ -1650,6 +1724,8 @@ insertXOnlyKeyField t = insertPlainField t . exportXOnlyPubKey
 inputTapInternalKey :: PsbtMap -> Either String (Maybe PubKey)
 inputTapInternalKey = xOnlyKeyField inTapInternalKeyType "The internal key"
 
+-- | Sets PSBT_IN_TAP_INTERNAL_KEY (0x17): the x-only internal key of the Taproot coin the input spends
+-- (BIP 371). An updater sets it so that a signer can spend by the key path. Replaces the key already there.
 insertInputTapInternalKey :: PubKey -> PsbtMap -> PsbtMap
 insertInputTapInternalKey = insertXOnlyKeyField inTapInternalKeyType
 
@@ -1658,6 +1734,9 @@ insertInputTapInternalKey = insertXOnlyKeyField inTapInternalKeyType
 inputTapMerkleRoot :: PsbtMap -> Either String (Maybe (Digest SHA256))
 inputTapMerkleRoot = optionalField "The Merkle root" tapMerkleRootType (maybe (Left "is not a 32-byte hash") Right . digestOf)
 
+-- | Sets PSBT_IN_TAP_MERKLE_ROOT (0x18): the root of the script tree of the Taproot coin the input spends
+-- (BIP 371), absent when the coin has no script tree. A key path signer tweaks the internal key with it.
+-- Replaces the root already there.
 insertInputTapMerkleRoot :: Digest SHA256 -> PsbtMap -> PsbtMap
 insertInputTapMerkleRoot = insertPlainField tapMerkleRootType . BA.convert
 
@@ -1665,6 +1744,8 @@ insertInputTapMerkleRoot = insertPlainField tapMerkleRootType . BA.convert
 outputTapInternalKey :: PsbtMap -> Either String (Maybe PubKey)
 outputTapInternalKey = xOnlyKeyField outTapInternalKeyType "The internal key"
 
+-- | Sets PSBT_OUT_TAP_INTERNAL_KEY (0x05): the x-only internal key of a Taproot output (BIP 371). Replaces the
+-- key already there.
 insertOutputTapInternalKey :: PubKey -> PsbtMap -> PsbtMap
 insertOutputTapInternalKey = insertXOnlyKeyField outTapInternalKeyType
 
@@ -1673,6 +1754,9 @@ insertOutputTapInternalKey = insertXOnlyKeyField outTapInternalKeyType
 outputTapTree :: PsbtMap -> Either String (Maybe [TapLeaf])
 outputTapTree = optionalField "The script tree" outTapTreeType decodeTapTree
 
+-- | Sets PSBT_OUT_TAP_TREE (0x06): the script tree of a Taproot output, as its leaves depth first, each with
+-- its depth, leaf version and script (BIP 371). Absent when the output has no script tree. The leaves are
+-- written as given; 'tapTreeFromLeaves' checks that they form a tree. Replaces the tree already there.
 insertOutputTapTree :: [TapLeaf] -> PsbtMap -> PsbtMap
 insertOutputTapTree leaves = insertPlainField outTapTreeType (B.concat (encodeLeaf <$> leaves))
   where
@@ -1695,8 +1779,8 @@ parseTapTree scriptOf = parseAll leaves "a script tree"
         then return []
         else do
           BytesParser (\_ -> Right ((), rest)) -- put the bytes back
-          depth <- B.head <$> bytesOf 1 "a script tree"
-          version <- B.head <$> bytesOf 1 "a script tree"
+          depth <- byteOf "a script tree"
+          version <- byteOf "a script tree"
           scriptBytes <- sizedBytes "a script tree"
           script <- either refuse return (scriptOf scriptBytes)
           (TapLeaf depth version script :) <$> leaves
@@ -1732,6 +1816,11 @@ txModifiable = optionalField "The modifiable flags" txModifiableType decodeFlags
       [byte] -> Right $ Modifiable (testBit byte 0) (testBit byte 1) (testBit byte 2) (byte .&. 0xf8)
       _ -> Left "are not one byte"
 
+-- | Sets PSBT_GLOBAL_TX_MODIFIABLE (0x06), the flags of a PSBT of version 2 that say whether inputs and outputs
+-- may still be added (BIP 370). A creator sets them; 'addInput' and 'addOutput' obey them, the signer
+-- narrows them ('afterSignature'), and a constructor removes the field with 'deleteTxModifiable' once
+-- nothing is to be added. Version 0 has no
+-- such field. Replaces the flags already there.
 insertTxModifiable :: Modifiable -> PsbtMap -> PsbtMap
 insertTxModifiable flags = insertPlainField txModifiableType (B.singleton byte)
   where
@@ -1754,6 +1843,10 @@ fallbackLockTime = optionalField "The fallback lock time" fallbackLockTimeType d
 requiredTimeLockTime :: PsbtMap -> Either String (Maybe Word32)
 requiredTimeLockTime = optionalField "The required time lock time" requiredTimeType decodeWord32le
 
+-- | Sets PSBT_IN_REQUIRED_TIME_LOCKTIME (0x11) of an input of version 2: the least Unix time the input
+-- requires as the lock time (BIP 370). Present only when the input needs a time lock, such as for
+-- @OP_CHECKLOCKTIMEVERIFY@; 'decodePsbt' refuses a value below 500000000, as BIP 370 does. Replaces the
+-- value already there.
 insertRequiredTimeLockTime :: Word32 -> PsbtMap -> PsbtMap
 insertRequiredTimeLockTime = insertPlainField requiredTimeType . word32le
 
@@ -1762,6 +1855,9 @@ insertRequiredTimeLockTime = insertPlainField requiredTimeType . word32le
 requiredHeightLockTime :: PsbtMap -> Either String (Maybe Word32)
 requiredHeightLockTime = optionalField "The required height lock time" requiredHeightType decodeWord32le
 
+-- | Sets PSBT_IN_REQUIRED_HEIGHT_LOCKTIME (0x12) of an input of version 2: the least block height the input
+-- requires as the lock time (BIP 370). Present only when the input needs a height lock; 'decodePsbt'
+-- refuses a value that is 0 or 500000000 and more, as BIP 370 does. Replaces the value already there.
 insertRequiredHeightLockTime :: Word32 -> PsbtMap -> PsbtMap
 insertRequiredHeightLockTime = insertPlainField requiredHeightType . word32le
 
@@ -1801,6 +1897,10 @@ proprietaryOf key
 lookupProprietary :: ByteString -> Word64 -> PsbtMap -> Maybe ByteString
 lookupProprietary identifier subtype = Map.lookup (proprietaryKey (Proprietary identifier subtype B.empty))
 
+-- | Sets the proprietary field (type 0xFC) of the identifier and subtype given, with no data after the
+-- subtype in its key, to the value given (BIP 174). Use it for fields of one's own software, which others
+-- pass through untouched; 'proprietaryKey' builds a key with data after the subtype. Replaces the value
+-- already there.
 insertProprietary :: ByteString -> Word64 -> ByteString -> PsbtMap -> PsbtMap
 insertProprietary identifier subtype = Map.insert (proprietaryKey (Proprietary identifier subtype B.empty))
 
@@ -1850,7 +1950,7 @@ acceptsSigHash signer sighash =
   withoutForkId sighash `elem` map withoutForkId signer.acceptedSigHashes
   where
     withoutForkId = (.&. complement forkIdBit)
-    forkIdBit = fromIntegral (fromEnum SIGHASH_FORKID)
+    forkIdBit = fromIntegral (sigHashFlagValue SIGHASH_FORKID)
 
 -- | A signer that holds one private key, for the records of its public
 -- key and for the hash of its public key in either form. It wants the
@@ -1883,7 +1983,7 @@ xPrvSigner xprv originM =
   Signer
     { keyOfRecord = \public derivation -> do
         path <- relative derivation
-        secret <- (.key) <$> eitherToMaybe (tryDerivePath path xprv)
+        secret <- (.key) <$> eitherToMaybe (derivePath path xprv)
         guard (public.point == derivePubKey secret)
         return secret,
       keyOfHash = const Nothing,
@@ -2225,18 +2325,19 @@ scriptKeyHashes = \case
 -- of its value, and nothing is asked of the control block, nor of the 32
 -- bytes of the key. BIP 342 gives the script its meaning for the leaf
 -- version 0xc0 only.
-singleKeyLeaves :: PsbtMap -> Map ByteString [ByteString]
+singleKeyLeaves :: PsbtMap -> Map ByteString (NonEmpty ByteString)
 singleKeyLeaves m =
   Map.fromListWith
     (<>)
-    [ (B.init value, [key.keyData])
+    [ (script, key.keyData :| [])
     | (key, value) <- Map.toAscList m,
       key.keyType == tapLeafScriptType,
       -- The push of 32 bytes, OP_CHECKSIG, and the leaf version
       B.length value == 35,
-      B.head value == 0x20,
-      B.index value 33 == 0xac,
-      B.last value == tapscriptLeafVersion
+      Just (script, version) <- [B.unsnoc value],
+      B.take 1 value == B.singleton 0x20,
+      B.indexMaybe value 33 == Just 0xac,
+      version == tapscriptLeafVersion
     ]
 
 -- | The 32 bytes of the key of a script of 'singleKeyLeaves'
@@ -2275,7 +2376,7 @@ signaturesUse sighash m
   where
     valuesOf types = [value | (key, value) <- Map.toAscList m, key.keyType `elem` types]
     taprootSignatures = valuesOf [tapKeySigType, tapScriptSigType]
-    ofType value = not (B.null value) && fromIntegral (B.last value) == sighash
+    ofType value = maybe False ((== sighash) . fromIntegral . snd) (B.unsnoc value)
 
 -- | The error for a sighash type the signer does not accept
 notAcceptedSigHash :: SigHash -> String
@@ -2776,12 +2877,16 @@ finalTaproot hashesM i m coin = do
 -- for each leaf would take time by the product of two numbers that whoever
 -- wrote the PSBT chooses.
 smallestSignedLeaf :: PsbtMap -> Maybe (ByteString, ByteString, ByteString)
-smallestSignedLeaf m
-  | null signed = Nothing
-  | otherwise = Just (minimumBy (comparing (\(_, control, _) -> B.length control)) signed)
+smallestSignedLeaf m =
+  firstSmallest (comparing (\(_, control, _) -> B.length control)) <$> NE.nonEmpty signed
   where
     signed =
-      [ (script, minimumBy (comparing B.length <> compare) controls, signature)
+      [ (script, firstSmallest (comparing B.length <> compare) controls, signature)
       | (script, controls) <- Map.toAscList (singleKeyLeaves m),
         Just signature <- [Map.lookup (tapScriptSigKey (leafKeyBytes script) (leafHashBytes tapscriptLeafVersion script)) m]
       ]
+
+-- | The first of the smallest elements of a list that is not empty, as
+-- 'Data.List.minimumBy' gives it.
+firstSmallest :: (a -> a -> Ordering) -> NonEmpty a -> a
+firstSmallest cmp (x :| xs) = foldl' (\a b -> if cmp a b == GT then b else a) x xs

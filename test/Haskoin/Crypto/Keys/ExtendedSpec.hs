@@ -19,7 +19,7 @@ import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
-import Data.Maybe (fromJust, isJust, isNothing)
+import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Ord (comparing)
 import Data.String (fromString)
 import Data.String.Conversions (cs)
@@ -29,14 +29,14 @@ import Data.Word (Word32, Word8)
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
-import Haskoin.Script
+import Haskoin.Network.Data (Network)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
-import Test.HUnit
-import Test.Hspec
+import Test.HUnit hiding (path)
+import Test.Hspec hiding (after, before)
 import Test.Hspec.QuickCheck
-import Test.QuickCheck hiding ((.&.))
+import Test.QuickCheck hiding ((.&.), reason)
 import Text.Read (readMaybe)
 
 -- | The order of two paths by their index lists: the shorter list first, then
@@ -53,7 +53,8 @@ identityTests =
           ReadBox arbitraryHardPath,
           ReadBox arbitrarySoftPath,
           ReadBox arbitraryParsedPath,
-          ReadBox arbitraryBip32PathIndex
+          ReadBox arbitraryBip32PathIndex,
+          ReadBox arbitraryPathIndex
         ],
       jsonTests =
         [ JsonBox arbitraryDerivPath,
@@ -98,8 +99,8 @@ spec = do
   describe "bip32 test vector 4: private keys with leading zeros" $
     forM_ vector4 $ \(path, xpubText, xprvText) ->
       it ("chain " <> path) $ do
-        let m = makeXPrvKey (fromJust (decodeHex m4))
-            k = derivePath ((.get) (fromJust (parsePath path))) m
+        let m = makeXPrvKey' (fromJust (decodeHex m4))
+            k = derivePath' ((.get) (fromJust (parsePath path))) m
         xPrvExport btc k `shouldBe` xprvText
         xPubExport btc (deriveXPubKey k) `shouldBe` xpubText
   describe "bip32 test vector 5: invalid extended keys" $
@@ -193,18 +194,18 @@ spec = do
         `shouldSatisfy` either ("bytes left over" `isInfixOf`) (const False)
   describe "Master key" $ do
     it "has depth 0, no parent and index 0" $ do
-      let m = makeXPrvKey (fromJust (decodeHex m1))
+      let m = makeXPrvKey' (fromJust (decodeHex m1))
       m.depth `shouldBe` 0
       m.parent `shouldBe` "00000000"
       m.index `shouldBe` 0
     -- BIP32: the seed is "between 128 and 512 bits", that is 16 to 64 bytes
-    let badSeed = DerivationException "Invalid seed: its length must be between 16 and 64 bytes"
+    let badSeed = Left "Invalid seed: its length must be between 16 and 64 bytes"
     it "is made from the 16-byte seed of BIP32 test vector 1" $
-      xPrvExport btc (makeXPrvKey (hex "000102030405060708090a0b0c0d0e0f")) `shouldBe` xprv1Text
+      xPrvExport btc (makeXPrvKey' (hex "000102030405060708090a0b0c0d0e0f")) `shouldBe` xprv1Text
     it "is made from the 64-byte seed of BIP32 test vector 2" $
       xPrvExport
         btc
-        ( makeXPrvKey
+        ( makeXPrvKey'
             ( hex
                 "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a2\
                 \9f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542"
@@ -212,37 +213,34 @@ spec = do
         )
         `shouldBe` "xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U"
     it "is not made from a seed of 15 bytes" $
-      evaluate (makeXPrvKey (B.replicate 15 1)) `shouldThrow` (== badSeed)
+      fmap (.depth) (makeXPrvKey (B.replicate 15 1)) `shouldBe` badSeed
     it "is not made from a seed of 65 bytes" $
-      evaluate (makeXPrvKey (B.replicate 65 1)) `shouldThrow` (== badSeed)
+      fmap (.depth) (makeXPrvKey (B.replicate 65 1)) `shouldBe` badSeed
     it "is not made from an empty seed" $
-      evaluate (makeXPrvKey B.empty) `shouldThrow` (== badSeed)
+      fmap (.depth) (makeXPrvKey B.empty) `shouldBe` badSeed
   describe "Showing an extended private key" $
     -- The master key of vector 1 has fingerprint 3442193e; its hardened
     -- child 7 has index 2^31 + 7 = 2147483655
     it "shows the depth, parent and index but not the chain code or the key" $ do
-      let m = makeXPrvKey (fromJust (decodeHex m1))
+      let m = makeXPrvKey' (fromJust (decodeHex m1))
       show m `shouldBe` "XPrvKey {depth = 0, parent = \"00000000\", index = 0, chain = <redacted>, key = <redacted>}"
-      show (hardSubKey m 7) `shouldBe` "XPrvKey {depth = 1, parent = \"3442193e\", index = 2147483655, chain = <redacted>, key = <redacted>}"
+      show (hardSubKey' m 7)
+        `shouldBe` "XPrvKey {depth = 1, parent = \"3442193e\", index = 2147483655, \
+                   \chain = <redacted>, key = <redacted>}"
       show (Just m) `shouldBe` "Just (XPrvKey {depth = 0, parent = \"00000000\", index = 0, chain = <redacted>, key = <redacted>})"
   describe "Derivation depth" $ do
-    let m = makeXPrvKey (fromJust (decodeHex m1))
+    let m = makeXPrvKey' (fromJust (decodeHex m1))
         atDepth255 = XPrvKey 255 m.parent m.index m.chain m.key
-        tooDeep = DerivationException "Maximum derivation depth exceeded"
-        hardIndex = DerivationException "Invalid child derivation index"
+        tooDeep = Left "Maximum derivation depth exceeded"
     it "a child is one level deeper than its parent" $ do
-      (prvSubKey m 0).depth `shouldBe` 1
-      (hardSubKey m 0).depth `shouldBe` 1
-      (pubSubKey (deriveXPubKey m) 0).depth `shouldBe` 1
-      (derivePath (Deriv :| 0 :/ 1 :/ 2 :: DerivPath) m).depth `shouldBe` 3
+      (prvSubKey' m 0).depth `shouldBe` 1
+      (hardSubKey' m 0).depth `shouldBe` 1
+      (pubSubKey' (deriveXPubKey m) 0).depth `shouldBe` 1
+      (derivePath' (Deriv :| idx 0 :/ idx 1 :/ idx 2 :: DerivPath) m).depth `shouldBe` 3
     it "refuses to derive a child of a key at depth 255" $ do
-      evaluate (prvSubKey atDepth255 0) `shouldThrow` (== tooDeep)
-      evaluate (hardSubKey atDepth255 0) `shouldThrow` (== tooDeep)
-      evaluate (pubSubKey (deriveXPubKey atDepth255) 0) `shouldThrow` (== tooDeep)
-    it "refuses a child index with the hard bit set with a DerivationException" $ do
-      evaluate (prvSubKey m 0x80000000) `shouldThrow` (== hardIndex)
-      evaluate (hardSubKey m 0x80000000) `shouldThrow` (== hardIndex)
-      evaluate (pubSubKey (deriveXPubKey m) 0x80000000) `shouldThrow` (== hardIndex)
+      fmap (.depth) (prvSubKey atDepth255 (idx 0)) `shouldBe` tooDeep
+      fmap (.depth) (hardSubKey atDepth255 (idx 0)) `shouldBe` tooDeep
+      fmap (.depth) (pubSubKey (deriveXPubKey atDepth255) (idx 0)) `shouldBe` tooDeep
     -- The depth is one byte, so a master key has descendants down to depth
     -- 255 and no further
     let steps n = concat (replicate n "/0")
@@ -261,125 +259,132 @@ spec = do
     it "applyPath gives an error value for one step from a key at depth 255" $
       applyPath "m/0" (XPrv atDepth255 btc)
         `shouldBe` Left "applyPath: Maximum derivation depth exceeded"
-    it "tryDerivePath derives what derivePath derives" $
+    it "derivePath derives what derivePath derives" $
       -- BIP32 test vector 1, chain m/0'/1
-      fmap (xPrvExport btc) (tryDerivePath (Deriv :| 0 :/ 1 :: DerivPath) m)
+      fmap (xPrvExport btc) (derivePath (Deriv :| idx 0 :/ idx 1 :: DerivPath) m)
         `shouldBe` Right "xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs"
-    it "tryDerivePath gives an error value for a path of 256 steps from a master key" $
-      tryDerivePath (listToPath (replicate 256 0)) m
+    it "derivePath gives an error value for a path of 256 steps from a master key" $
+      derivePath (listToPath (replicate 256 0)) m
         `shouldBe` Left "Maximum derivation depth exceeded"
-    it "tryDerivePubPath derives what derivePubPath derives" $
+    it "derivePubPath derives what derivePubPath derives" $
       -- BIP32 test vector 2, chain m/0, from the master public key
-      fmap (xPubExport btc) (tryDerivePubPath (Deriv :/ 0) xpub2)
+      fmap (xPubExport btc) (derivePubPath (Deriv :/ idx 0) xpub2)
         `shouldBe` Right "xpub69H7F5d8KSRgmmdJg2KhpAK8SR3DjMwAdkxj3ZuxV27CprR9LgpeyGmXUbC6wb7ERfvrnKZjXoUmmDznezpbZb7ap6r1D3tgFxHmwMkQTPH"
-    it "tryDerivePubPath gives an error value for a path of 256 steps from a master key" $
-      tryDerivePubPath (foldl (:/) Deriv (replicate 256 0)) (deriveXPubKey m)
+    it "derivePubPath gives an error value for a path of 256 steps from a master key" $
+      derivePubPath (foldl (:/) Deriv (replicate 256 (idx 0))) (deriveXPubKey m)
         `shouldBe` Left "Maximum derivation depth exceeded"
-    it "derivePath throws a DerivationException for a path of 256 steps from a master key" $
-      evaluate (derivePath (listToPath (replicate 256 0)) m) `shouldThrow` (== tooDeep)
-    it "the path constructors refuse an index of 2^31 or more" $ do
-      evaluate (Deriv :/ 0x80000000 :: DerivPath) `shouldThrow` (== hardIndex)
-      evaluate (Deriv :| 0x80000000 :: DerivPath) `shouldThrow` (== hardIndex)
-      evaluate (Deriv :| 0xffffffff :: HardPath) `shouldThrow` (== hardIndex)
-      evaluate (Deriv :/ 0xffffffff :: SoftPath) `shouldThrow` (== hardIndex)
     it "the path constructors take the largest index, 2^31 - 1" $ do
-      pathToStr (Deriv :/ 0x7fffffff :: DerivPath) `shouldBe` "/2147483647"
-      pathToStr (Deriv :| 0x7fffffff :: DerivPath) `shouldBe` "/2147483647'"
-      pathToList (Deriv :| 0x7fffffff :: DerivPath) `shouldBe` [0xffffffff]
+      pathToStr (Deriv :/ idx 0x7fffffff :: DerivPath) `shouldBe` "/2147483647"
+      pathToStr (Deriv :| idx 0x7fffffff :: DerivPath) `shouldBe` "/2147483647'"
+      pathToList (Deriv :| idx 0x7fffffff :: DerivPath) `shouldBe` [0xffffffff]
   describe "A single step with an error value" $ do
     -- The forms for a key that the program was given: every failure is a
     -- value. The keys are the ones of BIP32 test vectors 1 and 2.
     let prvAtDepth d = XPrvKey d xprv1.parent xprv1.index xprv1.chain xprv1.key
         tooDeep = Left "Maximum derivation depth exceeded"
-        hardIndex = Left "Invalid child derivation index"
-    it "tryHardSubKey gives chain m/0' of BIP32 test vector 1" $
-      fmap (xPrvExport btc) (tryHardSubKey xprv1 0) `shouldBe` Right v1Chain0hPrv
-    it "tryPrvSubKey gives chain m/0'/1 of BIP32 test vector 1" $
-      fmap (xPrvExport btc) (tryPrvSubKey (fromJust (xPrvImport btc v1Chain0hPrv)) 1)
+    it "hardSubKey gives chain m/0 of BIP32 test vector 1" $
+      fmap (xPrvExport btc) (hardSubKey xprv1 (idx 0)) `shouldBe` Right v1Chain0hPrv
+    it "prvSubKey gives chain m/0'/1 of BIP32 test vector 1" $
+      fmap (xPrvExport btc) (prvSubKey (fromJust (xPrvImport btc v1Chain0hPrv)) (idx 1))
         `shouldBe` Right v1Chain0h1Prv
-    it "tryPubSubKey gives chain m/0 of BIP32 test vector 2" $
-      fmap (xPubExport btc) (tryPubSubKey xpub2 0)
+    it "pubSubKey gives chain m/0 of BIP32 test vector 2" $
+      fmap (xPubExport btc) (pubSubKey xpub2 (idx 0))
         `shouldBe` Right
           "xpub69H7F5d8KSRgmmdJg2KhpAK8SR3DjMwAdkxj3ZuxV27CprR9LgpeyGmXUbC6\
           \wb7ERfvrnKZjXoUmmDznezpbZb7ap6r1D3tgFxHmwMkQTPH"
-    it "tryHardSubKey takes the largest index: chain m/0/2147483647' of BIP32 test vector 2" $ do
+    it "hardSubKey takes the largest index: chain m/0/2147483647 of BIP32 test vector 2" $ do
       let chain0 =
             "xprv9vHkqa6EV4sPZHYqZznhT2NPtPCjKuDKGY38FBWLvgaDx45zo9WQRUT3dKYn\
             \jwih2yJD9mkrocEZXo1ex8G81dwSM1fwqWpWkeS3v86pgKt"
-      fmap (xPrvExport btc) (tryHardSubKey (fromJust (xPrvImport btc chain0)) 0x7fffffff)
+      fmap (xPrvExport btc) (hardSubKey (fromJust (xPrvImport btc chain0)) (idx 0x7fffffff))
         `shouldBe` Right
           "xprv9wSp6B7kry3Vj9m1zSnLvN3xH8RdsPP1Mh7fAaR7aRLcQMKTR2vidYEeEg2m\
           \UCTAwCd6vnxVrcjfy2kRgVsFawNzmjuHc2YmYRmagcEPdU9"
-    it "tryPrvSubKey and tryPubSubKey take the largest index, 2^31 - 1" $ do
+    it "prvSubKey and pubSubKey take the largest index, 2^31 - 1" $ do
       -- a soft child stores its index as given: 2^31 - 1 = 2147483647
-      fmap (.index) (tryPrvSubKey xprv1 0x7fffffff) `shouldBe` Right 2147483647
-      fmap (.index) (tryPubSubKey xpub1 0x7fffffff) `shouldBe` Right 2147483647
-    it "each gives an error value for an index of 2^31" $ do
-      fmap (.index) (tryPrvSubKey xprv1 0x80000000) `shouldBe` hardIndex
-      fmap (.index) (tryPubSubKey xpub1 0x80000000) `shouldBe` hardIndex
-      fmap (.index) (tryHardSubKey xprv1 0x80000000) `shouldBe` hardIndex
+      fmap (.index) (prvSubKey xprv1 (idx 0x7fffffff)) `shouldBe` Right 2147483647
+      fmap (.index) (pubSubKey xpub1 (idx 0x7fffffff)) `shouldBe` Right 2147483647
     it "each gives an error value for a parent at depth 255" $ do
-      fmap (.depth) (tryPrvSubKey (prvAtDepth 255) 0) `shouldBe` tooDeep
-      fmap (.depth) (tryPubSubKey (atDepth 255 xpub1) 0) `shouldBe` tooDeep
-      fmap (.depth) (tryHardSubKey (prvAtDepth 255) 0) `shouldBe` tooDeep
+      fmap (.depth) (prvSubKey (prvAtDepth 255) (idx 0)) `shouldBe` tooDeep
+      fmap (.depth) (pubSubKey (atDepth 255 xpub1) (idx 0)) `shouldBe` tooDeep
+      fmap (.depth) (hardSubKey (prvAtDepth 255) (idx 0)) `shouldBe` tooDeep
     it "each gives the child of a parent at depth 254, which is at depth 255" $ do
-      fmap (.depth) (tryPrvSubKey (prvAtDepth 254) 0) `shouldBe` Right 255
-      fmap (.depth) (tryPubSubKey (atDepth 254 xpub1) 0) `shouldBe` Right 255
-      fmap (.depth) (tryHardSubKey (prvAtDepth 254) 0) `shouldBe` Right 255
-    it "tryPubSubKey gives the address of deriveAddr for a key that has the child" $
+      fmap (.depth) (prvSubKey (prvAtDepth 254) (idx 0)) `shouldBe` Right 255
+      fmap (.depth) (pubSubKey (atDepth 254 xpub1) (idx 0)) `shouldBe` Right 255
+      fmap (.depth) (hardSubKey (prvAtDepth 254) (idx 0)) `shouldBe` Right 255
+    it "pubSubKey gives the address of deriveAddr for a key that has the child" $
       -- BIP32 vector 2: the address of child 0 of the master key, as below
-      fmap (addrToText btc . xPubAddr) (tryPubSubKey xpub2 0)
+      fmap (addrToText btc . xPubAddr) (pubSubKey xpub2 (idx 0))
         `shouldBe` Right (Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ")
-  describe "The address functions without an error value" $ do
-    -- They have no error value to give: what their comments promise for a
-    -- key without the child is a DerivationException, when the address is
-    -- used
+  describe "The address functions with an error value" $ do
     let deep = atDepth 255 xpub1
-        tooDeep = DerivationException "Maximum derivation depth exceeded"
-        hardIndex = DerivationException "Invalid child derivation index"
-        badStart = DerivationException "cycleIndex: invalid index 2147483648"
-        firstIndex = map lst3 . take 1
-        -- Use the first address of a list that has no end
-        useFirst = mapM_ (evaluate . fst3) . take 1
-    it "the address of a child of a key at depth 255 throws a DerivationException" $ do
-      evaluate (fst (deriveAddr deep 0)) `shouldThrow` (== tooDeep)
-      evaluate (fst (deriveWitnessAddr deep 0)) `shouldThrow` (== tooDeep)
-      evaluate (addrToText btc . fst =<< deriveCompatWitnessAddr btc deep 0) `shouldThrow` (== tooDeep)
-    it "the address of the child 2^31 throws a DerivationException" $ do
-      evaluate (fst (deriveAddr xpub1 0x80000000)) `shouldThrow` (== hardIndex)
-      evaluate (fst (deriveWitnessAddr xpub1 0x80000000)) `shouldThrow` (== hardIndex)
-      evaluate (addrToText btc . fst =<< deriveCompatWitnessAddr btc xpub1 0x80000000)
-        `shouldThrow` (== hardIndex)
-    it "the address below a path that ends at depth 255 throws a DerivationException" $
-      evaluate (fst (derivePathAddr (atDepth 254 xpub1) (Deriv :/ 0) 0)) `shouldThrow` (== tooDeep)
-    it "the first address of a list from a key at depth 255 throws a DerivationException" $ do
-      useFirst (deriveAddrs deep 0) `shouldThrow` (== tooDeep)
-      useFirst (deriveWitnessAddrs deep 0) `shouldThrow` (== tooDeep)
-      useFirst (concat (deriveCompatWitnessAddrs btc deep 0)) `shouldThrow` (== tooDeep)
-    it "a list with a start index of 2^31 throws the DerivationException of cycleIndex" $ do
-      evaluate (firstIndex (deriveAddrs xpub1 0x80000000)) `shouldThrow` (== badStart)
-      evaluate (firstIndex (deriveWitnessAddrs xpub1 0x80000000)) `shouldThrow` (== badStart)
-      evaluate (maybe [] firstIndex (deriveCompatWitnessAddrs btc xpub1 0x80000000))
-        `shouldThrow` (== badStart)
-      evaluate (map snd (take 1 (pubSubKeys xpub1 0x80000000))) `shouldThrow` (== badStart)
-      evaluate (map snd (take 1 (prvSubKeys xprv1 0x80000000))) `shouldThrow` (== badStart)
-      evaluate (map snd (take 1 (hardSubKeys xprv1 0x80000000))) `shouldThrow` (== badStart)
+        tooDeep = Left "Maximum derivation depth exceeded"
+        addr = fmap fst
+        firstIndex = fmap (map lst3 . take 1)
+    it "give an error value for the address of a child of a key at depth 255" $ do
+      addr (deriveAddr deep (idx 0)) `shouldBe` tooDeep
+      addr (deriveWitnessAddr deep (idx 0)) `shouldBe` tooDeep
+      addr (deriveCompatWitnessAddr btc deep (idx 0)) `shouldBe` tooDeep
+    it "give an error value for the address below a path that ends at depth 255" $
+      addr (derivePathAddr (atDepth 254 xpub1) (Deriv :/ idx 0) (idx 0)) `shouldBe` tooDeep
+    it "give an error value for a list from a key at depth 255" $ do
+      firstIndex (deriveAddrs deep (idx 0)) `shouldBe` tooDeep
+      firstIndex (deriveWitnessAddrs deep (idx 0)) `shouldBe` tooDeep
+      firstIndex (deriveCompatWitnessAddrs btc deep (idx 0)) `shouldBe` tooDeep
+      fmap (map snd . take 1) (pubSubKeys deep (idx 0)) `shouldBe` tooDeep
+    it "give an error value for an address of SegWit on a network without it" $
+      addr (deriveCompatWitnessAddr bch xpub1 (idx 0)) `shouldBe` Left "No SegWit address on network bch"
   describe "Child index" $ do
-    let m = makeXPrvKey (fromJust (decodeHex m1))
+    let m = makeXPrvKey' (fromJust (decodeHex m1))
     it "a hardened child stores its index with the hard bit set" $ do
-      let k = hardSubKey m 7
+      let k = hardSubKey' m 7
       k.index `shouldBe` 0x80000007
-      xPrvChild k `shouldBe` 7
+      xPrvChild k `shouldBe` idx 7
       xPrvIsHard k `shouldBe` True
-      xPubChild (deriveXPubKey k) `shouldBe` 7
+      xPubChild (deriveXPubKey k) `shouldBe` idx 7
       xPubIsHard (deriveXPubKey k) `shouldBe` True
     it "a soft child stores its index as given" $ do
-      let k = prvSubKey m 7
+      let k = prvSubKey' m 7
       k.index `shouldBe` 7
-      xPrvChild k `shouldBe` 7
+      xPrvChild k `shouldBe` idx 7
       xPrvIsHard k `shouldBe` False
-      xPubChild (deriveXPubKey k) `shouldBe` 7
+      xPubChild (deriveXPubKey k) `shouldBe` idx 7
       xPubIsHard (deriveXPubKey k) `shouldBe` False
+  describe "Index of a path step" $ do
+    it "takes a number below 2^31 at run time and refuses any other" $ do
+      pathIndex 0 `shouldBe` Just (idx 0)
+      pathIndex 0x7fffffff `shouldBe` Just (idx 0x7fffffff)
+      pathIndex 0x80000000 `shouldBe` Nothing
+      pathIndex 0xffffffff `shouldBe` Nothing
+    it "gives its number back" $ do
+      fromPathIndex (idx 44) `shouldBe` 44
+      fromPathIndex (idx 2147483647) `shouldBe` 0x7fffffff
+    it "has the whole range of BIP 32 indices and no more" $ do
+      (minBound :: PathIndex) `shouldBe` idx 0
+      (maxBound :: PathIndex) `shouldBe` idx 0x7fffffff
+    it "splits a child number into its hard bit and its index" $ do
+      splitKeyIndex 44 `shouldBe` (False, idx 44)
+      splitKeyIndex 0x8000002c `shouldBe` (True, idx 44)
+      splitKeyIndex 0xffffffff `shouldBe` (True, idx 0x7fffffff)
+      hardKeyIndex (idx 44) `shouldBe` 0x8000002c
+    it "shows and reads as a call of idx" $ do
+      show (idx 44) `shouldBe` "idx 44"
+      show (Just (idx 44)) `shouldBe` "Just (idx 44)"
+      readMaybe "idx 44" `shouldBe` Just (idx 44)
+      readMaybe "Just (idx 44)" `shouldBe` Just (Just (idx 44))
+    it "refuses to read an index that does not fit in 31 bits" $ do
+      readMaybe "idx 2147483648" `shouldBe` (Nothing :: Maybe PathIndex)
+      readMaybe "idx 4294967296" `shouldBe` (Nothing :: Maybe PathIndex)
+      readMaybe "idx (-1)" `shouldBe` (Nothing :: Maybe PathIndex)
+    it "keeps the text of a path element as a plain number" $ do
+      show (Bip32HardIndex (idx 44)) `shouldBe` "Bip32HardIndex 44"
+      readMaybe "Bip32SoftIndex 7" `shouldBe` Just (Bip32SoftIndex (idx 7))
+    prop "is a number below 2^31, and every such number is one" $ \w ->
+      fmap fromPathIndex (pathIndex w) == (if w < 0x80000000 then Just w else Nothing)
+    prop "joins its hard bit back into the child number" $ \w ->
+      case splitKeyIndex w of
+        (True, i) -> hardKeyIndex i == w
+        (False, i) -> fromPathIndex i == w
   describe "Addresses of an extended public key" $ do
     -- BIP32 vector 1 master public key 0339a360…85c2 has HASH160 3442193e…f811
     it "pay to public key hash" $
@@ -395,186 +400,199 @@ spec = do
   describe "Address derivation helpers" $ do
     -- BIP32 vector 2: child 0 of the master key has public key 02fc9e5a…12ea
     it "deriveAddr gives the address and the public key of the child" $ do
-      let (addr, key) = deriveAddr xpub2 0
+      let (addr, key) = deriveAddr' xpub2 (idx 0)
       addrToText btc addr `shouldBe` Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ"
       encodeHex (exportPubKey True key)
         `shouldBe` "02fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea"
     it "deriveWitnessAddr gives the witness address of the child" $
-      addrToText btc (fst (deriveWitnessAddr xpub2 0))
+      addrToText btc (fst (deriveWitnessAddr' xpub2 (idx 0)))
         `shouldBe` Just "bc1qtfsllr4h4t9rqyxmjl4a5asjzcgt0qykp3q3we"
     it "deriveCompatWitnessAddr gives the wrapped witness address of the child" $
-      (addrToText btc . fst =<< deriveCompatWitnessAddr btc xpub2 0)
+      (addrToText btc . fst =<< deriveCompatWitnessAddr' btc xpub2 (idx 0))
         `shouldBe` Just "39cFMGtVaEw6AfksMcaLpu8frZxmqngh8c"
     it "deriveCompatWitnessAddr gives the public key of the child with the address" $
       -- BIP32 vector 2: the public key of child 0 of the master key
-      (encodeHex . exportPubKey True . snd <$> deriveCompatWitnessAddr btc xpub2 0)
+      (encodeHex . exportPubKey True . snd <$> deriveCompatWitnessAddr' btc xpub2 (idx 0))
         `shouldBe` Just "02fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea"
     it "deriveCompatWitnessAddr gives no address on a network without SegWit" $
       forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
-        (fst <$> deriveCompatWitnessAddr net xpub2 0) `shouldBe` Nothing
-    it "deriveAddrs lists children from the start index and wraps around" $ do
-      map lst3 (take 3 (deriveAddrs xpub2 0x7ffffffe))
-        `shouldBe` [0x7ffffffe, 0x7fffffff, 0]
-      map addressAndIndex (take 1 (deriveAddrs xpub2 5))
+        (fst <$> deriveCompatWitnessAddr' net xpub2 (idx 0)) `shouldBe` Nothing
+    it "deriveAddrs lists children from the start index and ends at the last index" $ do
+      map lst3 (take 3 (deriveAddrs' xpub2 (idx 0x7ffffffe)))
+        `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map lst3 (take 2 (deriveAddrs' xpub2 maxBound)) `shouldBe` [maxBound]
+      -- the last child is the one of index 2^31 - 1
+      map (\(_, k, _) -> k) (take 2 (deriveAddrs' xpub2 maxBound))
+        `shouldBe` [(pubSubKey' xpub2 0x7fffffff).key]
+      map addressAndIndex (take 1 (deriveAddrs' xpub2 (idx 5)))
         `shouldBe` [(Just "16KmCWXw8kPgr9nnvETXoqzmsYcvscXfGL", 5)]
     it "deriveWitnessAddrs lists witness addresses with their index" $
-      map addressAndIndex (take 1 (deriveWitnessAddrs xpub2 5))
+      map addressAndIndex (take 1 (deriveWitnessAddrs' xpub2 (idx 5)))
         `shouldBe` [(Just "bc1q8fjs9hakl9489q0fem0gya4m8yqr4gl32dhjr9", 5)]
     it "deriveCompatWitnessAddrs lists wrapped witness addresses with their index" $
-      (map addressAndIndex . take 1 <$> deriveCompatWitnessAddrs btc xpub2 5)
+      (map addressAndIndex . take 1 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 5))
         `shouldBe` Just [(Just "3FzrsDTC8KiEsBeBTrhDnJoJYvkDpWaWR6", 5)]
-    it "deriveCompatWitnessAddrs lists children from the start index and wraps around" $
-      (map lst3 . take 3 <$> deriveCompatWitnessAddrs btc xpub2 0x7ffffffe)
-        `shouldBe` Just [0x7ffffffe, 0x7fffffff, 0]
+    it "deriveCompatWitnessAddrs lists children from the start index and ends at the last index" $
+      (map lst3 . take 3 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 0x7ffffffe))
+        `shouldBe` Just [idx 0x7ffffffe, idx 0x7fffffff]
+    it "deriveWitnessAddrs and derivePathAddrs end at the last index" $ do
+      map lst3 (take 3 (deriveWitnessAddrs' xpub2 (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map lst3 (take 3 (derivePathAddrs' xpub2 (Deriv :/ idx 0) (idx 0x7ffffffe)))
+        `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
     it "deriveCompatWitnessAddrs gives no list on a network without SegWit" $
       -- Only whether there is a list is compared: the list has no end, and
       -- a failure must not print it
       forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
-        isNothing (deriveCompatWitnessAddrs net xpub2 5) `shouldBe` True
+        isNothing (deriveCompatWitnessAddrs' net xpub2 (idx 5)) `shouldBe` True
     it "prvSubKeys, pubSubKeys and hardSubKeys list children with their index" $ do
-      let m = makeXPrvKey (fromJust (decodeHex m1))
-      map snd (take 3 (prvSubKeys m 0x7ffffffe)) `shouldBe` [0x7ffffffe, 0x7fffffff, 0]
-      map snd (take 2 (hardSubKeys m 0)) `shouldBe` [0, 1]
-      map ((.index) . fst) (take 1 (hardSubKeys m 1)) `shouldBe` [0x80000001]
-      map (\(k, i) -> (addrToText btc (xPubAddr k), i)) (take 1 (pubSubKeys xpub2 0))
-        `shouldBe` [(Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ", 0)]
-    it "cycleIndex runs through the soft indices from the start and wraps around" $ do
-      take 3 (cycleIndex 0x7ffffffe) `shouldBe` [0x7ffffffe, 0x7fffffff, 0]
-      take 2 (cycleIndex 0) `shouldBe` [0, 1]
-      evaluate (cycleIndex 0x80000000) `shouldThrow` (== DerivationException "cycleIndex: invalid index 2147483648")
+      let m = makeXPrvKey' (fromJust (decodeHex m1))
+      map snd (take 3 (prvSubKeys' m (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map snd (take 3 (pubSubKeys' xpub2 (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      map snd (take 2 (hardSubKeys' m maxBound)) `shouldBe` [maxBound]
+      map ((.index) . fst) (take 2 (hardSubKeys' m maxBound)) `shouldBe` [0xffffffff]
+      map snd (take 2 (hardSubKeys' m (idx 0))) `shouldBe` [idx 0, idx 1]
+      map ((.index) . fst) (take 1 (hardSubKeys' m (idx 1))) `shouldBe` [0x80000001]
+      map (\(k, i) -> (addrToText btc (xPubAddr k), i)) (take 1 (pubSubKeys' xpub2 (idx 0)))
+        `shouldBe` [(Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ", idx 0)]
+    it "indicesFrom runs through the soft indices from the start to the last" $ do
+      take 3 (indicesFrom (idx 0x7ffffffe)) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      take 2 (indicesFrom maxBound) `shouldBe` [maxBound]
+      take 2 (indicesFrom (idx 0)) `shouldBe` [idx 0, idx 1]
   describe "Multisig derivation" $ do
     -- 2-of-2 of child 0 of vectors 1 and 2; sorted keys 027c4b09… then 02fc9e5a…
     it "deriveMSAddr gives the P2SH address of the sorted multisig script" $ do
-      let Right (addr, rdm) = deriveMSAddr [xpub2, xpub1] 2 0
+      Right (addr, rdm) <- pure (deriveMSAddr [xpub2, xpub1] 2 (idx 0))
       addrToText btc addr `shouldBe` Just "3ARSZ47cqQBb9y6QhTk6UoWHMwpruUryZp"
       encodeHex (encodeSerial rdm)
         `shouldBe` "5221027c4b09ffb985c298afe7e5813266cbfcb7780b480ac294b0b43dc21f2be3d13c\
                    \2102fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea52ae"
     it "deriveMSAddrs lists multisig addresses with their index" $ do
-      (map lst3 . take 2 <$> deriveMSAddrs [xpub1, xpub2] 2 0) `shouldBe` Right [0, 1]
+      (map lst3 . take 2 <$> deriveMSAddrs [xpub1, xpub2] 2 (idx 0)) `shouldBe` Right [idx 0, idx 1]
       -- 2-of-2 of child 1 of vectors 1 and 2
-      (map addressAndIndex . take 1 <$> deriveMSAddrs [xpub1, xpub2] 2 1)
+      (map addressAndIndex . take 1 <$> deriveMSAddrs [xpub1, xpub2] 2 (idx 1))
         `shouldBe` Right [(Just "3Pp8RkaJc8eNreFuTTTJ92QfXECQMXDEoE", 1)]
     it "deriveMSAddr gives the P2SH address of 15 keys, the most that fit" $
       -- 1-of-15 of child 0 of m/0 to m/14 of vector 1. The redeem script is
       -- 3 + 15 × 34 = 513 bytes. The address is the one that createmultisig
       -- of Bitcoin Core 32.1 gives for these keys on regtest.
-      (addrToText btcRegTest . fst <$> deriveMSAddr (accountKeys 15) 1 0)
+      (addrToText btcRegTest . fst <$> deriveMSAddr (accountKeys 15) 1 (idx 0))
         `shouldBe` Right (Just "2NFJxQqeqnzhLx9a1UBhpdgYVGxcd95Ka1b")
     it "deriveMSAddr has no address for 16 keys, whose redeem script cannot be spent" $
       -- 3 + 16 × 34 = 547 bytes, and a push holds at most 520. Bitcoin Core
       -- answers "redeemScript exceeds size limit: 547 > 520".
-      (fst <$> deriveMSAddr (accountKeys 16) 1 0)
+      (fst <$> deriveMSAddr (accountKeys 16) 1 (idx 0))
         `shouldBe` Left "The redeem script is 547 bytes long, and a pay-to-script-hash redeem script can have at most 520"
     it "deriveMSAddr has no address for 20 keys" $
       -- 3 + 20 × 34 + 1 = 684 bytes
-      (fst <$> deriveMSAddr (accountKeys 20) 1 0)
+      (fst <$> deriveMSAddr (accountKeys 20) 1 (idx 0))
         `shouldBe` Left "The redeem script is 684 bytes long, and a pay-to-script-hash redeem script can have at most 520"
     it "deriveMSAddrs and the path forms fail for 16 keys as deriveMSAddr does" $ do
       let tooLong = Left "The redeem script is 547 bytes long, and a pay-to-script-hash redeem script can have at most 520"
-      anyList (deriveMSAddrs (accountKeys 16) 1 0) `shouldBe` tooLong
-      (fst <$> derivePathMSAddr (accountKeys 16) (Deriv :/ 1) 1 0) `shouldBe` tooLong
-      anyList (derivePathMSAddrs (accountKeys 16) (Deriv :/ 1) 1 0) `shouldBe` tooLong
+      anyList (deriveMSAddrs (accountKeys 16) 1 (idx 0)) `shouldBe` tooLong
+      (fst <$> derivePathMSAddr (accountKeys 16) (Deriv :/ idx 1) 1 (idx 0)) `shouldBe` tooLong
+      anyList (derivePathMSAddrs (accountKeys 16) (Deriv :/ idx 1) 1 (idx 0)) `shouldBe` tooLong
     it "deriveMSAddr gives an error value for a signature count the keys cannot meet" $ do
-      (fst <$> deriveMSAddr [xpub1, xpub2] 3 0)
+      (fst <$> deriveMSAddr [xpub1, xpub2] 3 (idx 0))
         `shouldBe` Left "encodeOutput: multisig requires more signatures than it has keys"
-      (fst <$> deriveMSAddr [xpub1, xpub2] 0 0)
+      (fst <$> deriveMSAddr [xpub1, xpub2] 0 (idx 0))
         `shouldBe` Left "encodeOutput: multisig must require at least one signature"
-      (fst <$> deriveMSAddr [xpub1, xpub2] (-1) 0)
+      (fst <$> deriveMSAddr [xpub1, xpub2] (-1) (idx 0))
         `shouldBe` Left "encodeOutput: multisig must require at least one signature"
-      (fst <$> deriveMSAddr [] 1 0)
+      (fst <$> deriveMSAddr [] 1 (idx 0))
         `shouldBe` Left "encodeOutput: multisig requires more signatures than it has keys"
-      anyList (deriveMSAddrs [xpub1, xpub2] 3 0)
+      anyList (deriveMSAddrs [xpub1, xpub2] 3 (idx 0))
         `shouldBe` Left "encodeOutput: multisig requires more signatures than it has keys"
   describe "Multisig derivation from a key that has no such child" $ do
     -- BIP 32 writes the depth of a key in one byte, so a key at depth 255
-    -- has no child. An index of 2^31 or more is not the index of a soft
-    -- child. Both are error values, as the other failures of the four
-    -- multisig functions are.
+    -- has no child. That is an error value, as the other failures of the
+    -- four multisig functions are.
     let deep = atDepth 255 xpub1
         tooDeep = Left "Maximum derivation depth exceeded"
-        hardIndex = Left "Invalid child derivation index"
-        steps256 = foldl (:/) Deriv (replicate 256 0) :: SoftPath
+        steps256 = foldl (:/) Deriv (replicate 256 (idx 0)) :: SoftPath
     it "deriveMSAddr gives an error value for keys at depth 255" $
-      (fst <$> deriveMSAddr [deep, deep] 1 0) `shouldBe` tooDeep
+      (fst <$> deriveMSAddr [deep, deep] 1 (idx 0)) `shouldBe` tooDeep
     it "deriveMSAddr gives an error value when one key of several is at depth 255" $ do
-      (fst <$> deriveMSAddr [xpub1, deep] 1 0) `shouldBe` tooDeep
-      (fst <$> deriveMSAddr [deep, xpub2] 1 0) `shouldBe` tooDeep
+      (fst <$> deriveMSAddr [xpub1, deep] 1 (idx 0)) `shouldBe` tooDeep
+      (fst <$> deriveMSAddr [deep, xpub2] 1 (idx 0)) `shouldBe` tooDeep
     it "deriveMSAddrs gives an error value for keys at depth 255" $
-      anyList (deriveMSAddrs [deep, deep] 1 0) `shouldBe` tooDeep
-    it "deriveMSAddr gives an error value for an index of 2^31" $
-      (fst <$> deriveMSAddr [xpub1, xpub2] 1 0x80000000) `shouldBe` hardIndex
-    it "deriveMSAddrs gives an error value for a start index of 2^31" $
-      anyList (deriveMSAddrs [xpub1, xpub2] 1 0x80000000) `shouldBe` hardIndex
+      anyList (deriveMSAddrs [deep, deep] 1 (idx 0)) `shouldBe` tooDeep
     it "derivePathMSAddr gives an error value when its path ends at depth 255" $
       -- one step below depth 254 is depth 255, where the index has no key
-      (fst <$> derivePathMSAddr [atDepth 254 xpub1] (Deriv :/ 0) 1 0) `shouldBe` tooDeep
+      (fst <$> derivePathMSAddr [atDepth 254 xpub1] (Deriv :/ idx 0) 1 (idx 0)) `shouldBe` tooDeep
     it "derivePathMSAddrs gives an error value when its path ends at depth 255" $
-      anyList (derivePathMSAddrs [atDepth 254 xpub1] (Deriv :/ 0) 1 0) `shouldBe` tooDeep
+      anyList (derivePathMSAddrs [atDepth 254 xpub1] (Deriv :/ idx 0) 1 (idx 0)) `shouldBe` tooDeep
     it "derivePathMSAddr gives an error value for a path of 256 steps from a master key" $
-      (fst <$> derivePathMSAddr [xpub1] steps256 1 0) `shouldBe` tooDeep
+      (fst <$> derivePathMSAddr [xpub1] steps256 1 (idx 0)) `shouldBe` tooDeep
     it "derivePathMSAddrs gives an error value for a path of 256 steps from a master key" $
-      anyList (derivePathMSAddrs [xpub1] steps256 1 0) `shouldBe` tooDeep
+      anyList (derivePathMSAddrs [xpub1] steps256 1 (idx 0)) `shouldBe` tooDeep
     it "deriveMSAddr of 16 keys at depth 255 names the keys, which come before the script" $
-      (fst <$> deriveMSAddr (replicate 16 deep) 1 0) `shouldBe` tooDeep
+      (fst <$> deriveMSAddr (replicate 16 deep) 1 (idx 0)) `shouldBe` tooDeep
     it "deriveMSAddr gives the address of the children of keys at depth 254" $
       -- BIP 32 does not hash the depth of the parent: this is the 2-of-2 of
       -- child 0 of vectors 1 and 2, as above
-      (addrToText btc . fst <$> deriveMSAddr [atDepth 254 xpub2, atDepth 254 xpub1] 2 0)
+      (addrToText btc . fst <$> deriveMSAddr [atDepth 254 xpub2, atDepth 254 xpub1] 2 (idx 0))
         `shouldBe` Right (Just "3ARSZ47cqQBb9y6QhTk6UoWHMwpruUryZp")
     it "derivePathMSAddr gives the address below a path that ends at depth 254" $
       -- the 2-of-2 of m/1/0 of vectors 1 and 2, as below
-      (addrToText btc . fst <$> derivePathMSAddr [atDepth 253 xpub1, atDepth 253 xpub2] (Deriv :/ 1) 2 0)
+      (addrToText btc . fst <$> derivePathMSAddr [atDepth 253 xpub1, atDepth 253 xpub2] (Deriv :/ idx 1) 2 (idx 0))
         `shouldBe` Right (Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4")
-    it "deriveMSAddrs lists from the start index and wraps around after 2^31 - 1" $
-      (map lst3 . take 3 <$> deriveMSAddrs [xpub1, xpub2] 2 0x7ffffffe)
-        `shouldBe` Right [0x7ffffffe, 0x7fffffff, 0]
+    it "deriveMSAddrs and derivePathMSAddrs list from the start index and end at 2^31 - 1" $ do
+      (map lst3 . take 3 <$> deriveMSAddrs [xpub1, xpub2] 2 (idx 0x7ffffffe))
+        `shouldBe` Right [idx 0x7ffffffe, idx 0x7fffffff]
+      (map lst3 . take 3 <$> derivePathMSAddrs [xpub1, xpub2] (Deriv :/ idx 1) 2 (idx 0x7ffffffe))
+        `shouldBe` Right [idx 0x7ffffffe, idx 0x7fffffff]
+    it "xPubKeyHash is the hash of the addresses of the key, and pubKeyHash of its public key" $ do
+      p2wpkhAddr (xPubKeyHash xpub2) `shouldBe` xPubWitnessAddr xpub2
+      p2pkhAddr (xPubKeyHash xpub2) `shouldBe` xPubAddr xpub2
+      p2shP2wpkhAddr btc (xPubKeyHash xpub2) `shouldBe` xPubCompatWitnessAddr btc xpub2
+      pubKeyHash (wrapPubKey True xpub2.key) `shouldBe` xPubKeyHash xpub2
   describe "Address derivation below a path" $ do
     -- vector 2: m/0/0 has public key 0205c889…ef8c
     it "derivePathAddr derives the address of a child below a soft path" $ do
-      let (addr, key) = derivePathAddr xpub2 (Deriv :/ 0) 0
+      let (addr, key) = derivePathAddr' xpub2 (Deriv :/ idx 0) (idx 0)
       addrToText btc addr `shouldBe` Just "1NyMg76BQxDvV6vRsQugNS4ED2hpZCJtwK"
       encodeHex (exportPubKey True key)
         `shouldBe` "0205c8897fd0ff5644adba4545a84020cd6aa94d90e1e0a56bb4b8eb7522e3ef8c"
     it "derivePathAddrs lists children below the path with their index" $
-      map addressAndIndex (take 1 (derivePathAddrs xpub2 (Deriv :/ 0) 0))
+      map addressAndIndex (take 1 (derivePathAddrs' xpub2 (Deriv :/ idx 0) (idx 0)))
         `shouldBe` [(Just "1NyMg76BQxDvV6vRsQugNS4ED2hpZCJtwK", 0)]
     it "derivePathMSAddr derives a multisig address below a soft path" $ do
       -- 2-of-2 of m/1/0 of vectors 1 and 2
-      let Right (addr, _) = derivePathMSAddr [xpub1, xpub2] (Deriv :/ 1) 2 0
+      Right (addr, _) <- pure (derivePathMSAddr [xpub1, xpub2] (Deriv :/ idx 1) 2 (idx 0))
       addrToText btc addr `shouldBe` Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4"
     it "derivePathMSAddrs lists multisig addresses below the path with their index" $
-      (map addressAndIndex . take 1 <$> derivePathMSAddrs [xpub1, xpub2] (Deriv :/ 1) 2 0)
+      (map addressAndIndex . take 1 <$> derivePathMSAddrs [xpub1, xpub2] (Deriv :/ idx 1) 2 (idx 0))
         `shouldBe` Right [(Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4", 0)]
   describe "Path operations" $ do
     it "++/ appends two paths into a mixed path" $ do
-      let p = (Deriv :| 44 :| 0 :: HardPath) ++/ (Deriv :/ 0 :/ 5 :: SoftPath)
-      p `shouldBe` (Deriv :| 44 :| 0 :/ 0 :/ 5)
+      let p = (Deriv :| idx 44 :| idx 0 :: HardPath) ++/ (Deriv :/ idx 0 :/ idx 5 :: SoftPath)
+      p `shouldBe` (Deriv :| idx 44 :| idx 0 :/ idx 0 :/ idx 5)
       pathToStr p `shouldBe` "/44'/0'/0/5"
     it "++/ keeps the hardened steps of the path on its right" $
-      (Deriv :/ 1 :: SoftPath) ++/ (Deriv :| 2 :/ 3 :| 4 :: DerivPath) `shouldBe` (Deriv :/ 1 :| 2 :/ 3 :| 4)
+      (Deriv :/ idx 1 :: SoftPath) ++/ (Deriv :| idx 2 :/ idx 3 :| idx 4 :: DerivPath)
+        `shouldBe` (Deriv :/ idx 1 :| idx 2 :/ idx 3 :| idx 4)
     it "++/ with a path of no step gives the other path" $ do
-      (Deriv :: SoftPath) ++/ (Deriv :| 2 :/ 3 :: DerivPath) `shouldBe` (Deriv :| 2 :/ 3)
-      (Deriv :| 2 :/ 3 :: DerivPath) ++/ (Deriv :: HardPath) `shouldBe` (Deriv :| 2 :/ 3)
+      (Deriv :: SoftPath) ++/ (Deriv :| idx 2 :/ idx 3 :: DerivPath) `shouldBe` (Deriv :| idx 2 :/ idx 3)
+      (Deriv :| idx 2 :/ idx 3 :: DerivPath) ++/ (Deriv :: HardPath) `shouldBe` (Deriv :| idx 2 :/ idx 3)
     it "toHard keeps a path only when every segment is hardened" $ do
-      toHard (Deriv :| 1 :| 2 :: DerivPath) `shouldBe` Just (Deriv :| 1 :| 2)
-      toHard (Deriv :| 1 :/ 2 :: DerivPath) `shouldBe` Nothing
+      toHard (Deriv :| idx 1 :| idx 2 :: DerivPath) `shouldBe` Just (Deriv :| idx 1 :| idx 2)
+      toHard (Deriv :| idx 1 :/ idx 2 :: DerivPath) `shouldBe` Nothing
     it "toSoft keeps a path only when no segment is hardened" $ do
-      toSoft (Deriv :/ 1 :/ 2 :: DerivPath) `shouldBe` Just (Deriv :/ 1 :/ 2)
-      toSoft (Deriv :| 1 :/ 2 :: DerivPath) `shouldBe` Nothing
+      toSoft (Deriv :/ idx 1 :/ idx 2 :: DerivPath) `shouldBe` Just (Deriv :/ idx 1 :/ idx 2)
+      toSoft (Deriv :| idx 1 :/ idx 2 :: DerivPath) `shouldBe` Nothing
     it "toGeneric keeps every segment" $ do
-      toGeneric (Deriv :| 1 :| 2 :: HardPath) `shouldBe` (Deriv :| 1 :| 2)
-      toGeneric (Deriv :/ 1 :/ 2 :: SoftPath) `shouldBe` (Deriv :/ 1 :/ 2)
+      toGeneric (Deriv :| idx 1 :| idx 2 :: HardPath) `shouldBe` (Deriv :| idx 1 :| idx 2)
+      toGeneric (Deriv :/ idx 1 :/ idx 2 :: SoftPath) `shouldBe` (Deriv :/ idx 1 :/ idx 2)
     it "writes hardened segments with an apostrophe" $ do
-      pathToStr (Deriv :| 44 :/ 0 :: DerivPath) `shouldBe` "/44'/0"
-      show (ParsedPrv (Deriv :| 44 :/ 0)) `shouldBe` "ParsedPath \"m/44'/0\""
-      show (ParsedPub (Deriv :| 44 :/ 0)) `shouldBe` "ParsedPath \"M/44'/0\""
+      pathToStr (Deriv :| idx 44 :/ idx 0 :: DerivPath) `shouldBe` "/44'/0"
+      show (ParsedPrv (Deriv :| idx 44 :/ idx 0)) `shouldBe` "ParsedPath \"m/44'/0\""
+      show (ParsedPub (Deriv :| idx 44 :/ idx 0)) `shouldBe` "ParsedPath \"M/44'/0\""
     it "pathToList sets the hard bit on hardened segments" $
-      pathToList (Deriv :| 1 :/ 2 :: DerivPath) `shouldBe` [0x80000001, 2]
+      pathToList (Deriv :| idx 1 :/ idx 2 :: DerivPath) `shouldBe` [0x80000001, 2]
     it "listToPath reads the hard bit back" $
-      listToPath [0x80000001, 2] `shouldBe` (Deriv :| 1 :/ 2)
+      listToPath [0x80000001, 2] `shouldBe` (Deriv :| idx 1 :/ idx 2)
     it "serializes a path as a count and its indices with the hard bit" $
-      runPutS (serialize (Deriv :| 1 :/ 2 :: DerivPath))
+      runPutS (serialize (Deriv :| idx 1 :/ idx 2 :: DerivPath))
         `shouldBe` hex "0000000000000002" <> hex "80000001" <> hex "00000002"
     it "binary hard path refuses a soft segment" $
       (runGetS deserialize (hex "0000000000000001" <> hex "00000001") :: Either String HardPath)
@@ -589,35 +607,35 @@ spec = do
         sortsBefore a b = (compare a b, compare b a) `shouldBe` (LT, GT)
     it "a path sorts equal to itself" $ do
       compare (Deriv :: DerivPath) Deriv `shouldBe` EQ
-      compare (Deriv :| 1 :/ 2 :: DerivPath) (Deriv :| 1 :/ 2) `shouldBe` EQ
+      compare (Deriv :| idx 1 :/ idx 2 :: DerivPath) (Deriv :| idx 1 :/ idx 2) `shouldBe` EQ
     it "a shorter path sorts first, whatever the steps" $ do
-      Deriv `sortsBefore` (Deriv :/ 0)
-      (Deriv :/ 9) `sortsBefore` (Deriv :/ 0 :/ 1)
-      (Deriv :| 9) `sortsBefore` (Deriv :/ 0 :/ 1)
-      (Deriv :| 9 :| 9) `sortsBefore` (Deriv :/ 0 :/ 0 :/ 0)
+      Deriv `sortsBefore` (Deriv :/ idx 0)
+      (Deriv :/ idx 9) `sortsBefore` (Deriv :/ idx 0 :/ idx 1)
+      (Deriv :| idx 9) `sortsBefore` (Deriv :/ idx 0 :/ idx 1)
+      (Deriv :| idx 9 :| idx 9) `sortsBefore` (Deriv :/ idx 0 :/ idx 0 :/ idx 0)
     it "a soft step sorts before a hardened step, whatever the indices" $ do
-      (Deriv :/ 5) `sortsBefore` (Deriv :| 0)
-      (Deriv :| 7 :/ 5) `sortsBefore` (Deriv :| 7 :| 0)
-      (Deriv :/ 7 :/ 5) `sortsBefore` (Deriv :/ 7 :| 0)
+      (Deriv :/ idx 5) `sortsBefore` (Deriv :| idx 0)
+      (Deriv :| idx 7 :/ idx 5) `sortsBefore` (Deriv :| idx 7 :| idx 0)
+      (Deriv :/ idx 7 :/ idx 5) `sortsBefore` (Deriv :/ idx 7 :| idx 0)
     it "two soft steps sort by their index" $ do
-      (Deriv :/ 1) `sortsBefore` (Deriv :/ 2)
-      (Deriv :| 7 :/ 1) `sortsBefore` (Deriv :| 7 :/ 2)
+      (Deriv :/ idx 1) `sortsBefore` (Deriv :/ idx 2)
+      (Deriv :| idx 7 :/ idx 1) `sortsBefore` (Deriv :| idx 7 :/ idx 2)
     it "two hardened steps sort by their index" $ do
-      (Deriv :| 1) `sortsBefore` (Deriv :| 2)
-      (Deriv :/ 7 :| 1) `sortsBefore` (Deriv :/ 7 :| 2)
+      (Deriv :| idx 1) `sortsBefore` (Deriv :| idx 2)
+      (Deriv :/ idx 7 :| idx 1) `sortsBefore` (Deriv :/ idx 7 :| idx 2)
     it "the first step that differs decides, whatever the steps after it" $ do
-      (Deriv :/ 1 :/ 9) `sortsBefore` (Deriv :/ 2 :/ 0)
-      (Deriv :| 1 :| 9) `sortsBefore` (Deriv :| 2 :| 0)
-      (Deriv :/ 9 :| 9) `sortsBefore` (Deriv :| 0 :/ 0)
-      (Deriv :/ 1 :| 9 :/ 4) `sortsBefore` (Deriv :/ 2 :/ 0 :/ 4)
-      (Deriv :/ 3 :/ 1 :/ 9 :| 9) `sortsBefore` (Deriv :/ 3 :/ 2 :/ 0 :/ 0)
+      (Deriv :/ idx 1 :/ idx 9) `sortsBefore` (Deriv :/ idx 2 :/ idx 0)
+      (Deriv :| idx 1 :| idx 9) `sortsBefore` (Deriv :| idx 2 :| idx 0)
+      (Deriv :/ idx 9 :| idx 9) `sortsBefore` (Deriv :| idx 0 :/ idx 0)
+      (Deriv :/ idx 1 :| idx 9 :/ idx 4) `sortsBefore` (Deriv :/ idx 2 :/ idx 0 :/ idx 4)
+      (Deriv :/ idx 3 :/ idx 1 :/ idx 9 :| idx 9) `sortsBefore` (Deriv :/ idx 3 :/ idx 2 :/ idx 0 :/ idx 0)
     it "a path of hardened steps only, or of soft steps only, sorts the same way" $ do
-      compare (Deriv :| 9 :: HardPath) (Deriv :| 0 :| 1) `shouldBe` LT
-      compare (Deriv :| 1 :| 9 :: HardPath) (Deriv :| 2 :| 0) `shouldBe` LT
-      compare (Deriv :| 2 :| 0 :: HardPath) (Deriv :| 1 :| 9) `shouldBe` GT
-      compare (Deriv :/ 9 :: SoftPath) (Deriv :/ 0 :/ 1) `shouldBe` LT
-      compare (Deriv :/ 1 :/ 9 :: SoftPath) (Deriv :/ 2 :/ 0) `shouldBe` LT
-      compare (Deriv :/ 2 :/ 0 :: SoftPath) (Deriv :/ 1 :/ 9) `shouldBe` GT
+      compare (Deriv :| idx 9 :: HardPath) (Deriv :| idx 0 :| idx 1) `shouldBe` LT
+      compare (Deriv :| idx 1 :| idx 9 :: HardPath) (Deriv :| idx 2 :| idx 0) `shouldBe` LT
+      compare (Deriv :| idx 2 :| idx 0 :: HardPath) (Deriv :| idx 1 :| idx 9) `shouldBe` GT
+      compare (Deriv :/ idx 9 :: SoftPath) (Deriv :/ idx 0 :/ idx 1) `shouldBe` LT
+      compare (Deriv :/ idx 1 :/ idx 9 :: SoftPath) (Deriv :/ idx 2 :/ idx 0) `shouldBe` LT
+      compare (Deriv :/ idx 2 :/ idx 0 :: SoftPath) (Deriv :/ idx 1 :/ idx 9) `shouldBe` GT
     prop "ordering agrees with the shortlex order of the index lists" $
       forAll arbitraryDerivPath $ \a ->
         forAll arbitraryDerivPath $ \b ->
@@ -635,9 +653,9 @@ spec = do
   describe "A path takes time by its length, and not by the square of its length: in under three seconds" $ do
     let steps = 50000 :: Int
         -- /1/5'/5/5'/... and /2/5'/5/5'/..., of as many steps
-        tailOf path = foldl (\p _ -> p :/ 5 :| 5) (path :| 5) [2 .. steps `div` 2]
-        low = tailOf (Deriv :/ 1) :: DerivPath
-        high = tailOf (Deriv :/ 2) :: DerivPath
+        tailOf path = foldl (\p _ -> p :/ idx 5 :| idx 5) (path :| idx 5) [2 .. steps `div` 2]
+        low = tailOf (Deriv :/ idx 1) :: DerivPath
+        high = tailOf (Deriv :/ idx 2) :: DerivPath
         -- Whether the work gives the answer, when it does within three
         -- seconds. The paths are built before the time starts.
         answers :: (Eq a) => a -> a -> IO (Maybe Bool)
@@ -655,18 +673,18 @@ spec = do
     -- 25 seconds
     it "++/ puts a path of 50000 steps after another" $
       answers
-        (pathToList ((Deriv :| 44 :: HardPath) ++/ low))
+        (pathToList ((Deriv :| idx 44 :: HardPath) ++/ low))
         ([0x8000002c, 1, 0x80000005] <> concat (replicate (steps `div` 2 - 1) [5, 0x80000005]))
         `shouldReturn` Just True
   describe "Path parsing" $ do
     -- BIP32 writes a hardened index with a subscript H, as in m/0H/1. Bitcoin
     -- Core and BIP380 write an apostrophe or a small h.
     it "accepts the apostrophe, h and H as hardened markers" $ do
-      parsePath "m/44h/0H/1'" `shouldBe` Just (ParsedPrv (Deriv :| 44 :| 0 :| 1))
-      parseHard "m/44h/0H" `shouldBe` Just (Deriv :| 44 :| 0)
-      (fromString "m/44h/0H/1" :: DerivPath) `shouldBe` (Deriv :| 44 :| 0 :/ 1)
+      parsePath "m/44h/0H/1'" `shouldBe` Just (ParsedPrv (Deriv :| idx 44 :| idx 0 :| idx 1))
+      parseHard "m/44h/0H" `shouldBe` Just (Deriv :| idx 44 :| idx 0)
+      (fromString "m/44h/0H/1" :: DerivPath) `shouldBe` (Deriv :| idx 44 :| idx 0 :/ idx 1)
     it "accepts the largest index, 2^31 - 1" $
-      parsePath "m/2147483647'" `shouldBe` Just (ParsedPrv (Deriv :| 2147483647))
+      parsePath "m/2147483647'" `shouldBe` Just (ParsedPrv (Deriv :| idx 2147483647))
     it "refuses an index that does not fit in 31 bits instead of wrapping it" $ do
       parsePath "m/2147483648" `shouldBe` Nothing
       parsePath "m/4294967296" `shouldBe` Nothing -- 2^32, would wrap to 0
@@ -777,8 +795,8 @@ hex :: Text -> B.ByteString
 hex = fromJust . decodeHex
 
 -- | The address text and the index of an entry of a derivation list.
-addressAndIndex :: (Address, a, KeyIndex) -> (Maybe Text, KeyIndex)
-addressAndIndex (addr, _, i) = (addrToText btc addr, i)
+addressAndIndex :: (Address, a, PathIndex) -> (Maybe Text, Word32)
+addressAndIndex (addr, _, i) = (addrToText btc addr, fromPathIndex i)
 
 -- | Master keys of BIP32 test vectors 1 and 2, and the testnet form of the
 -- first.
@@ -818,11 +836,11 @@ anyList = fmap (const ())
 -- | The extended public keys m/0 to m/(n-1) of BIP 32 test vector 1.
 accountKeys :: Int -> [XPubKey]
 accountKeys n =
-  [ deriveXPubKey (prvSubKey master (fromIntegral i))
+  [ deriveXPubKey (prvSubKey' master (fromIntegral i))
   | i <- [0 .. n - 1]
   ]
   where
-    master = makeXPrvKey (hex "000102030405060708090a0b0c0d0e0f")
+    master = makeXPrvKey' (hex "000102030405060708090a0b0c0d0e0f")
 
 xprv1 :: XPrvKey
 xprv1 = fromJust (xPrvImport btc xprv1Text)
@@ -840,7 +858,7 @@ atDepth depth k = XPubKey depth k.parent k.index k.chain k.key
 
 pubKeyOfSubKeyIsSubKeyOfPubKey :: XPrvKey -> Word32 -> Bool
 pubKeyOfSubKeyIsSubKeyOfPubKey k i =
-  deriveXPubKey (prvSubKey k i') == pubSubKey (deriveXPubKey k) i'
+  deriveXPubKey (prvSubKey' k i') == pubSubKey' (deriveXPubKey k) i'
   where
     i' = fromIntegral $ i .&. 0x7fffffff -- make it a public derivation
 
@@ -928,7 +946,7 @@ testDerivePubPath =
     (key, path, final) <- derivePubPathVectors
     return $
       assertEqual path final $
-        derivePubPath (fromString path :: SoftPath) key
+        derivePubPath' (fromString path :: SoftPath) key
 
 testDerivePrvPath :: Assertion
 testDerivePrvPath =
@@ -936,13 +954,13 @@ testDerivePrvPath =
     (key, path, final) <- derivePrvPathVectors
     return $
       assertEqual path final $
-        derivePath (fromString path :: DerivPath) key
+        derivePath' (fromString path :: DerivPath) key
 
 derivePubPathVectors :: [(XPubKey, String, XPubKey)]
 derivePubPathVectors =
   [ (xpub, "M", xpub),
-    (xpub, "M/8", pubSubKey xpub 8),
-    (xpub, "M/8/30/1", foldl pubSubKey xpub [8, 30, 1])
+    (xpub, "M/8", pubSubKey' xpub 8),
+    (xpub, "M/8/30/1", foldl pubSubKey' xpub [8, 30, 1])
   ]
   where
     xprv =
@@ -957,23 +975,23 @@ derivePrvPathVectors :: [(XPrvKey, String, XPrvKey)]
 derivePrvPathVectors =
   [ (xprv, "m", xprv),
     (xprv, "M", xprv),
-    (xprv, "m/8'", hardSubKey xprv 8),
-    (xprv, "M/8'", hardSubKey xprv 8),
+    (xprv, "m/8'", hardSubKey' xprv 8),
+    (xprv, "M/8'", hardSubKey' xprv 8),
     ( xprv,
       "m/8'/30/1",
-      foldl prvSubKey (hardSubKey xprv 8) [30, 1]
+      foldl prvSubKey' (hardSubKey' xprv 8) [30, 1]
     ),
     ( xprv,
       "M/8'/30/1",
-      foldl prvSubKey (hardSubKey xprv 8) [30, 1]
+      foldl prvSubKey' (hardSubKey' xprv 8) [30, 1]
     ),
     ( xprv,
       "m/3/20",
-      foldl prvSubKey xprv [3, 20]
+      foldl prvSubKey' xprv [3, 20]
     ),
     ( xprv,
       "M/3/20",
-      foldl prvSubKey xprv [3, 20]
+      foldl prvSubKey' xprv [3, 20]
     )
   ]
   where
@@ -988,31 +1006,31 @@ applyPathVectors :: [(XKey, String, Either String XKey)]
 applyPathVectors =
   [ (XPrv xprv btc, "m", Right (XPrv xprv btc)),
     (XPrv xprv btc, "M", Right (XPub xpub btc)),
-    (XPrv xprv btc, "m/8'", Right (XPrv (hardSubKey xprv 8) btc)),
+    (XPrv xprv btc, "m/8'", Right (XPrv (hardSubKey' xprv 8) btc)),
     ( XPrv xprv btc,
       "M/8'",
-      Right (XPub (deriveXPubKey (hardSubKey xprv 8)) btc)
+      Right (XPub (deriveXPubKey (hardSubKey' xprv 8)) btc)
     ),
     ( XPrv xprv btc,
       "m/8'/30/1",
-      Right (XPrv (foldl prvSubKey (hardSubKey xprv 8) [30, 1]) btc)
+      Right (XPrv (foldl prvSubKey' (hardSubKey' xprv 8) [30, 1]) btc)
     ),
     ( XPrv xprv btc,
       "M/8'/30/1",
       Right
         ( XPub
-            (deriveXPubKey (foldl prvSubKey (hardSubKey xprv 8) [30, 1]))
+            (deriveXPubKey (foldl prvSubKey' (hardSubKey' xprv 8) [30, 1]))
             btc
         )
     ),
-    (XPrv xprv btc, "m/3/20", Right (XPrv (foldl prvSubKey xprv [3, 20]) btc)),
+    (XPrv xprv btc, "m/3/20", Right (XPrv (foldl prvSubKey' xprv [3, 20]) btc)),
     ( XPrv xprv btc,
       "M/3/20",
-      Right (XPub (deriveXPubKey (foldl prvSubKey xprv [3, 20])) btc)
+      Right (XPub (deriveXPubKey (foldl prvSubKey' xprv [3, 20])) btc)
     ),
     ( XPub xpub btc,
       "M/3/20",
-      Right (XPub (deriveXPubKey (foldl prvSubKey xprv [3, 20])) btc)
+      Right (XPub (deriveXPubKey (foldl prvSubKey' xprv [3, 20])) btc)
     )
   ]
   where
@@ -1051,7 +1069,7 @@ badApplyPathVectors =
 -- https://en.bitcoin.it/wiki/BIP_0032_TestVectors
 
 bip44Addr :: DerivPath
-bip44Addr = Deriv :| 44 :| 0 :| 0 :/ 0 :/ 0
+bip44Addr = Deriv :| idx 44 :| idx 0 :| idx 0 :/ idx 0 :/ idx 0
 
 vectorSpec :: TestKey -> [TestVector] -> Spec
 vectorSpec mTxt vecTxt =
@@ -1060,12 +1078,13 @@ vectorSpec mTxt vecTxt =
 
 runVector :: XPrvKey -> TestVector -> Assertion
 runVector m v = do
-  assertBool "xPrvID" $ encodeHex ((runPutS . serialize) (xPrvID m)) == head v
+  prvID <- maybe (assertFailure "empty test vector") return (listToMaybe v)
+  assertBool "xPrvID" $ encodeHex ((runPutS . serialize) (xPrvID m)) == prvID
   assertBool "xPrvFP" $ encodeHex ((runPutS . serialize) (xPrvFP m)) == v !! 1
   assertBool "xPrvAddr" $
     addrToText btc (xPubAddr $ deriveXPubKey m) == Just (v !! 2)
   assertBool "bip44Addr" $
-    addrToText btc (xPubAddr $ deriveXPubKey $ derivePath bip44Addr m)
+    addrToText btc (xPubAddr $ deriveXPubKey $ derivePath' bip44Addr m)
       == Just (v !! 3)
   assertBool "prvKey" $ encodeHex m.key.get == v !! 4
   assertBool "xPrvWIF" $ xPrvWif btc m == v !! 5
@@ -1078,32 +1097,14 @@ runVector m v = do
   assertBool "Base58 PubKey" $ xPubExport btc (deriveXPubKey m) == v !! 10
   assertBool "Base58 PrvKey" $ xPrvExport btc m == v !! 11
 
--- This function was used to generate addition data for the test vectors
-genVector :: XPrvKey -> [(Text, Text)]
-genVector m =
-  [ ("xPrvID", encodeHex (runPutS . serialize $ xPrvID m)),
-    ("xPrvFP", encodeHex (runPutS . serialize $ xPrvFP m)),
-    ("xPrvAddr", fromJust $ addrToText btc (xPubAddr $ deriveXPubKey m)),
-    ( "bip44Addr",
-      fromJust $
-        addrToText btc (xPubAddr $ deriveXPubKey $ derivePath bip44Addr m)
-    ),
-    ("prvKey", encodeHex m.key.get),
-    ("xPrvWIF", xPrvWif btc m),
-    ("pubKey", encodeHex (exportPubKey True (deriveXPubKey m).key)),
-    ("chain code", encodeHex ((runPutS . serialize) m.chain)),
-    ("Hex PubKey", encodeHex (marshal btc (deriveXPubKey m))),
-    ("Hex PrvKey", encodeHex (marshal btc m))
-  ]
-
 parseVector :: TestKey -> [TestVector] -> [(Text, XPrvKey, TestVector)]
 parseVector mTxt vs =
   go <$> vs
   where
-    mast = makeXPrvKey $ fromJust $ decodeHex mTxt
+    mast = makeXPrvKey' $ fromJust $ decodeHex mTxt
     go (d : vec) =
       let deriv = ((.get) . fromJust . parsePath) (cs d)
-       in (d, derivePath deriv mast, vec)
+       in (d, derivePath' deriv mast, vec)
     go _ = undefined
 
 type TestVector = [Text]
@@ -1369,3 +1370,59 @@ vector3 =
       "xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L"
     ]
   ]
+
+-- | The forms of the derivation functions for the keys and indices of these
+-- tests, which have every child: a failure is a fault of the test.
+right :: Either String a -> a
+right = either error id
+
+makeXPrvKey' :: B.ByteString -> XPrvKey
+makeXPrvKey' = right . makeXPrvKey
+
+-- | The index of a path step that a test writes as a number. These tests
+-- give only numbers below 2^31, so 'Nothing' is a fault of the test.
+ix :: Word32 -> PathIndex
+ix = fromMaybe (error "index out of range") . pathIndex
+
+-- | The derivations of one step, with the index as a number: the folds over
+-- lists of numbers of the vectors read better so.
+prvSubKey', hardSubKey' :: XPrvKey -> Word32 -> XPrvKey
+prvSubKey' k = right . prvSubKey k . ix
+hardSubKey' k = right . hardSubKey k . ix
+
+pubSubKey' :: XPubKey -> Word32 -> XPubKey
+pubSubKey' k = right . pubSubKey k . ix
+
+prvSubKeys', hardSubKeys' :: XPrvKey -> PathIndex -> [(XPrvKey, PathIndex)]
+prvSubKeys' k = right . prvSubKeys k
+hardSubKeys' k = right . hardSubKeys k
+
+pubSubKeys' :: XPubKey -> PathIndex -> [(XPubKey, PathIndex)]
+pubSubKeys' k = right . pubSubKeys k
+
+deriveAddr', deriveWitnessAddr' :: XPubKey -> PathIndex -> (Address, PubKey)
+deriveAddr' k = right . deriveAddr k
+deriveWitnessAddr' k = right . deriveWitnessAddr k
+
+deriveAddrs', deriveWitnessAddrs' :: XPubKey -> PathIndex -> [(Address, PubKey, PathIndex)]
+deriveAddrs' k = right . deriveAddrs k
+deriveWitnessAddrs' k = right . deriveWitnessAddrs k
+
+-- | 'Nothing' on a network without SegWit, the only failure of these tests.
+deriveCompatWitnessAddr' :: Network -> XPubKey -> PathIndex -> Maybe (Address, PubKey)
+deriveCompatWitnessAddr' net k = eitherToMaybe . deriveCompatWitnessAddr net k
+
+deriveCompatWitnessAddrs' :: Network -> XPubKey -> PathIndex -> Maybe [(Address, PubKey, PathIndex)]
+deriveCompatWitnessAddrs' net k = eitherToMaybe . deriveCompatWitnessAddrs net k
+
+derivePath' :: DerivPathI t -> XPrvKey -> XPrvKey
+derivePath' p = right . derivePath p
+
+derivePubPath' :: SoftPath -> XPubKey -> XPubKey
+derivePubPath' p = right . derivePubPath p
+
+derivePathAddr' :: XPubKey -> SoftPath -> PathIndex -> (Address, PubKey)
+derivePathAddr' k p = right . derivePathAddr k p
+
+derivePathAddrs' :: XPubKey -> SoftPath -> PathIndex -> [(Address, PubKey, PathIndex)]
+derivePathAddrs' k p = right . derivePathAddrs k p

@@ -7,14 +7,12 @@ import Control.Monad
 import Data.Bits (testBit, xor)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.Char (chr, ord, toLower)
+import Data.Char (chr, ord)
 import Data.Maybe
-import Data.String.Conversions
-import Data.Text (Text, append, pack, snoc, uncons)
+import Data.Text (Text, append, snoc, uncons)
 import Data.Text qualified as Text
 import Data.Word (Word8)
 import Haskoin.Address
-import Haskoin.Address.Bech32
 import Haskoin.Util
 import Test.HUnit
 import Test.Hspec
@@ -99,9 +97,9 @@ spec = do
       bech32Encode Bech32 "HRP" [] `shouldBe` bech32Encode Bech32 "hrp" []
     it "rejects a human-readable part with a non-ASCII character" $
       bech32Encode Bech32 "b\x00e9" [] `shouldBe` Nothing
-    it "refuses a five-bit word above 31 instead of raising an error" $
-      -- UnsafeWord5 can hold any byte. Only 0 to 31 have a character.
-      bech32Encode Bech32 "bc" [UnsafeWord5 99] `shouldBe` Nothing
+    it "keeps the five low bits of a number made into a five-bit word" $
+      -- A Word5 is always below 32, so that it always has a character.
+      fromWord5 (word5 (99 :: Int)) `shouldBe` (3 :: Int)
     it "rejects a string with a non-ASCII character" $
       isNothing (bech32Decode "a12uel5l\x00e9") `shouldBe` True
     it "rejects a string longer than 90 characters" $ do
@@ -146,8 +144,8 @@ testValidChecksum enc checksum = case bech32Decode checksum of
     assertEqual (show checksum ++ " encoding incorrect") enc enc'
     -- test that a corrupted checksum fails decoding.
     let (hrp, rest) = Text.breakOnEnd "1" checksum
-        Just (first, rest') = uncons rest
-        checksumCorrupted = (hrp `snoc` chr (ord first `xor` 1)) `append` rest'
+    Just (first, rest') <- pure (uncons rest)
+    let checksumCorrupted = (hrp `snoc` chr (ord first `xor` 1)) `append` rest'
     assertBool (show checksum ++ " corrupted") $
       isNothing (bech32Decode checksumCorrupted)
     -- test that re-encoding the decoded checksum results in the same checksum.

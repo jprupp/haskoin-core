@@ -16,16 +16,15 @@ import Data.ByteString qualified as BS
 import Data.Either (fromRight)
 import Data.List (dropWhileEnd, findIndex, nub, nubBy, permutations)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64)
 import Haskoin.Address
+import Haskoin.Crypto.Hash (addressHash)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Keys.Extended (XPubKey (..), listToPath)
-import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction
-import Haskoin.Transaction.Segwit (isSegwit)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Keys
@@ -93,18 +92,18 @@ arbitraryOutputKind =
       OutputScript <$> choose (0, 10000)
     ]
 
--- | Arbitrary 'OutPoint'.
+-- | Arbitrary t'OutPoint'.
 arbitraryOutPoint :: Gen OutPoint
 arbitraryOutPoint = OutPoint <$> arbitraryTxHash <*> arbitrary
 
--- | Arbitrary 'TxOut'.
+-- | Arbitrary t'TxOut'.
 arbitraryTxOut :: Network -> Gen TxOut
 arbitraryTxOut net =
   TxOut
     <$> (getTestCoin <$> arbitrarySatoshi net)
     <*> (encodeSerial <$> arbitraryScriptOutput net)
 
--- | Arbitrary 'TxIn'.
+-- | Arbitrary t'TxIn'.
 arbitraryTxIn :: Network -> Gen TxIn
 arbitraryTxIn net =
   TxIn
@@ -165,7 +164,7 @@ arbitraryWitnessSpelling tx
 
 -- | Arbitrary transaction with no inputs, and up to five outputs: what a
 -- program hands to a funder. No other generator makes one, since
--- 'decodeTx' and the binary instances of 'Tx' do not read it back, by the
+-- 'decodeTx' and the binary instances of t'Tx' do not read it back, by the
 -- rule of BIP 144: 'decodeLegacyTx' and 'parseLegacyTx' do.
 arbitraryNoInputTx :: Network -> Gen Tx
 arbitraryNoInputTx net = do
@@ -174,17 +173,9 @@ arbitraryNoInputTx net = do
   Tx <$> arbitrary <*> pure [] <*> pure outs <*> pure [] <*> arbitrary
 
 -- | Arbitrary transaction containing only inputs of type 'SpendPKHash',
--- 'SpendScriptHash' (multisig) and outputs of type 'PayPKHash' and 'PaySH'.
--- Only compressed public keys are used.
-arbitraryAddrOnlyTx :: Network -> Gen Tx
-arbitraryAddrOnlyTx net = do
-  ni <- choose (1, 5)
-  no <- choose (1, 5)
-  inps <- vectorOf ni (arbitraryAddrOnlyTxIn net)
-  outs <- vectorOf no (arbitraryAddrOnlyTxOut net)
-  Tx <$> arbitrary <*> pure inps <*> pure outs <*> pure [] <*> arbitrary
-
--- | Like 'arbitraryAddrOnlyTx' without empty signatures in the inputs.
+-- 'ScriptHashInput' (multisig) and outputs of type 'PayPKHash' and
+-- 'PayScriptHash'. Only compressed public keys are used, and no signature
+-- is empty.
 arbitraryAddrOnlyTxFull :: Network -> Gen Tx
 arbitraryAddrOnlyTxFull net = do
   ni <- choose (1, 5)
@@ -193,28 +184,23 @@ arbitraryAddrOnlyTxFull net = do
   outs <- vectorOf no (arbitraryAddrOnlyTxOut net)
   Tx <$> arbitrary <*> pure inps <*> pure outs <*> pure [] <*> arbitrary
 
--- | Arbitrary TxIn that can only be of type 'SpendPKHash' or 'SpendScriptHash'
--- (multisig). Only compressed public keys are used.
-arbitraryAddrOnlyTxIn :: Network -> Gen TxIn
-arbitraryAddrOnlyTxIn net = do
-  inp <- oneof [arbitraryPKHashInput net, arbitraryMulSigSHInput net]
-  TxIn <$> arbitraryOutPoint <*> pure (marshal net inp) <*> arbitrary
-
--- | like 'arbitraryAddrOnlyTxIn' with no empty signatures.
+-- | Arbitrary t'TxIn' that can only be of type 'SpendPKHash' or
+-- 'ScriptHashInput' (multisig). Only compressed public keys are used, and
+-- no signature is empty.
 arbitraryAddrOnlyTxInFull :: Network -> Gen TxIn
 arbitraryAddrOnlyTxInFull net = do
   inp <-
     oneof [arbitraryPKHashInputFullC net, arbitraryMulSigSHInputFullC net]
   TxIn <$> arbitraryOutPoint <*> pure (marshal net inp) <*> arbitrary
 
--- | Arbitrary 'TxOut' that can only be of type 'PayPKHash' or 'PaySH'.
+-- | Arbitrary t'TxOut' that can only be of type 'PayPKHash' or 'PayScriptHash'.
 arbitraryAddrOnlyTxOut :: Network -> Gen TxOut
 arbitraryAddrOnlyTxOut net = do
   v <- getTestCoin <$> arbitrarySatoshi net
   out <- oneof [arbitraryPKHashOutput, arbitrarySHOutput]
   return $ TxOut v $ encodeSerial out
 
--- | Arbitrary 'SigInput' with the corresponding private keys used
+-- | Arbitrary t'SigInput' with the corresponding private keys used
 -- to generate the 'ScriptOutput' or 'RedeemScript'. On a network with
 -- SegWit, it may be a SegWit version 0 output, or a Taproot output spent
 -- by its key path. The signer refuses those on a network without SegWit.
@@ -224,17 +210,20 @@ arbitrarySigInput net =
     legacySigInputs net
       <> concat [witnessSigInputs net <> [wrapKey <$> arbitraryTaprootSigInput net] | net.segWit]
 
--- | Arbitrary 'SigInput' of a coin that is not a witness program: locked to
+-- | Arbitrary t'SigInput' of a coin that is not a witness program: locked to
 -- a key, to a key hash, to a multisig script, or to the hash of one of
 -- those scripts.
 arbitraryLegacySigInput :: Network -> Gen (SigInput, [PrivateKey])
 arbitraryLegacySigInput = oneof . legacySigInputs
 
--- | Arbitrary 'SigInput' of a SegWit version 0 coin: a witness key hash or
+-- | Arbitrary t'SigInput' of a SegWit version 0 coin: a witness key hash or
 -- a witness script hash. Only a network with SegWit has such coins.
 arbitraryWitnessSigInput :: Network -> Gen (SigInput, [PrivateKey])
 arbitraryWitnessSigInput = oneof . witnessSigInputs
 
+-- | The generators that 'arbitraryLegacySigInput' draws from, one for each
+-- kind of coin that is not a witness program, for a test that wants to pick
+-- the kinds or to give each the same weight.
 legacySigInputs :: Network -> [Gen (SigInput, [PrivateKey])]
 legacySigInputs net =
   [ wrapKey <$> arbitraryPKSigInput net,
@@ -243,13 +232,15 @@ legacySigInputs net =
     arbitrarySHSigInput net
   ]
 
+-- | The generators that 'arbitraryWitnessSigInput' draws from: a SegWit
+-- version 0 key hash and script hash.
 witnessSigInputs :: Network -> [Gen (SigInput, [PrivateKey])]
 witnessSigInputs net =
   [ wrapKey <$> arbitraryWPKHSigInput net,
     arbitraryWSHSigInput net
   ]
 
--- | Arbitrary 'SigInput' of a Taproot output without a script tree, spent
+-- | Arbitrary t'SigInput' of a Taproot output without a script tree, spent
 -- by its key path with the key of the internal key, as a wallet of BIP 86
 -- spends. The sighash is one a Taproot signature may use, other than
 -- SIGHASH_SINGLE, which needs an output at the index of the input.
@@ -263,28 +254,26 @@ arbitraryTaprootSigInput net = do
   let out = either error id (taprootScriptOutput (TaprootOutput p.point Nothing))
   return (SigInput out val op sh Nothing, k)
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type 'PayPK'.
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayPK'.
 arbitraryPKSigInput :: Network -> Gen (SigInput, PrivateKey)
 arbitraryPKSigInput net = arbitraryAnyInput net False
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type 'PayPKHash'.
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayPKHash'.
 arbitraryPKHashSigInput :: Network -> Gen (SigInput, PrivateKey)
 arbitraryPKHashSigInput net = arbitraryAnyInput net True
 
--- | Arbitrary 'SigInput' of a key in either form.
+-- | Arbitrary t'SigInput' of a key in either form.
 arbitraryAnyInput :: Network -> Bool -> Gen (SigInput, PrivateKey)
 arbitraryAnyInput net = arbitraryAnyInputOf arbitraryKeyPair net
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type 'PayPKHash', when
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayPKHash', when
 -- the flag is set, or 'PayPK', of a key from the generator given.
 arbitraryAnyInputOf ::
   Gen (PrivateKey, PublicKey) -> Network -> Bool -> Gen (SigInput, PrivateKey)
 arbitraryAnyInputOf keyPair net pkh = do
   (k, p) <- keyPair
   let out
-        | pkh = case addressHash160 (pubKeyAddr p) of
-            Just h -> PayPKHash h
-            Nothing -> error "Could not get Hash160 from address"
+        | pkh = PayPKHash (addressHash (encodeSerial p))
         | otherwise = PayPK p
   (val, op, sh) <- arbitraryInputStuff net
   return (SigInput out val op sh Nothing, k)
@@ -297,17 +286,17 @@ arbitraryInputStuff net = do
   sh <- arbitraryValidSigHash net
   return (val, op, sh)
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type 'PayMulSig'.
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayMulSig'.
 arbitraryMSSigInput :: Network -> Gen (SigInput, [PrivateKey])
 arbitraryMSSigInput = arbitraryMSSigInputOf arbitraryMSParam
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type 'PayMulSig', whose m
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayMulSig', whose m
 -- of n parameters come from the given generator.
 arbitraryMSSigInputOf ::
   Gen (Int, Int) -> Network -> Gen (SigInput, [PrivateKey])
 arbitraryMSSigInputOf params net = arbitraryMSSigInputWith arbitraryKeyPair params net
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type 'PayMulSig', whose
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayMulSig', whose
 -- keys and m of n parameters come from the given generators.
 arbitraryMSSigInputWith ::
   Gen (PrivateKey, PublicKey) -> Gen (Int, Int) -> Network -> Gen (SigInput, [PrivateKey])
@@ -317,10 +306,10 @@ arbitraryMSSigInputWith keyPair params net = do
   let out = PayMulSig (map snd ks) m
   (val, op, sh) <- arbitraryInputStuff net
   perm <- choose (0, n - 1)
-  let ksPerm = map fst $ take m $ permutations ks !! perm
+  let ksPerm = map fst . take m $ permutationAt "arbitraryMSSigInputWith" perm ks
   return (SigInput out val op sh Nothing, ksPerm)
 
--- | Arbitrary 'SigInput' with 'ScriptOutput' of type 'PaySH' and a
+-- | Arbitrary t'SigInput' with 'ScriptOutput' of type 'PayScriptHash' and a
 -- 'RedeemScript'. A multisig redeem script has at most 7 keys, so that it
 -- fits the 520 bytes of a pay-to-script-hash redeem script with keys of any
 -- form.
@@ -337,18 +326,16 @@ arbitrarySHSigInput net = do
         Nothing -> error "Could not get Hash160 from address"
   return (SigInput out val op sh $ Just rdm, ks)
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type 'PayWitnessPKHash'.
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayWitnessPKHash'.
 -- The key is compressed, as nodes require of a SegWit version 0 input.
 arbitraryWPKHSigInput :: Network -> Gen (SigInput, PrivateKey)
 arbitraryWPKHSigInput net = do
   (k, p) <- arbitraryKeyPairC
   (val, op, sh) <- arbitraryInputStuff net
-  let out = case addressHash160 (pubKeyAddr p) of
-        Just h -> PayWitnessPKHash h
-        Nothing -> error "Could not get Hash160 from address"
+  let out = PayWitnessPKHash (addressHash (encodeSerial p))
   return (SigInput out val op sh Nothing, k)
 
--- | Arbitrary 'SigInput' with a 'ScriptOutput' of type
+-- | Arbitrary t'SigInput' with a 'ScriptOutput' of type
 -- 'PayWitnessScriptHash' and its witness script. The keys of the witness
 -- script are compressed, as nodes require of a SegWit version 0 input.
 arbitraryWSHSigInput :: Network -> Gen (SigInput, [PrivateKey])
@@ -364,8 +351,8 @@ arbitraryWSHSigInput net = do
         Nothing -> error "Could not get Hash256 from address"
   return (SigInput out val op sh $ Just rdm, ks)
 
--- | Arbitrary 'Tx' (empty 'TxIn'), 'SigInputs' and private keys that can be
--- passed to 'signTx' or 'detSignTx' to fully sign the 'Tx'. The outputs
+-- | Arbitrary t'Tx' (empty t'TxIn'), the t'SigInput' of each input, and private
+-- keys that can be passed to 'signTx' to fully sign the t'Tx'. The outputs
 -- spend no more than the inputs hold.
 arbitrarySigningData :: Network -> Gen (Tx, [SigInput], [PrivateKey])
 arbitrarySigningData net = do
@@ -386,25 +373,16 @@ arbitrarySigningDataOf net sigis = do
   outs <- arbitraryOutputsWithin net (sum (map ((.value) . fst) uSigis)) no
   l <- arbitrary
   perm <- choose (0, length inps - 1)
-  let tx = Tx v (permutations inps !! perm) outs [] l
+  let tx = Tx v (permutationAt "arbitrarySigningDataOf" perm inps) outs [] l
       keys = concatMap snd uSigis
   return (tx, map fst uSigis, keys)
 
--- | Whether the input is to be signed with SIGHASH_SINGLE over the legacy
--- digest, which is the constant 1 when the input has no output at its
--- index. 'makeSignature' refuses to sign that. 'signTx' refuses
--- SIGHASH_SINGLE on any input without an output at its index, so the
--- generators here ask 'isSigHashSingle' alone.
-legacySingle :: Network -> SigInput -> Bool
-legacySingle net si =
-  isSigHashSingle si.sighash && not (isSegwit si.script) && isNothing net.sigHashForkId
-
 -- | Arbitrary outputs whose values add up to at most the amount given
 arbitraryOutputsWithin :: Network -> Word64 -> Int -> Gen [TxOut]
-arbitraryOutputsWithin net total count =
+arbitraryOutputsWithin net budget count =
   vectorOf count $
     TxOut
-      <$> choose (0, total `div` fromIntegral count)
+      <$> choose (0, budget `div` fromIntegral count)
       <*> (encodeSerial <$> arbitraryScriptOutput net)
 
 -- | Arbitrary transaction with empty inputs.
@@ -452,7 +430,7 @@ arbitraryPartialTxs net = do
       keys <- vectorOf n arbitraryKeyPair
       perm <- choose (0, length keys - 1)
       let pubKeys = map snd keys
-          prvKeys = take nPrv $ permutations (map fst keys) !! perm
+          prvKeys = take nPrv $ permutationAt "arbitraryPartialTxs" perm (map fst keys)
       let so = PayMulSig pubKeys m
       let h =
             fromMaybe
@@ -469,6 +447,8 @@ arbitraryPartialTxs net = do
           )
         ]
 
+-- | A coin to sign with its one key, as a coin with a list of keys, the form
+-- that the generators of coins with several keys give.
 wrapKey :: (SigInput, PrivateKey) -> (SigInput, [PrivateKey])
 wrapKey (s, k) = (s, [k])
 
@@ -553,7 +533,7 @@ arbitraryPsbt net = do
             maybeField (insertFinalScriptSig <$> arbitraryBS),
             maybeField (insertFinalScriptWitness <$> resize 3 (listOf arbitraryBS)),
             derivations insertInputDerivation,
-            partialSignatures,
+            partialSigs,
             maybeField (insertInputTapInternalKey <$> point),
             maybeField (insertInputTapMerkleRoot <$> digest),
             maybeField (insertTapKeySig <$> arbitraryTapSig),
@@ -580,7 +560,7 @@ arbitraryPsbt net = do
       return $ foldr (\(key, derivation) inserted -> insert key derivation . inserted) id records
     -- Signatures of a sighash type the network defines, under keys that
     -- need not be theirs: a PSBT is read without verifying them
-    partialSignatures = do
+    partialSigs = do
       signatures <- resize 2 (listOf ((,) <$> (snd <$> arbitraryKeyPair) <*> ((\(_, _, signature) -> encodeTxSig net signature) <$> arbitraryTxSignature net)))
       return $ foldr (\(key, signature) inserted -> insertPartialSignature key signature . inserted) id signatures
     point = (.point) . snd <$> arbitraryKeyPair
@@ -601,3 +581,12 @@ arbitraryPsbt net = do
         [ (\script -> [TapLeaf 0 0xc0 script]) <$> arbitraryScript,
           (\a b -> [TapLeaf 1 0xc0 a, TapLeaf 1 0xc0 b]) <$> arbitraryScript <*> arbitraryScript
         ]
+
+-- | The permutation of a list at a position of 'permutations', for a
+-- position drawn below the length of the list, which is at most the number
+-- of its permutations. A position past them is a bug of the generator that
+-- names itself, and raises an error rather than give an empty list.
+permutationAt :: String -> Int -> [a] -> [a]
+permutationAt caller perm xs = case drop perm (permutations xs) of
+  p : _ -> p
+  [] -> error (caller <> ": no permutation at position " <> show perm)

@@ -23,6 +23,7 @@ module Haskoin.Address.Base58
   )
 where
 
+import Numeric.Natural (Natural)
 import Control.Monad (guard)
 import Data.Array (Array, assocs, listArray, (!), (//))
 import Data.ByteString (ByteString)
@@ -43,13 +44,13 @@ type Base58 = Text
 b58Data :: ByteString
 b58Data = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
-b58Array :: Array Int Word8
+b58Array :: Array Word8 Word8
 b58Array = listArray (0, 57) (B.unpack b58Data)
 
 -- | Value of each byte as a Base58 digit. Bytes outside the alphabet map to
 -- 'Nothing'. Every byte of a multi-byte UTF-8 character is outside the
 -- alphabet, so no non-ASCII character can ever be read as a digit.
-b58InvArray :: Array Word8 (Maybe Int)
+b58InvArray :: Array Word8 (Maybe Word8)
 b58InvArray =
   listArray
     (minBound, maxBound)
@@ -58,23 +59,29 @@ b58InvArray =
   where
     swap (i, c) = (c, Just i)
 
--- | Convert a number less than 58 into a 'Base58' character.
-b58 :: Int -> Word8
-b58 = BU.unsafeIndex b58Data
+-- | The 'Base58' character of the remainder of a word divided by 58: the
+-- division and the lookup are one step, so that the index is below 58 by
+-- its construction and no other number can reach the table.
+b58Rem :: Word64 -> Word8
+b58Rem w = BU.unsafeIndex b58Data (fromIntegral (w `rem` 58))
+
+-- | The character of zero, which stands for a leading zero byte.
+b58Zero :: Word8
+b58Zero = 0x31
 
 -- | Convert a 'Base58' character into the number it represents.
-b58' :: Word8 -> Maybe Int
+b58' :: Word8 -> Maybe Word8
 b58' = (b58InvArray !)
 
 -- | Decode the UTF-8 bytes of a 'Base58' string into an 'Integer'. Fails on
 -- the first byte that is not a 'Base58' digit.
-decodeBase58I :: ByteString -> Maybe Integer
+decodeBase58I :: ByteString -> Maybe Natural
 decodeBase58I = B.foldl' step (Just 0)
   where
     step acc w = do
       n <- acc
       d <- b58' w
-      return (n * 58 + toInteger d)
+      return (n * 58 + fromIntegral d)
 
 -- | Encode an arbitrary 'ByteString' into its 'Base58' representation,
 -- preserving leading zeroes.
@@ -96,18 +103,19 @@ decodeBase58I = B.foldl' step (Just 0)
 -- for large data.
 encodeBase58 :: ByteString -> Base58
 encodeBase58 bs =
-  E.decodeLatin1 (B.replicate (B.length z) (b58 0) <> B.pack (map b58 (dropWhile (== 0) (groups (bsToInteger b) []))))
+  E.decodeLatin1 (B.replicate (B.length z) b58Zero <> B.pack (dropWhile (== b58Zero) (groups (bsToInteger b) [])))
   where
     (z, b) = B.span (== 0) bs
-    -- the digits, most significant first, ten for each division; the
-    -- first group starts with zeroes that are not digits of the number
-    groups :: Integer -> [Int] -> [Int]
+    -- the characters of the digits, most significant first, ten for each
+    -- division; the first group starts with the characters of zeroes that
+    -- are not digits of the number
+    groups :: Integer -> [Word8] -> [Word8]
     groups 0 acc = acc
     groups n !acc = let (q, r) = n `quotRem` chunk in groups q (ten (10 :: Int) (fromInteger r) acc)
     chunk = 430804206899405824 :: Integer
-    ten :: Int -> Word64 -> [Int] -> [Int]
+    ten :: Int -> Word64 -> [Word8] -> [Word8]
     ten 0 _ acc = acc
-    ten k !w acc = let !d = fromIntegral (w `rem` 58) in ten (k - 1) (w `quot` 58) (d : acc)
+    ten k !w acc = let !d = b58Rem w in ten (k - 1) (w `quot` 58) (d : acc)
 
 -- | Decode a 'Base58'-encoded 'Text' to a 'ByteString'. Returns 'Nothing' if
 -- the input contains any character outside the 'Base58' alphabet. White space
@@ -125,7 +133,7 @@ decodeBase58 :: Base58 -> Maybe ByteString
 decodeBase58 t =
   B.append prefix <$> r
   where
-    (z, b) = B.span (== b58 0) (E.encodeUtf8 t)
+    (z, b) = B.span (== b58Zero) (E.encodeUtf8 t)
     prefix = B.replicate (B.length z) 0 -- preserve leading 1's
     r
       | B.null b = Just B.empty

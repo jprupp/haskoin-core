@@ -94,14 +94,12 @@ module Haskoin.Crypto.Keys.Slip39
   )
 where
 
-import Control.Monad (foldM, forM, forM_, replicateM, unless, when)
+import Control.Monad (foldM, forM, forM_, unless, when)
 import Control.Monad.IO.Class (MonadIO, liftIO)
-import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE)
 import Crypto.Hash (SHA256)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac)
-import Data.Array.Unboxed (UArray, listArray, (!))
+import Data.Array.Unboxed (UArray, array, listArray, (!))
 import Data.Bits (shiftL, shiftR, testBit, xor, (.&.), (.|.))
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
@@ -254,9 +252,10 @@ maxShareValueBytes = ((maxMnemonicWords - metadataWords) * 10) `div` 8
 
 -- | The powers of the generator x + 1, the byte 3, in the field of the AES
 -- cipher: bytes as polynomials modulo x^8 + x^4 + x^3 + x + 1. The table
--- holds 3^i for i from 0 to 254.
-expTable :: UArray Int Word8
-expTable = listArray (0, 254) (map fromIntegral (take 255 (iterate timesGenerator (1 :: Int))))
+-- holds 3^i for i from 0 to 255, so that a 'Word8' is always an index in it;
+-- 3^255 is 1 again, and no exponent below is ever 255.
+expTable :: UArray Word8 Word8
+expTable = listArray (0, 255) (map fromIntegral (take 256 (iterate timesGenerator (1 :: Int))))
   where
     -- Multiply by x + 1, then reduce by the polynomial, 0x11B
     timesGenerator p =
@@ -264,22 +263,23 @@ expTable = listArray (0, 254) (map fromIntegral (take 255 (iterate timesGenerato
        in if testBit q 8 then q `xor` 0x11B else q
 
 -- | The logarithm of each non-zero byte to the base 3: the inverse of
--- 'expTable'. The entry of zero, which has no logarithm, is unused.
+-- 'expTable', which gives each of them once for the exponents 0 to 254.
+-- Zero has no logarithm and no entry: the table runs from 1, so a read of
+-- zero raises the error of 'Data.Array.!' where an entry of 0 would have
+-- read as the logarithm of 1. 'gfMul' and 'gfInv' test for zero first.
 logTable :: UArray Word8 Int
-logTable = listArray (0, 255) [M.findWithDefault 0 b logs | b <- [0 .. 255]]
-  where
-    logs = M.fromList [(expTable ! i, i) | i <- [0 .. 254]]
+logTable = array (1, 255) [(expTable ! i, fromIntegral i) | i <- [0 .. 254]]
 
 -- | The product of two bytes in GF(256).
 gfMul :: Word8 -> Word8 -> Word8
 gfMul a b
   | a == 0 || b == 0 = 0
-  | otherwise = expTable ! ((logTable ! a + logTable ! b) `mod` 255)
+  | otherwise = expTable ! fromIntegral ((logTable ! a + logTable ! b) `mod` 255)
 
 -- | The inverse of a byte in GF(256); zero has none.
 gfInv :: Word8 -> Maybe Word8
 gfInv 0 = Nothing
-gfInv a = Just (expTable ! ((255 - logTable ! a) `mod` 255))
+gfInv a = Just (expTable ! fromIntegral ((255 - logTable ! a) `mod` 255))
 
 -- | The quotient of two bytes in GF(256); nothing when dividing by zero.
 gfDiv :: Word8 -> Word8 -> Maybe Word8
@@ -680,7 +680,7 @@ roundIterations iterExponent = 2500 `shiftL` iterExponent
 {- Generating shares -}
 
 -- | The shares of a master secret under a scheme, with the random values
--- given: the identifier, then one 'SplitRandom' for the split among the
+-- given: the identifier, then one t'SplitRandom' for the split among the
 -- groups and one for each group's split among its members, in that order.
 -- GenerateShares of the specification, with the identifier and the
 -- extendable flag as arguments. The shares come as one list per group.
@@ -787,32 +787,45 @@ generateSharesFrom ::
   Text ->
   ByteString ->
   m (Either String [[Share]])
-generateSharesFrom randomBytes scheme ext iterExponent passphrase secret = runExceptT $ do
-  ExceptT . return $ do
-    checkScheme scheme
-    checkRange "iteration exponent" 0 15 iterExponent
-    checkSecretLength "master secret" secret
-    _ <- checkPassphrase passphrase
-    return ()
-  idBytes <- draw 2
-  let identifier = fromIntegral (bytesToInteger idBytes .&. 0x7fff)
-  randoms <- mapM drawSplitRandom (schemeThresholds scheme)
-  ExceptT . return $ generateSharesWith scheme identifier ext iterExponent passphrase secret randoms
+generateSharesFrom randomBytes scheme ext iterExponent passphrase secret =
+  case checks of
+    Left e -> return (Left e)
+    Right () ->
+      draw 2 `andThen` \idBytes ->
+        let identifier = fromIntegral (bytesToInteger idBytes .&. 0x7fff)
+         in drawAll (map drawSplitRandom (schemeThresholds scheme)) `andThen` \randoms ->
+              return (generateSharesWith scheme identifier ext iterExponent passphrase secret randoms)
   where
+    checks = do
+      checkScheme scheme
+      checkRange "iteration exponent" 0 15 iterExponent
+      checkSecretLength "master secret" secret
+      _ <- checkPassphrase passphrase
+      return ()
+    -- The next draw, on the 'Right' of the last: the first refusal stops
+    -- the draws
+    andThen m k = m >>= either (return . Left) k
+    -- Draws one after the other, in order
+    drawAll [] = return (Right [])
+    drawAll (d : ds) = d `andThen` \x -> fmap (x :) <$> drawAll ds
     -- The bytes asked of the source, which must give as many as asked
-    draw 0 = return B.empty
+    draw 0 = return (Right B.empty)
     draw n = do
-      bytes <- lift (randomBytes n)
-      unless (B.length bytes == n) $
-        throwE ("The source of random bytes gave " <> show (B.length bytes) <> " bytes where " <> show n <> " were asked for")
-      return bytes
+      bytes <- randomBytes n
+      return $
+        if B.length bytes == n
+          then Right bytes
+          else
+            Left $
+              unwords
+                ["The source of random bytes gave", show (B.length bytes), "bytes where", show n, "were asked for"]
     -- The random values of one split: the random shares, then the random
     -- part of the digest share
-    drawSplitRandom threshold = do
+    drawSplitRandom threshold =
       let (count, shareLength, randomPartLength) = splitRandomSizes threshold (B.length secret)
-      shares <- replicateM count (draw shareLength)
-      randomPart <- draw randomPartLength
-      return SplitRandom {randomShares = shares, digestRandom = randomPart}
+       in drawAll (replicate count (draw shareLength)) `andThen` \shares ->
+            draw randomPartLength `andThen` \randomPart ->
+              return (Right SplitRandom {randomShares = shares, digestRandom = randomPart})
 
 -- | The share mnemonics of a master secret under a scheme, one list per
 -- group: 'generateShares' encoded.

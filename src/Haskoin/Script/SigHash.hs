@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingStrategies #-}
@@ -24,6 +25,9 @@ module Haskoin.Script.SigHash
   ( -- * Script Signatures
     SigHash (..),
     SigHashFlag (..),
+    sigHashFlagValue,
+    sigHashFlagOfValue,
+    sigHashFlags,
     sigHashAll,
     sigHashNone,
     sigHashSingle,
@@ -59,7 +63,7 @@ where
 
 import Control.DeepSeq
 import Control.Monad
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
 import Data.Bits
 import Data.Bool (bool)
@@ -83,6 +87,7 @@ import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common
 import Haskoin.Util
+import Haskoin.Util.Direct (encodeDirect)
 
 -- | Constant representing a SIGHASH flag that controls what is being signed.
 data SigHashFlag
@@ -102,37 +107,20 @@ instance NFData SigHashFlag
 
 instance Hashable SigHashFlag
 
--- | 'fromEnum' gives the value of the flag in a hash type byte, and 'toEnum'
--- reads it back. The values are not consecutive, so the functions that list
--- flags walk the constructors in their order instead of counting: @[minBound
--- ..]@ is the five flags. 'toEnum' of a number that is no flag, 'succ' of the
--- last flag and 'pred' of the first raise an error, as they do for any
--- enumeration.
-instance Enum SigHashFlag where
-  fromEnum SIGHASH_ALL = 0x01
-  fromEnum SIGHASH_NONE = 0x02
-  fromEnum SIGHASH_SINGLE = 0x03
-  fromEnum SIGHASH_FORKID = 0x40
-  fromEnum SIGHASH_ANYONECANPAY = 0x80
-  toEnum 0x01 = SIGHASH_ALL
-  toEnum 0x02 = SIGHASH_NONE
-  toEnum 0x03 = SIGHASH_SINGLE
-  toEnum 0x40 = SIGHASH_FORKID
-  toEnum 0x80 = SIGHASH_ANYONECANPAY
-  toEnum _ = error "Not a valid sighash flag"
-  succ flag
-    | flag == maxBound = error "succ: SIGHASH_ANYONECANPAY is the last sighash flag"
-    | otherwise = sigHashFlags !! (flagPosition flag + 1)
-  pred flag
-    | flag == minBound = error "pred: SIGHASH_ALL is the first sighash flag"
-    | otherwise = sigHashFlags !! (flagPosition flag - 1)
-  enumFrom flag = enumFromTo flag maxBound
-  enumFromTo from to = map (sigHashFlags !!) [flagPosition from .. flagPosition to]
-  enumFromThen from next
-    | next >= from = enumFromThenTo from next maxBound
-    | otherwise = enumFromThenTo from next minBound
-  enumFromThenTo from next to =
-    map (sigHashFlags !!) [flagPosition from, flagPosition next .. flagPosition to]
+-- | The value of a flag in a hash type byte. The values are not
+-- consecutive, so the flags have no 'Enum' instance: version 3.0.0 had one,
+-- whose 'toEnum', 'succ' and 'pred' raised errors.
+sigHashFlagValue :: SigHashFlag -> Word32
+sigHashFlagValue = \case
+  SIGHASH_ALL -> 0x01
+  SIGHASH_NONE -> 0x02
+  SIGHASH_SINGLE -> 0x03
+  SIGHASH_FORKID -> 0x40
+  SIGHASH_ANYONECANPAY -> 0x80
+
+-- | The flag of a value in a hash type byte, if a flag has that value.
+sigHashFlagOfValue :: Word32 -> Maybe SigHashFlag
+sigHashFlagOfValue v = lookup v [(sigHashFlagValue f, f) | f <- sigHashFlags]
 
 -- | The flags in the order of their constructors.
 sigHashFlags :: [SigHashFlag]
@@ -144,13 +132,9 @@ sigHashFlags =
     SIGHASH_ANYONECANPAY
   ]
 
--- | The position of a flag in 'sigHashFlags'.
-flagPosition :: SigHashFlag -> Int
-flagPosition flag = length (takeWhile (/= flag) sigHashFlags)
-
 -- | Data type representing the different ways a transaction can be signed.
 -- When producing a signature, a hash of the transaction is used as the message
--- to be signed. The 'SigHash' parameter controls which parts of the
+-- to be signed. The t'SigHash' parameter controls which parts of the
 -- transaction are used or ignored to produce the transaction hash. The idea is
 -- that if some part of a transaction is not used to produce the transaction
 -- hash, then you can change that part of the transaction after producing a
@@ -181,23 +165,23 @@ sigHashDefault = 0
 
 -- | SIGHASH_NONE as a byte.
 sigHashNone :: SigHash
-sigHashNone = fromIntegral $ fromEnum SIGHASH_NONE
+sigHashNone = SigHash (sigHashFlagValue SIGHASH_NONE)
 
 -- | SIGHASH_ALL as a byte.
 sigHashAll :: SigHash
-sigHashAll = fromIntegral $ fromEnum SIGHASH_ALL
+sigHashAll = SigHash (sigHashFlagValue SIGHASH_ALL)
 
 -- | SIGHASH_SINGLE as a byte.
 sigHashSingle :: SigHash
-sigHashSingle = fromIntegral $ fromEnum SIGHASH_SINGLE
+sigHashSingle = SigHash (sigHashFlagValue SIGHASH_SINGLE)
 
 -- | SIGHASH_FORKID as a byte.
 sigHashForkId :: SigHash
-sigHashForkId = fromIntegral $ fromEnum SIGHASH_FORKID
+sigHashForkId = SigHash (sigHashFlagValue SIGHASH_FORKID)
 
 -- | SIGHASH_ANYONECANPAY as a byte.
 sigHashAnyoneCanPay :: SigHash
-sigHashAnyoneCanPay = fromIntegral $ fromEnum SIGHASH_ANYONECANPAY
+sigHashAnyoneCanPay = SigHash (sigHashFlagValue SIGHASH_ANYONECANPAY)
 
 -- | Set SIGHASH_FORKID flag.
 setForkIdFlag :: SigHash -> SigHash
@@ -215,15 +199,15 @@ hasForkIdFlag = (/= 0) . (.&. sigHashForkId)
 anyoneCanPay :: SigHash -> Bool
 anyoneCanPay = (/= 0) . (.&. sigHashAnyoneCanPay)
 
--- | Returns 'True' if the 'SigHash' has the value 'SIGHASH_ALL'.
+-- | Returns 'True' if the t'SigHash' has the value 'SIGHASH_ALL'.
 isSigHashAll :: SigHash -> Bool
 isSigHashAll = (== sigHashAll) . (.&. 0x1f)
 
--- | Returns 'True' if the 'SigHash' has the value 'SIGHASH_NONE'.
+-- | Returns 'True' if the t'SigHash' has the value 'SIGHASH_NONE'.
 isSigHashNone :: SigHash -> Bool
 isSigHashNone = (== sigHashNone) . (.&. 0x1f)
 
--- | Returns 'True' if the 'SigHash' has the value 'SIGHASH_SINGLE'.
+-- | Returns 'True' if the t'SigHash' has the value 'SIGHASH_SINGLE'.
 isSigHashSingle :: SigHash -> Bool
 isSigHashSingle = (== sigHashSingle) . (.&. 0x1f)
 
@@ -239,16 +223,16 @@ isSigHashUnknown sh = base < sigHashAll || base > sigHashSingle
   where
     base = (sh .&. 0xff) .&. complement (sigHashAnyoneCanPay .|. sigHashForkId)
 
--- | Add a fork id to a 'SigHash'.
+-- | Add a fork id to a t'SigHash'.
 sigHashAddForkId :: SigHash -> Word32 -> SigHash
 sigHashAddForkId sh w = (fromIntegral w `shiftL` 8) .|. (sh .&. 0x000000ff)
 
--- | Add fork id of a particular network to a 'SigHash'.
+-- | Add fork id of a particular network to a t'SigHash'.
 sigHashAddNetworkId :: Network -> SigHash -> SigHash
 sigHashAddNetworkId net =
   (`sigHashAddForkId` fromMaybe 0 net.sigHashForkId)
 
--- | Get fork id from 'SigHash'.
+-- | Get fork id from t'SigHash'.
 sigHashGetForkId :: SigHash -> Word32
 sigHashGetForkId (SigHash n) = fromIntegral $ n `shiftR` 8
 
@@ -271,12 +255,12 @@ sigHashGetForkId (SigHash n) = fromIntegral $ n `shiftR` 8
 --
 -- The hash type is written as four bytes, as Bitcoin Core writes the
 -- @nHashType@ it is given. A signature only carries the low byte, so a
--- 'SigHash' above 0xff gives a digest that no signature can match.
+-- t'SigHash' above 0xff gives a digest that no signature can match.
 --
 -- On a network with a fork id, such as Bitcoin Cash, every signature must use
--- the fork id digest of 'txSigHashForkId', so the 'SigHash' must carry the
+-- the fork id digest of 'txSigHashForkId', so the t'SigHash' must carry the
 -- 'SIGHASH_FORKID' flag and the digest is computed by that function. A
--- 'SigHash' without the flag fails, instead of producing a digest no node
+-- t'SigHash' without the flag fails, instead of producing a digest no node
 -- accepts.
 --
 -- Fails when the input index is not an index of the transaction.
@@ -321,22 +305,26 @@ txSigHashWith ::
   -- | hash to be signed
   Either String Hash256
 txSigHashWith net hashes out v i sh
-  | i < 0 || i >= V.length hashes.inputs =
-      Left "txSigHash: input index out of range"
-  | isJust net.sigHashForkId && not (hasForkIdFlag sh) =
-      Left "txSigHash: SIGHASH_FORKID is required on this network"
-  | isJust net.sigHashForkId =
-      txSigHashForkIdWith net hashes out v i sh
-  | otherwise = do
-      let newIn = buildInputs tx.inputs fout i sh
+  | i < 0 = Left "txSigHash: input index out of range"
+  | otherwise = case hashes.inputs V.!? i of
+      Nothing -> Left "txSigHash: input index out of range"
+      Just signed -> withInput signed
+  where
+    withInput signed
+      | isJust net.sigHashForkId && not (hasForkIdFlag sh) =
+          Left "txSigHash: SIGHASH_FORKID is required on this network"
+      | isJust net.sigHashForkId =
+          txSigHashForkIdWith net hashes out v i sh
+      | otherwise = legacy signed
+    legacy signed = do
+      let newIn = buildInputs tx.inputs signed fout i sh
       -- When SigSingle and input index > outputs, then sign integer 1
       return . fromMaybe one $ do
         newOut <- buildOutputs tx.outputs i sh
         let newTx = Tx tx.version newIn newOut [] tx.locktime
-        return . doubleSHA256 . runPutS $ do
+        return . doubleSHA256 $ encodeDirect $ do
           serialize newTx
           putWord32le $ fromIntegral sh
-  where
     tx = hashes.tx
     fout = Script $ filter (/= OP_CODESEPARATOR) out.ops
     one = "0100000000000000000000000000000000000000000000000000000000000000"
@@ -346,17 +334,20 @@ txSigHashWith net hashes out v i sh
 -- or 'SIGHASH_SINGLE' the sequence numbers of the other inputs are zero. Any
 -- other base type, including the undefined ones, behaves as 'SIGHASH_ALL',
 -- as in Bitcoin Core.
-buildInputs :: [TxIn] -> Script -> Int -> SigHash -> [TxIn]
-buildInputs txins out i sh
-  | anyoneCanPay sh = [serialOut (txins !! i)]
+--
+-- The input at the index is passed apart, so that 'SIGHASH_ANYONECANPAY'
+-- has it by the type: 'txSigHashWith' finds it, or refuses the index.
+buildInputs :: [TxIn] -> TxIn -> Script -> Int -> SigHash -> [TxIn]
+buildInputs txins signed out i sh
+  | anyoneCanPay sh = [serialOut signed]
   | isSigHashNone sh || isSigHashSingle sh = zipWith noSeq single [0 ..]
   | otherwise = single
   where
-    serialOut TxIn {..} = TxIn {script = runPutS $ serialize out, ..}
-    emptyIn TxIn {..} = TxIn {script = B.empty, ..}
+    serialOut (TxIn o _ s) = TxIn o (encodeSerial out) s
+    emptyIn (TxIn o _ s) = TxIn o B.empty s
     emptyIns = map emptyIn txins
     single = updateIndex i emptyIns serialOut
-    noSeq TxIn {..} j = TxIn {sequence = if i == j then sequence else 0, ..}
+    noSeq (TxIn o c s) j = TxIn o c (if i == j then s else 0)
 
 -- | Build transaction outputs for computing sighashes. 'SIGHASH_NONE' signs
 -- no output. 'SIGHASH_SINGLE' signs the output at the input index, with the
@@ -366,8 +357,9 @@ buildOutputs :: [TxOut] -> Int -> SigHash -> Maybe [TxOut]
 buildOutputs txos i sh
   | isSigHashNone sh = return []
   | not (isSigHashSingle sh) = return txos
-  | i >= length txos = Nothing
-  | otherwise = return $ buffer ++ [txos !! i]
+  | otherwise = case drop i txos of
+      o : _ -> return $ buffer ++ [o]
+      [] -> Nothing
   where
     buffer = replicate i $ TxOut maxBound B.empty
 
@@ -383,9 +375,9 @@ buildOutputs txos i sh
 -- from that part, as BIP 143 specifies.
 --
 -- The last field of the digest is the hash type as four bytes. On a network
--- without a fork id it is the 'SigHash' as given, which is what
+-- without a fork id it is the t'SigHash' as given, which is what
 -- @SignatureHash@ of Bitcoin Core writes. A signature only carries the low
--- byte, so a 'SigHash' above 0xff gives a digest that no signature can
+-- byte, so a t'SigHash' above 0xff gives a digest that no signature can
 -- match. On a network with a fork id it is the low byte with the fork id of
 -- the network in the three bytes above it.
 --
@@ -402,7 +394,7 @@ buildOutputs txos i sh
 --   digest is 'txSigHashCashToken', with the prefix that 'splitTokenPrefix'
 --   takes off the script. "Haskoin.Script.CashToken" reads the prefix.
 --
--- * Schnorr signatures as a 'TxSignature'. They are verified by
+-- * Schnorr signatures as a t'TxSignature'. They are verified by
 --   'Haskoin.Crypto.Signature.verifyCashSchnorr', and by
 --   'Haskoin.Transaction.Builder.judgeInputs' in an input.
 --
@@ -454,7 +446,7 @@ txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 --
 -- The outputs of the transaction need nothing done: on the wire the
 -- prefix of an output is part of its script field, and so it is in the
--- 'TxOut' that is hashed.
+-- t'TxOut' that is hashed.
 txSigHashCashToken ::
   Network ->
   -- | transaction to sign
@@ -493,7 +485,7 @@ txSigHashCashTokenWith ::
   Either String Hash256
 txSigHashCashTokenWith net hashes prefix out v i sh = do
   input <- maybe (Left "txSigHashForkId: input index out of range") Right (hashes.inputs V.!? i)
-  return . doubleSHA256 . runPutS $ do
+  return . doubleSHA256 $ encodeDirect $ do
     putWord32le hashes.tx.version
     serialize hashPrevouts
     serialize hashSequence
@@ -517,10 +509,10 @@ txSigHashCashTokenWith net hashes prefix out v i sh = do
       | otherwise = zeros
     hashOutputs
       | not (isSigHashSingle sh || isSigHashNone sh) = hashes.hashOutputs
-      | isSigHashSingle sh, Just output <- hashes.outputs V.!? i = doubleSHA256 (runPutS (serialize output))
+      | isSigHashSingle sh, Just output <- hashes.outputs V.!? i = doubleSHA256 (encodeSerial output)
       | otherwise = zeros
     putScript s = do
-      let encodedScript = runPutS $ serialize s
+      let encodedScript = encodeSerial s
       putVarInt $ B.length encodedScript
       putByteString encodedScript
     zeros :: Hash256
@@ -566,12 +558,10 @@ txSigHashes tx =
     { tx = tx,
       inputs = V.fromList tx.inputs,
       outputs = V.fromList tx.outputs,
-      hashPrevouts = hashOf (mapM_ (serialize . (.outpoint)) tx.inputs),
-      hashSequence = hashOf (mapM_ (putWord32le . (.sequence)) tx.inputs),
-      hashOutputs = hashOf (mapM_ serialize tx.outputs)
+      hashPrevouts = doubleSHA256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
+      hashSequence = doubleSHA256 (encodeDirect (mapM_ (putWord32le . (.sequence)) tx.inputs)),
+      hashOutputs = doubleSHA256 (encodeDirect (mapM_ serialize tx.outputs))
     }
-  where
-    hashOf = doubleSHA256 . runPutS
 
 -- | The transaction that the hashes were made from
 sigHashesTx :: TxSigHashes -> Tx
@@ -590,9 +580,9 @@ splitTokenPrefix bytes = case splitTokenData bytes of
   Left _ -> Nothing
   Right (_, rest) -> Just (B.splitAt (B.length bytes - B.length rest) bytes)
 
--- | Data type representing a signature together with a 'SigHash'. The 'SigHash'
+-- | Data type representing a signature together with a t'SigHash'. The t'SigHash'
 -- is serialized as one byte at the end of an ECDSA 'Sig'. All signatures in
--- transaction inputs are of type 'TxSignature'.
+-- transaction inputs are of type t'TxSignature'.
 --
 -- This is the form of a signature that nodes relay. The binary and JSON
 -- forms, and 'decodeTxSig', apply the three signature rules of the standard
@@ -648,16 +638,16 @@ data TxSignature
   deriving (Eq, Show, Read, Generic, NFData)
 
 instance Marshal Network TxSignature where
-  marshalPut net TxSignatureEmpty = return ()
-  marshalPut net (TxSignature sig (SigHash n)) = do
+  marshalPut _ TxSignatureEmpty = return ()
+  marshalPut _ (TxSignature sig (SigHash n)) = do
     serialize sig
     putWord8 (fromIntegral n)
 
   marshalGet net =
-    bool decode empty =<< isEmpty
+    bool readSig empty =<< isEmpty
     where
       empty = return TxSignatureEmpty
-      decode = do
+      readSig = do
         sig <- deserialize
         unless (isCanonicalHalfOrder sig) $
           fail "Non-canonical signature: S value is unnecessarily high"
@@ -689,7 +679,7 @@ encodeTxSig :: Network -> TxSignature -> ByteString
 encodeTxSig net = runPutS . marshalPut net
 
 -- | Parse a signature with its hash type byte, under the rules listed at
--- 'TxSignature': strict DER, a low S, a defined hash type, the fork id
+-- t'TxSignature': strict DER, a low S, a defined hash type, the fork id
 -- flag that the network asks for, and on a network with a fork id a length
 -- other than 64 bytes, which is a Schnorr signature there. The empty string
 -- is 'TxSignatureEmpty'. A signature that is valid by consensus alone does

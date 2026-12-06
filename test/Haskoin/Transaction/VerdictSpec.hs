@@ -6,7 +6,7 @@
 
 module Haskoin.Transaction.VerdictSpec (spec) where
 
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
@@ -16,17 +16,17 @@ import Data.Either (rights)
 import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
 import Data.Word (Word16, Word64, Word8)
-import Haskoin.Address
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
-import Haskoin.Transaction
+import Haskoin.Transaction hiding (signInput)
+import Haskoin.Transaction.Common qualified as C
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import Test.Hspec
+import Test.Hspec hiding (after, before)
 import Test.Hspec.QuickCheck
-import Test.QuickCheck
+import Test.QuickCheck hiding (witness)
 
 hex :: Text -> ByteString
 hex = fromJust . decodeHex
@@ -115,7 +115,7 @@ pushing = runPutS . serialize . Script . map opPushData
 
 -- | Pay one satoshi less: what was signed is no longer what is there.
 tampered :: Tx -> Tx
-tampered tx = tx {outputs = [o {value = o.value - 1} | o <- tx.outputs]}
+tampered tx = tx {C.outputs = [TxOut (o.value - 1) o.script | o <- tx.outputs]}
 
 ecdsa :: SecKey -> Word8 -> Either String Hash256 -> ByteString
 ecdsa k hashType = either error (\h -> exportSig (signHash k h) <> B.singleton hashType)
@@ -123,11 +123,11 @@ ecdsa k hashType = either error (\h -> exportSig (signHash k h) <> B.singleton h
 -- | A Schnorr signature of Bitcoin Cash, made the plain way: this is a
 -- test, and the nonce is not a secret worth keeping.
 cashSchnorr :: SecKey -> Hash256 -> ByteString
-cashSchnorr k h = head (mapMaybe attempt [1 ..])
+cashSchnorr k h = foldr const B.empty (mapMaybe attempt [1 ..]) -- the list is infinite, and the first one is taken
   where
     n = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141 :: Integer
     p = 2 ^ (256 :: Int) - 2 ^ (32 :: Int) - 977 :: Integer
-    word256 i = let b = integerToBS i in B.replicate (32 - B.length b) 0 <> b
+    word256 i = let b = integerToBS (fromInteger i) in B.replicate (32 - B.length b) 0 <> b
     d = bsToInteger k.get
     attempt nonce = do
       r <- derivePubKey <$> secKey (word256 nonce)
@@ -180,23 +180,24 @@ spec = do
     it "does the same for a Taproot key" $ do
       let outKey = B.drop 1 pub
           out = TxOut value (encodeSerial (PayWitness 1 outKey))
-          -- the secret of the key with an even y, whichever of the two it is
-          signed = head (rights [signTaprootInput (spending "" []) [out] 0 sigHashDefault s | s <- [k, negated]])
           negated = fromJust (secKey . (.get) =<< tweakNegate =<< tweak k.get)
-      three btc signed (Just out)
+      -- the secret of the key with an even y, whichever of the two it is
+      case rights [signTaprootInput (spending "" []) [out] 0 sigHashDefault s | s <- [k, negated]] of
+        signed : _ -> three btc signed (Just out)
+        [] -> expectationFailure "neither secret signs the input"
     -- The digest of a Taproot input commits to the index of the input. The
     -- transaction spends two coins of one key, and each input then gets
     -- the signature that the key made for the other.
     it "says forged of a Taproot signature that the key of the coin made for another input" $ do
       let out = TxOut value (encodeSerial (PayWitness 1 (B.drop 1 pub)))
           one = spending "" []
-          two = one {inputs = one.inputs <> [TxIn (OutPoint coin.hash 1) "" maxBound]} :: Tx
+          two = one {C.inputs = one.inputs <> [TxIn (OutPoint coin.hash 1) "" maxBound]} :: Tx
           signInput i s tx = signTaprootInput tx [out, out] i sigHashDefault s
           signBoth s = signInput 0 s two >>= signInput 1 s
-          -- the secret of the key with an even y, whichever of the two it is
-          signed = head (rights (map signBoth [k, negated]))
           negated = fromJust (secKey . (.get) =<< tweakNegate =<< tweak k.get)
-          exchanged = signed {witness = reverse signed.witness} :: Tx
+      -- the secret of the key with an even y, whichever of the two it is
+      signed : _ <- return (rights (map signBoth [k, negated]))
+      let exchanged = signed {witness = reverse signed.witness} :: Tx
       judgeInputs btc signed [Just out, Just out] `shouldBe` [InputVerified, InputVerified]
       judgeInputs btc exchanged [Just out, Just out] `shouldBe` [InputForged, InputForged]
     it "leaves a hash type other than all, and a script, to a node" $ do
@@ -783,16 +784,17 @@ spec = do
       judgeInputs bchRegTest genesis [Just coinbase] `shouldBe` [InputVerified]
       judgeInputs bchRegTest (tampered genesis) [Just coinbase] `shouldBe` [InputForged]
     it "verifies its Schnorr signature of a coin that holds tokens" $ do
-      let held = head genesis.outputs
+      held : _ <- return genesis.outputs
       fmap fst (splitTokenPrefix held.script) `shouldSatisfy` maybe False (not . B.null)
       judgeInputs bchRegTest spend [Just held] `shouldBe` [InputVerified]
       judgeInputs bchRegTest (tampered spend) [Just held] `shouldBe` [InputForged]
       -- the same coin without its tokens is another coin
-      let bare = held {script = maybe held.script snd (splitTokenPrefix held.script)} :: TxOut
+      let bare = TxOut held.value (maybe held.script snd (splitTokenPrefix held.script))
       judgeInputs bchRegTest spend [Just bare] `shouldBe` [InputForged]
 
   describe "judgeInputs on a multisig of Bitcoin Cash signed with Schnorr signatures" $ do
-    let secrets = map secret [11, 12, 13]
+    let (k1, k2, k3) = (secret 11, secret 12, secret 13)
+        secrets = [k1, k2, k3]
         keys = map (wrapPubKey True . derivePubKey) secrets
         twoOfThree = PayMulSig keys 2
         redeem = encodeSerial twoOfThree
@@ -805,11 +807,11 @@ spec = do
           spending (runPutS (serialize (Script ([bits] <> map opPushData (sigs <> [redeem]))))) []
         verdict tx = judgeInputs bch tx [locked]
     it "verifies the signatures of the keys that the bits name, in the order of the keys" $ do
-      verdict (spendWith OP_5 [sign (head secrets), sign (secrets !! 2)]) `shouldBe` [InputVerified]
-      verdict (spendWith OP_3 [sign (head secrets), sign (secrets !! 1)]) `shouldBe` [InputVerified]
-      verdict (spendWith OP_6 [sign (secrets !! 1), sign (secrets !! 2)]) `shouldBe` [InputVerified]
+      verdict (spendWith OP_5 [sign k1, sign k3]) `shouldBe` [InputVerified]
+      verdict (spendWith OP_3 [sign k1, sign k2]) `shouldBe` [InputVerified]
+      verdict (spendWith OP_6 [sign k2, sign k3]) `shouldBe` [InputVerified]
     it "does not verify bits that name other keys, too many or too few, or keys past the last" $ do
-      let sigs = [sign (head secrets), sign (secrets !! 2)]
+      let sigs = [sign k1, sign k3]
       verdict (spendWith OP_3 sigs) `shouldBe` [InputUndecided]
       verdict (spendWith OP_7 sigs) `shouldBe` [InputUndecided]
       verdict (spendWith OP_1 sigs) `shouldBe` [InputUndecided]
@@ -817,9 +819,9 @@ spec = do
       -- in the other order
       verdict (spendWith OP_5 (reverse sigs)) `shouldBe` [InputUndecided]
     it "does not verify what was not signed, nor an ECDSA signature among them" $ do
-      verdict (tampered (spendWith OP_5 [sign (head secrets), sign (secrets !! 2)])) `shouldBe` [InputUndecided]
-      let ecdsaSig = ecdsa (head secrets) 0x41 (Right digest)
-      verdict (spendWith OP_5 [ecdsaSig, sign (secrets !! 2)]) `shouldBe` [InputUndecided]
+      verdict (tampered (spendWith OP_5 [sign k1, sign k3])) `shouldBe` [InputUndecided]
+      let ecdsaSig = ecdsa k1 0x41 (Right digest)
+      verdict (spendWith OP_5 [ecdsaSig, sign k3]) `shouldBe` [InputUndecided]
 
   describe "verifyStdInput on a multisig of Taproot" $ do
     let xOnly = B.drop 1 . pubBytes
@@ -829,33 +831,37 @@ spec = do
         -- that asks for this number of signatures: its tree, its output,
         -- the signature of a secret over the spend of the leaf, and that
         -- spend with these witness items.
-        multisigCoin asked keys = (tree, out, sign, spendWith)
+        multisigCoin asked keys = (coinTree, coinOut, coinSign, coinSpend)
           where
             leaf =
               Script $
-                [opPushData (xOnly (head keys)), OP_CHECKSIG]
-                  <> concat [[opPushData (xOnly s), OP_CHECKSIGADD] | s <- drop 1 keys]
+                [opPushData (xOnly firstKey), OP_CHECKSIG]
+                  <> concat [[opPushData (xOnly s), OP_CHECKSIGADD] | s <- otherKeys]
                   <> [asked, OP_NUMEQUAL]
-            tree = TaprootOutput {internalKey = internal, mast = Just (MASTLeaf tapscriptLeafVersion leaf)}
-            out = TxOut value (encodeSerial (either error id (taprootScriptOutput tree)))
+            (firstKey, otherKeys) = case keys of
+              first : rest -> (first, rest)
+              [] -> error "multisigCoin: no key"
+            coinTree = TaprootOutput {internalKey = internal, mast = Just (MASTLeaf tapscriptLeafVersion leaf)}
+            coinOut = TxOut value (encodeSerial (either error id (taprootScriptOutput coinTree)))
             leafOf = Just (leafHash tapscriptLeafVersion leaf, 0xffffffff)
-            digest = either error id (taprootSigHash unsigned [out] 0 sigHashDefault Nothing leafOf)
-            sign s = (signSchnorr s (hashToMsg digest)).get
-            spendWith items =
+            digest = either error id (taprootSigHash unsigned [coinOut] 0 sigHashDefault Nothing leafOf)
+            coinSign s = (signSchnorr s (hashToMsg digest)).get
+            coinSpend items =
               let path =
                     ScriptPathSpend
                       ScriptPathData
                         { annex = Nothing,
                           stack = items,
                           script = leaf,
-                          extIsOdd = odd (keyParity (either error id (taprootOutputKey tree))),
+                          extIsOdd = odd (keyParity (either error id (taprootOutputKey coinTree))),
                           leafVersion = tapscriptLeafVersion,
                           internalKey = internal,
                           control = [],
                           opaqueScript = Nothing
                         }
                in unsigned {witness = [either error id (encodeTaprootWitness path)]} :: Tx
-        secrets = map secret [11, 12, 13]
+        (k1, k2, k3) = (secret 11, secret 12, secret 13)
+        secrets = [k1, k2, k3]
         (tree, out, sign, spendWith) = multisigCoin OP_2 secrets
         verdict tx = judgeInputs btc tx [Just out]
         -- The spend of a leaf that asks for one signature of this many
@@ -870,18 +876,18 @@ spec = do
             spend = bigSpend (replicate (fromIntegral count - 1) "" <> [bigSign (secret 1001)])
             verdictOf = judgeInputs btc spend [Just bigOut]
     it "verifies two signatures of three keys, with an item for each key, the last first" $ do
-      verdict (spendWith [sign (secrets !! 2), "", sign (head secrets)]) `shouldBe` [InputVerified]
-      verdict (spendWith ["", sign (secrets !! 1), sign (head secrets)]) `shouldBe` [InputVerified]
-      let lastTwo = spendWith [sign (secrets !! 2), sign (secrets !! 1), ""]
+      verdict (spendWith [sign k3, "", sign k1]) `shouldBe` [InputVerified]
+      verdict (spendWith ["", sign k2, sign k1]) `shouldBe` [InputVerified]
+      let lastTwo = spendWith [sign k3, sign k2, ""]
       verifyStdInput btc lastTwo [(either error id (taprootScriptOutput tree), value, coin)] 0 `shouldBe` True
     it "does not verify one signature, three, a signature of another key, or one of other outputs" $ do
-      verdict (spendWith ["", "", sign (head secrets)]) `shouldBe` [InputUndecided]
-      verdict (spendWith [sign (secrets !! 2), sign (secrets !! 1), sign (head secrets)]) `shouldBe` [InputUndecided]
+      verdict (spendWith ["", "", sign k1]) `shouldBe` [InputUndecided]
+      verdict (spendWith [sign k3, sign k2, sign k1]) `shouldBe` [InputUndecided]
       -- the signature of the first key where that of the third goes
-      verdict (spendWith [sign (head secrets), "", sign (head secrets)]) `shouldBe` [InputUndecided]
-      verdict (tampered (spendWith [sign (secrets !! 2), "", sign (head secrets)])) `shouldBe` [InputUndecided]
+      verdict (spendWith [sign k1, "", sign k1]) `shouldBe` [InputUndecided]
+      verdict (tampered (spendWith [sign k3, "", sign k1])) `shouldBe` [InputUndecided]
       -- an item for a key is missing
-      verdict (spendWith [sign (secrets !! 1), sign (head secrets)]) `shouldBe` [InputUndecided]
+      verdict (spendWith [sign k2, sign k1]) `shouldBe` [InputUndecided]
     -- The stack holds at most 1000 items after each opcode (BIP 342). The
     -- witness puts an item there for each key, and the script first pushes
     -- a key on top of them: 999 + 1 = 1000.
@@ -1146,7 +1152,8 @@ spec = do
     -- signature. The digest of a Taproot signature covers the annex (BIP
     -- 341), so no block holds this one.
     it "do not verify a Taproot input with an annex that its signature does not cover" $ do
-      let withAnnex = taprootKeySpend {witness = [head taprootKeySpend.witness <> ["\x50hello"]]} :: Tx
+      stack : _ <- return taprootKeySpend.witness
+      let withAnnex = taprootKeySpend {witness = [stack <> ["\x50hello"]]} :: Tx
       verdicts btcRegTest taprootKeyCoin withAnnex `shouldBe` (False, [InputUndecided])
     -- No node takes a signature that does not verify, in any form
     it "say forged of a coin of one key spent in such a form with a signature that does not verify" $ do
@@ -1208,8 +1215,8 @@ spec = do
           Left _ -> property True
           Right signed ->
             let prevOf i = lookup i.outpoint [(s.outpoint, TxOut s.value (encodeSerial s.script)) | s <- sigis]
-                verdicts = judgeInputs net signed (map prevOf signed.inputs)
+                judged' = judgeInputs net signed (map prevOf signed.inputs)
                 coins = [(s.script, s.value, s.outpoint) | s <- sigis]
-             in counterexample (show verdicts) $
-                  InputForged `notElem` verdicts
-                    && (not (verifyStdTx net signed coins) || all (== InputVerified) verdicts)
+             in counterexample (show judged') $
+                  InputForged `notElem` judged'
+                    && (not (verifyStdTx net signed coins) || all (== InputVerified) judged')

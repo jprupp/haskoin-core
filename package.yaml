@@ -21,43 +21,48 @@ extra-source-files:
   - cbits/*.h
   - cbits/check/*.c
   - cbits/check/run.sh
-dependencies:
-  - aeson >= 1.4.6.0
-  - array >= 0.5.4.0
-  - base >=4.9 && <5
-  - base16 >= 2.0
-  - base64 >= 1.0
-  - binary >= 0.8.8
-  - bytes >= 0.17
-  - bytestring >= 0.11
-  - cereal >= 0.5.8
-  - conduit >= 1.3.1.2
-  - containers >= 0.6.2.1
-  - crypton >= 1.0.0
-  - deepseq >= 1.4.4.0
-  - data-default >= 0.7.1.1
-  - entropy >= 0.4.1.5
-  - hashable >= 1.3.0.0
-  - hspec >= 2.7.1
-  - mtl >= 2.2.2
-  - murmur3 >= 1.0.3
-  - network >= 3.1.1.1
-  - QuickCheck >= 2.13.2
-  - ram >= 0.22.0
-  - split >= 0.2.3.3
-  - safe >= 0.3.18
-  - scientific >= 0.3.6.2
-  - secp256k1-haskell >= 3.0.0 && < 3.1
-  - string-conversions >= 0.4.0.1
-  - text >= 1.2.3.0
-  - time >= 1.9.3
-  - transformers >= 0.5.6.2
-  - unicode-data >= 0.2
-  - unicode-transforms >= 0.4
-  - unordered-containers >= 0.2.10.0
-  - vector >= 0.12.1.2
+# -Wall holds -Wincomplete-uni-patterns and -Wincomplete-record-updates since
+# GHC 9.2 (base >= 4.20 means GHC 9.10 or later). Naming them again only made
+# the ghc-options lines of haskoin-core.cabal longer than 120 columns.
+ghc-options:
+  - -Wall
+  - -Wcompat
+  - -Wredundant-constraints
 library:
   source-dirs: src
+  dependencies:
+    - aeson >= 1.4.6.0
+    - array >= 0.5.4.0
+    # 4.20 is GHC 9.10, the first with RequiredTypeArguments, which idx needs
+    - base >=4.20 && <5
+    - base16 >= 2.0
+    - base64 >= 1.0
+    - binary >= 0.8.8
+    - bytes >= 0.17
+    - bytestring >= 0.11
+    - cereal >= 0.5.8
+    - conduit >= 1.3.1.2
+    - containers >= 0.6.2.1
+    - crypton >= 1.0.0
+    - deepseq >= 1.4.4.0
+    - data-default >= 0.7.1.1
+    - entropy >= 0.4.1.5
+    - hashable >= 1.3.0.0
+    - hspec >= 2.7.1
+    - murmur3 >= 1.0.3
+    - network >= 3.1.1.1
+    - QuickCheck >= 2.13.2
+    - ram >= 0.22.0
+    - split >= 0.2.3.3
+    - scientific >= 0.3.6.2
+    - secp256k1-haskell >= 3.0.0 && < 3.1
+    - string-conversions >= 0.4.0.1
+    - text >= 1.2.3.0
+    - time >= 1.9.3
+    - unicode-data >= 0.2
+    - unicode-transforms >= 0.4
+    - unordered-containers >= 0.2.10.0
+    - vector >= 0.12.1.2
   # The SHA-256 kernel (Haskoin.Crypto.Hash.Kernel): plain C, with the SHA
   # instructions of x86-64 behind a function attribute and a test of the
   # processor, so no flag of the compiler names them. -O2 so that the C is
@@ -69,7 +74,8 @@ library:
   install-includes: haskoin_sha256.h
   cc-options: -Wall -Wextra -O2
   other-modules:
-    Haskoin.Crypto.Keys.Extended.Internal
+    - Haskoin.Crypto.Keys.Extended.Internal
+    - Haskoin.Crypto.Keys.Extended.PathIndex
   when:
     - condition: false
       other-modules: Paths_haskoin_core
@@ -81,7 +87,26 @@ tests:
       build-tool-depends:
           hspec-discover:hspec-discover
     dependencies:
-      - base64
+      - aeson >= 1.4.6.0
+      # 4.20 is GHC 9.10, the first with RequiredTypeArguments, which idx needs
+      - base >=4.20 && <5
+      - binary >= 0.8.8
+      - bytes >= 0.17
+      - bytestring >= 0.11
+      - cereal >= 0.5.8
+      - containers >= 0.6.2.1
+      - crypton >= 1.0.0
+      - deepseq >= 1.4.4.0
+      - data-default >= 0.7.1.1
+      - hashable >= 1.3.0.0
+      - network >= 3.1.1.1
+      - ram >= 0.22.0
+      - secp256k1-haskell >= 3.0.0 && < 3.1
+      - string-conversions >= 0.4.0.1
+      - text >= 1.2.3.0
+      - time >= 1.9.3
+      - unordered-containers >= 0.2.10.0
+      - vector >= 0.12.1.2
       - haskoin-core
       # 2.10.0 has evalSpec and runSpecForest, which the spec of the identity
       # helpers runs them with
@@ -99,8 +124,22 @@ benchmarks:
     # as tasty-bench recommends, and -T makes it show the memory allocated.
     ghc-options: '"-with-rtsopts=-A32m -T"'
     dependencies:
+      - aeson >= 1.4.6.0
+      - base >= 4.20 && < 5
+      - base16 >= 2.0
+      - binary >= 0.8.8
+      - bytes >= 0.17
+      - bytestring >= 0.11
+      - cereal >= 0.5.8
+      - containers >= 0.6.2.1
+      # the reference of the group sha256: SHA-256 as the library computed
+      # it with crypton before its own kernel
+      - crypton >= 1.0.0
+      - deepseq >= 1.4.4.0
       - haskoin-core
+      - ram >= 0.22.0
       - tasty-bench >= 0.3
+      - text >= 1.2.3.0
     when:
       - condition: false
         other-modules: Paths_haskoin_core

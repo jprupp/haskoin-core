@@ -7,7 +7,6 @@ module Haskoin.ScriptSpec (spec) where
 
 import Control.Exception (evaluate)
 import Control.Monad
-import Crypto.Secp256k1 (Sig)
 import Data.Aeson as A
 import Data.Aeson.Types as A (parseMaybe)
 import Data.ByteString (ByteString)
@@ -25,7 +24,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word
 import Haskoin.Address
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
@@ -35,7 +34,7 @@ import Haskoin.Util.Arbitrary
 import Test.HUnit as HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
-import Test.QuickCheck
+import Test.QuickCheck hiding (label)
 import Text.Read
 
 identityTests :: IdentityTests
@@ -928,28 +927,18 @@ sigHashTypeSpec = do
   it "ignores a fork id above the hash type byte" $
     isSigHashUnknown 0x00aa0041 `shouldBe` False
   it "gives the flags their values" $ do
-    fromEnum SIGHASH_ALL `shouldBe` 0x01
-    fromEnum SIGHASH_NONE `shouldBe` 0x02
-    fromEnum SIGHASH_SINGLE `shouldBe` 0x03
-    fromEnum SIGHASH_FORKID `shouldBe` 0x40
-    fromEnum SIGHASH_ANYONECANPAY `shouldBe` 0x80
-  prop "has toEnum . fromEnum identity on flags" $
+    sigHashFlagValue SIGHASH_ALL `shouldBe` 0x01
+    sigHashFlagValue SIGHASH_NONE `shouldBe` 0x02
+    sigHashFlagValue SIGHASH_SINGLE `shouldBe` 0x03
+    sigHashFlagValue SIGHASH_FORKID `shouldBe` 0x40
+    sigHashFlagValue SIGHASH_ANYONECANPAY `shouldBe` 0x80
+  prop "reads the value of each flag back" $
     forAll arbitrarySigHashFlag $
-      \f -> toEnum (fromEnum f) `shouldBe` f
+      \f -> sigHashFlagOfValue (sigHashFlagValue f) `shouldBe` Just f
   it "has no flag for other values" $
-    evaluate (toEnum 0x05 :: SigHashFlag) `shouldThrow` anyErrorCall
-  it "lists the flags in the order of their constructors" $ do
-    [minBound .. maxBound] `shouldBe` [SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID, SIGHASH_ANYONECANPAY]
-    [SIGHASH_ALL ..] `shouldBe` [SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID, SIGHASH_ANYONECANPAY]
-    [SIGHASH_NONE .. SIGHASH_FORKID] `shouldBe` [SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID]
-    [SIGHASH_ALL, SIGHASH_SINGLE ..] `shouldBe` [SIGHASH_ALL, SIGHASH_SINGLE, SIGHASH_ANYONECANPAY]
-    [SIGHASH_ANYONECANPAY, SIGHASH_FORKID ..] `shouldBe` [SIGHASH_ANYONECANPAY, SIGHASH_FORKID, SIGHASH_SINGLE, SIGHASH_NONE, SIGHASH_ALL]
-  it "steps from a flag to the next and the previous one" $ do
-    -- The values of SIGHASH_SINGLE and SIGHASH_FORKID are 0x03 and 0x40
-    succ SIGHASH_SINGLE `shouldBe` SIGHASH_FORKID
-    pred SIGHASH_FORKID `shouldBe` SIGHASH_SINGLE
-    evaluate (succ SIGHASH_ANYONECANPAY) `shouldThrow` anyErrorCall
-    evaluate (pred SIGHASH_ALL) `shouldThrow` anyErrorCall
+    sigHashFlagOfValue 0x05 `shouldBe` Nothing
+  it "lists the flags in the order of their constructors" $
+    sigHashFlags `shouldBe` [SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_FORKID, SIGHASH_ANYONECANPAY]
   it "serializes to JSON as a number and reads only 32-bit values" $ do
     A.encode (0x81 :: SigHash) `shouldBe` "129"
     A.decode "129" `shouldBe` Just (0x81 :: SigHash)
@@ -1202,13 +1191,15 @@ scriptSpec net =
       length vectors `shouldBe` 86
       length enabled `shouldBe` 45
       length [() | (_, _, _, _, "OK", _) <- enabled] `shouldBe` 9
-      forM_ enabled $ \([val], siStr, soStr, _, res, desc) -> do
+      forM_ enabled $ \(vals, siStr, soStr, _, res, desc) -> do
+        [val] <- return vals
         let scriptSig = parseScript siStr
             scriptPubKey = parseScript soStr
             out = decodeSerial scriptPubKey
             sat = val * 100000000
             tx = spendTx scriptPubKey sat scriptSig
-            ver o = verifyStdInput net tx [(o, sat, (head tx.inputs).outpoint)] 0
+        input : _ <- return tx.inputs
+        let ver o = verifyStdInput net tx [(o, sat, input.outpoint)] 0
             valid = either (const False) ver out
         assertBool desc $ if res == "OK" then valid else not valid
         -- A vector refused for the form of its input, not for a wrong
@@ -1246,13 +1237,15 @@ forkIdScriptSpec net =
                 )
               ]
       length vectors `shouldBe` 3
-      forM_ vectors $ \([valBTC], siStr, soStr, _, res, _) -> do
+      forM_ vectors $ \(valsBTC, siStr, soStr, _, res, _) -> do
+        [valBTC] <- return valsBTC
         let val = valBTC * 100000000
             scriptSig = parseScript siStr
             scriptPubKey = parseScript soStr
             out = decodeSerial scriptPubKey
             tx = spendTx scriptPubKey val scriptSig
-            ver o = verifyStdInput net tx [(o, val, (head tx.inputs).outpoint)] 0
+        input : _ <- return tx.inputs
+        let ver o = verifyStdInput net tx [(o, val, input.outpoint)] 0
             valid = either (const False) ver out
         case res of
           "OK" -> valid `shouldBe` True

@@ -52,6 +52,9 @@ module Haskoin.Address
     addressVersion,
     addressBytes,
     addrToText,
+    addrToJSON,
+    addrToEncoding,
+    addrFromJSON,
     addrToBase58,
     addrToBech32,
     addrToCash,
@@ -59,6 +62,7 @@ module Haskoin.Address
     bech32ToAddr,
     cashToAddr,
     base58ToAddr,
+    pubKeyHash,
     pubKeyAddr,
     pubKeyWitnessAddr,
     pubKeyCompatWitnessAddr,
@@ -86,18 +90,21 @@ where
 import Control.Applicative (Alternative ((<|>)))
 import Control.DeepSeq (NFData)
 import Control.Monad (guard, mfilter, unless, when, (<=<))
-import Crypto.Secp256k1
-import Data.Aeson (ToJSON (toJSON), withText)
+import Data.Aeson (Encoding, ToJSON (toJSON), Value, withText)
 import Data.Aeson.Encoding (text)
+import Data.Aeson.Types (Parser)
 import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Unsafe qualified as BU
+
 import Data.Bytes.Get (MonadGet (getByteString, getWord64be, getWord8), runGetS)
 import Data.Bytes.Put (MonadPut (putByteString, putWord64be, putWord8), runPutS)
 import Data.Bytes.Serial (Serial (..))
 import Data.Hashable (Hashable)
-import Data.Maybe (fromMaybe, isJust)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
+import Data.Maybe (isJust)
+import Data.Semigroup (Max (..), sconcat)
 import Data.Serialize (Serialize (..))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -254,9 +261,10 @@ maxWitnessProgramLength = 40
 maxCashAddrType :: Word8
 maxCashAddrType = 15
 
--- | Hash sizes that the CashAddr version byte can describe.
-cashAddrHashLengths :: [Int]
-cashAddrHashLengths = [20, 24, 28, 32, 40, 48, 56, 64]
+-- | Hash sizes that the CashAddr version byte can describe. The type says
+-- that there is one at least, so that the largest needs no default.
+cashAddrHashLengths :: NonEmpty Int
+cashAddrHashLengths = 20 :| [24, 28, 32, 40, 48, 56, 64]
 
 -- | CashAddr types for token-aware addresses, introduced with CashTokens.
 -- They lock coins with the same script as the plain P2PKH and P2SH types.
@@ -308,7 +316,7 @@ instance Serial Address where
       0x05 -> Script32Address <$> deserialize
       0x06 -> do
         v <- getWord8
-        d <- getSized (maximum cashAddrHashLengths)
+        d <- getSized (getMax (sconcat (NE.map Max cashAddrHashLengths)))
         checked "CashAddr" (cashAddress v d)
       b ->
         fail . T.unpack $
@@ -532,32 +540,35 @@ addressBytes = \case
 hashBytes :: (Serial a) => a -> ByteString
 hashBytes = runPutS . serialize
 
--- | JSON encoding uses the text form of the address. Encoding an address that
--- has no text form on the network, such as a SegWit address on Bitcoin Cash,
--- is a programming error and throws an 'error'. A loud failure is better than
--- a silent @null@ in the output.
+-- | The JSON form of an address on a network: its text form as a JSON
+-- string. 'Nothing' for an address that has no text form on the network,
+-- such as a SegWit address on Bitcoin Cash.
 --
--- An address from 'outputAddress', 'scriptToAddress', 'scriptToAddressBS',
--- 'textToAddr' or the JSON parser of the same network always has a text form
--- there. One from a constructor or from the binary form may not. Check such
--- a value with 'addrToText' before encoding it.
-instance MarshalJSON Network Address where
-  marshalValue net = toJSON . addrTextOrError net
-  marshalEncoding net = text . addrTextOrError net
-  unmarshalValue net =
-    withText "address" $ \t ->
-      case textToAddr net t of
-        Nothing -> fail "could not decode address"
-        Just x -> return x
+-- An address has no 'MarshalJSON' instance because that class cannot fail:
+-- version 3.0.0 threw an 'error' for an address with no text form, and a
+-- silent @null@ would put a hole in the output. An address from
+-- 'outputAddress', 'scriptToAddress', 'scriptToAddressBS', 'textToAddr' or
+-- 'addrFromJSON' of the same network always has a text form there. One from
+-- a constructor or from the binary form may not.
+addrToJSON :: Network -> Address -> Maybe Value
+addrToJSON net = fmap toJSON . addrToText net
 
-addrTextOrError :: Network -> Address -> Text
-addrTextOrError net a = fromMaybe (error msg) (addrToText net a)
-  where
-    msg =
-      "Address " <> show a <> " has no text form on network " <> net.name
+-- | 'addrToJSON' as an aeson 'Encoding', to write without building a
+-- 'Value'.
+addrToEncoding :: Network -> Address -> Maybe Encoding
+addrToEncoding net = fmap text . addrToText net
+
+-- | Parse the JSON form of an address on a network: a string that
+-- 'textToAddr' reads.
+addrFromJSON :: Network -> Value -> Parser Address
+addrFromJSON net =
+  withText "address" $ \t ->
+    case textToAddr net t of
+      Nothing -> fail "could not decode address"
+      Just x -> return x
 
 -- | Convert address to human-readable string. Uses 'CashAddr' on Bitcoin Cash
--- networks, and 'Base58' or 'Bech32' on Bitcoin networks.
+-- networks, and 'Base58' or t'Bech32' on Bitcoin networks.
 addrToText :: Network -> Address -> Maybe Text
 addrToText net a
   | isJust net.cashAddrPrefix = addrToCash net a
@@ -593,7 +604,7 @@ addrToBase58 net = \case
 hasScript32 :: Network -> Bool
 hasScript32 net = isJust net.cashAddrPrefix
 
--- | Encode a SegWit address in the 'Bech32' or 'Bech32m' format of the
+-- | Encode a SegWit address in the v'Bech32' or 'Bech32m' format of the
 -- network. Fails on networks without SegWit and for other address kinds.
 addrToBech32 :: Network -> Address -> Maybe Bech32
 addrToBech32 net a = do
@@ -614,7 +625,7 @@ addrToCash net = \case
   OtherCashAddress v b -> cashAddrEncode net v b
   _ -> Nothing
 
--- | Parse 'Base58', 'Bech32' or 'CashAddr' address, depending on network.
+-- | Parse 'Base58', t'Bech32' or 'CashAddr' address, depending on network.
 -- A Bitcoin Cash network reads CashAddr and the legacy 'Base58' form, that
 -- of a P2SH32 address included ('addrToBase58').
 --
@@ -631,9 +642,17 @@ textToAddr :: Network -> Text -> Maybe Address
 textToAddr net txt =
   cashToAddr net txt <|> bech32ToAddr net txt <|> base58ToAddr net txt
 
+-- | Parse a CashAddr of the network, with or without its prefix, as
+-- 'cashAddrDecode' reads it. 'Nothing' on a network without CashAddr, and
+-- for text that is not a CashAddr of the network. One of the three readers
+-- that 'textToAddr' tries.
 cashToAddr :: Network -> Text -> Maybe Address
 cashToAddr net txt = uncurry cashAddress =<< cashAddrDecode net txt
 
+-- | Parse a SegWit address in the Bech32 or Bech32m format of the network,
+-- as 'segwitDecode' reads it, which checks that the checksum is the one
+-- that the witness version must use (BIP 350). 'Nothing' on a network
+-- without SegWit. One of the three readers that 'textToAddr' tries.
 bech32ToAddr :: Network -> Text -> Maybe Address
 bech32ToAddr net txt = do
   hrp <- net.bech32Prefix
@@ -676,7 +695,11 @@ legacyAddress net version hash =
       | version == net.scriptPrefix, hasScript32 net -> Script32Address <$> decodeHash hash
     _ -> Nothing
 
--- | HASH160 of a public key in its serialized form.
+-- | HASH160 of a public key in its serialized form, compressed or not as
+-- the key says: the hash of a pay-to-public-key-hash address
+-- ('pubKeyAddr'), and for a compressed key of its P2WPKH and nested
+-- P2SH-P2WPKH addresses. For an extended key, @xPubKeyHash@ of
+-- "Haskoin.Crypto.Keys.Extended".
 pubKeyHash :: PublicKey -> Hash160
 pubKeyHash = addressHash . encodeSerial
 
@@ -913,24 +936,24 @@ scriptToAddressBS' net bytes
   where
     e = "Could not decode address"
     n = B.length bytes
-    at = BU.unsafeIndex bytes
+    at = B.indexMaybe bytes
     segwit = isJust net.bech32Prefix
     hash :: (Serial h) => Int -> Int -> Maybe h
     hash from size = eitherToMaybe (runGetS deserialize (B.take size (B.drop from bytes)))
     standard
       -- OP_DUP OP_HASH160, a push of 20 bytes, OP_EQUALVERIFY OP_CHECKSIG
       | n == 25,
-        at 0 == 0x76,
-        at 1 == 0xa9,
-        at 2 == 0x14,
-        at 23 == 0x88,
-        at 24 == 0xac =
+        at 0 == Just 0x76,
+        at 1 == Just 0xa9,
+        at 2 == Just 0x14,
+        at 23 == Just 0x88,
+        at 24 == Just 0xac =
           PubKeyAddress <$> hash 3 20
       -- OP_HASH160, a push of 20 bytes, OP_EQUAL
-      | n == 23, at 0 == 0xa9, at 1 == 0x14, at 22 == 0x87 = ScriptAddress <$> hash 2 20
+      | n == 23, at 0 == Just 0xa9, at 1 == Just 0x14, at 22 == Just 0x87 = ScriptAddress <$> hash 2 20
       -- OP_0 and a push of 20 bytes, or of 32
-      | segwit, n == 22, at 0 == 0x00, at 1 == 0x14 = WitnessPubKeyAddress <$> hash 2 20
-      | segwit, n == 34, at 0 == 0x00, at 1 == 0x20 = WitnessScriptAddress <$> hash 2 32
+      | segwit, n == 22, at 0 == Just 0x00, at 1 == Just 0x14 = WitnessPubKeyAddress <$> hash 2 20
+      | segwit, n == 34, at 0 == Just 0x00, at 1 == Just 0x20 = WitnessScriptAddress <$> hash 2 32
       | otherwise = Nothing
 
 -- | Get the 'Address' that a 'ScriptOutput' has on a network.

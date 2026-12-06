@@ -32,6 +32,7 @@ module Haskoin.Crypto.Keys.Mnemonic
   )
 where
 
+import Numeric.Natural (Natural)
 import Control.Monad (unless, when)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA512)
 import Data.Bits (shiftL, shiftR)
@@ -45,7 +46,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as E
 import Data.Text.Normalize (NormalizationMode (NFKD), normalize)
-import Data.Vector (Vector, (!))
+import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Haskoin.Crypto.Hash.Kernel qualified as Kernel
 import Haskoin.Util
@@ -118,12 +119,14 @@ toMnemonic ent = do
     Left "toMnemonic: minimum entropy is 16 bytes (128 bits)"
   when (B.length ent > maxEntropyBytes) $
     Left "toMnemonic: maximum entropy is 32 bytes (256 bits)"
-  return ms
+  -- At most 8 bits of checksum for at most 32 bytes of entropy
+  c <- maybe (Left "toMnemonic: no checksum") Right (calcCS cs_len ent)
+  -- Each index has 11 bits and the list has 2048 words, so every lookup
+  -- finds one.
+  maybe (Left "toMnemonic: a word index is out of range") (Right . T.unwords) $
+    mapM (wordList V.!?) (bsToIndices (ent `B.append` c))
   where
     (cs_len, remainder) = B.length ent `quotRem` 4
-    c = calcCS cs_len ent
-    indices = bsToIndices $ ent `B.append` c
-    ms = T.unwords $ map (wordList !) indices
 
 -- | Revert 'toMnemonic'. Do not use this to generate a 'Seed'. Instead use
 -- 'mnemonicToSeed'. This outputs the original 'Entropy' used to generate a
@@ -148,8 +151,8 @@ fromMnemonic ms = do
   ms_bs <- indicesToBS =<< getIndices ms_words
   let (ms_ent, ms_cs) = B.splitAt (ent_len * 4) ms_bs
       ms_cs_num = numCS cs_len ms_cs
-      ent_cs_num = numCS cs_len $ calcCS cs_len ms_ent
-  when (ent_cs_num /= ms_cs_num) $
+  ent_cs <- maybe (Left "fromMnemonic: checksum failed") Right (calcCS cs_len ms_ent)
+  when (numCS cs_len ent_cs /= ms_cs_num) $
     Left "fromMnemonic: checksum failed"
   return ms_ent
   where
@@ -160,8 +163,10 @@ fromMnemonic ms = do
     word_count = length ms_words
     (ent_len, cs_len) = (word_count * 11) `quotRem` 32
 
--- | Compute 'Checksum'.
-calcCS :: Int -> Entropy -> Checksum
+-- | Compute 'Checksum': the first bits of the SHA-256 of the entropy.
+-- 'Nothing' for more than 256 bits, which no sentence of 24 words or fewer
+-- asks for.
+calcCS :: Int -> Entropy -> Maybe Checksum
 calcCS len = getBits len . Kernel.sha256
 
 numCS :: Int -> Entropy -> Integer
@@ -299,7 +304,10 @@ wordsAt positions = case reverse (map show positions) of
 indicesToBS :: [Int] -> Either String ByteString
 indicesToBS is = do
   when lrg $ Left "indicesToBS: index larger or equal than 2048"
-  return . pad . integerToBS $ foldl' f 0 is `shiftL` shift_width
+  when (any (< 0) is) $ Left "indicesToBS: negative index"
+  -- the number is built as a 'Natural', which has no negative value to
+  -- take the absolute value of
+  return . pad . integerToBS $ foldl' f (0 :: Natural) is `shiftL` shift_width
   where
     lrg = isJust $ find (>= 2048) is
     (q, r) = (length is * 11) `quotRem` 8

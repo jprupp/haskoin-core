@@ -44,12 +44,12 @@ import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
-import Data.Char (isAscii, isAsciiLower, isAsciiUpper, ord)
-import Data.List (elemIndex, foldl')
+import Data.Char (isAscii, isAsciiLower, isAsciiUpper)
+import Data.ByteString.Unsafe qualified as BU
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding (decodeLatin1, decodeUtf8, encodeUtf8)
+import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word64, Word8)
 import Haskoin.Network.Data (Network (cashAddrPrefix))
 import Haskoin.Util.Helpers (convertBits)
@@ -90,16 +90,17 @@ maxCashAddrDataLength :: Int
 maxCashAddrDataLength = 112
 
 -- | The value of each byte as a 'Cash32' character, or 0xff for a byte that
--- is not one. Only lowercase letters and digits are in the table.
+-- is not one. Only lowercase letters and digits are in the table. It has an
+-- entry for each of the 256 bytes, so that a byte is always an index in it.
 base32table :: ByteString
 base32table =
-  B.pack [maybe 0xff fromIntegral (elemIndex (toEnum i) charset) | i <- [0 .. 255]]
+  B.pack [maybe 0xff fromIntegral (B.elemIndex i charsetBytes) | i <- [0 .. 255]]
 
 -- | Turn lowercase 'Cash32' characters into their five-bit values. Fails if
 -- a byte is not a 'Cash32' character.
 base32values :: ByteString -> Maybe ByteString
 base32values dat = do
-  let values = B.map (B.index base32table . fromIntegral) dat
+  let values = B.map (BU.unsafeIndex base32table . fromIntegral) dat
   guard (B.all (/= 0xff) values)
   return values
 
@@ -121,7 +122,7 @@ cashAddrDecode net ca = do
   guard (T.length ca <= T.length epfx + 1 + maxCashAddrDataLength)
   guard (singleCase ca)
   let (cpfx, cdat) = T.breakOnEnd ":" (T.toLower ca)
-  guard (T.null cpfx || T.init cpfx == epfx)
+  guard (T.null cpfx || T.stripSuffix ":" cpfx == Just epfx)
   (dpfx, ver, bs) <- cash32decodeType (epfx <> ":" <> cdat)
   guard (dpfx == epfx)
   return (ver, bs)
@@ -200,10 +201,9 @@ cash32decodeGroups text = do
   guard (singleCase text)
   let bs = encodeUtf8 (T.toLower text)
       (pfx', dat) = C.breakEnd (== ':') bs
-  pfx <-
-    if B.null pfx' || pfx' == C.singleton ':'
-      then Nothing
-      else Just (B.init pfx')
+  pfx <- case B.unsnoc pfx' of
+    Just (p, _) | not (B.null p) -> Just p
+    _ -> Nothing
   -- Letters only: no digit and no second colon. The text is lowercase here.
   guard (C.all isAsciiLower pfx)
   b32 <- base32values dat
@@ -212,7 +212,7 @@ cash32decodeGroups text = do
       pd = px <> B.singleton 0 <> b32
       cs = cash32Polymod pd
   guard (verifyCash32Polymod cs)
-  return (decodeUtf8 pfx, B.take (B.length b32 - checkSumLength) b32)
+  return (decodeLatin1 pfx, B.take (B.length b32 - checkSumLength) b32)
 
 -- | Low-Level: encode 'Cash32' string for 'CashPrefix' provided. Can encode
 -- arbitrary data, of any length.
@@ -228,12 +228,21 @@ cash32encode prefix bs = do
       px = B.map (.&. 0x1f) (encodeUtf8 pfx)
       pd = px <> B.singleton 0 <> b32 <> B.replicate checkSumLength 0
       cs = cash32Polymod pd
-      c32 = B.map (B.index charsetBytes . fromIntegral) (b32 <> cs)
+      c32 = B.map charOf (b32 <> cs)
   return (pfx <> ":" <> decodeLatin1 c32)
 
--- | 'charset' as bytes, to look up characters in constant time.
+-- | 'charset' as bytes, to look up characters in constant time. It has 32
+-- bytes, one for each five-bit group.
 charsetBytes :: ByteString
 charsetBytes = C.pack charset
+
+-- | The character of a five-bit group. 'toBase32' and 'cash32Polymod' give
+-- groups below 32 only; a larger value is a broken invariant, which raises
+-- an error rather than be masked into another character.
+charOf :: Word8 -> Word8
+charOf w
+  | w < 32 = BU.unsafeIndex charsetBytes (fromIntegral w)
+  | otherwise = error ("cash32encode: a five-bit group of value " <> show w)
 
 -- | Convert base of 'ByteString' from eight bits per byte to five bits per
 -- byte, adding padding as necessary.
@@ -242,7 +251,7 @@ toBase32 bs = fst $ B.unfoldrN groups group 0
   where
     groups = (B.length bs * 8 + 4) `div` 5
     byte i
-      | i < B.length bs = fromIntegral (B.index bs i) :: Word
+      | Just b <- B.indexMaybe bs i = fromIntegral b :: Word
       | otherwise = 0
     -- the five bits that start this many bits into the input, from the two
     -- bytes that hold them, padded with zeros after the end
@@ -276,8 +285,15 @@ decodeVersionByte vb = do
   return (ver, len)
   where
     ver = vb `shiftR` 3
-    len = ls !! fromIntegral (vb .&. 0x07)
-    ls = [20, 24, 28, 32, 40, 48, 56, 64]
+    len = case vb .&. 0x07 of
+      0 -> 20
+      1 -> 24
+      2 -> 28
+      3 -> 32
+      4 -> 40
+      5 -> 48
+      6 -> 56
+      _ -> 64
 
 -- | Encode 'CashVersion' and length into version byte. Fail if version is
 -- larger than four bits, or length incorrect, since that is invalid.

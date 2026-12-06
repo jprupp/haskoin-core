@@ -36,22 +36,17 @@ where
 
 import Control.DeepSeq
 import Control.Monad
-import Crypto.Secp256k1
+import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
 import Data.Aeson.Encoding
 import qualified Data.ByteString as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Either
-import Data.Hashable
 import Data.List
 import qualified Data.Map.Strict as Map
 import Data.Maybe
 import qualified Data.Vector as V
 import Data.Word
 import GHC.Generics
-import Haskoin.Address
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Signature
@@ -69,7 +64,7 @@ import Haskoin.Util
 -- by its key path, with 'sigHashDefault' or one of the hash types
 -- 'isTaprootSigHash' accepts.
 --
--- A 'SigInput' is an instruction to the signer, and the signer follows it.
+-- A t'SigInput' is an instruction to the signer, and the signer follows it.
 -- When it comes from someone else, for example as JSON, check it first:
 --
 -- * The hash type. Any type a node accepts is signed, including
@@ -100,8 +95,8 @@ instance ToJSON SigInput where
         "outpoint" .= o,
         "sighash" .= h
       ]
-        ++ [ "redeem" .= toJSON r
-           | r <- maybeToList r
+        ++ [ "redeem" .= toJSON red
+           | red <- maybeToList r
            ]
 
   toEncoding (SigInput s v o h r) =
@@ -124,7 +119,7 @@ instance FromJSON SigInput where
         <*> o .: "sighash"
         <*> (mapM parseJSON =<< o .:? "redeem")
 
--- | Sign a transaction by providing the 'SigInput' signing parameters and a
+-- | Sign a transaction by providing the t'SigInput' signing parameters and a
 -- list of private keys. The signature is computed deterministically as defined
 -- in RFC-6979.
 --
@@ -166,7 +161,7 @@ signTx net otx sigis allKeys
       let spends = map fst signed
       return
         otx
-          { inputs = zipWith (\TxIn {..} (signedScript, _) -> TxIn {script = signedScript, ..}) ti spends,
+          { inputs = zipWith (\(TxIn o _ s) (signedScript, _) -> TxIn o signedScript s) ti spends,
             witness = if any snd signed then map snd spends else otx.witness
           }
   where
@@ -188,7 +183,8 @@ signTx net otx sigis allKeys
           (spent, hashes) <- taprootCoins
           let digest = taprootSigHashWith hashes i sh Nothing Nothing
               sign (script, _) k = do
-                stack <- digest >>= taprootKeyWitness sh k.key (spent V.! i)
+                coin <- maybe (Left "signTx: no coin spent by the input") Right (spent V.!? i)
+                stack <- digest >>= taprootKeyWitness sh k.key coin
                 when wrongStackCount $ Left "signTaprootInput: Invalid number of witness stacks"
                 return (script, stack)
           signedSpend <- foldM sign spend keys
@@ -283,7 +279,10 @@ signTaprootInput ::
 signTaprootInput tx spent i sh secret = do
   -- The digest checks the index and the number of spent outputs
   h <- taprootSigHash tx spent i sh Nothing Nothing
-  stack <- taprootKeyWitness sh secret (spent !! i) h
+  coin <- case drop i spent of
+    c : _ -> Right c
+    [] -> Left "signTaprootInput: no coin spent by the input"
+  stack <- taprootKeyWitness sh secret coin h
   stacks <- withStack "signTaprootInput: Invalid number of witness stacks" tx i stack
   return tx {witness = stacks}
 
@@ -330,7 +329,7 @@ signInput ::
 signInput net tx i sigi@(SigInput so _ _ _ _, _) key = do
   (signedScript, stack) <- signSpend net (txSigHashes tx) i sigi key (inputSpend tx i)
   stacks <- if isSegwit so then withStack "Invalid number of witness stacks" tx i stack else Right tx.witness
-  return tx {inputs = updateIndex i tx.inputs (\TxIn {..} -> TxIn {script = signedScript, ..}), witness = stacks}
+  return tx {inputs = updateIndex i tx.inputs (\(TxIn o _ s) -> TxIn o signedScript s), witness = stacks}
 
 -- | 'signInput' on the input script and the witness stack of the input,
 -- with what the digests of the inputs share. It gives the two as the
@@ -539,8 +538,8 @@ existingSigs net so (script, stack) = insSigs <> witSigs
 
 -- | Produce a structured representation of a deterministic (RFC-6979)
 -- signature over an input. On a network with a fork id, such as Bitcoin
--- Cash, the 'SIGHASH_FORKID' flag is added to the 'SigHash' of the
--- 'SigInput', since every signature there must carry it. Fails when the
+-- Cash, the 'SIGHASH_FORKID' flag is added to the t'SigHash' of the
+-- t'SigInput', since every signature there must carry it. Fails when the
 -- input index is out of range or the output script cannot be encoded.
 --
 -- The signer refuses what a node would refuse, with the reason:

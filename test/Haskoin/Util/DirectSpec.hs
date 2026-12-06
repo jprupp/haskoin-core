@@ -42,7 +42,7 @@ import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Haskoin.Util.Direct
-import Test.Hspec
+import Test.Hspec hiding (around)
 import Test.Hspec.QuickCheck
 import Test.QuickCheck
 

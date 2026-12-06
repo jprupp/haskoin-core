@@ -35,8 +35,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Word (Word32, Word64, Word8)
-import Haskoin.Address
-import Haskoin.Crypto
+import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
@@ -48,7 +47,7 @@ import System.Environment (lookupEnv)
 import System.Timeout (timeout)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
-import Test.QuickCheck
+import Test.QuickCheck hiding (label, output, reason, witness)
 
 {- The vectors of the BIP -}
 
@@ -297,8 +296,8 @@ vectorsSpec vectors = do
       it v.vecCase $ (encodePsbt <$> decodePsbt (bytesOf v)) `shouldBe` Right (bytesOf v)
 
   describe "The valid PSBTs of BIP 174 read the same from their base64 text" $
-    forM_ [(v, text) | v <- vectors.valid, Just text <- [v.vecBase64]] $ \(v, text) ->
-      it v.vecCase $ (encodePsbt <$> decodePsbtBase64 (encodeUtf8 text)) `shouldBe` Right (bytesOf v)
+    forM_ [(v, txt) | v <- vectors.valid, Just txt <- [v.vecBase64]] $ \(v, txt) ->
+      it v.vecCase $ (encodePsbt <$> decodePsbtBase64 (encodeUtf8 txt)) `shouldBe` Right (bytesOf v)
 
   -- The combiner's PSBT of the two signed ones lists the signatures of
   -- its second input out of order: see 'rolesSpec'
@@ -649,7 +648,7 @@ firstKey = "029583bf39ae0a609747ad199addd634fa6108559d6c5cd39b4c2183f1ab96e07f"
 fieldsSpec :: Vectors -> Spec
 fieldsSpec vectors =
   describe "The fields of a PSBT" $ do
-    let publicKey text = forceRight (decodeSerial (hexBytes text)) :: PublicKey
+    let publicKey txt = forceRight (decodeSerial (hexBytes txt)) :: PublicKey
         shown :: [(PublicKey, Derivation)] -> [(Text, Derivation)]
         shown records = [(encodeHex (encodeSerial key), derivation) | (key, derivation) <- records]
 
@@ -779,7 +778,7 @@ fieldsSpec vectors =
     -- The two keys of the vector are of the test network
     it "leave aside the extended public keys of another network" $ do
       psbt <- psbtOfVector (vectors.valid !! 5)
-      let tpub text = fromJust $ xPubImport btcTest text
+      let tpub txt = fromJust $ xPubImport btcTest txt
       xpubRecords btc psbt.globals `shouldBe` Right []
       xpubRecords btcTest psbt.globals
         `shouldBe` Right
@@ -935,11 +934,11 @@ signingSpec =
     -- The derivation records name keys by the master key, b4a6ba67 with
     -- the full path, or by the extended key given, with the path from it
     it "finds the key an extended private key derives, by its own fingerprint or by the origin given" $ do
-      let root = makeXPrvKey "PSBT signer test"
+      let root = either error id (makeXPrvKey "PSBT signer test")
           rootFingerprint = xPubFP (deriveXPubKey root)
-          account = derivePath (Deriv :| 444 :: HardPath) root
+          account = either error id (derivePath (Deriv :| idx 444 :: HardPath) root)
           accountFingerprint = xPubFP (deriveXPubKey account)
-          secretAt path = (derivePath (path :: DerivPath) root).key
+          secretAt path = (either error id (derivePath (path :: DerivPath) root)).key
           publicOf secret = PublicKey (derivePubKey secret) True
           signer = xPrvSigner account (Just (Derivation rootFingerprint "m/444'"))
           unknownOrigin = xPrvSigner account Nothing
@@ -1040,13 +1039,13 @@ data TestKey = TestKey
 testKey :: ByteString -> TestKey
 testKey label =
   TestKey
-    { private = private,
-      publicHex = encodeHex (encodeSerial (derivePublicKey private)),
-      wif = toWif btcRegTest private
+    { private = privKey,
+      publicHex = encodeHex (encodeSerial (derivePublicKey privKey)),
+      wif = toWif btcRegTest privKey
     }
   where
     -- A seed has 16 bytes at least
-    private = wrapSecKey True (makeXPrvKey ("Key of the tests against Bitcoin Core: " <> label)).key
+    privKey = wrapSecKey True (either error id (makeXPrvKey ("Key of the tests against Bitcoin Core: " <> label))).key
 
 -- | The library signs the PSBTs that Bitcoin Core makes for coins of every
 -- kind that both sign, and Bitcoin Core finalizes them and accepts their
@@ -1127,13 +1126,13 @@ signedByLibrary node name descriptor keys = do
 
   psbt <- fromBase64 unsigned
   signed <- mapM (\k -> either fail return (signPsbt btcRegTest (keySigner k.private.key) psbt)) keys
-  combined <- case signed of
+  merged <- case signed of
     [one] -> return one
     _ -> fromBase64 =<< text =<< rpc node "combinepsbt" [Json.toJSON (map toBase64 signed)]
-  finalized <- rpc node "finalizepsbt" [Json.String (toBase64 combined)]
+  finalized <- rpc node "finalizepsbt" [Json.String (toBase64 merged)]
   at "complete" finalized `shouldReturn` Json.Bool True
   tx <- either fail return . S.decode . hexBytes =<< textAt "hex" finalized
-  (psbtTransaction =<< finalizePsbt btcRegTest combined) `shouldBe` Right tx
+  (psbtTransaction =<< finalizePsbt btcRegTest merged) `shouldBe` Right tx
   rpc node "sendrawtransaction" [Json.String (encodeHex (S.encode tx))]
     `shouldReturn` Json.String (txHashToHex (txHash tx))
 
@@ -1197,14 +1196,14 @@ complexOfNode node = do
   -- The arguments: the PSBT, sign, the sighash type, bip32derivs, finalize
   let unfinalized = [Json.String initial, Json.Bool True, "ALL", Json.Bool True, Json.Bool False]
   signed <- forM signers $ \w -> textAt "psbt" =<< walletRpc node w "walletprocesspsbt" unfinalized
-  combined <- text =<< rpc node "combinepsbt" [Json.toJSON signed]
-  complete <- textAt "psbt" =<< rpc node "finalizepsbt" [Json.String combined, Json.Bool False]
-  final <- textAt "hex" =<< rpc node "finalizepsbt" [Json.String combined, Json.Bool True]
+  merged <- text =<< rpc node "combinepsbt" [Json.toJSON signed]
+  complete <- textAt "psbt" =<< rpc node "finalizepsbt" [Json.String merged, Json.Bool False]
+  final <- textAt "hex" =<< rpc node "finalizepsbt" [Json.String merged, Json.Bool True]
   let file =
         Json.object $
           ["initial_psbt" .= initial]
             <> [Key.fromText (w <> "_psbt") .= s | (w, s) <- zip signers signed]
-            <> ["combined_psbt" .= combined, "complete_psbt" .= complete, "final_tx" .= final]
+            <> ["combined_psbt" .= merged, "complete_psbt" .= complete, "final_tx" .= final]
   lookupEnv "HASKOIN_COMPLEX_PSBT" >>= mapM_ (\path -> BL.writeFile path (Json.encode file))
   case Json.fromJSON file of
     Json.Success complex -> return complex
@@ -1223,7 +1222,7 @@ complexOfNode node = do
           keysOf i = [if j == i then k.wif else k.publicHex | (j, k) <- zip [1 ..] ks]
           sorted i = "sortedmulti(2," <> T.intercalate "," (keysOf i) <> ")"
           wallets = [name <> "_" <> T.pack (show i) | i <- [1 .. 3 :: Int]]
-      forM_ (zip [1 ..] wallets) $ \(i, w) -> do
+      forM_ (zip [1 :: Int ..] wallets) $ \(i, w) -> do
         _ <- rpc node "createwallet" [Json.String w]
         importDescriptor node w =<< withChecksum (wrap (sorted i))
       (,take 2 wallets) <$> addressOf (wrap (sorted (0 :: Int)))
@@ -1338,7 +1337,7 @@ signerChecksSpec =
         otherPublic = compressedKey secretTwo
         (psbt, coins) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
         parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
-        coin = head parent.outputs
+        coin = firstOf "the outputs of the parent" parent.outputs
         withInput m = withInputs [m] psbt
         signer = keySigner secret.key
         signed m = signPsbt btc signer (withInput (recordOf public m))
@@ -1391,13 +1390,14 @@ signerChecksSpec =
             parentOf c = Tx 1 [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff] [c, c] [] 0
             spendingBoth p = Tx 2 [TxIn (OutPoint (txHash p) 0) "" 0xfffffffe, TxIn (OutPoint (txHash p) 1) "" 0xfffffffe] [TxOut 399999000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")] [] 0
             askingSingle p = recordOf public (insertSigHashType sigHashSingle (insertNonWitnessUtxo p Map.empty))
-            psbtOf p = Psbt Version0 (spendingBoth p) Map.empty [askingSingle p, askingSingle p] [Map.empty]
+            spendPsbt p = Psbt Version0 (spendingBoth p) Map.empty [askingSingle p, askingSingle p] [Map.empty]
             acceptingSingle = signer {acceptedSigHashes = [sigHashSingle]}
-        signedLegacy <- expectRight (signPsbt btc acceptingSingle (psbtOf (parentOf coin)))
+        signedLegacy <- expectRight (signPsbt btc acceptingSingle (spendPsbt (parentOf coin)))
         mapM (fmap length . partialSignatures) signedLegacy.inputs `shouldBe` Right [1, 0]
         -- The BIP 143 digest commits to the coin, so the SegWit signature is fine
-        (signatureCount =<< signPsbt btc acceptingSingle (psbtOf (parentOf witnessCoin))) `shouldBe` Right 1
-        (fmap length . partialSignatures . inputAt 1 =<< signPsbt btc acceptingSingle (psbtOf (parentOf witnessCoin))) `shouldBe` Right 1
+        (signatureCount =<< signPsbt btc acceptingSingle (spendPsbt (parentOf witnessCoin))) `shouldBe` Right 1
+        let signedWitness = signPsbt btc acceptingSingle (spendPsbt (parentOf witnessCoin))
+        (fmap length . partialSignatures . inputAt 1 =<< signedWitness) `shouldBe` Right 1
 
     -- BIP 174: "If a redeemScript is provided, the scriptPubKey must be
     -- for that redeemScript"
@@ -1595,14 +1595,14 @@ musig2Spec vectors =
       \key that is no point of the curve, or of another length"
       $ do
         let nonce = "42" <> T.replicate 66 "ab"
-            refused entry =
+            refusedWith entry =
               decodePsbt (tinyPsbt "" entry "")
                 `shouldSatisfy` either (noSignerKey `isSuffixOf`) (const False)
             noSignerKey = "is not a participant key and an aggregate key, with a leaf hash or none"
-        refused ("431b" <> notAPoint <> aPoint <> nonce)
-        refused ("431b" <> aPoint <> notAPoint <> nonce)
-        refused ("441b" <> aPoint <> aPoint <> "cd" <> nonce)
-        refused ("431c" <> aPoint <> notAPoint <> "20" <> T.replicate 32 "ab")
+        refusedWith ("431b" <> notAPoint <> aPoint <> nonce)
+        refusedWith ("431b" <> aPoint <> notAPoint <> nonce)
+        refusedWith ("441b" <> aPoint <> aPoint <> "cd" <> nonce)
+        refusedWith ("431c" <> aPoint <> notAPoint <> "20" <> T.replicate 32 "ab")
 
     it "refuses a public nonce that has not 66 bytes, and a partial signature that has not 32" $ do
       decodePsbt (tinyPsbt "" ("431b" <> aPoint <> aPoint <> "41" <> T.replicate 65 "ab") "")
@@ -1622,9 +1622,9 @@ taprootSpec vectors =
         it v.vecCase $ (encodePsbt <$> decodePsbt (bytesOf v)) `shouldBe` Right (bytesOf v)
 
     let vectorAt i = psbtOfVector (vectors.accepted371 !! i)
-        xOnly text = fromJust (importXOnlyPubKey (hexBytes text))
-        digest text = fromJust (digestFromByteString (hexBytes text)) :: Digest SHA256
-        keyScript text = Script [opPushData (hexBytes text), OP_CHECKSIG]
+        xOnly txt = fromJust (importXOnlyPubKey (hexBytes txt))
+        digest txt = fromJust (digestFromByteString (hexBytes txt)) :: Digest SHA256
+        keyScript txt = Script [opPushData (hexBytes txt), OP_CHECKSIG]
 
     it "read the internal key and the derivation of a key path input" $ do
       psbt <- vectorAt 0
@@ -1643,7 +1643,8 @@ taprootSpec vectors =
       Map.keys (inputAt 0 final) `shouldBe` [Key 0x01 "", Key 0x08 ""]
       tx <- expectRight (psbtTransaction final)
       let coin = TxOut 5000000000 (hexBytes "51205a2c2cf5b52cf31f83ad2e8da63ff03183ecd8f609c7510ae8a48e03910a0757")
-      verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, (head tx.inputs).outpoint)] `shouldBe` True
+      input : _ <- return tx.inputs
+      verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, input.outpoint)] `shouldBe` True
 
     it "read the internal key and the derivation of a key path output" $ do
       psbt <- vectorAt 2
@@ -1687,7 +1688,8 @@ taprootSpec vectors =
       outputTapInternalKey (outputAt 0 psbt) `shouldBe` Right (Just (xOnly "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0"))
       let tree = fromJust (tapTreeFromLeaves leaves)
           output = TaprootOutput (xOnly "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0") (Just tree)
-      encodeSerial (forceRight (taprootScriptOutput output)) `shouldBe` (head psbt.unsignedTx.outputs).script
+      firstOut : _ <- return psbt.unsignedTx.outputs
+      encodeSerial (forceRight (taprootScriptOutput output)) `shouldBe` firstOut.script
       Map.lookup (Key 0x06 "") (insertOutputTapTree leaves Map.empty) `shouldBe` Map.lookup (Key 0x06 "") (outputAt 0 psbt)
       records <- expectRight (outputTapDerivations (outputAt 0 psbt))
       length records `shouldBe` 4
@@ -1711,7 +1713,8 @@ taprootSpec vectors =
         fmap (map B.length) witness `shouldBe` Just [64, 34, 65]
         tx <- expectRight (psbtTransaction final)
         let coin = TxOut 5000000000 (hexBytes "5120c2247efbfd92ac47f6f40b8d42d169175a19fa9fa10e4a25d7f35eb4dd85b692")
-        verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, (head tx.inputs).outpoint)] `shouldBe` True
+        input : _ <- return tx.inputs
+        verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, input.outpoint)] `shouldBe` True
 
     it "write the fields back as they were read" $
       forM_ [0 .. 5] $ \i -> do
@@ -2141,18 +2144,18 @@ signerScopeSpec =
         otherScript = encodeSerial (PayPKHash (addressHash (encodeSerial otherPublic)))
         (psbt, _) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
         parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
-        coin = head parent.outputs
+        coin = firstOf "the outputs of the parent" parent.outputs
         signatureCounts = mapM (fmap length . partialSignatures) . (.inputs)
 
     -- BIP 32 gives a key a depth of one byte, so no key is 256 steps below
     -- another
     it "a signer built from an extended key holds no key for a record whose path has 256 steps" $ do
-      let master = makeXPrvKey "PSBT signer test"
+      let master = either error id (makeXPrvKey "PSBT signer test")
           tooDeep = Derivation (xPubFP (deriveXPubKey master)) (listToPath (replicate 256 0))
       (xPrvSigner master Nothing).keyOfRecord public tooDeep `shouldBe` Nothing
 
     it "signing leaves unsigned an input whose record names the signer's key with a path of 256 steps" $ do
-      let master = makeXPrvKey "PSBT signer test"
+      let master = either error id (makeXPrvKey "PSBT signer test")
           tooDeep = Derivation (xPubFP (deriveXPubKey master)) (listToPath (replicate 256 0))
           withRecord = withInputs (insertInputDerivation public tooDeep <$> psbt.inputs) psbt
       (signatureCounts =<< signPsbt btc (xPrvSigner master Nothing) withRecord) `shouldBe` Right [0]
@@ -2753,7 +2756,7 @@ inputByInputSpec =
           MASTBranch (MASTLeaf 0xc0 near) (MASTBranch (MASTLeaf 0xc0 far) (MASTLeaf 0xc0 (Script [OP_RETURN])))
         deepOutput = TaprootOutput publicThree.point (Just twoDepths)
         controlOf script =
-          head
+          firstOf "the proofs of the leaf" $
             [ encodeControlBlock (0xc0 + keyParity (forceRight (taprootOutputKey deepOutput))) publicThree.point proof
             | (_, s, proof) <- getMerkleProofs twoDepths,
               s == script
@@ -2827,7 +2830,7 @@ inputByInputSpec =
                 (MASTBranch (MASTLeaf 0xc0 far) (MASTLeaf 0xc0 (Script [OP_RETURN])))
             output = TaprootOutput publicThree.point (Just tree)
             control script =
-              head
+              firstOf "the proofs of the leaf" $
                 [ encodeControlBlock (0xc0 + keyParity (forceRight (taprootOutputKey output))) publicThree.point proof
                 | (_, s, proof) <- getMerkleProofs tree,
                   s == script
@@ -2980,8 +2983,8 @@ taprootChecksSpec vectors =
           where
             treeOf = MASTBranch (MASTLeaf inTree leaf) (MASTLeaf 0xc0 (Script [OP_RETURN]))
             outputOf = TaprootOutput internal (Just treeOf)
-            parity = keyParity (forceRight (taprootOutputKey outputOf))
-            controlOf = encodeControlBlock (inControl + parity) internal [leafHash 0xc0 (Script [OP_RETURN])]
+            outParity = keyParity (forceRight (taprootOutputKey outputOf))
+            controlOf = encodeControlBlock (inControl + outParity) internal [leafHash 0xc0 (Script [OP_RETURN])]
             (psbt, _) = spendingPsbt (forceRight (taprootScriptOutput outputOf))
             fields =
               insertInputTapInternalKey internal
@@ -3127,7 +3130,7 @@ coinsSpec =
         program = PayWitnessPKHash (addressHash (encodeSerial public))
         (psbt, _) = spendingPsbt program
         parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
-        output = head parent.outputs
+        output = firstOf "the outputs of the parent" parent.outputs
         witnessOnly = withInputs [insertWitnessUtxo output Map.empty] psbt
         signatureCounts = mapM (fmap length . partialSignatures) . (.inputs)
         overTheLimit = "The coins hold more than 2100000000000000 satoshi, the most that the network has"
@@ -3260,3 +3263,11 @@ version2FieldsSpec =
       (encodeHex . encodePsbt <$> psbtOfMaps globals [] []) `shouldBe` Right "70736274ff01020402000000010401000105010001fb040200000000"
       psbtOfMaps globals [Map.empty] [] `shouldBe` Left "The PSBT has 1 inputs, and its global map counts 0"
       psbtOfMaps globals [] [Map.empty] `shouldBe` Left "The PSBT has 1 outputs, and its global map counts 0"
+
+-- | The first element of a fixture that must have one. An empty fixture
+-- raises an error that names it, so that each example that uses it fails
+-- there, rather than run on a value made up for the purpose.
+firstOf :: String -> [a] -> a
+firstOf what xs = case xs of
+  x : _ -> x
+  [] -> error ("PsbtSpec: " <> what <> " are empty")
