@@ -240,6 +240,18 @@ witnessSigInputs net =
     arbitraryWSHSigInput net
   ]
 
+-- | Arbitrary t'SigInput' of a coin of Bitcoin Cash that holds tokens: a
+-- coin of 'arbitraryLegacySigInput' with tokens of 'arbitraryTokenData',
+-- with the keys that sign it. Tokens exist only on a network with a fork
+-- id, and the generator fails on another.
+arbitraryTokenSigInput :: Network -> Gen (SigInput, [PrivateKey])
+arbitraryTokenSigInput net
+  | Nothing <- net.sigHashForkId = error "arbitraryTokenSigInput: this network has no tokens"
+  | otherwise = do
+      (s, ks) <- arbitraryLegacySigInput net
+      t <- arbitraryTokenData
+      return (s {tokens = Just t}, ks)
+
 -- | Arbitrary t'SigInput' of a Taproot output without a script tree, spent
 -- by its key path with the key of the internal key, as a wallet of BIP 86
 -- spends. The sighash is one a Taproot signature may use, other than
@@ -252,7 +264,7 @@ arbitraryTaprootSigInput net = do
   sh <- elements [sigHashDefault, sigHashAll, sigHashNone, setAnyoneCanPay sigHashAll, setAnyoneCanPay sigHashNone]
   -- An output without a script tree: no tree is refused
   let out = either error id (taprootScriptOutput (TaprootOutput p.point Nothing))
-  return (SigInput out val op sh Nothing, k)
+  return (SigInput out val Nothing op sh Nothing, k)
 
 -- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayPK'.
 arbitraryPKSigInput :: Network -> Gen (SigInput, PrivateKey)
@@ -276,7 +288,7 @@ arbitraryAnyInputOf keyPair net pkh = do
         | pkh = PayPKHash (addressHash (encodeSerial p))
         | otherwise = PayPK p
   (val, op, sh) <- arbitraryInputStuff net
-  return (SigInput out val op sh Nothing, k)
+  return (SigInput out val Nothing op sh Nothing, k)
 
 -- | Arbitrary value, out point and sighash for an input.
 arbitraryInputStuff :: Network -> Gen (Word64, OutPoint, SigHash)
@@ -307,7 +319,7 @@ arbitraryMSSigInputWith keyPair params net = do
   (val, op, sh) <- arbitraryInputStuff net
   perm <- choose (0, n - 1)
   let ksPerm = map fst . take m $ permutationAt "arbitraryMSSigInputWith" perm ks
-  return (SigInput out val op sh Nothing, ksPerm)
+  return (SigInput out val Nothing op sh Nothing, ksPerm)
 
 -- | Arbitrary t'SigInput' with 'ScriptOutput' of type 'PayScriptHash' and a
 -- 'RedeemScript'. A multisig redeem script has at most 7 keys, so that it
@@ -315,7 +327,7 @@ arbitraryMSSigInputWith keyPair params net = do
 -- form.
 arbitrarySHSigInput :: Network -> Gen (SigInput, [PrivateKey])
 arbitrarySHSigInput net = do
-  (SigInput rdm val op sh _, ks) <-
+  (SigInput rdm val _ op sh _, ks) <-
     oneof
       [ wrapKey <$> arbitraryPKSigInput net,
         wrapKey <$> arbitraryPKHashSigInput net,
@@ -324,7 +336,7 @@ arbitrarySHSigInput net = do
   let out = case either (const Nothing) addressHash160 (payToScriptAddress rdm) of
         Just h -> PayScriptHash h
         Nothing -> error "Could not get Hash160 from address"
-  return (SigInput out val op sh $ Just rdm, ks)
+  return (SigInput out val Nothing op sh $ Just rdm, ks)
 
 -- | Arbitrary t'SigInput' with a 'ScriptOutput' of type 'PayWitnessPKHash'.
 -- The key is compressed, as nodes require of a SegWit version 0 input.
@@ -333,14 +345,14 @@ arbitraryWPKHSigInput net = do
   (k, p) <- arbitraryKeyPairC
   (val, op, sh) <- arbitraryInputStuff net
   let out = PayWitnessPKHash (addressHash (encodeSerial p))
-  return (SigInput out val op sh Nothing, k)
+  return (SigInput out val Nothing op sh Nothing, k)
 
 -- | Arbitrary t'SigInput' with a 'ScriptOutput' of type
 -- 'PayWitnessScriptHash' and its witness script. The keys of the witness
 -- script are compressed, as nodes require of a SegWit version 0 input.
 arbitraryWSHSigInput :: Network -> Gen (SigInput, [PrivateKey])
 arbitraryWSHSigInput net = do
-  (SigInput rdm val op sh _, ks) <-
+  (SigInput rdm val _ op sh _, ks) <-
     oneof
       [ wrapKey <$> arbitraryAnyInputOf arbitraryKeyPairC net False,
         wrapKey <$> arbitraryAnyInputOf arbitraryKeyPairC net True,
@@ -349,7 +361,7 @@ arbitraryWSHSigInput net = do
   let out = case either (const Nothing) addressHash256 (payToWitnessScriptAddress rdm) of
         Just h -> PayWitnessScriptHash h
         Nothing -> error "Could not get Hash256 from address"
-  return (SigInput out val op sh $ Just rdm, ks)
+  return (SigInput out val Nothing op sh $ Just rdm, ks)
 
 -- | Arbitrary t'Tx' (empty t'TxIn'), the t'SigInput' of each input, and private
 -- keys that can be passed to 'signTx' to fully sign the t'Tx'. The outputs
@@ -418,7 +430,7 @@ arbitraryPartialTxs net = do
       let index = fromMaybe 0 (findIndex ((== op) . (.outpoint)) tx.inputs)
           refused sh = index >= length tx.outputs && isSigHashSingle sh
       sh <- arbitraryValidSigHash net `suchThat` (not . refused)
-      let sigi = SigInput so val op sh rdmM
+      let sigi = SigInput so val Nothing op sh rdmM
       return . fromRight (error "Could not decode transaction") $
         signTx net tx [sigi] [prv]
     arbitraryData = do

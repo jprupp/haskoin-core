@@ -18,6 +18,7 @@ license-file:   LICENSE
 build-type:     Simple
 extra-source-files:
     data/block_100000.hex
+    data/bchn_token_sighash.json
     data/bip341.json
     data/bip39_vectors.json
     data/cashaddr_token_types.json
@@ -25,6 +26,8 @@ extra-source-files:
     data/cashtokens_prefix_valid.json
     data/complex_psbt.json
     data/core_signed_txs.json
+    data/faster_blocks_subsidy.json
+    data/faster_blocks_ticks.json
     data/forkid_script_tests.json
     data/forkid_sighash.json
     data/key_io_invalid.json
@@ -134,6 +137,7 @@ library
       Haskoin.Network.Common
       Haskoin.Network.Constants
       Haskoin.Network.Data
+      Haskoin.Network.Ticks
       Haskoin.Script
       Haskoin.Script.CashToken
       Haskoin.Script.Common
@@ -263,6 +267,7 @@ test-suite spec
       Haskoin.Crypto.Keys.Slip39Spec
       Haskoin.Crypto.KeysSpec
       Haskoin.Crypto.SignatureSpec
+      Haskoin.Network.TicksSpec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec
@@ -277,7 +282,7 @@ test-suite spec
       Haskoin.Store.Laws
       Haskoin.Store.RobustSpec
       Haskoin.Store.WebCommonSpec
-      Haskoin.Transaction.JudgeSpec
+      Haskoin.Transaction.BchnTokensSpec
       Haskoin.Transaction.PsbtSpec
       Haskoin.Transaction.TaprootSpec
       Haskoin.Transaction.VerdictSpec

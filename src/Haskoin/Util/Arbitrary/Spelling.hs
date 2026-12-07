@@ -161,7 +161,12 @@ arbitraryRespelled net spelling = do
 spentOutput :: SigInput -> Bool -> TxOut
 spentOutput s nested
   | nested = TxOut s.value (encodeSerial (orError (toP2SH =<< encodeOutput s.script)))
-  | otherwise = TxOut s.value (encodeSerial s.script)
+  | otherwise = TxOut s.value (prefix <> encodeSerial s.script)
+  where
+    -- the script field of a coin that holds tokens starts with them
+    prefix = case s.tokens of
+      Nothing -> B.empty
+      Just t -> fromMaybe (error "spentOutput: tokens that are not valid") (encodeTokenPrefix t)
 
 -- | How a spelling is made.
 data Recipe = Recipe
@@ -214,7 +219,7 @@ recipe net = \case
     keyHashCoin scripts = do
       script <- elements scripts
       (value, outpoint, sighash) <- arbitraryInputStuff net
-      return SigInput {script, value, outpoint, sighash, redeem = Nothing}
+      return SigInput {script, value, tokens = Nothing, outpoint, sighash, redeem = Nothing}
 
 -- | The script with one of its pushes of data written by a longer opcode
 -- than the data needs: @OP_PUSHDATA1@, @2@ or @4@ for a direct push, and so

@@ -73,11 +73,41 @@ import Haskoin.Util
 --   a wrong value still gives a valid signature, and the fee is then not
 --   what the value suggests. Only the previous transaction settles it.
 --   The digests of SegWit, Taproot and Bitcoin Cash commit to the value.
+-- * The tokens of a coin of Bitcoin Cash. The signer spends the tokens it
+--   is told of, and does not look at the outputs: a transaction whose
+--   outputs do not carry them burns them, which consensus allows.
+--
+-- __Tokens.__ On Bitcoin Cash a coin may hold tokens (CashTokens), and the
+-- digest that a signature of it commits to covers them
+-- ('Haskoin.Script.SigHash.txSigHashCashToken'): every node refuses a
+-- signature made without them. So every t'SigInput' says what its coin
+-- holds, in @tokens@: the t'TokenData' that
+-- 'Haskoin.Script.CashToken.splitTokenData' reads from the script field of
+-- the coin, or 'Nothing' for a coin that holds none, which every coin of
+-- Bitcoin is. The field is strict, so a record that leaves it out does not
+-- compile, and the JSON form must have the key @tokens@, @null@ for none.
+-- A t'SigInput' with tokens on a network without a fork id fails, and so
+-- does one whose tokens 'Haskoin.Script.CashToken.validTokenData' refuses.
+--
+-- Rejected ways of carrying the tokens:
+--
+-- * A default of none, such as a field that may be left out of the JSON, or
+--   a second type or function for coins that hold tokens. A caller who did
+--   not know about tokens would make, without a word, a signature that no
+--   node takes: the mistake the node's own digest is designed to catch.
+-- * The whole output, a t'TxOut', in place of @script@ and @value@. The type
+--   would carry everything, but every caller would change, on Bitcoin too,
+--   and the signer would have to split and decode a script field that the
+--   caller has decoded already.
+-- * The prefix as bytes. A t'TokenData' has one form only, and is checked
+--   before it is signed.
 data SigInput = SigInput
-  { -- | output script to spend
+  { -- | output script to spend, without the token prefix
     script :: !ScriptOutput,
     -- | output script value
     value :: !Word64,
+    -- | the tokens that the output holds, on Bitcoin Cash, or 'Nothing'
+    tokens :: !(Maybe TokenData),
     -- | outpoint to spend
     outpoint :: !OutPoint,
     -- | signature type
@@ -87,11 +117,14 @@ data SigInput = SigInput
   }
   deriving (Show, Read, Eq, Generic, NFData)
 
+-- | The key @tokens@ is always written, @null@ for a coin without tokens,
+-- and the parser fails without it: see t'SigInput'.
 instance ToJSON SigInput where
-  toJSON (SigInput s v o h r) =
+  toJSON (SigInput s v t o h r) =
     object $
       [ "pkscript" .= toJSON s,
         "value" .= v,
+        "tokens" .= t,
         "outpoint" .= o,
         "sighash" .= h
       ]
@@ -99,11 +132,12 @@ instance ToJSON SigInput where
            | red <- maybeToList r
            ]
 
-  toEncoding (SigInput s v o h r) =
+  toEncoding (SigInput s v t o h r) =
     pairs $
       mconcat
         [ "pkscript" `pair` toEncoding s,
           "value" `pair` word64 v,
+          "tokens" `pair` toEncoding t,
           "outpoint" `pair` toEncoding o,
           "sighash" `pair` toEncoding h,
           maybe mempty (pair "redeem" . toEncoding) r
@@ -115,6 +149,8 @@ instance FromJSON SigInput where
       SigInput
         <$> (parseJSON =<< o .: "pkscript")
         <*> o .: "value"
+        -- '.:' and not '.:?': the key must be there, null for no tokens
+        <*> o .: "tokens"
         <*> o .: "outpoint"
         <*> o .: "sighash"
         <*> (mapM parseJSON =<< o .:? "redeem")
@@ -138,6 +174,11 @@ instance FromJSON SigInput where
 -- An input signed with 'SIGHASH_SINGLE' needs an output at its index, or
 -- the whole call fails: see 'signInput'.
 --
+-- A coin of Bitcoin Cash that holds tokens is signed with the tokens that
+-- its t'SigInput' gives, whatever the form of its script. A t'SigInput'
+-- with tokens on a network without a fork id fails the whole call, also
+-- when no key signs its input.
+--
 -- The hashes that the digests of the inputs share are computed once for the
 -- transaction ('TxSigHashes' for SegWit version 0 and for a network with a
 -- fork id, 'TaprootTxHashes' for Taproot), and not once for each input. A
@@ -155,6 +196,9 @@ signTx ::
   Either String Tx
 signTx net otx sigis allKeys
   | null ti = Left "signTx: Transaction has no inputs"
+  -- Also those of inputs that no key signs: the Taproot digest commits to
+  -- the coin of every input
+  | any (isJust . (.tokens) . fst) sigis, isNothing net.sigHashForkId = Left tokensWithoutForkId
   | otherwise = do
       signed <- forM (zip [0 ..] (inputSpends otx)) $ \(i, spend) ->
         maybe (Right (spend, False)) (go i spend) (Map.lookup i found)
@@ -175,7 +219,7 @@ signTx net otx sigis allKeys
     -- that gave it a witness. Each input is signed on its own input script
     -- and witness stack, and the transaction is put together once: its
     -- lists would be walked up to the input for each signature.
-    go i spend (sigi@(SigInput so _ _ sh rdmM, _)) = do
+    go i spend (sigi@(SigInput so _ _ _ sh rdmM, _)) = do
       keys <- indexedSigKeys index so rdmM
       if isTaprootOutput so
         then do
@@ -326,7 +370,7 @@ signInput ::
   (SigInput, Bool) ->
   PrivateKey ->
   Either String Tx
-signInput net tx i sigi@(SigInput so _ _ _ _, _) key = do
+signInput net tx i sigi@(SigInput so _ _ _ _ _, _) key = do
   (signedScript, stack) <- signSpend net (txSigHashes tx) i sigi key (inputSpend tx i)
   stacks <- if isSegwit so then withStack "Invalid number of witness stacks" tx i stack else Right tx.witness
   return tx {inputs = updateIndex i tx.inputs (\(TxIn o _ s) -> TxIn o signedScript s), witness = stacks}
@@ -343,7 +387,7 @@ signSpend ::
   PrivateKey ->
   (B.ByteString, WitnessStack) ->
   Either String (B.ByteString, WitnessStack)
-signSpend net hashes i (sigIn@(SigInput so val _ sh rdmM), nest) key spend@(script, stack) = do
+signSpend net hashes i (sigIn@(SigInput so val tokens _ sh rdmM), nest) key spend@(script, stack) = do
   when (isTaprootOutput so) $
     Left "signInput: a Taproot input is signed with signTaprootInput"
   when (isSigHashSingle sh && i >= length (sigHashesTx hashes).outputs) $
@@ -352,7 +396,7 @@ signSpend net hashes i (sigIn@(SigInput so val _ sh rdmM), nest) key spend@(scri
   unless (keyOfCoin so rdmM pub) $
     Left "signInput: the key is not a key of the coin"
   sig <- makeSignatureWith net hashes i sigIn key
-  si <- spendInput net hashes i so val rdmM sig pub spend
+  si <- spendInput net hashes i so val tokens rdmM sig pub spend
   if isSegwit so
     then do
       signedStack <- toWitnessStack net <$> calcWitnessProgram net so si
@@ -471,14 +515,17 @@ buildInput ::
   ScriptOutput ->
   -- | amount of previous output
   Word64 ->
+  -- | tokens of the previous output, on Bitcoin Cash: the digests of the
+  -- signatures that a multisig input has already cover them
+  Maybe TokenData ->
   -- | redeem script if pay-to-script-hash
   Maybe RedeemScript ->
   TxSignature ->
   PublicKey ->
   Either String ScriptInput
-buildInput net tx i so val rdmM sig pub = do
+buildInput net tx i so val tokens rdmM sig pub = do
   when (i < 0 || i >= length tx.inputs) $ Left "buildInput: Invalid input index"
-  spendInput net (txSigHashes tx) i so val rdmM sig pub (inputSpend tx i)
+  spendInput net (txSigHashes tx) i so val tokens rdmM sig pub (inputSpend tx i)
 
 -- | 'buildInput' on the input script and the witness stack of the input,
 -- which hold the signatures that a multisig input has already, with what
@@ -489,12 +536,13 @@ spendInput ::
   Int ->
   ScriptOutput ->
   Word64 ->
+  Maybe TokenData ->
   Maybe RedeemScript ->
   TxSignature ->
   PublicKey ->
   (B.ByteString, WitnessStack) ->
   Either String ScriptInput
-spendInput net hashes i so val rdmM sig pub spend = do
+spendInput net hashes i so val tokens rdmM sig pub spend = do
   when (isTaprootOutput so) $ Left "buildInput: a Taproot input has no input script"
   case (so, rdmM) of
     (PayScriptHash _, Just rdm) ->
@@ -520,7 +568,7 @@ spendInput net hashes i so val rdmM sig pub spend = do
       return $ ScriptHashInput inp.get rdm
     f (TxSignature x sh) p =
       either (const False) (\m -> verifyHashSig m x p.point) $
-        makeSigHashWith net hashes i so val sh rdmM
+        makeSigHashWith net hashes i so val tokens sh rdmM
     f TxSignatureEmpty _ = False
 
 -- | Apply heuristics to extract the signatures that an input holds, in its
@@ -558,6 +606,8 @@ existingSigs net so (script, stack) = insSigs <> witSigs
 --   node of Bitcoin Cash accepts a longer one since May 2025, and the
 --   library keeps one limit on every network ('maxRedeemScriptSize').
 -- * A SegWit coin on a network without SegWit.
+-- * Tokens on a network without a fork id, which has none, and tokens that
+--   'validTokenData' refuses, which no coin holds: see 'makeSigHash'.
 -- * On a network with a fork id, a signature that comes out 64 bytes long
 --   ('isCashSchnorrLength'). Bitcoin Cash reads that length as a Schnorr
 --   signature, so no node takes the transaction. The nonce is that of RFC
@@ -588,7 +638,7 @@ makeSignature net = makeSignatureWith net . txSigHashes
 -- hashes that the digests of its inputs share. It gives the signature that
 -- 'makeSignature' gives, and fails as it does.
 makeSignatureWith :: Network -> TxSigHashes -> Int -> SigInput -> PrivateKey -> Either String TxSignature
-makeSignatureWith net hashes i (SigInput so val _ sh rdmM) key = do
+makeSignatureWith net hashes i (SigInput so val tokens _ sh rdmM) key = do
   when (isSegwit so && not net.segWit) $
     Left "makeSignature: this network has no SegWit"
   when (sh > 0xff) $
@@ -601,7 +651,7 @@ makeSignatureWith net hashes i (SigInput so val _ sh rdmM) key = do
     Left $
       "makeSignature: the hash type " <> shown <> " is not one a node accepts"
   committedScript
-  m <- makeSigHashWith net hashes i so val sh' rdmM
+  m <- makeSigHashWith net hashes i so val tokens sh' rdmM
   when (signsConstantDigest && i >= length (sigHashesTx hashes).outputs) $
     Left "makeSignature: SIGHASH_SINGLE without an output at the input index"
   let sig = signHash key.key m
@@ -631,7 +681,20 @@ makeSignatureWith net hashes i (SigInput so val _ sh rdmM) key = do
         Left "makeSignature: a pay-to-witness-script-hash coin needs its witness script"
       _ -> Right ()
 
--- | A function which selects the digest algorithm and parameters as appropriate
+-- | The digest that a signature of an input commits to, chosen for the
+-- network and the coin: the legacy digest ('txSigHash') of a coin of
+-- Bitcoin that is no witness program, the digest of BIP 143
+-- ('txSigHashForkId') of a SegWit version 0 coin, and on a network with a
+-- fork id the digest of Bitcoin Cash, which covers the tokens of the coin
+-- ('txSigHashCashToken'). The script code is the redeem script when there
+-- is one, and the key hash script of a witness key hash coin. A Taproot
+-- coin fails: its digest is 'taprootSigHash'.
+--
+-- The tokens are those of the coin, as in t'SigInput', and 'Nothing' for a
+-- coin without tokens. They are an argument, not a default, for the reason
+-- t'SigInput' gives. Fails for tokens on a network without a fork id, and
+-- for tokens that 'validTokenData' refuses: they have no prefix
+-- ('encodeTokenPrefix'), and no coin holds them.
 --
 -- @since 0.11.0.0
 makeSigHash ::
@@ -640,6 +703,8 @@ makeSigHash ::
   Int ->
   ScriptOutput ->
   Word64 ->
+  -- | tokens of the coin, on Bitcoin Cash
+  Maybe TokenData ->
   SigHash ->
   Maybe RedeemScript ->
   Either String Hash256
@@ -654,18 +719,29 @@ makeSigHashWith ::
   Int ->
   ScriptOutput ->
   Word64 ->
+  -- | tokens of the coin, on Bitcoin Cash
+  Maybe TokenData ->
   SigHash ->
   Maybe RedeemScript ->
   Either String Hash256
-makeSigHashWith net hashes i so val sh rdmM = do
+makeSigHashWith net hashes i so val tokens sh rdmM = do
   when (isTaprootOutput so) $
     Left "makeSigHash: the digest of a Taproot input is taprootSigHash"
   script <- encodeOutput so'
-  h net hashes script val i sh
+  case tokens of
+    Nothing
+      | isSegwit so -> txSigHashForkIdWith net hashes script val i sh
+      | otherwise -> txSigHashWith net hashes script val i sh
+    Just t -> do
+      when (isNothing net.sigHashForkId) $ Left tokensWithoutForkId
+      prefix <- maybe (Left "makeSigHash: the tokens of the coin are not valid (validTokenData)") Right $
+        encodeTokenPrefix t
+      txSigHashCashTokenWith net hashes prefix script val i sh
   where
     so' = case so of
       PayWitnessPKHash h' -> PayPKHash h'
       _ -> fromMaybe so rdmM
-    h
-      | isSegwit so = txSigHashForkIdWith
-      | otherwise = txSigHashWith
+
+-- | The refusal of tokens on a network that has none
+tokensWithoutForkId :: String
+tokensWithoutForkId = "a coin with tokens on a network without a fork id: tokens exist only on Bitcoin Cash"

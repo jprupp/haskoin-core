@@ -6,8 +6,9 @@
 {-# LANGUAGE TypeApplications #-}
 
 -- | A regtest node of Bitcoin Cash Node for the tests that check the library
--- against it through its RPC interface. No spec uses it today; it is kept
--- for the tests of the clients of the node's RPC and ZeroMQ interfaces.
+-- against it through its RPC interface: the clients of the node's RPC and
+-- ZeroMQ interfaces, and the signing of coins that hold CashTokens
+-- ("Haskoin.Transaction.BchnTokensSpec").
 --
 -- It runs as "BitcoinCore" runs Bitcoin Core: in a rootless Podman
 -- container of [podman-test](https://github.com/jprupp/podman-test), one

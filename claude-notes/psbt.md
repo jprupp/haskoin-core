@@ -33,6 +33,10 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
   `inputSpend` matches with `toP2SH`, and `makeSignature` refuses that size
   too. Bitcoin Core signs it. To sign it, both would change.
 - A key of 32 bytes that is no point, for a test: the x coordinate 5.
+- A coin of Bitcoin Cash with tokens: `inputSpend` reads them into
+  `Spend.tokens`, and a `guard` in `signEcdsa` and `finalEcdsa` leaves the
+  input. Without it the signer signs it right (`signingInput` passes the
+  tokens); the reason it does not is in the Haddock of `signPsbt`.
 
 ## Comparing with a node
 

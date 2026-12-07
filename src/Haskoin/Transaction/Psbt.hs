@@ -230,6 +230,7 @@ import Haskoin.Crypto.Keys.Extended hiding ((:|))
 import Haskoin.Crypto.Signature (hashToMsg, verifyHashSig)
 import Haskoin.Network.Common (VarInt (..))
 import Haskoin.Network.Data
+import Haskoin.Script.CashToken (TokenData, splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Script.SigHash
 import Haskoin.Script.Standard
@@ -2057,7 +2058,16 @@ xPrvSigner xprv originM =
 --   does not sign;
 -- * a legacy coin asked to sign SIGHASH_SINGLE with no output at its
 --   index, as 'Haskoin.Transaction.Builder.makeSignature' explains, and a
---   Taproot coin in that case, for which BIP 341 defines no digest.
+--   Taproot coin in that case, for which BIP 341 defines no digest;
+-- * a coin of Bitcoin Cash that holds tokens (CashTokens). Its digest
+--   covers them ('txSigHashCashToken'), and
+--   'Haskoin.Transaction.Builder.signTx' signs it. Bitcoin Cash Node signs
+--   it in its own PSBT, which carries the coin of an input as an output,
+--   tokens and all (@SignPSBTInput@ of @src\/psbt.cpp@), but that PSBT does
+--   not pass between the node and the library once it holds a coin
+--   ('decodePsbt'), so nothing could check what the library would make
+--   there. The coin is left to 'Haskoin.Transaction.Builder.signTx', and
+--   'finalizePsbt' leaves it too.
 --
 -- An uncompressed key gets no signature on a SegWit version 0 coin, which
 -- no node relays and Bitcoin Core does not sign, and the other keys of
@@ -2145,10 +2155,12 @@ signPsbt net signer psbt = do
 signEcdsa ::
   Network -> Signer -> TxSigHashes -> Int -> TxIn -> PsbtMap -> TxOut -> Bool -> SigHash -> Maybe (PsbtMap, [SigHash])
 signEcdsa net signer sigHashes i input m coin witnessOnly sighash = do
-  spend <- inputSpend coin m
+  spend <- inputSpend net coin m
   let witnessCoin = isSegwit spend.program
   -- BIP 174 has the signer check the scripts that the input provides
   guard (not spend.strayScript)
+  -- A PSBT of this library carries no tokens: 'signTx' signs such a coin
+  guard (isNothing spend.tokens)
   -- Only a witness signature may rely on a witness output, and a signer
   -- may want the previous transaction for that one too
   guard (not witnessOnly || (witnessCoin && not signer.requirePreviousTx))
@@ -2578,6 +2590,9 @@ data Spend = Spend
   { -- | the script the coin is signed against: the script of the coin, or
     -- the witness program its redeem script is when it is nested in P2SH
     program :: ScriptOutput,
+    -- | the tokens that the coin holds, on Bitcoin Cash: its script field
+    -- starts with them
+    tokens :: Maybe TokenData,
     -- | the script that names the keys: the script of the coin, its
     -- redeem script or its witness script. It is a P2PK, P2PKH or multisig
     -- script, or the P2WPKH program itself.
@@ -2608,10 +2623,20 @@ data Spend = Spend
 -- * a script hash or a witness program where none may be: a P2SH script as
 --   redeem script, or a P2SH script or a witness program as witness
 --   script. Such a script is run as a script and not as a commitment, so
---   no signature spends the coin.
-inputSpend :: TxOut -> PsbtMap -> Maybe Spend
-inputSpend coin m = do
-  coinScript <- eitherToMaybe (decodeSerial coin.script)
+--   no signature spends the coin;
+-- * on Bitcoin Cash, a script field that starts with the byte 0xef and
+--   holds no valid token prefix ("Haskoin.Script.CashToken").
+--
+-- The tokens of a coin of Bitcoin Cash are taken off the front of its
+-- script field and kept, so that a digest of the coin covers them.
+inputSpend :: Network -> TxOut -> PsbtMap -> Maybe Spend
+inputSpend net coin m = do
+  -- On Bitcoin the byte 0xef is no prefix: such a script is no template
+  (tokens, scriptBytes) <-
+    if isJust net.sigHashForkId
+      then eitherToMaybe (splitTokenData coin.script)
+      else Just (Nothing, coin.script)
+  coinScript <- eitherToMaybe (decodeSerial scriptBytes)
   let given field = either (const Nothing) id (field m)
       redeemM = mfilter ((== Right coinScript) . toP2SH) (given inputRedeemScript)
   program <- case coinScript of
@@ -2628,6 +2653,7 @@ inputSpend coin m = do
   return
     Spend
       { program = program,
+        tokens = tokens,
         naming = naming,
         redeemScript = redeemM,
         witnessScript = witnessM,
@@ -2650,6 +2676,7 @@ signingInput input output sighash spend =
   SigInput
     { script = spend.program,
       value = output.value,
+      tokens = spend.tokens,
       outpoint = input.outpoint,
       sighash = sighash,
       redeem = case spend.program of
@@ -2701,7 +2728,8 @@ signingInput input output sighash spend =
 --
 -- __What is left as it is.__ Besides an input without enough signatures:
 -- one without its coin, one whose scripts are no standard template, a
--- legacy coin known from its witness output only, a Taproot coin whose
+-- legacy coin known from its witness output only, a coin of Bitcoin Cash
+-- that holds tokens (see 'signPsbt'), a Taproot coin whose
 -- output key is no point of the curve, which nobody can spend, and a
 -- signed Taproot coin while another input of the PSBT lacks its coin,
 -- since the digest of a Taproot signature commits to the output every
@@ -2780,13 +2808,16 @@ finalizePsbt net psbt = do
 finalEcdsa ::
   Network -> TxSigHashes -> Int -> TxIn -> PsbtMap -> TxOut -> Bool -> SigHash -> Maybe (ByteString, WitnessStack)
 finalEcdsa net sigHashes i input m coin witnessOnly sighash = do
-  spend <- inputSpend coin m
+  spend <- inputSpend net coin m
+  -- A PSBT of this library carries no tokens, as in 'signEcdsa'
+  guard (isNothing spend.tokens)
   let witnessCoin = isSegwit spend.program
       sigInput = signingInput input coin sighash spend
   -- Only a witness signature may rely on a witness output
   guard (witnessCoin || not witnessOnly)
   used <- usedSignatures spend.naming (namedSignatures m spend.naming)
-  digest <- eitherToMaybe (makeSigHashWith net sigHashes i sigInput.script coin.value sighash sigInput.redeem)
+  digest <-
+    eitherToMaybe (makeSigHashWith net sigHashes i sigInput.script coin.value sigInput.tokens sighash sigInput.redeem)
   -- One digest serves every signature: all are of the sighash type, by
   -- 'signaturesUse'
   forM_ used $ \(public, bytes) -> do

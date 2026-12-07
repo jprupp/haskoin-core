@@ -26,6 +26,10 @@
 -- The record holds only what the library and the programs built on it read
 -- and write: it has none of the rules of a chain (proof of work,
 -- checkpoints, activation heights, message limits), which are the node's.
+-- One activation is there all the same, 'fasterBlocksTime': the time
+-- between blocks changes what a block is worth ('computeSubsidy',
+-- "Haskoin.Network.Ticks"), which a program that only reads the chain
+-- still states.
 module Haskoin.Network.Data
   ( Network (..),
     ChainFamily (..),
@@ -99,8 +103,17 @@ data Network = Network
     cashAddrPrefix :: !(Maybe Text),
     -- | Bech32 prefix (for SegWit network)
     bech32Prefix :: !(Maybe Text),
-    -- | Subsidy halving interval
-    halvingInterval :: !Word32
+    -- | Subsidy halving interval, in blocks of the first target block
+    -- time: ten minutes, 600 ticks ("Haskoin.Network.Ticks")
+    halvingInterval :: !Word32,
+    -- | the median time past from which the blocks of the chain are one
+    -- minute apart instead of ten, by the upgrade of Bitcoin Cash of May
+    -- 2027 (CHIP-2025-03 \"Faster Blocks\"): @upgrade2027ActivationTime@
+    -- of Bitcoin Cash Node. 'Nothing' on Bitcoin, whose blocks stay ten
+    -- minutes apart. The height at which a chain switched is not a
+    -- constant: it follows from the times of its blocks
+    -- ('Haskoin.Network.Ticks.fasterBlocksHeight').
+    fasterBlocksTime :: !(Maybe Word32)
   }
   deriving (Eq, Show, Read, Generic, NFData)
 
@@ -127,6 +140,14 @@ genesisBlock net = Block net.genesisHeader [net.genesisTx]
 -- 'halvingInterval' blocks, and nothing after 64 halvings, as
 -- @GetBlockSubsidy@ of Bitcoin Core computes it. A block may pay its miner
 -- this and the fees of its transactions.
+--
+-- It counts blocks of ten minutes, and is right for every block of
+-- Bitcoin, and for every block of Bitcoin Cash up to the one that
+-- activates its one-minute blocks (May 2027, 'fasterBlocksTime'). A block
+-- after that one is worth a tenth of what this says:
+-- 'Haskoin.Network.Ticks.blockSubsidy' is right for both, given the height
+-- of that block. It is kept, unchanged, for the callers that only have the
+-- height.
 computeSubsidy :: Network -> BlockHeight -> Word64
 computeSubsidy net height =
   let halvings = height `div` net.halvingInterval

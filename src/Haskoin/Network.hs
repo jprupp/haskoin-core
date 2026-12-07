@@ -13,12 +13,15 @@
 -- variable-length integers and strings of the serialization
 -- ("Haskoin.Network.Common"), and the Bloom filters of BIP 37
 -- ("Haskoin.Network.Bloom"), which a client of Haskoin Store sends to
--- choose the events it hears of.
+-- choose the events it hears of, and the ticks of a chain with the subsidy
+-- that they give ("Haskoin.Network.Ticks"), for the one-minute blocks of
+-- Bitcoin Cash.
 module Haskoin.Network
   ( module Data,
     module Constants,
     module Common,
     module Bloom,
+    module Ticks,
   )
 where
 
@@ -26,3 +29,4 @@ import Haskoin.Network.Bloom as Bloom
 import Haskoin.Network.Common as Common
 import Haskoin.Network.Constants as Constants
 import Haskoin.Network.Data as Data
+import Haskoin.Network.Ticks as Ticks

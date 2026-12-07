@@ -193,6 +193,8 @@ Read a file before any work on what its line names.
   their tests and where the literal values of the tests come from.
 - `claude-notes/store-data.md`: the data formats and the client of Haskoin
   Store (`Haskoin.Store.*`): their language pragmas, warnings, health.
+- `claude-notes/ticks.md`: the ticks and the subsidy of the one-minute blocks
+  of Bitcoin Cash (`Haskoin.Network.Ticks`), their vectors and their spec.
 - `claude-notes/test-helpers.md`: `testIdentity` and the five identity tests
   (`Haskoin.Util.Arbitrary.Util`), their spec, and a test of any helper that
   makes a `Spec`.
@@ -219,7 +221,7 @@ Read a file before any work on what its line names.
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
 - `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs` are the helper modules
   of the test suite: they need podman-test, which the library must not. They
-  run the nodes for `PsbtSpec`.
+  run the nodes for `PsbtSpec` and `BchnTokensSpec`.
 - Calls to Bitcoin Core in the tests are positional: check the order in the
   RPC `help METHOD`. `walletcreatefundedpsbt` takes a lock time before options.
 - A new module: `stack build --dry-run` writes `haskoin-core.cabal` again in

@@ -9,6 +9,7 @@ import Control.Exception (evaluate)
 import Control.Monad
 import Data.Aeson as A
 import Data.Aeson.Types as A (parseMaybe)
+import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get
@@ -16,6 +17,7 @@ import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either
+import Data.Foldable (toList)
 import Data.List
 import Data.Maybe
 import Data.String
@@ -25,6 +27,7 @@ import Data.Text qualified as T
 import Data.Word
 import Haskoin.Address
 import Haskoin.Crypto hiding (sig)
+import Haskoin.Network.Common (getVarIntList)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
@@ -34,7 +37,7 @@ import Haskoin.Util.Arbitrary
 import Test.HUnit as HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
-import Test.QuickCheck hiding (label)
+import Test.QuickCheck hiding (label, (.&.))
 import Text.Read
 
 identityTests :: IdentityTests
@@ -89,6 +92,7 @@ spec = do
   describe "standard inputs" $ inputSpec
   describe "sighash types" sigHashTypeSpec
   describe "sighash digests" $ digestSpec
+  describe "CashToken digests of Bitcoin Cash Node" cashTokenVectorSpec
   describe "transaction signatures" $ txSignatureSpec
   describe "btc scripts" $ props btc
   describe "bch scripts" $ props bch
@@ -988,7 +992,7 @@ sharedHashesSpec = do
   it "makeSignatureWith signs the P2WPKH example of BIP 143 with the signature of the BIP, from those hashes" $ do
     let coin = PayWitnessPKHash "1d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
         outpoint = (bip143Tx.inputs !! 1).outpoint
-        sigInput = SigInput coin bip143Value outpoint sigHashAll Nothing
+        sigInput = SigInput coin bip143Value Nothing outpoint sigHashAll Nothing
     fmap (encodeHex . encodeTxSig btc) (makeSignatureWith btc hashes 1 sigInput bip143Key)
       `shouldBe` Right
         "304402203609e17b84f6a7d30c80bfa610b5b4542f32a8a0d5447a12fb1366d7f01cc44a\
@@ -997,7 +1001,7 @@ sharedHashesSpec = do
   it "makeSignatureWith refuses SIGHASH_SINGLE on a legacy input without an output at its index" $ do
     let coin = PayPKHash "1d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
         outpoint = (bip143OneOutputTx.inputs !! 1).outpoint
-        sigInput = SigInput coin bip143Value outpoint sigHashSingle Nothing
+        sigInput = SigInput coin bip143Value Nothing outpoint sigHashSingle Nothing
     makeSignatureWith btc (txSigHashes bip143OneOutputTx) 1 sigInput bip143Key
       `shouldBe` Left "makeSignature: SIGHASH_SINGLE without an output at the input index"
 
@@ -1199,7 +1203,7 @@ scriptSpec net =
             sat = val * 100000000
             tx = spendTx scriptPubKey sat scriptSig
         input : _ <- return tx.inputs
-        let ver o = verifyStdInput net tx [(o, sat, input.outpoint)] 0
+        let ver o = verifyStdInput net tx [(o, sat, Nothing, input.outpoint)] 0
             valid = either (const False) ver out
         assertBool desc $ if res == "OK" then valid else not valid
         -- A vector refused for the form of its input, not for a wrong
@@ -1245,7 +1249,7 @@ forkIdScriptSpec net =
             out = decodeSerial scriptPubKey
             tx = spendTx scriptPubKey val scriptSig
         input : _ <- return tx.inputs
-        let ver o = verifyStdInput net tx [(o, val, input.outpoint)] 0
+        let ver o = verifyStdInput net tx [(o, val, Nothing, input.outpoint)] 0
             valid = either (const False) ver out
         case res of
           "OK" -> valid `shouldBe` True
@@ -1356,6 +1360,57 @@ txSigHashSpec net =
         -- A vector that did not decode would compare Nothing with Nothing
         res `shouldSatisfy` isJust
         eitherToMaybe (txSigHash net tx s 0 i sh) `shouldBe` res
+
+-- | A vector of data/bchn_token_sighash.json: its id, the transaction,
+-- the outputs that its inputs spend, and the index of the input
+data TokenVector = TokenVector Text Tx [TxOut] Int
+
+-- | The vectors of data/bchn_token_sighash.json. They are the 15 vectors of
+-- src/test/data/vmb_tests/bch_2025_standard/core.signing-serialization.vmb_tests.json
+-- of Bitcoin Cash Node (commit 07576013) whose input spends a coin with
+-- tokens with a single ECDSA signature, kept as the node has them: id,
+-- description, unlocking and locking script in its assembly, the
+-- transaction, the spent outputs, and the index of the input.
+tokenVectors :: IO [TokenVector]
+tokenVectors = readTestFileParser (A.withArray "vectors" (mapM oneVector . toList)) "bchn_token_sighash.json"
+  where
+    oneVector = A.withArray "vector" $ \a -> case toList a of
+      [A.String ident, _, _, _, A.String txHex, A.String coinsHex, index] ->
+        TokenVector ident
+          <$> bytesOf (decodeTx . hex) txHex
+          <*> bytesOf (runGetS (getVarIntList deserialize) . hex) coinsHex
+          <*> A.parseJSON index
+      _ -> fail "a vector has seven fields"
+    bytesOf f = either fail return . f
+
+-- | The unlocking script of each vector pushes the whole signing
+-- serialization (the preimage of the digest) before the signature, and the
+-- redeem script last, which is the script code. A script checks that the
+-- signature signs the double SHA-256 of that preimage, so the node computes
+-- the same digest from the transaction: the digest of the library must be it.
+cashTokenVectorSpec :: Spec
+cashTokenVectorSpec = do
+  it "computes the digest of every vector, and refuses the five with SIGHASH_UTXOS" $ do
+    vectors <- tokenVectors
+    length vectors `shouldBe` 15
+    forM_ vectors $ \(TokenVector ident tx coins i) -> do
+      let pushes = [b | OP_PUSHDATA b _ <- either error (\(Script ops) -> ops) (decodeSerial (tx.inputs !! i).script)]
+          (preimage, code) = case pushes of
+            [p, _, redeem] -> (p, either error id (decodeSerial redeem))
+            _ -> error "the unlocking script of a vector pushes the preimage, the signature and the redeem script"
+          sh = fromIntegral (either error id (runGetS getWord32le (B.drop (B.length preimage - 4) preimage)))
+          coin = coins !! i
+          (tokens, _) = either error id (splitTokenData coin.script)
+          prefix = maybe (error "the coin of the vector has no tokens") (fromJust . encodeTokenPrefix) tokens
+          digest = txSigHashCashToken bch tx prefix code coin.value i sh
+      if sh .&. 0x20 /= 0
+        then (ident, digest) `shouldBe` (ident, Left utxosRefused)
+        else do
+          (ident, digest) `shouldBe` (ident, Right (doubleSHA256 preimage))
+          -- Without the tokens, the digest is another one
+          (ident, txSigHashCashToken bch tx "" code coin.value i sh) `shouldNotBe` (ident, digest)
+  where
+    utxosRefused = "txSigHashForkId: SIGHASH_UTXOS needs the coin of every input, which this digest does not have"
 
 txSigHashForkIdSpec :: Network -> Spec
 txSigHashForkIdSpec net =

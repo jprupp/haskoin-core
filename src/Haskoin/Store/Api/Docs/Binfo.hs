@@ -1347,7 +1347,9 @@ getBlockSubsidyDoc =
       description =
         Just . prose $
           [ "The subsidy of the next block, in satoshis, as plain text: the new coins its",
-            "miner will create, which halve every 210,000 blocks."
+            "miner will create, which halve every 210,000 blocks of ten minutes. On Bitcoin",
+            "Cash, from May 2027, a block of one minute creates a tenth of that, and the",
+            "halvings fall at the same times."
           ],
       tags = ["Blockchain"],
       operationId = "getBlockSubsidy",

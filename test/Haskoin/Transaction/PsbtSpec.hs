@@ -804,8 +804,9 @@ fieldsSpec vectors =
 -- two outputs, as a PSBT with the coin on its input: the whole previous
 -- transaction, or the output alone for a Taproot coin, whose signature
 -- commits to the output of every input (BIP 341)
-spendingPsbt :: ScriptOutput -> (Psbt, [(ScriptOutput, Word64, OutPoint)])
-spendingPsbt coinScript = (Psbt Version0 tx Map.empty [input] [Map.empty, Map.empty], [(coinScript, 200000000, outpoint)])
+spendingPsbt :: ScriptOutput -> (Psbt, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)])
+spendingPsbt coinScript =
+  (Psbt Version0 tx Map.empty [input] [Map.empty, Map.empty], [(coinScript, 200000000, Nothing, outpoint)])
   where
     parent = Tx 1 [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff] [TxOut 200000000 (encodeSerial coinScript)] [] 0
     outpoint = OutPoint (txHash parent) 0
@@ -839,7 +840,8 @@ keysSigner keys =
 
 -- | Whether the transaction of the PSBT, once signed with the keys and
 -- finalized, verifies against the coins it spends
-signsAndVerifies :: Network -> [PrivateKey] -> (Psbt, [(ScriptOutput, Word64, OutPoint)]) -> Either String Bool
+signsAndVerifies ::
+  Network -> [PrivateKey] -> (Psbt, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]) -> Either String Bool
 signsAndVerifies net keys (psbt, coins) = do
   signed <- signPsbt net (keysSigner keys) psbt
   final <- finalizePsbt net signed
@@ -1325,7 +1327,8 @@ core32Spec =
       final <- expectRight (finalizePsbt btc =<< signPsbt btc signer core.preparedV2)
       tx <- expectRight (psbtTransaction final)
       final.version `shouldBe` Version2
-      verifyStdTx btc tx [(coin, 5000000000, OutPoint "fede72ccadbf9f16f826e3078578b0660526a37b48d4f894ab26f4cf5a95e89c" 0)] `shouldBe` True
+      let spent = OutPoint "fede72ccadbf9f16f826e3078578b0660526a37b48d4f894ab26f4cf5a95e89c" 0
+      verifyStdTx btc tx [(coin, 5000000000, Nothing, spent)] `shouldBe` True
 
 {- The checks of the signer and the finalizer -}
 
@@ -1371,6 +1374,28 @@ signerChecksSpec =
         `shouldBe` Left "Input 0: the sighash type lacks the fork id flag the network requires"
       -- With the flag, the Bitcoin Cash digest signs
       (signatureCount =<< signPsbt bch signer (withInput (recordOf public (insertSigHashType (setForkIdFlag sigHashAll) (insertNonWitnessUtxo parent Map.empty))))) `shouldBe` Right 1
+
+    -- Bitcoin Cash Node signs such a coin in its own PSBT (SignPSBTInput),
+    -- which carries the coin as an output with its tokens; the PSBT of
+    -- BIP 174 that the library reads is not exchanged with it.
+    it "leaves alone a coin of Bitcoin Cash that holds tokens: signs it not, and finalizes no signature of it" $ do
+      let tokens = TokenData (txHash parent) 100 Nothing
+          prefix = fromJust (encodeTokenPrefix tokens)
+          tokenParent = Tx parent.version parent.inputs [TxOut coin.value (prefix <> coin.script)] [] parent.locktime
+          unsigned = psbt.unsignedTx
+          spendOf p =
+            Tx unsigned.version [TxIn (OutPoint (txHash p) 0) "" 0xfffffffe] unsigned.outputs [] unsigned.locktime
+          inputOf p = recordOf public (insertSigHashType (setForkIdFlag sigHashAll) (insertNonWitnessUtxo p Map.empty))
+          psbtOf' p = Psbt psbt.version (spendOf p) psbt.globals [inputOf p] psbt.outputs
+          tokenPsbt = psbtOf' tokenParent
+      signPsbt bch signer tokenPsbt `shouldBe` Right tokenPsbt
+      -- Without the tokens the same coin is signed
+      plainSigned <- expectRight (signPsbt bch signer (psbtOf' parent))
+      signatureCount plainSigned `shouldBe` Right 1
+      -- A partial signature that some other signer added is not finalized
+      let partials = Map.filterWithKey (\key _ -> key.keyType == 0x02) (inputAt 0 plainSigned)
+          withPartial = withInputs [Map.union partials (inputAt 0 tokenPsbt)] tokenPsbt
+      finalizePsbt bch withPartial `shouldBe` Right withPartial
 
     it "refuses a sighash type the signer does not accept, and signs with it once the signer lists it" $ do
       let acceptingSingle = signer {acceptedSigHashes = [sigHashSingle]}
@@ -1644,7 +1669,8 @@ taprootSpec vectors =
       tx <- expectRight (psbtTransaction final)
       let coin = TxOut 5000000000 (hexBytes "51205a2c2cf5b52cf31f83ad2e8da63ff03183ecd8f609c7510ae8a48e03910a0757")
       input : _ <- return tx.inputs
-      verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, input.outpoint)] `shouldBe` True
+      verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, Nothing, input.outpoint)]
+        `shouldBe` True
 
     it "read the internal key and the derivation of a key path output" $ do
       psbt <- vectorAt 2
@@ -1714,7 +1740,8 @@ taprootSpec vectors =
         tx <- expectRight (psbtTransaction final)
         let coin = TxOut 5000000000 (hexBytes "5120c2247efbfd92ac47f6f40b8d42d169175a19fa9fa10e4a25d7f35eb4dd85b692")
         input : _ <- return tx.inputs
-        verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, input.outpoint)] `shouldBe` True
+        verifyStdTx btc tx [(either error id (decodeSerial coin.script), coin.value, Nothing, input.outpoint)]
+          `shouldBe` True
 
     it "write the fields back as they were read" $
       forM_ [0 .. 5] $ \i -> do

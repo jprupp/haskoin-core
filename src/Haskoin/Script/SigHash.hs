@@ -183,6 +183,13 @@ sigHashForkId = SigHash (sigHashFlagValue SIGHASH_FORKID)
 sigHashAnyoneCanPay :: SigHash
 sigHashAnyoneCanPay = SigHash (sigHashFlagValue SIGHASH_ANYONECANPAY)
 
+-- | SIGHASH_UTXOS of Bitcoin Cash as a byte: the flag that came with
+-- CashTokens, which the library does not sign with ('txSigHashCashToken').
+-- It is no t'SigHashFlag', so that a hash type made of the flags is one the
+-- library computes.
+sigHashUtxos :: SigHash
+sigHashUtxos = 0x20
+
 -- | Set SIGHASH_FORKID flag.
 setForkIdFlag :: SigHash -> SigHash
 setForkIdFlag = (.|. sigHashForkId)
@@ -381,18 +388,26 @@ buildOutputs txos i sh
 -- match. On a network with a fork id it is the low byte with the fork id of
 -- the network in the three bytes above it.
 --
+-- On a network with a fork id the hash type must carry the
+-- 'SIGHASH_FORKID' flag, and must not carry @SIGHASH_UTXOS@ (0x20): see
+-- 'txSigHashCashToken', which this function is with no tokens.
+--
 -- What is not supported on Bitcoin Cash, where Bitcoin Cash Node is the
 -- reference:
 --
 -- * @SIGHASH_UTXOS@ (0x20), which adds a hash of all the coins spent to the
---   digest. 'isSigHashUnknown' treats the bit as undefined, so 'decodeTxSig'
---   refuses such a signature.
+--   digest. This function refuses it there, 'isSigHashUnknown' treats the
+--   bit as undefined, and so 'decodeTxSig' refuses such a signature. See
+--   'txSigHashCashToken' for what it is and why it is left out.
 --
 -- * Coins that hold tokens, in this function. Their digest also covers the
 --   token data, and their output script starts with the prefix byte 0xef,
 --   which 'Haskoin.Script.Standard.decodeOutput' does not read. Their
 --   digest is 'txSigHashCashToken', with the prefix that 'splitTokenPrefix'
---   takes off the script. "Haskoin.Script.CashToken" reads the prefix.
+--   takes off the script. "Haskoin.Script.CashToken" reads the prefix. The
+--   signer and the verifiers of whole transactions take the tokens of a
+--   coin and choose the digest themselves: see
+--   'Haskoin.Transaction.Builder.Sign.makeSigHash'.
 --
 -- * Schnorr signatures as a t'TxSignature'. They are verified by
 --   'Haskoin.Crypto.Signature.verifyCashSchnorr', and by
@@ -439,14 +454,61 @@ txSigHashForkIdWith ::
   Either String Hash256
 txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 
--- | 'txSigHashForkId' for a coin of Bitcoin Cash that holds tokens. The
--- digest of such a coin also covers its token prefix, the bytes that
--- 'splitTokenPrefix' takes off the front of its output script, which go in
--- right before the script. With an empty prefix this is 'txSigHashForkId'.
+-- | 'txSigHashForkId' for a coin of Bitcoin Cash that holds tokens
+-- (CashTokens, CHIP-2022-02, since May 2023). The digest of such a coin
+-- also covers its token prefix, the bytes that 'splitTokenPrefix' takes off
+-- the front of its output script, which go in right before the script.
+-- With an empty prefix this is 'txSigHashForkId'.
+--
+-- __What the digest covers.__ Bitcoin Cash Node computes it in
+-- @SignatureHash@ (@src\/script\/interpreter.cpp@): the fields of BIP 143,
+-- with the fork id in the hash type, and, when the coin holds tokens, the
+-- byte 0xef and the token data of the coin (@token::PREFIX_BYTE@ and
+-- @*prevTxOut.tokenDataPtr@) between the outpoint and the length of the
+-- script code. So a signature commits to the category, the fungible
+-- amount, and the non-fungible token with its capability and commitment.
+-- The script code is the script after the prefix, or the redeem script of
+-- a pay-to-script-hash coin: the prefix is never part of it. The node
+-- writes the token data that it read, and a prefix has one form only
+-- ("Haskoin.Script.CashToken"), so those are the bytes of the coin.
+--
+-- Why: software that does not know about tokens signs without the prefix,
+-- and the node refuses its signature, so it cannot spend a coin that holds
+-- tokens and burn them by mistake (the comment of @SignatureHash@ says so).
+-- The price is that a signer must be told what each coin holds, which a
+-- coin of plain Bitcoin Cash does not need: the signer of this library
+-- takes it in t'Haskoin.Transaction.Builder.Sign.SigInput'.
 --
 -- The outputs of the transaction need nothing done: on the wire the
 -- prefix of an output is part of its script field, and so it is in the
--- t'TxOut' that is hashed.
+-- t'TxOut' that is hashed (@GetOutputsHash@ hashes the outputs as they are
+-- written).
+--
+-- __The hash types.__ Bitcoin Cash Node takes a hash type whose bits other
+-- than the flags 0x20, 0x40 and 0x80 make 1, 2 or 3 (@isDefined@ of
+-- @src\/script\/sighashtype.h@), with the fork id flag 0x40 always, and
+-- either 'SIGHASH_ANYONECANPAY' (0x80) or @SIGHASH_UTXOS@ (0x20), not both
+-- (@CheckSighashEncoding@ of @src\/script\/sigencoding.cpp@). Those are
+-- 0x41, 0x42, 0x43, 0xc1, 0xc2 and 0xc3, and since May 2023 0x61, 0x62 and
+-- 0x63. @SIGHASH_UTXOS@ adds, after @hashPrevouts@, the hash of every coin
+-- that the transaction spends, each written as an output with its token
+-- prefix (@GetUtxosHash@), so that a signature commits to all of them,
+-- tokens included.
+--
+-- This function does not have the coins of the other inputs, so on a
+-- network with a fork id it fails for a hash type with @SIGHASH_UTXOS@,
+-- rather than give a digest that no node computes. It fails there too for
+-- a hash type without the fork id flag, which no node takes. Leaving
+-- @SIGHASH_UTXOS@ out costs a wallet nothing, since a signature without it
+-- spends a coin that holds tokens as well; only contracts that look at the
+-- other coins want it. To add it, the shared hashes would need the coins of
+-- every input, as t'Haskoin.Transaction.Taproot.TaprootTxHashes' does for
+-- Taproot. 'isSigHashUnknown' counts the flag as undefined, so
+-- 'decodeTxSig', the signer and the verifiers of the library refuse such a
+-- signature too.
+--
+-- On a network without a fork id there are no tokens, and a prefix that is
+-- not empty fails.
 txSigHashCashToken ::
   Network ->
   -- | transaction to sign
@@ -485,6 +547,15 @@ txSigHashCashTokenWith ::
   Either String Hash256
 txSigHashCashTokenWith net hashes prefix out v i sh = do
   input <- maybe (Left "txSigHashForkId: input index out of range") Right (hashes.inputs V.!? i)
+  case net.sigHashForkId of
+    Nothing ->
+      unless (B.null prefix) $
+        Left "txSigHashCashToken: a network without a fork id has no tokens"
+    Just _ -> do
+      unless (hasForkIdFlag sh) $
+        Left "txSigHashForkId: SIGHASH_FORKID is required on this network"
+      when (sh .&. sigHashUtxos /= 0) $
+        Left "txSigHashForkId: SIGHASH_UTXOS needs the coin of every input, which this digest does not have"
   return . doubleSHA256 $ encodeDirect $ do
     putWord32le hashes.tx.version
     serialize hashPrevouts

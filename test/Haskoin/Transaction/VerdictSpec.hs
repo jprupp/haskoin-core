@@ -49,7 +49,10 @@ verdicts net locked = verdictsOf net [locked]
 -- of 1,000,000 with these scripts, in order.
 verdictsOf :: Network -> [ByteString] -> Tx -> (Bool, [InputVerdict])
 verdictsOf net locked tx =
-  ( verifyStdTx net tx [(either error id (decodeSerial l), 1000000, i.outpoint) | (l, i) <- zip locked tx.inputs],
+  ( verifyStdTx
+      net
+      tx
+      [(either error id (decodeSerial l), 1000000, Nothing, i.outpoint) | (l, i) <- zip locked tx.inputs],
     judgeInputs net tx [Just (TxOut 1000000 l) | l <- locked]
   )
 
@@ -66,7 +69,8 @@ answersFor net spelling expected =
       (before, verdict : after) ->
         (verifyStdTx net r.tx (coinsOf r), verdict, all (== InputVerified) (before <> after))
       _ -> error "answersFor: no verdict for the input"
-    coinsOf r = [(so, c.value, i.outpoint) | (c, i) <- zip r.coins r.tx.inputs, Right so <- [decodeSerial c.script]]
+    coinsOf r =
+      [(so, c.value, Nothing, i.outpoint) | (c, i) <- zip r.coins r.tx.inputs, Right so <- [decodeSerial c.script]]
 
 -- | A multisig script: two signatures of three keys, each key after the
 -- push of its 0x21 = 33 bytes.
@@ -680,7 +684,7 @@ spec = do
       let sig = ecdsa k 0x01 (txSigHash btc (spending "" []) pkhScript value 0 sigHashAll)
           -- the key after OP_PUSHDATA1 and its length
           tx = spending (runPutS (serialize (Script [opPushData sig, OP_PUSHDATA pub OPDATA1]))) []
-      verifyStdTx btc tx [(PayPKHash h160, value, coin)] `shouldBe` False
+      verifyStdTx btc tx [(PayPKHash h160, value, Nothing, coin)] `shouldBe` False
       judgeInputs btc tx [prev (PayPKHash h160)] `shouldBe` [InputUndecided]
 
   -- Transactions that Bitcoin Cash Node 29.2.0 and Bitcoin Core 32.1 judged
@@ -868,7 +872,7 @@ spec = do
         -- keys, signed by the first key: an empty item for each other key,
         -- then the signature. The answers of 'verifyStdInput' and of
         -- 'judgeInputs' for it.
-        oneOf count = (verifyStdInput btc spend [(bigCoin, value, coin)] 0, verdictOf)
+        oneOf count = (verifyStdInput btc spend [(bigCoin, value, Nothing, coin)] 0, verdictOf)
           where
             bigCoin = either error id (taprootScriptOutput bigTree)
             keys = map secret [1001 .. 1000 + count]
@@ -879,7 +883,7 @@ spec = do
       verdict (spendWith [sign k3, "", sign k1]) `shouldBe` [InputVerified]
       verdict (spendWith ["", sign k2, sign k1]) `shouldBe` [InputVerified]
       let lastTwo = spendWith [sign k3, sign k2, ""]
-      verifyStdInput btc lastTwo [(either error id (taprootScriptOutput tree), value, coin)] 0 `shouldBe` True
+      verifyStdInput btc lastTwo [(either error id (taprootScriptOutput tree), value, Nothing, coin)] 0 `shouldBe` True
     it "does not verify one signature, three, a signature of another key, or one of other outputs" $ do
       verdict (spendWith ["", "", sign k1]) `shouldBe` [InputUndecided]
       verdict (spendWith [sign k3, sign k2, sign k1]) `shouldBe` [InputUndecided]
@@ -1216,7 +1220,7 @@ spec = do
           Right signed ->
             let prevOf i = lookup i.outpoint [(s.outpoint, TxOut s.value (encodeSerial s.script)) | s <- sigis]
                 judged' = judgeInputs net signed (map prevOf signed.inputs)
-                coins = [(s.script, s.value, s.outpoint) | s <- sigis]
+                coins = [(s.script, s.value, s.tokens, s.outpoint) | s <- sigis]
              in counterexample (show judged') $
                   InputForged `notElem` judged'
                     && (not (verifyStdTx net signed coins) || all (== InputVerified) judged')

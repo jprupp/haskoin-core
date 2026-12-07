@@ -66,7 +66,8 @@ btc =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "bc",
-      halvingInterval = 210000
+      halvingInterval = 210000,
+      fasterBlocksTime = Nothing
     }
 
 -- | Testnet3 for Bitcoin SegWit network. Deprecated: use 'btcTest4'.
@@ -104,7 +105,8 @@ btcTest =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "tb",
-      halvingInterval = 210000
+      halvingInterval = 210000,
+      fasterBlocksTime = Nothing
     }
 
 -- | Testnet4 for Bitcoin SegWit network (BIP94).
@@ -136,7 +138,8 @@ btcTest4 =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "tb",
-      halvingInterval = 210000
+      halvingInterval = 210000,
+      fasterBlocksTime = Nothing
     }
 
 -- | RegTest for Bitcoin SegWit network.
@@ -168,7 +171,8 @@ btcRegTest =
       segWit = True,
       cashAddrPrefix = Nothing,
       bech32Prefix = Just "bcrt",
-      halvingInterval = 150
+      halvingInterval = 150,
+      fasterBlocksTime = Nothing
     }
 
 -- | Bitcoin Cash network. Symbol: BCH.
@@ -200,7 +204,8 @@ bch =
       segWit = False,
       cashAddrPrefix = Just "bitcoincash",
       bech32Prefix = Nothing,
-      halvingInterval = 210000
+      halvingInterval = 210000,
+      fasterBlocksTime = Just 1810382400
     }
 
 -- | Testnet4 for Bitcoin Cash network.
@@ -232,7 +237,8 @@ bchTest4 =
       segWit = False,
       cashAddrPrefix = Just "bchtest",
       bech32Prefix = Nothing,
-      halvingInterval = 210000
+      halvingInterval = 210000,
+      fasterBlocksTime = Just 1810382400
     }
 
 -- | Testnet3 for Bitcoin Cash network.
@@ -274,7 +280,8 @@ bchTest3 =
       segWit = False,
       cashAddrPrefix = Just "bchtest",
       bech32Prefix = Nothing,
-      halvingInterval = 210000
+      halvingInterval = 210000,
+      fasterBlocksTime = Just 1810382400
     }
 
 -- | RegTest for Bitcoin Cash network.
@@ -306,7 +313,8 @@ bchRegTest =
       segWit = False,
       cashAddrPrefix = Just "bchreg",
       bech32Prefix = Nothing,
-      halvingInterval = 150
+      halvingInterval = 150,
+      fasterBlocksTime = Just 1810382400
     }
 
 {-# DEPRECATED btcTest "Testnet3 is deprecated: use btcTest4" #-}

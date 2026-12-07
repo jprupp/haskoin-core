@@ -21,6 +21,7 @@ module Haskoin.Transaction.Builder
   ( -- * Transaction Builder
     buildAddrTx,
     buildTx,
+    buildTokenTx,
     buildInput,
     SigInput (..),
     signTx,
@@ -67,7 +68,7 @@ import Data.Bytes.Get (runGetS)
 import Data.Bytes.Serial (deserialize)
 import Data.Conduit (ConduitT, Void, await, runConduit, (.|))
 import Data.Conduit.List (sourceList)
-import Data.Either (fromRight, rights)
+import Data.Either (fromRight, isLeft, rights)
 import Data.List (nub, transpose, zip4)
 import Data.List qualified as L
 import Data.Map.Strict qualified as Map
@@ -503,6 +504,45 @@ buildTx ops rcpts =
     toIn op = TxIn op B.empty maxBound
     toOut (o, v) = TxOut v $ encodeSerial o
 
+-- | 'buildTx' for a transaction of Bitcoin Cash whose outputs may hold
+-- tokens (CashTokens). Each output is given as its locking script, its
+-- value and its tokens, 'Nothing' for an output without tokens. The script
+-- field of an output with tokens is the token prefix ('encodeTokenPrefix')
+-- followed by the locking script: tokens have no field of their own in a
+-- transaction ("Haskoin.Script.CashToken").
+--
+-- Fails for tokens on a network without a fork id, which has none, and for
+-- tokens that 'validTokenData' refuses, which have no prefix.
+--
+-- It does not check the rules that need the coins that the transaction
+-- spends: that each category is held by an input, or is the id of the
+-- transaction whose output 0 an input spends, which makes a new category
+-- (@CheckTxTokens@ of Bitcoin Cash Node); that the outputs hold no more
+-- fungible tokens of a category than the inputs; and that each
+-- non-fungible token comes from an input. The node checks them. Nor does
+-- it check the limit of the length of a commitment,
+-- a rule of validation that has changed between network upgrades. Tokens
+-- that an input holds and no output takes are burnt: signing them in
+-- 'signTx' does not keep them.
+buildTokenTx ::
+  Network ->
+  [OutPoint] ->
+  -- | each output: its locking script, its value and its tokens
+  [(ScriptOutput, Word64, Maybe TokenData)] ->
+  Either String Tx
+buildTokenTx net ops rcpts = do
+  outs <- mapM toOut rcpts
+  return (Tx 1 (toIn <$> ops) outs [] 0)
+  where
+    toIn op = TxIn op B.empty maxBound
+    toOut (o, v, Nothing) = Right (TxOut v (encodeSerial o))
+    toOut (o, v, Just t)
+      | isNothing net.sigHashForkId =
+          Left "buildTokenTx: an output with tokens on a network without a fork id"
+      | otherwise = case encodeTokenPrefix t of
+          Just prefix -> Right (TxOut v (prefix <> encodeSerial o))
+          Nothing -> Left "buildTokenTx: tokens that are not valid (validTokenData)"
+
 -- | Sign a transaction by providing the 'SigInput' signing parameters and a
 -- list of private keys. The signature is computed deterministically as defined
 -- in RFC-6979.
@@ -534,12 +574,12 @@ buildTx ops rcpts =
 --
 -- Example: P2WPKH
 --
--- > sigIn = SigInput (PayWitnessPKHash h) 100000 op sigHashAll Nothing
+-- > sigIn = SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing
 -- > signedTx = signTx btc unsignedTx [sigIn] [key]
 --
 -- Example: P2SH-P2WSH multisig
 --
--- > sigIn = SigInput (PayWitnessScriptHash h) 100000 op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
+-- > sigIn = SigInput (PayWitnessScriptHash h) 100000 Nothing op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
 -- > signedTx = signNestedWitnessTx btc unsignedTx [sigIn] [k1,k3]
 signTx ::
   Network ->
@@ -597,6 +637,13 @@ findSigInput = Sign.findInputIndex (.outpoint)
 -- | Merge partially-signed multisig transactions.  This function does not
 -- support segwit and P2SH-segwit inputs.  Use PSBTs to merge transactions with
 -- segwit inputs. An input that no transaction has signed stays unsigned.
+--
+-- A coin is given as its script without the token prefix, its value, its
+-- tokens and its outpoint. On Bitcoin Cash the digests of a coin that
+-- holds tokens cover them, so a signature is kept only when it signs those
+-- tokens: give 'Nothing' for a coin without tokens, and see
+-- t'Haskoin.Transaction.Builder.Sign.SigInput' for why the tokens are no
+-- default. A coin with tokens on a network without a fork id fails.
 -- The witness is not merged: the transactions must have the same one, and
 -- the result keeps it, so that a SegWit input signed before the multisig
 -- signers took their copies stays signed.
@@ -612,10 +659,13 @@ findSigInput = Sign.findInputIndex (.outpoint)
 mergeTxs ::
   Network ->
   [Tx] ->
-  [(ScriptOutput, Word64, OutPoint)] ->
+  -- | the coins: script without the token prefix, value, tokens, outpoint
+  [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] ->
   Either String Tx
 mergeTxs net txs os = case txs of
   [] -> Left "Transaction list is empty"
+  _ | isNothing net.sigHashForkId, any (\(_, _, t, _) -> isJust t) os ->
+      Left "mergeTxs: a coin with tokens on a network without a fork id"
   [tx] -> return tx
   tx : _
     | length (nub (map cleared txs)) /= 1 -> Left "Transactions do not match"
@@ -631,7 +681,7 @@ mergeTxs net txs os = case txs of
         return tx {inputs = reverse inputs}
   where
     -- The coin of each input, when the caller gave one for its outpoint
-    coinsOf tx = matchTemplate os tx.inputs (\(_, _, o) txin -> o == txin.outpoint)
+    coinsOf tx = matchTemplate os tx.inputs (\(_, _, _, o) txin -> o == txin.outpoint)
     -- The transaction without the input scripts that are merged
     cleared tx = tx {inputs = zipWith (maybe id (const (withScript B.empty))) (coinsOf tx) tx.inputs}
     -- For each input, its input script in each transaction. The
@@ -640,12 +690,13 @@ mergeTxs net txs os = case txs of
     -- An input without coin stays as it is, and an input with a coin that
     -- nobody signed gets an empty input script
     mergedInput _ (_, input, Nothing, _) = Right input
-    mergedInput sigHashes (i, input, Just (so, val, _), signed) = do
-      script <- mergeScripts net sigHashes so val i signed
+    mergedInput sigHashes (i, input, Just (so, val, tokens, _), signed) = do
+      script <- mergeScripts net sigHashes so val tokens i signed
       return (withScript (fromMaybe B.empty script) input)
 
 -- | Merge input from partially-signed multisig transactions.  This function
--- does not support segwit and P2SH-segwit inputs. When no transaction has a
+-- does not support segwit and P2SH-segwit inputs. The coin is given as in
+-- 'mergeTxs', without its outpoint. When no transaction has a
 -- script for the input, the input is left as it is. Fails when one of the
 -- transactions has no input at the index. The witness of the transaction
 -- is kept.
@@ -656,16 +707,20 @@ mergeTxInput ::
   Network ->
   [Tx] ->
   Tx ->
-  ((ScriptOutput, Word64), Int) ->
+  -- | the coin (script without the token prefix, value, tokens) and the
+  -- index of its input
+  ((ScriptOutput, Word64, Maybe TokenData), Int) ->
   Either String Tx
-mergeTxInput net txs tx ((so, val), i) = do
+mergeTxInput net txs tx ((so, val, tokens), i) = do
+  when (isNothing net.sigHashForkId && isJust tokens) $
+    Left "mergeTxInput: a coin with tokens on a network without a fork id"
   -- the input at the index in each transaction, or the refusal of the index
   let inputAt t = case drop i t.inputs of
         inp : _ | i >= 0 -> Right inp
         _ -> Left "mergeTxInput: input index out of range"
   _ <- inputAt tx
   scripts <- mapM (fmap (.script) . inputAt) txs
-  merged <- mergeScripts net (txSigHashes tx) so val i scripts
+  merged <- mergeScripts net (txSigHashes tx) so val tokens i scripts
   return $ case merged of
     Nothing -> tx
     Just script -> tx {inputs = updateIndex i tx.inputs (withScript script)}
@@ -684,10 +739,11 @@ mergeScripts ::
   TxSigHashes ->
   ScriptOutput ->
   Word64 ->
+  Maybe TokenData ->
   Int ->
   [B.ByteString] ->
   Either String (Maybe B.ByteString)
-mergeScripts net sigHashes so val i scripts = do
+mergeScripts net sigHashes so val tokens i scripts = do
   sigRes <- mapM extractSigs $ filter (not . B.null) scripts
   case sigRes of
     [] -> return Nothing
@@ -723,7 +779,7 @@ mergeScripts net sigHashes so val i scripts = do
         _ -> Left "Invalid script input type"
     f out (TxSignature x sh) p =
       either (const False) (\h -> verifyHashSig h x p.point) $
-        encodeOutput out >>= \s -> txSigHashWith net sigHashes s val i sh
+        Sign.makeSigHashWith net sigHashes i out val tokens sh Nothing
     f _ TxSignatureEmpty _ = False
 
 {- Tx verification -}
@@ -734,6 +790,18 @@ mergeScripts net sigHashes so val i scripts = do
 -- than the coins hold. Other rules of @CheckTransaction@ in Bitcoin Core,
 -- such as the limits on sizes and amounts, are not checked, and neither
 -- are lock times.
+--
+-- A coin is given as its script without the token prefix, its value, its
+-- tokens and its outpoint. The tokens are 'Nothing' for a coin that holds
+-- none, which every coin of Bitcoin is. On Bitcoin Cash the digest of a
+-- coin that holds tokens covers them ('txSigHashCashToken'), so its input
+-- verifies only with the tokens that its signatures signed:
+-- 'Haskoin.Script.CashToken.splitTokenData' reads them, and the script
+-- after them, from the script field of the coin. A coin given without its
+-- tokens is another coin, whose spend no node takes: the tokens are no
+-- default, for the reason that t'Haskoin.Transaction.Builder.Sign.SigInput'
+-- gives. On a network without a fork id the input of a coin given with
+-- tokens does not verify.
 --
 -- This is not a script interpreter. It answers 'True' only for the
 -- standard kinds of input listed at 'verifyStdInput', and 'False' for any
@@ -756,12 +824,12 @@ mergeScripts net sigHashes so val i scripts = do
 -- legacy input of Bitcoin is the exception: its digest hashes a copy of
 -- the whole transaction, in Bitcoin Core too.
 verifyStdTx ::
-  Network -> Tx -> [(ScriptOutput, Word64, OutPoint)] -> Bool
+  Network -> Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Bool
 verifyStdTx net tx coins =
   not (null tx.inputs)
     && Map.size (Map.fromList [(i.outpoint, ()) | i <- tx.inputs]) == length tx.inputs
     && all (verifyInput net spent) [0 .. length tx.inputs - 1]
-    && maybe False (\outs -> toSpend <= sum (fmap (toInteger . snd) outs)) (sequence spent.coins)
+    && maybe False (\outs -> toSpend <= sum (fmap (\(_, v, _) -> toInteger v) outs)) (sequence spent.coins)
   where
     -- The coins are looked up once for the whole transaction
     spent = spentCoins tx coins
@@ -775,8 +843,9 @@ verifyStdTx net tx coins =
 -- digest of Bitcoin shares nothing. An input is read by its index in
 -- constant time, where a list is walked up to it.
 data SpentCoins = SpentCoins
-  { -- | the coin of each input, in order, when it is among those given
-    coins :: Vector (Maybe (ScriptOutput, Word64)),
+  { -- | the coin of each input, in order, when it is among those given:
+    -- its script without the token prefix, its value and its tokens
+    coins :: Vector (Maybe (ScriptOutput, Word64, Maybe TokenData)),
     -- | the input script and the witness stack of each input, in order
     spends :: Vector (B.ByteString, WitnessStack),
     -- | the hashes of the BIP 143 digests: SegWit version 0, and every
@@ -787,18 +856,22 @@ data SpentCoins = SpentCoins
     taproot :: Maybe TaprootTxHashes
   }
 
-spentCoins :: Tx -> [(ScriptOutput, Word64, OutPoint)] -> SpentCoins
+spentCoins :: Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> SpentCoins
 spentCoins tx given =
   SpentCoins
     { coins = V.fromList found,
       spends = V.fromList (Sign.inputSpends tx),
       sigHashes = txSigHashes tx,
-      taproot = sharedHashes tx . map (\(so, val) -> TxOut val (encodeSerial so)) =<< sequence found
+      -- Taproot exists only where tokens do not, and a coin with tokens
+      -- there makes no output: then no Taproot input verifies
+      taproot = sharedHashes tx =<< mapM plainOutput =<< sequence found
     }
   where
     -- The first coin given for an outpoint is its coin
-    byOutPoint = Map.fromListWith (\_ first -> first) [(o, (so, val)) | (so, val, o) <- given]
+    byOutPoint = Map.fromListWith (\_ first -> first) [(o, (so, val, t)) | (so, val, t, o) <- given]
     found = map (\i -> Map.lookup i.outpoint byOutPoint) tx.inputs
+    plainOutput (so, val, Nothing) = Just (TxOut val (encodeSerial so))
+    plainOutput (_, _, Just _) = Nothing
 
 -- | The hashes that the Taproot digests of a transaction share, from the
 -- output that each of its inputs spends
@@ -817,7 +890,8 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 -- the last key first, empty for a key that did not sign. An input that
 -- is not a witness program must have no witness, as @VerifyScript@
 -- requires in Bitcoin Core. Other script path spends need script
--- execution and are not verified: they are refused.
+-- execution and are not verified: they are refused. The coins are given as
+-- in 'verifyStdTx', with their tokens.
 --
 -- The answer is never 'True' for an input that no block can contain:
 --
@@ -894,14 +968,18 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 -- 'True' is still no promise that nodes relay the transaction: the relay
 -- policy also has rules on the whole transaction, such as its size, its
 -- fee and its outputs, that are not looked at here.
-verifyStdInput :: Network -> Tx -> [(ScriptOutput, Word64, OutPoint)] -> Int -> Bool
+verifyStdInput :: Network -> Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Int -> Bool
 verifyStdInput net tx coins = verifyInput net (spentCoins tx coins)
 
 -- | 'verifyStdInput' on coins that are looked up already
 verifyInput :: Network -> SpentCoins -> Int -> Bool
-verifyInput net spent i = case join (spent.coins V.!? i) of
+verifyInput net spent i = case coin of
   Nothing -> False
-  Just (so0, val)
+  Just (so0, val, tokens)
+    -- tokens exist only on a network with a fork id, and only on coins
+    -- that are no witness programs: the digest refuses them elsewhere,
+    -- and a coin of Taproot or SegWit would not reach it
+    | isJust tokens && (isNothing net.sigHashForkId || isSegwit so0 || isTaproot so0) -> False
     | isSegwit so0 ->
         net.segWit && fromRight False ((B.null inp &&) . verifySegwitInput so0 val <$> wp so0)
     | isTaproot so0 ->
@@ -915,8 +993,11 @@ verifyInput net spent i = case join (spent.coins V.!? i) of
             ]
   where
     (inp, ws) = fromMaybe (B.empty, []) (spent.spends V.!? i)
-    theTxSigHash so val = Sign.makeSigHashWith net spent.sigHashes i so val
-    legacyDigest out val = txSigHashWith net spent.sigHashes out val i
+    coin = join (spent.coins V.!? i)
+    -- The tokens of the coin of the input, which every digest of it
+    -- covers, with its script or with its redeem script
+    tokensOfCoin = coin >>= \(_, _, tokens) -> tokens
+    theTxSigHash so val = Sign.makeSigHashWith net spent.sigHashes i so val tokensOfCoin
 
     -- A signature verifies only when its digest could be computed.
     checkSig :: Either String Hash256 -> Sig -> PubKey -> Bool
@@ -952,8 +1033,7 @@ verifyInput net spent i = case join (spent.coins V.!? i) of
         pubKeyAddr pub == p2pkhAddr h
           && checkSig (theTxSigHash so val sh Nothing) sig pub.point
       (PayMulSig pubs r, RegularInput (SpendMulSig sigs)) ->
-        either (const False) (\out -> multisigVerifies (legacyDigest out val) ((.point) <$> pubs) r sigs) $
-          encodeOutput so
+        multisigVerifies (\sh -> theTxSigHash so val sh Nothing) ((.point) <$> pubs) r sigs
       (PayScriptHash h, ScriptHashInput si' rdm) ->
         payToScriptAddress rdm == Right (p2shAddr h) && verifyLegacyInput rdm val (RegularInput si')
       _ -> False
@@ -1076,6 +1156,13 @@ data InputVerdict
     -- key that such a coin takes, and they do not open it: no node takes
     -- the transaction
     InputForged
+  | -- | the coin can be spent by no transaction: on Bitcoin Cash, its
+    -- script field starts with the token prefix byte 0xef and holds no
+    -- valid token prefix ('splitTokenData'). No node takes the
+    -- transaction: it is the rule @bad-txns-vin-tokenprefix@ of
+    -- @CheckTxTokens@ (@src\/consensus\/tokens.cpp@ of Bitcoin Cash Node),
+    -- a rule of the chain since CashTokens (May 2023)
+    InputBadTokenPrefix
   | -- | neither: a script that is not run here, a coin that was not
     -- given, a hash type other than all, an encoding that is not read,
     -- without a fork id an input that 'verifyStdInput' refuses although
@@ -1119,9 +1206,17 @@ data InputVerdict
 --
 -- On Bitcoin Cash it reads what 'verifyStdInput' does not: a Schnorr
 -- signature ('verifyCashSchnorr'), of one key or in a multisig, bare or in
--- a script hash, and a coin that holds tokens, whose digest covers them
--- ('txSigHashCashToken'). Inputs of those kinds are 'InputVerified' here
--- and not by 'verifyStdInput'. A multisig is never 'InputForged': one
+-- a script hash. Inputs of that kind are 'InputVerified' here and not by
+-- 'verifyStdInput'. The tokens of a coin are read from the output given,
+-- whose script field starts with them ('splitTokenData'), and every digest
+-- of the coin covers them ('txSigHashCashToken'), as in 'verifyStdInput'.
+-- A coin whose script field starts with the byte 0xef and holds no valid
+-- prefix can be spent by no transaction of Bitcoin Cash: its input is
+-- 'InputBadTokenPrefix', whatever its signature, as Bitcoin Cash Node
+-- refuses it before it runs a script (@bad-txns-vin-tokenprefix@ of
+-- @CheckTxTokens@). On Bitcoin the byte 0xef is no prefix. A
+-- signature with @SIGHASH_UTXOS@ is 'InputUndecided' too: its digest is not
+-- computed here. A multisig is never 'InputForged': one
 -- that does not verify is 'InputUndecided'. The field of bits of a
 -- multisig with Schnorr signatures is read in the shortest push of it,
 -- which is an opcode of its own for the bytes 0x01 to 0x10 and for 0x81
@@ -1167,23 +1262,23 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
   where
     prevs = take (length tx.inputs) (given <> repeat Nothing)
     forked = net.sigHashForkId /= Nothing
+    -- On Bitcoin the byte 0xef is no prefix: a script that starts with it
+    -- is a script that matches no template
     split bytes
-      | forked = splitTokenPrefix bytes
-      | otherwise = Just (B.empty, bytes)
+      | forked = eitherToMaybe (splitTokenData bytes)
+      | otherwise = Just (Nothing, bytes)
     decoded = map (>>= decode) prevs
     decode o = do
-      (prefix, script) <- split o.script
+      (tokens, script) <- split o.script
       so <- eitherToMaybe (decodeSerial script)
-      return (prefix, so, o.value)
+      return (so, o.value, tokens)
     spent =
       SpentCoins
-        { coins = V.fromList (map (>>= withoutTokens) decoded),
+        { coins = V.fromList decoded,
           spends = V.fromList (Sign.inputSpends tx),
           sigHashes = txSigHashes tx,
           taproot = sharedHashes tx =<< sequence prevs
         }
-    -- 'verifyInput' reads no coin that holds tokens
-    withoutTokens (prefix, so, v) = if B.null prefix then Just (so, v) else Nothing
     -- What the second reading of an input may answer. Without a fork id
     -- it does not say verified: 'verifyInput' reads every kind of input
     -- that is verified there, and the second reading only looks for a
@@ -1192,10 +1287,15 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
     secondReading :: InputVerdict -> InputVerdict
     secondReading InputVerified | not forked = InputUndecided
     secondReading answer = answer
-    judge :: Int -> Maybe (B.ByteString, ScriptOutput, Word64) -> InputVerdict
+    -- The coins whose script field starts with the token prefix byte and
+    -- holds no valid prefix (@HasUnparseableTokenData@ of Bitcoin Cash Node)
+    badPrefix = V.fromList [forked && unparseable o | o <- prevs]
+    unparseable = maybe False (\o -> hasTokenPrefix o.script && isLeft (splitTokenData o.script))
+    judge :: Int -> Maybe (ScriptOutput, Word64, Maybe TokenData) -> InputVerdict
+    judge i _ | badPrefix V.!? i == Just True = InputBadTokenPrefix
     judge _ Nothing = InputUndecided
-    judge i (Just (prefix, so, val))
-      | B.null prefix && verifyInput net spent i = InputVerified
+    judge i (Just (so, val, tokens))
+      | verifyInput net spent i = InputVerified
       | otherwise = secondReading $ case so of
           PayPKHash h
             | null ws, Just [sig, pub] <- pushes -> keyed (addressHash pub == h) sig pub legacy
@@ -1239,12 +1339,8 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
         onlyPush = case runGetS deserialize inp of
           Right (Script [OP_PUSHDATA d OPCODE]) -> Just d
           _ -> Nothing
-        legacy sh = do
-          script <- encodeOutput so
-          if forked
-            then txSigHashCashTokenWith net spent.sigHashes prefix script val i sh
-            else txSigHashWith net spent.sigHashes script val i sh
-        segwit out sh = Sign.makeSigHashWith net spent.sigHashes i out val sh Nothing
+        legacy sh = Sign.makeSigHashWith net spent.sigHashes i so val tokens sh Nothing
+        segwit out sh = Sign.makeSigHashWith net spent.sigHashes i out val tokens sh Nothing
         -- a coin that names the hash of its key: another key does not
         -- open it, whatever it signed
         keyed named sig pub digest
@@ -1307,9 +1403,8 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
                   && either
                     (const False)
                     (verifyCashSchnorr key.point body)
-                    (encodeOutput script >>= \code -> cashDigest code (fromIntegral ht))
+                    (Sign.makeSigHashWith net spent.sigHashes i script val tokens (fromIntegral ht) Nothing)
               Nothing -> False
-            cashDigest code = txSigHashCashTokenWith net spent.sigHashes prefix code val i
         taproot program sig = fromRight InputUndecided $ do
           key <- maybe (Left "not a key") Right (importXOnlyPubKey program)
           hashes <- maybe (Left "a spent output is missing") Right spent.taproot
@@ -1374,6 +1469,12 @@ isTaproot = \case
 -- of its script, taken in the order of the keys. An empty item counts for
 -- nothing and passes over one key.
 --
+-- The script is the script code: the multisig script, without the token
+-- prefix of the coin. The tokens of the coin are given apart, 'Nothing' for
+-- a coin without tokens: on Bitcoin Cash its digests cover them
+-- ('txSigHashCashToken'), and on a network without a fork id a coin with
+-- tokens counts no signature.
+--
 -- The count is not a verdict. An input is valid when it has exactly the
 -- signatures its script requires and all of them count, which
 -- 'verifyStdInput' checks. An input with an item more, or with an empty
@@ -1383,14 +1484,20 @@ countMulSig ::
   Tx ->
   Script ->
   Word64 ->
+  -- | tokens of the coin, on Bitcoin Cash
+  Maybe TokenData ->
   Int ->
   [PubKey] ->
   [TxSignature] ->
   Int
-countMulSig net tx out val i =
+countMulSig net tx out val tokens i =
   countMulSig' h
   where
-    h = txSigHash net tx out val i
+    h sh = case tokens of
+      Nothing -> txSigHash net tx out val i sh
+      Just t -> do
+        prefix <- maybe (Left "countMulSig: the tokens are not valid") Right (encodeTokenPrefix t)
+        txSigHashCashToken net tx prefix out val i sh
 
 countMulSig' :: (SigHash -> Either String Hash256) -> [PubKey] -> [TxSignature] -> Int
 countMulSig' _ [] _ = 0
