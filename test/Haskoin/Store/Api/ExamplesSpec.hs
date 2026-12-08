@@ -21,6 +21,7 @@ module Haskoin.Store.Api.ExamplesSpec (spec) where
 import Data.List (sort)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
+import Chains
 import Haskoin
 import Haskoin.Store.Api
 import Haskoin.Store.Api.Binfo.Params
@@ -79,7 +80,7 @@ blankOnEveryNetwork binfo =
 
 spec :: Spec
 spec = describe "The examples of the reference" $ do
-  it "read back with their codecs on every network" $
+  it "read back with their codecs on each chain" $
     mapM_
       ( \net -> do
           (net.name, readsBack blockHashCodec (exampleBlockHash net)) `shouldBe` (net.name, True)
@@ -90,7 +91,7 @@ spec = describe "The examples of the reference" $ do
           (net.name, readsBack (binfoAddrsCodec net) [BinfoAddr exampleAddress]) `shouldBe` (net.name, True)
           (net.name, readsBack binfoTxIdCodec (BinfoTxIdHash (exampleTxHash net))) `shouldBe` (net.name, True)
       )
-      allNets
+      chains
   it "are made of the constants of the network" $ do
     blockHashToHex (exampleBlockHash btc)
       `shouldBe` "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
@@ -105,12 +106,12 @@ spec = describe "The examples of the reference" $ do
       `shouldBe` "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61de\
                  \b649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f"
     map binfoDateCodec.render (binfoDayWithExample btc).examples `shouldBe` ["03-01-2009"]
-  it "leave blank on every network only the parts that no value serves everywhere" $
+  it "leave blank on each chain only the parts that no value serves everywhere" $
     mapM_
       (\(net, binfo) -> (net.name, binfo, blanks net binfo) `shouldBe` (net.name, binfo, blankOnEveryNetwork binfo))
-      [(net, binfo) | net <- allNets, binfo <- [False, True]]
-  it "are given to the same parameters on every network" $
-    mapM_ (\net -> (net.name, exampled net) `shouldBe` (net.name, exampled btc)) allNets
+      [(net, binfo) | net <- chains, binfo <- [False, True]]
+  it "are given to the same parameters on each chain" $
+    mapM_ (\net -> (net.name, exampled net) `shouldBe` (net.name, exampled btc)) chains
   it "are given to no optional parameter but the wallet of Blockchain.info" $
     [(op, name) | (op, name, False) <- exampled btc]
       `shouldBe` sort

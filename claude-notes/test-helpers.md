@@ -14,8 +14,9 @@ which every spec calls with its boxes, and the spec that defends them
 - A new rule of a helper: add a type with that one fault to the spec, and
   state which example fails. The types there hold one byte, and a fault
   shows on the byte 3 only, so the generator decides whether it shows.
-- A property under `prop` runs 100 cases at the sizes 0 to 99, in order. A
-  generator made with `sized` therefore gives the same values on each run:
+- A property under `prop` in the `defaultConfig` of `outcomes` runs 100
+  cases at the sizes 0 to 99, in order; `test/SpecHook.hs` does not reach
+  it. A generator made with `sized` gives the same values on each run:
   `largeOnly` of the spec uses this to show a fault at the sizes above 49.
 - `deriving newtype (Serial)` does not compile ("Couldn't match representation
   of type: m Word8"): write the two methods. The cereal and binary

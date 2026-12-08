@@ -5,12 +5,18 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- | The examples of the clients of a node against a running node, shared
--- by the specs of Bitcoin Core and Bitcoin Cash Node: every method of
--- "Haskoin.Bitcoind.Rpc" called once, over the Unix socket that bridges
--- the RPC port and over TCP, the differences between the nodes checked on
--- the node, and the ZeroMQ client hearing a transaction and a block over
--- TCP and over a Unix socket that the node makes itself.
+-- | The examples of the clients of a node against a running node, in two
+-- lists. 'nodeClientsSpec' runs on both Bitcoin Core and Bitcoin Cash
+-- Node: each of its examples checks something that differs between the
+-- nodes and that the clients have code for (the shape of an answer, a
+-- method or an option of one node, a topic of ZeroMQ, the address of a
+-- Unix socket). 'sameOnEveryNodeSpec' runs on Bitcoin Core alone: what the
+-- clients do the same way whatever the node (HTTP over TCP, batches, the
+-- cost of a call, @stop@), which the recorded answers of both nodes in
+-- "Haskoin.Bitcoind.RpcSpec" already check without a node. A second node
+-- there would only show again that the same code runs. The table of what
+-- differs between the nodes, and which example keeps each difference, is
+-- in the README, under the tests.
 --
 -- The node of a spec is one pod for all its examples, which run in any
 -- order: no example changes what another reads, but for the transactions
@@ -21,6 +27,7 @@ module Haskoin.Bitcoind.NodeClients
     nodeEndpoints,
     zmqOptions,
     nodeClientsSpec,
+    sameOnEveryNodeSpec,
   )
 where
 
@@ -32,7 +39,6 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as B
-import Data.Either (isRight)
 import Data.Serialize (decode)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -62,11 +68,16 @@ data NodeUnderTest = NodeUnderTest
     program :: !String
   }
 
--- | The endpoints of the pod besides the RPC: the TCP port of the RPC and
--- of ZeroMQ published on the loopback, the Unix socket where the node
--- publishes, and the bridged RPC of a second node for @stop@.
-nodeEndpoints :: [Test.Podman.Endpoint]
-nodeEndpoints = [Published "rpctcp" 18443, Published "zmqtcp" 28332, Native "zmq", Bridged "rpc2" 18450]
+-- | The endpoints of the pod besides the RPC: the TCP port of ZeroMQ
+-- published on the loopback and the Unix socket where the node publishes;
+-- on Bitcoin Core, which runs 'sameOnEveryNodeSpec' too, the TCP port of
+-- the RPC and the bridged RPC of a second node for @stop@.
+nodeEndpoints :: NodeKind -> [Test.Podman.Endpoint]
+nodeEndpoints k =
+  [Published "zmqtcp" 28332, Native "zmq"]
+    <> case k of
+      BitcoinCore -> [Published "rpctcp" 18443, Bridged "rpc2" 18450]
+      BitcoinCashNode -> []
 
 -- | The options of the node that publish: the hashes, and Bitcoin Core's
 -- @sequence@ or Bitcoin Cash Node's double spends, on TCP; the raw data on
@@ -93,49 +104,16 @@ endpointFor = \case
 credentials :: Credentials
 credentials = UserPassword "test" (password "test")
 
--- | The examples, for a node that has mined 101 blocks to its wallet.
+-- | The examples of every node, for a node that has mined 101 blocks to its
+-- wallet: each checks what differs between the nodes.
 nodeClientsSpec :: SpecWith NodeUnderTest
 nodeClientsSpec = do
-  it "reads the chain over the bridged Unix socket and over TCP" $ \n -> do
-    viaUnix <- ok n (call (rpcAt n "rpc") getBlockchainInfo)
-    viaTcp <- ok n (call (rpcAt n "rpctcp") getBlockchainInfo)
-    (viaUnix.chain, viaTcp.chain) `shouldBe` ("regtest", "regtest")
-    viaUnix.blocks `shouldSatisfy` (>= 101)
-  it "reads the best block in one batch, by its height, header and bytes" $ \n -> do
-    (count, best) <- ok n (runBatch (rpcAt n "rpc") ((,) <$> one getBlockCount <*> one getBestBlockHash))
-    tip <- either (fail . show) return best
-    height <- either (fail . show) return count
-    (byHeight, header, info, raw) <-
-      ok n . runBatch (rpcAt n "rpc") $
-        (,,,)
-          <$> one (getBlockHash height)
-          <*> one (getBlockHeader tip)
-          <*> one (getBlockHeaderInfo tip)
-          <*> one (getBlockRaw tip)
-    byHeight `shouldBe` Right tip
-    fmap headerHash header `shouldBe` Right tip
-    fmap (\i -> (i.height, i.confirmations, i.next)) info `shouldBe` Right (height, 1, Nothing)
-    fmap (fmap headerHash . decode . B.take 80) raw `shouldBe` Right (Right tip)
-  it "makes 200 calls in a few seconds over the Unix socket and over TCP" $ \n ->
-    -- A node that closes the connection late (Bitcoin Core, up to 50 ms
-    -- after its answer) costs each call that wait if the end of the
-    -- connection ends the answer: see costLimit.
-    forM_ ["rpc", "rpctcp"] $ \path -> do
-      let rpc = rpcAt n path
-      start <- getMonotonicTime
-      done <- timeout (30 * 1000000) (replicateM_ callCount (ok n (call rpc getBlockCount)))
-      end <- getMonotonicTime
-      let took = end - start
-      unless (done == Just () && took < costLimit) $
-        expectationFailure
-          (show callCount <> " calls over " <> path <> " took " <> show took <> " s, more than " <> show costLimit)
-  it "gives each call of a batch its own error" $ \n -> do
-    (count, missing) <- ok n (runBatch (rpcAt n "rpc") ((,) <$> one getBlockCount <*> one (getBlockHash 99999)))
-    count `shouldSatisfy` isRight
-    missing `shouldSatisfy` nodeError (-8)
-  it "says that the node refused the credentials" $ \n -> do
-    let wrong = RpcConfig (endpointFor (n.endpointOf "rpc")) (UserPassword "test" (password "nope"))
-    call wrong getBlockCount `shouldReturn` Left RpcUnauthorized
+  -- the warnings of getblockchaininfo are a list on Core, a text on
+  -- Bitcoin Cash Node
+  it "reads the chain, with the warnings as its node writes them" $ \n -> do
+    info <- ok n (call (rpcAt n "rpc") getBlockchainInfo)
+    (info.chain, info.warnings) `shouldBe` ("regtest", noWarnings n.kind)
+    info.blocks `shouldSatisfy` (>= 101)
   it "reads the coin set with the hashes of its node, and the node refuses the others" $ \n -> do
     legacy <- ok n (call (rpcAt n "rpc") (getTxOutSetInfo HashSerialized3))
     fmap T.length legacy.hash `shouldBe` Just 64
@@ -218,6 +196,59 @@ nodeClientsSpec = do
               ]
         awaitAll tcp onTcp `shouldReturn` True
         awaitAll unix onUnix `shouldReturn` True
+  where
+    sizeOf = \case
+      BitcoinCore -> \case VirtualSize s -> s > 0; ByteSize _ -> False
+      BitcoinCashNode -> \case ByteSize s -> s > 0; VirtualSize _ -> False
+    notice p = \case
+      Received m -> either (const False) p m.notice
+      _ -> False
+    rawBlockOf h = \case
+      RawBlockNotice raw -> fmap headerHash (decode (B.take 80 raw)) == Right h
+      _ -> False
+    noWarnings = \case
+      BitcoinCore -> CoreWarnings []
+      BitcoinCashNode -> BchnWarnings ""
+
+-- | The examples of what the clients do the same way on every node, run on
+-- Bitcoin Core alone, for a node that has mined 101 blocks to its wallet
+-- and publishes the endpoints of Core in 'nodeEndpoints'. The refusal of
+-- wrong credentials by a real node is the example of
+-- "Haskoin.Bitcoind.LocalNodes" with the home @wrongpass@.
+sameOnEveryNodeSpec :: SpecWith NodeUnderTest
+sameOnEveryNodeSpec = do
+  it "reads the best block in one batch, by height, header and bytes, and a missing block apart" $ \n -> do
+    (count, best) <- ok n (runBatch (rpcAt n "rpc") ((,) <$> one getBlockCount <*> one getBestBlockHash))
+    tip <- either (fail . show) return best
+    height <- either (fail . show) return count
+    (byHeight, header, info, raw, missing) <-
+      ok n . runBatch (rpcAt n "rpc") $
+        (,,,,)
+          <$> one (getBlockHash height)
+          <*> one (getBlockHeader tip)
+          <*> one (getBlockHeaderInfo tip)
+          <*> one (getBlockRaw tip)
+          <*> one (getBlockHash 99999)
+    byHeight `shouldBe` Right tip
+    fmap headerHash header `shouldBe` Right tip
+    fmap (\i -> (i.height, i.confirmations, i.next)) info `shouldBe` Right (height, 1, Nothing)
+    fmap (fmap headerHash . decode . B.take 80) raw `shouldBe` Right (Right tip)
+    missing `shouldSatisfy` nodeError (-8)
+  it "makes 200 calls in a few seconds over the Unix socket and over TCP" $ \n ->
+    -- A node that closes the connection late (Bitcoin Core, up to 50 ms
+    -- after its answer) costs each call that wait if the end of the
+    -- connection ends the answer: see costLimit. Bitcoin Cash Node closes
+    -- at once, so only Core shows the fault. The calls over TCP are also
+    -- the example of the clients over TCP against a real node.
+    forM_ ["rpc", "rpctcp"] $ \path -> do
+      let rpc = rpcAt n path
+      start <- getMonotonicTime
+      done <- timeout (30 * 1000000) (replicateM_ callCount (ok n (call rpc getBlockCount)))
+      end <- getMonotonicTime
+      let took = end - start
+      unless (done == Just () && took < costLimit) $
+        expectationFailure
+          (show callCount <> " calls over " <> path <> " took " <> show took <> " s, more than " <> show costLimit)
   it "stops a node, which answers before it goes" $ \n -> do
     let second =
           [ n.program,
@@ -243,15 +274,6 @@ nodeClientsSpec = do
     said <- call rpc2 stop
     said `shouldSatisfy` either (const False) ("stopping" `T.isSuffixOf`)
   where
-    sizeOf = \case
-      BitcoinCore -> \case VirtualSize s -> s > 0; ByteSize _ -> False
-      BitcoinCashNode -> \case ByteSize s -> s > 0; VirtualSize _ -> False
-    notice p = \case
-      Received m -> either (const False) p m.notice
-      _ -> False
-    rawBlockOf h = \case
-      RawBlockNotice raw -> fmap headerHash (decode (B.take 80 raw)) == Right h
-      _ -> False
     waitStarted rpc2 tries
       | tries <= 0 = return False
       | otherwise =

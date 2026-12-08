@@ -22,7 +22,7 @@ import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either
 import Data.Hashable (hash)
-import Data.List (find, inits, isInfixOf, isPrefixOf)
+import Data.List (find, inits, isInfixOf, isPrefixOf, nub, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
 import Data.Set qualified as Set
@@ -31,6 +31,7 @@ import Data.String.Conversions
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
+import Chains
 import Haskoin.Address
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
@@ -52,27 +53,27 @@ identityTests =
   def
     { readTests =
         [ ReadBox arbitraryTxHash,
-          ReadBox $ arbitraryTx =<< arbitraryNetwork,
-          ReadBox $ arbitraryTxIn =<< arbitraryNetwork,
-          ReadBox $ arbitraryTxOut =<< arbitraryNetwork,
+          ReadBox $ arbitraryTx btc,
+          ReadBox $ arbitraryTxIn btc,
+          ReadBox $ arbitraryTxOut btc,
           ReadBox arbitraryOutPoint
         ],
       jsonTests =
         [ JsonBox arbitraryTxHash,
-          JsonBox $ arbitraryTx =<< arbitraryNetwork,
-          JsonBox $ arbitraryWitnessTx =<< arbitraryNetwork,
-          JsonBox $ arbitraryLegacyTx =<< arbitraryNetwork,
-          JsonBox $ arbitraryTxIn =<< arbitraryNetwork,
-          JsonBox $ arbitraryTxOut =<< arbitraryNetwork,
+          JsonBox $ arbitraryTx btc,
+          JsonBox $ arbitraryWitnessTx btc,
+          JsonBox $ arbitraryLegacyTx btc,
+          JsonBox $ arbitraryTxIn btc,
+          JsonBox $ arbitraryTxOut btc,
           JsonBox arbitraryOutPoint
         ],
       serialTests =
         [ SerialBox arbitraryTxHash,
-          SerialBox $ arbitraryTx =<< arbitraryNetwork,
-          SerialBox $ arbitraryWitnessTx =<< arbitraryNetwork,
-          SerialBox $ arbitraryLegacyTx =<< arbitraryNetwork,
-          SerialBox $ arbitraryTxIn =<< arbitraryNetwork,
-          SerialBox $ arbitraryTxOut =<< arbitraryNetwork,
+          SerialBox $ arbitraryTx btc,
+          SerialBox $ arbitraryWitnessTx btc,
+          SerialBox $ arbitraryLegacyTx btc,
+          SerialBox $ arbitraryTxIn btc,
+          SerialBox $ arbitraryTxOut btc,
           SerialBox arbitraryOutPoint
         ]
     }
@@ -88,41 +89,55 @@ spec = do
       forAll arbitraryTxHash $
         \h -> fromString (cs $ txHashToHex h) == h
     prop "building address tx" $
-      forAll arbitraryNetAddress $ \(net, addr) ->
+      onEachChain arbitraryAddress $ \net addr ->
         forAll (arbitrarySatoshi net) $ testBuildAddrTx net addr
     prop "the size guess is at least the virtual size of a signed legacy transaction, with little slack" $
-      forAll arbitraryNetwork $ \net ->
-        forAll (arbitraryAddrOnlyTxFull net) (testGuessSize net)
+      onEachChain arbitraryAddrOnlyTxFull testGuessSize
     prop "the weight guess is at least the weight of a signed transaction whose inputs have a kind" $
-      forAll arbitraryNetwork $
-        \net -> testGuessWeight net False
+      eachChain $ \net -> testGuessWeight net False
     prop "the weight guess is at least the weight of a signed transaction with its SegWit inputs nested" $
-      forAll arbitraryNetwork $
-        \net -> testGuessWeight net True
+      eachChain $ \net -> testGuessWeight net True
     prop "choose coins" $
-      forAll arbitraryNetwork $ \net ->
-        forAll (listOf (arbitrarySatoshi net)) $ \coins ->
-          forAll (listOf arbitraryOutputKind) (testChooseCoins coins)
+      -- the coins differ by network only in the most that an amount can be,
+      -- which is the same on every network
+      forAll (listOf (arbitrarySatoshi btc)) $ \coins ->
+        forAll (listOf arbitraryOutputKind) (testChooseCoins coins)
+    it "choose coins charges the fee of the virtual size rounded up, for inputs and outputs of each kind" $ do
+      -- one or two coins of each kind and an output of each kind: their
+      -- weights fall on each remainder modulo four, where a fee rounded
+      -- another way shows. Two coins of 60,000,000 are both needed for a
+      -- target of 100,000,000.
+      let selections = [[i] | i <- inputKinds] <> [[i, j] | i <- inputKinds, j <- inputKinds]
+          cases = [(kinds, o) | kinds <- selections, o <- outputKinds]
+      forM_ cases $ \(kinds, o) -> do
+        let coins = map (TestCoin 60000000) kinds
+            target = if length kinds == 1 then 1000 else 100000000
+            fee = 7 * fromIntegral ((guessTxWeight kinds [o] + 3) `div` 4)
+        -- the coins chosen, in any order, and the change
+        (kinds, o, fmap (\(chosen, change) -> (length chosen, change)) (chooseCoins target 7 [o] True coins))
+          `shouldBe` (kinds, o, Right (length coins, 60000000 * fromIntegral (length kinds) - target - fee))
+      sort (nub [guessTxWeight kinds [o] `mod` 4 | (kinds, o) <- cases]) `shouldBe` [0, 1, 2, 3]
+    it "the weight guess counts one byte for the empty witness of an input without one, beside a SegWit input" $ do
+      let outs = [OutputPKHash]
+          legacy = guessTxWeight [InputPKHash] outs - guessTxWeight [] outs
+      guessTxWeight [InputWitnessPKHash, InputPKHash] outs
+        `shouldBe` guessTxWeight [InputWitnessPKHash] outs + legacy + 1
     prop "sign and validate transaction" $
-      forAll arbitraryNetwork $ \net ->
-        forAll (arbitrarySigningData net) (testDetSignTx net)
+      onEachChain arbitrarySigningData testDetSignTx
     prop "sign and validate (nested) transaction" $
-      forAll arbitraryNetwork $ \net ->
-        forAll (arbitrarySigningData net) (testDetSignNestedTx net)
+      onEachChain arbitrarySigningData testDetSignNestedTx
     prop "merge partially signed transactions" $
-      forAll arbitraryNetwork $ \net ->
-        property $ forAll (arbitraryPartialTxs net) (testMergeTx net)
+      onEachChain arbitraryPartialTxs testMergeTx
     prop "nosigTxHash does not change when a transaction is signed, whether in the input scripts or in the witness" $
-      forAll arbitraryNetwork $ \net ->
-        forAll (arbitrarySigningData net) $ \(tx, sigis, prv) ->
-          nosigTxHash (either error id (signTx net tx sigis (map (.key) prv))) === nosigTxHash tx
+      onEachChain arbitrarySigningData $ \net (tx, sigis, prv) ->
+        nosigTxHash (either error id (signTx net tx sigis (map (.key) prv))) === nosigTxHash tx
     prop "a transaction is equal to itself with its witness list written another way, and has the same bytes" $
-      forAll (arbitraryTx =<< arbitraryNetwork) $ \tx ->
+      forAll (arbitraryTx btc) $ \tx ->
         forAll (arbitraryWitnessSpelling tx) $ \other ->
           (other == tx, compare other tx, compare tx other, hash other == hash tx, runPutS (serialize other))
             === (True, EQ, EQ, True, runPutS (serialize tx))
     prop "decodeLegacyTx reads back a transaction with no inputs" $
-      forAll (arbitraryNoInputTx =<< arbitraryNetwork) $ \tx ->
+      forAll (arbitraryNoInputTx btc) $ \tx ->
         decodeLegacyTx (runPutS (serialize tx)) === Right tx
     prop "getNetworkTx reads back a transaction with no inputs on a network without SegWit" $
       forAll (arbitraryNoInputTx bch) $ \tx ->
@@ -367,6 +382,32 @@ txOutKind out = case decodeSerial out.script of
 -- unbounded integers, so that a sum that wraps around cannot pass. When
 -- there is no selection, no prefix of the coins both fits that weight and
 -- covers the target and its own fee, since the coins are taken in order.
+-- | An input of each kind, multisig as 2 of 3.
+inputKinds :: [InputKind]
+inputKinds =
+  [ InputPK,
+    InputPKHash,
+    InputUncompressedPKHash,
+    InputMulSig 2 3,
+    InputWitnessPKHash,
+    InputWitnessMulSig 2 3,
+    InputNestedWitnessPKHash,
+    InputNestedWitnessMulSig 2 3,
+    InputTaproot
+  ]
+
+-- | An output of each kind, a script of 40 bytes for the others.
+outputKinds :: [OutputKind]
+outputKinds =
+  [ OutputPKHash,
+    OutputScriptHash,
+    OutputScript32Hash,
+    OutputWitnessPKHash,
+    OutputWitnessScriptHash,
+    OutputTaproot,
+    OutputScript 40
+  ]
+
 testChooseCoins :: [TestCoin] -> [OutputKind] -> Word64 -> Word64 -> Property
 testChooseCoins coins outs target byteFee =
   case chooseCoins target byteFee outs True coins of

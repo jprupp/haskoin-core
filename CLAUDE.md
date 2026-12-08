@@ -149,8 +149,8 @@ obvious, and no long chains of commands joined with `&&` or `;` on one line.
 Build the documentation with `haskell-dev docs` and make sure it has no
 warnings about broken markup. The command ends with a check of the comments:
 a change must add nothing to what that check reports. CI builds the
-documentation too, with `stack haddock`, both with the OS libraries and with
-`stack --nix`.
+documentation too, with `stack haddock`, on Ubuntu 26.04 with its packaged
+libraries.
 
 List the lines of 120 columns or more with
 `git ls-files '*.hs' '*.yaml' '*.cabal' '*.md' | xargs grep -n '.\{120,\}'`,
@@ -205,6 +205,8 @@ Read a file before any work on what its line names.
 
 ### Where things are
 
+- A property runs 10 cases (`test/SpecHook.hs`) and a network behaviour runs on `btc` and `bch` (`test/Chains.hs`):
+  write each edge, and each kind with code of its own, as an example or a box; 10 random draws miss them.
 - The helpers that the specs share are in the library, not in `test/`:
   `src/Haskoin/Util/Arbitrary/` holds the generators, and its `Util.hs` holds
   `testIdentity`, `testSerial` and `testJson`. A change there is a change of
@@ -221,7 +223,7 @@ Read a file before any work on what its line names.
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
 - `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs` are the helper modules
   of the test suite: they need podman-test, which the library must not. They
-  run the nodes for `PsbtSpec` and `BchnTokensSpec`.
+  run the nodes for `PsbtSpec`, `BchnTokensSpec` and `test/Haskoin/Bitcoind/` (node-clients.md).
 - Calls to Bitcoin Core in the tests are positional: check the order in the
   RPC `help METHOD`. `walletcreatefundedpsbt` takes a lock time before options.
 - A new module: `stack build --dry-run` writes `haskoin-core.cabal` again in
@@ -246,11 +248,8 @@ Read a file before any work on what its line names.
 - A spec that becomes the longest share of `haskell-dev test`: add its module
   to `slow-specs` in `haskell-dev.toml`, and each top `describe` of it runs
   in a process of its own. Split a long `describe` to spread it further.
-- A probe with `stack exec -- runghc` or `ghc` uses the library as last
-  built. After a build of changed source, such as a reverted fix to see a
-  test fail, build the real source again before the probe.
-- "Could not load module Haskoin ... unusable due to missing dependencies",
-  in a probe with `stack exec`: run `haskell-dev build` first, then the probe.
+- A probe with `stack exec -- runghc` or `ghc` uses the library as last built: run `haskell-dev build` first,
+  after any change (a reverted fix too), or it fails "Could not load module Haskoin ... missing dependencies".
 - "haskell-dev: not in a git repository", in a copy of the tree made with
   `git archive`: run `git init` in the copy. No commit is needed.
 - A run under a memory limit: a clean `haskell-dev build` needs 1.2 GB for

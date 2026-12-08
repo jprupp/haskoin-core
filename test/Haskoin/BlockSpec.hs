@@ -39,17 +39,17 @@ identityTests :: IdentityTests
 identityTests =
   def
     { readTests =
-        [ ReadBox (arbitraryBlock =<< arbitraryNetwork),
+        [ ReadBox (arbitraryBlock btc),
           ReadBox arbitraryBlockHash,
           ReadBox arbitraryBlockHeader
         ],
       jsonTests =
-        [ JsonBox (arbitraryBlock =<< arbitraryNetwork),
+        [ JsonBox (arbitraryBlock btc),
           JsonBox arbitraryBlockHash,
           JsonBox arbitraryBlockHeader
         ],
       serialTests =
-        [ SerialBox (arbitraryBlock =<< arbitraryNetwork),
+        [ SerialBox (arbitraryBlock btc),
           SerialBox arbitraryBlockHash,
           SerialBox arbitraryBlockHeader
         ]
@@ -233,9 +233,14 @@ merkleSpec = describe "merkle trees" $ do
     -- leaves drawn from a few hashes, so that equal siblings are common
     forAll (sized $ \n -> choose (1, n + 1) >>= \k -> vectorOf k (elements (take 3 merkleLeaves))) $ \leaves ->
       buildMerkleRoot leaves `shouldBe` referenceMerkleRoot (map (.get) leaves)
-  prop "computes the root of a tree of distinct leaves level by level" $
-    forAll (choose (1, 300)) $ \k ->
-      buildMerkleRoot (take k merkleLeaves) `shouldBe` referenceMerkleRoot (map (.get) (take k merkleLeaves))
+  it "computes the root and the mutation of every tree of up to eight leaves of two hashes, level by level" $
+    -- every shape of up to three levels, and every place of an equal pair
+    forM_ [1 .. 8] $ \k -> forM_ (replicateM k (take 2 merkleLeaves)) $ \leaves ->
+      buildMerkleRoot leaves `shouldBe` referenceMerkleRoot (map (.get) leaves)
+  it "computes the root of a tree of distinct leaves level by level, for each count of leaves up to 300" $
+    -- each count of leaves is a shape of tree: odd levels at each height
+    forM_ [1 .. 300] $ \k ->
+      (k, buildMerkleRoot (take k merkleLeaves)) `shouldBe` (k, referenceMerkleRoot (map (.get) (take k merkleLeaves)))
   it "refuses to build a root without transactions" $
     buildMerkleRoot [] `shouldBe` Left "buildMerkleRoot: a block needs at least one transaction"
   it "refuses a mutated tree with duplicate siblings" $ do

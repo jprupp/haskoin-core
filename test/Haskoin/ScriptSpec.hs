@@ -27,6 +27,7 @@ import Data.Text qualified as T
 import Data.Word
 import Haskoin.Address
 import Haskoin.Crypto hiding (sig)
+import Chains
 import Haskoin.Network.Common (getVarIntList)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -48,39 +49,35 @@ identityTests =
           ReadBox arbitrarySigHashFlag,
           ReadBox arbitraryScript,
           ReadBox arbitraryPushDataType,
-          ReadBox arbitraryScriptOp,
-          ReadBox (arbitraryScriptOutput =<< arbitraryNetwork),
-          ReadBox (arbitraryScriptInput =<< arbitraryNetwork)
-        ],
+          ReadBox arbitraryScriptOp
+        ]
+          -- the kinds of outputs and inputs differ by chain, and so the
+          -- signature hashes of the fork id
+          <> concat [[ReadBox (arbitraryScriptOutput n), ReadBox (arbitraryScriptInput n)] | n <- chains],
       jsonTests =
         [ JsonBox arbitraryScript,
           JsonBox arbitraryOutPoint,
-          JsonBox arbitrarySigHash,
-          JsonBox (arbitraryScriptOutput =<< arbitraryNetwork),
-          JsonBox (fst <$> (arbitrarySigInput =<< arbitraryNetwork))
-        ],
-      marshalJsonTests =
-        [ MarshalJsonBox $ do
-            n <- arbitraryNetwork
-            (_, _, ts) <- arbitraryTxSignature n
-            return (n, ts)
-        ],
+          JsonBox arbitrarySigHash
+        ]
+          <> concat [[JsonBox (arbitraryScriptOutput n), JsonBox (fst <$> arbitrarySigInput n)] | n <- chains],
+      marshalJsonTests = [MarshalJsonBox (signatureOn n) | n <- chains],
       serialTests =
         [ SerialBox arbitraryScriptOp,
-          SerialBox arbitraryScript,
-          SerialBox (arbitraryScriptOutput =<< arbitraryNetwork)
-        ],
-      marshalTests =
-        [ MarshalBox $ do
-            n <- arbitraryNetwork
-            (_, _, ts) <- arbitraryTxSignature n
-            return (n, ts),
-          MarshalBox $ do
-            n <- arbitraryNetwork
-            i <- arbitraryScriptInput n
-            return (n, i)
+          SerialBox arbitraryScript
         ]
+          <> [SerialBox (arbitraryScriptOutput n) | n <- chains],
+      marshalTests =
+        concat
+          [ [ MarshalBox (signatureOn n),
+              MarshalBox ((,) n <$> arbitraryScriptInput n)
+            ]
+          | n <- chains
+          ]
     }
+
+-- | A signature of a transaction on a network, with that network.
+signatureOn :: Network -> Gen (Network, TxSignature)
+signatureOn n = (\(_, _, ts) -> (n, ts)) <$> arbitraryTxSignature n
 
 spec :: Spec
 spec = do
@@ -375,8 +372,8 @@ opcodeSpec = do
       (b, runPutS (serialize alias)) `shouldBe` (b, B.singleton b)
   it "names opcodes as the reference node of each network does" $
     forM_ opNames $ \(op, core, bchn) -> do
-      -- Every network of a chain, its testnets included, names them alike.
-      forM_ allNets $ \net -> do
+      -- one network of each chain: the name reads the fork id of the network
+      forM_ chains $ \net -> do
         let name = if isJust net.sigHashForkId then bchn else core
         (op, net.name, opName net op) `shouldBe` (op, net.name, name)
   it "shows and reads opcode names" $ do

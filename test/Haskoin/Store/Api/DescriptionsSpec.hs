@@ -19,6 +19,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Chains
 import Haskoin
 import Haskoin.Store.Api
 import Haskoin.Store.Api.Docs (prose)
@@ -83,12 +84,12 @@ spec = describe "The words of the reference" $ do
     it "is the test of a text with a break inside a paragraph, or a newline at its end" $ do
       map handMade ["Fine.", "A\nbroken paragraph.", "Ends with a newline.\n", "One.\n\nTwo.", "- a\n- b"]
         `shouldBe` [False, True, True, False, False]
-  describe "the document of every network" $ do
+  describe "the document of each chain" $ do
     it "has no break inside a paragraph and no newline at the end of a description, a summary or a title" $
       mapM_
         ( \(net, binfo, lims) -> (net.name, binfo, offenders net binfo lims) `shouldBe` (net.name, binfo, [])
         )
-        [(net, binfo, lims) | net <- allNets, binfo <- [False, True], lims <- [unknownLimits, someLimits]]
+        [(net, binfo, lims) | net <- chains, binfo <- [False, True], lims <- [unknownLimits, someLimits]]
     it "has texts to check" $
       case storeOpenApi bch unknownLimits True of
         Left problems -> expectationFailure (show problems)

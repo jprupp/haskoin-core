@@ -27,6 +27,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word64)
 import Data.Yaml qualified as Yaml
+import Chains
 import Haskoin
 import Haskoin.Store.Api
 import Haskoin.Store.Api.Addresses
@@ -123,7 +124,7 @@ spec = do
     same "GetHealth" (const getHealth) (const (pure GetHealth))
     same "GetDbStats" (const getDbStats) (const (pure GetDbStats))
     it "the events endpoint, as a request for every event" $
-      forM_' allNets $ \net ->
+      forM_' chains $ \net ->
         new (getEvents net) noEvents `shouldBe` Right ("GET", "/events", [])
 
   describe "Endpoints refuse what the store would refuse, before sending it" $ do
@@ -206,8 +207,8 @@ spec = do
       contentType getMempool [] `shouldBe` Just "application/json"
 
   describe "The OpenAPI file" $ do
-    it "is made for every network, with and without Blockchain.info" $
-      forM_' allNets $ \net ->
+    it "is made for each chain, with and without Blockchain.info" $
+      forM_' chains $ \net ->
         forM_' [False, True] $ \binfo ->
           storeOpenApi net unknownLimits binfo `shouldSatisfy` either (const False) (const True)
     it "has examples that conform to their schemas" $
@@ -222,7 +223,7 @@ spec = do
             Map.fromListWith
               (+)
               [ (i, length o.answerSamples)
-              | net <- allNets,
+              | net <- chains,
                 DescribedHttp o <- storeApi net unknownLimits True,
                 Just i <- [o.operationId]
               ]
@@ -445,7 +446,7 @@ new e i = case renderRequest e.request i of
 -- The body of a publication too.
 same :: (ApiResource a b, Show a) => String -> (Network -> Endpoint a o) -> (Network -> Gen a) -> Spec
 same name endpoint gen =
-  prop name $ forAllShow (elements allNets) (.name) $ \net -> forAll (gen net) $ \a ->
+  prop name $ eachChain $ \net -> forAll (gen net) $ \a ->
     case (old net a, new (endpoint net) a) of
       (Just o, Right n) -> o === n .&&. body net a === sentBody (endpoint net) a
       (Nothing, Left _) -> property True
@@ -459,7 +460,7 @@ same name endpoint gen =
 -- | The law of an endpoint on generated inputs that the client writes.
 trips :: (Eq i, Show i) => String -> (Network -> Endpoint i o) -> (Network -> Gen i) -> Spec
 trips name endpoint gen =
-  prop name $ forAllShow (elements allNets) (.name) $ \net -> forAll (gen net) $ \i ->
+  prop name $ eachChain $ \net -> forAll (gen net) $ \i ->
     case renderRequest (endpoint net).request i of
       Left _ -> property True
       Right _ -> requestRoundTrips (endpoint net) i === Right ()
@@ -520,7 +521,7 @@ sendable net
 
 -- | An address of any network, so that some cannot be written.
 address :: Gen Address
-address = elements allNets >>= arbitraryAddress
+address = elements chains >>= arbitraryAddress
 
 derive :: Gen DeriveType
 derive = elements [minBound .. maxBound]

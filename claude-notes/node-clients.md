@@ -39,6 +39,11 @@ module headers.
 - Extra endpoints of a pod: `aroundNodeEndpoints` and `nodeAddress` of
   `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs`. A `Published` port is
   TCP on `127.0.0.1`; a `Native` socket is made by the node in `/podman-test`.
+- A new example against a node: in `nodeClientsSpec` or `everyNodeExamples` (both nodes) only if it checks a
+  difference the library has code for; else in `sameOnEveryNodeSpec` or `sameOnEveryNodeExamples` (Core alone).
+  Keep the list of differences in the README (Development) true. A home Bitcoin Cash Node needs: `everyNodeHomes`.
+- The first example of a node spec carries the start of its pod (1 to 1.3 s). The wall time of `haskell-dev test`
+  is set by the 12 s share of `Haskoin.Transaction`: fewer node examples lower the sum of the shares, not the wall.
 - Each spec: under 25 s in all, 4 s of examples, the rest the pod. A refused
   password costs 250 ms on Bitcoin Core. A call that takes 50 ms on Core reads
   to the end of the connection: Core closes late (`test/RpcHttp.hs`, cost example).

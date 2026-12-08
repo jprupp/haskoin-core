@@ -16,6 +16,7 @@ import Data.Either (rights)
 import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
 import Data.Word (Word16, Word64, Word8)
+import Chains
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -1214,7 +1215,7 @@ spec = do
 
   describe "judgeInputs on signed transactions" $
     prop "never says forged of an input that verifies" $
-      forAll (elements [btc, bch] >>= \net -> (,) net <$> arbitrarySigningData net) $ \(net, (tx, sigis, keys)) ->
+      onEachChain arbitrarySigningData $ \net (tx, sigis, keys) ->
         case signTx net tx sigis (map (.key) keys) of
           Left _ -> property True
           Right signed ->

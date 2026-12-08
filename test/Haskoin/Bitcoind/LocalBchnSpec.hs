@@ -1,5 +1,6 @@
 -- | The search for a local node against Bitcoin Cash Node in Podman: the
--- examples of "Haskoin.Bitcoind.LocalNodes", with one node for each home.
+-- examples of "Haskoin.Bitcoind.LocalNodes" where the nodes read their
+-- files differently, with one node for each home that they need.
 module Haskoin.Bitcoind.LocalBchnSpec (spec) where
 
 import BitcoinCashNode (nodeImage)

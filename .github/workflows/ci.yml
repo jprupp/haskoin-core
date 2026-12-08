@@ -1,7 +1,7 @@
 name: CI
 
-# Built and tested twice with Stack, against the C libraries of Ubuntu and
-# with Nix, with the Haddock documentation, by the shared workflow of
+# Built and tested once with Stack, on Ubuntu 26.04 against the C libraries
+# that it packages, with the Haddock documentation, by the shared workflow of
 # jprupp/tools: .github/workflows/haskell-stack.yml there says more. It also
 # checks what a change adds: no line of 120 characters or more, and no
 # problem of the comment check of haskell-dev docs that

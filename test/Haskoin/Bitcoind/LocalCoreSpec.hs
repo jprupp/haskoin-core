@@ -1,5 +1,6 @@
--- | The search for a local node against Bitcoin Core in Podman: the
--- examples of "Haskoin.Bitcoind.LocalNodes", with one node for each home.
+-- | The search for a local node against Bitcoin Core in Podman: every
+-- example of "Haskoin.Bitcoind.LocalNodes", with one node for each home,
+-- those that are the same code on every node included.
 module Haskoin.Bitcoind.LocalCoreSpec (spec) where
 
 import BitcoinCore (nodeImage)

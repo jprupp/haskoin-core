@@ -21,6 +21,7 @@ import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
+import Chains
 import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -141,8 +142,8 @@ subsidySpec = describe "the subsidy of a block" $ do
           `shouldBe` eraTotal
         forM_ pieces $ \(from, to) -> blockSubsidy bch a to `shouldBe` blockSubsidy bch a from
       Just (sum [t | (_, _, _, _, _, t) <- ours]) `shouldBe` lookup name totals
-  prop "is that of the height alone on a chain that has not switched, on every network" $
-    \(NonNegative h) -> forM_ allNets $ \net ->
+  prop "is that of the height alone on a chain that has not switched, on each chain" $
+    \(NonNegative h) -> forM_ chains $ \net ->
       blockSubsidy net Nothing h `shouldBe` computeSubsidy net h
   where
     eraOf :: Word32 -> Network

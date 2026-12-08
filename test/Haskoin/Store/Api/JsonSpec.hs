@@ -13,6 +13,7 @@ module Haskoin.Store.Api.JsonSpec (spec) where
 
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
+import Chains
 import Haskoin
 import Haskoin.Store.Api.Json
 import Haskoin.Store.Api.Json.Binfo
@@ -109,4 +110,4 @@ spec = do
     codecMarshalLaws binfoXPubPathJson marshalEncoding arbitraryBinfoXPubPath
     codecMarshalLaws binfoMempoolJson marshalEncoding arbitraryBinfoMempool
   where
-    anyNet g = elements allNets >>= g
+    anyNet g = elements chains >>= g

@@ -8,9 +8,10 @@
 -- take a generator. One line per type in a test table, instead of a block of
 -- near-identical code per type and encoding.
 --
--- Types whose encoding depends on the network get a random network for each
--- case ('anyNet'), so that every network is covered without running each law
--- once per network: the networks differ only in their address prefixes.
+-- Types whose encoding depends on the network run each case on the main
+-- network of each chain ("Chains"): the networks of a chain differ only in
+-- their prefixes, and the chains in what the encoding writes (CashAddr and
+-- tokens on Bitcoin Cash, SegWit on Bitcoin).
 module Haskoin.Store.Laws
   ( anyNet,
     binaryLaws,
@@ -38,7 +39,8 @@ import Data.Serialize (Serialize)
 import Data.Serialize qualified as Cereal
 import Data.Text qualified as T
 import Data.Typeable (Typeable, typeRep)
-import Haskoin (Network (..), allNets, btc)
+import Chains
+import Haskoin (Network (..), btc)
 import Haskoin.Util (MarshalJSON (..), decodeSerial, encodeSerial)
 import Test.Hspec (Spec)
 import Test.Hspec.QuickCheck (prop)
@@ -50,7 +52,6 @@ import Test.QuickCheck
     counterexample,
     elements,
     forAll,
-    forAllShow,
     oneof,
     (.&&.),
     (===),
@@ -104,19 +105,19 @@ jsonLaws g = prop (name g) . forAll g $ \x ->
   A.fromJSON (A.toJSON x) === A.Success x
     .&&. (A.decode (A.encode x) :: Maybe Value) === Just (A.toJSON x)
 
--- | A value of a random network.
+-- | A value of one of the networks of "Chains", drawn for each case.
 anyNet :: (Network -> Gen a) -> Gen a
-anyNet g = elements allNets >>= g
+anyNet g = elements chains >>= g
 
--- | Like 'jsonLaws', for JSON that depends on the network, which is random
--- for each case.
+-- | Like 'jsonLaws', for JSON that depends on the network: each case on a
+-- network of each chain.
 marshalLaws ::
   forall a.
   (Eq a, Show a, Typeable a, MarshalJSON Network a) =>
   (Network -> Gen a) ->
   Spec
-marshalLaws g = prop (name (g undefined)) . forAll (elements allNets) $ \net ->
-  counterexample net.name . forAll (g net) $ \x ->
+marshalLaws g = prop (name (g undefined)) . eachChain $ \net ->
+  forAll (g net) $ \x ->
     parseMaybe (unmarshalValue net) (marshalValue net x) === Just x
       .&&. (A.decode (encodingToLazyByteString (marshalEncoding net x)) :: Maybe Value)
         === Just (marshalValue net x)
@@ -127,7 +128,7 @@ marshalLaws g = prop (name (g undefined)) . forAll (elements allNets) $ \net ->
 codecLaws :: (Eq a, Show a) => Json a -> (a -> A.Encoding) -> Gen a -> Spec
 codecLaws j enc g = prop (T.unpack j.name) (forAll g (codecLaw j enc))
 
--- | 'codecLaws' for a codec of a network, which is random for each case.
+-- | 'codecLaws' for a codec of a network, each case on a network of each chain.
 codecMarshalLaws ::
   (Eq a, Show a) =>
   (Network -> Json a) ->
@@ -135,7 +136,7 @@ codecMarshalLaws ::
   (Network -> Gen a) ->
   Spec
 codecMarshalLaws j enc g =
-  prop (T.unpack (j btc).name) . forAllShow (elements allNets) (.name) $ \net ->
+  prop (T.unpack (j btc).name) . eachChain $ \net ->
     forAll (g net) (codecLaw (j net) (enc net))
 
 -- | One case of 'codecLaws'.

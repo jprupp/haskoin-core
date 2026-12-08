@@ -18,6 +18,15 @@
 -- the probe finds the node, the outcomes of the probe, and the sockets of
 -- ZeroMQ that the nodes list.
 --
+-- Bitcoin Cash Node gets only the homes and the examples where the nodes
+-- read their files differently and "Haskoin.Bitcoind.Local" has a rule
+-- for each ('everyNodeHomes'): sections, an included file, a negation, a
+-- @rpcconnect@ that it refuses, the defaults and its topics of ZeroMQ.
+-- The rest (a @datadir@, a node elsewhere or stopped, wrong credentials,
+-- an unreadable cookie, a node of the other chain, the advice of a node
+-- that publishes nothing) is the same code on both nodes, so it runs on
+-- Bitcoin Core alone.
+--
 -- All the nodes of a spec share one container, started once: each is a
 -- small regtest node, so the spec costs the start of one pod.
 module Haskoin.Bitcoind.LocalNodes
@@ -83,9 +92,21 @@ data Home = Home
     started :: !Bool
   }
 
--- | The homes, for a node. Each runs its RPC on a port of its own.
+-- | The homes of a node: all of them on Bitcoin Core, those of
+-- 'everyNodeHomes' on Bitcoin Cash Node.
 homes :: NodeKind -> FilePath -> [Home]
-homes kind root =
+homes kind root = case kind of
+  BitcoinCore -> allHomes kind root
+  BitcoinCashNode -> filter (\h -> h.name `elem` everyNodeHomes) (allHomes kind root)
+
+-- | The homes that every node gets: those where the nodes read their
+-- files differently, and the resolution with them.
+everyNodeHomes :: [String]
+everyNodeHomes = ["sections", "include", "negated", "connect", "default"]
+
+-- | Every home, for a node. Each runs its RPC on a port of its own.
+allHomes :: NodeKind -> FilePath -> [Home]
+allHomes kind root =
   [ -- a section, an option outside it that main only takes, a user and a
     -- password with odd characters, and every topic of ZeroMQ on TCP
     Home
@@ -220,7 +241,9 @@ localNodesSpec flavor = do
   usable <- runIO podmanUsable
   case usable of
     Left why -> it "finds the local node" (pendingWith ("the nodes need Podman: " <> why))
-    Right () -> aroundAll (withWorld flavor) examples
+    Right () -> aroundAll (withWorld flavor) $ case flavor.kind of
+      BitcoinCore -> everyNodeExamples >> sameOnEveryNodeExamples
+      BitcoinCashNode -> everyNodeExamples
 
 -- | Make the homes, resolve them, and run their nodes for the examples.
 withWorld :: Flavor -> (World -> IO ()) -> IO ()
@@ -283,20 +306,22 @@ argumentsOf found want h = case Map.lookup h.name found of
 refusing :: NodeKind -> [String]
 refusing = \case
   BitcoinCore -> ["outside"]
-  BitcoinCashNode -> ["outside", "connect"]
+  BitcoinCashNode -> ["connect"]
 
 -- | The homes where the node's own @bitcoin-cli@ fails: those whose node
 -- refuses its file or runs with other options than its file says, the
 -- home without a node, and @include@, whose network and port are in an
 -- included file that @bitcoin-cli@ does not read.
 cliFails :: NodeKind -> [String]
-cliFails kind = refusing kind <> ["override", "wrongpass", "stopped", "include"]
+cliFails kind = refusing kind <> filter (`elem` everyHome) ["override", "wrongpass", "stopped", "include"]
+  where
+    everyHome = map (.name) (homes kind "")
 
 -- | The homes whose node runs as its file says.
 answeringHomes :: NodeKind -> [String]
 answeringHomes = \case
   BitcoinCore -> ["sections", "include", "negated", "connect", "datadir", "default"]
-  BitcoinCashNode -> ["sections", "include", "negated", "datadir", "default"]
+  BitcoinCashNode -> ["sections", "include", "negated", "default"]
 
 -- | The log of the node of a home.
 logOf :: FilePath -> String -> FilePath
@@ -355,9 +380,11 @@ data Stop = Stop
 
 instance Exception Stop
 
-examples :: SpecWith World
-examples = do
-  it "resolves each home as the node reads it, and fails on rpcport outside its section" $ \w -> do
+-- | The examples of every node: each checks a rule of the files, or a
+-- topic of ZeroMQ, that differs between the nodes.
+everyNodeExamples :: SpecWith World
+everyNodeExamples = do
+  it "resolves each home as the node reads it" $ \w -> do
     let k = w.flavor.kind
         endpointOf n = either (const Nothing) (Just . (.rpc.endpoint)) <$> Map.lookup n w.found
         credsOf n = either (const Nothing) (Just . (.rpc.credentials)) <$> Map.lookup n w.found
@@ -372,10 +399,7 @@ examples = do
         fmap (either (Just . (.problem)) (const Nothing)) (Map.lookup "connect" w.found)
           `shouldBe` Just (Just (NodeRefusesOption "rpcconnect"))
     credsOf "negated" `shouldBe` Just (Just (UserPassword "bob" (password "0")))
-    credsOf "datadir" `shouldBe` Just (Just (CookieFile (w.root </> "elsewhere" </> "regtest" </> ".cookie")))
     endpointOf "default" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" 18443))
-    fmap (either (Just . (.problem)) (const Nothing)) (Map.lookup "outside" w.found)
-      `shouldBe` Just (Just (NetworkOnlyOutsideSection "rpcport" "regtest"))
     d <- nodeOf w "default"
     d.arguments `shouldBe` maybe [] pure (networkArgument (NodeNetwork k Regtest))
     s <- nodeOf w "sections"
@@ -402,10 +426,6 @@ examples = do
             probeLocalNode m
               `shouldReturn` NotRunning (NoCookie (w.root </> n </> ".bitcoin" </> ".cookie"))
           Left e -> expectationFailure (n <> ": " <> show e)
-  it "finds the blocks where the resolution says" $ \w ->
-    forM_ ["datadir", "default"] $ \n -> do
-      l <- nodeOf w n
-      doesFileExist (l.blocksDirectory </> "blk00000.dat") `shouldReturn` True
   it "sees the node's own bitcoin-cli succeed exactly where the probe finds the node, but for includeconf" $ \w -> do
     cli <- cliResults w
     forM_ (homes w.flavor.kind w.root) $ \h -> do
@@ -419,17 +439,72 @@ examples = do
       let expected = found' && h.name /= "include"
       (h.name, Map.lookup h.name cli) `shouldBe` (h.name, Just expected)
     [n | (n, False) <- Map.toList cli] `shouldMatchList` cliFails w.flavor.kind
-  it "sees the node refuse its file where the resolution does" $ \w -> do
-    err <- readFile (w.root </> "logs" </> "outside.err")
-    err
-      `shouldSatisfy` isInfixOf
-        "Config setting for -rpcport only applied on regtest network \
-        \when in [regtest] section"
+  it "sees the node refuse its file where the resolution does" $ \w ->
     case w.flavor.kind of
-      BitcoinCore -> return ()
+      -- the same text on both nodes, for the same rule
+      BitcoinCore -> do
+        err <- readFile (w.root </> "logs" </> "outside.err")
+        err
+          `shouldSatisfy` isInfixOf
+            "Config setting for -rpcport only applied on regtest network \
+            \when in [regtest] section"
       BitcoinCashNode -> do
         refused <- readFile (w.root </> "logs" </> "connect.err")
         refused `shouldSatisfy` ("Invalid configuration value rpcconnect" `isInfixOf`)
+  it "finds every topic on TCP, reached on the loopback" $ \w -> do
+    l <- nodeOf w "sections"
+    let k = w.flavor.kind
+    discoverZmq (bridgedNode w l).rpc Nothing (allTopics k)
+      `shouldReturn` Right (Map.fromList [(t, TcpEndpoint "127.0.0.1" 28501) | t <- allTopics k])
+  it "finds a topic on a Unix socket, which a client connects to, and writes the missing ones" $ \w -> do
+    l <- nodeOf w "include"
+    let k = w.flavor.kind
+        conf = w.root </> "include" </> ".bitcoin" </> "bitcoin.conf"
+        rpc' = (bridgedNode w l).rpc
+        unix = zmqSocket w.root
+        other = case k of
+          BitcoinCore -> HashDs
+          BitcoinCashNode -> Sequence
+    discoverZmq rpc' (Just conf) [HashBlock] `shouldReturn` Right (Map.fromList [(HashBlock, UnixEndpoint unix)])
+    -- the client connects, greets and subscribes: then the example stops
+    heard <- try @Stop . zmqConnect w.flavor.net (UnixEndpoint unix) [HashBlock] $ \case
+      Subscribed -> throwIO Stop
+      e -> expectationFailure ("before the subscription: " <> show e)
+    either (const True) (const False) heard `shouldBe` True
+    discoverZmq rpc' (Just conf) [HashBlock, HashTx, other] >>= \case
+      Left (ZmqMissing m) -> do
+        (m.missing, m.unsupported) `shouldBe` ([HashTx], [other])
+        m.advice
+          `shouldBe` T.unlines
+            [ nodeName k <> " does not publish the ZeroMQ topic hashtx.",
+              "Add this line to its configuration file "
+                <> T.pack conf
+                <> ", above any [section] line, and restart it:",
+              "",
+              "zmqpubhashtx=" <> nodeZmqOption k (UnixEndpoint unix),
+              "",
+              nodeName k <> " cannot publish the ZeroMQ topic " <> topicText other <> ": it has no option for it."
+            ]
+      r -> expectationFailure (show r)
+  where
+    topicText = \case
+      HashDs -> "hashds"
+      Sequence -> "sequence"
+      t -> T.pack (show t)
+
+-- | The examples that are the same code on every node, run on Bitcoin Core
+-- alone, which has every home.
+sameOnEveryNodeExamples :: SpecWith World
+sameOnEveryNodeExamples = do
+  it "resolves a datadir, and fails on rpcport outside its section" $ \w -> do
+    let credsOf n = either (const Nothing) (Just . (.rpc.credentials)) <$> Map.lookup n w.found
+    credsOf "datadir" `shouldBe` Just (Just (CookieFile (w.root </> "elsewhere" </> "regtest" </> ".cookie")))
+    fmap (either (Just . (.problem)) (const Nothing)) (Map.lookup "outside" w.found)
+      `shouldBe` Just (Just (NetworkOnlyOutsideSection "rpcport" "regtest"))
+  it "finds the blocks where the resolution says" $ \w ->
+    forM_ ["datadir", "default"] $ \n -> do
+      l <- nodeOf w n
+      doesFileExist (l.blocksDirectory </> "blk00000.dat") `shouldReturn` True
   it "finds nothing at the port of a node that listens elsewhere" $ \w -> do
     ports <- listening w
     (18507 `elem` ports, 18517 `elem` ports) `shouldBe` (False, True)
@@ -472,41 +547,6 @@ examples = do
     probeLocalNode (bridgedNode w s {network = NodeNetwork w.flavor.kind Testnet4}) >>= \case
       OtherNode f -> (f.kind, f.chain) `shouldBe` (Just w.flavor.kind, "regtest")
       p -> expectationFailure (show p)
-  it "finds every topic on TCP, reached on the loopback" $ \w -> do
-    l <- nodeOf w "sections"
-    let k = w.flavor.kind
-    discoverZmq (bridgedNode w l).rpc Nothing (allTopics k)
-      `shouldReturn` Right (Map.fromList [(t, TcpEndpoint "127.0.0.1" 28501) | t <- allTopics k])
-  it "finds a topic on a Unix socket, which a client connects to, and writes the missing ones" $ \w -> do
-    l <- nodeOf w "include"
-    let k = w.flavor.kind
-        conf = w.root </> "include" </> ".bitcoin" </> "bitcoin.conf"
-        rpc' = (bridgedNode w l).rpc
-        unix = zmqSocket w.root
-        other = case k of
-          BitcoinCore -> HashDs
-          BitcoinCashNode -> Sequence
-    discoverZmq rpc' (Just conf) [HashBlock] `shouldReturn` Right (Map.fromList [(HashBlock, UnixEndpoint unix)])
-    -- the client connects, greets and subscribes: then the example stops
-    heard <- try @Stop . zmqConnect w.flavor.net (UnixEndpoint unix) [HashBlock] $ \case
-      Subscribed -> throwIO Stop
-      e -> expectationFailure ("before the subscription: " <> show e)
-    either (const True) (const False) heard `shouldBe` True
-    discoverZmq rpc' (Just conf) [HashBlock, HashTx, other] >>= \case
-      Left (ZmqMissing m) -> do
-        (m.missing, m.unsupported) `shouldBe` ([HashTx], [other])
-        m.advice
-          `shouldBe` T.unlines
-            [ nodeName k <> " does not publish the ZeroMQ topic hashtx.",
-              "Add this line to its configuration file "
-                <> T.pack conf
-                <> ", above any [section] line, and restart it:",
-              "",
-              "zmqpubhashtx=" <> nodeZmqOption k (UnixEndpoint unix),
-              "",
-              nodeName k <> " cannot publish the ZeroMQ topic " <> topicText other <> ": it has no option for it."
-            ]
-      r -> expectationFailure (show r)
   it "writes every needed topic for a node that publishes none" $ \w -> do
     l <- nodeOf w "negated"
     let conf = w.root </> "negated" </> ".bitcoin" </> "bitcoin.conf"
@@ -523,8 +563,3 @@ examples = do
               "zmqpubrawblock=tcp://127.0.0.1:28332"
             ]
       r -> expectationFailure (show r)
-  where
-    topicText = \case
-      HashDs -> "hashds"
-      Sequence -> "sequence"
-      t -> T.pack (show t)

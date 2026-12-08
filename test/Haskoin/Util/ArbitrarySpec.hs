@@ -10,12 +10,17 @@
 -- transaction untested, and no test says so.
 --
 -- So each test here states which kinds of value a generator makes, and that
--- each comes up often enough for a property of 100 cases to meet it. A
--- share is checked with 'checkCoverage', which runs as many cases as it
--- needs to be sure of it: a test fails when the share is too small, and not
--- by bad luck. The shares asked are at most half of what the generators
--- give: near the true share, the check would need thousands of cases to
--- decide.
+-- each comes up often enough for the properties to meet it over their runs.
+-- A share is checked with 'checkCoverage', which runs as many cases as it
+-- needs to be sure of it, whatever the count of cases of the suite: a test
+-- fails when the share is too small, and not by bad luck. The shares asked
+-- are at most half of what the generators give: near the true share, the
+-- check would need thousands of cases to decide.
+--
+-- A property runs 10 cases (test/SpecHook.hs), so one run may miss a kind
+-- of a few percent. A kind that has code of its own gets an example, or a
+-- generator of its own in the identity tests, as the kinds of address in
+-- "Haskoin.AddressSpec".
 module Haskoin.Util.ArbitrarySpec (spec) where
 
 import Data.ByteString qualified as B

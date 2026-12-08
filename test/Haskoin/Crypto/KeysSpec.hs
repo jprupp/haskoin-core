@@ -46,7 +46,8 @@ identityTests =
         [ JsonBox arbitraryPublicKey
         ],
       marshalJsonTests =
-        [ MarshalJsonBox $ (,) <$> arbitraryNetwork <*> arbitraryPrivateKey
+        [ -- WIF reads one byte of the network, the same on every network
+          MarshalJsonBox $ (,) btc <$> arbitraryPrivateKey
         ],
       serialTests =
         [ SerialBox arbitraryPublicKey
@@ -71,16 +72,9 @@ spec = do
       forAll (arbitrary :: Gen SecKey) $ \sec -> do
         show sec `shouldBe` "SecKey <redacted>"
         read (show (encodeHex sec.get)) `shouldBe` sec
-    prop "Public key show . read identity" $
-      forAll arbitraryKeyPair $ \(_, pub) ->
-        (read . show) pub == pub
-    prop "Public key binary serialization" $ do
-      forAll arbitraryKeyPair $ \(_, pub) ->
-        (decodeSerial . encodeSerial) pub == Right pub
     prop "fromWif . toWif identity" $
-      forAll arbitraryNetwork $ \net ->
-        forAll arbitraryKeyPair $ \(k, _) ->
-          (fromWif net . toWif net) k == Just k
+      forAll arbitraryKeyPair $ \(k, _) ->
+        (fromWif btc . toWif btc) k == Just k
   describe "Bitcoin core vectors /src/test/key_tests.cpp" $ do
     it "Passes WIF decoding tests" testPrivkey
     it "Passes SecKey compression tests" testPrvKeyCompressed

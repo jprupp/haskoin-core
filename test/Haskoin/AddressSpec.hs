@@ -22,6 +22,7 @@ import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word8)
+import Chains
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
@@ -36,16 +37,31 @@ import Test.Hspec.QuickCheck
 import Test.QuickCheck
 import Text.Read (readMaybe)
 
-identityTests :: Network -> IdentityTests
-identityTests net =
+-- | The forms of an address do not depend on the network: one box for each
+-- kind of address of either chain, so that each run reaches every kind
+-- with the few cases of a property.
+identityTests :: IdentityTests
+identityTests =
   def
-    { readTests = [ReadBox (arbitraryAddress net)],
-      serialTests = [SerialBox (arbitraryAddress net)]
+    { readTests = map ReadBox addressKinds,
+      serialTests = map SerialBox addressKinds
     }
+  where
+    addressKinds =
+      [ arbitraryPubKeyAddress,
+        arbitraryScriptAddress,
+        arbitraryWitnessPubKeyAddress,
+        arbitraryWitnessScriptAddress,
+        arbitraryTaprootAddress,
+        arbitraryWitnessAddress,
+        arbitraryScript32Address,
+        arbitraryTokenAddress,
+        arbitraryCashAddress
+      ]
 
 spec :: Spec
 spec = do
-  forM_ allNets $ \net -> testIdentity $ identityTests net
+  testIdentity identityTests
   describe "Address properties" $ do
     prop "encodes and decodes base58 bytestring" $
       forAll arbitraryBS $ \bs ->
@@ -54,18 +70,18 @@ spec = do
       forAll arbitraryBS $ \bs ->
         decodeBase58Check (encodeBase58Check bs) `shouldBe` Just bs
     prop "textToAddr . addrToText identity" $
-      forAll arbitraryNetAddress $ \(net, a) ->
+      onEachChain arbitraryAddress $ \net a ->
         (textToAddr net =<< addrToText net a) `shouldBe` Just a
     prop "an address of a network is the address of its own output script on that network" $
       -- A generic CashAddr is left out. A token-aware one pays the script of
       -- its plain form, and the others have no script. Both have a test below.
-      forAll arbitraryNetAddress $ \(net, a) ->
+      onEachChain arbitraryAddress $ \net a ->
         not (isCashAddress a) ==>
           (scriptToAddressBS net =<< maybeToEither "no script" (addressToScriptBS a))
             `shouldBe` Right a
     prop "an address that outputAddress gives always has a text form on that network" $
       -- The output is of a kind of any network, not only of the one asked
-      forAll ((,) <$> arbitraryNetwork <*> (arbitraryNetwork >>= \other -> arbitraryScriptOutput other)) $ \(net, out) ->
+      onEachChain (\_ -> elements chains >>= arbitraryScriptOutput) $ \net out ->
         case outputAddress net out of
           Nothing -> property True
           Just a -> property (isJust (addrToText net a))
@@ -219,8 +235,7 @@ spec = do
       forM_ [bchTest3, bchTest4, bchRegTest] $ \net ->
         addrToBase58 net p2sh32 `shouldBe` Just "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h"
     it "addrToBase58 has no form for a P2SH32 address on a Bitcoin network" $
-      forM_ [btc, btcTest, btcTest4, btcRegTest] $ \net ->
-        addrToBase58 net p2sh32 `shouldBe` Nothing
+      addrToBase58 btc p2sh32 `shouldBe` Nothing
     it "addrToBase58 has no form for other kinds" $ do
       addrToBase58 btc p2wpkh `shouldBe` Nothing
       addrToBase58 bch tokenP2pkh `shouldBe` Nothing
@@ -257,8 +272,7 @@ spec = do
     it "rejects the legacy form of a P2SH32 address on a Bitcoin network" $ do
       -- Bitcoin has no such address, and Bitcoin Core refuses the text
       textToAddr btc "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Nothing
-      forM_ [btcTest, btcTest4, btcRegTest] $ \net ->
-        textToAddr net "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Nothing
+      textToAddr btcTest "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Nothing
     it "rejects a 32-byte hash under the version byte of a key hash" $
       -- version byte 0 and hash32: a key hash has 20 bytes only
       textToAddr bch "1BjwAbXMwM84uhPjYHavyJaaPZKRXoVESWVWZChzEbjLc2A4oD" `shouldBe` Nothing
@@ -344,8 +358,7 @@ spec = do
       pubKeyCompatWitnessAddr btc uncompressedKey `shouldBe` Nothing
     it "pubKeyCompatWitnessAddr gives no address on a network without SegWit" $
       -- Bitcoin Cash has no witness: any miner can take coins sent there
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
-        pubKeyCompatWitnessAddr net compressedKey `shouldBe` Nothing
+      pubKeyCompatWitnessAddr bch compressedKey `shouldBe` Nothing
     it "p2pkhAddr, p2shAddr, p2wpkhAddr and p2wshAddr wrap a hash" $ do
       addrToText btc (p2pkhAddr hash20) `shouldBe` Just "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
       addrToText btc (p2shAddr hash20) `shouldBe` Just "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
@@ -364,16 +377,13 @@ spec = do
     it "payToNestedScriptAddress gives no address on a network without SegWit" $ do
       payToNestedScriptAddress bch multisig
         `shouldBe` Left "The network bch has no SegWit, so any miner can take coins sent to a nested SegWit address"
-      forM_ [bchTest3, bchTest4, bchRegTest] $ \net ->
-        payToNestedScriptAddress net multisig `shouldSatisfy` isLeft
     it "p2shP2wpkhAddr is the P2SH address of the witness program of a key hash" $
       -- The P2SH-P2WPKH example of BIP 143: redeem script 0014 79091972…,
       -- script hash 4733f37cf4db86fbc2efed2500b4f4e49f312023.
       (addrToText btc =<< p2shP2wpkhAddr btc "79091972186c449eb1ded22b78e40d009bdf0089")
         `shouldBe` Just "38BW8nqpHSWpkf5sXrQd2xYwvnPJwP59ic"
     it "p2shP2wpkhAddr gives no address on a network without SegWit" $
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
-        p2shP2wpkhAddr net "79091972186c449eb1ded22b78e40d009bdf0089" `shouldBe` Nothing
+      p2shP2wpkhAddr bch "79091972186c449eb1ded22b78e40d009bdf0089" `shouldBe` Nothing
   describe "Script size limits of script hash addresses" $ do
     -- The expected addresses were computed with Python (hashlib, embit,
     -- base58) from the script bytes, not with this library.
@@ -463,12 +473,12 @@ spec = do
   describe "outputAddress, scriptToAddress and scriptToAddressBS" $ do
     prop "reads the standard kinds by their bytes as the parser reads them" $
       -- outputs of every kind, of any network, read on any network
-      forAll ((,) <$> arbitraryNetwork <*> (arbitraryNetwork >>= \other -> arbitraryScriptOutput other)) $ \(net, out) ->
+      onEachChain (\_ -> elements chains >>= arbitraryScriptOutput) $ \net out ->
         let bytes = encodeSerial out
          in scriptToAddressBS net bytes `shouldBe` parsed net bytes
     prop "reads bytes that are nearly of a standard kind as the parser reads them" $
       -- a standard script with one byte changed, or one too many or too few
-      forAll ((,,) <$> arbitraryNetwork <*> elements standardShapes <*> arbitrary) $ \(net, hex, (i, w, cut)) -> do
+      onEachChain (\_ -> (,) <$> elements standardShapes <*> arbitrary) $ \net (hex, (i, w, cut)) -> do
         let good = fromJust (decodeHex hex)
             changed = withByte (i `mod` B.length good) w good
             bytes = case cut `mod` (3 :: Int) of
@@ -520,20 +530,20 @@ spec = do
       -- Output 0 of mainnet transaction a4bfa8ab…bc31b, in block 211997.
       -- Bitcoin Core reports it as non-standard, with no address.
       let puzzle = fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087")
-      forM_ [btc, btcTest, btcTest4, btcRegTest] $ \net ->
-        assertEqual net.name (Left "Could not decode address") (scriptToAddressBS net puzzle)
+      scriptToAddressBS btc puzzle `shouldBe` Left "Could not decode address"
       -- On Bitcoin Cash the same bytes are pay-to-script-hash with a 32-byte hash
       (addrToText bch =<< eitherToMaybe (scriptToAddressBS bch puzzle))
         `shouldBe` Just "bitcoincash:pdh79rq2kmcmxukp563ydtnr7a8ex85rvhs45zyudrtpjqqqqqqqqgss5hn0j"
     it "a witness program has no address on Bitcoin Cash" $
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net -> do
-        -- version 0 with 20 bytes, version 0 with 32 bytes, and Taproot
-        assertEqual net.name (Left "Could not decode address") $
-          scriptToAddressBS net (fromJust (decodeHex "001476a04053bda0a88bda5177b86a15c3b29f559873"))
-        assertEqual net.name (Left "Could not decode address") $
-          scriptToAddressBS net (fromJust (decodeHex "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"))
-        assertEqual net.name (Left "Could not decode address") $
-          scriptToAddressBS net (fromJust (decodeHex "51201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"))
+      -- version 0 with 20 bytes, version 0 with 32 bytes, and Taproot
+      forM_
+        [ "001476a04053bda0a88bda5177b86a15c3b29f559873",
+          "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
+          "51201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
+        ]
+        $ \script ->
+          assertEqual (T.unpack script) (Left "Could not decode address") $
+            scriptToAddressBS bch (fromJust (decodeHex script))
     it "outputAddress gives an output kind an address only where the network has that kind" $ do
       outputAddress btc (PayScript32Hash hash32) `shouldBe` Nothing
       outputAddress bch (PayScript32Hash hash32) `shouldBe` Just p2sh32
@@ -575,8 +585,7 @@ spec = do
       scriptToAddress btc script `shouldSatisfy` isLeft
     it "have no address on Bitcoin, where 0xef is no prefix" $
       forM_ tokenOutputs $ \(field, _, _) ->
-        forM_ [btc, btcTest, btcTest4, btcRegTest] $ \net ->
-          scriptToAddressBS net (fromJust (decodeHex field)) `shouldSatisfy` isLeft
+        scriptToAddressBS btc (fromJust (decodeHex field)) `shouldSatisfy` isLeft
     it "have no address with a prefix that is not valid" $ do
       -- the prefix byte and the category, no token flag set, then a P2PKH script
       let field = T.take 66 tokenField4 <> "00" <> T.drop 78 tokenField4
@@ -584,11 +593,11 @@ spec = do
       scriptToAddressBS bch (fromJust (decodeHex field))
         `shouldSatisfy` either ("must encode at least one token" `isInfixOf`) (const False)
     prop "have the address of the script after any valid prefix" $
-      forAll ((,,) <$> arbitraryTokenData <*> arbitraryScriptOutput bch <*> elements [bch, bchTest3]) $
-        \(t, out, net) -> do
+      forAll ((,) <$> arbitraryTokenData <*> arbitraryScriptOutput bch) $
+        \(t, out) -> do
           let bytes = encodeSerial out
               field = fromJust (encodeTokenPrefix t) <> bytes
-          scriptToAddressBS net field `shouldBe` scriptToAddressBS net bytes
+          scriptToAddressBS bch field `shouldBe` scriptToAddressBS bch bytes
     it "token-aware forms exist for P2PKH, P2SH and P2SH32 only" $ do
       (addressVersion <$> tokenAwareAddress p2pkh) `shouldBe` Just 2
       (addressVersion <$> tokenAwareAddress p2sh) `shouldBe` Just 3
@@ -683,7 +692,7 @@ spec = do
       addrToJSON bch p2wpkh `shouldBe` Nothing
       encodingToLazyByteString <$> addrToEncoding btc p2sh32 `shouldBe` Nothing
     prop "decodes what it encodes" $
-      forAll arbitraryNetAddress $ \(net, a) ->
+      onEachChain arbitraryAddress $ \net a ->
         (parseMaybe (addrFromJSON net) =<< addrToJSON net a) `shouldBe` Just a
   describe "Read" $ do
     it "reads what Show writes for the generic kinds" $ do

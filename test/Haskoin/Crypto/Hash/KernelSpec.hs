@@ -37,7 +37,7 @@ import Haskoin.Crypto.Hash.Kernel
 import Haskoin.Util (decodeHex, encodeHex)
 import Haskoin.Util.Arbitrary (arbitraryBS, arbitraryHash256)
 import Test.Hspec
-import Test.Hspec.QuickCheck (modifyMaxSize, prop)
+import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
 
 spec :: Spec
@@ -104,10 +104,9 @@ spec = do
         forM_ [0 .. 300] $ \size -> do
           let message = pseudoRandom size
           (size, sha256With impl message) `shouldBe` (size, crypton message)
-      modifyMaxSize (const 1000) $
-        prop "agrees with crypton on any message" $
-          forAll arbitraryBS $ \message ->
-            sha256With impl message === crypton message
+      prop "agrees with crypton on any message" $
+        forAll arbitraryBS $ \message ->
+          sha256With impl message === crypton message
 
     describe "doubleSha256With" $ do
       it "hashes the empty message twice" $

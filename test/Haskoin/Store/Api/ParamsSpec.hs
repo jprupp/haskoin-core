@@ -17,6 +17,7 @@ import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
+import Chains
 import Haskoin
 import Control.Monad (forM_)
 import Data.Aeson (Value (..))
@@ -129,10 +130,10 @@ spec = do
     isLeft = either (const True) (const False)
     isRight = not . isLeft
 
--- | An address of any network, so that some are of another network than
+-- | An address of either chain, so that some are of another network than
 -- the one they are written for, and some have no text form there.
 anyAddress :: Gen Address
-anyAddress = elements allNets >>= arbitraryAddress
+anyAddress = elements chains >>= arbitraryAddress
 
 -- | Small and large natural numbers, some with more than the 40 digits that
 -- the store reads.
@@ -160,8 +161,8 @@ arbitraryStart =
       StartParamTime <$> arbitraryWord64
     ]
 
--- | The three laws of a codec against its 'Param' instance, on a random
--- network for each case.
+-- | The three laws of a codec against its 'Param' instance, each case on
+-- each chain.
 agree :: (Eq a, Show a, Param a) => String -> (Network -> Codec a) -> (Network -> Gen a) -> Spec
 agree name codec gen = describe name $ do
   prop "renders what encodeParam writes, and refuses where it refuses" $
@@ -176,7 +177,7 @@ agree name codec gen = describe name $ do
         Just y | y == x -> (codec net).parse ((codec net).render x) === Right x
         _ -> property True
   where
-    onNet f = forAllShow (elements allNets) (.name) f
+    onNet = eachChain
 
 -- | The text that a codec renders, against the pieces that 'encodeParam'
 -- writes, joined by commas as the client sends them; and its refusals

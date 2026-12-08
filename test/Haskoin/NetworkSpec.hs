@@ -15,11 +15,11 @@ import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Default (def)
 import Data.List (isInfixOf, nub)
-import Data.Maybe (fromJust)
+import Data.Maybe (fromJust, isJust)
 import Data.Sequence qualified as S
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Word (Word32)
+import Data.Word (Word32, Word64)
 import Haskoin.Address
 import Haskoin.Block
 import Haskoin.Crypto hiding (msg)
@@ -477,6 +477,27 @@ constantsSpec = describe "network constants" $ do
   it "uses the BIP44 coin type of each network" $
     map (.bip44Coin) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchRegTest]
       `shouldBe` [0, 1, 1, 1, 145, 1, 1, 1]
+  -- The specs run a behaviour on btc and bch only (test/Chains.hs): these
+  -- two examples are what lets them leave the six other networks out.
+  it "gives Bitcoin its switches and Bitcoin Cash its own" $ do
+    switches btc `shouldBe` (Bitcoin, True, True, False, Nothing, False, 2100000000000000)
+    switches bch `shouldBe` (BitcoinCash, False, False, True, Just 0, True, 2100000000000000)
+  it "gives every network the switches of the main network of its chain" $
+    forM_ allNets $ \n ->
+      (n.name, switches n) `shouldBe` (n.name, switches (if n.chain == Bitcoin then btc else bch))
+  where
+    -- what the code branches on: the chain, SegWit, a Bech32 prefix, a
+    -- CashAddr prefix, the fork id, the one-minute blocks, and the coins
+    switches :: Network -> (ChainFamily, Bool, Bool, Bool, Maybe Word32, Bool, Word64)
+    switches n =
+      ( n.chain,
+        n.segWit,
+        isJust n.bech32Prefix,
+        isJust n.cashAddrPrefix,
+        n.sigHashForkId,
+        isJust n.fasterBlocksTime,
+        n.maxSatoshi
+      )
 
 -- SegWit format on networks without SegWit -------------------------------------------
 

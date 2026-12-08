@@ -38,6 +38,7 @@ import Data.Word (Word16, Word32, Word64, Word8)
 import Foreign.Ptr (plusPtr)
 import Haskoin.Block
 import Haskoin.Crypto
+import Haskoin.Network.Constants (bch, btc)
 import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
@@ -103,6 +104,24 @@ spec = do
           `shouldBe` Right (3, L.pack [3, 4, 5])
         Cereal.runGetLazyState (getDirect (getWord16le *> isEmpty)) twoPieces
           `shouldBe` Right (False, L.pack [3, 4, 5])
+      it "a look ahead keeps the input it read when it fails, and gives back the rest" $ do
+        -- the steps of arbitraryProgram look ahead mostly without reading:
+        -- these read a byte and then fail, which only these examples reach
+        let input = B.pack [1, 2]
+            nothing :: (MonadGet m) => m (Maybe Word8)
+            nothing = Nothing <$ getWord8
+            left, right :: (MonadGet m) => m (Either Word8 Word8)
+            left = Left <$> getWord8
+            right = Right <$> getWord8
+            thenByte :: (MonadGet m) => m a -> m (a, Word8)
+            thenByte ahead = (,) <$> ahead <*> getWord8
+        decodeDirect (thenByte (lookAheadM nothing)) input `shouldBe` Right (Nothing, 1)
+        decodeDirect (thenByte (lookAheadE left)) input `shouldBe` Right (Left 1, 1)
+        decodeDirect (thenByte (lookAheadM (Just <$> getWord8))) input `shouldBe` Right (Just 1, 2)
+        decodeDirect (thenByte (lookAheadE right)) input `shouldBe` Right (Right 1, 2)
+        decodeDirect (thenByte (lookAhead getWord8)) input `shouldBe` Right (1, 1)
+        Cereal.runGet (getDirect (thenByte (lookAheadM nothing))) input `shouldBe` Right (Nothing, 1)
+        Cereal.runGet (getDirect (thenByte (lookAheadE left))) input `shouldBe` Right (Left 1, 1)
       it "getByteString gives a copy that holds no part of the input, in decodeDirect and in getDirect" $ do
         let input = B.pack [1 .. 100]
             tenAfterOne :: (MonadGet m) => m ByteString
@@ -128,23 +147,24 @@ spec = do
         Box arbitraryHash512,
         Box arbitraryVarInt,
         Box arbitraryOutPoint,
-        Box (arbitraryTxIn =<< arbitraryNetwork),
-        Box (arbitraryTxOut =<< arbitraryNetwork),
-        Box (arbitraryTx =<< arbitraryNetwork),
+        Box (arbitraryTxIn btc),
+        Box (arbitraryTxOut btc),
+        Box (arbitraryTx btc),
         Box arbitraryBlockHeader,
-        Box (arbitraryBlock =<< arbitraryNetwork),
-        Box (arbitraryAddress =<< arbitraryNetwork)
+        Box (arbitraryBlock btc),
+        Box (arbitraryAddress btc),
+        Box (arbitraryAddress bch)
       ]
   describe "Functions that write a value to hash or to measure it" $ do
     prop "encodeSerial and decodeSerial of a transaction, compiled for it" $
-      forAll (arbitraryTx =<< arbitraryNetwork) $ \tx -> do
+      forAll (arbitraryTx btc) $ \tx -> do
         encodeSerial tx `shouldBe` runPutS (serialize tx)
         decodeSerial (runPutS (serialize tx)) `shouldBe` Right tx
         decodeTx (runPutS (serialize tx)) `shouldBe` Right tx
         decodeTx (runPutS (serialize tx) <> B.singleton 0) `shouldBe` Left trailing
     -- a script that kept its bytes would keep a whole block in memory
     prop "a transaction read from bytes holds none of them: its scripts and witness items are copies" $
-      forAll (arbitraryTx =<< arbitraryNetwork) $ \tx -> do
+      forAll (arbitraryTx btc) $ \tx -> do
         let bytes = runPutS (serialize tx)
         forM_ [decodeTx bytes, Cereal.decode bytes, decodeSerial bytes] $ \result -> do
           decoded <- either fail return result
@@ -154,13 +174,13 @@ spec = do
         encodeSerial o `shouldBe` runPutS (serialize o)
         decodeSerial (runPutS (serialize o)) `shouldBe` Right o
     prop "txHash is the double SHA-256 of the transaction without its witness" $
-      forAll (arbitraryTx =<< arbitraryNetwork) $ \tx ->
+      forAll (arbitraryTx btc) $ \tx ->
         txHash tx === TxHash (reference (runPutS (serialize (stripped tx))))
     prop "txWitnessHash is the double SHA-256 of the whole transaction" $
-      forAll (arbitraryTx =<< arbitraryNetwork) $ \tx ->
+      forAll (arbitraryTx btc) $ \tx ->
         txWitnessHash tx === TxHash (reference (runPutS (serialize tx)))
     prop "txWeight is three times the size without the witness plus the size with it" $
-      forAll (arbitraryTx =<< arbitraryNetwork) $ \tx ->
+      forAll (arbitraryTx btc) $ \tx ->
         txWeight tx
           === 3 * B.length (runPutS (serialize (stripped tx))) + B.length (runPutS (serialize tx))
     prop "headerHash is the double SHA-256 of the header" $

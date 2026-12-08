@@ -126,6 +126,8 @@ tests:
       # 2.10.0 has evalSpec and runSpecForest, which the spec of the identity
       # helpers runs them with
       - hspec >= 2.10.0
+      # modifyConfig, with which test/SpecHook.hs sets the cases of a property
+      - hspec-core >= 2.10.0
       - HUnit >= 1.6.0.0
       - QuickCheck >= 2.13.2
       - lens-aeson >= 1.1

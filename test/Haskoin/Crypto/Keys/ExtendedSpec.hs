@@ -65,10 +65,11 @@ identityTests =
           JsonBox arbitraryParsedPath,
           JsonBox arbitraryFingerprint
         ],
+      -- the forms of an extended key read the version bytes of the network,
+      -- the same code on every network
       marshalJsonTests =
-        [ MarshalJsonBox $ (,) <$> arbitraryNetwork <*> arbitraryXPrvKey,
-          MarshalJsonBox $
-            (,) <$> arbitraryNetwork <*> arbitraryXPubKey
+        [ MarshalJsonBox $ (,) btc <$> arbitraryXPrvKey,
+          MarshalJsonBox $ (,) btc <$> arbitraryXPubKey
         ],
       serialTests =
         [ SerialBox arbitraryDerivPath,
@@ -77,24 +78,14 @@ identityTests =
           SerialBox arbitraryFingerprint
         ],
       marshalTests =
-        [ MarshalBox $ (,) <$> arbitraryNetwork <*> arbitraryXPrvKey,
-          MarshalBox $
-            (,) <$> arbitraryNetwork <*> arbitraryXPubKey
+        [ MarshalBox $ (,) btc <$> arbitraryXPrvKey,
+          MarshalBox $ (,) btc <$> arbitraryXPubKey
         ]
     }
 
 spec :: Spec
 spec = do
   testIdentity $ identityTests
-  describe "Custom identity tests" $ do
-    prop "encodes and decodes extended private key" $
-      forAll arbitraryNetwork $ \net ->
-        forAll arbitraryXPrvKey $
-          customCerealID (marshalGet net) (marshalPut net)
-    prop "encodes and decodes extended public key" $
-      forAll arbitraryNetwork $ \net ->
-        forAll arbitraryXPubKey $
-          customCerealID (marshalGet net) (marshalPut net)
   describe "bip32 subkey derivation vector 1" $ vectorSpec m1 vector1
   describe "bip32 subkey derivation vector 2" $ vectorSpec m2 vector2
   describe "bip32 subkey derivation vector 3" $ vectorSpec m3 vector3

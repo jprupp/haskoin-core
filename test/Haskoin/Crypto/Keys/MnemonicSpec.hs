@@ -43,20 +43,11 @@ spec =
     it "mnemonic sentence to seed" mnemonicToSeedTest
     it "mnemonic sentence with invalid checksum" fromMnemonicInvalidTest
     it "empty mnemonic sentence is invalid" $ sequence_ [emptyMnemonicTest]
-    it "generate 12 words" $ property toMnemonic128
-    it "generate 15 words" $ property toMnemonic160
-    it "generate 24 words" $ property toMnemonic256
     it "refuses 64 bytes of entropy" $ property toMnemonic512
-    it "generate any allowed number of words" toMnemonicVar
+    it "generates the number of words of each length of entropy" toMnemonicVar
     it "refuses entropy below 16 bytes" toMnemonicTooShort
-    it "encode and decode 128-bit entropy" $ property fromToMnemonic128
-    it "encode and decode 160-bit entropy" $ property fromToMnemonic160
-    it "encode and decode 256-bit entropy" $ property fromToMnemonic256
-    it "encode and decode n-bit entropy" fromToMnemonicVar
-    it "convert 128-bit mnemonic to seed" $ property mnemonicToSeed128
-    it "convert 160-bit mnemonic to seed" $ property mnemonicToSeed160
-    it "convert 256-bit mnemonic to seed" $ property mnemonicToSeed256
-    it "convert n-bit mnemonic to seed" mnemonicToSeedVar
+    it "encodes and decodes entropy of each length" fromToMnemonicVar
+    it "converts a sentence of each length to a seed" mnemonicToSeedVar
     it "get bits" $ property getBitsByteCount
     it "get end bits" $ property getBitsEndBits
     it "passes the Trezor vectors" trezorVectorTests
@@ -683,36 +674,6 @@ binWordsToBS = foldr f BS.empty
 
 {- Encode mnemonic -}
 
-toMnemonic128 :: (Word64, Word64) -> Bool
-toMnemonic128 (a, b) = l == 12
-  where
-    bs = encode a `BS.append` encode b
-    l =
-      length
-        . T.words
-        . fromRight (error "Could not decode mnemonic senttence")
-        $ toMnemonic bs
-
-toMnemonic160 :: (Word32, Word64, Word64) -> Bool
-toMnemonic160 (a, b, c) = l == 15
-  where
-    bs = BS.concat [encode a, encode b, encode c]
-    l =
-      length
-        . T.words
-        . fromRight (error "Could not decode mnemonic sentence")
-        $ toMnemonic bs
-
-toMnemonic256 :: (Word64, Word64, Word64, Word64) -> Bool
-toMnemonic256 (a, b, c, d) = l == 24
-  where
-    bs = BS.concat [encode a, encode b, encode c, encode d]
-    l =
-      length
-        . T.words
-        . fromRight (error "Could not decode mnemonic sentence")
-        $ toMnemonic bs
-
 -- 64 bytes of entropy are above the 32 bytes BIP39 allows.
 toMnemonic512 ::
   ((Word64, Word64, Word64, Word64), (Word64, Word64, Word64, Word64)) -> Bool
@@ -738,15 +699,16 @@ toMnemonicTooShort =
     toMnemonic (binWordsToBS ls)
       == Left "toMnemonic: minimum entropy is 16 bytes (128 bits)"
 
--- | Entropy of 16 to 32 bytes in steps of 4 bytes, the sizes BIP39 allows.
-allowedEntropy :: Gen BS.ByteString
-allowedEntropy = do
-  n <- choose (4, 8)
-  binWordsToBS <$> vectorOf n (arbitrary :: Gen Word32)
+-- | A property of entropy of each length that BIP39 allows, 16 to 32 bytes
+-- in steps of 4: each length has a checksum of its own number of bits, and
+-- a random length would miss some in a few cases.
+onEveryLength :: (BS.ByteString -> Bool) -> Property
+onEveryLength law =
+  conjoin [forAll (binWordsToBS <$> vectorOf n (arbitrary :: Gen Word32)) law | n <- [4 .. 8]]
 
 -- Every 32 bits of entropy add one checksum bit, and every 11 bits give a word.
 toMnemonicVar :: Property
-toMnemonicVar = forAll allowedEntropy $ \bs ->
+toMnemonicVar = onEveryLength $ \bs ->
   let bl = BS.length bs
       wc = (bl * 8 + bl `div` 4) `div` 11
       l =
@@ -758,35 +720,8 @@ toMnemonicVar = forAll allowedEntropy $ \bs ->
 
 {- Encode/Decode -}
 
-fromToMnemonic128 :: (Word64, Word64) -> Bool
-fromToMnemonic128 (a, b) = bs == bs'
-  where
-    bs = encode a `BS.append` encode b
-    bs' =
-      fromRight
-        (error "Could not decode mnemonic entropy")
-        (fromMnemonic =<< toMnemonic bs)
-
-fromToMnemonic160 :: (Word32, Word64, Word64) -> Bool
-fromToMnemonic160 (a, b, c) = bs == bs'
-  where
-    bs = BS.concat [encode a, encode b, encode c]
-    bs' =
-      fromRight
-        (error "Could not decode mnemonic entropy")
-        (fromMnemonic =<< toMnemonic bs)
-
-fromToMnemonic256 :: (Word64, Word64, Word64, Word64) -> Bool
-fromToMnemonic256 (a, b, c, d) = bs == bs'
-  where
-    bs = BS.concat [encode a, encode b, encode c, encode d]
-    bs' =
-      fromRight
-        (error "Could not decode mnemonic entropy")
-        (fromMnemonic =<< toMnemonic bs)
-
 fromToMnemonicVar :: Property
-fromToMnemonicVar = forAll allowedEntropy $ \bs ->
+fromToMnemonicVar = onEveryLength $ \bs ->
   fromRight
     (error "Could not decode mnemonic entropy")
     (fromMnemonic =<< toMnemonic bs)
@@ -794,38 +729,8 @@ fromToMnemonicVar = forAll allowedEntropy $ \bs ->
 
 {- Mnemonic to seed -}
 
-mnemonicToSeed128 :: (Word64, Word64) -> Bool
-mnemonicToSeed128 (a, b) = l == 64
-  where
-    bs = encode a `BS.append` encode b
-    seed =
-      fromRight
-        (error "Could not decode mnemonic seed")
-        (mnemonicToSeed "" =<< toMnemonic bs)
-    l = BS.length seed
-
-mnemonicToSeed160 :: (Word32, Word64, Word64) -> Bool
-mnemonicToSeed160 (a, b, c) = l == 64
-  where
-    bs = BS.concat [encode a, encode b, encode c]
-    seed =
-      fromRight
-        (error "Could not decode mnemonic seed")
-        (mnemonicToSeed "" =<< toMnemonic bs)
-    l = BS.length seed
-
-mnemonicToSeed256 :: (Word64, Word64, Word64, Word64) -> Bool
-mnemonicToSeed256 (a, b, c, d) = l == 64
-  where
-    bs = BS.concat [encode a, encode b, encode c, encode d]
-    seed =
-      fromRight
-        (error "Could not decode mnemonic seed")
-        (mnemonicToSeed "" =<< toMnemonic bs)
-    l = BS.length seed
-
 mnemonicToSeedVar :: Property
-mnemonicToSeedVar = forAll allowedEntropy $ \bs ->
+mnemonicToSeedVar = onEveryLength $ \bs ->
   BS.length
     ( fromRight
         (error "Could not decode mnemonic seed")
