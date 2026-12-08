@@ -9,6 +9,7 @@
 module Haskoin.UtilSpec (spec) where
 
 import Control.Exception (evaluate)
+import Control.Monad (forM_)
 import Data.Aeson
 import Data.Aeson.Encoding (encodingToLazyByteString)
 import Data.ByteString (ByteString)
@@ -24,16 +25,16 @@ import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.Int (Int32, Int64)
 import Data.IntMap qualified as IntMap
-import Data.List (isInfixOf, permutations)
+import Data.List (isInfixOf, permutations, subsequences)
 import Data.Maybe
 import Data.Sequence qualified as Seq
 import Data.Serialize qualified as S
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
 import Data.Word (Word8)
 import Haskoin.Crypto
-import Control.Monad (forM_)
 import Haskoin.Network.Constants (allNets, btc)
 import Haskoin.Network.Data (Network)
 import Haskoin.Util
@@ -49,7 +50,8 @@ spec =
   describe "utility functions" $ do
     -- eight values: each of them, rather than a random few
     it "reads back what Show writes of every network" $
-      forM_ allNets $ \net -> (read (show net) :: Network) `shouldBe` net
+      forM_ allNets $
+        \net -> (read (show net) :: Network) `shouldBe` net
 
     describe "Integers and bytes" $ do
       it "integerToBS writes big-endian bytes without leading zeros, and zero as one byte" $ do
@@ -80,7 +82,8 @@ spec =
         integerToBS 340282366920938463463374607431768211457 `shouldBe` "\x01" <> B.replicate 15 0 <> "\x01"
         integerToBS 5753854965885600108575829560559299546819203860 `shouldBe` B.pack [1 .. 20]
       prop "bsToInteger reads bytes of any length as the number they spell" $
-        forAll arbitraryBS $ \bs -> bsToInteger bs === numberOf bs
+        forAll arbitraryBS $
+          \bs -> bsToInteger bs === numberOf bs
       prop "integerToBS writes the hex digits of a number, two for each byte" $
         forAll arbitraryBS $ \bs ->
           let digits = showHex (numberOf bs) ""
@@ -109,6 +112,72 @@ spec =
         decodeHex " 00" `shouldBe` Nothing
         decodeHex "00 " `shouldBe` Nothing
         decodeHexLazy "abc" `shouldBe` Nothing
+      -- These edges are the specification of the decoder. They were checked
+      -- against base16 2.0, which the library decoded with until 4.0.0.
+      describe "decodeHex at its edges" $ do
+        it "decodes nothing to nothing, and refuses a single digit" $ do
+          decodeHex "" `shouldBe` Just ""
+          decodeHex "0" `shouldBe` Nothing
+          decodeHex "f" `shouldBe` Nothing
+          decodeHex "F" `shouldBe` Nothing
+        it "refuses an odd number of digits, however long" $ do
+          decodeHex "abc" `shouldBe` Nothing
+          decodeHex (T.replicate 99 "a") `shouldBe` Nothing
+          decodeHex (T.replicate 200001 "0") `shouldBe` Nothing
+        it "takes each digit in lower case, in upper case, and both mixed" $ do
+          decodeHex "0123456789abcdef" `shouldBe` Just "\x01\x23\x45\x67\x89\xab\xcd\xef"
+          decodeHex "0123456789ABCDEF" `shouldBe` Just "\x01\x23\x45\x67\x89\xab\xcd\xef"
+          decodeHex "aBcDeF" `shouldBe` Just "\xab\xcd\xef"
+          decodeHex "Ab" `shouldBe` Just "\xab"
+          decodeHex "fA" `shouldBe` Just "\xfa"
+          decodeHex "09afAF" `shouldBe` Just "\x09\xaf\xaf"
+          decodeHex "00ff" `shouldBe` Just "\x00\xff"
+        it "refuses each character next to the ranges 0-9, a-f and A-F, in either half of a byte" $
+          forM_ ("/:@G`g" :: String) $ \c -> do
+            decodeHex (T.pack [c, '0']) `shouldBe` Nothing
+            decodeHex (T.pack ['0', c]) `shouldBe` Nothing
+        it "reads every character up to U+017F, in either half of a byte, as a digit or not" $
+          forM_ ['\0' .. '\x17f'] $ \c -> do
+            decodeHex (T.pack [c, '0']) `shouldBe` (\d -> B.singleton (d * 16)) <$> digitValue c
+            decodeHex (T.pack ['0', c]) `shouldBe` B.singleton <$> digitValue c
+        it "refuses a bad digit at the start, in the middle and at the end, in either half of a byte" $ do
+          let good = "0123456789abcdefABCDEF00" :: String
+          forM_ [0, 1, 10, 11, length good - 2, length good - 1] $ \i ->
+            forM_ ("g /\0" :: String) $ \c ->
+              decodeHex (T.pack (take i good <> [c] <> drop (i + 1) good)) `shouldBe` Nothing
+        it "refuses characters that are not ASCII, of an odd or an even length in UTF-8" $ do
+          -- U+00E9 is two bytes in UTF-8, so the first text is three bytes
+          -- long, and the second, four
+          decodeHex "\xe9\&0" `shouldBe` Nothing
+          decodeHex "\xe9\xe9" `shouldBe` Nothing
+          -- the characters whose code is a byte of hex, written as text
+          decodeHex "\xab\xcd" `shouldBe` Nothing
+          -- digits of other scripts: fullwidth, Arabic-Indic, Devanagari
+          decodeHex "\xff10\xff41" `shouldBe` Nothing
+          decodeHex "\x0660\x0661" `shouldBe` Nothing
+          decodeHex "\x0966\x0967" `shouldBe` Nothing
+          -- four bytes in UTF-8
+          decodeHex "\x1f600" `shouldBe` Nothing
+          decodeHex ("00" <> "\x1f600" <> "00") `shouldBe` Nothing
+        it "decodes a megabyte, and refuses it with a bad digit at its end" $ do
+          let big = B.pack (take 1000000 (cycle [0 .. 255]))
+              digits = encodeHex big
+          decodeHex digits `shouldBe` Just big
+          decodeHex (T.toUpper digits) `shouldBe` Just big
+          decodeHex (T.init digits <> "g") `shouldBe` Nothing
+          decodeHex (T.init digits <> "\xe9") `shouldBe` Nothing
+        it "decodeHexLazy gives what decodeHex gives on the joined text, however it is cut in chunks" $
+          forM_ lazyHexCases $ \s ->
+            forM_ (chunkings s) $ \chunks ->
+              decodeHexLazy (TL.fromChunks chunks) `shouldBe` BL.fromStrict <$> decodeHex s
+        it "decodeHexLazy decodes a megabyte in chunks of odd lengths" $ do
+          let big = B.pack (take 1000000 (cycle [0 .. 255]))
+              digits = encodeHex big
+              pieces t
+                | T.null t = []
+                | otherwise = let (h, r) = T.splitAt 333 t in h : pieces r
+          decodeHexLazy (TL.fromChunks (pieces digits)) `shouldBe` Just (BL.fromStrict big)
+          decodeHexLazy (TL.fromChunks (pieces (T.init digits <> "G"))) `shouldBe` Nothing
       it "hexEncoding is a JSON string of hex, and hexBuilder the hex alone" $ do
         encodingToLazyByteString (hexEncoding "\xab\xcd") `shouldBe` "\"abcd\""
         toLazyByteString (hexBuilder "\xab\xcd") `shouldBe` "abcd"
@@ -422,6 +491,35 @@ numberOf = B.foldl' (\n byte -> n * 256 + toInteger byte) 0
 
 fromToHex :: ByteString -> Bool
 fromToHex bs = decodeHex (encodeHex bs) == Just bs
+
+-- | The value of a hex digit, worked out here without a table, or 'Nothing'
+-- for a character that is not one.
+digitValue :: Char -> Maybe Word8
+digitValue c
+  | c >= '0' && c <= '9' = Just (fromIntegral (fromEnum c - fromEnum '0'))
+  | c >= 'a' && c <= 'f' = Just (fromIntegral (fromEnum c - fromEnum 'a' + 10))
+  | c >= 'A' && c <= 'F' = Just (fromIntegral (fromEnum c - fromEnum 'A' + 10))
+  | otherwise = Nothing
+
+-- | Texts for the chunks of 'decodeHexLazy': good hex of even and odd
+-- lengths, a bad digit, and characters that are not ASCII, which take two
+-- or four bytes in UTF-8 and so change whether a chunk has an even length.
+lazyHexCases :: [T.Text]
+lazyHexCases =
+  ["", "a", "ab", "abc", "abcd", "abcde", "0aF9b8", "0g", "g0", "a\xe9", "\xe9\&0", "ab\xe9\&0", "00\x1f600\&00"]
+
+-- | Every way to cut a text into chunks, empty chunks included between the
+-- pieces and at both ends.
+chunkings :: T.Text -> [[T.Text]]
+chunkings t =
+  [ withEmpty pieces
+  | cuts <- subsequences [1 .. T.length t - 1],
+    let pieces = cutAt 0 cuts t,
+    withEmpty <- [id, ("" :), (<> [""]), concatMap (\p -> [p, ""])]
+  ]
+  where
+    cutAt _ [] rest = [rest]
+    cutAt done (c : cs) rest = let (h, r) = T.splitAt (c - done) rest in h : cutAt c cs r
 
 testUpdateIndex :: [Int] -> Int -> Int -> Bool
 testUpdateIndex xs v i =

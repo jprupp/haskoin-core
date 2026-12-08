@@ -1,7 +1,7 @@
 {-# LANGUAGE BangPatterns #-}
-{-# LANGUAGE CPP #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MagicHash #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 
 -- |
@@ -82,13 +82,11 @@ import Data.Aeson.Types
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Base16
 import Data.ByteString.Builder
 import Data.ByteString.Builder.Prim qualified as BP
 import Data.ByteString.Builder.Prim.Internal qualified as BPI
 import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as LB
-import Data.ByteString.Lazy.Base16 qualified as LB16
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe qualified as BU
@@ -99,14 +97,20 @@ import Data.IntMap (IntMap)
 import Data.IntMap qualified as IntMap
 import Data.Serialize qualified as S
 import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Array qualified as TA
 import Data.Text.Encoding qualified as T
+import Data.Text.Internal qualified as TI
 import Data.Text.Lazy qualified as LT
-import Data.Text.Lazy.Encoding qualified as LT
 import Data.Word
 import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
+import GHC.Exts (indexWord8OffAddr#, word2Int#, word8ToWord#)
+import GHC.ForeignPtr (unsafeWithForeignPtr)
 import GHC.Num (integerLog2, integerToNatural)
+import GHC.Word (Word8 (W8#))
 import Numeric.Natural (Natural)
+import System.IO.Unsafe (unsafeDupablePerformIO)
 
 -- ByteString helpers
 
@@ -193,7 +197,10 @@ pokeBigEndian ptr count n
 -- get its speed.
 --
 -- The benchmark of this package measures every function below at both
--- levels, next to what version 1.6.0 did. The README says how to run it.
+-- levels. The README says how to run it. Version 4.0.0 dropped base16, the
+-- reference of the encoders and the decoders there until then; its last run,
+-- twice at each level, timed 'encodeHex' at 0.31 to 0.54 of base16's time
+-- (0.46 to 0.54 on 250 bytes) and 'encodeHexLazy' at 0.29 to 0.52.
 
 -- | JSON string of the hex of bytes, in lowercase.
 --
@@ -289,24 +296,140 @@ pokeHex :: Ptr Word8 -> Word8 -> IO ()
 pokeHex out w = BPI.runF BP.word8HexFixed w out
 {-# INLINE pokeHex #-}
 
--- | Bytes from their hex, in lowercase or uppercase. 'Nothing' for text that
--- is not hex, or that has an odd number of digits.
+-- | Bytes from their hex, in lowercase, uppercase or both mixed. 'Nothing'
+-- for text with an odd number of digits, or with any character that is not
+-- one of @0-9@, @a-f@ and @A-F@: a space, a sign, a prefix @0x@ and a digit
+-- of another script are refused. The empty text is the empty string.
+--
+-- This is the behaviour of base16 2.0, which this function called until
+-- 4.0.0, and its specs check each edge of it. The decoder is the package's
+-- own so that it builds with the libraries that a distribution packages,
+-- which base16 is not one of, and because it is faster: base16 read the
+-- input twice, once to check it and once to decode it, and copied the text
+-- into a string of bytes before either.
+--
+-- Here the loop reads the UTF-8 bytes of the text where they are, and
+-- allocates the result once, at half their length. It looks up the value
+-- of each character in a table of 256 entries that marks
+-- every byte that is not a digit with 0xff, and writes each pair of values
+-- as a byte without looking at them. It keeps the bitwise or of every value
+-- it looked up, and only once the loop has ended does that tell whether a
+-- character was not a digit. So the loop has no branch for the data, and
+-- the bytes of a character that is not ASCII, all 0x80 or above, are
+-- refused as any other.
+--
+-- The table is a literal of the program, at a fixed address, as the table
+-- of bytestring that 'encodeHex' takes its digits from: GHC reads it in
+-- place at @-O1@ as at @-O2@ (see the note on hex above). Two tables of
+-- 16-bit entries, one with the high digit already shifted, were as fast but
+-- depend on the byte order of the machine; reading eight digits as one word
+-- gained nothing measurable. Neither was worth its code.
+--
+-- Against base16 2.0, parse and decode as 3.0.1 did, in the same run of the
+-- benchmark of this package, twice at each level, this function took this
+-- share of base16's time:
+--
+-- >          32 B         250 B        1 MB
+-- > -O1   0.16 - 0.18   0.14 - 0.16   0.14 - 0.15
+-- > -O2   0.32 - 0.33   0.55 - 0.58   0.53 - 0.85
+--
+-- 250 bytes took about 250 ns, a megabyte 0.85 ms, at either level. base16
+-- is faster at @-O2@ because its loop is inlined into the caller, and so
+-- compiled at the caller's level.
 decodeHex :: Text -> Maybe ByteString
-decodeHex t =
-  case parseBase16 u8 of
-    Right b16 -> Just $ decodeBase16 b16
-    Left _ -> Nothing
+decodeHex (TI.Text arr off len)
+  | odd len = Nothing
+  | len == 0 = Just B.empty
+  | otherwise = unsafeDupablePerformIO $ do
+      fp <- BI.mallocByteString n
+      seen <- unsafeWithForeignPtr fp $ \out -> decodeHexLoop arr off n out
+      return $! if seen > 0x0f then Nothing else Just (BI.BS fp n)
   where
-    u8 = T.encodeUtf8 t
+    n = len `quot` 2
 
--- | Decode string of human-readable hex characters.
-decodeHexLazy :: LT.Text -> Maybe LB.ByteString
-decodeHexLazy t =
-  case LB16.parseBase16 u8 of
-    Right b16 -> Just $ LB16.decodeBase16 b16
-    Left _ -> Nothing
+-- | Decode @n@ bytes from the @2 * n@ bytes of hex at an offset of an
+-- array, and give the bitwise or of the values of all the digits: above
+-- 0x0f when a byte was not a digit, and then what was written is garbage.
+--
+-- The values and their or are kept in a machine word, and cut to a byte
+-- only where a byte is written. With the or kept in a 'Word8', the loop
+-- took twice as long at @-O1@: GHC cut the or to eight bits at every step.
+decodeHexLoop :: TA.Array -> Int -> Int -> Ptr Word8 -> IO Word
+decodeHexLoop arr off n out = go 0 off 0
   where
-    u8 = LT.encodeUtf8 t
+    go !i !j !seen
+      | i >= n = return seen
+      | otherwise = do
+          let high = digit (TA.unsafeIndex arr j)
+              low = digit (TA.unsafeIndex arr (j + 1))
+          pokeByteOff out i (fromIntegral (high `unsafeShiftL` 4 .|. low) :: Word8)
+          go (i + 1) (j + 2) (seen .|. high .|. low)
+    digit = fromIntegral . hexDigitValue :: Word8 -> Word
+{-# INLINE decodeHexLoop #-}
+
+-- | The value of a hex digit from the byte of its ASCII character, or 0xff
+-- for a byte that is not a digit.
+--
+-- The table has an entry for each byte: the value of the digit at the bytes
+-- of @0-9@, @A-F@ and @a-f@, and 0xff elsewhere. It is a primitive string
+-- literal, which GHC keeps at a fixed address in the program, so a lookup is
+-- one load from memory with nothing to find first.
+hexDigitValue :: Word8 -> Word8
+hexDigitValue (W8# w) =
+  W8#
+    ( indexWord8OffAddr#
+        "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\xff\xff\xff\xff\xff\xff\
+        \\xff\x0a\x0b\x0c\x0d\x0e\x0f\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\x0a\x0b\x0c\x0d\x0e\x0f\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\
+        \\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"#
+        (word2Int# (word8ToWord# w))
+    )
+{-# INLINE hexDigitValue #-}
+
+-- | Bytes from lazy hex, as 'decodeHex' reads them from the text joined
+-- together: a chunk may end between the two digits of a byte, and the
+-- chunks of the text do not decide those of the result.
+--
+-- Each chunk is decoded where it is, without joining the text first, which
+-- base16 did. A chunk with an odd number of bytes leaves its last digit to
+-- be decoded with the first of the next chunk.
+--
+-- In the same runs as those of 'decodeHex', this took 0.42 to 0.55 of the
+-- time of base16 at @-O1@, and 0.47 to 0.58 at @-O2@, from 32 bytes to a
+-- megabyte, in one chunk, in the chunks of a serialized block, or in chunks
+-- of 100 bytes.
+decodeHexLazy :: LT.Text -> Maybe LB.ByteString
+decodeHexLazy = go [] . LT.toChunks
+  where
+    go done [] = Just (LB.fromChunks (reverse done))
+    go done (c : cs) = case T.unsnoc c of
+      Just (body, lastDigit)
+        | odd (utf8Length c) -> do
+            b <- decodeHex body
+            carry (b : done) lastDigit cs
+      _ -> do
+        b <- decodeHex c
+        go (b : done) cs
+    -- the first digit of a byte, and the chunks where its second is
+    carry _ _ [] = Nothing
+    carry done high (c : cs) = case T.uncons c of
+      Nothing -> carry done high cs
+      Just (low, rest) -> do
+        b <- decodeHex (T.pack [high, low])
+        go (b : done) (rest : cs)
+    utf8Length (TI.Text _ _ len) = len
 
 -- | Obtain 'Int' bits from beginning of 'ByteString'. Resulting 'ByteString'
 -- will be smallest required to hold that many bits, padded with zeroes to the

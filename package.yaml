@@ -37,7 +37,6 @@ library:
     - array >= 0.5.4.0
     # 4.20 is GHC 9.10, the first with RequiredTypeArguments, which idx needs
     - base >=4.20 && <5
-    - base16 >= 2.0
     - base64 >= 1.0
     - binary >= 0.8.8
     - bytes >= 0.17
@@ -63,7 +62,8 @@ library:
     - scientific >= 0.3.6.2
     - secp256k1-haskell >= 3.0.0 && < 3.1
     - string-conversions >= 0.4.0.1
-    - text >= 1.2.3.0
+    # 2.0 keeps text in UTF-8, which decodeHex reads in place
+    - text >= 2.0
     - time >= 1.9.3
     - unicode-data >= 0.2
     - unicode-transforms >= 0.4
@@ -156,7 +156,6 @@ benchmarks:
     dependencies:
       - aeson >= 1.4.6.0
       - base >= 4.20 && < 5
-      - base16 >= 2.0
       - binary >= 0.8.8
       - bytes >= 0.17
       - bytestring >= 0.11

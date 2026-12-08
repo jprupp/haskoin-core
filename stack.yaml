@@ -1,5 +1,8 @@
 resolver: nightly-2026-10-28
 extra-deps:
+  # No component of haskoin-core depends on base16. secp256k1-haskell 3.1.1
+  # needs version 2.0, and the snapshot has 1.0, which crypton takes. Drop
+  # this line with the move to secp256k1-haskell 3.1.2, which has no base16.
   - base16-2.0
   - secp256k1-haskell-3.0.0
   - podman-test-0.1.0

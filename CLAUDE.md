@@ -229,6 +229,8 @@ Read a file before any work on what its line names.
 - A new module: `stack build --dry-run` writes `haskoin-core.cabal` again in
   under a second, without a build. The file is tracked, so it is part of the
   change.
+- A string gap (a backslash at the end of a line) in a module with `{-# LANGUAGE CPP #-}`: cpp joins the lines
+  and the literal is silently wrong, as a table of `decodeHex` was. Drop CPP where no `#if` needs it.
 - A change of a function that a README example calls: nothing compiles
   the README. Copy the example into a `main` and build it with
   `stack exec -- ghc -O0`, then run it for the `-- =>` lines.

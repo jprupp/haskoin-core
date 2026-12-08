@@ -50,16 +50,13 @@ import Crypto.Hash (Context, RIPEMD160 (..), SHA256 (..), hashWith)
 import Crypto.Hash.IO (hashInternalContextSize, hashInternalFinalize, hashInternalInit, hashInternalUpdate)
 import Data.Aeson (ToJSON (toEncoding))
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, unsafeToEncoding)
-import Data.Base16.Types (extractBase16)
 import Data.Binary qualified as Binary
 import Data.Bits (shiftR, xor)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Base16 (encodeBase16)
 import Data.ByteString.Builder (Builder, char7, lazyByteStringHex, toLazyByteString, word8)
 import Data.ByteString.Lazy qualified as L
-import Data.ByteString.Lazy.Base16 qualified as L16
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as Short
 import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
@@ -72,7 +69,6 @@ import Data.Maybe (fromMaybe)
 import Data.Serialize qualified as Cereal
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Lazy qualified as LT
 import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Alloc (allocaBytesAligned)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
@@ -180,14 +176,20 @@ hexBenchmarks =
           nf (encodingToLazyByteString . hexEncoding) input
       | (name, input) <- lazyInputs
       ],
+    -- The references of these four were base16, which the package no
+    -- longer depends on: see "No reference" below.
     bgroup "encodeHex" $
-      [ versus ["hex", "encodeHex"] name (nf encodeHex160 input) (nf encodeHex input)
-      | (name, size) <- sizes,
-        let input = bytes 1 size
-      ],
+      [bench name (nf encodeHex (bytes 1 size)) | (name, size) <- sizes],
     bgroup "encodeHexLazy" $
-      [ versus ["hex", "encodeHexLazy"] name (nf encodeHexLazy160 input) (nf encodeHexLazy input)
-      | (name, input) <- lazyInputs
+      [bench name (nf encodeHexLazy input) | (name, input) <- lazyInputs],
+    bgroup "decodeHex" $
+      [ env (expecting name (Just raw) decodeHex (encodeHex raw)) $ bench name . nf decodeHex
+      | (name, size) <- sizes,
+        let raw = bytes 1 size
+      ],
+    bgroup "decodeHexLazy" $
+      [ env (expecting name (Just raw) decodeHexLazy (encodeHexLazy raw)) $ bench name . nf decodeHexLazy
+      | (name, raw) <- lazyInputs
       ],
     bgroup "hash" $
       [ versus ["hex", "hash"] "txHashToHex" (nf txHashToHex160 txid) (nf txHashToHex txid),
@@ -209,22 +211,21 @@ hexBuilder160 = lazyByteStringHex
 hexEncoding160 :: L.ByteString -> Encoding
 hexEncoding160 b = unsafeToEncoding (char7 '"' <> hexBuilder160 b <> char7 '"')
 
--- | 'encodeHex' of haskoin-core 1.6.0: the encoder of the base16 package.
-encodeHex160 :: ByteString -> Text
-encodeHex160 = extractBase16 . encodeBase16
+-- No reference: 'encodeHex', 'encodeHexLazy', 'decodeHex' and
+-- 'decodeHexLazy' were measured against base16 2.0, which haskoin-core 1.6.0
+-- encoded and 3.0.1 decoded with, until the package dropped it in 4.0.0. The
+-- ratios of that last run are recorded in the comments of the functions, in
+-- "Haskoin.Util.Helpers", and in the README.
 
--- | 'encodeHexLazy' of haskoin-core 1.6.0.
-encodeHexLazy160 :: L.ByteString -> LT.Text
-encodeHexLazy160 = extractBase16 . L16.encodeBase16
-
--- | 'txHashToHex' of haskoin-core 1.6.0: serialize the hash, reverse it and
--- write its hex.
+-- | 'txHashToHex' as haskoin-core 1.6.0 did it: serialize the hash, reverse
+-- it and write its hex. The hex was base16's, and is 'encodeHex' now, so
+-- this measures what the serializing and the reversing cost.
 txHashToHex160 :: TxHash -> Text
-txHashToHex160 (TxHash h) = encodeHex160 (B.reverse (runPutS (serialize h)))
+txHashToHex160 (TxHash h) = encodeHex (B.reverse (runPutS (serialize h)))
 
--- | 'blockHashToHex' of haskoin-core 1.6.0.
+-- | 'blockHashToHex' as haskoin-core 1.6.0 did it.
 blockHashToHex160 :: BlockHash -> Text
-blockHashToHex160 (BlockHash h) = encodeHex160 (B.reverse (runPutS (serialize h)))
+blockHashToHex160 (BlockHash h) = encodeHex (B.reverse (runPutS (serialize h)))
 
 txid :: TxHash
 txid = TxHash (doubleSHA256 (bytes 6 250))
@@ -552,7 +553,10 @@ sha256Benchmarks =
   | (name, size) <- [("32 B", 32), ("64 B", 64), ("80 B", 80), ("250 B", 250), ("1 MB", 1000000)],
     let input = bytes 80 size
   ]
-    <> [ versusNamed "crypton" ["sha256"] "doubleSHA256Pair"
+    <> [ versusNamed
+           "crypton"
+           ["sha256"]
+           "doubleSHA256Pair"
            (nf (uncurry pairCrypton) pair)
            (nf (uncurry doubleSHA256Pair) pair),
          versusNamed "crypton" ["sha256"] "addressHash" (nf addressHashCrypton key) (nf addressHash key),

@@ -207,7 +207,6 @@ library
     , aeson >=1.4.6.0
     , array >=0.5.4.0
     , base >=4.20 && <5
-    , base16 >=2.0
     , base64 >=1.0
     , binary >=0.8.8
     , bytes >=0.17
@@ -231,7 +230,7 @@ library
     , secp256k1-haskell >=3.0.0 && <3.1
     , split >=0.2.3.3
     , string-conversions >=0.4.0.1
-    , text >=1.2.3.0
+    , text >=2.0
     , time >=1.9.3
     , unicode-data >=0.2
     , unicode-transforms >=0.4
@@ -348,7 +347,6 @@ benchmark bench
   build-depends:
       aeson >=1.4.6.0
     , base >=4.20 && <5
-    , base16 >=2.0
     , binary >=0.8.8
     , bytes >=0.17
     , bytestring >=0.11
