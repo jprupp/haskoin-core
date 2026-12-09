@@ -21,7 +21,7 @@ import Haskoin
 import Control.Monad (forM_)
 import Data.Aeson (Value (..))
 import Haskoin.Store.Api.Binfo.Params (hash160Codec, natCodec)
-import Haskoin.Store.Api.Common (boundedCodec)
+import Haskoin.Store.Api.Common (boundedCodec, xPubDeriveCodec)
 import Haskoin.Store.Api.Params
 import Haskoin.Store.Data (DeriveType (..))
 import Haskoin.Store.WebCommon
@@ -43,7 +43,7 @@ spec = do
     agree "address" addressCodec (const anyAddress)
     agree "addresses" addressesCodec (const (listOf anyAddress))
     agree "xpub" xPubCodec (const arbitraryXPubKey)
-    agree "derive" deriveCodec (const (elements [DeriveNormal, DeriveP2SH, DeriveP2WPKH]))
+    agree "derive" deriveCodec (const (elements [minBound .. maxBound]))
     agree "start" (const startCodec) (const arbitraryStart)
     agree "offset" (const offsetCodec) (const (OffsetParam <$> arbitraryNatural))
     agree "limit" (const limitCodec) (const (LimitParam <$> arbitraryNatural))
@@ -59,6 +59,21 @@ spec = do
       (deriveCodec btc).render DeriveNormal `shouldBe` "legacy"
       (deriveCodec btc).parse "segwit" `shouldBe` Right DeriveP2WPKH
       isLeft ((deriveCodec bch).parse "segwit") `shouldBe` True
+    it "read and write taproot where there is SegWit, and refuse it elsewhere" $ do
+      forM_ [btc, btcTest4, btcRegTest] $ \net -> do
+        (deriveCodec net).parse "taproot" `shouldBe` Right DeriveP2TR
+        (deriveCodec net).render DeriveP2TR `shouldBe` "taproot"
+        (deriveCodec net).refuse DeriveP2TR `shouldBe` Nothing
+      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+        (deriveCodec net).parse "taproot" `shouldBe` Left "the network has no SegWit addresses"
+      (deriveCodec bch).refuse DeriveP2TR `shouldBe` Just "bch has no SegWit addresses"
+      (deriveCodec btc).parse "Taproot" `shouldBe` Left "not legacy, normal, compat, segwit or taproot"
+    it "read every kind as legacy on the routes of keys of a network without SegWit" $ do
+      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+        forM_ ["legacy", "normal", "compat", "segwit", "taproot"] $ \t ->
+          (xPubDeriveCodec net).parse t `shouldBe` Right DeriveNormal
+      (xPubDeriveCodec bch).parse "p2tr" `shouldBe` Left "not legacy, normal, compat, segwit or taproot: p2tr"
+      (xPubDeriveCodec btc).parse "taproot" `shouldBe` Right DeriveP2TR
     it "refuse an empty list, and a comma in a parameter of one value" $ do
       isLeft (txHashesCodec.parse "") `shouldBe` True
       isLeft (heightCodec.parse "1,2") `shouldBe` True
@@ -197,6 +212,7 @@ texts net gen = oneof [written, written >>= changed, joined, noise]
               "normal",
               "compat",
               "segwit",
+              "taproot",
               "1230768000",
               "1230768001",
               "18446744073709551615",

@@ -118,8 +118,10 @@ spec = do
       parse (marshalValue btc unspent) `shouldBe` Right unspent
       parse (with "address" (A.Number 12345) (marshalValue btc unspent)) `shouldSatisfy` failed
       parse (with "address" A.Null (marshalValue btc unspent)) `shouldSatisfy` (not . failed)
-    it "refuse a derivation type that they do not know" $
+    it "refuse a derivation type that they do not know" $ do
       (runGetS deserialize (B.singleton 9) :: Either String DeriveType) `shouldSatisfy` failed
+      -- the first tag after the last kind, taproot (3)
+      (runGetS deserialize (B.singleton 4) :: Either String DeriveType) `shouldSatisfy` failed
     it "say what is missing of a place in the chain" $
       (A.parseEither A.parseJSON (A.object ["height" A..= (1 :: Int)]) :: Either String BlockRef)
         `shouldSatisfy` either ("height and position" `isInfixOf`) (const False)

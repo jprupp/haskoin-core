@@ -16,6 +16,9 @@ P2SH redeem script, and their tests.
   through `p2shP2wpkhAddr` or `payToNestedScriptAddress`.
 - The native SegWit functions take no network: their address has no text
   without a Bech32 prefix. `addressToOutput` still gives its script.
+- The Taproot ones too (BIP 86, `xPubTaprootAddr` and the derive forms):
+  `Extended.hs` imports `taprootOutputKey`, and `p2trAddr` builds the
+  version 1 address total, since `OtherWitnessAddress` is not exported.
 
 ## Reading bytes
 
@@ -41,6 +44,12 @@ P2SH redeem script, and their tests.
   spend of a longer redeem script is `InputVerified` on Bitcoin Cash.
 
 ## Tests
+
+- The output script of an address: `addressToScriptBS`. `encodeSerial` of a
+  `ScriptOutput` or a `Script` writes the length first (`015120…`).
+- The addresses of an extended key against Bitcoin Core's descriptors
+  (`deriveaddresses`): `coreDerivationSpec` of `PsbtSpec`, in the pod of
+  the PSBT tests. Its node is regtest: export the key with `btcRegTest`.
 
 - A literal address text of a node, with no node running: the offline
   `bitcoin-tx` of Bitcoin Core or Bitcoin Cash Node, `-json -create

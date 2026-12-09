@@ -911,13 +911,18 @@ spec = do
          in (field bch script, field bch "\x51", field btc script)
               === (Just (A.toJSON (Just t)), Just A.Null, Nothing)
 
-  describe "Derivation types" $
-    it "are named legacy, compat and segwit, and read normal as legacy" $ do
-      map deriveTypeToText [DeriveNormal, DeriveP2SH, DeriveP2WPKH]
-        `shouldBe` ["legacy", "compat", "segwit"]
-      map textToDeriveType ["legacy", "normal", "compat", "segwit", "other", "Legacy"]
-        `shouldBe` map Just [DeriveNormal, DeriveNormal, DeriveP2SH, DeriveP2WPKH]
-          <> [Nothing, Nothing]
+  describe "Derivation types" $ do
+    it "are named legacy, compat, segwit and taproot, and read normal as legacy" $ do
+      map deriveTypeToText [minBound .. maxBound]
+        `shouldBe` ["legacy", "compat", "segwit", "taproot"]
+      map textToDeriveType ["legacy", "normal", "compat", "segwit", "taproot", "other", "Legacy", "p2tr"]
+        `shouldBe` map Just [DeriveNormal, DeriveNormal, DeriveP2SH, DeriveP2WPKH, DeriveP2TR]
+          <> [Nothing, Nothing, Nothing]
+    it "are the tags 0 to 3 in binary, in the order of the kinds" $
+      -- a store names the entries of its cache by these bytes: a kind
+      -- keeps its tag
+      map encodeSerial [DeriveNormal, DeriveP2SH, DeriveP2WPKH, DeriveP2TR]
+        `shouldBe` map B.singleton [0, 1, 2, 3]
 
   describe "Coin instance of Unspent" $
     it "reads the input kind from the output script" $

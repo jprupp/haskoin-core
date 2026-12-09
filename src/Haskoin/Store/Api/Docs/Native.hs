@@ -1529,7 +1529,7 @@ getEventStreamDoc =
             "list of addresses too long for a URL goes in messages after",
             "`quiet=true`, or, for the HTTP stream, in the form of a `POST`.",
             "",
-            "- **Keys.** `derive` is `legacy`, `compat` or `segwit`, as on the",
+            "- **Keys.** `derive` is `legacy`, `compat`, `segwit` or `taproot`, as on the",
             "  `/xpub` endpoints, and `legacy` when left out; ignored on a network",
             "  without SegWit, where every type is `legacy`. To watch one key under",
             "  several types of address, send a message for each. The server",
@@ -2167,8 +2167,8 @@ getEventStreamDeriveDoc =
   ParamText
     { about =
         prose
-          [ "Types of the addresses of `xpub`: `legacy`, `compat` or `segwit`,",
-            "one or several separated by commas. `legacy` when left out. On a",
+          [ "Types of the addresses of `xpub`: `legacy`, `compat`, `segwit` or",
+            "`taproot`, one or several separated by commas. `legacy` when left out. On a",
             "network without SegWit, such as Bitcoin Cash, every type is the",
             "legacy one, and the key is watched once."
           ]
@@ -2245,7 +2245,10 @@ xpubDeriveDoc =
             "- `compat`: SegWit nested in pay-to-script-hash (P2SH-P2WPKH), addresses",
             "  starting with `3`, as BIP 49 wallets use;",
             "- `segwit`: native SegWit (P2WPKH), addresses starting with `bc1q`, as BIP",
-            "  84 wallets use.",
+            "  84 wallets use;",
+            "- `taproot`: Taproot (P2TR) of a single key, addresses starting with `bc1p`,",
+            "  as BIP 86 wallets use: the key of each address, tweaked with no script",
+            "  tree, as Bitcoin Core's descriptor `tr(KEY)` gives it.",
             "",
             "An xpub does not record which kind its wallet uses, and each kind gives",
             "different addresses from the same key. When the wallet has no",
@@ -2254,8 +2257,8 @@ xpubDeriveDoc =
             "answering with an empty wallet.",
             "",
             "On a network without SegWit, such as BCH, the parameter is taken and",
-            "ignored: `compat` and `segwit` give the legacy addresses, the same",
-            "answer as `legacy` or no parameter, from the same entry of the cache.",
+            "ignored: `compat`, `segwit` and `taproot` give the legacy addresses, the",
+            "same answer as `legacy` or no parameter, from the same entry of the cache.",
             "Up to version 3.0.0 the `/xpub` endpoints refused them there, and the",
             "events and the Blockchain.info endpoints derived SegWit addresses that",
             "the network does not have."

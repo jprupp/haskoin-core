@@ -970,7 +970,7 @@ eventCommandJson =
           object
             [ field "type" watch,
               field "xpub" xPubSchema,
-              field "derive" (enum ["legacy", "compat", "segwit"])
+              field "derive" (enum ["legacy", "compat", "segwit", "taproot"])
             ],
         described "Set the Bloom filter of the connection" $
           object

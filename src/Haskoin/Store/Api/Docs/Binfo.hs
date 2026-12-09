@@ -91,7 +91,6 @@ module Haskoin.Store.Api.Docs.Binfo
   )
 where
 
-import Data.Text qualified as T
 import Haskoin.Store.Api.Docs
   ( OpDoc (..),
     ParamText (..),
@@ -1622,7 +1621,10 @@ xpubDeriveDoc =
             "- `compat`: SegWit nested in pay-to-script-hash (P2SH-P2WPKH), addresses",
             "  starting with `3`, as BIP 49 wallets use;",
             "- `segwit`: native SegWit (P2WPKH), addresses starting with `bc1q`, as BIP",
-            "  84 wallets use.",
+            "  84 wallets use;",
+            "- `taproot`: Taproot (P2TR) of a single key, addresses starting with `bc1p`,",
+            "  as BIP 86 wallets use: the key of each address, tweaked with no script",
+            "  tree, as Bitcoin Core's descriptor `tr(KEY)` gives it.",
             "",
             "An xpub does not record which kind its wallet uses, and each kind gives",
             "different addresses from the same key. When the wallet has no",
@@ -1631,8 +1633,8 @@ xpubDeriveDoc =
             "answering with an empty wallet.",
             "",
             "On a network without SegWit, such as BCH, the parameter is taken and",
-            "ignored: `compat` and `segwit` give the legacy addresses, the same",
-            "answer as `legacy` or no parameter, from the same entry of the cache.",
+            "ignored: `compat`, `segwit` and `taproot` give the legacy addresses, the",
+            "same answer as `legacy` or no parameter, from the same entry of the cache.",
             "Up to version 3.0.0 the `/xpub` endpoints refused them there, and the",
             "events and the Blockchain.info endpoints derived SegWit addresses that",
             "the network does not have."

@@ -35,6 +35,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Word (Word32, Word64, Word8)
+import Haskoin.Address (addrToText)
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -1054,12 +1055,17 @@ testKey label =
 -- transactions into its mempool. The library finalizes each into the same
 -- transaction. Two of the three keys of a multisig coin sign apart, and
 -- Bitcoin Core combines what they signed.
+--
+-- The same node derives the addresses of extended keys
+-- ('coreDerivationSpec'), which costs no other container.
 coreSigningSpec :: Spec
 coreSigningSpec =
-  describe ("Bitcoin Core " <> coreVersion <> " accepts the transactions of its PSBTs that the library signs") $
-    aroundNode withMiner $
-      forM_ kinds $ \(name, descriptor, signers) ->
-        it ("for a coin of " <> T.unpack name) $ \node -> signedByLibrary node name descriptor signers
+  describe ("Bitcoin Core " <> coreVersion) $
+    aroundNode withMiner $ do
+      describe "accepts the transactions of its PSBTs that the library signs" $
+        forM_ kinds $ \(name, descriptor, signers) ->
+          it ("for a coin of " <> T.unpack name) $ \node -> signedByLibrary node name descriptor signers
+      coreDerivationSpec
   where
     k1 = testKey "PSBT key 1"
     k2 = testKey "PSBT key 2"
@@ -1080,6 +1086,41 @@ coreSigningSpec =
       _ <- rpc node "createwallet" [Json.String "miner"]
       mine node 200
       return node
+
+-- | Bitcoin Core derives, from extended public keys, the addresses of each
+-- kind of a wallet of single keys that the library derives: its descriptors
+-- @pkh@, @sh(wpkh)@, @wpkh@ and @tr@ of @KEY\/chain\/*@, the last as BIP 86
+-- defines it (no script tree), against 'deriveAddrs',
+-- 'deriveCompatWitnessAddrs', 'deriveWitnessAddrs' and 'deriveTaprootAddrs'
+-- on both chains of three account keys.
+coreDerivationSpec :: SpecWith Node
+coreDerivationSpec =
+  it "derives from extended public keys the addresses of each kind that the library derives" $ \node ->
+    forM_ accounts $ \account ->
+      forM_ [idx 0, idx 1] $ \chain ->
+        forM_ kinds $ \(name, wrap, derive) -> do
+          let path = xPubExport btcRegTest account <> "/" <> T.pack (show (fromPathIndex chain)) <> "/*"
+          withSum <- textAt "descriptor" =<< rpc node "getdescriptorinfo" [Json.String (wrap path)]
+          fromNode <- rpc node "deriveaddresses" [Json.String withSum, Json.toJSON [0, count - 1]]
+          chainKey <- either fail return (pubSubKey account chain)
+          ours <- either fail return (derive chainKey (idx 0))
+          (name, fromNode)
+            `shouldBe` (name, Json.toJSON [addrToText btcRegTest a | (a, _, _) <- take count ours])
+  where
+    count = 5 :: Int
+    -- account keys of BIP 86 on a test network, m/86'/1'/0', of three seeds
+    accounts =
+      [ deriveXPubKey (either error id (derivePath ("m/86'/1'/0'" :: DerivPath) master))
+      | n <- [1 :: Int, 2, 3],
+        let seed = "Seed of the derivations of Bitcoin Core " <> encodeUtf8 (T.pack (show n))
+            master = either error id (makeXPrvKey seed)
+      ]
+    kinds =
+      [ ("pkh" :: Text, \k -> "pkh(" <> k <> ")", deriveAddrs),
+        ("sh(wpkh)", \k -> "sh(wpkh(" <> k <> "))", deriveCompatWitnessAddrs btcRegTest),
+        ("wpkh", \k -> "wpkh(" <> k <> ")", deriveWitnessAddrs),
+        ("tr", \k -> "tr(" <> k <> ")", deriveTaprootAddrs)
+      ]
 
 -- | The miner pays a coin to a descriptor. A wallet that watches the
 -- descriptor, without its keys, makes a PSBT that spends the coin. The

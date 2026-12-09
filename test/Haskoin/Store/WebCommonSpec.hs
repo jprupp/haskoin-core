@@ -68,6 +68,10 @@ spec = do
     it "is only normal on networks without SegWit" $ do
       encodeParam bch DeriveP2WPKH `shouldBe` Nothing
       encodeParam btc DeriveP2WPKH `shouldBe` Just ["segwit"]
+      encodeParam bch DeriveP2TR `shouldBe` Nothing
+      encodeParam btc DeriveP2TR `shouldBe` Just ["taproot"]
+      parseParam btc ["taproot"] `shouldBe` Just DeriveP2TR
+      parseParam bch ["taproot"] `shouldBe` (Nothing :: Maybe DeriveType)
 
   describe "Paths" $ do
     let addr = fromJust (textToAddr btc "1111111111111111111114oLvT2")

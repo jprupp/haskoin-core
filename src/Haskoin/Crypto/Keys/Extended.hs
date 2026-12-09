@@ -76,6 +76,7 @@ module Haskoin.Crypto.Keys.Extended
     xPubAddr,
     xPubWitnessAddr,
     xPubCompatWitnessAddr,
+    xPubTaprootAddr,
     xPubKeyHash,
     xPubExport,
     xPrvExport,
@@ -90,9 +91,11 @@ module Haskoin.Crypto.Keys.Extended
     deriveAddr,
     deriveWitnessAddr,
     deriveCompatWitnessAddr,
+    deriveTaprootAddr,
     deriveAddrs,
     deriveWitnessAddrs,
     deriveCompatWitnessAddrs,
+    deriveTaprootAddrs,
     deriveMSAddr,
     deriveMSAddrs,
     indicesFrom,
@@ -192,6 +195,7 @@ import Haskoin.Crypto.Keys.Extended.Internal
 import Haskoin.Crypto.Keys.Extended.PathIndex
 import Haskoin.Network.Data
 import Haskoin.Script.Standard
+import Haskoin.Transaction.Taproot (TaprootOutput (..), taprootOutputKey)
 import Haskoin.Util
 import Text.Read as Read
   ( Lexeme (Ident, Number, String),
@@ -531,6 +535,33 @@ xPubCompatWitnessAddr :: Network -> XPubKey -> Maybe Address
 xPubCompatWitnessAddr net xkey =
   p2shP2wpkhAddr net (xPubKeyHash xkey)
 
+-- | The Taproot address of an extended public key, as BIP 86 derives it for
+-- a wallet of single keys: the key of the extended key is the internal key,
+-- the output key is that key tweaked with the tagged hash @TapTweak@ of its
+-- x-only form and of no script tree (BIP 341), and the address is the
+-- witness version 1 program of the x-only output key ('p2trAddr'), written
+-- in Bech32m (BIP 350). Coins sent there are spent by the key path alone,
+-- with a Schnorr signature of the tweaked private key
+-- ('Haskoin.Transaction.Taproot.taprootOutputSecKey').
+--
+-- Use it for a wallet that follows BIP 86 (path @m\/86'\/0'\/0'@ on
+-- Bitcoin), as Bitcoin Core's descriptor @tr(KEY)@ does. Do not use it for
+-- a key that commits to scripts: the output key of a tree is another, and
+-- 'Haskoin.Transaction.Taproot.taprootOutputKey' gives it. Like the native
+-- SegWit address ('xPubWitnessAddr'), it takes no network: the address has
+-- no text on a network without a Bech32 prefix, such as Bitcoin Cash, where
+-- 'addrToText' gives 'Nothing'.
+--
+-- 'Left' where BIP 341 gives no output key: the tweak is not below the order
+-- of the curve, or the tweaked key is the point at infinity. The tweak is a
+-- SHA-256 hash, so this happens for about one key in 2^128, and no key is
+-- known that reaches it. There is then no address, and the function gives
+-- none rather than one of another kind; Bitcoin Core stops on an assertion
+-- there (@TaprootBuilder::Finalize@).
+xPubTaprootAddr :: XPubKey -> Either String Address
+xPubTaprootAddr xkey =
+  p2trAddr <$> taprootOutputKey TaprootOutput {internalKey = xkey.key, mast = Nothing}
+
 -- | HASH160 of the compressed public key of an extended public key: what a
 -- pay-to-public-key-hash, a P2WPKH and a nested P2SH-P2WPKH address of the
 -- key hold ('Haskoin.Address.p2pkhAddr', 'Haskoin.Address.p2wpkhAddr',
@@ -650,6 +681,16 @@ deriveCompatWitnessAddr net k i = do
   addr <- maybeToEither (noSegWit net) (xPubCompatWitnessAddr net key)
   return (addr, key.key)
 
+-- | Derive the Taproot address of BIP 86 from an extended public key and an
+-- index ('xPubTaprootAddr'), with the public key of the child, which is the
+-- internal key of the output. 'Left' as 'deriveAddr' gives it, and where
+-- the tweak gives no output key, about once in 2^128 keys.
+deriveTaprootAddr :: XPubKey -> PathIndex -> Either String (Address, PubKey)
+deriveTaprootAddr k i = do
+  key <- pubSubKey k i
+  addr <- xPubTaprootAddr key
+  return (addr, key.key)
+
 -- | The error for an address of SegWit on a network without it.
 noSegWit :: Network -> String
 noSegWit net = "No SegWit address on network " <> net.name
@@ -684,6 +725,20 @@ deriveCompatWitnessAddrs net k start = do
   -- lazy.
   _ <- maybeToEither (noSegWit net) (xPubCompatWitnessAddr net k)
   map (\((a, key), i) -> (a, key, i)) <$> childList k.depth (deriveCompatWitnessAddr net k) start
+
+-- | List of all Taproot addresses of BIP 86 derived from a public key, with
+-- the internal key of each, from an offset index to the last index. Fails
+-- and lists as 'deriveAddrs' does.
+--
+-- An index where the tweak gives no output key ('xPubTaprootAddr'), about
+-- once in 2^128 keys, is left out as an invalid child is: there is no
+-- address there to pay or to look for, and the list goes on with the next
+-- index, whose number it keeps. Like the list of children, it never puts an
+-- address of another kind in its place.
+deriveTaprootAddrs ::
+  XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+deriveTaprootAddrs k =
+  fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveTaprootAddr k)
 
 -- | Derive a pay-to-script-hash multisig address from a list of public keys,
 -- the number of required signatures /m/ and a derivation index. The

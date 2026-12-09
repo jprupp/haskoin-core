@@ -254,18 +254,23 @@ xPubCodec net =
     }
 
 -- | The type of the addresses derived from an extended public key
--- (@derive@): @legacy@ (or its old name @normal@), @compat@ or @segwit@.
--- On a network without SegWit only the legacy type is read, and another is
--- refused, as 'Haskoin.Store.WebCommon.encodeParam' refuses it.
+-- (@derive@): @legacy@ (or its old name @normal@), @compat@, @segwit@ or
+-- @taproot@. On a network without SegWit only the legacy type is read, and
+-- another is refused, as 'Haskoin.Store.WebCommon.encodeParam' refuses it:
+-- Taproot is a version of SegWit, and such a network has neither.
 deriveCodec :: Network -> Codec DeriveType
 deriveCodec net =
   Codec
     { name = "DeriveType",
       schema =
         described "The type of the addresses derived from the key; normal is an old name of legacy" $
-          enum (if net.segWit then ["legacy", "normal", "compat", "segwit"] else ["legacy", "normal"]),
+          enum
+            ( if net.segWit
+                then ["legacy", "normal", "compat", "segwit", "taproot"]
+                else ["legacy", "normal"]
+            ),
       parse = \t -> single t $ case textToDeriveType t of
-        Nothing -> Left "not legacy, normal, compat or segwit"
+        Nothing -> Left "not legacy, normal, compat, segwit or taproot"
         Just d
           | allowed d -> Right d
           | otherwise -> Left "the network has no SegWit addresses",

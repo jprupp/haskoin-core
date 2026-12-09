@@ -1,5 +1,7 @@
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TupleSections #-}
@@ -325,12 +327,14 @@ spec = do
       addr (deriveAddr deep (idx 0)) `shouldBe` tooDeep
       addr (deriveWitnessAddr deep (idx 0)) `shouldBe` tooDeep
       addr (deriveCompatWitnessAddr btc deep (idx 0)) `shouldBe` tooDeep
+      addr (deriveTaprootAddr deep (idx 0)) `shouldBe` tooDeep
     it "give an error value for the address below a path that ends at depth 255" $
       addr (derivePathAddr (atDepth 254 xpub1) (Deriv :/ idx 0) (idx 0)) `shouldBe` tooDeep
     it "give an error value for a list from a key at depth 255" $ do
       firstIndex (deriveAddrs deep (idx 0)) `shouldBe` tooDeep
       firstIndex (deriveWitnessAddrs deep (idx 0)) `shouldBe` tooDeep
       firstIndex (deriveCompatWitnessAddrs btc deep (idx 0)) `shouldBe` tooDeep
+      firstIndex (deriveTaprootAddrs deep (idx 0)) `shouldBe` tooDeep
       fmap (map snd . take 1) (pubSubKeys deep (idx 0)) `shouldBe` tooDeep
     it "give an error value for an address of SegWit on a network without it" $
       addr (deriveCompatWitnessAddr bch xpub1 (idx 0)) `shouldBe` Left "No SegWit address on network bch"
@@ -397,6 +401,38 @@ spec = do
       -- Bitcoin Cash has no witness: any miner can take coins sent there
       forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
         xPubCompatWitnessAddr net xpub1 `shouldBe` Nothing
+  describe "Taproot addresses of BIP 86" $ do
+    -- The vectors of BIP 86, from the account key m/86'/0'/0' down
+    it "the account key is the one of the vectors" $
+      fmap (xPubExport btc . deriveXPubKey) (derivePath ("m/86'/0'/0'" :: DerivPath) bip86Root)
+        `shouldBe` Right bip86AccountText
+    forM_ bip86Vectors $ \v ->
+      it ("deriveTaprootAddr gives the internal key, output key and address of m/86'/0'/0'/" <> v.path) $ do
+        (addr, internal) <- either fail return (deriveTaprootAddr (pubSubKey' bip86Account v.chain) (ix v.index))
+        encodeHex (exportXOnlyPubKey internal) `shouldBe` v.internal
+        -- the program of a Taproot address is the x-only output key
+        encodeHex (addressBytes addr) `shouldBe` v.output
+        fmap encodeHex (addressToScriptBS addr) `shouldBe` Just v.script
+        addrToText btc addr `shouldBe` Just v.address
+    it "xPubTaprootAddr gives the address of the first receiving key of the vectors" $
+      fmap (addrToText btc) (xPubTaprootAddr (fromJust (xPubImport btc bip86FirstText)))
+        `shouldBe` Right (Just "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr")
+    it "deriveTaprootAddrs lists the receiving addresses of the vectors with their index" $
+      map addressAndIndex (take 2 (right (deriveTaprootAddrs (pubSubKey' bip86Account 0) (idx 0))))
+        `shouldBe` [(Just v.address, v.index) | v <- bip86Vectors, v.chain == 0]
+    it "deriveTaprootAddrs lists children from the start index and ends at the last index" $ do
+      let list = right (deriveTaprootAddrs bip86Account (idx 0x7ffffffe))
+      map lst3 (take 3 list) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
+      -- the key of each entry is the internal key, the public key of the child
+      map (\(_, k, _) -> k) (take 1 list) `shouldBe` [(pubSubKey' bip86Account 0x7ffffffe).key]
+    it "a Taproot address has no text on a network without a Bech32 prefix" $
+      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+        fmap (addrToText net) (xPubTaprootAddr xpub1) `shouldBe` Right Nothing
+    it "p2trAddr writes the x-only output key as a program of witness version 1" $ do
+      let key = (pubSubKey' bip86Account 0).key
+      addressVersion (p2trAddr key) `shouldBe` 1
+      addressBytes (p2trAddr key) `shouldBe` exportXOnlyPubKey key
+      Just (p2trAddr key) `shouldBe` witnessAddress 1 (exportXOnlyPubKey key)
   describe "Address derivation helpers" $ do
     -- BIP32 vector 2: child 0 of the master key has public key 02fc9e5a…12ea
     it "deriveAddr gives the address and the public key of the child" $ do
@@ -825,6 +861,72 @@ v1Chain0h1Prv =
 xpub1, xpub2 :: XPubKey
 xpub1 = fromJust (xPubImport btc xpub1Text)
 xpub2 = fromJust (xPubImport btc xpub2Text)
+
+-- | A test vector of BIP 86: the chain and the index below the account key,
+-- with the internal key, the output key, the output script and the address,
+-- copied from the text of the BIP.
+data Bip86Vector = Bip86Vector
+  { path :: String,
+    chain :: Word32,
+    index :: Word32,
+    internal :: Text,
+    output :: Text,
+    script :: Text,
+    address :: Text
+  }
+
+-- | The root key of the vectors of BIP 86 (the mnemonic of twelve words
+-- @abandon … about@), and its account key m/86'/0'/0' as the BIP writes it.
+bip86Root :: XPrvKey
+bip86Root =
+  fromJust . xPrvImport btc $
+    "xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriD\
+    \vSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu"
+
+bip86AccountText :: Text
+bip86AccountText =
+  "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoG\
+  \Vky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ"
+
+bip86Account :: XPubKey
+bip86Account = fromJust (xPubImport btc bip86AccountText)
+
+-- | The extended public key m/86'/0'/0'/0/0 of the vectors of BIP 86.
+bip86FirstText :: Text
+bip86FirstText =
+  "xpub6H3W6JmYJXN49h5TfcVjLC3onS6uPeUTTJoVvRC8oG9vsTn2J8LwigLzq5tH\
+  \brwAzH9DGo6ThGUdWsqce8dGfwHVBxSbixjDADGGdzF7t2B"
+
+bip86Vectors :: [Bip86Vector]
+bip86Vectors =
+  [ Bip86Vector
+      { path = "0/0",
+        chain = 0,
+        index = 0,
+        internal = "cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115",
+        output = "a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c",
+        script = "5120a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c",
+        address = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
+      },
+    Bip86Vector
+      { path = "0/1",
+        chain = 0,
+        index = 1,
+        internal = "83dfe85a3151d2517290da461fe2815591ef69f2b18a2ce63f01697a8b313145",
+        output = "a82f29944d65b86ae6b5e5cc75e294ead6c59391a1edc5e016e3498c67fc7bbb",
+        script = "5120a82f29944d65b86ae6b5e5cc75e294ead6c59391a1edc5e016e3498c67fc7bbb",
+        address = "bc1p4qhjn9zdvkux4e44uhx8tc55attvtyu358kutcqkudyccelu0was9fqzwh"
+      },
+    Bip86Vector
+      { path = "1/0",
+        chain = 1,
+        index = 0,
+        internal = "399f1b2f4393f29a18c937859c5dd8a77350103157eb880f02e8c08214277cef",
+        output = "882d74e5d0572d5a816cef0041a96b6c1de832f6f9676d9605c44d5e9a97d3dc",
+        script = "5120882d74e5d0572d5a816cef0041a96b6c1de832f6f9676d9605c44d5e9a97d3dc",
+        address = "bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7"
+      }
+  ]
 
 -- | Whether a function gives a list, and nothing of the list. When no index
 -- has an address, as for keys at depth 255, a list of the addresses has no

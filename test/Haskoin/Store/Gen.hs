@@ -302,7 +302,7 @@ arbitraryXPubSpec net = XPubSpec <$> arbitraryXPubKey <*> arbitraryDeriveType ne
 arbitraryDeriveType :: Network -> Gen DeriveType
 arbitraryDeriveType net =
   if net.segWit
-    then elements [DeriveNormal, DeriveP2SH, DeriveP2WPKH]
+    then elements [minBound .. maxBound]
     else return DeriveNormal
 
 instance Arbitrary TxId where

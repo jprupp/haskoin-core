@@ -70,6 +70,7 @@ module Haskoin.Address
     p2wpkhAddr,
     p2shAddr,
     p2wshAddr,
+    p2trAddr,
     p2shP2wpkhAddr,
     inputAddress,
     outputAddress,
@@ -90,6 +91,7 @@ where
 import Control.Applicative (Alternative ((<|>)))
 import Control.DeepSeq (NFData)
 import Control.Monad (guard, mfilter, unless, when, (<=<))
+import Crypto.Secp256k1 (PubKey, exportXOnlyPubKey)
 import Data.Aeson (Encoding, ToJSON (toJSON), Value, withText)
 import Data.Aeson.Encoding (text)
 import Data.Aeson.Types (Parser)
@@ -741,6 +743,25 @@ p2shAddr = ScriptAddress
 -- | Obtain a SegWit pay-to-witness-script-hash (P2WSH) address from a 'Hash256'
 p2wshAddr :: Hash256 -> Address
 p2wshAddr = WitnessScriptAddress
+
+-- | The Taproot address of an output key (BIP 341): witness version 1, with
+-- the 32 bytes of the x-only form of the key as its program, written in
+-- Bech32m (BIP 350) by 'addrToText'. Only the x coordinate counts, so a key
+-- and its negation give the same address.
+--
+-- The key must be the /output/ key, the one already tweaked, which coins
+-- are locked to. An internal key given here makes an address whose coins no
+-- wallet that follows BIP 86 or BIP 341 can find or spend. For the address
+-- of a single key with no script tree, as BIP 86 derives it, use
+-- 'Haskoin.Crypto.Keys.Extended.xPubTaprootAddr' or
+-- 'Haskoin.Crypto.Keys.Extended.deriveTaprootAddr'; for a key and a tree,
+-- 'Haskoin.Transaction.Taproot.taprootOutputKey' gives the output key.
+--
+-- Every version 1 program of 32 bytes is an address, so the function cannot
+-- fail, where 'witnessAddress' checks a version and a length that it takes
+-- from outside.
+p2trAddr :: PubKey -> Address
+p2trAddr = OtherWitnessAddress 1 . exportXOnlyPubKey
 
 -- | Obtain the backwards-compatible SegWit P2SH-P2WPKH address of the
 -- 'Hash160' of a compressed public key. It is the pay-to-script-hash address

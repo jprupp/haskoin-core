@@ -274,18 +274,30 @@ import Prelude hiding (head, last, max, min, sequence)
 import Data.Ord qualified as Ord
 
 -- | Type of the addresses derived from an extended public key.
+--
+-- An extended public key does not say which kind its wallet uses, so a
+-- request names it. Each kind is the address function of a standard of
+-- wallets, from the child key at @m\/0\/i@ and @m\/1\/i@ of the key.
+-- The binary form is one byte, the tag of the kind (0 to 3): a store keys
+-- its cache by the hash of the key and of this byte, so a tag, once given,
+-- is never given to another kind.
 data DeriveType
   = -- | legacy pay-to-public-key-hash addresses (@legacy@, formerly
-    -- @normal@)
+    -- @normal@), as BIP 44 wallets use
     DeriveNormal
   | -- | pay-to-witness-public-key-hash nested in pay-to-script-hash
-    -- (@compat@)
+    -- (@compat@), as BIP 49 wallets use
     DeriveP2SH
-  | -- | native pay-to-witness-public-key-hash (@segwit@)
+  | -- | native pay-to-witness-public-key-hash (@segwit@), as BIP 84
+    -- wallets use
     DeriveP2WPKH
-  deriving (Show, Eq, Generic, NFData)
+  | -- | Taproot key path addresses of a single key (@taproot@), as BIP 86
+    -- wallets use: the output key is the child key tweaked with no script
+    -- tree ('Haskoin.Crypto.Keys.Extended.xPubTaprootAddr')
+    DeriveP2TR
+  deriving (Show, Eq, Enum, Bounded, Generic, NFData)
 
--- | Parse a derivation type from @legacy@, @compat@ or @segwit@.
+-- | Parse a derivation type from @legacy@, @compat@, @segwit@ or @taproot@.
 --
 -- @normal@ is read as @legacy@ too. It was the only name of legacy addresses
 -- up to version 1.8, and URLs and programs written then keep working; but
@@ -296,9 +308,11 @@ textToDeriveType "legacy" = Just DeriveNormal
 textToDeriveType "normal" = Just DeriveNormal
 textToDeriveType "compat" = Just DeriveP2SH
 textToDeriveType "segwit" = Just DeriveP2WPKH
+textToDeriveType "taproot" = Just DeriveP2TR
 textToDeriveType _ = Nothing
 
--- | Text form of a derivation type: @legacy@, @compat@ or @segwit@.
+-- | Text form of a derivation type: @legacy@, @compat@, @segwit@ or
+-- @taproot@.
 --
 -- Clients never send the default type, legacy, in a request (see
 -- @noDefBox@ in "Haskoin.Store.WebCommon"), so servers older than version
@@ -307,6 +321,7 @@ deriveTypeToText :: DeriveType -> Text
 deriveTypeToText DeriveNormal = "legacy"
 deriveTypeToText DeriveP2SH = "compat"
 deriveTypeToText DeriveP2WPKH = "segwit"
+deriveTypeToText DeriveP2TR = "taproot"
 
 instance Serial DeriveType where
   {-# INLINEABLE serialize #-}
@@ -314,12 +329,14 @@ instance Serial DeriveType where
   serialize DeriveNormal = putWord8 0x00
   serialize DeriveP2SH = putWord8 0x01
   serialize DeriveP2WPKH = putWord8 0x02
+  serialize DeriveP2TR = putWord8 0x03
 
   deserialize =
     getWord8 >>= \case
       0x00 -> return DeriveNormal
       0x01 -> return DeriveP2SH
       0x02 -> return DeriveP2WPKH
+      0x03 -> return DeriveP2TR
       x -> fail ("Unknown derivation type: " <> show x)
 
 instance Binary DeriveType where

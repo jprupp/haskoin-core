@@ -523,7 +523,7 @@ address :: Gen Address
 address = elements allNets >>= arbitraryAddress
 
 derive :: Gen DeriveType
-derive = elements [DeriveNormal, DeriveP2SH, DeriveP2WPKH]
+derive = elements [minBound .. maxBound]
 
 nat :: Gen Natural
 nat = natural
