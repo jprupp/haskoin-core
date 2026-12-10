@@ -115,6 +115,7 @@ spec = do
         toExcept (Undecodable status200 "no") `shouldBe` StringError "Could not read the response: no"
         toExcept (Unreachable "down") `shouldBe` StringError "Could not reach the server: down"
         toExcept (Unanswered "timed out") `shouldBe` StringError "Could not reach the server: timed out"
+        toExcept (AnswerTooLarge 512) `shouldBe` StringError "Could not read the response: it is larger than 512 bytes"
         toExcept (Unwritable "addresses" "an empty list") `shouldBe` UserError "Invalid Param"
         toExcept (Redirected status301 "https://elsewhere/bch")
           `shouldBe` StringError "HTTP 301: redirected to https://elsewhere/bch"

@@ -27,15 +27,15 @@ packages:
     commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
     git: https://github.com/jprupp/podman-test.git
 - completed:
-    commit: ab324f8c24c709c10fca48224f66a9689355ec5c
+    commit: 0f650e0a008cc2d5a72ebe97a409ede71f9e6594
     git: https://github.com/jprupp/warpy.git
     name: warpy
     pantry-tree:
-      sha256: 327a53e09f16c5ed789f61afefb80eb83646c99a01d58f00f7fdc2f08e2b67b7
-      size: 2820
+      sha256: cc2366d673a77826d7b084d20ec93c95cecf9f0de1900481fb5ca7fb0725e8e4
+      size: 2877
     version: 0.1.0
   original:
-    commit: ab324f8c24c709c10fca48224f66a9689355ec5c
+    commit: 0f650e0a008cc2d5a72ebe97a409ede71f9e6594
     git: https://github.com/jprupp/warpy.git
 - completed:
     commit: faa03faced3dcacd4e0b35dc0282dfb9e00bab63

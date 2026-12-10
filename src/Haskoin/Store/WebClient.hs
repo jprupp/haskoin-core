@@ -259,6 +259,8 @@ toExcept = \case
   Refused st e -> let (_, _, body) = encodeError e in fromBody st (E.encodingToLazyByteString body)
   Unexpected st body -> fromBody st body
   Undecodable _ why -> Store.StringError ("Could not read the response: " <> Text.unpack why)
+  -- an answer over warpy's bound on its size, read no further
+  AnswerTooLarge n -> Store.StringError ("Could not read the response: it is larger than " <> show n <> " bytes")
   Unreachable why -> Store.StringError ("Could not reach the server: " <> Text.unpack why)
   -- sent, and no answer: a timeout or a dropped connection, which the old
   -- client gave in the same words as a server never reached

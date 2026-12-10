@@ -270,6 +270,9 @@ fromFailure cfg named = \case
     | otherwise -> RpcHttpStatus st.statusCode (decodeUtf8Lenient (BL.toStrict (BL.take 200 body)))
   W.RpcCutShort -> RpcNoAnswer (where' cfg <> "the answer was cut short")
   W.RpcMalformed why -> RpcMalformed (named why)
+  -- an answer over warpy's bound on its size ('W.maxAnswer'): read no
+  -- further, as one that cannot be read
+  W.RpcTooLarge n -> RpcMalformed (named ("an answer of more than " <> T.pack (show n) <> " bytes, the bound of the client"))
   W.RpcNoAnswer why -> RpcNoAnswer (where' cfg <> why)
   W.RpcUnreachable why -> RpcCannotConnect (where' cfg <> why)
 
