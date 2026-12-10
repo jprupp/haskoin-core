@@ -283,13 +283,17 @@ withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
         r <- try @SomeException (exec p "nodes" (["grep", "-l", "init message: Done loading"] <> waited))
         return (either (const False) ((== length waited) . length . lines) r)
       spec' =
-        (pod flavor.podName [(container "nodes" flavor.image)
-          { entrypoint = Just "sh",
-            command = ["-c", script],
-            memory = Just "2g",
-            options = ["--volume", root <> ":" <> root <> ":z"],
-            endpoints = bridged
-          }])
+        ( pod
+            flavor.podName
+            [ (container "nodes" flavor.image)
+                { entrypoint = Just "sh",
+                  command = ["-c", script],
+                  memory = Just "2g",
+                  options = ["--user", "0:0", "--volume", root <> ":" <> root <> ":z"],
+                  endpoints = bridged
+                }
+            ]
+        )
           { ready = [Probe "every node has loaded" loaded],
             readyWithin = 120
           }

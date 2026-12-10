@@ -57,19 +57,19 @@ where
 import Control.Exception (Exception, SomeException, bracket, throwIO, try)
 import Control.Lens ((^?))
 import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
-import Data.Foldable (toList)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Lens (key)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
+import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import RpcHttp (HttpAnswer (..), httpRequest, readAnswer)
 import Network.Socket (close)
 import Network.Socket.ByteString (recv, sendAll)
+import RpcHttp (HttpAnswer (..), httpRequest, readAnswer)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
 import Test.Podman
 
@@ -87,9 +87,8 @@ coreVersion = "32.1"
 -- and says why. Whether Podman can run is asked once, as the tree of tests
 -- is built, which takes a tenth of a second.
 --
--- The first run on a machine builds the image, which downloads Ubuntu and
--- Bitcoin Core and takes a minute or two; later runs start a node in a few
--- seconds.
+-- The first run on a machine pulls the image ('image'), a download of a
+-- few tens of megabytes; later runs start a node in a few seconds.
 aroundNode :: (Node -> IO a) -> SpecWith a -> Spec
 aroundNode = aroundNodeWith []
 
@@ -130,7 +129,8 @@ nodePod more options =
 nodeContainer :: [Endpoint] -> [String] -> ContainerSpec
 nodeContainer more options =
   (container "bitcoind" image)
-    { entrypoint = Just "/opt/bitcoin-core/bin/bitcoind",
+    { entrypoint = Just "/bin/bitcoind",
+      options = ["--user", "0:0"],
       memory = Just "1g",
       tmpfs = [("/chain", "512m")],
       command = filter (\o -> optionName o `notElem` map optionName options) defaults <> options,
@@ -161,64 +161,19 @@ nodeContainer more options =
 nodeImage :: Image
 nodeImage = image
 
--- | The image of the node, built from pinned and checked sources only.
---
--- It starts from the official Ubuntu 26.04 image, pinned by the digest of
--- its index, installs curl from the Ubuntu archive at a fixed snapshot date,
--- and downloads the release of Bitcoin Core from bitcoincore.org, checked
--- against the SHA-256 hash pinned here: a tarball that does not match stops
--- the build. The hashes are those of the @SHA256SUMS@ of the release, whose
--- signatures by the builders of Bitcoin Core were checked when they were
--- pinned for the tests of haskoin-store, which use the same base image and
--- release.
---
--- podman-test tags the image with a hash of this recipe, so a new release
--- or hash builds a new image. To move to a new release, change
--- 'coreVersion' and the two hashes after checking them the same way.
+-- | The image of the node: the test image of Bitcoin Core that haskoin-store
+-- builds with Nix and publishes on ghcr.io, pulled by its digest (its
+-- @containers\/test-images@ and @scripts\/publish-images@, which also show
+-- how to check the image against its source). Its tag is the release
+-- 'coreVersion'; the node is @\/bin\/bitcoind@, with busybox's shell and
+-- tools, and the containers of these tests run it as root of the
+-- container, which is the user of the tests on this machine. To move to a
+-- new release, publish it from haskoin-store and copy its reference here.
 image :: Image
 image =
-  Built
-    ImageSpec
-      { name = "haskoin-core-bitcoind",
-        containerfile = C.pack (unlines recipe),
-        files = []
-      }
-  where
-    base =
-      "docker.io/library/ubuntu\
-      \@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c"
-    snapshot = "20261101T000000Z"
-    amd64 = "61545c17c3120fb7412f896d248b11993af04ec8817aad3649c55b2afb044963"
-    arm64 = "7ed37c7373eb6aa3e3f72842596a1afeba1b223717033cade9842b25773e1922"
-    url =
-      "https://bitcoincore.org/bin/bitcoin-core-"
-        <> coreVersion
-        <> "/bitcoin-"
-        <> coreVersion
-        <> "-$a-linux-gnu.tar.gz"
-    -- The snapshot archive is served over HTTPS only, so its certificates
-    -- come first from the regular archive, whose packages apt checks by
-    -- their signatures.
-    recipe =
-      [ "FROM " <> base,
-        "ARG TARGETARCH",
-        "RUN apt-get update --error-on=any \\",
-        " && apt-get install -y --no-install-recommends ca-certificates \\",
-        " && apt-get update --error-on=any --snapshot " <> snapshot <> " \\",
-        " && apt-get install -y --no-install-recommends --snapshot " <> snapshot <> " ca-certificates curl \\",
-        " && rm -rf /var/lib/apt/lists/*",
-        "RUN set -eu; \\",
-        " case \"$TARGETARCH\" in \\",
-        "  amd64) a=x86_64; h=" <> amd64 <> ";; \\",
-        "  arm64) a=aarch64; h=" <> arm64 <> ";; \\",
-        "  *) echo \"unsupported architecture $TARGETARCH\"; exit 1;; \\",
-        " esac; \\",
-        " curl -fsSL -o /tmp/release.tar.gz \"" <> url <> "\"; \\",
-        " echo \"$h  /tmp/release.tar.gz\" | sha256sum -c -; \\",
-        " mkdir -p /opt/bitcoin-core; \\",
-        " tar -xzf /tmp/release.tar.gz -C /opt/bitcoin-core --strip-components=1; \\",
-        " rm /tmp/release.tar.gz"
-      ]
+  Registry
+    "ghcr.io/jprupp/haskoin-test-bitcoin-core\
+    \@sha256:1b86a08a10af21308d2fba3a2493d63945c45ee93ba569f38feb8397b90e4f30"
 
 -- | The name of the pod of the node, unique while it runs: for folders of
 -- this machine that a test fills from the node.

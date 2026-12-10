@@ -2072,9 +2072,9 @@ by `LocalSpec`, against what each node's source does.
 They need rootless [Podman](https://podman.io/) on Linux: each group of
 these tests starts a node of its own in a container, through
 [podman-test](https://github.com/jprupp/podman-test), so test processes that
-run at once share nothing. The first run builds the image of each node,
-which downloads Ubuntu and the node and takes a minute or two; after that a
-node starts in a few seconds. Without Podman these tests are pending, and
+run at once share nothing. The first run pulls the image of each node,
+a small image that haskoin-store builds with Nix and publishes on ghcr.io,
+pinned by its digest; after that a node starts in a few seconds. Without Podman these tests are pending, and
 say why; set `PODMAN_TEST_SKIP` to leave them out on purpose. The image and
 the RPC client of the tests are in `test/BitcoinCore.hs`;
 `test/BitcoinCashNode.hs` has those of Bitcoin Cash Node.

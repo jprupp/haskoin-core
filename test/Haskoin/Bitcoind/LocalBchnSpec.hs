@@ -17,6 +17,6 @@ spec =
         { kind = BitcoinCashNode,
           net = bchRegTest,
           image = nodeImage,
-          bin = "/opt/bchn/bin",
+          bin = "/bin",
           podName = "local-bchn"
         }

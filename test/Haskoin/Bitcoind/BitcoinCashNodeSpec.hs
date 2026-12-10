@@ -31,5 +31,5 @@ spec = describe "Bitcoin Cash Node" $ aroundNodeEndpoints (nodeEndpoints Bitcoin
             helper = rpc node,
             endpointOf = nodeAddress node,
             execute = execNode node,
-            program = "/opt/bchn/bin/bitcoind"
+            program = "/bin/bitcoind"
           }

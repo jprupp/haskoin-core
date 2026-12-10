@@ -50,17 +50,16 @@ where
 import Control.Exception (Exception, SomeException, bracket, throwIO, try)
 import Control.Lens ((^?))
 import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
-import Data.Foldable (toList)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Lens (key)
 import Data.ByteString (ByteString)
-import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
+import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as T
-import RpcHttp (HttpAnswer (..), httpRequest, readAnswer)
 import Network.Socket (close)
 import Network.Socket.ByteString (recv, sendAll)
+import RpcHttp (HttpAnswer (..), httpRequest, readAnswer)
 import Test.Hspec (Spec, SpecWith, around, aroundAll, pendingWith, runIO)
 import Test.Podman
 
@@ -76,9 +75,8 @@ bchnVersion = "29.2.0"
 -- the group and removed after the last, however they end. Without Podman,
 -- each test is pending, and says why.
 --
--- The first run on a machine builds the image, which downloads Ubuntu and
--- Bitcoin Cash Node and takes a minute or two; later runs start a node in
--- a few seconds.
+-- The first run on a machine pulls the image ('image'), a download of a
+-- few tens of megabytes; later runs start a node in a few seconds.
 aroundNode :: (Node -> IO a) -> SpecWith a -> Spec
 aroundNode = aroundNodeWith []
 
@@ -116,7 +114,8 @@ nodePod more options =
 nodeContainer :: [Endpoint] -> [String] -> ContainerSpec
 nodeContainer more options =
   (container "bchnd" image)
-    { entrypoint = Just "/opt/bchn/bin/bitcoind",
+    { entrypoint = Just "/bin/bitcoind",
+      options = ["--user", "0:0"],
       memory = Just "1g",
       tmpfs = [("/chain", "512m")],
       command = filter (\o -> optionName o `notElem` map optionName options) defaults <> options,
@@ -147,55 +146,19 @@ nodeContainer more options =
 nodeImage :: Image
 nodeImage = image
 
--- | The image of the node, built from pinned and checked sources only: the
--- Ubuntu base and snapshot of "BitcoinCore", and the release tarball of
--- Bitcoin Cash Node from its GitHub releases, checked against the SHA-256
--- hash pinned here. The hashes are the digests that GitHub gives for the
--- assets of the release @v29.2.0@; they were not checked against the
--- signatures of the builders of the node. The binaries need libatomic, from
--- the same snapshot of the Ubuntu archive.
+-- | The image of the node: the test image of Bitcoin Cash Node that haskoin-store
+-- builds with Nix and publishes on ghcr.io, pulled by its digest (its
+-- @containers\/test-images@ and @scripts\/publish-images@, which also show
+-- how to check the image against its source). Its tag is the release
+-- 'bchnVersion'; the node is @\/bin\/bitcoind@, with busybox's shell and
+-- tools, and the containers of these tests run it as root of the
+-- container, which is the user of the tests on this machine. To move to a
+-- new release, publish it from haskoin-store and copy its reference here.
 image :: Image
 image =
-  Built
-    ImageSpec
-      { name = "haskoin-core-bchnd",
-        containerfile = C.pack (unlines recipe),
-        files = []
-      }
-  where
-    base =
-      "docker.io/library/ubuntu\
-      \@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c"
-    snapshot = "20261101T000000Z"
-    amd64 = "23bbe9ff749136a9b832a2a59023ce76a5391322c1ea2f4f24b5b91f035081bc"
-    arm64 = "27e177e5a07dc78c2c0d18798ea2e3925111955509ecdc476e828e7ce8f46383"
-    url =
-      "https://github.com/bitcoin-cash-node/bitcoin-cash-node/releases/download/v"
-        <> bchnVersion
-        <> "/bitcoin-cash-node-"
-        <> bchnVersion
-        <> "-$a-linux-gnu.tar.gz"
-    recipe =
-      [ "FROM " <> base,
-        "ARG TARGETARCH",
-        "RUN apt-get update --error-on=any \\",
-        " && apt-get install -y --no-install-recommends ca-certificates \\",
-        " && apt-get update --error-on=any --snapshot " <> snapshot <> " \\",
-        " && apt-get install -y --no-install-recommends --snapshot " <> snapshot <> " \\",
-        "    ca-certificates curl libatomic1 \\",
-        " && rm -rf /var/lib/apt/lists/*",
-        "RUN set -eu; \\",
-        " case \"$TARGETARCH\" in \\",
-        "  amd64) a=x86_64; h=" <> amd64 <> ";; \\",
-        "  arm64) a=aarch64; h=" <> arm64 <> ";; \\",
-        "  *) echo \"unsupported architecture $TARGETARCH\"; exit 1;; \\",
-        " esac; \\",
-        " curl -fsSL -o /tmp/release.tar.gz \"" <> url <> "\"; \\",
-        " echo \"$h  /tmp/release.tar.gz\" | sha256sum -c -; \\",
-        " mkdir -p /opt/bchn; \\",
-        " tar -xzf /tmp/release.tar.gz -C /opt/bchn --strip-components=1; \\",
-        " rm /tmp/release.tar.gz"
-      ]
+  Registry
+    "ghcr.io/jprupp/haskoin-test-bitcoin-cash-node\
+    \@sha256:5c7afd5425b3788952f49fafced0c8047fdd62770f408bd0f4c1d55d53b6c553"
 
 -- | The name of the pod of the node, unique while it runs: for folders of
 -- this machine that a test fills from the node.

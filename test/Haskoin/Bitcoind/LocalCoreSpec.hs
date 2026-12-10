@@ -17,6 +17,6 @@ spec =
         { kind = BitcoinCore,
           net = btcRegTest,
           image = nodeImage,
-          bin = "/opt/bitcoin-core/bin",
+          bin = "/bin",
           podName = "local-core"
         }

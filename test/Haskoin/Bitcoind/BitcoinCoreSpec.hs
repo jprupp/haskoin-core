@@ -23,8 +23,10 @@ import Haskoin.Network.Constants (btcRegTest)
 import Test.Hspec
 
 spec :: Spec
-spec = describe "Bitcoin Core" $ aroundNodeEndpoints (nodeEndpoints BitcoinCore) (zmqOptions BitcoinCore) setup $
-    nodeClientsSpec >> sameOnEveryNodeSpec
+spec =
+  describe "Bitcoin Core" $
+    aroundNodeEndpoints (nodeEndpoints BitcoinCore) (zmqOptions BitcoinCore) setup $
+      nodeClientsSpec >> sameOnEveryNodeSpec
   where
     setup node = do
       _ <- rpc node "createwallet" [String "w"]
@@ -37,5 +39,5 @@ spec = describe "Bitcoin Core" $ aroundNodeEndpoints (nodeEndpoints BitcoinCore)
             helper = rpc node,
             endpointOf = nodeAddress node,
             execute = execNode node,
-            program = "/opt/bitcoin-core/bin/bitcoind"
+            program = "/bin/bitcoind"
           }

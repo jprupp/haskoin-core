@@ -774,6 +774,10 @@ the kernel. Where you fed the context several parts, join them first.
 
 ### Changed
 
+- The node tests pull the images of Bitcoin Core and Bitcoin Cash Node that
+  haskoin-store builds with Nix and publishes on ghcr.io, pinned by digest,
+  instead of building their own Ubuntu images.
+
 - **No dependency on base16.** `decodeHex` and `decodeHexLazy` are the
   package's own decoder, as the encoders already were. base16 is not
   packaged by the Linux distributions, and it read the input twice. The
