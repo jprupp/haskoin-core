@@ -327,4 +327,3 @@ testMarshalJson gen = do
 
 toMap :: a -> Map.Map String a
 toMap = Map.singleton "object"
-

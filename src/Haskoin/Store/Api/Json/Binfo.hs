@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Json.Binfo
@@ -102,11 +102,11 @@ import Warpy.Schema
     boolean,
     constant,
     described,
-    matching,
     field,
     hexString,
     integerBetween,
     lengthBetween,
+    matching,
     nullable,
     number,
     object,

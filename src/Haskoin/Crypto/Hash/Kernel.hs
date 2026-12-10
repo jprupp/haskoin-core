@@ -454,4 +454,3 @@ foreign import ccall unsafe "haskoin_sha256d_pairs_impl"
 -- | @haskoin_sha256d_pairs_impl@ for a long level.
 foreign import ccall safe "haskoin_sha256d_pairs_impl"
   c_pairsSafe :: CInt -> Ptr Word8 -> Ptr Word8 -> CSize -> IO CInt
-

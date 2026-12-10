@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Health
@@ -30,13 +30,13 @@ module Haskoin.Store.Api.Health
   )
 where
 
+import Data.ByteString (ByteString)
 import Haskoin.Store.Api.Common (jsonAnswer)
 import Haskoin.Store.Api.Docs (documented)
 import Haskoin.Store.Api.Docs.Native (getDbStatsDoc, healthCheckDoc)
 import Haskoin.Store.Api.Json (dbStatsJson, healthJson)
 import Haskoin.Store.Data (DbStats, Health (..))
 import Haskoin.Store.WebCommon (GetDbStats (..), GetHealth (..))
-import Data.ByteString (ByteString)
 import Network.HTTP.Types (HeaderName, status200, status503)
 import Warpy.Endpoint (Endpoint, get)
 import Warpy.Request (segment)

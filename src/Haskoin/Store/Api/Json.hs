@@ -1,9 +1,9 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RequiredTypeArguments #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Json
@@ -377,7 +377,6 @@ marshalled n s net = jsonOf n s (marshalEncoding net) (unmarshalValue net)
 -- | A transaction id alone, as in the list of @\/mempool@.
 txHashJson :: Json TxHash
 txHashJson = instances "TxHash" txHashSchema
-
 
 --------------
 -- Wrappers --
@@ -1030,4 +1029,3 @@ exceptJson =
             field "txids" (array txHashSchema)
           ]
       ]
-

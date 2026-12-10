@@ -1,9 +1,9 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Bitcoind.Rpc
@@ -101,6 +101,7 @@ module Haskoin.Bitcoind.Rpc
   )
 where
 
+import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
 import Data.Aeson (Value)
 import Data.Aeson qualified as A
 import Data.ByteString.Lazy qualified as BL
@@ -112,7 +113,6 @@ import Haskoin.Bitcoind.Rpc.Answers
 import Haskoin.Bitcoind.Rpc.Methods
 import Haskoin.Bitcoind.Rpc.Protocol
 import Network.HTTP.Types (Status (..))
-import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
 import System.IO.Unsafe (unsafePerformIO)
 import Warpy.Client
   ( Credential (..),

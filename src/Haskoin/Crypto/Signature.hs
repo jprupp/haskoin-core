@@ -3,7 +3,6 @@
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
-
 -- The instances of 'Sig' are orphans on purpose: the type belongs to
 -- secp256k1-haskell, and the classes to other packages that it does not know.
 {-# OPTIONS_GHC -Wno-orphans #-}
@@ -33,7 +32,6 @@ module Haskoin.Crypto.Signature
   )
 where
 
-import GHC.Num (integerToNatural)
 import Control.Monad (unless, when)
 import Crypto.Secp256k1 hiding (sig)
 import Crypto.Secp256k1.Internal.Base (Msg (..))
@@ -47,6 +45,7 @@ import Data.Bytes.Put
 import Data.Bytes.Serial
 import Data.Maybe (catMaybes)
 import Data.Serialize (Serialize (..))
+import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash
 import Haskoin.Util.Helpers
 import Numeric (showHex)

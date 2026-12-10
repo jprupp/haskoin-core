@@ -734,8 +734,9 @@ makeSigHashWith net hashes i so val tokens sh rdmM = do
       | otherwise -> txSigHashWith net hashes script val i sh
     Just t -> do
       when (isNothing net.sigHashForkId) $ Left tokensWithoutForkId
-      prefix <- maybe (Left "makeSigHash: the tokens of the coin are not valid (validTokenData)") Right $
-        encodeTokenPrefix t
+      prefix <-
+        maybe (Left "makeSigHash: the tokens of the coin are not valid (validTokenData)") Right $
+          encodeTokenPrefix t
       txSigHashCashTokenWith net hashes prefix script val i sh
   where
     so' = case so of

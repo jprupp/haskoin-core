@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Events
@@ -44,7 +44,6 @@ where
 
 import Data.Maybe (isJust)
 import Data.Text (Text)
-
 import Data.Word (Word32)
 import Haskoin.Address (Address)
 import Haskoin.Crypto.Keys (XPubKey)

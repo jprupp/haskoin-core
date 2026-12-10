@@ -23,7 +23,6 @@ module Haskoin.Address.Base58
   )
 where
 
-import Numeric.Natural (Natural)
 import Control.Monad (guard)
 import Data.Array (Array, assocs, listArray, (!), (//))
 import Data.ByteString (ByteString)
@@ -36,6 +35,7 @@ import Data.Text.Encoding qualified as E
 import Data.Word (Word64, Word8)
 import Haskoin.Crypto.Hash (checkSum32)
 import Haskoin.Util.Helpers (bsToInteger, integerToBS)
+import Numeric.Natural (Natural)
 
 -- | 'Base58' classic Bitcoin address format.
 type Base58 = Text

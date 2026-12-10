@@ -43,7 +43,6 @@ module Haskoin.Util.Arbitrary.Spelling
   )
 where
 
-import GHC.Num (integerToNatural)
 import Control.Applicative ((<|>))
 import Crypto.Secp256k1
 import Data.ByteString (ByteString)
@@ -52,6 +51,7 @@ import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (deserialize, serialize)
 import Data.Maybe (fromMaybe)
+import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash (addressHash)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Signature (decodeStrictSig)

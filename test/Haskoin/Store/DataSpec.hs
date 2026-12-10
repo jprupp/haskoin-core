@@ -1,9 +1,9 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 module Haskoin.Store.DataSpec (spec) where
 
@@ -11,14 +11,14 @@ import Control.Monad (forM_)
 import Data.Aeson (Value)
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding (encodingToLazyByteString)
-import Data.Aeson.Types (parseMaybe)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (parseMaybe)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
-import Data.Default (def)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (Serial, serialize)
+import Data.Default (def)
 import Data.HashMap.Strict qualified as HashMap
 import Data.IntMap qualified as IntMap
 import Data.List qualified as L
@@ -563,8 +563,8 @@ spec = do
                    \The history of prices has not been asked since the store started."
       (pricesCheck p {history = PriceDown Nothing}).text
         `shouldSatisfy` T.isInfixOf "The history of prices failed its last request, and has not answered once"
-    it "refuses a price service whose fields disagree, or that leaves one out" $
-      forM_
+    it "refuses a price service whose fields disagree, or that leaves one out"
+      $ forM_
         [ A.object ["asked" A..= False, "up" A..= False],
           A.object ["asked" A..= False, "success-age" A..= A.Null],
           A.object ["asked" A..= True, "up" A..= True, "success-age" A..= A.Null],
@@ -573,7 +573,7 @@ spec = do
           A.object ["asked" A..= True, "success-age" A..= (3 :: Int)],
           A.object ["up" A..= True, "success-age" A..= (3 :: Int)]
         ]
-        $ \v -> (A.fromJSON v :: A.Result PriceService) `shouldSatisfy` failed
+      $ \v -> (A.fromJSON v :: A.Result PriceService) `shouldSatisfy` failed
 
     it "passes the fleet, says whether the store keeps it, and is degraded while the shared mempool fills again" $ do
       let f = FleetHealth {rebuilding = True, keeper = True, conflict = False, behind = False}
@@ -662,9 +662,10 @@ spec = do
           A.Object o -> A.Object (fmap untexted (KeyMap.delete "text" o))
           A.Array a -> A.Array (fmap untexted a)
           v -> v
-        refused v = (A.fromJSON v :: A.Result DbStats) `shouldSatisfy` \case
-          A.Error _ -> True
-          A.Success _ -> False
+        refused v =
+          (A.fromJSON v :: A.Result DbStats) `shouldSatisfy` \case
+            A.Error _ -> True
+            A.Success _ -> False
         modify f = \case
           A.Object o -> A.Object (f o)
           v -> v

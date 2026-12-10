@@ -1,9 +1,9 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE TypeApplications #-}
 
 -- | The JSON-RPC client without a node: the raw HTTP of the nodes that the
@@ -21,17 +21,20 @@ module Haskoin.Bitcoind.RpcSpec (spec) where
 
 import Control.Concurrent (threadDelay)
 import Control.Monad (forM_, replicateM_)
-import GHC.Conc.Sync (listThreads)
-import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Aeson (Value (..), eitherDecodeFileStrict')
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf)
 import Data.Text qualified as T
+import GHC.Conc.Sync (listThreads)
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.FakeServer (withHttpServer, withHttpServerHolding, withSocketFolder)
 import Haskoin.Bitcoind.Rpc
+import Haskoin.Bitcoind.Rpc.Protocol (batchCalls)
+import Haskoin.Block.Common (BlockHash, blockHashToHex, hexToBlockHash)
+import Haskoin.Transaction.Common (txHashToHex)
 import RpcHttp
   ( AnswerFailure (..),
     Framing (..),
@@ -41,9 +44,6 @@ import RpcHttp
     parseHead,
     parseHttpAnswer,
   )
-import Haskoin.Bitcoind.Rpc.Protocol (batchCalls)
-import Haskoin.Block.Common (BlockHash, blockHashToHex, hexToBlockHash)
-import Haskoin.Transaction.Common (txHashToHex)
 import System.FilePath ((</>))
 import System.Timeout (timeout)
 import Test.Hspec

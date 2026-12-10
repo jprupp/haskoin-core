@@ -42,6 +42,7 @@ import Data.ByteString qualified as B
 import Data.Serialize (decode)
 import Data.Text (Text)
 import Data.Text qualified as T
+import GHC.Clock (getMonotonicTime)
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq
@@ -49,7 +50,6 @@ import Haskoin.Block.Common (BlockHash, headerHash, hexToBlockHash)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, txHash)
 import Haskoin.Util.Helpers (decodeHex)
-import GHC.Clock (getMonotonicTime)
 import System.Timeout (timeout)
 import Test.Hspec
 import Test.Podman (Address (..), Endpoint (..), socketInside)

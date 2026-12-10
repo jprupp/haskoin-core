@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The endpoints of "Haskoin.Store.Api" against the store's client and
 -- documentation of today: the same requests as the old client for every
@@ -12,6 +12,7 @@
 -- the differences listed here with their reasons.
 module Haskoin.Store.ApiSpec (spec) where
 
+import Chains
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -25,9 +26,9 @@ import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time (Day (..))
 import Data.Word (Word64)
 import Data.Yaml qualified as Yaml
-import Chains
 import Haskoin
 import Haskoin.Store.Api
 import Haskoin.Store.Api.Addresses
@@ -43,14 +44,13 @@ import Haskoin.Store.Api.Health
 import Haskoin.Store.Api.Mempool
 import Haskoin.Store.Api.Transactions
 import Haskoin.Store.Api.XPubs
-import Data.Time (Day (..))
 import Haskoin.Store.Data
   ( BinfoAddr (..),
-    Except (..),
     BinfoBlockId (..),
     BinfoFilter (..),
     BinfoTxId (..),
     DeriveType (..),
+    Except (..),
   )
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
@@ -63,10 +63,10 @@ import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
 import Warpy.Endpoint (Endpoint (..), requestRoundTrips)
-import Warpy.Response (Outgoing (..), Response (..))
 import Warpy.Error (Errors (..), ParamError (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
 import Warpy.Request (Incoming (..), Refusal (..), Rendered (..), Request, parseRequest, renderRequest)
+import Warpy.Response (Outgoing (..), Response (..))
 import Warpy.Tree (toValue)
 
 spec :: Spec
@@ -231,7 +231,8 @@ spec = do
             (d.operationId, Map.findWithDefault 0 d.operationId shown >= length d.answers)
               `shouldBe` (d.operationId, True)
     it "says what every operation, parameter and answer is, and shows each answer" $
-      forM_' [btc, bch] $ \net -> undocumented net `shouldBe` []
+      forM_' [btc, bch] $
+        \net -> undocumented net `shouldBe` []
     it "validates against the official schemas of OpenAPI 3.1" $ do
       python <- findExecutable "python3"
       case python of

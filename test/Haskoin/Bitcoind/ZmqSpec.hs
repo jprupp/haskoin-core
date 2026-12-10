@@ -17,8 +17,8 @@ import Data.ByteString qualified as B
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Text qualified as T
 import Data.Word (Word32)
-import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
+import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.FakeServer (Publisher (..), withBusyPublisher, withPublisher)
 import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
 import Haskoin.Bitcoind.Zmq
@@ -50,7 +50,8 @@ instance Arbitrary AnyFrame where
 wireSpec :: Spec
 wireSpec = describe "Haskoin.Bitcoind.Zmq.Wire" $ do
   it "reads back a frame that it writes, and the bytes after it" $
-    property $ \(AnyFrame f) rest -> decodeFrame (encodeFrame f <> B.pack rest) == Right (Just (f, B.pack rest))
+    property $
+      \(AnyFrame f) rest -> decodeFrame (encodeFrame f <> B.pack rest) == Right (Just (f, B.pack rest))
   it "waits for more bytes when a frame is cut short" $
     property $ \(AnyFrame f) -> forAll (chooseInt (0, B.length (encodeFrame f) - 1)) $ \n ->
       decodeFrame (B.take n (encodeFrame f)) == Right Nothing

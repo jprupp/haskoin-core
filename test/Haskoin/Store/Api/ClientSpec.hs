@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The clients of the store's API, "Haskoin.Store.Api.Client" and the old
 -- "Haskoin.Store.WebClient" over it, against a real server: warpy-server
@@ -30,8 +30,8 @@ import Haskoin.Store.Api.Binfo
 import Haskoin.Store.Api.Binfo.Query qualified as Q
 import Haskoin.Store.Api.Blocks
 import Haskoin.Store.Api.Client
-import Haskoin.Store.Api.Docs (storeInfo)
 import Haskoin.Store.Api.Common (unknownLimits)
+import Haskoin.Store.Api.Docs (storeInfo)
 import Haskoin.Store.Api.Errors (ApiError (..), storeErrors)
 import Haskoin.Store.Api.Events
 import Haskoin.Store.Api.Health
@@ -41,10 +41,9 @@ import Haskoin.Store.Api.XPubs
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
 import Haskoin.Store.WebClient (ApiConfig (..), StoreRequest, apiBatch, apiCall, apiEvents, toExcept)
-import Network.HTTP.Types (status200, status301, status404, status429, status500, status502)
-import Warpy.Error (Failure (..))
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
+import Network.HTTP.Types (status200, status301, status404, status429, status500, status502)
 import Network.Socket qualified as S
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
@@ -53,6 +52,7 @@ import Test.Hspec
 import Test.QuickCheck (Gen, arbitrary, generate, listOf, suchThat, vectorOf)
 import Warpy.Client (call)
 import Warpy.Endpoint (Endpoint)
+import Warpy.Error (Failure (..))
 import Warpy.Server (Route, application, defaultSettings, serve, serveSocket)
 import Warpy.Socket (Channel (..))
 
@@ -163,9 +163,12 @@ spec = do
     it "give the 429 at once without one, after one request" $ do
       asked <- newIORef 0
       withServerOf Nothing (busyFirst asked) best $ \(sc, _) -> do
-        storeCall sc getBlockBestRaw GetBlockBestRaw >>= (`shouldSatisfy` \case
-          Left (Refused st (ServerBusy _)) -> st == status429
-          _ -> False)
+        storeCall sc getBlockBestRaw GetBlockBestRaw
+          >>= ( `shouldSatisfy`
+                  \case
+                    Left (Refused st (ServerBusy _)) -> st == status429
+                    _ -> False
+              )
         readIORef asked `shouldReturn` 1
   where
     newCall Case {endpoint, input, output} ref (sc, _) = do

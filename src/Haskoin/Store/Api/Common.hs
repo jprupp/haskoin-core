@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Common
@@ -61,18 +61,17 @@ module Haskoin.Store.Api.Common
   )
 where
 
+import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Word (Word32)
 import Data.Text.Read qualified as TR
-import Numeric.Natural (Natural)
-import Warpy.Schema (decimalString, described, string)
-import Haskoin.Network.Data (Network (..))
-import Haskoin.Store.Api.Docs (ParamText (..), explained, prose)
-import Haskoin.Store.Api.Docs.Native (heightParamDoc, limitParamDoc, notxParamDoc, offsetParamDoc)
+import Data.Word (Word32)
 import Haskoin.Address (Address)
 import Haskoin.Block (BlockHash)
 import Haskoin.Crypto.Keys (XPubKey)
+import Haskoin.Network.Data (Network (..))
+import Haskoin.Store.Api.Docs (ParamText (..), explained, prose)
+import Haskoin.Store.Api.Docs.Native (heightParamDoc, limitParamDoc, notxParamDoc, offsetParamDoc)
 import Haskoin.Store.Api.Params
   ( addressCodec,
     addressesCodec,
@@ -105,11 +104,12 @@ import Haskoin.Store.WebCommon
     TimeParam (..),
   )
 import Haskoin.Transaction (TxHash)
+import Numeric.Natural (Natural)
 import Warpy.Codec (Codec (..), withCodecExamples)
 import Warpy.Json (Json)
 import Warpy.Request (Request, defaulted, optional)
-import Data.ByteString (ByteString)
 import Warpy.Response (Response, json, jsonList, withContentType)
+import Warpy.Schema (decimalString, described, string)
 
 -- | The limits of a server, as its documentation states them: each
 -- 'Nothing' when it is not known, or the server has none.

@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Binfo
@@ -86,9 +86,9 @@ import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
 import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, utf8JsonAnswer, xPubDeriveCodec)
 import Haskoin.Store.Api.Docs (documented, explained, postedAs)
-import Haskoin.Store.Api.Params (exampleTime)
 import Haskoin.Store.Api.Docs.Binfo qualified as D
 import Haskoin.Store.Api.Json.Binfo
+import Haskoin.Store.Api.Params (exampleTime)
 import Haskoin.Store.Data
   ( BinfoAddr,
     BinfoBlock,

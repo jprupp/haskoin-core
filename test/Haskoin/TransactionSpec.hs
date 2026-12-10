@@ -10,6 +10,7 @@
 -- estimation, the SegWit witness helpers and the genesis coinbases.
 module Haskoin.TransactionSpec (spec) where
 
+import Chains
 import Control.Exception (evaluate)
 import Control.Monad (forM_, guard)
 import Data.Aeson (Value (Object), decode, eitherDecode, encode, toJSON, withObject, (.:))
@@ -31,7 +32,6 @@ import Data.String.Conversions
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
-import Chains
 import Haskoin.Address
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
@@ -94,9 +94,11 @@ spec = do
     prop "the size guess is at least the virtual size of a signed legacy transaction, with little slack" $
       onEachChain arbitraryAddrOnlyTxFull testGuessSize
     prop "the weight guess is at least the weight of a signed transaction whose inputs have a kind" $
-      eachChain $ \net -> testGuessWeight net False
+      eachChain $
+        \net -> testGuessWeight net False
     prop "the weight guess is at least the weight of a signed transaction with its SegWit inputs nested" $
-      eachChain $ \net -> testGuessWeight net True
+      eachChain $
+        \net -> testGuessWeight net True
     prop "choose coins" $
       -- the coins differ by network only in the most that an amount can be,
       -- which is the same on every network
@@ -382,6 +384,7 @@ txOutKind out = case decodeSerial out.script of
 -- unbounded integers, so that a sum that wraps around cannot pass. When
 -- there is no selection, no prefix of the coins both fits that weight and
 -- covers the target and its own fee, since the coins are taken in order.
+
 -- | An input of each kind, multisig as 2 of 3.
 inputKinds :: [InputKind]
 inputKinds =
@@ -1675,8 +1678,9 @@ tokenSigningSpec =
       eitherDecode (encode sigi) `shouldBe` Right sigi
       eitherDecode (encode sigi {tokens = Nothing}) `shouldBe` Right sigi {tokens = Nothing}
       case toJSON sigi of
-        Object o -> (eitherDecode (encode (Object (KeyMap.delete "tokens" o))) :: Either String SigInput)
-          `shouldSatisfy` isLeft
+        Object o ->
+          (eitherDecode (encode (Object (KeyMap.delete "tokens" o))) :: Either String SigInput)
+            `shouldSatisfy` isLeft
         _ -> expectationFailure "the JSON of a SigInput is an object"
 
     it "mergeTxs merges the signatures of two cosigners of a P2SH multisig coin that holds tokens" $ do

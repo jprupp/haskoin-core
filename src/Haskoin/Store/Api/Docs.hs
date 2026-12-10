@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Docs
@@ -429,23 +429,23 @@ storeInfo =
               "| Status | `error` | When |",
               "| --- | --- | --- |",
               "| 400 | `user-error`, `bad-request` | A parameter or the body is wrong; the message says wh\
-               \ich. |",
+              \ich. |",
               "| 404 | `not-found-or-invalid-arg` | The thing does not exist, or a value in the path is no\
-               \t valid. |",
+              \t valid. |",
               "| 409 | `multiple-tx-index` | A short transaction number matches several transactions. |",
               "| 413 | `request-too-large` | The body of `POST /transactions` is longer than a transaction\
-               \ can be. |",
+              \ can be. |",
               "| 429 | `server-busy` | A wallet asked for is not in the cache yet, and the server cannot h\
-               \ave it there soon. Try again after the seconds of its `Retry-After` header. Any endpoint of\
-               \ wallets may answer it; `/events` only for an `xpub` to watch. |",
+              \ave it there soon. Try again after the seconds of its `Retry-After` header. Any endpoint of\
+              \ wallets may answer it; `/events` only for an `xpub` to watch. |",
               "| 429 | `server-busy` | The server has more long requests (lists, whole blocks, wallets) th\
-               \an it can answer now. Try again after a second, or ask another server. |",
+              \an it can answer now. Try again after a second, or ask another server. |",
               "| 500 | `server-error` | Something went wrong on the server; it is logged there. |",
               "| 503 | `server-error` | Reading a wallet into the cache failed; ask again after a second. |",
               "| 503 | | From `/health`: the server is not ready. |",
               "| 503 | `behind-fleet` | The server is not synchronized with its fleet: it does not have th\
-               \e block to answer from yet, or cannot reach its Redis. Another server of the fleet may have\
-               \ it. |",
+              \e block to answer from yet, or cannot reach its Redis. Another server of the fleet may have\
+              \ it. |",
               "",
               "A value in the path that does not parse, such as a misspelt address, gives",
               "404 rather than 400. Paths are matched by the shape of what is in them, and",
@@ -543,7 +543,7 @@ storeInfo =
               "Redis gives the same number, from that one estimate. The reading goes on",
               "meanwhile, so ask again then. A cached answer is always the same as the",
               "database's at some moment, never parts of two. The caches keep the wallets used most recent\
-               \ly and those that take",
+              \ly and those that take",
               "longest to read. The servers of a fleet share one cache in Redis, and each",
               "answers from it what it would answer from its database at the block that",
               "the fleet answers from.",
@@ -633,37 +633,43 @@ storeInfo =
       license = Just (License "MIT" (Just "https://github.com/jprupp/haskoin-store/blob/master/LICENSE")),
       servers = ["./"],
       tags =
-        [ ("Address",
+        [ ( "Address",
             prose
               [ "Balances, transactions and unspent outputs of addresses, one at a time or",
                 "many at once, and of extended public keys (xpubs), which stand for every",
                 "address of a wallet."
-              ]),
-          ("Transaction",
+              ]
+          ),
+          ( "Transaction",
             prose
               [ "Transactions by id, the transactions of a block, the mempool, and",
                 "broadcasting new transactions to the network."
-              ]),
-          ("Block",
+              ]
+          ),
+          ( "Block",
             prose
               [ "Blocks by hash, height or time, the newest blocks, and their serialized",
                 "form."
-              ]),
-          ("Network",
+              ]
+          ),
+          ( "Network",
             prose
               [ "The state of the server and of the node it follows: health, and a live",
                 "stream of new blocks and transactions."
-              ]),
-          ("Tokens",
+              ]
+          ),
+          ( "Tokens",
             prose
               [ "The tokens of Bitcoin Cash (CashTokens): what an address holds, and the",
                 "holders, transactions and unspent outputs of a category. On Bitcoin there",
                 "are no tokens, and these answer with nothing."
-              ]),
-          ("Blockchain",
+              ]
+          ),
+          ( "Blockchain",
             prose
               [ "Endpoints that answer like those of Blockchain.info, for software written",
                 "for it. An operator may turn them off, in which case they answer 404."
-              ])
+              ]
+          )
         ]
     }

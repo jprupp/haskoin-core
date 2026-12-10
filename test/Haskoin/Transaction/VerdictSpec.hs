@@ -6,6 +6,7 @@
 
 module Haskoin.Transaction.VerdictSpec (spec) where
 
+import Chains
 import Crypto.Secp256k1 hiding (sig)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -16,7 +17,6 @@ import Data.Either (rights)
 import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
 import Data.Word (Word16, Word64, Word8)
-import Chains
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data

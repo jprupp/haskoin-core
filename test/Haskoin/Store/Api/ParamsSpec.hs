@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The codecs of "Haskoin.Store.Api.Params" hold to the 'Param' instances
 -- of "Haskoin.Store.WebCommon", which the store's server and client use
@@ -12,15 +12,15 @@
 -- stated directly.
 module Haskoin.Store.Api.ParamsSpec (spec) where
 
+import Chains
+import Control.Monad (forM_)
+import Data.Aeson (Value (..))
 import Data.ByteString qualified as B
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
-import Chains
 import Haskoin
-import Control.Monad (forM_)
-import Data.Aeson (Value (..))
 import Haskoin.Store.Api.Binfo.Params (hash160Codec, natCodec)
 import Haskoin.Store.Api.Common (boundedCodec, xPubDeriveCodec)
 import Haskoin.Store.Api.Params
@@ -125,7 +125,8 @@ spec = do
       forAll arbitraryBS $ \bs ->
         isRight (hash160Codec.parse (encodeHex bs)) === (B.length bs == 20)
     prop "write a hash of 160 bits that reads back" $
-      forAll (ripemd160 <$> arbitraryBS) $ \h -> hash160Codec.parse (hash160Codec.render h) === Right h
+      forAll (ripemd160 <$> arbitraryBS) $
+        \h -> hash160Codec.parse (hash160Codec.render h) === Right h
   where
     isLeft = either (const True) (const False)
     isRight = not . isLeft
@@ -166,7 +167,8 @@ arbitraryStart =
 agree :: (Eq a, Show a, Param a) => String -> (Network -> Codec a) -> (Network -> Gen a) -> Spec
 agree name codec gen = describe name $ do
   prop "renders what encodeParam writes, and refuses where it refuses" $
-    onNet $ \net -> forAll (gen net) (renders net (codec net))
+    onNet $
+      \net -> forAll (gen net) (renders net (codec net))
   prop "parses what parseParam reads from the split text, and refuses the rest" $
     onNet $ \net -> forAll (texts net gen) $ \t ->
       either (const Nothing) Just ((codec net).parse t) === parseParam net (T.splitOn "," t)

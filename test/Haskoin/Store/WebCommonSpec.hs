@@ -1,12 +1,13 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
 module Haskoin.Store.WebCommonSpec (spec) where
 
+import Chains
 import Data.Aeson qualified as A
 import Data.Aeson.Types qualified as A
 import Data.ByteString qualified as B
@@ -15,7 +16,6 @@ import Data.Proxy (Proxy (..))
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Word (Word64)
-import Chains
 import Haskoin
 import Haskoin.Store.Data (DbStats, DeriveType (..), SerialList (..), TxRef)
 import Haskoin.Store.Gen (arbitraryDeriveType, arbitraryTransaction)

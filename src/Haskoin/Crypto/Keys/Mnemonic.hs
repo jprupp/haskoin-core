@@ -32,7 +32,6 @@ module Haskoin.Crypto.Keys.Mnemonic
   )
 where
 
-import Numeric.Natural (Natural)
 import Control.Monad (unless, when)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA512)
 import Data.Bits (shiftL, shiftR)
@@ -50,6 +49,7 @@ import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Haskoin.Crypto.Hash.Kernel qualified as Kernel
 import Haskoin.Util
+import Numeric.Natural (Natural)
 import Unicode.Char qualified as UC
 
 -- | Random data used to create a mnemonic sentence. Use a good entropy source.

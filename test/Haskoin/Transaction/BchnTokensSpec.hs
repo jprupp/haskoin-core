@@ -177,7 +177,6 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
       mine node
       tokensAt node (OutPoint (txHash (signedWith withTokens)) 0) `shouldReturn` Just fungible
 
-
 -- | The node mines 110 blocks to the first key: the coinbases of the first
 -- ten are mature for a transaction of the next block
 setup :: Node -> IO Env

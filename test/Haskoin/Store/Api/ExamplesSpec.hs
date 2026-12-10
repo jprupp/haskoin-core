@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The examples of the parameters of the store's reference, which a reader
 -- of its page sends when trying an operation: each is valid on every
@@ -18,10 +18,10 @@
 -- runs a store.
 module Haskoin.Store.Api.ExamplesSpec (spec) where
 
+import Chains
 import Data.List (sort)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
-import Chains
 import Haskoin
 import Haskoin.Store.Api
 import Haskoin.Store.Api.Binfo.Params

@@ -44,8 +44,8 @@ import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
-import Data.Char (isAscii, isAsciiLower, isAsciiUpper)
 import Data.ByteString.Unsafe qualified as BU
+import Data.Char (isAscii, isAsciiLower, isAsciiUpper)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T

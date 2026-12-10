@@ -1,10 +1,10 @@
+{-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
-{-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TupleSections #-}
+{-# LANGUAGE NoFieldSelectors #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
 
 module Haskoin.Crypto.Keys.ExtendedSpec (spec) where
@@ -38,7 +38,7 @@ import System.Timeout (timeout)
 import Test.HUnit hiding (path)
 import Test.Hspec hiding (after, before)
 import Test.Hspec.QuickCheck
-import Test.QuickCheck hiding ((.&.), reason)
+import Test.QuickCheck hiding (reason, (.&.))
 import Text.Read (readMaybe)
 
 -- | The order of two paths by their index lists: the shorter list first, then

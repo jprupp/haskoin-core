@@ -60,7 +60,6 @@ module Haskoin.Transaction.Builder
 where
 
 import Control.Monad (foldM, join, mfilter, unless, when)
-import Data.Functor.Identity (runIdentity)
 import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (popCount, testBit)
 import Data.ByteString qualified as B
@@ -69,6 +68,7 @@ import Data.Bytes.Serial (deserialize)
 import Data.Conduit (ConduitT, Void, await, runConduit, (.|))
 import Data.Conduit.List (sourceList)
 import Data.Either (fromRight, isLeft, rights)
+import Data.Functor.Identity (runIdentity)
 import Data.List (nub, transpose, zip4)
 import Data.List qualified as L
 import Data.Map.Strict qualified as Map
@@ -664,8 +664,10 @@ mergeTxs ::
   Either String Tx
 mergeTxs net txs os = case txs of
   [] -> Left "Transaction list is empty"
-  _ | isNothing net.sigHashForkId, any (\(_, _, t, _) -> isJust t) os ->
-      Left "mergeTxs: a coin with tokens on a network without a fork id"
+  _
+    | isNothing net.sigHashForkId,
+      any (\(_, _, t, _) -> isJust t) os ->
+        Left "mergeTxs: a coin with tokens on a network without a fork id"
   [tx] -> return tx
   tx : _
     | length (nub (map cleared txs)) /= 1 -> Left "Transactions do not match"

@@ -1,8 +1,9 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
+
 -- |
 -- Laws that every encoding of the data of the store must obey, as specs that
 -- take a generator. One line per type in a test table, instead of a block of
@@ -22,6 +23,7 @@ module Haskoin.Store.Laws
   )
 where
 
+import Chains
 import Data.Aeson (FromJSON, ToJSON, Value)
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding (encodingToLazyByteString)
@@ -39,7 +41,6 @@ import Data.Serialize (Serialize)
 import Data.Serialize qualified as Cereal
 import Data.Text qualified as T
 import Data.Typeable (Typeable, typeRep)
-import Chains
 import Haskoin (Network (..), btc)
 import Haskoin.Util (MarshalJSON (..), decodeSerial, encodeSerial)
 import Test.Hspec (Spec)

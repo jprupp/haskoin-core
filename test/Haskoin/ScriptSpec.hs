@@ -5,6 +5,7 @@
 
 module Haskoin.ScriptSpec (spec) where
 
+import Chains
 import Control.Exception (evaluate)
 import Control.Monad
 import Data.Aeson as A
@@ -27,7 +28,6 @@ import Data.Text qualified as T
 import Data.Word
 import Haskoin.Address
 import Haskoin.Crypto hiding (sig)
-import Chains
 import Haskoin.Network.Common (getVarIntList)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data

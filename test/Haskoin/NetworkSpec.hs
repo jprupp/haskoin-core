@@ -710,4 +710,3 @@ bloomCashSpec = describe "bloom filter matching on Bitcoin Cash" $ do
       let pushed = B.replicate 20 0xa1
           oddOne = txPaying [hex "ef14" <> pushed]
        in bloomRelevantUpdate bch (filterOf BloomUpdateNone pushed) oddOne /= Nothing `shouldBe` True
-

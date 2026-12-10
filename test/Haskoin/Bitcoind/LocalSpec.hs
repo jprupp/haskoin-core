@@ -115,7 +115,8 @@ readerSpec = describe "the reader of bitcoin.conf" $ do
 lookupSpec :: Spec
 lookupSpec = describe "which value holds" $ do
   it "takes the first value of a file, not the last" $
-    forM_ both $ \k -> valueOf k "rpcuser=a\nrpcuser=b\n" (Just "main") False "rpcuser" `shouldReturn` Just "a"
+    forM_ both $
+      \k -> valueOf k "rpcuser=a\nrpcuser=b\n" (Just "main") False "rpcuser" `shouldReturn` Just "a"
   it "takes the first value after the last negation, and 0 when a negation is last" $
     forM_ both $ \k -> do
       valueOf k "rpcuser=a\nnorpcuser=1\nrpcuser=b\nrpcuser=c\n" (Just "main") False "rpcuser"
@@ -288,9 +289,10 @@ findSpec = describe "findLocalNode" $ do
       let elsewhere = dataDir </> ".." </> "elsewhere"
           conf = dataDir </> "bitcoin.conf"
       write conf ("datadir=" <> B.pack (map (toEnum . fromEnum) elsewhere) <> "\n")
-      forM_ both $ \k -> failure env (NodeNetwork k Regtest) >>= \case
-        (Just 1, NoDataDirectory _) -> return ()
-        other -> expectationFailure (show other)
+      forM_ both $ \k ->
+        failure env (NodeNetwork k Regtest) >>= \case
+          (Just 1, NoDataDirectory _) -> return ()
+          other -> expectationFailure (show other)
       createDirectoryIfMissing True elsewhere
       core <- found env coreRegtest
       core.dataDirectory `shouldBe` lexicallyNormal elsewhere </> "regtest"
@@ -367,9 +369,10 @@ findSpec = describe "findLocalNode" $ do
       let conf = dataDir </> "bitcoin.conf"
           blocks = dataDir </> ".." </> "blocks"
       write conf ("blocksdir=" <> B.pack (map (toEnum . fromEnum) blocks) <> "\n")
-      forM_ both $ \k -> failure env (NodeNetwork k Regtest) >>= \case
-        (Just 1, NoBlocksDirectory _) -> return ()
-        other -> expectationFailure (show other)
+      forM_ both $ \k ->
+        failure env (NodeNetwork k Regtest) >>= \case
+          (Just 1, NoBlocksDirectory _) -> return ()
+          other -> expectationFailure (show other)
       createDirectoryIfMissing True blocks
       core <- found env coreRegtest
       (core.blocksDirectory, core.blocksDirectoryFrom)
@@ -499,9 +502,10 @@ defaultSpec = describe "findDefaultNode" $ do
         (n.network.chain, n.rpc.endpoint) `shouldBe` (Regtest, TcpEndpoint "127.0.0.1" 18555)
         n.configFile `shouldBe` ConfigRead (dataDir </> "bitcoin.conf") [dataDir </> "net.conf"]
       write (dataDir </> "bitcoin.conf") "testnet=1\nincludeconf=net.conf\n"
-      forM_ both $ \k -> defaultFailure env k >>= \case
-        (Just _, ChainConflict ns) -> ns `shouldMatchList` ["regtest", "testnet"]
-        other -> expectationFailure (show other)
+      forM_ both $ \k ->
+        defaultFailure env k >>= \case
+          (Just _, ChainConflict ns) -> ns `shouldMatchList` ["regtest", "testnet"]
+          other -> expectationFailure (show other)
   it "reads the files of the default data directory of the environment" $
     withSystemTempDirectory "haskoin-local" $ \tmp -> do
       let env = Environment {home = Just tmp, workingDirectory = tmp, platform = MacOS}
@@ -555,16 +559,18 @@ probeSpec = describe "probeLocalNode" $ do
       locked cookie $ \closed ->
         if not closed
           then pendingWith "this user reads every file"
-          else probeLocalNode n >>= \case
-            Unreadable p _ -> p `shouldBe` cookie
-            other -> expectationFailure (show other)
+          else
+            probeLocalNode n >>= \case
+              Unreadable p _ -> p `shouldBe` cookie
+              other -> expectationFailure (show other)
       locked netDir $ \closed -> do
         canRead <- readable <$> getPermissions netDir
         if not closed && canRead
           then pendingWith "this user enters every folder"
-          else probeLocalNode n >>= \case
-            Unreadable p _ -> p `shouldBe` netDir
-            other -> expectationFailure (show other)
+          else
+            probeLocalNode n >>= \case
+              Unreadable p _ -> p `shouldBe` netDir
+              other -> expectationFailure (show other)
 
 zmqSpec :: Spec
 zmqSpec = describe "the sockets of ZeroMQ" $ do

@@ -70,7 +70,8 @@ spec = do
       -- Without optimisation the rules of putShortBytes do not fire, and
       -- the test above runs the general code in every monad
       prop "the code that the rewrite rules of putShortBytes run writes the bytes of a short byte string" $
-        forAll arbitraryBSS $ \s -> encodeShortDirect s === fromShort s
+        forAll arbitraryBSS $
+          \s -> encodeShortDirect s === fromShort s
       prop "encodeDirect and sizeDirect agree with runPutS on a serializer that binds, maps and applies" $
         forAll (listOf arbitraryOp) $ \ops -> do
           sizeDirect (passOn ops) `shouldBe` B.length (runPutS (passOn ops))

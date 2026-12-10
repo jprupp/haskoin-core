@@ -5,6 +5,7 @@
 
 module Haskoin.AddressSpec (spec) where
 
+import Chains
 import Control.Exception (evaluate)
 import Control.Monad
 import Data.Aeson (Value (Null, String))
@@ -22,7 +23,6 @@ import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word8)
-import Chains
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
@@ -534,16 +534,17 @@ spec = do
       -- On Bitcoin Cash the same bytes are pay-to-script-hash with a 32-byte hash
       (addrToText bch =<< eitherToMaybe (scriptToAddressBS bch puzzle))
         `shouldBe` Just "bitcoincash:pdh79rq2kmcmxukp563ydtnr7a8ex85rvhs45zyudrtpjqqqqqqqqgss5hn0j"
-    it "a witness program has no address on Bitcoin Cash" $
+    it "a witness program has no address on Bitcoin Cash"
+      $
       -- version 0 with 20 bytes, version 0 with 32 bytes, and Taproot
       forM_
         [ "001476a04053bda0a88bda5177b86a15c3b29f559873",
           "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
           "51201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
         ]
-        $ \script ->
-          assertEqual (T.unpack script) (Left "Could not decode address") $
-            scriptToAddressBS bch (fromJust (decodeHex script))
+      $ \script ->
+        assertEqual (T.unpack script) (Left "Could not decode address") $
+          scriptToAddressBS bch (fromJust (decodeHex script))
     it "outputAddress gives an output kind an address only where the network has that kind" $ do
       outputAddress btc (PayScript32Hash hash32) `shouldBe` Nothing
       outputAddress bch (PayScript32Hash hash32) `shouldBe` Just p2sh32
@@ -556,7 +557,7 @@ spec = do
       -- This is the value an indexer encodes for that output
       let script = fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087")
        in (addrToJSON btc =<< eitherToMaybe (scriptToAddressBS btc script))
-        `shouldBe` Nothing
+            `shouldBe` Nothing
   describe "Outputs that hold CashTokens" $ do
     it "have the plain address of their locking script on Bitcoin Cash" $
       forM_ tokenOutputs $ \(field, plain, _) ->

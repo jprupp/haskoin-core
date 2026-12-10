@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The words of the reference reach its readers without the breaks of the
 -- source: the source is wrapped to stay under 120 columns, and a viewer wraps
@@ -13,13 +13,13 @@
 -- would write it.
 module Haskoin.Store.Api.DescriptionsSpec (spec) where
 
+import Chains
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Chains
 import Haskoin
 import Haskoin.Store.Api
 import Haskoin.Store.Api.Docs (prose)
@@ -87,8 +87,7 @@ spec = describe "The words of the reference" $ do
   describe "the document of each chain" $ do
     it "has no break inside a paragraph and no newline at the end of a description, a summary or a title" $
       mapM_
-        ( \(net, binfo, lims) -> (net.name, binfo, offenders net binfo lims) `shouldBe` (net.name, binfo, [])
-        )
+        (\(net, binfo, lims) -> (net.name, binfo, offenders net binfo lims) `shouldBe` (net.name, binfo, []))
         [(net, binfo, lims) | net <- chains, binfo <- [False, True], lims <- [unknownLimits, someLimits]]
     it "has texts to check" $
       case storeOpenApi bch unknownLimits True of

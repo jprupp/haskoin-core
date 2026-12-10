@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Binfo.Query
@@ -59,12 +59,11 @@ import Data.Bytes.Serial (Serial, serialize)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
-import Haskoin.Address (Address)
+import Haskoin.Address (Address, pubKeyHash)
 import Haskoin.Block (Block, BlockHash)
 import Haskoin.Crypto (Hash160)
 import Haskoin.Crypto.Keys (PublicKey)
 import Haskoin.Network.Data (Network)
-import Haskoin.Address (pubKeyHash)
 import Haskoin.Store.Api.Binfo.Params (binfoTxIdWithExample, hash160Codec, pubKeyCodec)
 import Haskoin.Store.Api.Common (addressWithExample)
 import Haskoin.Store.Api.Docs (OpDoc, documented, explained)
@@ -121,9 +120,9 @@ getHashAddress net =
       "The address of the hash of a public key"
       ( path "blockchain/q/hashtoaddress"
           *> explained
-               D.hashParamDoc
-               (\c -> capture "hash" c id)
-               (withCodecExamples [pubKeyHash examplePublicKey] hash160Codec)
+            D.hashParamDoc
+            (\c -> capture "hash" c id)
+            (withCodecExamples [pubKeyHash examplePublicKey] hash160Codec)
       )
       (text (addressCodec net))
 
@@ -136,9 +135,9 @@ getPubKeyAddress net =
       "The address of a public key"
       ( path "blockchain/q/addrpubkey"
           *> explained
-               D.pubKeyParamDoc
-               (\c -> capture "pubkey" c id)
-               (withCodecExamples [examplePublicKey] pubKeyCodec)
+            D.pubKeyParamDoc
+            (\c -> capture "pubkey" c id)
+            (withCodecExamples [examplePublicKey] pubKeyCodec)
       )
       (text (addressCodec net))
 

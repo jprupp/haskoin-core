@@ -254,8 +254,8 @@ leafHash leafVersion = leafHashBytes leafVersion . runPutS . serialize
 leafHashBytes :: TapLeafVersion -> ByteString -> Digest SHA256
 leafHashBytes leafVersion scriptBytes =
   tapDigest "TapLeaf" . runPutS $ do
-      putWord8 leafVersion
-      putVarIntBytes scriptBytes
+    putWord8 leafVersion
+    putVarIntBytes scriptBytes
 
 -- | Whether BIP 341 lets every leaf of a tree be spent by its script path,
 -- as far as the shape of the tree tells. It fails, with the reason, when:
@@ -668,7 +668,8 @@ encodeTaprootSig (MkTaprootSignature s h)
 decodeTaprootSig :: ByteString -> Either String TaprootSignature
 decodeTaprootSig bytes
   | BS.length bytes == 64 = (`MkTaprootSignature` sigHashDefault) <$> sigOf bytes
-  | BS.length bytes == 65, Just (body, byte) <- BS.unsnoc bytes = do
+  | BS.length bytes == 65,
+    Just (body, byte) <- BS.unsnoc bytes = do
       let sh = fromIntegral byte
       unless (isTaprootSigHash sh && sh /= sigHashDefault) $
         Left ("decodeTaprootSig: invalid hash type byte " <> show byte)

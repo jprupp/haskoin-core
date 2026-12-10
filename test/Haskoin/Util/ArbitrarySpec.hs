@@ -126,7 +126,8 @@ transactionSpec = do
       checkCoverage . forAll (arbitraryBlock btc) $ \block ->
         cover 30 (any hasWitness block.txs) "a transaction with a witness" True
     prop "makes no block that holds a transaction with a witness on a network without SegWit" $
-      forAll (arbitraryBlock bch) $ \block -> not (any hasWitness block.txs)
+      forAll (arbitraryBlock bch) $
+        \block -> not (any hasWitness block.txs)
 
 -- | Each of the kinds is at least the given percentage of what the
 -- generator makes, and the generator makes no other kind.

@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Transactions
@@ -53,6 +53,7 @@ import Data.Bytes.Serial (serialize)
 import Data.Char (isSpace)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Haskoin.Block (BlockHash)
 import Haskoin.Network.Data (Network (..), getNetworkTx)
 import Haskoin.Store.Api.Common
   ( blockHashWithExample,
@@ -64,7 +65,6 @@ import Haskoin.Store.Api.Common
   )
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
-import Haskoin.Block (BlockHash)
 import Haskoin.Store.Api.Json (genericResultJson, rawResultJson, rawResultListJson, transactionJson, txHashSchema)
 import Haskoin.Store.Data (GenericResult, RawResult, RawResultList, Transaction)
 import Haskoin.Store.WebCommon
@@ -148,9 +148,9 @@ getTxAfter net =
                  <$> txid net (\(GetTxAfter h _) -> h)
                  <* segment "after"
                  <*> explained
-                       blockHeightParamDoc
-                       (\c -> capture "height" c (\(GetTxAfter _ i) -> i))
-                       heightWithExample
+                   blockHeightParamDoc
+                   (\c -> capture "height" c (\(GetTxAfter _ i) -> i))
+                   heightWithExample
              )
       )
       (jsonAnswer (genericResultJson "NullableBooleanResult" (nullableJson booleanJson)))

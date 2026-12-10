@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Blocks
@@ -90,9 +90,9 @@ getBlock net =
       ( segment "block"
           *> ( GetBlock
                  <$> explained
-                       blockParamDoc
-                       (\c -> capture "block" c (\(GetBlock h _) -> h))
-                       (blockHashWithExample net)
+                   blockParamDoc
+                   (\c -> capture "block" c (\(GetBlock h _) -> h))
+                   (blockHashWithExample net)
                  <*> noTxRequest (\(GetBlock _ t) -> t)
              )
       )
@@ -107,9 +107,9 @@ getBlockRaw net =
       ( segment "block"
           *> ( GetBlockRaw
                  <$> explained
-                       blockParamDoc
-                       (\c -> capture "block" c (\(GetBlockRaw h) -> h))
-                       (blockHashWithExample net)
+                   blockParamDoc
+                   (\c -> capture "block" c (\(GetBlockRaw h) -> h))
+                   (blockHashWithExample net)
              )
           <* segment "raw"
       )
@@ -125,9 +125,9 @@ getBlocks net =
       ( segment "blocks"
           *> ( GetBlocks
                  <$> explained
-                       blocksParamDoc
-                       (\c -> required "blocks" c (\(GetBlocks hs _) -> hs))
-                       (blockHashesWithExample net)
+                   blocksParamDoc
+                   (\c -> required "blocks" c (\(GetBlocks hs _) -> hs))
+                   (blockHashesWithExample net)
                  <*> noTxRequest (\(GetBlocks _ t) -> t)
              )
       )
@@ -143,9 +143,9 @@ getBlockHeight net =
       ( path "block/height"
           *> ( GetBlockHeight
                  <$> explained
-                       blockHeightParamDoc
-                       (\c -> capture "height" c (\(GetBlockHeight h _) -> h))
-                       heightWithExample
+                   blockHeightParamDoc
+                   (\c -> capture "height" c (\(GetBlockHeight h _) -> h))
+                   heightWithExample
                  <*> noTxRequest (\(GetBlockHeight _ t) -> t)
              )
       )
@@ -160,9 +160,9 @@ getBlockHeightRaw =
       ( path "block/height"
           *> ( GetBlockHeightRaw
                  <$> explained
-                       blockHeightParamDoc
-                       (\c -> capture "height" c (\(GetBlockHeightRaw h) -> h))
-                       heightWithExample
+                   blockHeightParamDoc
+                   (\c -> capture "height" c (\(GetBlockHeightRaw h) -> h))
+                   heightWithExample
              )
           <* segment "raw"
       )

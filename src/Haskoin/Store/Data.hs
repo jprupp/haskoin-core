@@ -1,10 +1,10 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Data
@@ -247,6 +247,10 @@ import Data.Maybe
     isNothing,
     maybeToList,
   )
+-- The fields of the records of the API, which record wildcards bind, have
+-- the names of these functions.
+
+import Data.Ord qualified as Ord
 import Data.Sequence qualified as Seq
 import Data.Serialize (Serialize (..))
 import Data.String.Conversions (cs)
@@ -269,10 +273,7 @@ import GHC.Generics (Generic)
 import GHC.Records (HasField (..))
 import Haskoin
 import Haskoin.Util.Direct (getDirect, putDirect)
--- The fields of the records of the API, which record wildcards bind, have
--- the names of these functions.
 import Prelude hiding (head, last, max, min, sequence)
-import Data.Ord qualified as Ord
 
 -- | Type of the addresses derived from an extended public key.
 --
@@ -3487,8 +3488,11 @@ familyText f =
     files = case f.filesPerLevel of
       Nothing -> ", in a number of files not known"
       Just levels ->
-        " in " <> plural (sum (map toInteger levels)) "file"
-          <> " (" <> T.intercalate ", " (map shown levels) <> " by level)"
+        " in "
+          <> plural (sum (map toInteger levels)) "file"
+          <> " ("
+          <> T.intercalate ", " (map shown levels)
+          <> " by level)"
 
 -- | What the block cache holds, for people: how much, against what it may
 -- hold, and how much of it reads in progress pin. In the JSON of a
@@ -3513,8 +3517,11 @@ totalsText s =
   T.unwords
     [ "Memory of RocksDB outside the GHC heap: " <> knownInteger t.memoryBytes <> ",",
       "of which memtables " <> knownInteger t.memtableBytes <> ",",
-      "table readers " <> knownInteger t.tableReaderBytes <> " and block cache "
-        <> knownBytes s.blockCache.usageBytes <> ".",
+      "table readers "
+        <> knownInteger t.tableReaderBytes
+        <> " and block cache "
+        <> knownBytes s.blockCache.usageBytes
+        <> ".",
       "Table files: " <> knownInteger t.sstFileBytes <> ", live data " <> knownInteger t.liveDataBytes <> ".",
       files
     ]
@@ -3525,7 +3532,9 @@ totalsText s =
       (Just n, OpenFilesUnlimited) -> plural n "table file" <> ", with no limit of open files: all stay open."
       (Just n, OpenFilesAtMost l)
         | tooManyFiles s ->
-            plural n "table file" <> ", more than the " <> open l
+            plural n "table file"
+              <> ", more than the "
+              <> open l
               <> ": RocksDB closes some and opens them again."
         | otherwise -> plural n "table file" <> ", within the " <> open l <> ": all stay open."
     open l = shown l <> " open files allowed"

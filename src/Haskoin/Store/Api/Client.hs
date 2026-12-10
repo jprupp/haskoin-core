@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- |
 -- Module      : Haskoin.Store.Api.Client
@@ -83,10 +83,11 @@ where
 
 import Control.Applicative ((<|>))
 import Control.Arrow (second)
-import Data.Aeson.Encoding qualified as E
 import Control.Exception (IOException, catch)
+import Data.Aeson.Encoding qualified as E
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Store.Api.Common (ApiLimits, unknownLimits)
 import Haskoin.Store.Api.Errors (ApiError, storeErrors)
@@ -95,7 +96,6 @@ import Haskoin.Store.Api.Json (eventJson)
 import Haskoin.Store.Data (Event)
 import Haskoin.Store.WebCommon
 import Numeric.Natural (Natural)
-import Data.Text qualified as T
 import Warpy.Client
   ( Client (..),
     Recovery (..),
@@ -113,9 +113,9 @@ import Warpy.Client
     unixTransport,
   )
 import Warpy.Endpoint (Endpoint, get)
+import Warpy.Error (Failure)
 import Warpy.Json (Json (..), jsonOf)
 import Warpy.Response (jsonLines, withContentType)
-import Warpy.Error (Failure)
 import Warpy.Socket (Channel (..), Received (..), SocketEndpoint)
 
 -- | Why a call to a store gave no value: an error that the store answered

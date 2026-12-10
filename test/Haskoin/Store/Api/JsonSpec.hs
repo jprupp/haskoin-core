@@ -1,8 +1,8 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NoFieldSelectors #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
 
 -- | The JSON codecs of "Haskoin.Store.Api.Json" and
 -- "Haskoin.Store.Api.Json.Binfo": for every generated value, what the codec
@@ -11,9 +11,9 @@
 -- the schema means that the schema is wrong: the encoders are the store's.
 module Haskoin.Store.Api.JsonSpec (spec) where
 
+import Chains
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
-import Chains
 import Haskoin
 import Haskoin.Store.Api.Json
 import Haskoin.Store.Api.Json.Binfo

@@ -12,6 +12,7 @@
 -- and its target time.
 module Haskoin.Network.TicksSpec (spec) where
 
+import Chains
 import Control.Monad (forM, forM_)
 import Data.Aeson (Value)
 import Data.Aeson.Types (Parser, withObject, withText, (.:))
@@ -21,7 +22,6 @@ import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
-import Chains
 import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
