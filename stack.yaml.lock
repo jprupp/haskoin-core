@@ -16,12 +16,16 @@ packages:
     commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
-    hackage: podman-test-0.1.0@sha256:7924870e8ee773a6546f11abaca9c36c59a44e02164385548fa4c48e7df170b6,2801
+    commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
+    git: https://github.com/jprupp/podman-test.git
+    name: podman-test
     pantry-tree:
-      sha256: 6094e4afcdb3026ecf81b23f8e919c69035a78229897c557df43144a840a2ccb
-      size: 584
+      sha256: 180dbcfa3c90ba8af9adabb7238dc93cf0470d8fbef79e6ee29095c4665e2d22
+      size: 960
+    version: 0.1.0
   original:
-    hackage: podman-test-0.1.0
+    commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
+    git: https://github.com/jprupp/podman-test.git
 - completed:
     commit: ab324f8c24c709c10fca48224f66a9689355ec5c
     git: https://github.com/jprupp/warpy.git
