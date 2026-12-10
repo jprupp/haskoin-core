@@ -181,6 +181,7 @@ instance Arbitrary NodeHealth where
       <*> arbitrary
       <*> arbitrary
       <*> frequency [(1, Just <$> arbitraryText), (3, return Nothing)]
+      <*> frequency [(1, Just <$> ((,) <$> chooseInt (0, 3000) <*> chooseInt (0, 3000))), (3, return Nothing)]
       <*> arbitrary
 
 instance Arbitrary BlocksHealth where

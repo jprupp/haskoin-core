@@ -164,6 +164,7 @@ spec = do
               zmq = True,
               synced = True,
               stop = Nothing,
+              checking = Nothing,
               reorganising = False
             }
         -- record updates of these fields would be ambiguous: other checks
@@ -174,6 +175,7 @@ spec = do
               zmq = True,
               synced = True,
               stop = Nothing,
+              checking = Nothing,
               reorganising = False
             }
         blocksOf headers age = BlocksHealth {headers, blocks = 10, maxLag = 2, age, maxAge = 7200}
@@ -278,7 +280,7 @@ spec = do
          in A.fromJSON (A.toJSON c) === A.Success c
               .&&. dataOf c === Just value
     it "keeps a known type whose data it cannot read as another check, never refusing the answer" $ do
-      let broken = A.object ["rpc" A..= True, "following" A..= False, "stop" A..= A.Null]
+      let broken = A.object ["rpc" A..= True, "following" A..= False, "stop" A..= A.Null, "checking" A..= A.Null]
           answer =
             A.object
               ["ok" A..= False, "text" A..= ("x" :: Text), "checks" A..= [checkJson "node" False False broken]]
@@ -345,7 +347,7 @@ spec = do
       forM_
         [ offline,
           nodeUp {zmq = False},
-          NodeHealth {rpc = True, zmq = True, synced = False, stop = Nothing, reorganising = False},
+          NodeHealth {rpc = True, zmq = True, synced = False, stop = Nothing, checking = Nothing, reorganising = False},
           nodeUp {stop = Just "the node is pruned"}
         ]
         $ \n -> (nodeCheck n).status `shouldBe` Failing
@@ -361,13 +363,51 @@ spec = do
         `shouldSatisfy` T.isPrefixOf
           "The store no longer follows the node's chain: \
           \its follower has stopped, and it takes no new block. Reason: the node is pruned"
+    it "says the first check of the chain as a step of a start, and not as a stop" $ do
+      let checkingNow = nodeUp {checking = Just (500, 2100)}
+          said = (nodeCheck checkingNow).text
+      (nodeCheck checkingNow).status `shouldBe` Failing
+      said
+        `shouldBe` "The store is not following its node yet: it is checking where the node's files hold \
+                   \the blocks of its chain, at block 500 of 2100. \
+                   \It is a step of every start, and it takes no more than a minute or so on a main network."
+      said `shouldBe` checkingText 500 2100
+      said `shouldSatisfy` (not . T.isInfixOf "no longer follows")
+      -- what else is wrong with the node is said after it
+      (nodeCheck checkingNow {zmq = False}).text
+        `shouldBe` T.unwords
+          [ checkingText 500 2100,
+            "The ZeroMQ messages of the node do not arrive: \
+            \the store does not hear of new blocks and transactions until they do."
+          ]
+      -- a stop is the worse: with both, only the stop is said
+      (nodeCheck checkingNow {stop = Just "the node is pruned"}).text
+        `shouldSatisfy` T.isPrefixOf "The store no longer follows the node's chain"
+      (nodeCheck checkingNow {stop = Just "the node is pruned"}).text
+        `shouldSatisfy` (not . T.isInfixOf "not following its node yet")
+    it "writes the first check of the chain as done and total, and holds following to stop and checking" $ do
+      let checkingNow = nodeUp {checking = Just (500, 2100)}
+          refused v = (A.fromJSON v :: A.Result NodeHealth) `shouldSatisfy` failed
+      A.toJSON checkingNow
+        `shouldBe` json
+          "{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":false,\"stop\":null,\
+          \\"checking\":{\"done\":500,\"total\":2100},\"reorganising\":false}"
+      following checkingNow `shouldBe` False
+      following nodeUp `shouldBe` True
+      A.fromJSON (A.toJSON checkingNow) `shouldBe` A.Success checkingNow
+      keyOf "checking" (A.toJSON nodeUp) `shouldBe` Just A.Null
+      refused (with "following" (A.Bool True) (A.toJSON checkingNow))
+      refused (with "following" (A.Bool False) (A.toJSON nodeUp))
+      refused (with "checking" (A.object ["done" A..= (1 :: Int), "total" A..= (2 :: Int)]) (A.toJSON nodeUp))
+      refused (without "checking" (A.toJSON nodeUp))
+      refused (with "checking" (A.object ["done" A..= (1 :: Int)]) (A.toJSON checkingNow))
     it "writes following and stop of the node together, in one-word booleans, and refuses them apart" $ do
       let stopped = nodeUp {stop = Just "the node is pruned"}
           refused v = (A.fromJSON v :: A.Result NodeHealth) `shouldSatisfy` failed
       A.toJSON nodeUp
         `shouldBe` json
           "{\"rpc\":true,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\
-          \\"reorganising\":false}"
+          \\"checking\":null,\"reorganising\":false}"
       keyOf "stop" (A.toJSON stopped) `shouldBe` Just (A.String "the node is pruned")
       keyOf "following" (A.toJSON stopped) `shouldBe` Just (A.Bool False)
       following stopped `shouldBe` False

@@ -537,8 +537,13 @@ the kernel. Where you fed the context several parts, join them first.
     it from its record, so that a check cannot say one thing and hold
     another: `serviceCheck` (`ServiceHealth`: `version`, `net`, `time` in
     ISO 8601; passes), `nodeCheck` (`NodeHealth`: the booleans `rpc`,
-    `zmq`, `synced` and `following`, with the follower's reason in `stop`,
-    each failing when false, and the fact `reorganising`),
+    `zmq`, `synced` and `following`, with the follower's reason in `stop`
+    and, while the store makes the first check of its chain at a start, how
+    far it has gone in `checking` (`{"done": N, "total": M}`, else `null`;
+    `following` is true exactly when both are `null`), each failing when
+    false, and the fact `reorganising`; the check of the chain is said as the
+    normal step of a start that it is (`checkingText`), and not as the alarm
+    of a stop),
     `blocksCheck` (`BlocksHealth`: `headers`, `null` until the store has
     heard its node's best block, `blocks`, `lag` and `max-lag`, `age` and
     `max-age` of the best header; fails when the lag is unknown or too

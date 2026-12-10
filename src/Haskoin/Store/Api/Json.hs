@@ -757,23 +757,33 @@ preparationHealthJson =
       ]
 
 -- | The data of a check of type @node@: @stop@, the reason, is a text
--- exactly when @following@ is false, and @null@ otherwise.
+-- when the follower has stopped, and @checking@, the progress of the first
+-- check of the chain, an object while that runs; @following@ is true
+-- exactly when both are @null@.
 nodeHealthJson :: Json NodeHealth
 nodeHealthJson =
   instances "NodeHealth" $
     anyOf
-      [ described "The server follows its node" (shape (Bool True) nullSchema),
+      [ described "The server follows its node" (shape (Bool True) nullSchema nullSchema),
         described "The follower of the server has stopped, for the reason in stop" $
-          shape (Bool False) string
+          shape (Bool False) string (nullable checkingSchema),
+        described "The server makes the first check of its chain, a step of every start, and has not stopped" $
+          shape (Bool False) nullSchema checkingSchema
       ]
   where
-    shape follows stop =
+    checkingSchema =
+      openObject
+        [ field "done" (described "Blocks looked at" int64Schema),
+          field "total" (described "Blocks to look at" int64Schema)
+        ]
+    shape follows stop checking =
       openObject
         [ field "rpc" (described "The node answers its JSON-RPC" boolean),
           field "zmq" (described "The subscription to the node's ZeroMQ messages is connected" boolean),
           field "synced" (described "The node is out of its initial block download" boolean),
           field "following" (constant follows),
           field "stop" stop,
+          field "checking" checking,
           field "reorganising" (described "The server takes in a reorganisation of its node's chain; a fact" boolean)
         ]
 

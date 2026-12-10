@@ -128,6 +128,7 @@ module Haskoin.Store.Data
     preparationCheck,
     NodeHealth (..),
     following,
+    checkingText,
     nodeCheck,
     BlocksHealth (..),
     blocksLag,
@@ -2247,7 +2248,11 @@ sentence t
 -- has, and the check passes only while the store hears from its node, the
 -- node is at the head of the chain, and the store still takes its blocks.
 -- Four fields say that, and each fails the check when it is false: @rpc@,
--- @zmq@, @synced@ and @following@ ('following').
+-- @zmq@, @synced@ and @following@ ('following'). The store does not follow
+-- yet while it checks, at every start, where its node's files hold the
+-- blocks of its chain (@checking@): a normal step of a start, said in its
+-- own words and not as the alarm of a stop, and failing the check as long
+-- as it lasts.
 --
 -- One field is a fact, not health: whether the store is taking in a
 -- reorganisation of its node's chain (@reorganising@). A store holds no
@@ -2256,9 +2261,11 @@ sentence t
 -- mempool that fits it. It is doing its work meanwhile, and the check
 -- passes.
 --
--- In the JSON, @following@ is a boolean and @stop@ the follower's reason,
--- @null@ exactly when @following@ is true. The parser holds to that: data
--- whose @following@ and @stop@ disagree is not read as this type.
+-- In the JSON, @following@ is a boolean, @stop@ the follower's reason and
+-- @checking@ how far the first check of the store's chain has gone
+-- (@{\"done\": N, \"total\": M}@); both are @null@ exactly when
+-- @following@ is true. The parser holds to that: data whose @following@,
+-- @stop@ and @checking@ disagree is not read as this type.
 data NodeHealth = NodeHealth
   { -- | the node answers its JSON-RPC. When false, the store can read
     -- nothing more from it: no block, no transaction, and no mempool. It
@@ -2285,6 +2292,13 @@ data NodeHealth = NodeHealth
     -- the block, or an import lacks a coin. A reason and not a boolean, so
     -- that there is no stopped store without a reason
     stop :: !(Maybe Text),
+    -- | the store has not stopped, and has not started to follow either:
+    -- it is making the first check of its chain with its node's files, and
+    -- has looked at this many blocks (first) of this many (second).
+    -- 'Nothing' when it is not doing that. A step of every start, which
+    -- takes no more than a minute or so on a main network. Not a stop: no
+    -- reason is needed, and 'nodeCheck' does not say it as one
+    checking :: !(Maybe (Int, Int)),
     -- | the store is taking in a reorganisation of its node's chain.
     -- Requests go on meanwhile, from the fleet tip. A fact
     reorganising :: !Bool
@@ -2292,10 +2306,11 @@ data NodeHealth = NodeHealth
   deriving (Show, Eq, Generic, NFData)
 
 -- | The store follows the chain of its node and takes its blocks: its
--- follower has not stopped (the 'stop' of the record is 'Nothing'). The
--- @following@ of the JSON.
+-- follower has not stopped and it is not making the first check of its
+-- chain (the 'stop' and the 'checking' of the record are both 'Nothing').
+-- The @following@ of the JSON.
 following :: NodeHealth -> Bool
-following n = isNothing n.stop
+following n = isNothing n.stop && isNothing n.checking
 
 instance ToJSON NodeHealth where
   toJSON = A.object . nodeHealthPairs
@@ -2309,8 +2324,13 @@ nodeHealthPairs n =
     "synced" .= n.synced,
     "following" .= following n,
     "stop" .= n.stop,
+    "checking" .= (checkingJson <$> n.checking),
     "reorganising" .= n.reorganising
   ]
+
+-- | The @checking@ of the JSON: the blocks looked at, of how many.
+checkingJson :: (Int, Int) -> A.Value
+checkingJson (done, total) = A.object ["done" .= done, "total" .= total]
 
 instance FromJSON NodeHealth where
   parseJSON =
@@ -2320,14 +2340,21 @@ instance FromJSON NodeHealth where
       synced <- o .: "synced"
       isFollowing <- o .: "following"
       stop <- o .: "stop"
-      when (isFollowing /= isNothing stop) $
-        fail "following is true exactly when stop is null"
+      checking <-
+        o .: "checking" >>= traverse (A.withObject "checking" $ \c -> (,) <$> c .: "done" <*> c .: "total")
+      when (isFollowing /= (isNothing stop && isNothing checking)) $
+        fail "following is true exactly when stop and checking are null"
       reorganising <- o .: "reorganising"
       return NodeHealth {..}
 
 -- | The check of type @node@: it fails when the node does not answer, its
--- ZeroMQ messages do not arrive, it is in its initial block download, or
--- the store no longer follows it, and says that first.
+-- ZeroMQ messages do not arrive, it is in its initial block download, the
+-- store no longer follows it (a stop), or the store has not started to
+-- follow it yet (it is making the first check of its chain), and says that
+-- first. A stop is said as an alarm, with its reason; the check of the
+-- chain is said as the step of a start that it is ('checkingText'), then
+-- whatever else is wrong with the node. A stop is the worse of the two:
+-- with both, only the stop is said.
 nodeCheck :: NodeHealth -> Check
 nodeCheck n =
   Check
@@ -2342,7 +2369,8 @@ nodeCheck n =
     }
   where
     problems =
-      [noRpcText | not n.rpc]
+      [checkingText done total | Nothing <- [n.stop], Just (done, total) <- [n.checking]]
+        <> [noRpcText | not n.rpc]
         <> [noZmqText | not n.zmq]
         <> [downloadText | not n.synced]
         <> [notFollowingText r | Just r <- [n.stop]]
@@ -2356,6 +2384,20 @@ notFollowingText reason =
   T.unwords
     [ "The store no longer follows the node's chain: its follower has stopped, and it takes no new block.",
       "Reason: " <> reason
+    ]
+
+-- | What is said of a store that has not started to follow its node: it is
+-- making the first check of its chain, at the blocks looked at (first) of
+-- how many (second). Not an alarm: a step of every start.
+checkingText :: Int -> Int -> Text
+checkingText done total =
+  T.unwords
+    [ "The store is not following its node yet: it is checking where the node's files hold",
+      "the blocks of its chain, at block",
+      T.pack (show done),
+      "of",
+      T.pack (show total) <> ".",
+      "It is a step of every start, and it takes no more than a minute or so on a main network."
     ]
 
 -- | What is said of a node that does not answer its RPC.

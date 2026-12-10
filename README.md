@@ -1612,7 +1612,9 @@ does both, and the store follows it. So it is healthy when its `node`
 check passes (`rpc`: the node answers its JSON-RPC; `zmq`: the store's
 subscription to its ZeroMQ messages is connected; `synced`: the node is
 out of its initial block download; `following`: the store still takes its
-blocks, and when false, `stop` gives the follower's reason), when its
+blocks, and when false, `stop` gives the follower's reason, or `checking`
+how far the first check of the store's chain has gone, a step of every
+start), when its
 `blocks` check passes (the database is at most `max-lag` blocks behind the
 node's best header, and that header at most `max-age` seconds old; until
 the store has heard its node's best block, `headers` and `lag` are `null`
