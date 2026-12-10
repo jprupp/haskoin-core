@@ -31,65 +31,49 @@ and their index) and the working notes, and keeps them without asking:
 - `haskell-dev` builds without optimisation. Never time the library with it:
   the benchmarks run with `stack bench`, as the README says.
 
-## Keep the documentation up to date with every change
+## Documentation
 
-Every change to this repository must update all the documentation it affects,
-in the same commit or pull request. A change is not finished until its
-documentation is. Before you finish, check each of these and update what the
-change touches:
+A change is not finished until the documentation it affects is updated, in
+the same commit or pull request. Check each of these:
 
 - `README.md`: features, installation steps, examples, configuration,
   tutorials, module overview and caveats. Code examples must still compile
   against the new code, and version numbers in examples must name the current
   release.
 - `CHANGELOG.md`: describe the change under the next version.
-- Haddock in `src`.
-- Module headers and declaration comments: add Haddock for every new
-  declaration, and fix comments that the change made wrong.
+- Haddock: for every new declaration, and for each module header and comment
+  the change made wrong.
+
+Documentation explains the purpose and spirit of the code, not only its
+behaviour: what problem a module, type or function solves, why it is designed
+this way, the trade-offs and the alternatives it rejects, when to use it and
+when not. Keep to the structure the README already has, and put new material
+in the section where a reader would look for it.
+
+Build the documentation with `haskell-dev docs`: it must show no warning
+about broken markup, and its final check of the comments must report nothing
+new. CI builds it too, with `stack haddock`, on Ubuntu 26.04 with its
+packaged libraries.
 
 If a change needs no documentation update, say so explicitly when you report
 the change, with the reason.
 
-## How to write documentation here
-
-Documentation explains the purpose and spirit of the code, not only its
-behaviour. For every module and every significant type or function, say what
-problem it solves and why it is designed the way it is, including the trade-offs
-and the alternatives it rejects. A reader should come away knowing when to use
-it and when not to. Keep to the structure the README already has, and put new
-material in the section where a reader would look for it.
-
 ## Line length
 
-Every line of code must be shorter than 120 columns. This covers Haskell
-source, tests, `package.yaml` and cabal files, CI workflows, scripts, and the
-code examples in the documentation. Break long expressions, type signatures
-and import lists over several lines rather than letting them run on.
+Every line of code must be shorter than 120 columns: Haskell source, tests,
+`package.yaml` and cabal files, CI workflows, scripts, and the code examples
+in the documentation. Break long expressions, signatures and import lists.
+Split a long string in the least cluttered way: `unwords [...]` or
+`unlines [...]` for prose, a string gap (`\` at the end of one line and the
+start of the next) for a single literal, `<>` only when neither reads better.
+Cut a long constant (hex vectors, keys, hashes, base64) into pieces of equal
+width that line up, joined with string gaps or `mconcat`. The only exceptions
+are lines a language or tool cannot split, such as `stack.yaml.lock` or a URL:
+keep them rare, with a comment why where the format allows one.
 
-- **Long strings:** split them over several lines in the least cluttered way
-  that works. Pick the form that leaves the fewest quotes, backslashes and
-  operators on the page:
-  - `unwords [...]` or `unlines [...]` for messages and prose, one piece per
-    line;
-  - string gaps for text that has to stay a single literal, with a backslash
-    at the end of one line and another at the start of the next:
-
-    ```haskell
-    msg =
-      "The first part of a long message, \
-      \and the rest of it."
-    ```
-
-  - `<>` only when neither of those reads better.
-- **Long constants:** split them too, even when they have no natural break,
-  such as hexadecimal test vectors, keys, hashes and base64 data. Cut them into
-  pieces of equal width so that they line up, and join them with string gaps
-  or `mconcat`.
-- **Exceptions:** sometimes a line cannot be split because of a limitation of
-  the language or of a tool, for example a generated file such as
-  `stack.yaml.lock`, a URL or other value that a tool reads only on one line,
-  or a format with no way to continue a line. Leave such lines long, but keep
-  them rare, and add a comment explaining why where the format allows one.
+List the lines of 120 columns or more with
+`git ls-files '*.hs' '*.yaml' '*.cabal' '*.md' | xargs grep -n '.\{120,\}'`,
+and fix every one that is code and is not an exception.
 
 ## Embedded scripts
 
@@ -101,18 +85,6 @@ workflow. A script in its own file can be read, linted and run on its own.
 When a script has to stay embedded, lay it out to be read: one command per
 line, indentation that shows its structure, a comment for any step that is not
 obvious, and no long chains of commands joined with `&&` or `;` on one line.
-
-## Checks
-
-Build the documentation with `haskell-dev docs` and make sure it has no
-warnings about broken markup. The command ends with a check of the comments:
-a change must add nothing to what that check reports. CI builds the
-documentation too, with `stack haddock`, on Ubuntu 26.04 with its packaged
-libraries.
-
-List the lines of 120 columns or more with
-`git ls-files '*.hs' '*.yaml' '*.cabal' '*.md' | xargs grep -n '.\{120,\}'`,
-and fix every one that is code and is not one of the exceptions above.
 
 ## General
 
