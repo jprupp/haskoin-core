@@ -129,6 +129,7 @@ module Haskoin.Store.Data
     NodeHealth (..),
     following,
     checkingText,
+    checkDueText,
     nodeCheck,
     BlocksHealth (..),
     blocksLag,
@@ -2351,11 +2352,14 @@ instance FromJSON NodeHealth where
 -- | The check of type @node@: it fails when the node does not answer, its
 -- ZeroMQ messages do not arrive, it is in its initial block download, the
 -- store no longer follows it (a stop), or the store has not started to
--- follow it yet (it is making the first check of its chain), and says that
--- first. A stop is said as an alarm, with its reason; the check of the
--- chain is said as the step of a start that it is ('checkingText'), then
--- whatever else is wrong with the node. A stop is the worse of the two:
--- with both, only the stop is said.
+-- follow it yet (it is making the first check of its chain). A node that
+-- does not answer is said first: it is the cause of the rest. A stop is
+-- said as an alarm, with its reason; the check of the chain is said as the
+-- step of a start that it is ('checkingText'), or, while the node does not
+-- answer, as a check that waits for it ('checkDueText'): the store owes the
+-- check from the moment it loses its node, and cannot make it before the
+-- node answers. A stop is the worse of the two: with both, only the stop
+-- is said.
 nodeCheck :: NodeHealth -> Check
 nodeCheck n =
   Check
@@ -2370,8 +2374,11 @@ nodeCheck n =
     }
   where
     problems =
-      [checkingText done total | Nothing <- [n.stop], Just (done, total) <- [n.checking]]
-        <> [noRpcText | not n.rpc]
+      [noRpcText | not n.rpc]
+        <> [ if n.rpc then checkingText done total else checkDueText
+           | Nothing <- [n.stop],
+             Just (done, total) <- [n.checking]
+           ]
         <> [noZmqText | not n.zmq]
         <> [downloadText | not n.synced]
         <> [notFollowingText r | Just r <- [n.stop]]
@@ -2400,6 +2407,14 @@ checkingText done total =
       T.pack (show total) <> ".",
       "It is a step of every start, and it takes no more than a minute or so on a main network."
     ]
+
+-- | What is said of a store that owes the check of its chain to a node
+-- that does not answer: it makes it as soon as the node answers
+-- ('checkingText').
+checkDueText :: Text
+checkDueText =
+  "The store is not following its node yet: once the node answers, it checks where the node's files \
+  \hold the blocks of its chain, a step of every start of the node."
 
 -- | What is said of a node that does not answer its RPC.
 noRpcText :: Text

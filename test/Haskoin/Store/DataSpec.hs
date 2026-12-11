@@ -380,6 +380,15 @@ spec = do
             "The ZeroMQ messages of the node do not arrive: \
             \the store does not hear of new blocks and transactions until they do."
           ]
+      -- a node that does not answer is the cause, said first, and the
+      -- check waits for it: the store cannot be checking yet
+      (nodeCheck checkingNow {rpc = False, zmq = False}).text
+        `shouldBe` T.unwords
+          [ "The node does not answer its RPC: the store can read nothing more from it until it does.",
+            checkDueText,
+            "The ZeroMQ messages of the node do not arrive: \
+            \the store does not hear of new blocks and transactions until they do."
+          ]
       -- a stop is the worse: with both, only the stop is said
       (nodeCheck checkingNow {stop = Just "the node is pruned"}).text
         `shouldSatisfy` T.isPrefixOf "The store no longer follows the node's chain"
