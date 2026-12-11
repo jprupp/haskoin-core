@@ -361,6 +361,16 @@ the kernel. Where you fed the context several parts, join them first.
 - warpy moves to b73f6a2 (warpy-server, for the tests, to dc64790). Its `Unknown` refusal now carries the parameters
   of the route beside those refused; `storeErrors` still names only those
   refused (`Unknown parameter: limt`), as the store always has.
+- warpy moves to 050b8bf: its client reads answers of up to 64 GiB by
+  default (`defaultMaxAnswer`, 512 MiB before), at least twice the most
+  detailed answer about the largest block that Bitcoin Cash can ever have
+  (2,000 MB). The RPC client and both store clients take it. A node's
+  `getblock` in hexadecimal is twice its block, and its `getrawmempool`
+  grows with its blocks: at 512 MiB, both failed for blocks of a few
+  hundred megabytes. Whole answers are still held in memory: a client
+  that reads whole blocks reads them an item at a time
+  (`Haskoin.Store.Api.Client`), not with the old `listed` of
+  `Haskoin.Store.WebClient`.
 - `Haskoin.Bitcoind.Rpc` keeps one warpy transport for each node, made at
   its first call, in place of one for each call. Each transport held an
   http-client manager whose reaper thread sleeps five seconds before it

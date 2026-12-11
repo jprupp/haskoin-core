@@ -50,7 +50,7 @@ import Network.Wai.Handler.Warp qualified as Warp
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 import Test.QuickCheck (Gen, arbitrary, generate, listOf, suchThat, vectorOf)
-import Warpy.Client (call)
+import Warpy.Client (TransportSettings (..), call)
 import Warpy.Endpoint (Endpoint)
 import Warpy.Error (Failure (..))
 import Warpy.Server (Route, application, defaultSettings, serve, serveSocket)
@@ -143,6 +143,14 @@ spec = do
         heard <- newIORef (0 :: Int)
         storeEvents sc noEvents (\_ -> modifyIORef' heard (+ 1) >> return False) `shouldReturn` Right ()
         readIORef heard `shouldReturn` 1
+  describe "The bound on an answer" $
+    it "lets through twice the most detailed answer about the largest Bitcoin Cash block" $
+      -- 2,000 MB of block, the ceiling of the chain's adaptive limit, and
+      -- 11 bytes of JSON for each: 10.31 measured on /blockchain/rawblock
+      -- for a block of the smallest transactions, with room for the longer
+      -- fields of mainnet (warpy's defaultMaxAnswer says how)
+      (storeConfig bch "https://api.haskoin.com/").settings.maxAnswer
+        `shouldSatisfy` maybe False (\n -> toInteger n >= 2 * 2000 * 1000 * 1000 * 11)
   describe "Calls that recover" $ do
     block <- runIO (generate (RawResult <$> arbitraryBlock net))
     let best = [serve getBlockBestRaw (\_ -> return block)]
