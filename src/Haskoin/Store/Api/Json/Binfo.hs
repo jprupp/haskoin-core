@@ -38,6 +38,7 @@ module Haskoin.Store.Api.Json.Binfo
     binfoUnspentJson,
     binfoUnspentsJson,
     binfoBlockJson,
+    binfoBlockHeadJson,
     binfoBlocksJson,
     binfoTxJson,
     binfoTxInputJson,
@@ -54,6 +55,8 @@ module Haskoin.Store.Api.Json.Binfo
 where
 
 import Data.Aeson (Value (..))
+import Data.Aeson.Encoding qualified as E
+import Data.Aeson.KeyMap qualified as KM
 import Data.Text (Text)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Json
@@ -91,6 +94,7 @@ import Haskoin.Store.Data
     BinfoUnspents,
     BinfoWallet,
     BinfoXPubPath,
+    binfoBlockHead,
   )
 import Haskoin.Util (MarshalJSON (..))
 import Warpy.Json (Json (..), aeson, jsonOf)
@@ -237,27 +241,39 @@ binfoUnspentsJson net =
 -- | A block in the format of Blockchain.info.
 binfoBlockJson :: Network -> Json BinfoBlock
 binfoBlockJson net =
-  marshalled "BinfoBlock" schema net
+  marshalled "BinfoBlock" (object (binfoBlockFields <> [field "tx" (array (binfoTxJson net).schema)])) net
+
+-- | A block of Blockchain.info without its transactions, its last field:
+-- the head of a block whose transactions are streamed after it (warpy's
+-- @Headed@), so that the two write the bytes of 'binfoBlockJson'. Read,
+-- the block has no transaction.
+binfoBlockHeadJson :: Network -> Json BinfoBlock
+binfoBlockHeadJson net =
+  jsonOf "BinfoBlockHead" (object binfoBlockFields) (E.pairs . binfoBlockHead) (unmarshalValue net . noTx)
   where
-    schema =
-      object
-        [ field "hash" blockHashSchema,
-          field "ver" word32Schema,
-          field "prev_block" blockHashSchema,
-          field "mrkl_root" (described "The Merkle root of the transactions" hashSchema),
-          field "time" word32Schema,
-          field "bits" word32Schema,
-          field "next_block" (array blockHashSchema),
-          field "fee" word64Schema,
-          field "nonce" word32Schema,
-          field "n_tx" word32Schema,
-          field "size" word32Schema,
-          field "block_index" word32Schema,
-          field "main_chain" boolean,
-          field "height" word32Schema,
-          field "weight" word32Schema,
-          field "tx" (array (binfoTxJson net).schema)
-        ]
+    noTx = \case
+      Object o -> Object (KM.insert "tx" (Array mempty) o)
+      v -> v
+
+-- | The fields of a block of Blockchain.info but its transactions.
+binfoBlockFields :: [Field]
+binfoBlockFields =
+  [ field "hash" blockHashSchema,
+    field "ver" word32Schema,
+    field "prev_block" blockHashSchema,
+    field "mrkl_root" (described "The Merkle root of the transactions" hashSchema),
+    field "time" word32Schema,
+    field "bits" word32Schema,
+    field "next_block" (array blockHashSchema),
+    field "fee" word64Schema,
+    field "nonce" word32Schema,
+    field "n_tx" word32Schema,
+    field "size" word32Schema,
+    field "block_index" word32Schema,
+    field "main_chain" boolean,
+    field "height" word32Schema,
+    field "weight" word32Schema
+  ]
 
 -- | Blocks under @blocks@, as a list of blocks is written.
 binfoBlocksJson :: Network -> Json [BinfoBlock]

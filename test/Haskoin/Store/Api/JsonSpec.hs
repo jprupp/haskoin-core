@@ -14,7 +14,9 @@ module Haskoin.Store.Api.JsonSpec (spec) where
 import Chains
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
+import Data.ByteString.Builder qualified as B
 import Haskoin
+import Haskoin.Store.Api.Binfo (binfoBlockForm, binfoBlockParts, binfoBlocksOfParts)
 import Haskoin.Store.Api.Json
 import Haskoin.Store.Api.Json.Binfo
 import Haskoin.Store.Data
@@ -22,8 +24,10 @@ import Haskoin.Store.Gen
 import Haskoin.Store.Laws (codecLaws, codecMarshalLaws)
 import Haskoin.Util.Arbitrary
 import Test.Hspec
+import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
-import Warpy.Json (Json (..), booleanJson, conforms, nullableJson)
+import Warpy.Json (Json (..), booleanJson, conforms, encodeJson, nullableJson)
+import Warpy.Stream (Form (..), JsonForm (..), wholeItems, written)
 
 spec :: Spec
 spec = do
@@ -104,6 +108,23 @@ spec = do
     codecMarshalLaws binfoUnspentsJson marshalEncoding arbitraryBinfoUnspents
     codecMarshalLaws binfoBlockJson marshalEncoding arbitraryBinfoBlock
     codecMarshalLaws binfoBlocksJson marshalEncoding (small . arbitraryBinfoBlock)
+    -- the head of a block has no transactions: they are streamed after it
+    codecMarshalLaws binfoBlockHeadJson (const (E.pairs . binfoBlockHead)) (fmap (binfoBlockWithTxs []) . arbitraryBinfoBlock)
+    describe "a block of Blockchain.info streamed in parts" $ do
+      prop "has the bytes of the block written whole" . eachChain $ \net ->
+        forAll (arbitraryBinfoBlock net) $ \b ->
+          (B.toLazyByteString <$> written (binfoBlockForm net) (binfoBlockParts b))
+            === Right (E.encodingToLazyByteString (marshalEncoding net b))
+      prop "and blocks in a field, those of the list written whole" . eachChain $ \net ->
+        forAll (small (arbitraryBinfoBlock net)) $ \bs ->
+          ( B.toLazyByteString
+              <$> written (InField "blocks" (ArrayOfParts (binfoBlockForm net))) (concatMap binfoBlockParts bs)
+          )
+            === Right (encodeJson (binfoBlocksJson net) bs)
+      prop "is read back to the same blocks" . eachChain $ \net ->
+        forAll (small (arbitraryBinfoBlock net)) $ \bs ->
+          let form = FormJson (InField "blocks" (ArrayOfParts (binfoBlockForm net)))
+           in (wholeItems form (encodeJson (binfoBlocksJson net) bs) >>= binfoBlocksOfParts) === Right bs
     codecMarshalLaws binfoTxJson marshalEncoding arbitraryBinfoTx
     codecMarshalLaws binfoTxInputJson marshalEncoding arbitraryBinfoTxInput
     codecMarshalLaws binfoTxOutputJson marshalEncoding arbitraryBinfoTxOutput

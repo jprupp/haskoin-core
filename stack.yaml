@@ -15,13 +15,13 @@ extra-deps:
   # (branch block-streaming, by the local repository until it is pushed:
   # then the GitHub URL, the same commit)
   - git: /home/jprupp/Source/warpy
-    commit: f5fab67ffdab30224a454ea61f3dbf31a91fcc83
+    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
   # warpy-server, for the test suite only: it serves the endpoints of
   # Haskoin.Store.Api to the clients under test. Taken by commit until its
   # first release, which must replace this entry by warpy-server-0.1.0.
   # (branch block-streaming, as warpy)
   - git: /home/jprupp/Source/warpy-server
-    commit: 4789a45731fbd58acf11a9986695f4f72e9c10f2
+    commit: 5d19b113a8674a08e08176f0fee05ac473c76044
 nix:
   packages:
     - secp256k1

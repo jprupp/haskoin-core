@@ -73,14 +73,17 @@ module Haskoin.Store.Api.Binfo
 
     -- * Pieces
     binfoAnswer,
+    binfoBlockForm,
+    binfoBlockParts,
+    binfoBlocksOfParts,
   )
 where
 
+import Data.ByteString (ByteString)
 import Data.HashMap.Strict (HashMap)
 import Data.Text (Text)
 import Data.Time (Day)
 import Data.Word (Word32, Word64)
-import Haskoin.Block (Block)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
@@ -91,7 +94,7 @@ import Haskoin.Store.Api.Json.Binfo
 import Haskoin.Store.Api.Params (exampleTime)
 import Haskoin.Store.Data
   ( BinfoAddr,
-    BinfoBlock,
+    BinfoBlock (..),
     BinfoBlockId,
     BinfoBlockInfo,
     BinfoFilter (..),
@@ -105,18 +108,19 @@ import Haskoin.Store.Data
     BinfoTxId,
     BinfoUnspents,
     DeriveType (..),
+    binfoBlockWithTxs,
   )
 import Haskoin.Transaction (Tx)
 import Network.HTTP.Types (status404)
 import Numeric.Natural (Natural)
-import Warpy.Codec (withCodecExamples)
+import Warpy.Codec (Codec (..), withCodecExamples)
 import Warpy.Endpoint (Endpoint, errorsAt, get)
-import Warpy.Json (Json (..), aeson, list)
+import Warpy.Json (Json (..), aeson)
 import Warpy.OpenApi (Described, document)
 import Warpy.Request (Request, capture, defaulted, optional, path, refusedWith, required, within)
-import Warpy.Response (Response, choice, jsonStream, text, withContentType)
+import Warpy.Response (Response, choice, hexText, jsonStream, text, withContentType)
 import Warpy.Schema (described, dictionary)
-import Warpy.Stream (JsonForm (..), Stream)
+import Warpy.Stream (JsonForm (..), Part (..), Stream)
 
 -- | Every endpoint of the Blockchain.info API, in the order of the store's
 -- documentation, for the list of the whole API ("Haskoin.Store.Api").
@@ -361,8 +365,11 @@ data BinfoBlockRequest = BinfoBlockRequest
   deriving stock (Eq, Show)
 
 -- | @GET \/blockchain\/rawblock\/:block@: a block by hash or by height, in
--- JSON or, with @format=hex@, serialized in hexadecimal.
-getBinfoBlock :: Network -> Endpoint BinfoBlockRequest (Either BinfoBlock Block)
+-- JSON or, with @format=hex@, serialized in hexadecimal. Either is a
+-- stream: in JSON, the block without its transactions, then each of them
+-- ('binfoBlockForm'); in hexadecimal, the bytes of the block in parts.
+getBinfoBlock ::
+  Network -> Endpoint BinfoBlockRequest (Either (Stream (Part BinfoBlock BinfoTx)) (Stream ByteString))
 getBinfoBlock net =
   errorsAt [status404] . documented D.getBinfoBlockDoc $
     get
@@ -374,7 +381,37 @@ getBinfoBlock net =
                  <*> txidIndexRequest (.txidIndex)
              )
       )
-      (choice (binfoAnswer (binfoBlockJson net)) (text blockHexCodec))
+      ( choice
+          (withContentType utf8Json (jsonStream (binfoBlockJson net) (binfoBlockForm net)))
+          (hexText "text/plain; charset=utf-8" blockHexCodec.schema)
+      )
+
+-- | A block of Blockchain.info written in parts: its fields, then its
+-- transactions streamed under @tx@, the bytes of 'binfoBlockJson'. Its
+-- stream is an 'Warpy.Stream.Opens' with the block, its transactions left
+-- out, then an 'Warpy.Stream.Inside' for each transaction.
+binfoBlockForm :: Network -> JsonForm (Part BinfoBlock BinfoTx)
+binfoBlockForm net = Headed (binfoBlockHeadJson net) "tx" (ArrayOf (binfoTxJson net))
+
+-- | A block of Blockchain.info as the items of its stream
+-- ('binfoBlockForm'): the block without its transactions, then each.
+binfoBlockParts :: BinfoBlock -> [Part BinfoBlock BinfoTx]
+binfoBlockParts b = Opens (binfoBlockWithTxs [] b) : map Inside b.txs
+
+-- | The blocks of the items of a stream of them ('binfoBlockForm'), read
+-- whole: each with the transactions that follow it. A transaction before
+-- any block is not of the stream.
+binfoBlocksOfParts :: [Part BinfoBlock BinfoTx] -> Either Text [BinfoBlock]
+binfoBlocksOfParts = \case
+  [] -> Right []
+  Inside _ : _ -> Left "a transaction before its block"
+  Opens b : rest ->
+    let (inside, more) = span isInside rest
+     in (binfoBlockWithTxs [t | Inside t <- inside] b :) <$> binfoBlocksOfParts more
+  where
+    isInside = \case
+      Inside _ -> True
+      Opens _ -> False
 
 -- | What @\/blockchain\/latestblock@ reads.
 newtype BinfoLatestRequest = BinfoLatestRequest
@@ -429,8 +466,8 @@ data BinfoBlockHeightRequest = BinfoBlockHeightRequest
 -- | @GET \/blockchain\/block-height\/:height@: the blocks at a height,
 -- those of other chains included. The height is decimal digits that fit
 -- 32 bits; anything else, @-1@ among them, matches no route (404), as the
--- store answers it.
-getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest (Stream BinfoBlock)
+-- store answers it. Each block is written in parts ('binfoBlockForm').
+getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest (Stream (Part BinfoBlock BinfoTx))
 getBinfoBlockHeight net =
   documented D.getBinfoBlockHeightDoc $
     get
@@ -445,7 +482,7 @@ getBinfoBlockHeight net =
              )
           <* jsonOnly
       )
-      (withContentType utf8Json (jsonStream (binfoBlocksJson net) (InField "blocks" (ArrayOf (binfoBlockJson net)))))
+      (withContentType utf8Json (jsonStream (binfoBlocksJson net) (InField "blocks" (ArrayOfParts (binfoBlockForm net)))))
 
 -- | What @\/blockchain\/blocks\/:milliseconds@ reads.
 newtype BinfoBlocksDayRequest = BinfoBlocksDayRequest

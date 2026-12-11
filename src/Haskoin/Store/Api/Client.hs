@@ -38,7 +38,8 @@
 --   at a time, 'storeWith' gives an action that reads the next one, both
 --   in the memory of one item, however long the answer; 'storeStrict'
 --   reads it whole, at the cost of its length, within the client's bound
---   on an answer.
+--   on an answer; 'storeStrictChoice' the same of a block of
+--   Blockchain.info, a stream in JSON or in hexadecimal as asked.
 --
 -- * __Batches__ ('storeBatch'): a long list of addresses, transactions or
 --   blocks split into requests of at most so many items, called one after
@@ -77,6 +78,7 @@ module Haskoin.Store.Api.Client
     storeEach,
     storeWith,
     storeStrict,
+    storeStrictChoice,
 
     -- * Calls that recover
     Recovery (..),
@@ -118,6 +120,8 @@ import Warpy.Client
     callEach,
     callEachWith,
     callStrict,
+    callStrictChoice,
+    callStrictChoiceWith,
     callStrictWith,
     callWith,
     connect,
@@ -239,6 +243,13 @@ storeWith sc = maybe withCall withCallWith sc.recovering sc.client
 -- short; the client's bound on an answer ('Warpy.Client.maxAnswer') bounds it.
 storeStrict :: StoreClient -> Endpoint i (Stream a) -> i -> IO (Either StoreFailure [a])
 storeStrict sc = maybe callStrict callStrictWith sc.recovering sc.client
+
+-- | 'storeStrict' of an answer that is one of two streams, as a parameter
+-- chooses (@\/blockchain\/rawblock@ in JSON or in hexadecimal):
+-- 'callStrictChoice', or 'callStrictChoiceWith' with the client's recovery.
+storeStrictChoice ::
+  StoreClient -> Endpoint i (Either (Stream a) (Stream b)) -> i -> IO (Either StoreFailure (Either [a] [b]))
+storeStrictChoice sc = maybe callStrictChoice callStrictChoiceWith sc.recovering sc.client
 
 -- | 'connect', or 'connectWith' with the client's recovery.
 storeConnect ::

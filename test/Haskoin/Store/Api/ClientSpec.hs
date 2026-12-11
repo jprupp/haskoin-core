@@ -57,7 +57,7 @@ import Warpy.Endpoint (Endpoint)
 import Warpy.Error (Failure (..))
 import Warpy.Server (Route, application, defaultSettings, serve, serveSocket)
 import Warpy.Socket (Channel (..))
-import Warpy.Stream (Stream, Whole, streamOf)
+import Warpy.Stream (Part (..), Stream, Whole, streamOf)
 
 -- | The network of the server.
 net :: Network
@@ -115,6 +115,21 @@ nativeRaw n e i b =
   where
     bytes = runPutS (serialize b)
     old = Just (\conf -> apiCall conf i `shouldReturn` Right (RawResult b))
+
+-- | The case of @\/blockchain\/rawblock@: a block of Blockchain.info in
+-- parts, read back whole. One route serves an endpoint, so the answer in
+-- hexadecimal, the other side of its choice, is warpy's to test
+-- (@hexText@, @callStrictChoice@).
+binfoBlockCase :: [Part BinfoBlock BinfoTx] -> Case
+binfoBlockCase parts =
+  Case
+    "BinfoBlock"
+    (getBinfoBlock net)
+    (BinfoBlockRequest (BinfoBlockIndex 7) False False)
+    (Left (streamOf parts) :: Either (Stream (Part BinfoBlock BinfoTx)) (Stream ByteString))
+    storeStrictChoice
+    (Left parts)
+    Nothing
 
 -- | Bytes in parts of 1,000 bytes, as a store sends a raw block.
 inParts :: ByteString -> [ByteString]
@@ -465,16 +480,14 @@ allCases bals =
       fresh "BinfoRawTx JSON" (getBinfoRawTx net)
         <$> (BinfoTxRequest <$> (BinfoTxIdHash <$> arbitraryTxHash) <*> pure False <*> arbitrary)
         <*> (Left <$> arbitraryBinfoTx net),
-      fresh "BinfoBlock hex" (getBinfoBlock net)
-        <$> (BinfoBlockRequest <$> (BinfoBlockIndex <$> arbitrary) <*> pure True <*> arbitrary)
-        <*> (Right <$> arbitraryBlock net),
+      binfoBlockCase . binfoBlockParts <$> arbitraryBinfoBlock net,
       fresh "BinfoLatest" getBinfoLatest <$> (BinfoLatestRequest <$> arbitrary) <*> arbitrary,
       fresh "BinfoMempool" (getBinfoMempool net)
         <$> (BinfoMempoolRequest <$> pure (Just 5) <*> pure 3 <*> arbitrary)
         <*> arbitraryBinfoMempool net,
       freshList "BinfoBlockHeight" (getBinfoBlockHeight net)
         <$> (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary)
-        <*> small (arbitraryBinfoBlock net),
+        <*> (concatMap binfoBlockParts <$> small (arbitraryBinfoBlock net)),
       freshList "BinfoBlocksDay" (getBinfoBlocksDay net) <$> (BinfoBlocksDayRequest <$> arbitrary) <*> small arbitrary,
       fresh "Q addresstohash" (Q.getAddressHash net) <$> address <*> pure "",
       fresh "Q hashtoaddress" (Q.getHashAddress net) <$> arbitraryHash160 <*> address,

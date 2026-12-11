@@ -182,6 +182,8 @@ module Haskoin.Store.Data
     binfoHexValue,
     BinfoUnspents (..),
     BinfoBlock (..),
+    binfoBlockHead,
+    binfoBlockWithTxs,
     toBinfoBlock,
     BinfoTx (..),
     toBinfoTx,
@@ -4537,6 +4539,33 @@ data BinfoBlock = BinfoBlock
   }
   deriving (Eq, Show, Generic, NFData)
 
+-- | The fields of a block of Blockchain.info but its transactions, in
+-- order: what comes before @"tx"@, the last field. A block too large to
+-- write whole is written as these, then its transactions streamed.
+binfoBlockHead :: BinfoBlock -> A.Series
+binfoBlockHead b =
+  mconcat
+    [ "hash" `A.pair` toEncoding b.hash,
+      "ver" `A.pair` A.word32 b.version,
+      "prev_block" `A.pair` toEncoding b.prev,
+      "mrkl_root" `A.pair` toEncoding (TxHash b.merkle),
+      "time" `A.pair` A.word32 b.timestamp,
+      "bits" `A.pair` A.word32 b.bits,
+      "next_block" `A.pair` toEncoding b.next,
+      "fee" `A.pair` A.word64 b.fee,
+      "nonce" `A.pair` A.word32 b.nonce,
+      "n_tx" `A.pair` A.word32 b.ntx,
+      "size" `A.pair` A.word32 b.size,
+      "block_index" `A.pair` A.word32 b.index,
+      "main_chain" `A.pair` A.bool b.main,
+      "height" `A.pair` A.word32 b.height,
+      "weight" `A.pair` A.word32 b.weight
+    ]
+
+-- | A block of Blockchain.info with these transactions in place of its own.
+binfoBlockWithTxs :: [BinfoTx] -> BinfoBlock -> BinfoBlock
+binfoBlockWithTxs t BinfoBlock {txs = _, ..} = BinfoBlock {txs = t, ..}
+
 instance MarshalJSON Network BinfoBlock where
   marshalValue net b =
     A.object
@@ -4559,25 +4588,7 @@ instance MarshalJSON Network BinfoBlock where
       ]
 
   marshalEncoding net b =
-    A.pairs $
-      mconcat
-        [ "hash" `A.pair` toEncoding b.hash,
-          "ver" `A.pair` A.word32 b.version,
-          "prev_block" `A.pair` toEncoding b.prev,
-          "mrkl_root" `A.pair` toEncoding (TxHash b.merkle),
-          "time" `A.pair` A.word32 b.timestamp,
-          "bits" `A.pair` A.word32 b.bits,
-          "next_block" `A.pair` toEncoding b.next,
-          "fee" `A.pair` A.word64 b.fee,
-          "nonce" `A.pair` A.word32 b.nonce,
-          "n_tx" `A.pair` A.word32 b.ntx,
-          "size" `A.pair` A.word32 b.size,
-          "block_index" `A.pair` A.word32 b.index,
-          "main_chain" `A.pair` A.bool b.main,
-          "height" `A.pair` A.word32 b.height,
-          "weight" `A.pair` A.word32 b.weight,
-          "tx" `A.pair` A.list (marshalEncoding net) b.txs
-        ]
+    A.pairs (binfoBlockHead b <> "tx" `A.pair` A.list (marshalEncoding net) b.txs)
 
   unmarshalValue net =
     A.withObject "BinfoBlock" $ \o -> do

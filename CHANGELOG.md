@@ -348,6 +348,15 @@ the kernel. Where you fed the context several parts, join them first.
   or a `RawResultList`, read whole. `getTxRaw` stays whole: a transaction
   is small. The answers of an address or an xpub that hold a list inside an
   object (`multiaddr`, `rawaddr`) are read whole.
+- **A block of Blockchain.info is a stream too.** `getBinfoBlock` answers
+  `Either (Stream (Part BinfoBlock BinfoTx)) (Stream ByteString)`: in JSON,
+  the block without its transactions (an `Opens`), then each transaction
+  (an `Inside`), written as one object (`binfoBlockForm`); with
+  `format=hex`, the bytes of the block in parts. `getBinfoBlockHeight`
+  streams the parts of every block at the height. Read them whole with
+  `storeStrictChoice` and `binfoBlocksOfParts`, or join the parts of one
+  block with `binfoBlockWithTxs`. `binfoBlockHead` gives the fields of a
+  block before `"tx"`. The bytes on the wire do not change.
 - **`Haskoin.Store.Api.Params`: the parameters of the API of Haskoin Store
   as codecs of warpy**, one for each `Param` instance of
   `Haskoin.Store.WebCommon` (16), reading and writing exactly what the
