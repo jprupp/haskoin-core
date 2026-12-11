@@ -1950,6 +1950,27 @@ shares them between the processes. When a test fails, the output gives the
 seed: run the test again alone with `--seed` and `--match` on its path, which
 prints the usual output of hspec.
 
+**With Nix.** `haskell-dev test --nix`, `haskell-dev build --nix` and
+`haskell-dev docs --nix` build with `nix build` from `flake.nix` instead
+of Stack, and run and check the same way; add `builder = "nix"` to
+`haskell-dev.toml` to make it the default. The flake has the three
+outputs that `haskell-dev` asks of every package (`nix/haskell-dev.nix`):
+`dev-tests`, the test program with the library at `-O0`;
+`release-tests`, the same at nixpkgs' `-O1`, for `--release`; and
+`docs`, the Haddock pages and what Haddock printed. Nix sees only the
+files that git tracks: add a new module to git (`git add -N` is enough)
+before the build, or `haskell-dev` stops and names it. After any change,
+Nix compiles the whole library again, in a clean folder, where Stack
+compiles the modules that changed. On the owner's workstation (11 December 2026),
+with the libraries already built: a build of the whole library and the
+tests 30 seconds (Stack, from a clean folder: 41; after a change of one
+line: 8), the suite 34 seconds with either, `docs` 52 seconds (Stack:
+157). The first build with nothing in the Nix store also compiles some
+twenty libraries that cache.nixos.org lacks, about six minutes. Nix takes
+the project's binary cache that `flake.nix` names only from a trusted user
+with `--accept-flake-config`, or from `/etc/nix/nix.conf`: haskoin-store's
+`docs/nix.md`, "The binary cache for development".
+
 A property of the tests runs 10 random cases, not the 100 of QuickCheck
 (`test/SpecHook.hs`), and a behaviour that takes a network runs on one
 network of each chain, `btc` and `bch` (`test/Chains.hs`), where the code

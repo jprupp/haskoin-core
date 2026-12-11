@@ -211,6 +211,13 @@ the kernel. Where you fed the context several parts, join them first.
 
 ### Added
 
+- **A flake, for the tests and the documentation with Nix.** `flake.nix`
+  builds the library and the outputs that `haskell-dev --nix` (jprupp/tools)
+  builds and runs: `dev-tests`, `release-tests` and `docs`, at the pins of
+  `stack.yaml` and on the nixpkgs of haskoin-store's flake (README,
+  "Development"). It is for development: the library is still released to
+  Hackage and built by users with Cabal or Stack.
+
 - **Taproot addresses of extended public keys, as BIP 86 derives them, and
   the kind `taproot` of the store's parameter `derive`.** A wallet of BIP 86
   pays to the Taproot address of each child key: the key is the internal

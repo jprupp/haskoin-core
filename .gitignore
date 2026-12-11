@@ -26,3 +26,6 @@ TAGS
 tags
 # The work folder of the benchmarks, when they are built apart
 .stack-work-bench/
+
+# The links to the builds of haskell-dev --nix (jprupp/tools)
+.haskell-dev/

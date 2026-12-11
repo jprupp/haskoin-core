@@ -150,6 +150,8 @@ Read a file before any work on what its line names.
 - `haskell-dev docs` fails only on a problem that `known-doc-problems.txt`
   does not list, and CI runs the same check. A problem it reports as gone is
   fixed: take its line out of the file in the same change.
+- `haskell-dev ... --nix` builds the flake's `dev-tests`, `release-tests` or `docs`: a new module must be in git
+  (`git add -N`) first. `nix/haskell-dev.nix` is a copy of haskoin-store's: change both.
 - A probe with `stack exec -- runghc` or `ghc` uses the library as last built: run `haskell-dev build` first,
   after any change (a reverted fix too), or it fails "Could not load module Haskoin ... missing dependencies".
 - "haskell-dev: not in a git repository", in a copy of the tree made with
