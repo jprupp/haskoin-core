@@ -293,13 +293,17 @@ pkHashVectors =
 
 -- Transaction Properties --
 
+-- The first output pays the address, whatever its kind, and an address
+-- with no output script (a CashAddr kind of no known script) is refused. A
+-- test that kept only the legacy kinds gave up when the generator drew too
+-- few of them.
 testBuildAddrTx :: Network -> Address -> TestCoin -> IO ()
-testBuildAddrTx net a coin
-  | isPubKeyAddress a = (PayPKHash <$> addressHash160 a) `shouldBe` Just out
-  | isScriptAddress a = (PayScriptHash <$> addressHash160 a) `shouldBe` Just out
-  | otherwise = discard
+testBuildAddrTx net a coin =
+  case addressToOutput a of
+    Just o -> first `shouldBe` Right o
+    Nothing -> first `shouldSatisfy` isLeft
   where
-    out = either error id $ do
+    first = do
       tx <- buildAddrTx net [] [(fromJust (addrToText net a), coin.getTestCoin)]
       case tx.outputs of
         o : _ -> decodeSerial o.script
