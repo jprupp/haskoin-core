@@ -2027,8 +2027,8 @@ readDetail kind value = case kind of
 -- | What the checks say of the whole store, in a sentence or two for
 -- people, the @text@ of the root: the state, then the text of the first
 -- check that fails, or else of the first that is degraded. A store where
--- all is well says how far it has the chain, and whether it reorganises or
--- fills its mempool.
+-- all is well says how far it has the chain, whether it reorganises, fills
+-- its mempool, or restores what a reorganisation took out of it.
 --
 -- The store's log says it too, when its health changes. A program reads
 -- @ok@ and the checks, not this, whose words change between versions.
@@ -2056,6 +2056,7 @@ healthText checks
            | or [n.reorganising | NodeDetail n <- details]
            ]
         <> [syncingText | MempoolDetail m <- details, not m.synced]
+        <> [restoringText | MempoolDetail m <- details, m.restoring]
 
 -- | What a store is, and when it answered: the @data@ of the check of type
 -- @service@, which always passes. It is here so that a reader of one
@@ -2739,7 +2740,8 @@ databaseCheck d =
 -- @maxAge@ (the store may hear nothing from its node), and more
 -- transactions waiting to be taken in than 'maxPending'. A mempool that is
 -- not synced, as after a start or a reorganisation, is neither: the text
--- says it, and @synced@.
+-- says it, and @synced@. One that a reorganisation left short says it in
+-- @restoring@ too, which nothing else sets.
 data MempoolHealth = MempoolHealth
   { -- | whether the shared mempool holds the mempool of the node as the
     -- store last read it: the store has taken in every transaction that
@@ -2753,6 +2755,19 @@ data MempoolHealth = MempoolHealth
     -- the store started, as a pump is primed once it was first filled: a
     -- store whose shared mempool lost what it had is primed and not synced
     primed :: !Bool,
+    -- | whether the shared mempool is short of what a reorganisation of
+    -- the chain took out of it: true from the moment that the fleet tip
+    -- moved off the blocks that a reorganisation abandoned, which takes out
+    -- of the shared mempool everything that spent from them, until the
+    -- store has taken in everything that the first whole reading of the
+    -- node's mempool made after that move named. The node takes back
+    -- what is still valid of those blocks, and only that reading brings
+    -- it back. Every store of a fleet says the same. While it is true, a
+    -- transaction that the node holds may be missing from the shared
+    -- mempool, and a balance may lack what it spends or pays. Not the
+    -- same as not @synced@, which a single transaction that the shared
+    -- mempool refused keeps false until the next block
+    restoring :: !Bool,
     -- | whether the store may have missed transactions that its node has,
     -- and has not read the node's mempool since: it gave some up, its
     -- ZeroMQ messages had a gap, or the shared mempool lost what it had
@@ -2785,6 +2800,7 @@ mempoolHealthPairs :: (A.KeyValue e kv) => MempoolHealth -> [kv]
 mempoolHealthPairs m =
   [ "synced" .= m.synced,
     "primed" .= m.primed,
+    "restoring" .= m.restoring,
     "dirty" .= m.dirty,
     "known" .= m.known,
     "held" .= m.held,
@@ -2799,6 +2815,7 @@ instance FromJSON MempoolHealth where
     A.withObject "MempoolHealth" $ \o -> do
       synced <- o .: "synced"
       primed <- o .: "primed"
+      restoring <- o .: "restoring"
       dirty <- o .: "dirty"
       known <- o .: "known"
       held <- o .: "held"
@@ -2832,6 +2849,7 @@ mempoolCheck m =
                | crowded
                ]
             <> [if m.synced then "The shared mempool holds what the node's holds." else syncingText]
+            <> [restoringText | m.restoring]
             <> ["It may have missed some, and is about to read the node's mempool again." | m.dirty]
             <> [ T.unwords
                    [ plural m.known "transaction",
@@ -2853,6 +2871,12 @@ mempoolCheck m =
 -- | What is said of a store whose shared mempool is not synced.
 syncingText :: Text
 syncingText = "Its mempool is not synced yet: it has not taken in all that it read of its node's mempool."
+
+-- | What is said of a store whose shared mempool is short of what a
+-- reorganisation took out of it (@restoring@ of t'MempoolHealth').
+restoringText :: Text
+restoringText =
+  "A reorganisation of the chain took transactions out of it, and it has not taken back yet all that the node kept."
 
 -- | How the store stands with the other stores of its fleet: the @data@ of
 -- the check of type @fleet@.

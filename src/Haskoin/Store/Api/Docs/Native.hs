@@ -234,7 +234,8 @@ healthCheckDoc =
               \ctions\":1,\"running-flushes\":0,\"immutable-memtables\":0,\"size-bytes\":412000000000,\"live-data-by\
               \tes\":405300000000,\"background-errors\":0}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\"t\
               \ext\":\"The shared mempool holds what the node's holds.\",\"data\":{\"synced\":true,\"primed\":true,\
-              \\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":100,\"age\":0,\"max-age\":300}},\
+              \\"restoring\":false,\"dirty\":false,\"known\":0,\
+              \\"held\":0,\"pending\":0,\"max-pending\":100,\"age\":0,\"max-age\":300}},\
               \{\"type\":\"fleet\",\"ok\":true,\"degraded\":false,\"text\":\"The store is the keeper of its fleet: i\
               \t writes the shared mempool and moves the fleet tip.\",\"data\":{\"rebuilding\":false,\"keeper\":true\
               \,\"conflict\":false,\"behind\":false}},{\"type\":\"prices\",\"ok\":true,\"degraded\":false,\"text\":\
@@ -262,7 +263,8 @@ healthCheckDoc =
               \actions\":1,\"running-flushes\":0,\"immutable-memtables\":0,\"size-bytes\":412000000000,\"live-data-\
               \bytes\":405300000000,\"background-errors\":0}},{\"type\":\"mempool\",\"ok\":true,\"degraded\":false,\
               \\"text\":\"The shared mempool holds what the node's holds.\",\"data\":{\"synced\":true,\"primed\":tr\
-              \ue,\"dirty\":false,\"known\":0,\"held\":0,\"pending\":0,\"max-pending\":100,\"age\":0,\"max-age\":30\
+              \ue,\"restoring\":false,\"dirty\":false,\"known\":0,\
+              \\"held\":0,\"pending\":0,\"max-pending\":100,\"age\":0,\"max-age\":30\
               \0}},{\"type\":\"fleet\",\"ok\":true,\"degraded\":false,\"text\":\"The store is not the keeper of its\
               \ fleet.\",\"data\":{\"rebuilding\":false,\"keeper\":false,\"conflict\":false,\"behind\":false}},{\"t\
               \ype\":\"prices\",\"ok\":true,\"degraded\":true,\"text\":\"The prices are stale or missing: the price\

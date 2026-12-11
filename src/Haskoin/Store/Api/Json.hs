@@ -831,6 +831,13 @@ mempoolHealthJson =
     openObject
       [ field "synced" (described "The shared mempool holds the node's mempool as last read" boolean),
         field "primed" (described "The shared mempool has been synced once since the server started" boolean),
+        field
+          "restoring"
+          ( described
+              "A reorganisation took transactions out of the shared mempool, \
+              \and the first whole reading of the node's mempool after it is not taken in yet"
+              boolean
+          ),
         field "dirty" (described "The server may have missed some, and reads the node's mempool again" boolean),
         field "known" (described "Transactions on their way to the shared mempool" word32Schema),
         field "held" (described "Transactions held: being offered, or waiting for a parent" word32Schema),

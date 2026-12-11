@@ -551,10 +551,17 @@ the kernel. Where you fed the context several parts, join them first.
     (`DatabaseHealth`, each number a `Maybe`, `null` for one that RocksDB
     does not give; fails when `writes` is `stopped` or not known, degraded
     when it is `delayed` or there were errors in the background),
-    `mempoolCheck` (`MempoolHealth`: `synced`, `primed`, `dirty`, `known`,
+    `mempoolCheck` (`MempoolHealth`: `synced`, `primed`, `restoring`,
+    `dirty`, `known`,
     `held`, `pending` and `max-pending`, `age` and `max-age` of the newest
     transaction or block; never fails, degraded when no transaction came
-    for too long or too many wait), `fleetCheck` (`FleetHealth`: the fact
+    for too long or too many wait; `restoring`, required in the JSON, is
+    true from a reorganisation that took transactions out of the shared
+    mempool until the store has taken in the first whole reading of its
+    node's mempool made after it, which brings back what the node kept: a
+    client that must not miss a transaction refuses the store meanwhile,
+    which `synced` cannot tell it, since one transaction that the pool
+    refused keeps that false until the next block), `fleetCheck` (`FleetHealth`: the fact
     `keeper`; fails when
     the store's node is on another chain than the keeper's next block with
     at least as much work, `conflict`, or two blocks or more behind it,

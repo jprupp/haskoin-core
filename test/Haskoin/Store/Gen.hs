@@ -205,6 +205,7 @@ instance Arbitrary MempoolHealth where
       <*> arbitrary
       <*> arbitrary
       <*> arbitrary
+      <*> arbitrary
 
 instance Arbitrary FleetHealth where
   arbitrary = FleetHealth <$> arbitrary <*> arbitrary <*> arbitrary <*> arbitrary

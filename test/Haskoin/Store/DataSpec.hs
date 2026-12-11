@@ -184,6 +184,7 @@ spec = do
           MempoolHealth
             { synced = True,
               primed = True,
+              restoring = False,
               dirty = False,
               known = 0,
               held = 0,
@@ -517,6 +518,7 @@ spec = do
             MempoolHealth
               { synced = True,
                 primed = True,
+                restoring = False,
                 dirty = False,
                 known = 0,
                 held = 0,
@@ -530,6 +532,7 @@ spec = do
             MempoolHealth
               { synced = False,
                 primed = True,
+                restoring = False,
                 dirty = True,
                 known = 3,
                 held = 1,
@@ -556,8 +559,35 @@ spec = do
       (healthOf (well <> [mempoolCheck behind])).text
         `shouldBe` "Healthy. It has every block of its node up to height 10. \
                    \Its mempool is not synced yet: it has not taken in all that it read of its node's mempool."
-      map (\k -> keyOf k (A.toJSON behind)) ["synced", "primed", "dirty"]
-        `shouldBe` map (Just . A.Bool) [False, True, True]
+      map (\k -> keyOf k (A.toJSON behind)) ["synced", "primed", "restoring", "dirty"]
+        `shouldBe` map (Just . A.Bool) [False, True, False, True]
+    it "says when a reorganisation left the mempool short, and refuses health that leaves it out" $ do
+      let short =
+            MempoolHealth
+              { synced = False,
+                primed = True,
+                restoring = True,
+                dirty = False,
+                known = 0,
+                held = 0,
+                pending = 0,
+                maxPending = 100,
+                age = 5,
+                maxAge = 300
+              }
+      (mempoolCheck short).status `shouldBe` Passing
+      (mempoolCheck short).text
+        `shouldBe` "Its mempool is not synced yet: it has not taken in all that it read of its node's mempool. \
+                   \A reorganisation of the chain took transactions out of it, \
+                   \and it has not taken back yet all that the node kept."
+      (healthOf (well <> [mempoolCheck short])).text
+        `shouldBe` "Healthy. It has every block of its node up to height 10. \
+                   \Its mempool is not synced yet: it has not taken in all that it read of its node's mempool. \
+                   \A reorganisation of the chain took transactions out of it, \
+                   \and it has not taken back yet all that the node kept."
+      keyOf "restoring" (A.toJSON short) `shouldBe` Just (A.Bool True)
+      A.fromJSON (A.toJSON short) `shouldBe` A.Success short
+      (A.fromJSON (without "restoring" (A.toJSON short)) :: A.Result MempoolHealth) `shouldSatisfy` failed
 
     prop "never fails the prices, and is degraded exactly when a last request failed" $ \p ->
       (pricesCheck p).status === if priceUnavailable p then Degraded else Passing
