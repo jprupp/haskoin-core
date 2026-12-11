@@ -20,12 +20,12 @@
       flake = false;
     };
     warpy = {
-      url = "git+file:///home/jprupp/Source/warpy?ref=block-streaming&rev=a48276c34a756c407033685fddf6e9e5395f4b8f";
+      url = "github:jprupp/warpy/a48276c34a756c407033685fddf6e9e5395f4b8f";
       flake = false;
     };
     # for the test suite only
     warpy-server = {
-      url = "git+file:///home/jprupp/Source/warpy-server?ref=block-streaming&rev=607698728c740031659bf6f4fdf63697986c0973";
+      url = "github:jprupp/warpy-server/b8ecab1ccf80ff9f6f09134130bd103f9ac6928a";
       flake = false;
     };
   };

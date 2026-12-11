@@ -28,7 +28,7 @@ packages:
     git: https://github.com/jprupp/podman-test.git
 - completed:
     commit: a48276c34a756c407033685fddf6e9e5395f4b8f
-    git: /home/jprupp/Source/warpy
+    git: https://github.com/jprupp/warpy.git
     name: warpy
     pantry-tree:
       sha256: 53be7b75a93d3c5c75df891a4c8c78de121b627da20fecb6d26d2ae14e209227
@@ -36,18 +36,18 @@ packages:
     version: 0.1.0
   original:
     commit: a48276c34a756c407033685fddf6e9e5395f4b8f
-    git: /home/jprupp/Source/warpy
+    git: https://github.com/jprupp/warpy.git
 - completed:
-    commit: 607698728c740031659bf6f4fdf63697986c0973
-    git: /home/jprupp/Source/warpy-server
+    commit: b8ecab1ccf80ff9f6f09134130bd103f9ac6928a
+    git: https://github.com/jprupp/warpy-server.git
     name: warpy-server
     pantry-tree:
-      sha256: 96bf5c1498289417ad11b95f3f1e41d3ceaf597788a725c82b041809baaecda5
+      sha256: d0d05514af2b74b13949d3ed629fd86343056037b737cd7dc9fb3d11946428bb
       size: 2368
     version: 0.1.0
   original:
-    commit: 607698728c740031659bf6f4fdf63697986c0973
-    git: /home/jprupp/Source/warpy-server
+    commit: b8ecab1ccf80ff9f6f09134130bd103f9ac6928a
+    git: https://github.com/jprupp/warpy-server.git
 snapshots:
 - completed:
     sha256: 5a365a790387c6fee9c1158c97f3701fdb34e523ba85730c8f0e45e1c4c30a7b
