@@ -1816,6 +1816,23 @@ Right store <- newStoreClient (storeConfig bch url) {recovery = Just defaultReco
 balance <- storeCall store (getAddrBalance store.network) (GetAddrBalance addr)
 ```
 
+**Long answers come in parts.** An endpoint that answers a list, or a raw
+block, is a `Stream`: the store sends it while it reads it, and the client
+reads it a piece at a time, so that a block of hundreds of megabytes costs
+the memory of one part. `storeCall` does not compile on such an endpoint.
+`storeEach` hands the items to a function as they come, `storeWith` gives an
+action that reads the next one, and `storeStrict` reads the whole list,
+within the client's bound on an answer:
+
+```haskell
+import Haskoin.Store.Api.Blocks (getBlockRaw)
+import Haskoin.Store.WebCommon (GetBlockRaw (..))
+
+-- the bytes of a block, a part at a time, written to a file
+withFile "block.dat" WriteMode $ \h ->
+  storeEach store (getBlockRaw store.network) (GetBlockRaw hash) (\part -> B.hPut h part >> return True)
+```
+
 The old client is a layer over it: `apiCall` calls the request's endpoint
 (the class `StoreRequest`, whose instances are the request types), and gives
 warpy's failures as the errors that it gave before (`toExcept`). Two of

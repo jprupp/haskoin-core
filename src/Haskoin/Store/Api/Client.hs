@@ -32,6 +32,14 @@
 --   base URL of a store names the network, as the store's own client always
 --   did: @https:\/\/api.haskoin.com\/bch@.
 --
+-- * __Lists and raw blocks read in parts__: an endpoint that answers a
+--   list, or a raw block, is a t'Warpy.Stream.Stream', and 'storeCall'
+--   does not compile on it. 'storeEach' hands its items to a function one
+--   at a time, 'storeWith' gives an action that reads the next one, both
+--   in the memory of one item, however long the answer; 'storeStrict'
+--   reads it whole, at the cost of its length, within the client's bound
+--   on an answer.
+--
 -- * __Batches__ ('storeBatch'): a long list of addresses, transactions or
 --   blocks split into requests of at most so many items, called one after
 --   the other, and their answers joined in order, as the old client's
@@ -64,6 +72,11 @@ module Haskoin.Store.Api.Client
     newStoreClient,
     storeCall,
     StoreFailure,
+
+    -- * Lists and raw blocks, read in parts
+    storeEach,
+    storeWith,
+    storeStrict,
 
     -- * Calls that recover
     Recovery (..),
@@ -104,6 +117,8 @@ import Warpy.Client
     call,
     callEach,
     callEachWith,
+    callStrict,
+    callStrictWith,
     callWith,
     connect,
     connectWith,
@@ -111,12 +126,15 @@ import Warpy.Client
     defaultTransportSettings,
     newTransport,
     unixTransport,
+    withCall,
+    withCallWith,
   )
 import Warpy.Endpoint (Endpoint, get)
 import Warpy.Error (Failure)
 import Warpy.Json (Json (..), jsonOf)
 import Warpy.Response (jsonLines, withContentType)
 import Warpy.Socket (Channel (..), Received (..), SocketEndpoint)
+import Warpy.Stream (Stream, Whole)
 
 -- | Why a call to a store gave no value: an error that the store answered
 -- ('ApiError'), or one of warpy's failures.
@@ -202,12 +220,25 @@ newStoreClient cfg = do
 -- The trade-off is warpy's: with a recovery the caller no longer learns
 -- what came of each request, only of the last one. 'onStep' tells each
 -- step taken, for a log.
-storeCall :: StoreClient -> Endpoint i o -> i -> IO (Either StoreFailure o)
+storeCall :: (Whole o) => StoreClient -> Endpoint i o -> i -> IO (Either StoreFailure o)
 storeCall sc = maybe call callWith sc.recovering sc.client
 
--- | 'callEach', or 'callEachWith' with the client's recovery.
-storeEach :: StoreClient -> Endpoint i [a] -> i -> (a -> IO Bool) -> IO (Either StoreFailure ())
+-- | Hand the items of a stream to a function one at a time, as they come,
+-- until it says to stop: 'callEach', or 'callEachWith' with the client's
+-- recovery. A raw block comes as parts of its bytes.
+storeEach :: StoreClient -> Endpoint i (Stream a) -> i -> (a -> IO Bool) -> IO (Either StoreFailure ())
 storeEach sc = maybe callEach callEachWith sc.recovering sc.client
+
+-- | Read a stream with an action that gives its next item, 'Nothing' at its
+-- end: 'withCall', or 'withCallWith' with the client's recovery.
+storeWith :: StoreClient -> Endpoint i (Stream a) -> i -> (IO (Maybe a) -> IO r) -> IO (Either StoreFailure r)
+storeWith sc = maybe withCall withCallWith sc.recovering sc.client
+
+-- | Read a stream whole, its items in memory: 'callStrict', or
+-- 'callStrictWith' with the client's recovery. For a list known to be
+-- short; the client's bound on an answer ('Warpy.Client.maxAnswer') bounds it.
+storeStrict :: StoreClient -> Endpoint i (Stream a) -> i -> IO (Either StoreFailure [a])
+storeStrict sc = maybe callStrict callStrictWith sc.recovering sc.client
 
 -- | 'connect', or 'connectWith' with the client's recovery.
 storeConnect ::
@@ -253,7 +284,7 @@ instance Batched GetAddrsUnspent where
 -- join their answers in order. The calls stop at the first failure. Each
 -- answer is read an item at a time ('callEach'), so the items are not
 -- held twice.
-storeBatch :: (Batched i) => StoreClient -> Natural -> Endpoint i [a] -> i -> IO (Either StoreFailure [a])
+storeBatch :: (Batched i) => StoreClient -> Natural -> Endpoint i (Stream a) -> i -> IO (Either StoreFailure [a])
 storeBatch sc n e i = go [] (batchOf n i)
   where
     go acc [] = return (Right (concat (reverse acc)))

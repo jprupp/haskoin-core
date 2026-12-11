@@ -67,6 +67,7 @@ import Warpy.Error (Errors (..), ParamError (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
 import Warpy.Request (Incoming (..), Refusal (..), Rendered (..), Request, parseRequest, renderRequest)
 import Warpy.Response (Outgoing (..), Response (..))
+import Warpy.Stream (streamOf)
 import Warpy.Tree (toValue)
 
 spec :: Spec
@@ -200,11 +201,11 @@ spec = do
     let contentType :: Endpoint i o -> o -> Maybe ByteString
         contentType e x = lookup hContentType (e.response.send x).headers
     it "is application/json; charset=utf-8 for the double-spend proofs, as the store's streamEncoding" $ do
-      contentType getDsProofs [] `shouldBe` Just "application/json; charset=utf-8"
+      contentType getDsProofs (streamOf []) `shouldBe` Just "application/json; charset=utf-8"
       contentType getDsProof (Object KeyMap.empty) `shouldBe` Just "application/json; charset=utf-8"
     it "is application/json; charset=utf-8 for Blockchain.info, and application/json for the native API" $ do
-      contentType (getBinfoBlocksDay bch) [] `shouldBe` Just "application/json; charset=utf-8"
-      contentType getMempool [] `shouldBe` Just "application/json"
+      contentType (getBinfoBlocksDay bch) (streamOf []) `shouldBe` Just "application/json; charset=utf-8"
+      contentType getMempool (streamOf []) `shouldBe` Just "application/json"
 
   describe "The OpenAPI file" $ do
     it "is made for each chain, with and without Blockchain.info" $

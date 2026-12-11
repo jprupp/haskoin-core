@@ -93,6 +93,7 @@ module Haskoin.Store.Api.Json
     genericResultJson,
     rawResultJson,
     rawResultListJson,
+    serialHexJson,
 
     -- * Blocks and transactions
     blockRefJson,
@@ -147,7 +148,9 @@ where
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
-import Data.Bytes.Serial (Serial)
+import Data.Bytes.Get (runGetS)
+import Data.Bytes.Put (runPutS)
+import Data.Bytes.Serial (Serial (..))
 import Data.Foldable (toList)
 import Data.Int (Int32, Int64)
 import Data.Maybe (isJust)
@@ -197,7 +200,7 @@ import Haskoin.Store.Data
     XPubUnspent,
   )
 import Haskoin.Transaction (TxHash)
-import Haskoin.Util (MarshalJSON (..))
+import Haskoin.Util (MarshalJSON (..), decodeHex, encodeHex)
 import Warpy.Json (Json (..), aeson, jsonOf)
 import Warpy.Pattern (Pattern)
 import Warpy.Pattern qualified as P
@@ -413,6 +416,16 @@ rawResultJson n = instances n (object [field "result" hexSchema])
 -- 'RawResultList' writes them, under the name given.
 rawResultListJson :: (Serial a) => Text -> Json (RawResultList a)
 rawResultListJson n = instances n (array hexSchema)
+
+-- | A value in its serialization, as a JSON string of hexadecimal: an item
+-- of 'rawResultListJson', read one at a time.
+serialHexJson :: (Serial a) => Text -> Json a
+serialHexJson n =
+  jsonOf
+    n
+    hexSchema
+    (E.text . encodeHex . runPutS . serialize)
+    (A.withText (T.unpack n) (maybe (fail "not hexadecimal") (either fail return . runGetS deserialize) . decodeHex))
 
 ------------------------------
 -- Blocks and transactions --

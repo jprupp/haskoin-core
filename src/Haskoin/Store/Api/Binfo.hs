@@ -84,7 +84,7 @@ import Haskoin.Block (Block)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
-import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, utf8JsonAnswer, xPubDeriveCodec)
+import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, utf8Json, utf8JsonAnswer, utf8ListAnswer, xPubDeriveCodec)
 import Haskoin.Store.Api.Docs (documented, explained, postedAs)
 import Haskoin.Store.Api.Docs.Binfo qualified as D
 import Haskoin.Store.Api.Json.Binfo
@@ -114,8 +114,9 @@ import Warpy.Endpoint (Endpoint, errorsAt, get)
 import Warpy.Json (Json (..), aeson, list)
 import Warpy.OpenApi (Described, document)
 import Warpy.Request (Request, capture, defaulted, optional, path, refusedWith, required, within)
-import Warpy.Response (Response, choice, text)
+import Warpy.Response (Response, choice, jsonStream, text, withContentType)
 import Warpy.Schema (described, dictionary)
+import Warpy.Stream (JsonForm (..), Stream)
 
 -- | Every endpoint of the Blockchain.info API, in the order of the store's
 -- documentation, for the list of the whole API ("Haskoin.Store.Api").
@@ -308,7 +309,7 @@ data BinfoHistoryRequest = BinfoHistoryRequest
 
 -- | @GET \/blockchain\/export-history@: the transactions of a wallet
 -- between two days, with their values in a currency; also under @POST@.
-getBinfoHistory :: Network -> Endpoint BinfoHistoryRequest [BinfoHistory]
+getBinfoHistory :: Network -> Endpoint BinfoHistoryRequest (Stream BinfoHistory)
 getBinfoHistory net =
   postedAs D.postBinfoHistoryDoc . errorsAt [status404] . documented D.getBinfoHistoryDoc $
     get
@@ -322,7 +323,7 @@ getBinfoHistory net =
              )
           <* jsonOnly
       )
-      (binfoAnswer (list binfoHistoryJson))
+      (utf8ListAnswer binfoHistoryJson)
 
 -- | What @\/blockchain\/rawtx\/:txid@ reads.
 data BinfoTxRequest = BinfoTxRequest
@@ -429,7 +430,7 @@ data BinfoBlockHeightRequest = BinfoBlockHeightRequest
 -- those of other chains included. The height is decimal digits that fit
 -- 32 bits; anything else, @-1@ among them, matches no route (404), as the
 -- store answers it.
-getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest [BinfoBlock]
+getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest (Stream BinfoBlock)
 getBinfoBlockHeight net =
   documented D.getBinfoBlockHeightDoc $
     get
@@ -444,7 +445,7 @@ getBinfoBlockHeight net =
              )
           <* jsonOnly
       )
-      (binfoAnswer (binfoBlocksJson net))
+      (withContentType utf8Json (jsonStream (binfoBlocksJson net) (InField "blocks" (ArrayOf (binfoBlockJson net)))))
 
 -- | What @\/blockchain\/blocks\/:milliseconds@ reads.
 newtype BinfoBlocksDayRequest = BinfoBlocksDayRequest
@@ -456,7 +457,7 @@ newtype BinfoBlocksDayRequest = BinfoBlocksDayRequest
 
 -- | @GET \/blockchain\/blocks\/:milliseconds@: the blocks of the day before
 -- a time.
-getBinfoBlocksDay :: Network -> Endpoint BinfoBlocksDayRequest [BinfoBlockInfo]
+getBinfoBlocksDay :: Network -> Endpoint BinfoBlocksDayRequest (Stream BinfoBlockInfo)
 getBinfoBlocksDay net =
   documented D.getBinfoBlocksDayDoc $
     get
@@ -470,7 +471,7 @@ getBinfoBlocksDay net =
              )
           <* jsonOnly
       )
-      (binfoAnswer (list binfoBlockInfoJson))
+      (utf8ListAnswer binfoBlockInfoJson)
 
 -- | An answer in JSON as the store writes those of Blockchain.info: as
 -- @application\/json; charset=utf-8@ ('utf8JsonAnswer').

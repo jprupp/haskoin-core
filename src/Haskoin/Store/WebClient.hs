@@ -127,7 +127,11 @@ where
 
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BSL
+import Data.Bytes.Get (runGetS)
+import Data.Bytes.Serial (Serial (..))
 import Data.Char (toUpper)
 import Data.Default (Default, def)
 import Data.String.Conversions (cs)
@@ -152,6 +156,7 @@ import Numeric.Natural (Natural)
 import Warpy.Client (call)
 import Warpy.Endpoint (Endpoint)
 import Warpy.Error (Failure (..))
+import Warpy.Stream (Stream, Whole)
 
 -- | Configuration specifying the Network and the Host for API calls.
 -- Default instance:
@@ -289,13 +294,32 @@ class (ApiResource a b) => StoreRequest a b where
   storeRequest :: StoreClient -> a -> IO (Either StoreFailure b)
 
 -- | Call an endpoint as it is.
-plain :: StoreClient -> Endpoint a b -> a -> IO (Either StoreFailure b)
+plain :: (Whole b) => StoreClient -> Endpoint a b -> a -> IO (Either StoreFailure b)
 plain sc = call sc.client
 
 -- | Call an endpoint whose list the old client gave as a
 -- 'Haskoin.Store.Data.SerialList'.
-listed :: StoreClient -> Endpoint a [b] -> a -> IO (Either StoreFailure (Store.SerialList b))
-listed sc e = fmap (fmap Store.SerialList) . call sc.client e
+listed :: StoreClient -> Endpoint a (Stream b) -> a -> IO (Either StoreFailure (Store.SerialList b))
+listed sc e = fmap (fmap Store.SerialList) . storeStrict sc e
+
+-- | Call an endpoint that streams the bytes of a serialized value, read
+-- whole and decoded, which the old client gave as a
+-- 'Haskoin.Store.Data.RawResult'.
+rawOne ::
+  (Serial b) =>
+  StoreClient ->
+  Endpoint a (Stream ByteString) ->
+  a ->
+  IO (Either StoreFailure (Store.RawResult b))
+rawOne sc e i = (>>= decoded) <$> storeStrict sc e i
+  where
+    decoded parts =
+      either (Left . Undecodable status200 . Text.pack) (Right . Store.RawResult) (runGetS deserialize (B.concat parts))
+
+-- | Call an endpoint that streams serialized values, read whole, which the
+-- old client gave as a 'Haskoin.Store.Data.RawResultList'.
+rawList :: StoreClient -> Endpoint a (Stream b) -> a -> IO (Either StoreFailure (Store.RawResultList b))
+rawList sc e = fmap (fmap Store.RawResultList) . storeStrict sc e
 
 instance StoreRequest GetBlock Store.BlockData where
   storeRequest sc = plain sc (getBlock sc.network)
@@ -304,13 +328,13 @@ instance StoreRequest GetBlocks (Store.SerialList Store.BlockData) where
   storeRequest sc = listed sc (getBlocks sc.network)
 
 instance StoreRequest GetBlockRaw (Store.RawResult Block) where
-  storeRequest sc = plain sc (getBlockRaw sc.network)
+  storeRequest sc = rawOne sc (getBlockRaw sc.network)
 
 instance StoreRequest GetBlockBest Store.BlockData where
   storeRequest sc = plain sc (getBlockBest sc.network)
 
 instance StoreRequest GetBlockBestRaw (Store.RawResult Block) where
-  storeRequest sc = plain sc getBlockBestRaw
+  storeRequest sc = rawOne sc getBlockBestRaw
 
 instance StoreRequest GetBlockLatest (Store.SerialList Store.BlockData) where
   storeRequest sc = listed sc (getBlockLatest sc.network)
@@ -322,19 +346,19 @@ instance StoreRequest GetBlockHeights (Store.SerialList Store.BlockData) where
   storeRequest sc = listed sc (getBlockHeights sc.network)
 
 instance StoreRequest GetBlockHeightRaw (Store.RawResultList Block) where
-  storeRequest sc = plain sc getBlockHeightRaw
+  storeRequest sc = rawList sc getBlockHeightRaw
 
 instance StoreRequest GetBlockTime Store.BlockData where
   storeRequest sc = plain sc (getBlockTime sc.network)
 
 instance StoreRequest GetBlockTimeRaw (Store.RawResult Block) where
-  storeRequest sc = plain sc (getBlockTimeRaw sc.network)
+  storeRequest sc = rawOne sc (getBlockTimeRaw sc.network)
 
 instance StoreRequest GetBlockMTP Store.BlockData where
   storeRequest sc = plain sc (getBlockMTP sc.network)
 
 instance StoreRequest GetBlockMTPRaw (Store.RawResult Block) where
-  storeRequest sc = plain sc (getBlockMTPRaw sc.network)
+  storeRequest sc = rawOne sc (getBlockMTPRaw sc.network)
 
 instance StoreRequest GetTx Store.Transaction where
   storeRequest sc = plain sc (getTx sc.network)
@@ -346,13 +370,13 @@ instance StoreRequest GetTxRaw (Store.RawResult Tx) where
   storeRequest sc = plain sc (getTxRaw sc.network)
 
 instance StoreRequest GetTxsRaw (Store.RawResultList Tx) where
-  storeRequest sc = plain sc (getTxsRaw sc.network)
+  storeRequest sc = rawList sc (getTxsRaw sc.network)
 
 instance StoreRequest GetTxsBlock (Store.SerialList Store.Transaction) where
   storeRequest sc = listed sc (getTxsBlock sc.network)
 
 instance StoreRequest GetTxsBlockRaw (Store.RawResultList Tx) where
-  storeRequest sc = plain sc (getTxsBlockRaw sc.network)
+  storeRequest sc = rawList sc (getTxsBlockRaw sc.network)
 
 instance StoreRequest GetTxAfter (Store.GenericResult (Maybe Bool)) where
   storeRequest sc = plain sc (getTxAfter sc.network)
@@ -504,10 +528,9 @@ instance Batchable GetTxs (Store.SerialList Store.Transaction) where
   resourceBatch = batchOf
   batchCall sc i = fmap (fmap Store.SerialList) . storeBatch sc i (getTxs sc.network)
 
--- | Its answer is not a list of JSON, but an object that holds one: each
--- part is read whole.
 instance Batchable GetTxsRaw (Store.RawResultList Tx) where
   resourceBatch = batchOf
+  batchCall sc i = fmap (fmap Store.RawResultList) . storeBatch sc i (getTxsRaw sc.network)
 
 instance Batchable GetAddrsTxs (Store.SerialList Store.TxRef) where
   resourceBatch = batchOf

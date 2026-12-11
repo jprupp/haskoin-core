@@ -56,8 +56,10 @@ module Haskoin.Store.Api.Common
     -- * Responses
     jsonAnswer,
     listAnswer,
+    rawAnswer,
     utf8JsonAnswer,
     utf8ListAnswer,
+    utf8Json,
   )
 where
 
@@ -108,8 +110,9 @@ import Numeric.Natural (Natural)
 import Warpy.Codec (Codec (..), withCodecExamples)
 import Warpy.Json (Json)
 import Warpy.Request (Request, defaulted, optional)
-import Warpy.Response (Response, json, jsonList, withContentType)
+import Warpy.Response (Response, json, jsonList, jsonStream, withContentType)
 import Warpy.Schema (decimalString, described, string)
+import Warpy.Stream (JsonForm (..), Stream)
 
 -- | The limits of a server, as its documentation states them: each
 -- 'Nothing' when it is not known, or the server has none.
@@ -175,9 +178,19 @@ xPubDeriveCodec net = c {parse = parseIt}
 jsonAnswer :: Json o -> Response o
 jsonAnswer = json
 
--- | A list in JSON, which the store may send while it reads it.
-listAnswer :: Json a -> Response [a]
+-- | A list in JSON, sent and read an item at a time ('jsonList'): the
+-- store sends it while it reads it, and a client reads it with
+-- 'Haskoin.Store.Api.Client.storeEach', or whole with
+-- 'Haskoin.Store.Api.Client.storeStrict'.
+listAnswer :: Json a -> Response (Stream a)
 listAnswer = jsonList
+
+-- | A value in its serialization, in hexadecimal under @result@, sent and
+-- read as parts of its bytes: a raw block, which may be hundreds of
+-- megabytes. The codec of the whole value documents it (its schema and
+-- examples); the bytes on the wire are those of the value sent whole.
+rawAnswer :: Json w -> Response (Stream ByteString)
+rawAnswer w = jsonStream w (InField "result" HexString)
 
 -- | An answer in JSON as the store writes it with its helper
 -- @streamEncoding@: as @application\/json; charset=utf-8@. The store chose
@@ -191,8 +204,8 @@ utf8JsonAnswer :: Json o -> Response o
 utf8JsonAnswer = withContentType utf8Json . json
 
 -- | 'listAnswer' as @application\/json; charset=utf-8@ ('utf8JsonAnswer'),
--- still read an item at a time.
-utf8ListAnswer :: Json a -> Response [a]
+-- still sent and read an item at a time.
+utf8ListAnswer :: Json a -> Response (Stream a)
 utf8ListAnswer = withContentType utf8Json . jsonList
 
 -- | The content type of the store's @streamEncoding@.

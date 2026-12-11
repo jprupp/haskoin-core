@@ -37,6 +37,7 @@ module Haskoin.Store.Api.Blocks
   )
 where
 
+import Data.ByteString (ByteString)
 import Haskoin.Block (Block)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Common
@@ -47,15 +48,18 @@ import Haskoin.Store.Api.Common
     jsonAnswer,
     listAnswer,
     noTxRequest,
+    rawAnswer,
     timeWithExample,
   )
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
-import Haskoin.Store.Api.Json (blockDataJson, rawResultJson, rawResultListJson)
-import Haskoin.Store.Data (BlockData, RawResult, RawResultList)
+import Haskoin.Store.Api.Json (blockDataJson, rawResultJson, rawResultListJson, serialHexJson)
+import Haskoin.Store.Data (BlockData)
 import Haskoin.Store.WebCommon
 import Warpy.Endpoint (Endpoint, alsoPost, get)
 import Warpy.Request (capture, path, required, segment)
+import Warpy.Response (jsonStream)
+import Warpy.Stream (JsonForm (..), Stream)
 
 -- | @GET \/block\/best@: the best block.
 getBlockBest :: Network -> Endpoint GetBlockBest BlockData
@@ -67,13 +71,16 @@ getBlockBest net =
       (jsonAnswer (blockDataJson net))
 
 -- | @GET \/block\/best\/raw@: the best block, serialized.
-getBlockBestRaw :: Endpoint GetBlockBestRaw (RawResult Block)
+getBlockBestRaw :: Endpoint GetBlockBestRaw (Stream ByteString)
 getBlockBestRaw =
   documented getRawBlockHeadDoc $
-    get "The best block, serialized" (GetBlockBestRaw <$ path "block/best/raw") (jsonAnswer (rawResultJson "RawBlock"))
+    get
+      "The best block, serialized"
+      (GetBlockBestRaw <$ path "block/best/raw")
+      (rawAnswer (rawResultJson @Block "RawBlock"))
 
 -- | @GET \/block\/latest@: the newest blocks.
-getBlockLatest :: Network -> Endpoint GetBlockLatest [BlockData]
+getBlockLatest :: Network -> Endpoint GetBlockLatest (Stream BlockData)
 getBlockLatest net =
   documented getLatestBlocksDoc $
     get
@@ -99,7 +106,7 @@ getBlock net =
       (jsonAnswer (blockDataJson net))
 
 -- | @GET \/block\/:block\/raw@: a block by hash, serialized.
-getBlockRaw :: Network -> Endpoint GetBlockRaw (RawResult Block)
+getBlockRaw :: Network -> Endpoint GetBlockRaw (Stream ByteString)
 getBlockRaw net =
   documented getRawBlockDoc $
     get
@@ -113,11 +120,11 @@ getBlockRaw net =
              )
           <* segment "raw"
       )
-      (jsonAnswer (rawResultJson "RawBlock"))
+      (rawAnswer (rawResultJson @Block "RawBlock"))
 
 -- | @GET \/blocks@: blocks by hash; also under @POST@, with the hashes in a
 -- form.
-getBlocks :: Network -> Endpoint GetBlocks [BlockData]
+getBlocks :: Network -> Endpoint GetBlocks (Stream BlockData)
 getBlocks net =
   alsoPost . documented getBlocksDoc $
     get
@@ -135,7 +142,7 @@ getBlocks net =
 
 -- | @GET \/block\/height\/:height@: the blocks at a height, those of other
 -- chains included.
-getBlockHeight :: Network -> Endpoint GetBlockHeight [BlockData]
+getBlockHeight :: Network -> Endpoint GetBlockHeight (Stream BlockData)
 getBlockHeight net =
   documented getBlocksAtHeightDoc $
     get
@@ -152,7 +159,7 @@ getBlockHeight net =
       (listAnswer (blockDataJson net))
 
 -- | @GET \/block\/height\/:height\/raw@: the blocks at a height, serialized.
-getBlockHeightRaw :: Endpoint GetBlockHeightRaw (RawResultList Block)
+getBlockHeightRaw :: Endpoint GetBlockHeightRaw (Stream Block)
 getBlockHeightRaw =
   documented getRawBlocksAtHeightDoc $
     get
@@ -166,7 +173,7 @@ getBlockHeightRaw =
              )
           <* segment "raw"
       )
-      (jsonAnswer (rawResultListJson "RawBlocks"))
+      (jsonStream (rawResultListJson @Block "RawBlocks") (ArrayOf (serialHexJson "RawBlockHex")))
 
 -- | @GET \/block\/time\/:time@: the last block mined at or before a time.
 getBlockTime :: Network -> Endpoint GetBlockTime BlockData
@@ -183,7 +190,7 @@ getBlockTime net =
       (jsonAnswer (blockDataJson net))
 
 -- | @GET \/block\/time\/:time\/raw@: the block of a time, serialized.
-getBlockTimeRaw :: Network -> Endpoint GetBlockTimeRaw (RawResult Block)
+getBlockTimeRaw :: Network -> Endpoint GetBlockTimeRaw (Stream ByteString)
 getBlockTimeRaw net =
   documented getRawBlockAtTimeDoc $
     get
@@ -194,7 +201,7 @@ getBlockTimeRaw net =
              )
           <* segment "raw"
       )
-      (jsonAnswer (rawResultJson "RawBlock"))
+      (rawAnswer (rawResultJson @Block "RawBlock"))
 
 -- | @GET \/block\/mtp\/:time@: the last block whose median time past is at
 -- or before a time.
@@ -213,7 +220,7 @@ getBlockMTP net =
 
 -- | @GET \/block\/mtp\/:time\/raw@: the block of a median time past,
 -- serialized.
-getBlockMTPRaw :: Network -> Endpoint GetBlockMTPRaw (RawResult Block)
+getBlockMTPRaw :: Network -> Endpoint GetBlockMTPRaw (Stream ByteString)
 getBlockMTPRaw net =
   documented getRawBlockMTPDoc $
     get
@@ -224,11 +231,11 @@ getBlockMTPRaw net =
              )
           <* segment "raw"
       )
-      (jsonAnswer (rawResultJson "RawBlock"))
+      (rawAnswer (rawResultJson @Block "RawBlock"))
 
 -- | @GET \/block\/heights@: the blocks at several heights; also under
 -- @POST@, with the heights in a form.
-getBlockHeights :: Network -> Endpoint GetBlockHeights [BlockData]
+getBlockHeights :: Network -> Endpoint GetBlockHeights (Stream BlockData)
 getBlockHeights net =
   alsoPost . documented getBlocksAtHeightsDoc $
     get

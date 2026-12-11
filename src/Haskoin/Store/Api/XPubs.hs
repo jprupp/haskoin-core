@@ -55,6 +55,7 @@ import Haskoin.Store.WebCommon
 import Warpy.Endpoint (Endpoint, delete, get)
 import Warpy.Json (booleanJson)
 import Warpy.Request (Request, capture, defaulted, doc, segment, within)
+import Warpy.Stream (Stream)
 
 -- | @GET \/xpub\/:xpub@: what the addresses of an extended public key have
 -- received, sent and hold, and how far they are used.
@@ -74,7 +75,7 @@ getXPub net =
 
 -- | @GET \/xpub\/:xpub\/transactions@: the transactions of the addresses
 -- of an extended public key.
-getXPubTxs :: Network -> ApiLimits -> Endpoint GetXPubTxs [TxRef]
+getXPubTxs :: Network -> ApiLimits -> Endpoint GetXPubTxs (Stream TxRef)
 getXPubTxs net lims =
   documented getXPubTransactionsDoc $
     get
@@ -92,7 +93,7 @@ getXPubTxs net lims =
 
 -- | @GET \/xpub\/:xpub\/transactions\/full@: the transactions of an
 -- extended public key, whole.
-getXPubTxsFull :: Network -> ApiLimits -> Endpoint GetXPubTxsFull [Transaction]
+getXPubTxsFull :: Network -> ApiLimits -> Endpoint GetXPubTxsFull (Stream Transaction)
 getXPubTxsFull net lims =
   documented getXPubTransactionsFullDoc $
     get
@@ -111,7 +112,7 @@ getXPubTxsFull net lims =
 
 -- | @GET \/xpub\/:xpub\/balances@: the balance of each used address of an
 -- extended public key.
-getXPubBalances :: Network -> Endpoint GetXPubBalances [XPubBal]
+getXPubBalances :: Network -> Endpoint GetXPubBalances (Stream XPubBal)
 getXPubBalances net =
   documented getXPubBalancesDoc $
     get
@@ -128,7 +129,7 @@ getXPubBalances net =
 
 -- | @GET \/xpub\/:xpub\/unspent@: the unspent outputs of an extended public
 -- key.
-getXPubUnspent :: Network -> ApiLimits -> Endpoint GetXPubUnspent [XPubUnspent]
+getXPubUnspent :: Network -> ApiLimits -> Endpoint GetXPubUnspent (Stream XPubUnspent)
 getXPubUnspent net lims =
   documented getXPubUnspentDoc $
     get

@@ -63,10 +63,11 @@ import Haskoin.Store.WebCommon
 import Haskoin.Transaction (TxHash)
 import Warpy.Endpoint (Endpoint, alsoPost, get)
 import Warpy.Request (Request, capture, defaulted, optional, path, required, segment, within)
+import Warpy.Stream (Stream)
 
 -- | @GET \/address\/:address\/transactions@: the transactions of an
 -- address, newest first, a page at a time.
-getAddrTxs :: Network -> ApiLimits -> Endpoint GetAddrTxs [TxRef]
+getAddrTxs :: Network -> ApiLimits -> Endpoint GetAddrTxs (Stream TxRef)
 getAddrTxs net lims =
   documented getAddressTxsDoc $
     get
@@ -82,7 +83,7 @@ getAddrTxs net lims =
 
 -- | @GET \/address\/:address\/transactions\/full@: the transactions of an
 -- address, whole.
-getAddrTxsFull :: Network -> ApiLimits -> Endpoint GetAddrTxsFull [Transaction]
+getAddrTxsFull :: Network -> ApiLimits -> Endpoint GetAddrTxsFull (Stream Transaction)
 getAddrTxsFull net lims =
   documented getAddressTxsFullDoc $
     get
@@ -106,7 +107,7 @@ getAddrBalance net =
       (jsonAnswer (balanceJson net))
 
 -- | @GET \/address\/:address\/unspent@: the unspent outputs of an address.
-getAddrUnspent :: Network -> ApiLimits -> Endpoint GetAddrUnspent [Unspent]
+getAddrUnspent :: Network -> ApiLimits -> Endpoint GetAddrUnspent (Stream Unspent)
 getAddrUnspent net lims =
   documented getAddressUnspentDoc $
     get
@@ -121,7 +122,7 @@ getAddrUnspent net lims =
       (listAnswer (unspentJson net))
 
 -- | @GET \/address\/transactions@: the transactions of several addresses.
-getAddrsTxs :: Network -> ApiLimits -> Endpoint GetAddrsTxs [TxRef]
+getAddrsTxs :: Network -> ApiLimits -> Endpoint GetAddrsTxs (Stream TxRef)
 getAddrsTxs net lims =
   alsoPost . documented getMultipleAddressTxsDoc $
     get
@@ -136,7 +137,7 @@ getAddrsTxs net lims =
 
 -- | @GET \/address\/transactions\/full@: the transactions of several
 -- addresses, whole.
-getAddrsTxsFull :: Network -> ApiLimits -> Endpoint GetAddrsTxsFull [Transaction]
+getAddrsTxsFull :: Network -> ApiLimits -> Endpoint GetAddrsTxsFull (Stream Transaction)
 getAddrsTxsFull net lims =
   alsoPost . documented getMultipleAddressTxsFullDoc $
     get
@@ -150,7 +151,7 @@ getAddrsTxsFull net lims =
       (listAnswer (transactionJson net))
 
 -- | @GET \/address\/balances@: the balances of several addresses.
-getAddrsBalance :: Network -> Endpoint GetAddrsBalance [Balance]
+getAddrsBalance :: Network -> Endpoint GetAddrsBalance (Stream Balance)
 getAddrsBalance net =
   alsoPost . documented getMultipleAddressBalancesDoc $
     get
@@ -159,7 +160,7 @@ getAddrsBalance net =
       (listAnswer (balanceJson net))
 
 -- | @GET \/address\/unspent@: the unspent outputs of several addresses.
-getAddrsUnspent :: Network -> ApiLimits -> Endpoint GetAddrsUnspent [Unspent]
+getAddrsUnspent :: Network -> ApiLimits -> Endpoint GetAddrsUnspent (Stream Unspent)
 getAddrsUnspent net lims =
   alsoPost . documented getMultipleAddressUnspentDoc $
     get
@@ -174,7 +175,7 @@ getAddrsUnspent net lims =
 
 -- | @GET \/address\/:address\/tokens@: the balances of the tokens that an
 -- address holds, one for each category.
-getAddrTokens :: Network -> Endpoint GetAddrTokens [TokenBalance]
+getAddrTokens :: Network -> Endpoint GetAddrTokens (Stream TokenBalance)
 getAddrTokens net =
   documented getAddressTokensDoc $
     get
@@ -186,7 +187,7 @@ getAddrTokens net =
 -- category now. An address that once held the category and holds nothing of
 -- it any more is not listed. It takes a limit and an offset, which count
 -- holders, and no start.
-getTokenHolders :: Network -> Endpoint GetTokenHolders [TokenBalance]
+getTokenHolders :: Network -> Endpoint GetTokenHolders (Stream TokenBalance)
 getTokenHolders net =
   documented getTokenHoldersDoc $
     get
@@ -206,7 +207,7 @@ getTokenHolders net =
 
 -- | @GET \/token\/:category\/unspent@: the unspent outputs that hold tokens
 -- of a category.
-getTokenUnspent :: Network -> ApiLimits -> Endpoint GetTokenUnspent [Unspent]
+getTokenUnspent :: Network -> ApiLimits -> Endpoint GetTokenUnspent (Stream Unspent)
 getTokenUnspent net lims =
   documented getTokenUnspentDoc $
     get
@@ -222,7 +223,7 @@ getTokenUnspent net lims =
 
 -- | @GET \/token\/:category\/transactions@: the transactions of the tokens
 -- of a category.
-getTokenTxs :: ApiLimits -> Endpoint GetTokenTxs [TxRef]
+getTokenTxs :: ApiLimits -> Endpoint GetTokenTxs (Stream TxRef)
 getTokenTxs lims =
   documented getTokenTransactionsDoc $
     get

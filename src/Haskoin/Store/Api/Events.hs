@@ -62,6 +62,7 @@ import Warpy.Request (Request, defaulted, optional, refusedWith, segment)
 import Warpy.Response (jsonLines, withContentType)
 import Warpy.Schema (Charset (..), Schema (..), Shape (..), Str (..), described, string)
 import Warpy.Socket (SocketEndpoint, describedSocket, websocket)
+import Warpy.Stream (Stream)
 
 -- | What a client of @\/events@ asks for when it opens.
 data EventsRequest = EventsRequest
@@ -136,7 +137,7 @@ eventsRequest net =
 -- them as they come). The store has always written them as
 -- @application\/json@, not as the @application\/x-ndjson@ of
 -- 'jsonLines', and still does.
-getEvents :: Network -> Endpoint EventsRequest [Event]
+getEvents :: Network -> Endpoint EventsRequest (Stream Event)
 getEvents net =
   errorsAt [status404] . documented getEventStreamDoc $
     get "The events, as lines of JSON" (eventsRequest net) (withContentType "application/json" (jsonLines eventJson))

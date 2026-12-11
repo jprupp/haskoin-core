@@ -45,10 +45,11 @@ import Warpy.Endpoint (Endpoint, get)
 import Warpy.Json (Json, aeson)
 import Warpy.Request (capture, defaulted, optional, segment)
 import Warpy.Schema (array, field, integerBetween, named, openObject, optionalField)
+import Warpy.Stream (Stream)
 
 -- | @GET \/mempool@: the ids of the transactions of the mempool, newest
 -- first, a page at a time.
-getMempool :: Endpoint GetMempool [TxHash]
+getMempool :: Endpoint GetMempool (Stream TxHash)
 getMempool =
   documented getMempoolDoc $
     get
@@ -71,7 +72,7 @@ data DsProofs = DsProofs
 -- | @GET \/dsproof@: the ids of the double-spend proofs that the store
 -- keeps. Written as @application\/json; charset=utf-8@, as the store
 -- always wrote both endpoints of the proofs ('utf8ListAnswer').
-getDsProofs :: Endpoint DsProofs [Text]
+getDsProofs :: Endpoint DsProofs (Stream Text)
 getDsProofs =
   documented getDoubleSpendProofsDoc $
     get "The ids of the double-spend proofs" (DsProofs <$ segment "dsproof") (utf8ListAnswer proofIdJson)

@@ -332,6 +332,22 @@ the kernel. Where you fed the context several parts, join them first.
   git commit; the release must replace that entry by the Hackage version.
   It adds two packages to a clean build, warpy and websockets, and zlib to
   the `nix:` packages of `stack.yaml`.
+- **Lists and raw blocks are streams**, sent and read a piece at a time, so
+  that a long list or a block of hundreds of megabytes costs a client and
+  the store the memory of one item, not of the answer. Every endpoint that
+  answers a list is an `Endpoint i (Stream a)` (warpy's `Stream`), as are
+  the raw blocks (`Stream ByteString`, parts of the bytes of the block, from
+  `"result"` in hexadecimal: `rawAnswer`), the raw lists of blocks and
+  transactions (`Stream Block`, `Stream Tx`, with `serialHexJson`), the
+  events over HTTP and the lists of the Blockchain.info API, its blocks of a
+  height among them (inside `"blocks"`). `storeCall` does not compile on
+  them: read them with `storeEach` (an item at a time) or `storeWith` (an
+  action that gives the next item), or whole with `storeStrict`, which the
+  client's `maxAnswer` bounds. The bytes on the wire do not change, nor
+  does the old client: `apiCall` still gives a `SerialList`, a `RawResult`
+  or a `RawResultList`, read whole. `getTxRaw` stays whole: a transaction
+  is small. The answers of an address or an xpub that hold a list inside an
+  object (`multiaddr`, `rawaddr`) are read whole.
 - **`Haskoin.Store.Api.Params`: the parameters of the API of Haskoin Store
   as codecs of warpy**, one for each `Param` instance of
   `Haskoin.Store.WebCommon` (16), reading and writing exactly what the

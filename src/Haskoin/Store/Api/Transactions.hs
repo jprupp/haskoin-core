@@ -65,8 +65,15 @@ import Haskoin.Store.Api.Common
   )
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
-import Haskoin.Store.Api.Json (genericResultJson, rawResultJson, rawResultListJson, transactionJson, txHashSchema)
-import Haskoin.Store.Data (GenericResult, RawResult, RawResultList, Transaction)
+import Haskoin.Store.Api.Json
+  ( genericResultJson,
+    rawResultJson,
+    rawResultListJson,
+    serialHexJson,
+    transactionJson,
+    txHashSchema,
+  )
+import Haskoin.Store.Data (GenericResult, RawResult, Transaction)
 import Haskoin.Store.WebCommon
 import Haskoin.Transaction (Tx (..), TxHash, hexToTxHash)
 import Haskoin.Transaction.Judge (maxTxSize)
@@ -75,8 +82,9 @@ import Network.HTTP.Types (status200, status202)
 import Warpy.Endpoint (Endpoint, alsoPost, get, post)
 import Warpy.Json (Json, booleanJson, jsonOf, nullableJson)
 import Warpy.Request (BodyCodec (..), Request, body, capture, path, required, segment)
-import Warpy.Response (statuses)
+import Warpy.Response (jsonStream, statuses)
 import Warpy.Schema (described, field, hexString, object, optionalField, string)
+import Warpy.Stream (JsonForm (..), Stream)
 
 -- | @GET \/transaction\/:txid@: a transaction by id.
 getTx :: Network -> Endpoint GetTx Transaction
@@ -98,7 +106,7 @@ getTxRaw net =
 
 -- | @GET \/transactions@: transactions by id. Unlike the other lists, it
 -- is not answered under @POST@, which is the publication ('postTx').
-getTxs :: Network -> Endpoint GetTxs [Transaction]
+getTxs :: Network -> Endpoint GetTxs (Stream Transaction)
 getTxs net =
   documented getTransactionsDoc $
     get
@@ -108,16 +116,16 @@ getTxs net =
 
 -- | @GET \/transactions\/raw@: transactions by id, serialized; also under
 -- @POST@.
-getTxsRaw :: Network -> Endpoint GetTxsRaw (RawResultList Tx)
+getTxsRaw :: Network -> Endpoint GetTxsRaw (Stream Tx)
 getTxsRaw net =
   alsoPost . documented getRawTransactionsDoc $
     get
       "Transactions by id, serialized"
       (path "transactions/raw" *> (GetTxsRaw <$> txids net (\(GetTxsRaw hs) -> hs)))
-      (jsonAnswer (rawResultListJson "RawTxs"))
+      (jsonStream (rawResultListJson @Tx "RawTxs") (ArrayOf (serialHexJson "RawTxHex")))
 
 -- | @GET \/transactions\/block\/:block@: the transactions of a block.
-getTxsBlock :: Network -> Endpoint GetTxsBlock [Transaction]
+getTxsBlock :: Network -> Endpoint GetTxsBlock (Stream Transaction)
 getTxsBlock net =
   documented getBlockTransactionsDoc $
     get
@@ -127,13 +135,13 @@ getTxsBlock net =
 
 -- | @GET \/transactions\/block\/:block\/raw@: the transactions of a block,
 -- serialized.
-getTxsBlockRaw :: Network -> Endpoint GetTxsBlockRaw (RawResultList Tx)
+getTxsBlockRaw :: Network -> Endpoint GetTxsBlockRaw (Stream Tx)
 getTxsBlockRaw net =
   documented getRawBlockTransactionsDoc $
     get
       "The transactions of a block, serialized"
       (path "transactions/block" *> (GetTxsBlockRaw <$> block net (\(GetTxsBlockRaw h) -> h)) <* segment "raw")
-      (jsonAnswer (rawResultListJson "RawTxs"))
+      (jsonStream (rawResultListJson @Tx "RawTxs") (ArrayOf (serialHexJson "RawTxHex")))
 
 -- | @GET \/transaction\/:txid\/after\/:height@: whether a coinbase of the
 -- chain is in the ancestry of a transaction after a height, @null@ when
