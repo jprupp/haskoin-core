@@ -21,7 +21,7 @@ extra-deps:
   # first release, which must replace this entry by warpy-server-0.1.0.
   # (branch block-streaming, as warpy)
   - git: /home/jprupp/Source/warpy-server
-    commit: 5d19b113a8674a08e08176f0fee05ac473c76044
+    commit: 607698728c740031659bf6f4fdf63697986c0973
 nix:
   packages:
     - secp256k1

@@ -25,7 +25,7 @@
     };
     # for the test suite only
     warpy-server = {
-      url = "git+file:///home/jprupp/Source/warpy-server?ref=block-streaming&rev=5d19b113a8674a08e08176f0fee05ac473c76044";
+      url = "git+file:///home/jprupp/Source/warpy-server?ref=block-streaming&rev=607698728c740031659bf6f4fdf63697986c0973";
       flake = false;
     };
   };

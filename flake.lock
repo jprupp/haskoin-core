@@ -62,17 +62,17 @@
     "warpy-server": {
       "flake": false,
       "locked": {
-        "lastModified": 1797006299,
-        "narHash": "sha256-80a8wVWZEkuZS+/0oWdTIc24efgj/Js13F5FCyY3bC4=",
+        "lastModified": 1797007826,
+        "narHash": "sha256-TdS20dFr1ITIrzP6Oo8xgUoT5pHZe+MSezKoxSHZjso=",
         "ref": "block-streaming",
-        "rev": "5d19b113a8674a08e08176f0fee05ac473c76044",
-        "revCount": 22,
+        "rev": "607698728c740031659bf6f4fdf63697986c0973",
+        "revCount": 23,
         "type": "git",
         "url": "file:///home/jprupp/Source/warpy-server"
       },
       "original": {
         "ref": "block-streaming",
-        "rev": "5d19b113a8674a08e08176f0fee05ac473c76044",
+        "rev": "607698728c740031659bf6f4fdf63697986c0973",
         "type": "git",
         "url": "file:///home/jprupp/Source/warpy-server"
       }
