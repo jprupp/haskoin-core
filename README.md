@@ -1920,6 +1920,26 @@ test network before you use it on mainnet.
   `cash32decode` reads data of any length by design, and holds hundreds of
   bytes for each character: limit its input too.
 
+## Building and testing
+
+Nix is the builder for everyday work, chosen in `haskell-dev.toml`. Stack and Cabal work too, and are tested before a release.
+
+**With Nix.**
+
+```sh
+nix build             # haskoin-core: builds the library and runs its tests
+nix flake check       # the same, as the flake's check
+nix build .#docs      # the Haddock pages
+```
+
+`nix build` builds the library and runs its test suite in Nix's sandbox (nixpkgs' default `doCheck`): a failing test fails the build. To use the package from another flake, add `inputs.haskoin-core.url = "github:jprupp/haskoin-core";` and take `haskoin-core.packages.${system}.default`. `flake.nix` names the project's binary cache, `https://packages.haskoin.com/nix`; Nix uses it only for a user it trusts, or with `--accept-flake-config`. Nix sees only the files that git knows: `git add -N` a new file before a build.
+
+**With Stack.** `stack build` and `stack test`, on the snapshot of `stack.yaml`.
+
+**With Cabal.** `cabal build` and `cabal test`: the `.cabal` file is in the repository (generated from `package.yaml` by hpack).
+
+**The project's own checks** run on Nix, because `haskell-dev.toml` says `builder = "nix"`: `haskell-dev test` and `haskell-dev docs` of [haskell-dev](https://github.com/jprupp/tools) build with Nix, run the tests and check the comments. `--stack` or `--cabal` on the command line runs them with Stack or Cabal instead.
+
 ## Development
 
 ```sh
@@ -1967,26 +1987,14 @@ shares them between the processes. When a test fails, the output gives the
 seed: run the test again alone with `--seed` and `--match` on its path, which
 prints the usual output of hspec.
 
-**With Nix.** `haskell-dev test --nix`, `haskell-dev build --nix` and
-`haskell-dev docs --nix` build with `nix build` from `flake.nix` instead
-of Stack, and run and check the same way; add `builder = "nix"` to
-`haskell-dev.toml` to make it the default. The flake has the three
-outputs that `haskell-dev` asks of every package (`nix/haskell-dev.nix`):
-`dev-tests`, the test program with the library at `-O0`;
-`release-tests`, the same at nixpkgs' `-O1`, for `--release`; and
-`docs`, the Haddock pages and what Haddock printed. Nix sees only the
-files that git tracks: add a new module to git (`git add -N` is enough)
-before the build, or `haskell-dev` stops and names it. After any change,
+**Timings under Nix.** After any change,
 Nix compiles the whole library again, in a clean folder, where Stack
 compiles the modules that changed. On the owner's workstation (11 December 2026),
 with the libraries already built: a build of the whole library and the
 tests 30 seconds (Stack, from a clean folder: 41; after a change of one
 line: 8), the suite 34 seconds with either, `docs` 52 seconds (Stack:
 157). The first build with nothing in the Nix store also compiles some
-twenty libraries that cache.nixos.org lacks, about six minutes. Nix takes
-the project's binary cache that `flake.nix` names only from a trusted user
-with `--accept-flake-config`, or from `/etc/nix/nix.conf`: haskoin-store's
-`docs/nix.md`, "The binary cache for development".
+twenty libraries that cache.nixos.org lacks, about six minutes. 
 
 A property of the tests runs 10 random cases, not the 100 of QuickCheck
 (`test/SpecHook.hs`), and a behaviour that takes a network runs on one

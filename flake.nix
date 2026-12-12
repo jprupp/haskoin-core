@@ -75,10 +75,10 @@
                 "sha256-S/14+gi+H4KTZEAKrx8TJgZgZHgsnFvDbYLG97J1xXs=";
               network = hackage "network" "3.2.12.0"
                 "sha256-OLWecRLDgqq9CmlS8XVnNtx/7bU0XWKIVRG8hJFunyQ=";
-              # Tests off: they run outside Nix (haskell-dev). The source
-              # is only what the build reads, so that a change of the
-              # README or the scripts builds nothing.
-              haskoin-core = hl.dontCheck (final.callCabal2nix "haskoin-core" coreSource { });
+              # Nix runs the tests of the package in its build (doCheck, the
+              # default of nixpkgs). The source is only what the build and the
+              # tests read, so that a change of the README builds nothing.
+              haskoin-core = final.callCabal2nix "haskoin-core" testSource { };
             };
           coreSource = lib.fileset.toSource {
             root = ./.;
@@ -89,13 +89,14 @@
               ./cbits
             ];
           };
-          # and the Haskell modules of the tests; their data is read at run
-          # time, from the checkout
+          # and the tests with their data, which they read at run time, from
+          # the folder they run in
           testSource = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
               (lib.fileset.fromSource coreSource)
-              (lib.fileset.fileFilter (file: file.hasExt "hs") ./test)
+              ./test
+              ./data
             ];
           };
           hs = pkgs.haskellPackages.extend overlay;
@@ -115,8 +116,11 @@
             default = hs.haskoin-core;
             inherit (dev) dev-tests release-tests docs;
           };
+          # `nix flake check` builds the package, so it runs the tests
+          checks.default = hs.haskoin-core;
         });
     in {
       packages = lib.mapAttrs (_: s: s.packages) perSystem;
+      checks = lib.mapAttrs (_: s: s.checks) perSystem;
     };
 }

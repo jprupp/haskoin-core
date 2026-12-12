@@ -1,6 +1,9 @@
 # What sets haskoin-core apart for haskell-dev, the development loop of
 # https://github.com/jprupp/tools: `haskell-dev build`, `test` and `docs`.
 
+# The builder of haskell-dev here: Nix. `--stack` on the command line overrides it.
+builder = "nix"
+
 # The spec modules that take most of the time of the tests. Each of their
 # groups is run apart, so that the test processes share them evenly.
 slow-specs = [
