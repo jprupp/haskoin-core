@@ -184,6 +184,7 @@ nodeNetworkOf net = case net.name of
   "bch" -> NodeNetwork BitcoinCashNode Main
   "bchtest3" -> NodeNetwork BitcoinCashNode Testnet3
   "bchtest4" -> NodeNetwork BitcoinCashNode Testnet4
+  "bchchip" -> NodeNetwork BitcoinCashNode Chipnet
   "bchreg" -> NodeNetwork BitcoinCashNode Regtest
   other -> error ("Haskoin.Bitcoind.Config.nodeNetworkOf: no node runs the network " <> other)
 

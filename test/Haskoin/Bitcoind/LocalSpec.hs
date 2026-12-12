@@ -24,7 +24,7 @@ import Haskoin.Bitcoind.Local
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq (Topic (..))
 import Haskoin.Bitcoind.Zmq.Discover
-import Haskoin.Network.Constants (bch, btcRegTest, btcTest4)
+import Haskoin.Network.Constants (bch, bchChip, btcRegTest, btcTest4)
 import System.Directory
   ( createDirectoryIfMissing,
     emptyPermissions,
@@ -209,7 +209,8 @@ valuesSpec = describe "the values of the options" $ do
     map (defaultRpcPort . bchn) (chainsOf BitcoinCashNode) `shouldBe` [8332, 18332, 28332, 38332, 48332, 18443]
     map (networkArgument . core) [Main, Regtest] `shouldBe` [Just "-chain=main", Just "-chain=regtest"]
     map (networkArgument . bchn) [Main, Testnet4, Regtest] `shouldBe` [Nothing, Just "-testnet4", Just "-regtest"]
-    map (nodeNetworkOf) [btcRegTest, btcTest4, bch] `shouldBe` [core Regtest, core Testnet4, bchn Main]
+    map (nodeNetworkOf) [btcRegTest, btcTest4, bch, bchChip]
+      `shouldBe` [core Regtest, core Testnet4, bchn Main, bchn Chipnet]
 
 -- | Run with a home in a new temporary folder, whose @.bitcoin@ is made.
 withHome :: (Environment -> FilePath -> IO a) -> IO a

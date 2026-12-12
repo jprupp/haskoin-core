@@ -185,6 +185,8 @@ genesisSpec = describe "genesis blocks" $ do
   it "has the Bitcoin Cash testnet4 genesis block" $
     headerHash bchTest4.genesisHeader
       `shouldBe` "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b"
+  it "has the genesis block of testnet4 on the Bitcoin Cash chipnet, which forked from it" $
+    headerHash bchChip.genesisHeader `shouldBe` headerHash bchTest4.genesisHeader
   it "serializes the mainnet coinbase" $
     encodeHex (runPutS (serialize mainnetGenesisTx))
       `shouldBe` "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac00000000"
@@ -469,7 +471,7 @@ testSubsidy net = go (2 * 50 * 100 * 1000 * 1000) 0
 chainConstantsSpec :: Spec
 chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
   it "halves the subsidy every 210000 blocks, and every 150 on regtest" $ do
-    map (.halvingInterval) [btc, btcTest, btcTest4, bch, bchTest3, bchTest4] `shouldBe` replicate 6 210000
+    map (.halvingInterval) [btc, btcTest, btcTest4, bch, bchTest3, bchTest4, bchChip] `shouldBe` replicate 7 210000
     map (.halvingInterval) [btcRegTest, bchRegTest] `shouldBe` [150, 150]
   it "pays 50 coins before block 210000 and 25 from it" $ do
     computeSubsidy btc 209999 `shouldBe` 5000000000
@@ -483,4 +485,4 @@ chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
     computeSubsidy btc 6930000 `shouldBe` 0
   it "names the chain of each network" $ do
     map (.chain) [btc, btcTest, btcTest4, btcRegTest] `shouldBe` replicate 4 Bitcoin
-    map (.chain) [bch, bchTest3, bchTest4, bchRegTest] `shouldBe` replicate 4 BitcoinCash
+    map (.chain) [bch, bchTest3, bchTest4, bchChip, bchRegTest] `shouldBe` replicate 5 BitcoinCash

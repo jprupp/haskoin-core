@@ -449,22 +449,37 @@ unrelatedTx =
 
 constantsSpec :: Spec
 constantsSpec = describe "network constants" $ do
-  it "lists eight networks with distinct names and magics" $ do
-    map (.name) allNets `shouldBe` ["btc", "bch", "btctest", "btctest4", "bchtest4", "bchtest3", "btcreg", "bchreg"]
+  it "lists nine networks with distinct names, and magics distinct but for chipnet's" $ do
+    map (.name) allNets
+      `shouldBe` ["btc", "bch", "btctest", "btctest4", "bchtest4", "bchchip", "bchtest3", "btcreg", "bchreg"]
+    length (nub (map (.name) allNets)) `shouldBe` 9
+    -- chipnet began as a fork of testnet4: same magic, same genesis block
     length (nub (map (.magic) allNets)) `shouldBe` 8
+    bchChip.magic `shouldBe` bchTest4.magic
   it "finds every network by name" $
     forM_ allNets $
       \n -> netByName n.name `shouldBe` Just n
   it "finds nothing for an unknown name" $
     netByName "ltc" `shouldBe` Nothing
   it "uses the magic bytes of each network" $
-    map (.magic) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchRegTest]
-      `shouldBe` [0xf9beb4d9, 0x0b110907, 0x1c163f28, 0xfabfb5da, 0xe3e1f3e8, 0xf4e5f3f4, 0xe2b7daaf, 0xdab5bffa]
+    map (.magic) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
+      `shouldBe` [ 0xf9beb4d9,
+                   0x0b110907,
+                   0x1c163f28,
+                   0xfabfb5da,
+                   0xe3e1f3e8,
+                   0xf4e5f3f4,
+                   0xe2b7daaf,
+                   0xe2b7daaf,
+                   0xdab5bffa
+                 ]
   it "uses the default port of each network" $
-    map (.defaultPort) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchRegTest]
-      `shouldBe` [8333, 18333, 48333, 18444, 8333, 18333, 28333, 18444]
+    map (.defaultPort) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
+      `shouldBe` [8333, 18333, 48333, 18444, 8333, 18333, 28333, 48333, 18444]
   it "has the genesis block of each network" $
-    map (headerHash . (.genesisHeader)) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchRegTest]
+    map
+      (headerHash . (.genesisHeader))
+      [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
       `shouldBe` [ "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
                    "000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943",
                    "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
@@ -472,11 +487,12 @@ constantsSpec = describe "network constants" $ do
                    "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
                    "000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943",
                    "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b",
+                   "000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b",
                    "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
                  ]
   it "uses the BIP44 coin type of each network" $
-    map (.bip44Coin) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchRegTest]
-      `shouldBe` [0, 1, 1, 1, 145, 1, 1, 1]
+    map (.bip44Coin) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
+      `shouldBe` [0, 1, 1, 1, 145, 1, 1, 1, 1]
   -- The specs run a behaviour on btc and bch only (test/Chains.hs): these
   -- two examples are what lets them leave the six other networks out.
   it "gives Bitcoin its switches and Bitcoin Cash its own" $ do

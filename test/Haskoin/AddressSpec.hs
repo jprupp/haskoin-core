@@ -214,6 +214,7 @@ spec = do
       addrToText btcTest4 p2wpkh `shouldBe` Just "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg"
       addrToText btcRegTest p2wpkh `shouldBe` Just "bcrt1qw6syq5aa5z5ghkj3w7ux59wrk204txrndehahp"
       addrToText bchTest4 p2pkh `shouldBe` Just "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
+      addrToText bchChip p2pkh `shouldBe` Just "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
       addrToText bchRegTest p2pkh `shouldBe` Just "bchreg:qpm2qsznhks23z7629mms6s4cwef74vcwv6ycwvz78"
     it "has no text for a SegWit address on a Bitcoin Cash network" $ do
       addrToText bch p2wpkh `shouldBe` Nothing
@@ -232,7 +233,7 @@ spec = do
       -- What Bitcoin Cash Node 29.2.0 writes with -usecashaddr=0 for the
       -- script OP_HASH256, the push of hash32, OP_EQUAL
       addrToBase58 bch p2sh32 `shouldBe` Just "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a"
-      forM_ [bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         addrToBase58 net p2sh32 `shouldBe` Just "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h"
     it "addrToBase58 has no form for a P2SH32 address on a Bitcoin network" $
       addrToBase58 btc p2sh32 `shouldBe` Nothing
@@ -264,7 +265,7 @@ spec = do
     it "reads the legacy Base58 form of a P2SH32 address on the Bitcoin Cash networks" $ do
       -- The texts that Bitcoin Cash Node 29.2.0 writes and reads back
       textToAddr bch "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Just p2sh32
-      forM_ [bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         textToAddr net "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Just p2sh32
     it "rejects the legacy form of a P2SH32 address of another Bitcoin Cash network" $ do
       textToAddr bchTest3 "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Nothing

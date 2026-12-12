@@ -211,6 +211,16 @@ the kernel. Where you fed the context several parts, join them first.
 
 ### Added
 
+- **The network `bchChip`, the chipnet of Bitcoin Cash Node** (name
+  `bchchip`, in `allNets` and found by `netByName`). Chipnet is the test
+  network where the next upgrade starts six months early. It shares the
+  genesis block, the network magic and the CashAddr prefix of `bchTest4`, and
+  has its own peer port, 48333. Its `fasterBlocksTime` is `Just 1794744000`
+  (15 November 2026 at 12:00 UTC), the activation time of Bitcoin Cash Node
+  29.2.0 for chipnet. `nodeNetworkOf` maps it to the node's `Chipnet`. As the
+  magic is no longer unique to a network, nothing may tell networks apart by
+  it.
+
 - **A flake, for the tests and the documentation with Nix.** `flake.nix`
   builds the library and the outputs that `haskell-dev --nix` (jprupp/tools)
   builds and runs: `dev-tests`, `release-tests` and `docs`, at the pins of

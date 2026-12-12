@@ -35,7 +35,7 @@ asks it, with the clients here or others.
 ## Features
 
 - **Networks.** Bitcoin and Bitcoin Cash: mainnet, testnet3, testnet4 and
-  regtest; Bitcoin testnet3 is deprecated.
+  regtest, and the chipnet of Bitcoin Cash; Bitcoin testnet3 is deprecated.
 - **Keys.** secp256k1 keys, WIF, BIP-32 extended keys and paths, BIP-39
   mnemonics, SLIP-39 Shamir shares.
 - **Signatures.** Deterministic ECDSA (RFC 6979) and BIP-340 Schnorr.
@@ -208,6 +208,7 @@ the chain take one as their first argument.
 | `bch`        | Bitcoin Cash mainnet  | `bch`                |
 | `bchTest3`   | Bitcoin Cash testnet3 | `bchtest3`           |
 | `bchTest4`   | Bitcoin Cash testnet4 | `bchtest4`           |
+| `bchChip`    | Bitcoin Cash chipnet  | `bchchip`            |
 | `bchRegTest` | Bitcoin Cash regtest  | `bchreg`             |
 
 `btcTest`, Bitcoin testnet3, is deprecated: using it gives a warning when you
@@ -222,6 +223,12 @@ The Bitcoin Cash testnet3 carries its number, `bchTest3` and `bchtest3`, as
 testnet4 does, so that neither looks like the default test network of Bitcoin
 Cash. Before 3.0.0 it was `bchTest` and `bchtest`. Its CashAddr prefix is still
 `bchtest`, which every Bitcoin Cash test network shares.
+
+`bchChip` is the chipnet of Bitcoin Cash Node, where the next upgrade starts six
+months before the other networks. It began as a fork of testnet4 and shares its
+genesis block and its network magic, so neither tells the two apart: ask a node
+which chain it runs. Its port is 48333, and its one-minute blocks start at the
+median time past 1794744000 (15 November 2026), not 1810382400.
 
 The constants of each network are those of the reference node: Bitcoin Core
 32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash, which the field

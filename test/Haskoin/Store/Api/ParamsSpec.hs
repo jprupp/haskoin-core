@@ -65,12 +65,12 @@ spec = do
         (deriveCodec net).parse "taproot" `shouldBe` Right DeriveP2TR
         (deriveCodec net).render DeriveP2TR `shouldBe` "taproot"
         (deriveCodec net).refuse DeriveP2TR `shouldBe` Nothing
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         (deriveCodec net).parse "taproot" `shouldBe` Left "the network has no SegWit addresses"
       (deriveCodec bch).refuse DeriveP2TR `shouldBe` Just "bch has no SegWit addresses"
       (deriveCodec btc).parse "Taproot" `shouldBe` Left "not legacy, normal, compat, segwit or taproot"
     it "read every kind as legacy on the routes of keys of a network without SegWit" $ do
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         forM_ ["legacy", "normal", "compat", "segwit", "taproot"] $ \t ->
           (xPubDeriveCodec net).parse t `shouldBe` Right DeriveNormal
       (xPubDeriveCodec bch).parse "p2tr" `shouldBe` Left "not legacy, normal, compat, segwit or taproot: p2tr"

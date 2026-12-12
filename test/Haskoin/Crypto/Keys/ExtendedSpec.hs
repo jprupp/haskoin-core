@@ -138,7 +138,7 @@ spec = do
       forM_ [btc, bch] $ \net -> do
         xPrvExport net xprv1 `shouldBe` xprv1Text
         xPubExport net xpub1 `shouldBe` xpub1Text
-      forM_ [btcTest, btcTest4, btcRegTest, bchTest3, bchTest4, bchRegTest] $ \net -> do
+      forM_ [btcTest, btcTest4, btcRegTest, bchTest3, bchTest4, bchChip, bchRegTest] $ \net -> do
         xPrvExport net xprv1 `shouldBe` tprv1Text
         xPubExport net xpub1 `shouldBe` tpub1Text
     it "refuses an extended key with white space before or after it" $ do
@@ -390,7 +390,7 @@ spec = do
       (addrToText btc =<< xPubCompatWitnessAddr btc xpub1) `shouldBe` Just "3PpgpssV7mcAGpZRWiCWhodUTnjpoSZg7a"
     it "no pay to script hash wrapping a witness public key hash on a network without SegWit" $
       -- Bitcoin Cash has no witness: any miner can take coins sent there
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         xPubCompatWitnessAddr net xpub1 `shouldBe` Nothing
   describe "Taproot addresses of BIP 86" $ do
     -- The vectors of BIP 86, from the account key m/86'/0'/0' down
@@ -417,7 +417,7 @@ spec = do
       -- the key of each entry is the internal key, the public key of the child
       map (\(_, k, _) -> k) (take 1 list) `shouldBe` [(pubSubKey' bip86Account 0x7ffffffe).key]
     it "a Taproot address has no text on a network without a Bech32 prefix" $
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         fmap (addrToText net) (xPubTaprootAddr xpub1) `shouldBe` Right Nothing
     it "p2trAddr writes the x-only output key as a program of witness version 1" $ do
       let key = (pubSubKey' bip86Account 0).key
@@ -442,7 +442,7 @@ spec = do
       (encodeHex . exportPubKey True . snd <$> deriveCompatWitnessAddr' btc xpub2 (idx 0))
         `shouldBe` Just "02fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea"
     it "deriveCompatWitnessAddr gives no address on a network without SegWit" $
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         (fst <$> deriveCompatWitnessAddr' net xpub2 (idx 0)) `shouldBe` Nothing
     it "deriveAddrs lists children from the start index and ends at the last index" $ do
       map lst3 (take 3 (deriveAddrs' xpub2 (idx 0x7ffffffe)))
@@ -469,7 +469,7 @@ spec = do
     it "deriveCompatWitnessAddrs gives no list on a network without SegWit" $
       -- Only whether there is a list is compared: the list has no end, and
       -- a failure must not print it
-      forM_ [bch, bchTest3, bchTest4, bchRegTest] $ \net ->
+      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         isNothing (deriveCompatWitnessAddrs' net xpub2 (idx 5)) `shouldBe` True
     it "prvSubKeys, pubSubKeys and hardSubKeys list children with their index" $ do
       let m = makeXPrvKey' (fromJust (decodeHex m1))

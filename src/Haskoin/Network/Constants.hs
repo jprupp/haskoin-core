@@ -22,6 +22,7 @@ module Haskoin.Network.Constants
     bch,
     bchTest3,
     bchTest4,
+    bchChip,
     bchRegTest,
     allNets,
     netByName,
@@ -241,6 +242,24 @@ bchTest4 =
       fasterBlocksTime = Just 1810382400
     }
 
+-- | Chipnet for Bitcoin Cash network: the test network on which Bitcoin Cash
+-- Node (@-chipnet@, chain name @chip@) turns the next upgrade on six months
+-- early, on 15 November 2026 12:00 UTC for the upgrade of May 2027.
+--
+-- It began as a fork of testnet4 and shares its genesis block, its network
+-- magic and its disk magic, so none of these tells the two apart: the name
+-- of the chain that a node gives does. The ports are its own, 48333 for peers
+-- and 48332 for RPC. Its 'fasterBlocksTime' is the activation time of Bitcoin
+-- Cash Node 29.2.0 for chipnet (@upgrade2027ActivationTime@ of
+-- @chainparams.cpp@), six months before that of the other networks.
+bchChip :: Network
+bchChip =
+  bchTest4
+    { name = "bchchip",
+      defaultPort = 48333,
+      fasterBlocksTime = Just 1794744000
+    }
+
 -- | Testnet3 for Bitcoin Cash network.
 --
 -- Bitcoin Cash Node 29.2.0 supports testnet3 without a deprecation notice,
@@ -322,4 +341,4 @@ bchRegTest =
 -- | List of all networks supported by this library, the deprecated 'btcTest'
 -- included.
 allNets :: [Network]
-allNets = [btc, bch, btcTest, btcTest4, bchTest4, bchTest3, btcRegTest, bchRegTest]
+allNets = [btc, bch, btcTest, btcTest4, bchTest4, bchChip, bchTest3, btcRegTest, bchRegTest]

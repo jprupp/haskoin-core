@@ -58,7 +58,13 @@ number = withText "number" $ \t -> case reads (T.unpack t) of
 activationSpec :: Spec
 activationSpec = describe "the switch of each network" $ do
   it "is at the median time past of Bitcoin Cash Node 29.2.0 on Bitcoin Cash, and nowhere on Bitcoin" $ do
-    [n.fasterBlocksTime | n <- allNets, n.chain == BitcoinCash] `shouldBe` replicate 4 (Just 1810382400)
+    [(n.name, n.fasterBlocksTime) | n <- allNets, n.chain == BitcoinCash]
+      `shouldBe` [ ("bch", Just 1810382400),
+                   ("bchtest4", Just 1810382400),
+                   ("bchchip", Just 1794744000),
+                   ("bchtest3", Just 1810382400),
+                   ("bchreg", Just 1810382400)
+                 ]
     [n.fasterBlocksTime | n <- allNets, n.chain == Bitcoin] `shouldBe` replicate 4 Nothing
 
 -- | A query of @ticks.json@: the accessor, its argument and its answer.

@@ -48,7 +48,7 @@ import Test.QuickCheck
 spec :: Spec
 spec =
   describe "utility functions" $ do
-    -- eight values: each of them, rather than a random few
+    -- nine values: each of them, rather than a random few
     it "reads back what Show writes of every network" $
       forM_ allNets $
         \net -> (read (show net) :: Network) `shouldBe` net
