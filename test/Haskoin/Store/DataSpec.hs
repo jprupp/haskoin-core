@@ -1014,6 +1014,27 @@ spec = do
       map encodeSerial [DeriveNormal, DeriveP2SH, DeriveP2WPKH, DeriveP2TR]
         `shouldBe` map B.singleton [0, 1, 2, 3]
 
+  describe "Required fields of JSON" $ do
+    -- the store writes each of these, so a reader refuses a value without
+    let without :: (MarshalJSON Network a, Show a) => Gen a -> [Text] -> Property
+        without gen keys = forAll gen $ \x ->
+          let value = marshalValue btc x
+              parsed v = fmap (`asTypeOf` x) (parseMaybe (unmarshalValue btc) v)
+              lacking k = case value of
+                A.Object o -> A.Object (KeyMap.delete (Key.fromText k) o)
+                v -> v
+           in conjoin (isJust (parsed value) : [isNothing (parsed (lacking k)) | k <- keys])
+        isJust = maybe False (const True)
+        isNothing = not . isJust
+    it "are rbf and weight of a transaction" $
+      property (without (arbitraryTransaction btc) ["rbf", "weight"])
+    it "is the witness of an input" $
+      property (without (arbitraryStoreInput btc) ["witness"])
+    it "are tweak and flags of a filter" $
+      property (without (EventFilterLoad <$> arbitraryBloomFilter) ["tweak", "flags"])
+    it "is derive of a key to watch" $
+      property (without (EventWatchXPub <$> arbitraryXPubSpec btc) ["derive"])
+
   describe "Coin instance of Unspent" $
     it "reads the input kind from the output script" $
       property $

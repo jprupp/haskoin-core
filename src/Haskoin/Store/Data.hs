@@ -917,7 +917,7 @@ data BlockData = BlockData
     header :: !BlockHeader,
     -- | size of the block including witnesses
     size :: !Word32,
-    -- | weight of this block (for segwit networks)
+    -- | weight of this block; 0 on a network without SegWit
     weight :: !Word32,
     -- | block transactions
     txs :: ![TxHash],
@@ -983,7 +983,8 @@ instance FromJSON BlockData where
       fee <- o .: "fees"
       outputs <- o .: "outputs"
       work <- o .: "work"
-      -- a field that is optional in the JSON: without @weight@, 0
+      -- only a network with SegWit has a weight in its JSON, and a block of
+      -- another holds 0 ('BlockData' @weight@)
       weight <- o .:? "weight" .!= 0
       return BlockData {header = BlockHeader {..}, ..}
 
@@ -1134,7 +1135,7 @@ instance MarshalJSON Network StoreInput where
       coinbase <- o .: "coinbase"
       outpoint <- OutPoint <$> o .: "txid" <*> o .: "output"
       sequence <- o .: "sequence"
-      witness <- mapM jsonHex =<< o .:? "witness" .!= []
+      witness <- mapM jsonHex =<< o .: "witness"
       script <- o .: "sigscript" >>= jsonHex
       if coinbase
         then return StoreCoinbase {..}
@@ -1561,10 +1562,8 @@ instance MarshalJSON Network Transaction where
     block <- o .: "block"
     deleted <- o .: "deleted"
     timestamp <- o .: "time"
-    -- a field that is optional in the JSON: without @rbf@, false
-    rbf <- o .:? "rbf" .!= False
-    -- a field that is optional in the JSON: without @weight@, 0
-    weight <- o .:? "weight" .!= 0
+    rbf <- o .: "rbf"
+    weight <- o .: "weight"
     size <- o .: "size"
     txid <- o .: "txid"
     fee <- o .: "fee"
@@ -3681,9 +3680,8 @@ instance MarshalJSON Network EventCommand where
           when (B.length filterBytes > maxBloomSize) $ fail "Filter too large"
           functions <- o .: "functions"
           when (functions > maxHashFuncs) $ fail "Too many hash functions"
-          -- a field that is optional in the JSON: without @tweak@, 0
-          filterTweak <- o .:? "tweak" .!= 0
-          flags <- o .:? "flags" .!= (0 :: Word8) >>= flag
+          filterTweak <- o .: "tweak"
+          flags <- o .: "flags" >>= flag
           return . EventFilterLoad $
             BloomFilter {array = Seq.fromList (B.unpack filterBytes), tweak = filterTweak, ..}
         "filteradd" -> fmap EventFilterAdd $ o .: "data" >>= hex >>= filterElement
@@ -3696,8 +3694,7 @@ instance MarshalJSON Network EventCommand where
         o .:? "xpub" >>= \case
           Just v -> do
             key <- unmarshalValue net v
-            -- a field that is optional in the JSON: without @derive@, legacy
-            name <- o .:? "derive" .!= "legacy"
+            name <- o .: "derive"
             deriv <- maybe (fail "Unknown derivation") return (textToDeriveType name)
             return $ xs XPubSpec {..}
           Nothing -> fmap as $ o .: "addresses" >>= mapM (addrFromJSON net)
@@ -4032,7 +4029,7 @@ instance MarshalJSON Network BinfoMultiAddr where
       txs <- mapM (unmarshalValue net) =<< o .: "txs"
       info <- o .: "info"
       recommendFee <- o .: "recommend_include_fee"
-      -- a field that is optional in the JSON: without @cash_addr@, false
+      -- written only when true: a flag by its presence
       cashAddr <- o .:? "cash_addr" .!= False
       return BinfoMultiAddr {..}
 
@@ -4659,7 +4656,7 @@ instance MarshalJSON Network BinfoTx where
     blockHeight <- o .: "block_height"
     inputs <- o .: "inputs" >>= mapM (unmarshalValue net)
     outputs <- o .: "out" >>= mapM (unmarshalValue net)
-    -- a field that is optional in the JSON: without @rbf@, false
+    -- written only when true: a flag by its presence
     rbf <- o .:? "rbf" .!= False
     res <- o .:? "result"
     bal <- o .:? "balance"

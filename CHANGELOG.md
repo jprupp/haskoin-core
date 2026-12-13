@@ -135,6 +135,15 @@ raised an error for an address with no text on the network: write
   `Maybe`; `SerialBox` asks for `Serialize` and `Binary` instances besides
   `Serial`.
 
+**The JSON readers of the store's data refuse a missing field.** The
+store writes these fields always, and a reader that fills one in hid a
+broken answer: `rbf` and `weight` of a `Transaction`, `witness` of a
+`StoreInput`, `tweak` and `flags` of the command `filterload` and `derive`
+of the commands `watch` and `unwatch` of an extended public key, as the
+OpenAPI file has always said. `weight` of a `BlockData` stays optional,
+as the store writes it only on a network with SegWit, and so do `rbf` of a
+`BinfoTx` and `cash_addr` of a `BinfoMultiAddr`, written only when true.
+
 ### Added
 
 - **Clients of the node.** `Haskoin.Bitcoind.Rpc`, a JSON-RPC client of
