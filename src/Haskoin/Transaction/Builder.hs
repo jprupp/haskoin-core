@@ -930,8 +930,7 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 -- The answer is not 'True' either for an input that a block may hold and
 -- that nodes do not relay. The rules are those by which Bitcoin Core 32.1
 -- relays an input: @STANDARD_SCRIPT_VERIFY_FLAGS@ and @IsWitnessStandard@.
--- Up to version 2.0.1 the answer was 'True' for the last three of this
--- list:
+-- They are:
 --
 -- * A signature is read with 'decodeTxSig', which applies the relay rules:
 --   low S and a defined hash type.

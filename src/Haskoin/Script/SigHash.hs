@@ -108,8 +108,7 @@ instance NFData SigHashFlag
 instance Hashable SigHashFlag
 
 -- | The value of a flag in a hash type byte. The values are not
--- consecutive, so the flags have no 'Enum' instance: version 3.0.0 had one,
--- whose 'toEnum', 'succ' and 'pred' raised errors.
+-- consecutive, so the flags have no 'Enum' instance.
 sigHashFlagValue :: SigHashFlag -> Word32
 sigHashFlagValue = \case
   SIGHASH_ALL -> 0x01

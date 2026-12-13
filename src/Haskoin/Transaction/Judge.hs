@@ -17,12 +17,6 @@
 -- of @POST \/transactions@ by it ("Haskoin.Store.Api.Transactions"). It is
 -- a rule of the chain, not of relay, so no node takes a larger
 -- transaction whatever its policy.
---
--- This module held the checks of a transaction without a node until 4.0.0
--- (@judge@, @judgeRelayed@ and their rules), which nothing called once
--- Haskoin Store left them to its node. Its name stays for the callers of
--- 'maxTxSize'. The verdicts on the signatures of the inputs are those of
--- 'Haskoin.Transaction.Builder.judgeInputs'.
 module Haskoin.Transaction.Judge
   ( maxTxSize,
   )

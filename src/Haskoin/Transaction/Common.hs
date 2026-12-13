@@ -138,7 +138,7 @@ hexToTxHash hex = do
   h <- either (const Nothing) Just (runGetS deserialize bs)
   return $ TxHash h
 
--- | Witness stack for SegWit transactions.
+-- | Witness data for SegWit transactions: one witness stack per input.
 type WitnessData = [WitnessStack]
 
 -- | Witness stack for SegWit transactions.
@@ -162,11 +162,11 @@ type WitnessStackItem = ByteString
 -- 'Data.HashMap.Strict.HashMap' counts it once. 'Show' and the field
 -- 'witness' still give the list as it was built.
 --
--- The derived instances compared the lists, so that a transaction with a
--- list of empty stacks was not the one it was read back as. To compare the
--- bytes instead would cost a serialization for each comparison. To allow
--- one list only, the constructor would have to be hidden, and every
--- program that builds or updates a transaction would break.
+-- Derived instances would compare the lists, so that a transaction with a
+-- list of empty stacks was not the one it is read back as. Comparing the
+-- bytes instead would cost a serialization for each comparison. Allowing
+-- one list only would mean hiding the constructor, and every program that
+-- builds or updates a transaction would break.
 data Tx = Tx
   { -- | transaction data format version
     version :: !Word32,

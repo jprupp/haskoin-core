@@ -69,7 +69,7 @@ import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding)
 -- * Define the spending conditions in the output of a transaction.
 -- * Provide signatures in the input of a transaction (except SegWit).
 --
--- SigWit only: the segregated witness data structure, and not the input script,
+-- SegWit only: the segregated witness data structure, and not the input script,
 -- contains signatures and redeem script for pay-to-witness-script and
 -- pay-to-witness-public-key-hash transactions.
 newtype Script = Script
@@ -188,7 +188,7 @@ data ScriptOp
   | OP_VER -- reserved
   | OP_IF
   | OP_NOTIF
-  | OP_VERIF -- resreved
+  | OP_VERIF -- reserved
   | OP_VERNOTIF -- reserved
   | OP_ELSE
   | OP_ENDIF

@@ -239,12 +239,6 @@ hashBranch hashA hashB =
 -- | The hash of a leaf of the tree, the tapleaf hash of BIP 341:
 -- @hash_TapLeaf(v || compact_size(size of s) || s)@, the tagged hash of the
 -- leaf version and the script with its length as a CompactSize.
---
--- Versions up to 1.5.1 wrote the length as a base-128 varint, which is the
--- same byte below 128 only. For a script of 128 bytes or more they gave a
--- leaf hash, and so an output key and an address, that no other software
--- derives. The changelog of the release after 1.5.1 says how to move coins
--- that sit at such an address.
 leafHash :: TapLeafVersion -> Script -> Digest SHA256
 leafHash leafVersion = leafHashBytes leafVersion . runPutS . serialize
 
@@ -359,8 +353,6 @@ data TaprootOutput = TaprootOutput
 --   leaf, and the first two can never be spent, so no output is made for
 --   it. Bitcoin Core builds no output for a tree deeper than 128 either
 --   (@TaprootBuilder@).
---   The functions gave an output for any tree up to version 2.0.1, and left
---   the check to the caller.
 -- * The tweak is not below the order of the curve or gives the point at
 --   infinity, which BIP 341 defines as a failure. The tweak is a SHA256
 --   output, so this happens for about one tree in 2^128, and no input is
