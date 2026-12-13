@@ -28,7 +28,8 @@ module headers.
 
 - `test/Nodes.hs` runs every node: plain processes when `HASKOIN_TEST_BITCOIND`
   and `HASKOIN_TEST_BCHN` are set (flake check, dev shell), Podman with the
-  flake's programs otherwise. hspec runs examples in a random order: `stop`
+  flake's programs otherwise (the flake folder it copies is `test/TestFlake.hs`).
+  hspec runs examples in a random order: `stop`
   runs on a second node (`NodeUnderTest.another`).
 - The node takes a ZeroMQ subscription a moment after it is sent: the example
   mines until both connections hear a block (`untilHeard`) before it counts.

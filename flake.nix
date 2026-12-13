@@ -23,10 +23,11 @@
       url = "github:jprupp/warpy/a48276c34a756c407033685fddf6e9e5395f4b8f";
       flake = false;
     };
-    # podman-test 0.3.0 is not on Hackage yet: this commit, which
+    # podman-test 0.3.1 is not on Hackage yet: this commit, which
     # stack.yaml pins too, stands in for it (the test suite only)
+    # LOCAL: the commit is in the local clone, not pushed; re-pin to GitHub
     podman-test = {
-      url = "github:jprupp/podman-test/abce7fbc754da8292962107a718cb4bbba473de3";
+      url = "git+file:///home/jprupp/Source/podman-test?ref=tool&rev=e1047c41d2023daf542b007b739a8754cf3601c1";
       flake = false;
     };
     # for the test suite only
@@ -45,8 +46,6 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           hl = pkgs.haskell.lib.compose;
-          # python3 with what scripts/validate-openapi.py imports
-          python = pkgs.python3.withPackages (ps: [ ps.jsonschema ps.referencing ps.pyyaml ]);
           # The versions that stack.yaml names and nixpkgs lacks or has
           # older, as haskoin-store's flake has them: from Hackage by the
           # hash of the release archive, since the copy of Hackage's index
@@ -87,9 +86,6 @@
               # default of nixpkgs). The source is only what the build and the
               # tests read, so that a change of the README builds nothing.
               haskoin-core = hl.overrideCabal (old: {
-                # the check of the OpenAPI description runs python3 with
-                # jsonschema (test/Haskoin/Store/ApiSpec.hs)
-                testToolDepends = (old.testToolDepends or [ ]) ++ [ python ];
                 # the nodes of the tests, as plain processes of the sandbox,
                 # whose loopback is its own: a node may take its default port
                 preCheck = (old.preCheck or "") + testProgramsExport + ''
@@ -114,7 +110,6 @@
               (lib.fileset.fromSource coreSource)
               ./test
               ./data
-              ./scripts/validate-openapi.py
             ];
           };
           hs = pkgs.haskellPackages.extend overlay;
@@ -126,14 +121,43 @@
           bitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
           bitcoin-cash-node = pkgs.callPackage ./nix/bitcoin-cash-node.nix { };
 
-          # The programs that the tests start as plain processes (podman-test's
-          # Test.Process; test/Nodes.hs): one environment variable for each,
-          # holding its full path in the store. Set in the check phase and in
-          # the development shell; with none of them set, the tests run the
-          # same programs in Podman, fetched from this flake.
+          # The validator of the OpenAPI file of the store, which the tests run
+          # once on each file (podman-test's Test.Tool): the script and the
+          # schemas that it reads, at the paths it expects of one another,
+          # run by a Python with the three packages it imports. Everything of
+          # it but this wrapper is in the binary cache of nixpkgs.
+          openapiSource = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./scripts/validate-openapi.py
+              ./test/data/oas-3.1-dialect-base.json
+              ./test/data/oas-3.1-meta-base.json
+              ./test/data/oas-3.1-schema-base.json
+              ./test/data/oas-3.1-schema.json
+            ];
+          };
+          openapi-validator =
+            let python = pkgs.python3.withPackages (ps: [ ps.jsonschema ps.referencing ps.pyyaml ]);
+            in pkgs.runCommand "openapi-validator" { } ''
+              mkdir -p "$out/bin" "$out/share/openapi"
+              cp -r ${openapiSource}/scripts ${openapiSource}/test "$out/share/openapi"
+              cat > "$out/bin/openapi-validator" <<EOF
+              #!${pkgs.runtimeShell}
+              exec ${python}/bin/python3 -I "$out/share/openapi/scripts/validate-openapi.py" "\$@"
+              EOF
+              chmod +x "$out/bin/openapi-validator"
+            '';
+
+          # The programs that the tests run (podman-test's Test.Process and
+          # Test.Tool; test/Nodes.hs, test/Haskoin/Store/ApiSpec.hs): one
+          # environment variable for each, holding its full path in the
+          # store. Set in the check phase and in the development shell; with
+          # none of them set, the tests run the same programs in Podman,
+          # fetched from this flake.
           testPrograms = {
             HASKOIN_TEST_BITCOIND = "${bitcoind}/bin/bitcoind";
             HASKOIN_TEST_BCHN = "${bitcoin-cash-node}/bin/bitcoind";
+            HASKOIN_TEST_OPENAPI_VALIDATOR = "${openapi-validator}/bin/openapi-validator";
           };
           testProgramsExport = lib.concatStrings
             (lib.mapAttrsToList (name: value: "export ${name}=${value}\n") testPrograms);
@@ -158,7 +182,7 @@
           '';
           shell = hs.shellFor {
             packages = p: [ p.haskoin-core ];
-            nativeBuildInputs = [ pkgs.cabal-install pkgs.hpack python ];
+            nativeBuildInputs = [ pkgs.cabal-install pkgs.hpack ];
             shellHook = testProgramsExport + ''
               export CABAL_CONFIG=${pkgs.writeText "cabal.config" ''
                 repository nix-store
@@ -170,7 +194,7 @@
           packages = {
             haskoin-core = hs.haskoin-core;
             default = hs.haskoin-core;
-            inherit bitcoind bitcoin-cash-node;
+            inherit bitcoind bitcoin-cash-node openapi-validator;
           };
           # `nix flake check` builds the package, so it runs the tests
           checks.default = hs.haskoin-core;

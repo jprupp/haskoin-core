@@ -71,8 +71,7 @@ where
 
 import Control.Exception (Exception, bracket, evaluate, finally, throwIO)
 import Control.Lens ((^?))
-import Control.Monad (forM_, unless)
-import Crypto.Hash (Digest, SHA256, hash)
+import Control.Monad (unless)
 import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Lens (key)
@@ -94,13 +93,11 @@ import Haskoin.Util.Helpers (encodeHex)
 import Network.Socket (Family (AF_INET), SockAddr (SockAddrInet), SocketType (Stream), bind, close, defaultProtocol, getSocketName, socket, tupleToHostAddress)
 import Network.Socket.ByteString (recv, sendAll)
 import RpcHttp (HttpAnswer (..), readAnswer)
-import System.Directory (XdgDirectory (XdgCache), createDirectoryIfMissing, doesFileExist, getXdgDirectory, renameFile)
 import System.Environment (getEnvironment, lookupEnv)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (IOMode (ReadMode), hClose, hPutStr, withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.IO.Unsafe (unsafePerformIO)
-import System.Info (arch)
 import System.Posix.Files (setFileMode)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (WriteOnly), defaultFileFlags, fdToHandle, openFd)
 import System.Process (CreateProcess (..), StdStream (..), proc, readCreateProcessWithExitCode)
@@ -136,6 +133,7 @@ import Test.Process
     versionSays,
     withProgram,
   )
+import TestFlake (flakeFolder, packageAttribute)
 
 -- | A node that runs, as the tests reach it.
 data Node = Node
@@ -355,9 +353,8 @@ nodePod k flake conf options =
 -- | The program of a node in this package's flake, which Nix may not build:
 -- the binary cache of the flake has it.
 nodeFlakeProgram :: NodeKind -> FilePath -> FlakeProgram
-nodeFlakeProgram k flake = (flakeProgram flake ("packages." <> system <> "." <> attribute) "bin/bitcoind") {builds = BuildsRefused}
+nodeFlakeProgram k flake = (flakeProgram flake (packageAttribute attribute) "bin/bitcoind") {builds = BuildsRefused}
   where
-    system = arch <> "-linux"
     attribute = case k of
       BitcoinCore -> "bitcoind"
       BitcoinCashNode -> "bitcoin-cash-node"
@@ -412,34 +409,6 @@ freePort = do
   case a of
     SockAddrInet port _ -> return (fromIntegral port)
     other -> fail ("The system gave no port: " <> show other)
-
--- | The flake of the nodes for Podman: a copy of the files of this
--- package's flake that its nodes need, in a folder of the cache of this
--- user named after their hash, so that the folder that Podman mounts and
--- labels is small, and is made once for each version of the files. The
--- tests run from the folder of the package, as Stack and Cabal run them.
-flakeFolder :: IO FilePath
-flakeFolder = do
-  contents <- mapM (\f -> (,) f <$> B.readFile f) flakeFiles
-  let digest = hash (B.concat (concatMap (\(f, b) -> [C.pack f, "\0", b, "\0"]) contents)) :: Digest SHA256
-      tag = take 16 (show digest)
-  cache <- getXdgDirectory XdgCache "haskoin-core-tests"
-  let dir = cache </> ("flake-" <> tag)
-  forM_ contents $ \(f, bytes) -> do
-    let target = dir </> f
-    there <- doesFileExist target
-    unless there $ do
-      createDirectoryIfMissing True (takeDirectory target)
-      -- written whole under another name first: test processes that run
-      -- at once may write the same file
-      let partial = target <> ".partial-" <> tag
-      B.writeFile partial bytes
-      renameFile partial target
-  return dir
-
--- | The files of the flake that the nodes need.
-flakeFiles :: [FilePath]
-flakeFiles = ["flake.nix", "flake.lock", "nix/bitcoind.nix", "nix/bitcoin-cash-node.nix"]
 
 -- | A password made at random: 16 bytes of @\/dev\/urandom@ in hex.
 newSecret :: IO String

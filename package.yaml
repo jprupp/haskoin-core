@@ -138,8 +138,8 @@ tests:
       - QuickCheck >= 2.13.2
       - lens-aeson >= 1.1
       - lens >= 4.18.1
-      # Test.Backend, Test.Process and the programs of flakes
-      - podman-test >= 0.3
+      # Test.Backend, Test.Process, the programs of flakes and Test.Tool
+      - podman-test >= 0.3.1
       # the Basic authorization of the nodes' random passwords (test/Nodes.hs)
       - base64 >= 1.0
       # the private file of a node's password (test/Nodes.hs)

@@ -56,12 +56,16 @@ import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
 import Network.HTTP.Types (Method, hContentType, renderStdMethod)
 import Numeric.Natural (Natural)
-import System.Directory (findExecutable, getTemporaryDirectory, removeFile)
 import System.Exit (ExitCode (..))
-import System.Process (readProcessWithExitCode)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Backend (chooseBackend)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
+import Test.Podman (flakeProgram)
 import Test.QuickCheck
+import Test.Tool (Tool, runTool, tool)
+import TestFlake (flakeFolder, packageAttribute)
 import Warpy.Endpoint (Endpoint (..), requestRoundTrips)
 import Warpy.Error (Errors (..), ParamError (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
@@ -234,23 +238,18 @@ spec = do
     it "says what every operation, parameter and answer is, and shows each answer" $
       forM_' [btc, bch] $
         \net -> undocumented net `shouldBe` []
+    -- the validator runs from its variable as a plain process, or from the
+    -- flake in Podman: the test fails, and says why, when it can do neither
     it "validates against the official schemas of OpenAPI 3.1" $ do
-      python <- findExecutable "python3"
-      case python of
-        Nothing -> pendingWith "python3 is not installed"
-        Just py -> do
-          (code, _, _) <- readProcessWithExitCode py ["-I", "-c", "import jsonschema, referencing"] ""
-          if code /= ExitSuccess
-            then pendingWith "the Python package jsonschema is not installed"
-            else forM_' [btc, bch] $ \net -> case storeOpenApi net unknownLimits True of
-              Left problems -> expectationFailure (show problems)
-              Right tree -> do
-                tmp <- getTemporaryDirectory
-                let file = tmp <> "/haskoin-store-openapi-" <> net.name <> ".json"
-                L.writeFile file (openApiJson tree)
-                (result, _, problems) <- readProcessWithExitCode py ["-I", "scripts/validate-openapi.py", file] ""
-                removeFile file
-                (result, problems) `shouldBe` (ExitSuccess, "")
+      backend <- chooseBackend [validatorVariable]
+      withSystemTempDirectory "openapi" $ \dir ->
+        forM_' [btc, bch] $ \net -> case storeOpenApi net unknownLimits True of
+          Left problems -> expectationFailure (show problems)
+          Right tree -> do
+            let file = dir </> ("store-" <> net.name <> ".json")
+            L.writeFile file (openApiJson tree)
+            (result, _, problems) <- runTool backend openApiValidator [file] dir
+            (result, problems) `shouldBe` (ExitSuccess, "")
 
   describe "Against the store's swagger.yaml" $ do
     it "has the same operations, but those listed" $ do
@@ -596,3 +595,18 @@ events net =
     <*> maybeOf arbitrary
     <*> maybeOf arbitrary
     <*> maybeOf arbitrary
+
+-- | The variable that holds the path of the validator of the OpenAPI file
+-- in the store: the flake sets it in its check and in its development
+-- shell, and with it unset the validator runs in Podman.
+validatorVariable :: String
+validatorVariable = "HASKOIN_TEST_OPENAPI_VALIDATOR"
+
+-- | The validator of the OpenAPI file (@scripts/validate-openapi.py@ with
+-- the schemas of OpenAPI 3.1 and a Python that has @jsonschema@, built by
+-- @packages.SYSTEM.openapi-validator@ of the flake), in both of its forms.
+openApiValidator :: Tool
+openApiValidator =
+  tool validatorVariable $ do
+    flake <- flakeFolder
+    return (flakeProgram flake (packageAttribute "openapi-validator") "bin/openapi-validator")

@@ -76,7 +76,12 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
 - Examples of `swagger.yaml` that the store's encoder no longer writes (a
   coinbase's `prev_out: null`) are not read by `answerOf`: fix them in `Docs/*.hs`.
 - The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its
-  `test/data/oas-3.1-*.json`, copied; it needs python3 and `jsonschema`.
+  `test/data/oas-3.1-*.json`, copied. The flake's package `openapi-validator`
+  wraps them with a Python that has `jsonschema`, `referencing` and `pyyaml`;
+  the test runs it with podman-test's `runTool` (`HASKOIN_TEST_OPENAPI_VALIDATOR`
+  as a plain process, the flake's program in Podman). A new file the
+  validator needs goes in `openapiSource` of `flake.nix` and in `flakeFiles`
+  of `test/TestFlake.hs`.
 
 - A parameter refused in the store's own words: `refusedWith` around its
   piece (`Events.hs`, `invalidAddress` of `Binfo.hs`); `paramExcept` of

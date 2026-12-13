@@ -2140,7 +2140,11 @@ as this repository's flake builds them (`nix/bitcoind.nix`,
   `HASKOIN_TEST_BCHN` hold the full paths of the two `bitcoind`: the flake
   sets them in its check (`nix build .#checks.x86_64-linux.default`, every
   node test runs in the build's sandbox) and in its development shell
-  (`haskell-dev test --nix`). Set both or neither.
+  (`haskell-dev test --nix`). Set both or neither. The same goes for the
+  program that checks the OpenAPI file of the store against the official
+  schemas, the flake's package `openapi-validator`: its path is in
+  `HASKOIN_TEST_OPENAPI_VALIDATOR`, and in Podman the test fetches it from
+  the binary cache of nixpkgs, with its Python.
 - **In rootless [Podman](https://podman.io/)**, when neither is set (`stack
   test`): the programs come from the flake, fetched from the binary cache
   of [packages.haskoin.com](https://packages.haskoin.com/nix) into a volume

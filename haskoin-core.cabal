@@ -299,6 +299,7 @@ test-suite spec
       Nodes
       RpcHttp
       SpecHook
+      TestFlake
       Paths_haskoin_core
   hs-source-dirs:
       test
@@ -327,7 +328,7 @@ test-suite spec
     , lens >=4.18.1
     , lens-aeson >=1.1
     , network >=3.1.1.1
-    , podman-test >=0.3
+    , podman-test >=0.3.1
     , process >=1.6
     , ram >=0.22.0
     , secp256k1-haskell >=3.1.2 && <3.2

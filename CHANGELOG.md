@@ -844,6 +844,16 @@ the kernel. Where you fed the context several parts, join them first.
   every port outside the sandbox is one that the system hands out. The
   tests need podman-test 0.3.0.
 
+- **The check of the OpenAPI file runs its Python from the flake.** The
+  flake's package `openapi-validator` is `scripts/validate-openapi.py` with
+  a Python that has `jsonschema`, `referencing` and `pyyaml` (all from the
+  binary cache of nixpkgs), and the test "validates against the official
+  schemas of OpenAPI 3.1" runs it with podman-test 0.3.1's `runTool`: as a
+  plain process when `HASKOIN_TEST_OPENAPI_VALIDATOR` holds its path (the
+  check and the development shell set it), in Podman otherwise. The test no
+  longer needs a Python on the machine and no longer skips itself without
+  one. The tests need podman-test 0.3.1.
+
 - **No dependency on base16.** `decodeHex` and `decodeHexLazy` are the
   package's own decoder, as the encoders already were. base16 is not
   packaged by the Linux distributions, and it read the input twice. The
