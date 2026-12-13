@@ -111,7 +111,6 @@ module Haskoin.Transaction.Psbt
     insertRequiredHeightLockTime,
 
     -- * Bytes and text
-    psbtMagic,
     isPsbt,
     encodePsbt,
     decodePsbt,

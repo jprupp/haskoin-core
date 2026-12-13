@@ -265,6 +265,10 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   with `Nothing` for the switch gives the same subsidy.
 - The field `defaultPort` of `Network`: it served the peer-to-peer
   connections of a node, which this package no longer makes.
+- Names that nothing used outside their module, no longer exported:
+  `tokenPrefixByte` (`Haskoin.Script.CashToken`), `chooseCoinsSink`
+  (`Haskoin.Transaction.Builder`), `psbtMagic` (`Haskoin.Transaction.Psbt`)
+  and `marshalGetAll` (`Haskoin.Util.Marshal`, which now has an export list).
 
 ## [3.0.1] - 2026-11-30
 

@@ -18,7 +18,19 @@
 -- the secp256k1 context is global, so they use the ordinary classes, and
 -- 'encodeSerial' and 'decodeSerial' stand in for 'marshal' and 'unmarshal'
 -- on them.
-module Haskoin.Util.Marshal where
+module Haskoin.Util.Marshal
+  ( Marshal (..),
+    marshal,
+    marshalLazy,
+    unmarshal,
+    unmarshalLazy,
+    encodeSerial,
+    decodeSerial,
+    MarshalJSON (..),
+    marshalJSON,
+    unmarshalJSON,
+  )
+where
 
 import Control.Monad
 import Data.Aeson

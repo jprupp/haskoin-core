@@ -43,7 +43,6 @@ module Haskoin.Transaction.Builder
     -- * Coin Selection
     Coin (..),
     chooseCoins,
-    chooseCoinsSink,
     countMulSig,
     maxStandardTxWeight,
     maxTxSize,

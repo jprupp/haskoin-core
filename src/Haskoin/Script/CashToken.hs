@@ -71,7 +71,6 @@ module Haskoin.Script.CashToken
     maxTokenAmount,
 
     -- * Token prefix
-    tokenPrefixByte,
     hasTokenPrefix,
     splitTokenData,
     encodeTokenPrefix,

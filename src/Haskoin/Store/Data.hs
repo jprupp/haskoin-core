@@ -112,7 +112,6 @@ module Haskoin.Store.Data
     -- * Health
     Health (..),
     healthOf,
-    healthText,
     CheckStatus (..),
     Check (..),
     Detail (..),
