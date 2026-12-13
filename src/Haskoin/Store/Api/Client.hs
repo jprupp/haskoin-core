@@ -29,8 +29,7 @@
 --   the network, which most endpoints take because their codecs depend on
 --   it, the limits of the server that the documentation of a page states,
 --   and warpy's client with the errors of the API ('storeErrors'). The
---   base URL of a store names the network, as the store's own client always
---   did: @https:\/\/api.haskoin.com\/bch@.
+--   base URL of a store names the network: @https:\/\/api.haskoin.com\/bch@.
 --
 -- * __Lists and raw blocks read in parts__: an endpoint that answers a
 --   list, or a raw block, is a t'Warpy.Stream.Stream', and 'storeCall'
@@ -43,14 +42,13 @@
 --
 -- * __Batches__ ('storeBatch'): a long list of addresses, transactions or
 --   blocks split into requests of at most so many items, called one after
---   the other, and their answers joined in order, as the old client's
---   @apiBatch@ did; each answer is read an item at a time ('callEach'). The
---   requests that split are those of the class t'Batched'.
+--   the other, and their answers joined in order; each answer is read an item
+--   at a time ('callEach'). The requests that split are those of the class
+--   t'Batched'.
 --
 -- * __The events__: new blocks and the transactions that enter or leave
 --   the mempool, over the WebSocket of @\/events@ ('storeEvents'), or as
---   lines of JSON over HTTP ('storeEventLines'), as the old client read
---   them.
+--   lines of JSON over HTTP ('storeEventLines').
 --
 -- * __Calls that recover__, if asked for ('recovery'): a store that
 --   answers \"not now\" (429 or 503, with @Retry-After@) is asked again
@@ -63,8 +61,8 @@
 -- Right store <- 'newStoreClient' ('storeConfig' bch url) {recovery = Just 'defaultRecovery'}
 -- @
 --
--- The old client, "Haskoin.Store.WebClient", is a layer over this one that
--- keeps its functions and its error type.
+-- "Haskoin.Store.WebClient" is a layer over this one, kept for compatibility,
+-- with functions and an error type of its own.
 module Haskoin.Store.Api.Client
   ( -- * Clients of a store
     StoreConfig (..),
@@ -168,8 +166,8 @@ data StoreConfig = StoreConfig
   }
 
 -- | The configuration of a store at the base URL of its API, without the
--- name of the network, which this adds as the store's own client always
--- did: @storeConfig bch \"https:\/\/api.haskoin.com\/\"@ is the API at
+-- name of the network, which this adds:
+-- @storeConfig bch \"https:\/\/api.haskoin.com\/\"@ is the API at
 -- @https:\/\/api.haskoin.com\/bch@. Default settings, no socket, limits
 -- not known, no recovery.
 storeConfig :: Network -> Text -> StoreConfig

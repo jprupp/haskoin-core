@@ -20,16 +20,16 @@
 --
 -- = Why
 --
--- The store moves onto warpy, where an endpoint is a value made of codecs
--- (see warpy's DESIGN.md, section 13). This module is the first step: the
--- codecs, beside the class that they replace. The class stays until the
--- endpoints and the client are moved; nothing here changes what the old
--- code does.
+-- In warpy an endpoint is a value made of codecs (see warpy's DESIGN.md,
+-- section 13), and the endpoints of "Haskoin.Store.Api" take their
+-- parameters from this module. The request types of
+-- "Haskoin.Store.WebCommon" write theirs with the class
+-- t'Haskoin.Store.WebCommon.Param', whose texts these codecs read and write.
 --
 -- = The same text, the same refusals
 --
--- Each codec reads exactly the texts that the store reads today, and
--- refuses exactly the others: the store's server splits the text of a
+-- Each codec reads exactly the texts that the store reads, and refuses
+-- exactly the others: the store's server splits the text of a
 -- parameter on commas and gives the pieces to 'Haskoin.Store.WebCommon.parseParam', and a codec
 -- here reads the whole text as that does. A parameter of one value refuses a
 -- text with a comma, as 'Haskoin.Store.WebCommon.parseParam' refuses two pieces; a list refuses an
@@ -43,13 +43,13 @@
 -- SegWit addresses on a network without SegWit, a start that would read back
 -- as another kind of start. A codec here refuses those values with the
 -- reason (the field @refuse@ of a codec), and warpy's client then fails the
--- call before it sends anything, where the old client returned a
--- @UserError@ (query) or called 'error' (path).
+-- call before it sends anything, where a request type of
+-- "Haskoin.Store.WebCommon" gives a @UserError@ (query) or calls 'error'
+-- (path).
 --
 -- A list that the server requires to have an item is refused too when it
--- is empty: its text would be empty, and the server refuses it. The old
--- client sent it, and the server answered an error; warpy's client answers
--- that error without a request.
+-- is empty: its text would be empty, and the server refuses it. warpy's
+-- client answers that error without a request.
 --
 -- = The network
 --
@@ -57,8 +57,8 @@
 -- network writes them, so their codecs are functions of the t'Network', as
 -- warpy's design says of context known at start. The others are values.
 --
--- The t'Haskoin.Store.WebCommon.Param' instances stay in "Haskoin.Store.WebCommon" and this module
--- does not call them: when the class goes, these stand alone.
+-- The t'Haskoin.Store.WebCommon.Param' instances are in
+-- "Haskoin.Store.WebCommon", and this module does not call them.
 --
 -- = Examples
 --

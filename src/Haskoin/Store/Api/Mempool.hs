@@ -20,9 +20,9 @@
 --
 -- The store shows a proof as its node showed it, which is the node's JSON
 -- and no type of haskoin-core, so its endpoint answers a JSON value, with
--- a schema of the fields that the nodes write and room for more. The old
--- client has no request for proofs: their inputs are t'DsProofs' and the
--- text of an id, which the store reads in any case.
+-- a schema of the fields that the nodes write and room for more.
+-- "Haskoin.Store.WebCommon" has no request for proofs: their inputs are
+-- t'DsProofs' and the text of an id, which the store reads in any case.
 module Haskoin.Store.Api.Mempool
   ( getMempool,
     DsProofs (..),
@@ -70,8 +70,8 @@ data DsProofs = DsProofs
   deriving stock (Eq, Show)
 
 -- | @GET \/dsproof@: the ids of the double-spend proofs that the store
--- keeps. Written as @application\/json; charset=utf-8@, as the store
--- always wrote both endpoints of the proofs ('utf8ListAnswer').
+-- keeps. Written as @application\/json; charset=utf-8@, as the store writes
+-- both endpoints of the proofs ('utf8ListAnswer').
 getDsProofs :: Endpoint DsProofs (Stream Text)
 getDsProofs =
   documented getDoubleSpendProofsDoc $

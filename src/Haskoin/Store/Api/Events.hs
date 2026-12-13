@@ -29,10 +29,9 @@
 --
 -- = A stream of lines
 --
--- Each event is a line of JSON, as the store has written them since
--- before warpy: not a JSON array, which a client could not read until it
--- ended: a response of lines of JSON ('jsonLines'), which the client reads
--- a line at a time.
+-- Each event is a line of JSON, not a JSON array, which a client could not
+-- read until it ended: a response of lines of JSON ('jsonLines'), which the
+-- client reads a line at a time.
 module Haskoin.Store.Api.Events
   ( EventsRequest (..),
     noEvents,
@@ -134,9 +133,8 @@ eventsRequest net =
 
 -- | @GET \/events@: the events as a stream of lines of JSON, one event a
 -- line, for as long as the client reads ('Warpy.Client.callEach' reads
--- them as they come). The store has always written them as
--- @application\/json@, not as the @application\/x-ndjson@ of
--- 'jsonLines', and still does.
+-- them as they come). The store writes them as @application\/json@, not as
+-- the @application\/x-ndjson@ of 'jsonLines'.
 getEvents :: Network -> Endpoint EventsRequest (Stream Event)
 getEvents net =
   errorsAt [status404] . documented getEventStreamDoc $

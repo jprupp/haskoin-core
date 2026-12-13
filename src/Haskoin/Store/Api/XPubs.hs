@@ -22,8 +22,8 @@
 -- @derive@ is read as the store's routes read it: on a network without
 -- SegWit every type reads as legacy, which is all such a network has
 -- ('xPubDeriveCodec'). @nocache@ is taken and ignored, as the store does,
--- so that clients that still send it are not refused; the store's
--- documentation no longer names it. A wallet that is not in the cache yet
+-- so that clients that send it are not refused; the documentation does not
+-- name it. A wallet that is not in the cache yet
 -- is answered 429 with @Retry-After@, and one whose reading failed 503
 -- (the type t'Haskoin.Store.Api.Errors.ApiError').
 module Haskoin.Store.Api.XPubs

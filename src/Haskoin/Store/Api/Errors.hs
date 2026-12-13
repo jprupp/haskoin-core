@@ -31,10 +31,10 @@
 --
 -- = The one new answer
 --
--- A path that the API has with another method was answered 404 by the
--- store; warpy answers 405 with @Allow@, which the owner approved. Its body
--- is the store's JSON of an error, of a name of its own,
--- @method-not-allowed@, with the methods in @allow@ ('MethodNotAllowed').
+-- A path that the API has with another method is answered 405 with
+-- @Allow@, where the store answered 404. Its body is the store's JSON of an
+-- error, of a name of its own, @method-not-allowed@, with the methods in
+-- @allow@ ('MethodNotAllowed').
 --
 -- = Errors of requests
 --

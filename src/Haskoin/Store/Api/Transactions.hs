@@ -22,8 +22,8 @@
 --
 -- @POST \/transactions@ answers 200 with @{"txid": ...}@ when the store has
 -- the transaction in a block already, and 202 with a @message@ beside it
--- when the node took it. The old client read both as a t'TxId' and lost
--- the message; t'Published' keeps it, and its status says which it is.
+-- when the node took it. t'Published' holds the id and the message, and its
+-- status says which answer it is.
 module Haskoin.Store.Api.Transactions
   ( -- * Transactions
     getTx,

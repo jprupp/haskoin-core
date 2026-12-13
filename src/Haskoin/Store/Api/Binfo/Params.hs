@@ -13,12 +13,10 @@
 -- Portability : POSIX
 --
 -- The parameters of the Blockchain.info API of Haskoin Store, as codecs of
--- warpy. The native API reads its parameters through the class @Param@ of
--- "Haskoin.Store.WebCommon", whose codecs are in
--- "Haskoin.Store.Api.Params"; the routes of Blockchain.info read theirs
--- each in its own way, as that API was copied, and these codecs read
--- exactly what the store reads, also where it is loose: numbers through
--- Haskell's 'read', flags in any case, addresses separated by @|@ or @,@.
+-- warpy. The codecs of the native API are in "Haskoin.Store.Api.Params";
+-- the routes of Blockchain.info read their parameters each in its own way,
+-- and these codecs read exactly what the store reads, also where it is
+-- loose: flags in any case, addresses separated by @|@ or @,@.
 --
 -- They are a module of their own because the endpoints of the JSON
 -- answers ("Haskoin.Store.Api.Binfo") and those of the plain text answers

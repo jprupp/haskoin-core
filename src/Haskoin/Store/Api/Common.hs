@@ -232,8 +232,9 @@ anyCaseBool =
 -- | A whole number as the store reads its counts, offsets, heights and
 -- times (its @readNat@): decimal digits and nothing else, so no sign (not
 -- even @-0@ or @+1@), no hexadecimal, no parentheses and no white space,
--- which Haskell's 'read' took before the store was made exact; leading
--- zeros are digits like any other. 'Nothing' for anything else.
+-- unlike Haskell's 'read', which takes a minus sign, hexadecimal, parentheses
+-- and white space; leading zeros are digits like any other. 'Nothing' for
+-- anything else.
 decimalNatural :: Text -> Maybe Natural
 decimalNatural t = case TR.decimal t of
   Right (n, rest) | T.null rest -> Just n
@@ -241,7 +242,7 @@ decimalNatural t = case TR.decimal t of
 
 -- | A number of a bounded type without sign as the store reads it (its
 -- @readBounded@): 'decimalNatural' within the type, and refused past its
--- largest value, where 'read' wrapped around to another number (@-1@ to
+-- largest value, where 'read' wraps around to another number (@-1@ to
 -- the largest, @4294967296@ to @0@ in 32 bits). Written in decimal. The
 -- schema is the pattern of the digits, a string, since a client writes it
 -- in a path or a query, and the description states the largest. The name

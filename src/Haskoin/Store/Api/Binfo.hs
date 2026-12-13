@@ -18,20 +18,21 @@
 --
 -- = Inputs of their own
 --
--- The old client of the store never called this API, so there are no
--- request types of "Haskoin.Store.WebCommon" to reuse: each endpoint takes
--- a record of what its route reads, with the store's defaults, which the
--- client leaves out. The parameters are read as the store reads them
--- ("Haskoin.Store.Api.Binfo.Params"), and @format@, which the store takes
--- only as @json@ but on @rawtx@ and @rawblock@, is never sent.
+-- "Haskoin.Store.WebCommon" has no request types for this API, so each
+-- endpoint takes a record of what its route reads, with the store's
+-- defaults, which the client leaves out. The parameters are read as the
+-- store reads them ("Haskoin.Store.Api.Binfo.Params"), and @format@, which
+-- the store takes only as @json@ but on @rawtx@ and @rawblock@, is never
+-- sent.
 --
 -- = JSON, and its content type
 --
 -- The store answers this API as @application\/json; charset=utf-8@, and
 -- most of its native API as @application\/json@; the answers here say so
--- ('binfoAnswer', 'Haskoin.Store.Api.Common.utf8JsonAnswer'). @rawtx@ and @rawblock@ answer hexadecimal text instead
--- when asked, so their answer is one of two ('Warpy.Response.choice'),
--- which the client tells apart by the content type.
+-- ('binfoAnswer', 'Haskoin.Store.Api.Common.utf8JsonAnswer'). @rawtx@ and
+-- @rawblock@ answer hexadecimal text instead when asked, so their answer is
+-- one of two ('Warpy.Response.choice'), which the client tells apart by the
+-- content type.
 --
 -- = Under POST
 --
@@ -457,7 +458,7 @@ getBinfoMempool net =
 
 -- | What @\/blockchain\/block-height\/:height@ reads.
 data BinfoBlockHeightRequest = BinfoBlockHeightRequest
-  { -- | read with Haskell's 'read', as the store reads it
+  { -- | decimal digits that fit 32 bits, as the store reads it
     height :: !Word32,
     txidIndex :: !Bool
   }
@@ -482,7 +483,10 @@ getBinfoBlockHeight net =
              )
           <* jsonOnly
       )
-      (withContentType utf8Json (jsonStream (binfoBlocksJson net) (InField "blocks" (ArrayOfParts (binfoBlockForm net)))))
+      ( withContentType
+          utf8Json
+          (jsonStream (binfoBlocksJson net) (InField "blocks" (ArrayOfParts (binfoBlockForm net))))
+      )
 
 -- | What @\/blockchain\/blocks\/:milliseconds@ reads.
 newtype BinfoBlocksDayRequest = BinfoBlocksDayRequest
