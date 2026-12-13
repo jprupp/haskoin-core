@@ -72,12 +72,10 @@ module Haskoin.Store.Api.Json
     hexSchema,
     addressSchema,
     xPubSchema,
-    tokenAmountSchema,
     word32Schema,
     word64Schema,
     int32Schema,
     int64Schema,
-    tokenDataSchema,
 
     -- * Patterns of strings
     base58Pattern,

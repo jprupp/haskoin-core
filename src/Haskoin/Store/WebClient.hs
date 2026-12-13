@@ -12,11 +12,11 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The client of the REST API of Haskoin Store as it was before warpy, kept
--- for compatibility: a thin layer over "Haskoin.Store.Api.Client", with the
--- same functions and the same error type, t'Haskoin.Store.Data.Except'.
--- New code calls the endpoint values of "Haskoin.Store.Api" with warpy's
--- 'Warpy.Client.call' and the functions of "Haskoin.Store.Api.Client".
+-- The client of the REST API of Haskoin Store: a thin layer over
+-- "Haskoin.Store.Api.Client", with one function per request type and the
+-- error type t'Haskoin.Store.Data.Except'. New code can instead call the
+-- endpoint values of "Haskoin.Store.Api" with warpy's 'Warpy.Client.call'
+-- and the functions of "Haskoin.Store.Api.Client".
 --
 -- Build a request value, such as t'GetAddrBalance', and pass it to 'apiCall'.
 -- The response type follows from the request type. A call returns the
@@ -33,20 +33,15 @@
 -- Requests that take long lists of addresses, transactions or blocks can be
 -- split into several calls with 'apiBatch'.
 --
--- = What the layer keeps of the old client
+-- = Details
 --
--- Each request type is called through its endpoint value
--- (the class t'StoreRequest'), and warpy's failures become the errors that the old
--- client gave in the same case ('toExcept'). Two of its errors no longer
--- have a source: @StringError \"Unsupported HTTP method\"@, as
--- t'DelCachedXPub' is now sent with @DELETE@, and @StringError \"Could not
--- post resource\"@, as a t'PostTx' always has its body. The events
--- have no request type: their answer never ends, and 'apiEvents' reads it, a line at
--- a time, as before. A line of the events longer than 64 kB is no longer
--- refused with @StringError \"A line of the events is too long\"@.
+-- Each request type is called through its endpoint value (the class
+-- t'StoreRequest'), and warpy's failures become t'Haskoin.Store.Data.Except'
+-- errors ('toExcept').
+-- The events have no request type: their answer never ends, and 'apiEvents'
+-- reads it a line at a time.
 --
--- Two things that the old client did, as http-client does by default, the
--- layer does not: it follows no redirect, which comes back as
+-- The layer follows no redirect, which comes back as
 -- @StringError \"HTTP 301: redirected to …\"@ with its status and where it
 -- pointed, and it takes no proxy that @http_proxy@ or @https_proxy@ name in
 -- the environment: a request goes straight to the host of its URL.
@@ -233,8 +228,8 @@ apiBatch i conf res =
     Left why -> return (Left why)
     Right sc -> either (Left . toExcept) Right <$> batchCall sc i res
 
--- | The client of the new API for a configuration of the old one, or the
--- error that the old client gave for a URL that is none.
+-- | The client of "Haskoin.Store.Api.Client" for a configuration of this
+-- module, or the error for a URL that is none.
 apiClient :: ApiConfig -> IO (Either Store.Except StoreClient)
 apiClient (ApiConfig net apiHost through) = do
   let c = storeConfig net (Text.pack apiHost)
@@ -255,10 +250,9 @@ apiClient (ApiConfig net apiHost through) = do
     capital (c : cs') = toUpper c : cs'
     capital [] = []
 
--- | The error of the old client for a failure of a call: what it gave in
--- the same case. An error of the API that is not an
+-- | The error for a failure of a call. An error of the API that is not an
 -- t'Haskoin.Store.Data.Except' (a server that is busy, a reading of a
--- wallet that failed) is read from its JSON as the old client read it.
+-- wallet that failed) is read from its JSON.
 toExcept :: StoreFailure -> Store.Except
 toExcept = \case
   Refused _ (ApiExcept e) -> e
@@ -273,8 +267,8 @@ toExcept = \case
   Unanswered why -> Store.StringError ("Could not reach the server: " <> Text.unpack why)
   -- a parameter of the query string that cannot be written
   Unwritable _ _ -> Store.UserError "Invalid Param"
-  -- a redirect, which warpy does not follow unasked (the old client
-  -- followed it): the status and where it pointed
+  -- a redirect, which warpy does not follow unasked: the status and where
+  -- it pointed
   Redirected st to -> Store.StringError ("HTTP " <> show (statusCode st) <> ": redirected to " <> Text.unpack to)
   where
     -- the error in the body, or not an error of the server: a proxy's page,
@@ -285,9 +279,9 @@ toExcept = \case
         Store.StringError $
           "HTTP " <> show (statusCode st) <> ": " <> cs (Text.take 200 (Text.decodeUtf8Lenient (BSL.toStrict body)))
 
--- | The requests of the old client, each with the endpoint of
--- "Haskoin.Store.Api" that calls it, and its answer as the old client gave
--- it ('Haskoin.Store.Data.SerialList' where the endpoint gives a list, the
+-- | The requests of this module, each with the endpoint of
+-- "Haskoin.Store.Api" that calls it, and its answer
+-- ('Haskoin.Store.Data.SerialList' where the endpoint gives a list, the
 -- id alone of a published transaction).
 class (ApiResource a b) => StoreRequest a b where
   -- | Call the endpoint of a request.
@@ -297,14 +291,13 @@ class (ApiResource a b) => StoreRequest a b where
 plain :: (Whole b) => StoreClient -> Endpoint a b -> a -> IO (Either StoreFailure b)
 plain sc = call sc.client
 
--- | Call an endpoint whose list the old client gave as a
+-- | Call an endpoint whose list is given as a
 -- 'Haskoin.Store.Data.SerialList'.
 listed :: StoreClient -> Endpoint a (Stream b) -> a -> IO (Either StoreFailure (Store.SerialList b))
 listed sc e = fmap (fmap Store.SerialList) . storeStrict sc e
 
 -- | Call an endpoint that streams the bytes of a serialized value, read
--- whole and decoded, which the old client gave as a
--- 'Haskoin.Store.Data.RawResult'.
+-- whole and decoded, given as a 'Haskoin.Store.Data.RawResult'.
 rawOne ::
   (Serial b) =>
   StoreClient ->
@@ -316,8 +309,8 @@ rawOne sc e i = (>>= decoded) <$> storeStrict sc e i
     decoded parts =
       either (Left . Undecodable status200 . Text.pack) (Right . Store.RawResult) (runGetS deserialize (B.concat parts))
 
--- | Call an endpoint that streams serialized values, read whole, which the
--- old client gave as a 'Haskoin.Store.Data.RawResultList'.
+-- | Call an endpoint that streams serialized values, read whole, given as a
+-- 'Haskoin.Store.Data.RawResultList'.
 rawList :: StoreClient -> Endpoint a (Stream b) -> a -> IO (Either StoreFailure (Store.RawResultList b))
 rawList sc e = fmap (fmap Store.RawResultList) . storeStrict sc e
 
@@ -381,7 +374,7 @@ instance StoreRequest GetTxsBlockRaw (Store.RawResultList Tx) where
 instance StoreRequest GetTxAfter (Store.GenericResult (Maybe Bool)) where
   storeRequest sc = plain sc (getTxAfter sc.network)
 
--- | The id alone, as the old client read both answers of a publication.
+-- | The id alone, whichever of the two answers of a publication comes back.
 instance StoreRequest PostTx Store.TxId where
   storeRequest sc = fmap (fmap (\p -> Store.TxId p.txid)) . call sc.client (postTx sc.network)
 

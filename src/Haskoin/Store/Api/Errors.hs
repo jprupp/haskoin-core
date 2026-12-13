@@ -22,17 +22,16 @@
 -- the error decides and its JSON. Two answers are not: a wallet that is
 -- not in the cache yet (429, @{"error":"server-busy"}@ and @Retry-After@),
 -- and a wallet whose reading failed (503 with the body of 'ServerError'
--- and @Retry-After: 1@). The store writes those by hand today, so that
--- they are in no type, and its client reads them as a 'StringError'. warpy
+-- and @Retry-After: 1@). Those are in no type of the store's. warpy
 -- has one error type for an API, which every answer that is not a success
 -- must be: t'ApiError' holds 'Except' and those two, so that the client
 -- tells them apart and the documentation shows each with its status and
 -- headers. The bytes of each are those that the store sends.
 --
--- = The one new answer
+-- = Method not allowed
 --
 -- A path that the API has with another method is answered 405 with
--- @Allow@, where the store answered 404. Its body is the store's JSON of an
+-- @Allow@. Its body is the store's JSON of an
 -- error, of a name of its own, @method-not-allowed@, with the methods in
 -- @allow@ ('MethodNotAllowed').
 --
@@ -48,7 +47,6 @@ module Haskoin.Store.Api.Errors
   ( ApiError (..),
     storeErrors,
     encodeError,
-    exceptStatus,
   )
 where
 
@@ -84,7 +82,7 @@ import Warpy.Schema qualified as S
 -- | An answer of the API that is not a success.
 data ApiError
   = -- | an error of the store, with the status that it decides
-    -- ('exceptStatus'); 'BehindFleet' comes with @Retry-After: 1@
+    -- (@exceptStatus@); 'BehindFleet' comes with @Retry-After: 1@
     ApiExcept !Except
   | -- | a wallet that is not in the cache yet (429): the seconds after which
     -- to ask again, which the server sends in @Retry-After@. The client

@@ -1417,7 +1417,11 @@ the kernel. Where you fed the context several parts, join them first.
   `retrySchema` (`Haskoin.Store.Api.Errors`), `publishedJson` and `txBody`
   (`Haskoin.Store.Api.Transactions`) and `binfoAddrDoc`
   (`Haskoin.Store.Api.Docs.Binfo`, deleted) and `arbitraryUTCTime`
-  (`Haskoin.Util.Arbitrary.Util`, deleted).
+  (`Haskoin.Util.Arbitrary.Util`, deleted), `fromTransaction`, `getUnixTime`
+  and `putUnixTime` (`Haskoin.Store.Data`), `noMaybeBox`, the method
+  `captureParams` of `ApiResource` and the type `ProxyBox`
+  (`Haskoin.Store.WebCommon`), `exceptStatus` (`Haskoin.Store.Api.Errors`)
+  and `tokenAmountSchema` and `tokenDataSchema` (`Haskoin.Store.Api.Json`).
 
 ## [3.0.1] - 2026-11-30
 

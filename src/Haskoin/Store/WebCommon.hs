@@ -30,7 +30,6 @@ module Haskoin.Store.WebCommon
     ApiResponse (..),
     PostBox (..),
     ParamBox (..),
-    ProxyBox (..),
     GetBlock (..),
     GetBlocks (..),
     GetBlockRaw (..),
@@ -78,7 +77,6 @@ module Haskoin.Store.WebCommon
     (<++>),
     fill,
     noDefBox,
-    noMaybeBox,
     asProxy,
     queryPath,
     pathEncodes,
@@ -143,11 +141,6 @@ class (ApiResponse b) => ApiResource a b | a -> b where
   -- the query string.
   queryParams :: a -> ([ParamBox], [ParamBox]) -- (resource, querystring)
   queryParams _ = ([], [])
-
-  -- | Types of the parameters that go in the path, used to build the route
-  -- pattern of the server.
-  captureParams :: Proxy a -> [ProxyBox]
-  captureParams _ = []
 
   -- | Body of the request, if any.
   resourceBody :: a -> Maybe PostBox
@@ -226,9 +219,6 @@ instance (ApiResponse a) => ApiResponse (Store.SerialList a) where
 
 -- | Parameter value of any type.
 data ParamBox = forall p. (Eq p, Param p) => ParamBox !p
-
--- | Parameter type, without a value.
-data ProxyBox = forall p. (Param p) => ProxyBox !(Proxy p)
 
 --------------------
 -- Resource Paths --
@@ -429,7 +419,6 @@ data GetDbStats = GetDbStats
 instance ApiResource GetBlock Store.BlockData where
   resourcePath _ = ("/block/" <:>)
   queryParams (GetBlock h t) = ([ParamBox h], noDefBox t)
-  captureParams _ = [ProxyBox (Proxy :: Proxy BlockHash)]
 
 instance ApiResource GetBlocks (Store.SerialList Store.BlockData) where
   resourcePath _ _ = "/blocks"
@@ -438,7 +427,6 @@ instance ApiResource GetBlocks (Store.SerialList Store.BlockData) where
 instance ApiResource GetBlockRaw (Store.RawResult Block) where
   resourcePath _ = "/block/" <+> "/raw"
   queryParams (GetBlockRaw h) = ([ParamBox h], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy BlockHash)]
 
 instance ApiResource GetBlockBest Store.BlockData where
   resourcePath _ _ = "/block/best"
@@ -454,7 +442,6 @@ instance ApiResource GetBlockLatest (Store.SerialList Store.BlockData) where
 instance ApiResource GetBlockHeight (Store.SerialList Store.BlockData) where
   resourcePath _ = ("/block/height/" <:>)
   queryParams (GetBlockHeight h t) = ([ParamBox h], noDefBox t)
-  captureParams _ = [ProxyBox (Proxy :: Proxy HeightParam)]
 
 instance ApiResource GetBlockHeights (Store.SerialList Store.BlockData) where
   resourcePath _ _ = "/block/heights"
@@ -463,27 +450,22 @@ instance ApiResource GetBlockHeights (Store.SerialList Store.BlockData) where
 instance ApiResource GetBlockHeightRaw (Store.RawResultList Block) where
   resourcePath _ = "/block/height/" <+> "/raw"
   queryParams (GetBlockHeightRaw h) = ([ParamBox h], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy HeightParam)]
 
 instance ApiResource GetBlockTime Store.BlockData where
   resourcePath _ = ("/block/time/" <:>)
   queryParams (GetBlockTime u t) = ([ParamBox u], noDefBox t)
-  captureParams _ = [ProxyBox (Proxy :: Proxy TimeParam)]
 
 instance ApiResource GetBlockTimeRaw (Store.RawResult Block) where
   resourcePath _ = "/block/time/" <+> "/raw"
   queryParams (GetBlockTimeRaw u) = ([ParamBox u], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy TimeParam)]
 
 instance ApiResource GetBlockMTP Store.BlockData where
   resourcePath _ = ("/block/mtp/" <:>)
   queryParams (GetBlockMTP u t) = ([ParamBox u], noDefBox t)
-  captureParams _ = [ProxyBox (Proxy :: Proxy TimeParam)]
 
 instance ApiResource GetBlockMTPRaw (Store.RawResult Block) where
   resourcePath _ = "/block/mtp/" <+> "/raw"
   queryParams (GetBlockMTPRaw u) = ([ParamBox u], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy TimeParam)]
 
 ------------------
 -- Transactions --
@@ -492,7 +474,6 @@ instance ApiResource GetBlockMTPRaw (Store.RawResult Block) where
 instance ApiResource GetTx Store.Transaction where
   resourcePath _ = ("/transaction/" <:>)
   queryParams (GetTx h) = ([ParamBox h], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy TxHash)]
 
 instance ApiResource GetTxs (Store.SerialList Store.Transaction) where
   resourcePath _ _ = "/transactions"
@@ -501,7 +482,6 @@ instance ApiResource GetTxs (Store.SerialList Store.Transaction) where
 instance ApiResource GetTxRaw (Store.RawResult Tx) where
   resourcePath _ = "/transaction/" <+> "/raw"
   queryParams (GetTxRaw h) = ([ParamBox h], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy TxHash)]
 
 instance ApiResource GetTxsRaw (Store.RawResultList Tx) where
   resourcePath _ _ = "/transactions/raw"
@@ -510,20 +490,14 @@ instance ApiResource GetTxsRaw (Store.RawResultList Tx) where
 instance ApiResource GetTxsBlock (Store.SerialList Store.Transaction) where
   resourcePath _ = ("/transactions/block/" <:>)
   queryParams (GetTxsBlock h) = ([ParamBox h], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy BlockHash)]
 
 instance ApiResource GetTxsBlockRaw (Store.RawResultList Tx) where
   resourcePath _ = "/transactions/block/" <+> "/raw"
   queryParams (GetTxsBlockRaw h) = ([ParamBox h], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy BlockHash)]
 
 instance ApiResource GetTxAfter (Store.GenericResult (Maybe Bool)) where
   resourcePath _ = "/transaction/" <++> "/after/"
   queryParams (GetTxAfter h i) = ([ParamBox h, ParamBox i], [])
-  captureParams _ =
-    [ ProxyBox (Proxy :: Proxy TxHash),
-      ProxyBox (Proxy :: Proxy HeightParam)
-    ]
 
 instance ApiResource PostTx Store.TxId where
   resourceMethod _ = POST
@@ -542,7 +516,6 @@ instance ApiResource GetAddrTxs (Store.SerialList Store.TxRef) where
   resourcePath _ = "/address/" <+> "/transactions"
   queryParams (GetAddrTxs a (LimitsParam l o sM)) =
     ([ParamBox a], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-  captureParams _ = [ProxyBox (Proxy :: Proxy Address)]
 
 instance ApiResource GetAddrsTxs (Store.SerialList Store.TxRef) where
   resourcePath _ _ = "/address/transactions"
@@ -553,7 +526,6 @@ instance ApiResource GetAddrTxsFull (Store.SerialList Store.Transaction) where
   resourcePath _ = "/address/" <+> "/transactions/full"
   queryParams (GetAddrTxsFull a (LimitsParam l o sM)) =
     ([ParamBox a], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-  captureParams _ = [ProxyBox (Proxy :: Proxy Address)]
 
 instance ApiResource GetAddrsTxsFull (Store.SerialList Store.Transaction) where
   resourcePath _ _ = "/address/transactions/full"
@@ -563,7 +535,6 @@ instance ApiResource GetAddrsTxsFull (Store.SerialList Store.Transaction) where
 instance ApiResource GetAddrBalance Store.Balance where
   resourcePath _ = "/address/" <+> "/balance"
   queryParams (GetAddrBalance a) = ([ParamBox a], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy Address)]
 
 instance ApiResource GetAddrsBalance (Store.SerialList Store.Balance) where
   resourcePath _ _ = "/address/balances"
@@ -573,7 +544,6 @@ instance ApiResource GetAddrUnspent (Store.SerialList Store.Unspent) where
   resourcePath _ = "/address/" <+> "/unspent"
   queryParams (GetAddrUnspent a (LimitsParam l o sM)) =
     ([ParamBox a], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-  captureParams _ = [ProxyBox (Proxy :: Proxy Address)]
 
 instance ApiResource GetAddrsUnspent (Store.SerialList Store.Unspent) where
   resourcePath _ _ = "/address/unspent"
@@ -583,24 +553,20 @@ instance ApiResource GetAddrsUnspent (Store.SerialList Store.Unspent) where
 instance ApiResource GetAddrTokens (Store.SerialList Store.TokenBalance) where
   resourcePath _ = "/address/" <+> "/tokens"
   queryParams (GetAddrTokens a) = ([ParamBox a], [])
-  captureParams _ = [ProxyBox (Proxy :: Proxy Address)]
 
 instance ApiResource GetTokenHolders (Store.SerialList Store.TokenBalance) where
   resourcePath _ = "/token/" <+> "/holders"
   queryParams (GetTokenHolders c l o) = ([ParamBox c], noMaybeBox l <> noDefBox o)
-  captureParams _ = [ProxyBox (Proxy :: Proxy TxHash)]
 
 instance ApiResource GetTokenUnspent (Store.SerialList Store.Unspent) where
   resourcePath _ = "/token/" <+> "/unspent"
   queryParams (GetTokenUnspent c (LimitsParam l o sM)) =
     ([ParamBox c], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-  captureParams _ = [ProxyBox (Proxy :: Proxy TxHash)]
 
 instance ApiResource GetTokenTxs (Store.SerialList Store.TxRef) where
   resourcePath _ = "/token/" <+> "/transactions"
   queryParams (GetTokenTxs c (LimitsParam l o sM)) =
     ([ParamBox c], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-  captureParams _ = [ProxyBox (Proxy :: Proxy TxHash)]
 
 -----------
 -- XPubs --
@@ -609,7 +575,6 @@ instance ApiResource GetTokenTxs (Store.SerialList Store.TxRef) where
 instance ApiResource GetXPub Store.XPubSummary where
   resourcePath _ = ("/xpub/" <:>)
   queryParams (GetXPub p d n) = ([ParamBox p], noDefBox d <> noDefBox n)
-  captureParams _ = [ProxyBox (Proxy :: Proxy XPubKey)]
 
 instance ApiResource GetXPubTxs (Store.SerialList Store.TxRef) where
   resourcePath _ = "/xpub/" <+> "/transactions"
@@ -617,7 +582,6 @@ instance ApiResource GetXPubTxs (Store.SerialList Store.TxRef) where
     ( [ParamBox p],
       noDefBox d <> noMaybeBox l <> noDefBox o <> noMaybeBox sM <> noDefBox n
     )
-  captureParams _ = [ProxyBox (Proxy :: Proxy XPubKey)]
 
 instance ApiResource GetXPubTxsFull (Store.SerialList Store.Transaction) where
   resourcePath _ = "/xpub/" <+> "/transactions/full"
@@ -625,12 +589,10 @@ instance ApiResource GetXPubTxsFull (Store.SerialList Store.Transaction) where
     ( [ParamBox p],
       noDefBox d <> noMaybeBox l <> noDefBox o <> noMaybeBox sM <> noDefBox n
     )
-  captureParams _ = [ProxyBox (Proxy :: Proxy XPubKey)]
 
 instance ApiResource GetXPubBalances (Store.SerialList Store.XPubBal) where
   resourcePath _ = "/xpub/" <+> "/balances"
   queryParams (GetXPubBalances p d n) = ([ParamBox p], noDefBox d <> noDefBox n)
-  captureParams _ = [ProxyBox (Proxy :: Proxy XPubKey)]
 
 instance ApiResource GetXPubUnspent (Store.SerialList Store.XPubUnspent) where
   resourcePath _ = "/xpub/" <+> "/unspent"
@@ -638,13 +600,11 @@ instance ApiResource GetXPubUnspent (Store.SerialList Store.XPubUnspent) where
     ( [ParamBox p],
       noDefBox d <> noMaybeBox l <> noDefBox o <> noMaybeBox sM <> noDefBox n
     )
-  captureParams _ = [ProxyBox (Proxy :: Proxy XPubKey)]
 
 instance ApiResource DelCachedXPub (Store.GenericResult Bool) where
   resourceMethod _ = DELETE
   resourcePath _ = ("/xpub/" <:>)
   queryParams (DelCachedXPub p d) = ([ParamBox p], noDefBox d)
-  captureParams _ = [ProxyBox (Proxy :: Proxy XPubKey)]
 
 ------------
 -- Health --

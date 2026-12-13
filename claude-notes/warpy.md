@@ -44,8 +44,8 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   `swagger.yaml` (one `OpDoc` per operation, one `ParamText` per parameter);
   a change of its words is made there by hand, and `ApiSpec` checks that every
   example answer of it decodes (`answerOf`) on some network.
-- `ApiSpec` compares each endpoint with the old client through
-  `ApiResource` (`queryPath`, `queryParams`, `encodeParam`); the request
+- `ApiSpec` compares each endpoint with the request types of
+  `WebCommon.hs` through `ApiResource` (`queryPath`, `queryParams`, `encodeParam`); the request
   types of `WebCommon.hs` derive `Eq` and `Show` for it and for
   `requestRoundTrips`.
 - `openApi` writes a second operation `<id>_post` for `alsoPost`; the store's
@@ -65,7 +65,7 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   `trialRequests`: a new required parameter without an example fails it.
 - To see what Swagger UI sends for the store's file: write `storeOpenApi`
   to JSON, then warpy's `scripts/swagger-trials.js` with warpy-server's
-  `data/swagger-ui`; compare with `trialRequests` (83 operations agree).
+  `data/swagger-ui`; compare with `trialRequests`.
 - An error that an operation answers goes in its `OpDoc` (`errors`: status,
   words, body as JSON text); the shared ones are `walletNotReady`,
   `walletFailed`, `deriveRefused` and `indexConflict` of `Docs.hs`.
@@ -73,7 +73,7 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   is written with `prose [lines]`, never `T.unlines` (a viewer must wrap, so no
   newline inside a paragraph or at the end): it keeps blank lines, list items,
   table rows, headings, fences. `DescriptionsSpec` fails on any other text.
-- Examples of `swagger.yaml` that the store's encoder no longer writes (a
+- Examples of `swagger.yaml` that the store's encoder does not write (a
   coinbase's `prev_out: null`) are not read by `answerOf`: fix them in `Docs/*.hs`.
 - The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its
   `test/data/oas-3.1-*.json`, copied. The flake's package `openapi-validator`
@@ -82,7 +82,6 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   as a plain process, the flake's program in Podman). A new file the
   validator needs goes in `openapiSource` of `flake.nix` and in `flakeFiles`
   of `test/TestFlake.hs`.
-
 - A parameter refused in the store's own words: `refusedWith` around its
   piece (`Events.hs`, `invalidAddress` of `Binfo.hs`); `paramExcept` of
   `Errors.hs` turns `Worded` into `UserError`. warpy refuses the first wrong
@@ -108,7 +107,7 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   clash with ours by name: import `Warpy.Rpc` qualified.
 - `RpcSpec` checks the client against the recorded bytes of both nodes
   (`data/bitcoind/http/`) through `withHttpServer`; the raw HTTP that the
-  Podman helpers send is `test/RpcHttp.hs`, no longer the library's.
+  Podman helpers send is `test/RpcHttp.hs`.
 
 - A warpy `Transport` is an http-client `Manager`, whose reaper thread
   lives five seconds after the manager is dropped (`Data.KeyedPool.reap`):
@@ -122,5 +121,5 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
   Keep `TMPDIR` to about 25 characters; a symlink does not help, since
   `withSystemTempDirectory` resolves it.
 - `haskell-dev test` refuses `--qc-max-success`. For more cases, build, then
-  run `.stack-work/dist/x86_64-linux/ghc-9.12.4/build/spec/spec --match
+  run `.stack-work/dist/x86_64-linux/ghc-*/build/spec/spec --match
   "/Haskoin.Store.Api" --qc-max-success=2000`.

@@ -80,7 +80,6 @@ module Haskoin.Store.Data
     isCoinbaseTx,
     Transaction (..),
     transactionData,
-    fromTransaction,
     toTransaction,
     toTransactionWithId,
     StoreInput (..),
@@ -90,8 +89,6 @@ module Haskoin.Store.Data
     Spender (..),
     BlockRef (..),
     UnixTime,
-    getUnixTime,
-    putUnixTime,
 
     -- * Unspent Outputs
     Unspent (..),
@@ -302,8 +299,7 @@ data DeriveType
 
 -- | Parse a derivation type from @legacy@, @compat@, @segwit@ or @taproot@.
 --
--- @normal@ is read as @legacy@ too, so that URLs and programs that use the
--- old name keep working.
+-- @normal@ is read as @legacy@ too.
 textToDeriveType :: Text -> Maybe DeriveType
 textToDeriveType "legacy" = Just DeriveNormal
 textToDeriveType "normal" = Just DeriveNormal
@@ -316,8 +312,7 @@ textToDeriveType _ = Nothing
 -- @taproot@.
 --
 -- Clients never send the default type, legacy, in a request (see
--- @noDefBox@ in "Haskoin.Store.WebCommon"), so servers older than version
--- 1.9, which do not know the name @legacy@, still understand every request.
+-- @noDefBox@ in "Haskoin.Store.WebCommon").
 deriveTypeToText :: DeriveType -> Text
 deriveTypeToText DeriveNormal = "legacy"
 deriveTypeToText DeriveP2SH = "compat"
@@ -761,7 +756,7 @@ scriptTokens net script
   | otherwise = Nothing
 
 -- | The @token@ field of the JSON of an output: on the Bitcoin Cash networks
--- only, so that the JSON of the other networks stays as it was, and @null@
+-- only, so that the JSON of the other networks has no such field, and @null@
 -- for an output without tokens.
 tokenPairs :: Network -> ByteString -> [Pair]
 tokenPairs net script
@@ -1503,32 +1498,6 @@ txSizes tx = (if hasWitness tx then witless + 2 + witnesses else witless, witles
       | n <= 0xffffffff = 5
       | otherwise = 9
 
--- | Inverse of 'toTransaction'.
-fromTransaction :: Transaction -> TxData
-fromTransaction t =
-  TxData
-    { block = t.block,
-      tx = tx,
-      deleted = t.deleted,
-      rbf = t.rbf,
-      timestamp = t.timestamp,
-      prevs =
-        IntMap.fromList $
-          catMaybes $
-            zipWith f [0 ..] t.inputs,
-      spenders =
-        IntMap.fromList $
-          catMaybes $
-            zipWith g [0 ..] t.outputs
-    }
-  where
-    tx = transactionData t
-    f _ StoreCoinbase {} = Nothing
-    f n StoreInput {script = s, value = v} =
-      Just (n, Prev {script = s, value = v})
-    g _ StoreOutput {spender = Nothing} = Nothing
-    g n StoreOutput {spender = Just s} = Just (n, s)
-
 -- | Detailed transaction information.
 data Transaction = Transaction
   { -- | block information for this transaction
@@ -1774,7 +1743,7 @@ instance FromJSON XPubSummary where
 -- = The problem
 --
 -- A load balancer, a monitor and an operator read @\/health@, and so does
--- a program in another language that was written against an older store.
+-- a program in another language.
 -- A format with one field for each check breaks such a program at every
 -- check that is added, renamed or dropped, and makes a monitor learn every
 -- field to know whether anything is wrong. So the answer is a list of
