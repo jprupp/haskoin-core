@@ -2404,8 +2404,9 @@ downloadText =
 -- the store can be no further than its node. The check fails when the
 -- store is more than @maxLag@ blocks behind the best header of its node,
 -- as while the node is in its initial block download or the store syncs,
--- and when the best header is older than @maxAge@ seconds: the node may be
--- stuck, or the network found no block for that long. It fails too while
+-- and when the best header is older than @maxAge@ seconds (never, when
+-- @maxAge@ is 'Nothing', as on a regtest chain): the node may be stuck, or
+-- the network found no block for that long. It fails too while
 -- the store does not know the best header of its node (@headers@ is
 -- 'Nothing', @null@ in the JSON, and so is @lag@): it cannot say that it
 -- has every block of a chain whose head it has not heard. That lasts until
@@ -2427,7 +2428,7 @@ data BlocksHealth = BlocksHealth
     -- as on a regtest chain, where blocks come only when asked for, and
     -- @-1@ in the JSON. Any other negative number is refused when read.
     -- A client that compares @age <= max-age@ must read @-1@ as no limit.
-    maxAge :: !(Maybe Int64)
+    maxAge :: !(Maybe Word64)
   }
   deriving (Show, Eq, Generic, NFData)
 
@@ -2450,7 +2451,7 @@ blocksHealthPairs b =
     "lag" .= blocksLag b,
     "max-lag" .= b.maxLag,
     "age" .= b.age,
-    "max-age" .= fromMaybe (-1) b.maxAge
+    "max-age" .= maybe (-1) toInteger b.maxAge
   ]
 
 instance FromJSON BlocksHealth where
@@ -2461,10 +2462,12 @@ instance FromJSON BlocksHealth where
       maxLag <- o .: "max-lag"
       age <- o .: "age"
       written <- o .: "max-age"
-      maxAge <- case compare written (0 :: Int64) of
+      maxAge <- case compare written (0 :: Integer) of
         LT | written == -1 -> return Nothing
         LT -> fail "max-age is -1 for no limit, or a number of seconds, not less than 0"
-        _ -> return (Just written)
+        _
+          | written <= toInteger (maxBound :: Word64) -> return (Just (fromInteger written))
+          | otherwise -> fail "max-age is too large"
       return BlocksHealth {..}
 
 -- | The check of type @blocks@: it fails when the database is too far
@@ -2479,7 +2482,9 @@ blocksCheck b =
     }
   where
     lagOK = maybe False (<= toInteger b.maxLag) (blocksLag b)
-    ageOK = maybe True (b.age <=) b.maxAge
+    -- a limit past the largest Int64 is shown as that largest one
+    durationW limit = duration (fromInteger (Ord.min (toInteger (maxBound :: Int64)) (toInteger limit)))
+    ageOK = maybe True (\limit -> toInteger b.age <= toInteger limit) b.maxAge
     lagText = case b.headers of
       Nothing ->
         "The best block of the node is not known yet: \
@@ -2505,26 +2510,23 @@ blocksCheck b =
               ]
         where
           behind = toInteger top - toInteger b.blocks
-    ageText
-      | Nothing <- b.maxAge =
-          if b.age <= 0
-            then "The best header is new, with no age limit."
-            else "The best header is " <> duration b.age <> " old, with no age limit."
-      | Just limit <- b.maxAge,
-        b.age <= 0 =
-          "The best header is new, within the " <> duration limit <> " allowed."
-      | Just limit <- b.maxAge,
-        ageOK =
-          T.unwords
-            [ "The best header is " <> duration b.age <> " old,",
-              "within the " <> duration limit <> " allowed."
-            ]
-      | otherwise =
-          T.unwords
-            [ "The best header is " <> duration b.age <> " old,",
-              "more than the " <> duration (fromMaybe 0 b.maxAge) <> " allowed:",
-              "the node may be stuck or behind, or the network has found no block for that long."
-            ]
+    ageText = case b.maxAge of
+      Nothing
+        | b.age <= 0 -> "The best header is new, with no age limit."
+        | otherwise -> "The best header is " <> duration b.age <> " old, with no age limit."
+      Just limit
+        | b.age <= 0 -> "The best header is new, within the " <> durationW limit <> " allowed."
+        | ageOK ->
+            T.unwords
+              [ "The best header is " <> duration b.age <> " old,",
+                "within the " <> durationW limit <> " allowed."
+              ]
+        | otherwise ->
+            T.unwords
+              [ "The best header is " <> duration b.age <> " old,",
+                "more than the " <> durationW limit <> " allowed:",
+                "the node may be stuck or behind, or the network has found no block for that long."
+              ]
 
 -- | Whether RocksDB lets the writes of the store through.
 data DatabaseWrites

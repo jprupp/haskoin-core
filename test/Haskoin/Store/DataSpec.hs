@@ -476,6 +476,7 @@ spec = do
       A.fromJSON (A.toJSON (unlimited 5)) `shouldBe` A.Success (unlimited 5)
       A.fromJSON (withMaxAge (-1)) `shouldBe` A.Success (unlimited 5)
       (A.fromJSON (withMaxAge (-2)) :: A.Result BlocksHealth) `shouldSatisfy` failed
+      (A.fromJSON (withMaxAge 18446744073709551616) :: A.Result BlocksHealth) `shouldSatisfy` failed
       (A.fromJSON (withMaxAge 0) :: A.Result BlocksHealth) `shouldBe` A.Success (BlocksHealth {headers = Just 10, blocks = 10, maxLag = 2, age = 5, maxAge = Just 0})
       forM_ [5, 1000000000] $ \age -> (blocksCheck (unlimited age)).status `shouldBe` Passing
       (blocksCheck (unlimited 14400)).text

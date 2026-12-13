@@ -196,6 +196,12 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   the texts. Gone: `HealthCheck`, the class `Healthy`, `BlockHealth`,
   `TimeHealth`, `MaxHealth`, `CountHealth`, `ConsensusHealth`,
   `RefusalHealth` and their texts. The old JSON is not read.
+  The `max-age` of the `blocks` check is `-1` for no limit (`maxAge` of
+  `BlocksHealth` is a `Maybe Word64`, `Nothing` for no limit), as on a
+  regtest chain, where blocks come only when asked for. A client that
+  compares `age <= max-age` must read `-1` as no limit; any other negative
+  `max-age` is refused when read. The healthy text names the store's height,
+  not its node's.
 - **No peers.** `PeerInfo` and the request `GetPeers` (`/peers`) are gone:
   the store follows a node and has no peers of its own.
 - **`/dbstats` answers JSON**, a `DbStats` (request `GetDbStats`), in place
@@ -207,15 +213,6 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   `ApiResponse`, the types `PostBox` and `ParamBox`, and the helpers `<:>`,
   `<+>`, `<++>`, `fill`, `noDefBox`, `asProxy`, `queryPath`, `pathEncodes`
   and `paramLabel`. The request types stay.
-- **`max-age` of the `blocks` check is `-1` for no limit** (`maxAge` of
-  `BlocksHealth` is a `Maybe Int64`, `Nothing` for no limit): a regtest
-  chain, where blocks come only when asked for, has no age to keep. A client
-  that compares `age <= max-age` must read `-1` as no limit. Any other
-  negative `max-age` is refused when read.
-- **The healthy text names the store's height**, not its node's: `It has
-  every block of its node up to height B.` with B the store's, or `It has the
-  blocks of its node up to height B, k behind its best block at N.` when it
-  is up to `max-lag` blocks behind.
 - **`blockSubsidy` follows the network:** on one without the faster-blocks
   upgrade the activation height given is ignored, and the ten-minute subsidy
   is the answer.
