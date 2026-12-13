@@ -5,19 +5,17 @@
  *
  * Why: Bitcoin hashes everything with SHA-256, most of it twice: the id
  * of every transaction and block, every node of a merkle tree, every
- * signature hash. The crypton library, which haskoin-core uses for its
- * other hashes, has no code for the SHA instructions, which make SHA-256
- * several times faster.
+ * signature hash.
  *
- * There are two implementations of the compression function of SHA-256
- * for one message: one with the SHA instructions, and a portable one in
- * plain C. The first is compiled with a function attribute, not with a
- * compiler flag, so the program still runs on a processor without the
- * instructions, and on any other architecture only the portable one is
- * compiled. The processor is asked once (cpuid) which one it can run. A
+ * There are three implementations of the compression function of SHA-256:
+ * one with the SHA instructions, a portable one in plain C, and one with
+ * AVX2 for the batch functions. The first is compiled with a function
+ * attribute, not with a compiler flag, so the program still runs on a
+ * processor without the instructions, and on any other architecture only
+ * the portable one is compiled. The processor is asked once (cpuid) which one it can run. A
  * context can also be made with a given implementation, so that a test
- * checks each of them on the same machine. A third one, with AVX2, hashes
- * eight messages at once, for the batch functions at the end.
+ * checks each of them on the same machine. The AVX2 one hashes eight
+ * messages at once.
  *
  * Several threads can hash at once, each with contexts of its own: the
  * only state shared between calls is the answer of the processor, which is

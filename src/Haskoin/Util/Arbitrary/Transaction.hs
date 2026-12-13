@@ -9,6 +9,9 @@
 -- Maintainer  : jprupp@protonmail.ch
 -- Stability   : experimental
 -- Portability : POSIX
+--
+-- QuickCheck generators of transactions, their inputs and outputs, signing
+-- data, partially signed transactions (PSBT) and amounts.
 module Haskoin.Util.Arbitrary.Transaction where
 
 import Control.Monad

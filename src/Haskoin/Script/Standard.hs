@@ -183,10 +183,9 @@ maxMultisigKeys = 20
 -- a larger script can never be spent.
 --
 -- The limit is the same on every network, and on Bitcoin Cash it is stricter
--- than the network. Since the upgrade of May 2025 a push holds up to 10,000
--- bytes there, and an input script holds no more, so a redeem script of up
--- to 9,997 bytes can be spent: three bytes go to its push. Bitcoin Cash Node
--- 29.2.0 relays and mines such a spend, and refuses 9,998 bytes.
+-- than the network. A push holds up to 10,000 bytes there, and an input
+-- script holds no more, so a redeem script of up to 9,997 bytes can be
+-- spent: three bytes go to its push.
 --
 -- Above 520 bytes the library gives no address (@toP2SH@,
 -- @payToScriptAddress@, @inputAddress@, @deriveMSAddr@), signs nothing
@@ -235,9 +234,7 @@ maxWitnessScriptSize = 10000
 -- the script of the coin. The cost: for this library such a coin is not a
 -- standard output, and its spend is neither signed nor verified. On Bitcoin
 -- a block may hold that spend and nodes do not relay it (the @MINIMALDATA@
--- rule of the relay policy). On Bitcoin Cash no block holds it. The other
--- way, a value that keeps the bytes it was read from, would change the type
--- for every caller, for coins that only a script written by hand makes.
+-- rule of the relay policy). On Bitcoin Cash no block holds it.
 --
 -- One kind of script still decodes to a value that 'encodeOutput' writes
 -- back as other bytes: a data carrier whose data is not pushed in the

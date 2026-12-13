@@ -17,11 +17,10 @@
 -- one request with 'Haskoin.Bitcoind.Rpc.Protocol.one' and
 -- 'Haskoin.Bitcoind.Rpc.runBatch'.
 --
--- Every method here was called on Bitcoin Core 32.1 and Bitcoin Cash Node
--- 29.2.0 by the tests. A method or an argument that exists on one node only
--- says so in its name and its documentation: 'getRawMempoolSequence' is
--- Bitcoin Core's, and the arguments of 'FeeCheck' and 'CoinSetHash' are
--- each one node's. Called on the other node, such a method gives the
+-- Every method here is called on both pinned nodes by the tests. A method
+-- or an argument that exists on one node only says so in its name and its
+-- documentation: 'getRawMempoolSequence' is Bitcoin Core's, and the
+-- arguments of 'FeeCheck' and 'CoinSetHash' are each one node's. Called on the other node, such a method gives the
 -- node's own error ('Haskoin.Bitcoind.Rpc.Protocol.RpcNodeError'), never a
 -- wrong result.
 --
@@ -29,7 +28,7 @@
 -- of the node ('getBlockRaw', since a program that keeps blocks keeps
 -- them as they are, and a block of Bitcoin Cash can be large), a header and
 -- a transaction as values. A transaction is read by the rules of the
--- network: with its witness on Bitcoin, in the old format on Bitcoin Cash
+-- network: with its witness on Bitcoin, without one on Bitcoin Cash
 -- ('Haskoin.Network.Data.getNetworkTx').
 module Haskoin.Bitcoind.Rpc.Methods
   ( -- * Chain

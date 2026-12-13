@@ -20,8 +20,8 @@
 -- Tokens of Bitcoin Cash (CashTokens, CHIP-2022-02), as an output carries
 -- them.
 --
--- Since May 2023 an output of Bitcoin Cash may hold tokens. They have no
--- field of their own in the transaction: they are written at the front of
+-- An output of Bitcoin Cash may hold tokens. They have no field of their own
+-- in the transaction: they are written at the front of
 -- the script field of the output, before the script that locks the coin.
 -- That is the token prefix:
 --
@@ -60,8 +60,8 @@
 -- as the category being the id of an input being spent, or the amounts of
 -- the inputs and the outputs adding up, and the limit on the length of a
 -- commitment. That limit is a rule of transaction validation, not of the
--- prefix, and it has changed between network upgrades, so a commitment of
--- any length parses.
+-- prefix, and it depends on the rules of the network, so a commitment of any
+-- length parses.
 module Haskoin.Script.CashToken
   ( -- * Tokens
     TokenData (..),
@@ -165,7 +165,7 @@ validTokenData t =
 tokenPrefixByte :: Word8
 tokenPrefixByte = 0xef
 
--- | The script field starts with 'tokenPrefixByte'. It says nothing about
+-- | The script field starts with @tokenPrefixByte@. It says nothing about
 -- the rest being a valid prefix: 'splitTokenData' does.
 hasTokenPrefix :: ByteString -> Bool
 hasTokenPrefix bytes = case B.uncons bytes of
@@ -174,7 +174,7 @@ hasTokenPrefix bytes = case B.uncons bytes of
 
 -- | Split the script field of an output of Bitcoin Cash into the tokens it
 -- holds and the locking script after them. A field that does not start with
--- 'tokenPrefixByte' holds no tokens and is all locking script. A field that
+-- @tokenPrefixByte@ holds no tokens and is all locking script. A field that
 -- starts with it and has no valid prefix after it is an error: consensus
 -- does not let such an output into the chain.
 --
@@ -188,7 +188,7 @@ splitTokenData bytes
       return (Just t, rest)
   | otherwise = Right (Nothing, bytes)
 
--- | The token prefix of an output that holds these tokens, 'tokenPrefixByte'
+-- | The token prefix of an output that holds these tokens, @tokenPrefixByte@
 -- included. Put the locking script after it to get the script field of the
 -- output. 'Nothing' for a value that 'validTokenData' refuses, since it has
 -- no valid prefix.
@@ -204,7 +204,7 @@ commitmentBit = 0x40
 nftBit = 0x20
 amountBit = 0x10
 
--- | The binary form is the token prefix, 'tokenPrefixByte' included, as it
+-- | The binary form is the token prefix, @tokenPrefixByte@ included, as it
 -- is on the wire. Writing a value that 'validTokenData' refuses gives bytes
 -- that do not read back: use 'encodeTokenPrefix' to be told.
 instance Serial TokenData where

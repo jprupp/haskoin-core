@@ -161,12 +161,6 @@ type WitnessStackItem = ByteString
 -- after it is written and read, and a 'Data.Set.Set' or a
 -- 'Data.HashMap.Strict.HashMap' counts it once. 'Show' and the field
 -- 'witness' still give the list as it was built.
---
--- Derived instances would compare the lists, so that a transaction with a
--- list of empty stacks was not the one it is read back as. Comparing the
--- bytes instead would cost a serialization for each comparison. Allowing
--- one list only would mean hiding the constructor, and every program that
--- builds or updates a transaction would break.
 data Tx = Tx
   { -- | transaction data format version
     version :: !Word32,
@@ -252,8 +246,8 @@ hasWitness tx = any (not . null) (take (length tx.inputs) tx.witness)
 -- transaction that arrives on its own.
 --
 -- __A transaction with no inputs.__ The bytes are read as Bitcoin Core
--- reads a transaction from a peer, a block or its mempool: a zero after
--- the version is the marker of BIP 144, and not an input count. So this
+-- reads a transaction in a block or its mempool: a zero after the version
+-- is the marker of BIP 144, and not an input count. So this
 -- function and 'deserialize' do not read back a transaction with no inputs
 -- that has outputs, which 'serialize' writes: with one output the answer
 -- is 'Left', or in rare cases another transaction, and with more a 'Left'.
@@ -265,9 +259,9 @@ hasWitness tx = any (not . null) (take (length tx.inputs) tx.witness)
 -- with that zero are not a transaction, the error says that they were
 -- read in the extended format.
 --
--- On a network without SegWit, read a transaction of a peer with
--- 'Haskoin.Network.Data.getNetworkTx': Bitcoin Cash Node has the old
--- format only.
+-- On a network without SegWit, read a transaction with
+-- 'Haskoin.Network.Data.getNetworkTx': Bitcoin Cash Node has the format
+-- without the marker only.
 decodeTx :: ByteString -> Either String Tx
 decodeTx bytes = first extended (wholeTx deserialize bytes)
   where
@@ -281,11 +275,11 @@ decodeTx bytes = first extended (wholeTx deserialize bytes)
     -- Bytes left over after a transaction are another fault
     notRead = isLeft (decodeDirect deserialize bytes :: Either String Tx)
 
--- | Read a transaction in the old format, without the marker, flags and
+-- | Read a transaction in the format without the marker, flags and
 -- witness of BIP 144, from bytes that hold the transaction and nothing
 -- else. It reads what 'decodeTx' does not: a transaction with no inputs.
 -- It does not read a transaction with a witness. Use it where the bytes
--- are known to be in the old format: a transaction that waits for its
+-- are known to be in that format: a transaction that waits for its
 -- inputs, the unsigned transaction of a PSBT, a transaction of a network
 -- without SegWit. 'parseLegacyTx' is the same reader for the front of a
 -- longer input.
@@ -295,8 +289,7 @@ decodeLegacyTx bytes = wholeTx parseLegacyTx bytes
 -- | Run a reader of a transaction on bytes that must hold the transaction
 -- and nothing else. It is inlined with both arguments, as 'decodeDirect'
 -- is, so that the reader is compiled for the monad that reads the bytes
--- where they are: write a caller with its bytes, and not point-free, or it
--- runs several times slower.
+-- where they are: write a caller with its bytes, and not point-free.
 wholeTx :: (forall m. (MonadGet m) => m Tx) -> ByteString -> Either String Tx
 wholeTx reader bytes = decodeDirect whole bytes
   where
@@ -335,10 +328,9 @@ instance Binary Tx where
   get = deserialize
 
 -- | Through cereal a transaction is written and read on a buffer directly,
--- with the functions of "Haskoin.Util.Direct": a node hashes, stores and
--- loads transactions all day, and the builder and the continuations of
--- cereal took several times as long as the bytes themselves. The bytes and
--- the errors are those of the 'Serial' instance.
+-- with the functions of "Haskoin.Util.Direct", and not through the builder
+-- and the continuations of cereal. The bytes and the errors are those of
+-- the 'Serial' instance.
 instance Serialize Tx where
   put tx = putDirect (serialize tx)
   get = getDirect deserialize
@@ -387,7 +379,7 @@ witnessFlags = do
     else return Nothing
 {-# INLINEABLE witnessFlags #-}
 
--- | Non-SegWit transaction deserializer: the old format, without the
+-- | Non-SegWit transaction deserializer: the format without the
 -- marker, flags and witness of BIP 144. Use it where the bytes are known
 -- to be in that format, as the unsigned transaction of a PSBT is. There a
 -- transaction with no inputs reads as such, whereas 'deserialize' reads
@@ -527,7 +519,7 @@ instance ToJSON TxIn where
 
 -- | Data type representing a transaction output.
 data TxOut = TxOut
-  { -- | value of output is satoshi
+  { -- | value of the output, in satoshi
     value :: !Word64,
     -- | pubkey script
     script :: !ByteString
@@ -548,8 +540,8 @@ instance Binary TxOut where
   get = deserialize
 
 -- | Read on a buffer directly, like a transaction. Written through the
--- builder of cereal: for a value of two or three fields that costs less than
--- a buffer of its own, which 'putDirect' would allocate and then copy.
+-- builder of cereal, as a value of two or three fields needs no buffer of
+-- its own.
 instance Serialize TxOut where
   put = serialize
   get = getDirect deserialize

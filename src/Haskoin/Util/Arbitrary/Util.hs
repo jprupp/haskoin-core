@@ -338,7 +338,7 @@ readTestFile fp =
     message aesonErr = "Could not read test file " <> fp <> ": " <> aesonErr
 
 -- | Like 'readTestFile', reading the JSON with the parser given, for vectors
--- whose layout no 'FromJSON' instance fits.
+-- whose layout no t'Data.Aeson.FromJSON' instance fits.
 readTestFileParser :: (A.Value -> A.Parser a) -> FilePath -> IO a
 readTestFileParser p fp = do
   v <- readTestFile fp

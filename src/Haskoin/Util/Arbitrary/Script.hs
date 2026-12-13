@@ -10,6 +10,9 @@
 -- Maintainer  : jprupp@protonmail.ch
 -- Stability   : experimental
 -- Portability : POSIX
+--
+-- QuickCheck generators of scripts, script outputs, signature hashes and
+-- transaction signatures.
 module Haskoin.Util.Arbitrary.Script where
 
 import Crypto.Secp256k1 hiding (sig)

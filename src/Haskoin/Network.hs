@@ -8,14 +8,17 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The networks that the library knows ("Haskoin.Network.Constants"), the
--- record that sets one apart from another ("Haskoin.Network.Data"), the
--- variable-length integers and strings of the serialization
--- ("Haskoin.Network.Common"), and the Bloom filters of BIP 37
--- ("Haskoin.Network.Bloom"), which a client of Haskoin Store sends to
--- choose the events it hears of, and the ticks of a chain with the subsidy
--- that they give ("Haskoin.Network.Ticks"), for the one-minute blocks of
--- Bitcoin Cash.
+-- The parts of this module:
+--
+-- * the networks that the library knows ("Haskoin.Network.Constants");
+-- * the record that sets one network apart from another
+--   ("Haskoin.Network.Data");
+-- * the variable-length integers and strings of the serialization
+--   ("Haskoin.Network.Common");
+-- * the Bloom filters of BIP 37 ("Haskoin.Network.Bloom"), which a client
+--   of Haskoin Store sends to choose the events it hears of;
+-- * the ticks of a chain, with the subsidy that they give
+--   ("Haskoin.Network.Ticks"), for the one-minute blocks of Bitcoin Cash.
 module Haskoin.Network
   ( module Data,
     module Constants,

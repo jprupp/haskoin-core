@@ -18,11 +18,10 @@
 --
 -- The Bloom filters of BIP 37, as a data structure. A client of Haskoin
 -- Store sends one to choose the transactions that its stream of events
--- tells it of, as a light client once sent one to a node: it builds the
--- filter with 'bloomCreate' and 'bloomInsert', and the server tests each
--- transaction with 'bloomRelevantUpdate'. The filter, its serialization and
--- its limits are those of BIP 37 and of the reference nodes, so that a
--- filter made for a node works here too.
+-- tells it of: it builds the filter with 'bloomCreate' and 'bloomInsert',
+-- and the server tests each transaction with 'bloomRelevantUpdate'. The
+-- filter, its serialization and its limits are those of BIP 37 and of the
+-- reference nodes.
 --
 -- The match takes the t'Network', because Bitcoin Cash Node does not match
 -- as Bitcoin Core does:
@@ -35,9 +34,9 @@
 --
 -- A network is one of Bitcoin Cash when its 'chain' is 'BitcoinCash'.
 --
--- The messages that carry a filter between peers (@filterload@,
--- @filteradd@, @filterclear@) and the match of a whole block for a
--- @merkleblock@ are not here: the library does not speak to peers.
+-- The wire messages that carry a filter (@filterload@, @filteradd@,
+-- @filterclear@) and the match of a whole block for a @merkleblock@ are not
+-- here.
 module Haskoin.Network.Bloom
   ( -- * Bloom Filters
     BloomFlags (..),

@@ -8,7 +8,19 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Transactions and related code.
+-- Transactions and related code. This module re-exports:
+--
+-- * "Haskoin.Transaction.Common": transactions, inputs, outputs, hashes
+--   and their serialization.
+-- * "Haskoin.Transaction.Builder": building, signing, merging and
+--   verifying standard transactions.
+-- * "Haskoin.Transaction.Segwit": segregated witness data (BIP 141).
+-- * "Haskoin.Transaction.Taproot": Taproot keys, script trees and
+--   signatures (BIPs 340 to 342).
+-- * "Haskoin.Transaction.Psbt": partially signed transactions (BIP 174 and
+--   BIP 370).
+-- * "Haskoin.Transaction.Genesis": the coinbase transactions of the
+--   genesis blocks.
 module Haskoin.Transaction
   ( module Common,
     module Builder,

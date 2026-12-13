@@ -209,9 +209,7 @@ normalizedToSeed pf ms =
 -- version, by the normalization stability policy of Unicode, so a seed that
 -- this function gives stays the same in every later build. A wallet that
 -- another program made with a character newer than the data of this build
--- is refused here, where it would otherwise get another seed. A pin of
--- @unicode-data@ would not do: the seed would then change on the day the pin
--- moves.
+-- is refused here, where it would otherwise get another seed.
 mnemonicToSeed :: Passphrase -> Mnemonic -> Either String Seed
 mnemonicToSeed pf ms = do
   ent <- fromMnemonic ms

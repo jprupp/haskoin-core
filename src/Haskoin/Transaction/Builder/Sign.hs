@@ -88,19 +88,6 @@ import Haskoin.Util
 -- compile, and the JSON form must have the key @tokens@, @null@ for none.
 -- A t'SigInput' with tokens on a network without a fork id fails, and so
 -- does one whose tokens 'Haskoin.Script.CashToken.validTokenData' refuses.
---
--- Rejected ways of carrying the tokens:
---
--- * A default of none, such as a field that may be left out of the JSON, or
---   a second type or function for coins that hold tokens. A caller who did
---   not know about tokens would make, without a word, a signature that no
---   node takes: the mistake the node's own digest is designed to catch.
--- * The whole output, a t'TxOut', in place of @script@ and @value@. The type
---   would carry everything, but every caller would change, on Bitcoin too,
---   and the signer would have to split and decode a script field that the
---   caller has decoded already.
--- * The prefix as bytes. A t'TokenData' has one form only, and is checked
---   before it is signed.
 data SigInput = SigInput
   { -- | output script to spend, without the token prefix
     script :: !ScriptOutput,
@@ -603,7 +590,7 @@ existingSigs net so (script, stack) = insSigs <> witSigs
 --   hash to the coin. The same for a pay-to-witness-script-hash coin and
 --   its witness script, with 'maxWitnessScriptSize'. The limit of a redeem
 --   script is the one place where the signer is stricter than a node: a
---   node of Bitcoin Cash accepts a longer one since May 2025, and the
+--   node of Bitcoin Cash accepts a longer one, and the
 --   library keeps one limit on every network ('maxRedeemScriptSize').
 -- * A SegWit coin on a network without SegWit.
 -- * Tokens on a network without a fork id, which has none, and tokens that
@@ -695,8 +682,6 @@ makeSignatureWith net hashes i (SigInput so val tokens _ sh rdmM) key = do
 -- t'SigInput' gives. Fails for tokens on a network without a fork id, and
 -- for tokens that 'validTokenData' refuses: they have no prefix
 -- ('encodeTokenPrefix'), and no coin holds them.
---
--- @since 0.11.0.0
 makeSigHash ::
   Network ->
   Tx ->

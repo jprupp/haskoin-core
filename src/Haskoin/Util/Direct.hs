@@ -21,13 +21,8 @@
 -- cereal and binary are general: they write through a
 -- 'Data.ByteString.Builder.Builder', which does not know how long its output
 -- will be, and read through continuations, which can stop anywhere and ask
--- for more input. That generality is paid for in every field. Writing a
--- transaction of 387 bytes through cereal allocated 11 kB and took 1.6
--- microseconds, and reading it back allocated 7 kB and took a microsecond,
--- most of it spent on closures that describe the work instead of on the
--- work. Here the same transaction is written in 0.18 microseconds and 0.5
--- kB, and read in 0.4 microseconds at @-O2@, or 0.5 at @-O1@, and 2 kB,
--- which is the transaction itself.
+-- for more input. That generality is paid for in every field, mostly in
+-- closures that describe the work instead of doing it.
 --
 -- A program that already holds the whole value, or the whole input, needs
 -- none of that. This module has three small monads for that case, and four
@@ -311,8 +306,8 @@ instance MonadPut Poke where
 -- | The bytes that a serializer writes: the same as
 -- @'Data.Bytes.Put.runPutS' p@, without the builder. The serializer runs
 -- twice, to measure and then to write into one buffer of the exact length,
--- so the cost of a small value is that of its bytes, where a builder first
--- allocates a buffer of 4 kB for any value and then copies what it wrote.
+-- where a builder first allocates a buffer of 4 kB for any value and then
+-- copies what it wrote.
 --
 -- Give it a serializer that GHC can see, such as
 -- @'Data.Bytes.Serial.serialize' x@ for a type that is known where this is

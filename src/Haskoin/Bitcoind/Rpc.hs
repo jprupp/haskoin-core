@@ -14,7 +14,10 @@
 -- Portability : POSIX
 --
 -- A client of the JSON-RPC of a full node: Bitcoin Core for Bitcoin,
--- Bitcoin Cash Node for Bitcoin Cash.
+-- Bitcoin Cash Node for Bitcoin Cash. The pinned nodes, the versions that
+-- this library is written and tested against, are Bitcoin Core 32.1 and
+-- Bitcoin Cash Node 29.2.0; other modules of this library say "the pinned
+-- node".
 --
 -- = What it is for
 --
@@ -37,11 +40,10 @@
 -- ("Warpy.Rpc"), on a connection of its own (@Connection: close@), to a
 -- TCP port ("Haskoin.Bitcoind.Endpoint"), read by its
 -- @Content-Length@: complete when its last byte has come. A connection kept
--- open would hold up the stop of Bitcoin Cash Node for 30 seconds, and an
--- answer read to the end of the connection, as HTTP\/1.0 must be, cost 50 ms
--- a call on Bitcoin Core, which closes late. The RPC is TCP only: neither
--- node serves it on a Unix socket, and an endpoint that is a Unix socket is
--- refused ('RpcCannotConnect'). The credentials
+-- open would delay the stop of the node, and an answer read to the end of the
+-- connection would wait for a node that closes it late. The RPC is TCP only:
+-- neither node serves it on a Unix socket, and an endpoint that is a Unix
+-- socket is refused ('RpcCannotConnect'). The credentials
 -- are a user and a password, or the cookie file that the node writes at each
 -- start, read again for every request ('Warpy.Client.basicFile'), so that
 -- a node that started again is reached with its new cookie.
@@ -222,12 +224,9 @@ runBatchWithin bound cfg b
 --
 -- The transport of a node is made once and kept for the life of the
 -- program ('transports'), and each call bounds it with its own timeout
--- ('withTimeout'). A transport per call would cost an http-client manager
--- per call, whose reaper thread sleeps five seconds before it sees that its
--- manager is gone: about 1.4 kB a call held for five seconds, so a store
--- that makes many calls would hold a heap that grows with its rate of calls
--- (1,000 quick calls hold 1.37 MB until their reapers wake). One
--- transport a node, with a connection of its own for each call and no
+-- ('withTimeout'). A transport per call would make an http-client manager
+-- per call, and each manager keeps memory until its reaper thread wakes.
+-- One transport a node, with a connection of its own for each call and no
 -- connection kept between calls, holds nothing between calls.
 clientOf :: Maybe Int -> RpcConfig -> IO (Either RpcError RpcClient)
 clientOf bound cfg =

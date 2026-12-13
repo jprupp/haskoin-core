@@ -20,9 +20,8 @@
 --
 -- = Use
 --
--- In warpy an endpoint is a value made of codecs (see warpy's DESIGN.md,
--- the section Describing an API), and the endpoints of "Haskoin.Store.Api" take their
--- parameters from this module. The request types of
+-- In warpy an endpoint is a value made of codecs, and the endpoints of
+-- "Haskoin.Store.Api" take their parameters from this module. The request types of
 -- "Haskoin.Store.WebCommon" write theirs with the class
 -- t'Haskoin.Store.WebCommon.Param', whose texts these codecs read and write.
 --
@@ -129,6 +128,7 @@ import Haskoin.Store.WebCommon
     OffsetParam (..),
     StartParam (..),
     TimeParam (..),
+    startLimit,
   )
 import Haskoin.Transaction (Tx (..), TxHash (..), TxOut (..), hexToTxHash, txHash, txHashToHex)
 import Haskoin.Util (decodeSerial)
@@ -281,10 +281,6 @@ deriveCodec net =
     }
   where
     allowed d = net.segWit || d == DeriveNormal
-
--- | Heights up to this are heights, and larger numbers times, in a start.
-startLimit :: Integer
-startLimit = 1230768000
 
 -- | Where a page starts (@height@): a transaction hash, a block height up to
 -- 1230768000, or a Unix time after it. A height above that limit, or a time

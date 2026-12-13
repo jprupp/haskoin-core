@@ -6,8 +6,8 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- This module provides functions for parsing and evaluating bitcoin
--- transaction scripts. Data types are provided for building and
+-- This module provides functions for parsing, encoding and classifying
+-- bitcoin transaction scripts. Data types are provided for building and
 -- deconstructing all of the standard input and output script types, and for
 -- the token prefix that Bitcoin Cash puts before the script of an output that
 -- holds tokens.

@@ -153,13 +153,13 @@ pokeBigEndian ptr count n
 
 -- Hexadecimal
 --
--- Two ways of writing hex are used here, each where it measured fastest.
+-- Two ways of writing hex are used here, each where it is fastest.
 --
 -- Inside a builder, the hex is the builder's own, 'lazyByteStringHex' of
 -- bytestring. It looks up the two digits of each byte in a table and writes
 -- them straight into the output buffer, so it allocates nothing of its own.
--- It is faster than a loop of the library's own that makes a strict string
--- first and copies it in, at every size, at @-O1@ and at @-O2@.
+-- It is faster than a loop that makes a strict string first and copies it
+-- in, at every size, at @-O1@ and at @-O2@.
 --
 -- Outside a builder, the result is a strict string or text of a known
 -- length, so the bytes are allocated once and filled by a loop over the
@@ -169,9 +169,9 @@ pokeBigEndian ptr count n
 --
 -- The table is the one of bytestring, a literal with a fixed address, which
 -- GHC reads in place at @-O1@, the level this package is built at unless the
--- user asks otherwise, as at @-O2@. A table of the library's own, in a
--- 'ByteString', is looked up again for every byte at @-O1@, which is slower.
--- No option of the compiler is needed to get the speed.
+-- user asks otherwise, as at @-O2@. A table in a 'ByteString' is looked up
+-- again for every byte at @-O1@, which is slower. No option of the compiler
+-- is needed to get the speed.
 
 -- | JSON string of the hex of bytes, in lowercase.
 --
@@ -286,10 +286,6 @@ pokeHex out w = BPI.runF BP.word8HexFixed w out
 -- The table is a literal of the program, at a fixed address, as the table
 -- of bytestring that 'encodeHex' takes its digits from: GHC reads it in
 -- place at @-O1@ as at @-O2@ (see the note on hex above).
---
--- Two tables of 16-bit entries, one with the high digit already shifted, are
--- as fast but depend on the byte order of the machine; reading eight digits
--- as one word gains nothing measurable. Neither is worth its code.
 decodeHex :: Text -> Maybe ByteString
 decodeHex (TI.Text arr off len)
   | odd len = Nothing
@@ -306,8 +302,8 @@ decodeHex (TI.Text arr off len)
 -- 0x0f when a byte was not a digit, and then what was written is garbage.
 --
 -- The values and their or are kept in a machine word, and cut to a byte
--- only where a byte is written. With the or kept in a 'Word8', the loop
--- took twice as long at @-O1@: GHC cut the or to eight bits at every step.
+-- only where a byte is written, so that GHC does not cut the or to eight
+-- bits at every step.
 decodeHexLoop :: TA.Array -> Int -> Int -> Ptr Word8 -> IO Word
 decodeHexLoop arr off n out = go 0 off 0
   where

@@ -35,8 +35,7 @@
 -- = Batches
 --
 -- Both nodes take an array of calls in one request and answer with an array
--- in the same order, each answer with the id of its call; this was checked
--- on both. The node runs the calls one after the other: a batch saves the
+-- in the same order, each answer with the id of its call. The node runs the calls one after the other: a batch saves the
 -- connection and the HTTP of each call, not the work. The answers are
 -- matched to the calls by their ids, never by their places.
 --
@@ -190,8 +189,8 @@ finishBatch b answers = case b.readAnswers answers of
   Just (a, []) -> Right a
   _ -> Left (RpcMalformed "the answers do not match the calls")
 
--- | The error that the node gave, with its code and its message: a node
--- that warms up apart ('warmupCode').
+-- | The error that the node gave, with its code and its message. A node that
+-- is still warming up ('warmupCode') is told apart as 'RpcWarmingUp'.
 nodeError :: Int -> Text -> RpcError
 nodeError code message
   | code == warmupCode = RpcWarmingUp code message

@@ -751,9 +751,9 @@ deriveTaprootAddrs k =
 -- ('maxRedeemScriptSize'), so on Bitcoin coins sent to such an address could
 -- never be spent. For 16 to 20 keys, build a pay-to-witness-script-hash
 -- address from the redeem script with 'payToWitnessScriptAddress'. Bitcoin
--- Cash has no such address, and spends a longer redeem script since May
--- 2025, but the limit is the same there: this function gives no address for
--- 16 to 20 keys on any network.
+-- Cash has no such address, and spends a longer redeem script, but the
+-- limit is the same there: this function gives no address for 16 to 20 keys
+-- on any network.
 --
 -- Fails also when a key has no child: a key at depth 255 has no child at
 -- all. An extended public key that another party sent can be at depth 255,

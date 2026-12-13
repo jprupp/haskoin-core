@@ -54,9 +54,7 @@ buildMerkleRoot (t : ts)
 -- Each level is hashed in one call of 'doubleSHA256Pairs', which hashes
 -- eight pairs at once on a processor with AVX2 and without the SHA
 -- instructions. It allocates the 32 bytes of each new hash and the list of
--- each level, and nothing for the shape of the tree. A block of 2,000
--- transactions takes 2,000 hashes, where a tree of nodes would also build a
--- node for each of them, which the root does not need.
+-- each level, and nothing for the shape of the tree.
 --
 -- Every level is checked for two equal siblings, as Core does when it is
 -- asked for the mutation flag: equal pairs can appear above the leaves. The

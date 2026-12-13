@@ -15,7 +15,7 @@
 -- Portability : POSIX
 --
 -- The configuration file of a node, @bitcoin.conf@, read by the rules of
--- the node itself: Bitcoin Core 32.1 or Bitcoin Cash Node 29.2.0. It is
+-- the node itself: the pinned Bitcoin Core or Bitcoin Cash Node. It is
 -- pure: the bytes of a file go in, its options come out, and the questions
 -- that a client asks of them (which value of an option holds on a network,
 -- which network the file chooses) are answered as the node's own

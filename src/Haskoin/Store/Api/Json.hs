@@ -25,8 +25,7 @@
 -- The JSON of the store must not change by one byte. So every codec here is
 -- made of the encoder ('Data.Aeson.toEncoding' or 'marshalEncoding') and the
 -- parser ('Data.Aeson.parseJSON' or 'unmarshalValue') of its type, and only
--- the schema is written here, held to the encoder by a property test
--- (the section Schemas of warpy's DESIGN.md).
+-- the schema is written here, held to the encoder by a property test.
 --
 -- = How tight the schemas are
 --

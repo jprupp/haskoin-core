@@ -27,14 +27,8 @@
 -- 'doubleSHA256', 'doubleSHA256Pair', 'doubleSHA256Pairs', 'checkSum32',
 -- 'taggedHash' and the SHA-256 of 'addressHash', and so the ids of
 -- transactions and blocks, the Merkle root and the signature hashes,
--- Taproot's included, that are built on them. With the release build on an AMD Ryzen 9 3900X, the double
--- SHA-256 of 32, 64, 80 and 250 bytes and of 1 MB takes 148, 185, 181,
--- 281 ns and 0.46 ms, where the C code of crypton took 598, 825, 801,
--- 1,472 ns and 3.06 ms. A processor without the instructions takes the
--- portable implementation of the kernel (458, 641, 644, 1,210 ns and
--- 2.91 ms on the same machine): as fast as crypton's on long messages, and
--- faster on short ones, as it makes one foreign call where crypton's
--- interface makes three. The CHANGELOG has the other figures.
+-- Taproot's included, that are built on them. A processor without the
+-- instructions takes the portable implementation of the kernel.
 --
 -- The other hashes are crypton's: SHA-512, RIPEMD-160, SHA-1 and the HMACs
 -- ('hmac256' is HMAC-SHA256, with crypton's SHA-256 inside), which no hot
@@ -285,16 +279,12 @@ doubleSHA256 b =
 {-# SPECIALIZE doubleSHA256 :: ByteString -> Hash256 #-}
 
 -- | Two rounds of SHA-256 over two hashes written one after the other: the
--- parent of two nodes of a Merkle tree. A block of @n@ transactions takes
--- about @n@ of them, so a node computes one for nearly every transaction
--- that it downloads.
+-- parent of two nodes of a Merkle tree.
 --
 -- It is 'doubleSHA256' of the 64 bytes of the two hashes, but it copies them
 -- into the memory that it holds for the call instead of building them as a
--- 'ByteString' first, which would allocate a buffer of the default size,
--- about 15 kB, for each pair, and the garbage collector would then spend more
--- time on a block than the hashing. The only memory left on the heap is the
--- 32 bytes of the result.
+-- 'ByteString' first. The only memory left on the heap is the 32 bytes of the
+-- result.
 doubleSHA256Pair :: Hash256 -> Hash256 -> Hash256
 doubleSHA256Pair (Hash256 a) (Hash256 b) =
   Hash256 . unsafeDupablePerformIO $
@@ -311,14 +301,12 @@ doubleSHA256Pair (Hash256 a) (Hash256 b) =
 -- | 'doubleSHA256Pair' of each pair, in one call of the kernel: the parents
 -- of the nodes of one level of a Merkle tree.
 --
--- A processor with AVX2 and without the SHA instructions, such as the Intel
--- processors of most servers before 2021, hashes eight pairs at once, one in
--- each lane of its vector registers, and a level about four times as fast as
--- one pair after the other. With the SHA instructions the pairs are hashed
--- one after the other, and the call saves the cost of a foreign call and of
--- the memory for each pair. The pairs and their parents are copied through
--- memory held for the call; the only memory left on the heap is the 32
--- bytes of each parent.
+-- A processor with AVX2 and without the SHA instructions hashes eight pairs
+-- at once, one in each lane of its vector registers. With the SHA
+-- instructions the pairs are hashed one after the other, and the call saves
+-- the cost of a foreign call and of the memory for each pair. The pairs and
+-- their parents are copied through memory held for the call; the only memory
+-- left on the heap is the 32 bytes of each parent.
 doubleSHA256Pairs :: [(Hash256, Hash256)] -> [Hash256]
 doubleSHA256Pairs [] = []
 doubleSHA256Pairs pairs =
@@ -338,13 +326,9 @@ doubleSHA256Pairs pairs =
 
 -- | Memory for a digest of 32 bytes, held for the length of the call.
 --
--- 'sha256' and 'doubleSHA256' hash every transaction and every block
--- header that a program reads, most of them a few hundred bytes long. A
--- pure interface that allocates a context, copies it for every step and
--- copies the digest on its way to a 'ShortByteString', as that of crypton
--- does, costs more than the hashing of a short input: about 1.5 kB and
--- 400 ns for each hash. These functions write the digest here and copy it
--- once.
+-- 'sha256' and 'doubleSHA256' write the digest here and copy it once,
+-- instead of allocating a context and copying the digest on its way to a
+-- 'ShortByteString'.
 withDigest :: (Ptr Word8 -> IO a) -> IO a
 withDigest = allocaBytesAligned 32 16
 {-# INLINE withDigest #-}
@@ -377,9 +361,7 @@ addressHash b =
 -- SHA-256, read big-endian. It is read from the bytes directly rather than
 -- parsed, as it is part of every 'Haskoin.Address.Base58.encodeBase58Check'.
 --
--- The hash is 'doubleSHA256', which allocates only its result. Through the
--- pure interface of crypton the two rounds allocated about 3 kB, many times
--- the size of the payload that a Base58 string checks.
+-- The hash is 'doubleSHA256', which allocates only its result.
 checkSum32 :: (ByteArrayAccess b) => b -> CheckSum32
 checkSum32 b =
   CheckSum32 (Short.foldl' (\acc w -> acc `shiftL` 8 .|. fromIntegral w) 0 (Short.take 4 digest))
@@ -419,12 +401,9 @@ join512 (a, b) = Hash512 (toShort (a.get `app` b.get))
 -- made for one purpose can never be taken for one made for another.
 --
 -- It hashes with the kernel of "Haskoin.Crypto.Hash.Kernel", the message
--- after the two hashes of the tag without copying them together. A hash of
--- the tag costs about 100 nanoseconds, so there is no context with the tag
--- already hashed, only this function of the whole message. Give it the parts
--- of a message joined, as "Haskoin.Transaction.Taproot" does.
---
--- @since 4.0.0
+-- after the two hashes of the tag without copying them together. It takes the
+-- whole message: give it the parts of a message joined, as
+-- "Haskoin.Transaction.Taproot" does.
 taggedHash ::
   -- | the tag
   ByteString ->

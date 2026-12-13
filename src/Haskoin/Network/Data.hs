@@ -115,11 +115,11 @@ data Network = Network
 -- | Read a transaction as the reference node of the network reads it, from
 -- its raw bytes (@getrawtransaction@, @decoderawtransaction@, a block). On a
 -- network with SegWit this is the extended format of BIP 144, with its
--- marker, flag and witness. On a network without SegWit it is the old format
--- only: Bitcoin Cash Node has no witness format, so it reads the marker byte
--- as an input count of zero, and so does this function. Reading the old
--- format there also means that bytes from elsewhere cannot make a program
--- build witness stacks for Bitcoin Cash.
+-- marker, flag and witness. On a network without SegWit it is the format
+-- without witness only: Bitcoin Cash Node has no witness format, so it reads
+-- the marker byte as an input count of zero, and so does this function.
+-- Reading only that format there also means that bytes from elsewhere cannot
+-- make a program build witness stacks for Bitcoin Cash.
 getNetworkTx :: (MonadGet m) => Network -> m Tx
 getNetworkTx net
   | net.segWit = deserialize

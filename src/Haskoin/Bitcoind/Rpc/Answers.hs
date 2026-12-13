@@ -28,9 +28,8 @@
 --
 -- = Where the nodes differ
 --
--- Each difference below was seen in the answers of Bitcoin Core 32.1 and
--- Bitcoin Cash Node 29.2.0 on regtest, which the tests of this module read
--- (@data\/bitcoind\/@):
+-- Each difference below is in the answers of the pinned nodes on regtest,
+-- which the tests of this module read (@data\/bitcoind\/@):
 --
 -- * @warnings@ of @getblockchaininfo@ is a list of texts in Bitcoin Core
 --   and one text, empty when there is none, in Bitcoin Cash Node
@@ -195,7 +194,7 @@ data Verdict
         fee :: !Word64
       }
   | -- | it would not, with the reason as the node gives it, and the
-    -- details that both nodes add (absent in older releases)
+    -- details that both nodes add
     Rejected
       { txid :: !TxHash,
         reason :: !Text,
@@ -205,10 +204,10 @@ data Verdict
 
 -- | What @getnetworkinfo@ says of the node.
 data NetworkInfo = NetworkInfo
-  { -- | the release, as a number: 320100 for Bitcoin Core 32.1.0,
-    -- 29020000 for Bitcoin Cash Node 29.2.0
+  { -- | the release, as a number (the pinned Bitcoin Core gives 320100, the
+    -- pinned Bitcoin Cash Node 29020000)
     version :: !Int,
-    -- | the user agent, as @\/Satoshi:32.1.0\/@
+    -- | the user agent, as @\/Satoshi:VERSION\/@
     subversion :: !Text,
     protocolVersion :: !Int,
     -- | its peers

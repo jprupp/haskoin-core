@@ -5,6 +5,9 @@
 -- Maintainer  : jprupp@protonmail.ch
 -- Stability   : experimental
 -- Portability : POSIX
+--
+-- QuickCheck generators of keys, extended keys, derivation paths and
+-- signatures.
 module Haskoin.Util.Arbitrary.Keys where
 
 import Crypto.Secp256k1 hiding (sig)

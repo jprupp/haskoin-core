@@ -22,10 +22,9 @@
 -- A node that runs next to its user, in a container of the same machine, is
 -- best reached through a Unix socket: no port is open to the network, and
 -- the permissions of the file say who may connect. A node elsewhere is
--- reached over TCP. Neither Bitcoin Core 32.1 nor Bitcoin Cash Node 29.2
--- serves its JSON-RPC on a Unix socket (both refuse @-rpcbind=unix:…@), so
--- the RPC is reached over TCP only. Both publish ZeroMQ on a Unix socket
--- themselves.
+-- reached over TCP. Neither of the pinned nodes serves its JSON-RPC on a
+-- Unix socket (both refuse @-rpcbind=unix:…@), so the RPC is reached over
+-- TCP only. Both publish ZeroMQ on a Unix socket themselves.
 --
 -- = A connection that dies without closing
 --

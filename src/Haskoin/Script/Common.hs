@@ -141,10 +141,9 @@ data PushDataType
 --   constructors of their own: their bytes have no name on Bitcoin.
 -- * 'opName' gives the name that the reference node of a network prints.
 --
--- Separate types for each chain were rejected: they would add a network to
--- every parse of a script, for names alone. Which opcodes a chain enables, at
--- which height, and the bytes that make a Tapscript succeed at once belong to
--- an interpreter, which this library does not have.
+-- Which opcodes a chain enables, at which height, and the bytes that make a
+-- Tapscript succeed at once belong to an interpreter, which this library
+-- does not have.
 --
 -- An 'OP_PUSHDATA' must carry a payload that fits its 'PushDataType': at most
 -- 75 bytes for 'OPCODE', 255 for 'OPDATA1', 65535 for 'OPDATA2'. Serializing
@@ -279,13 +278,13 @@ data ScriptOp
   | OP_NOP8
   | OP_NOP9
   | OP_NOP10
-  | -- Bitcoin Cash Nov 2018 hard fork. Opcode 0xba is 'OP_CHECKSIGADD' in
+  | -- Bitcoin Cash only. Opcode 0xba is 'OP_CHECKSIGADD' in
     -- Tapscript (BIP 342), see the pattern synonym of that name.
     OP_CHECKDATASIG
   | OP_CHECKDATASIGVERIFY
-  | -- Bitcoin Cash May 2020 hard fork
+  | -- Bitcoin Cash only
     OP_REVERSEBYTES
-  | -- Bitcoin Cash May 2022 hard fork: native introspection, 0xc0 to 0xcd
+  | -- Bitcoin Cash: native introspection, 0xc0 to 0xcd
     OP_INPUTINDEX
   | OP_ACTIVEBYTECODE
   | OP_TXVERSION
@@ -300,7 +299,7 @@ data ScriptOp
   | OP_INPUTSEQUENCENUMBER
   | OP_OUTPUTVALUE
   | OP_OUTPUTBYTECODE
-  | -- Bitcoin Cash May 2023 hard fork: introspection of tokens, 0xce to 0xd3
+  | -- Bitcoin Cash: introspection of tokens, 0xce to 0xd3
     OP_UTXOTOKENCATEGORY
   | OP_UTXOTOKENCOMMITMENT
   | OP_UTXOTOKENAMOUNT
@@ -323,65 +322,65 @@ data ScriptOp
 pattern OP_CHECKSIGADD :: ScriptOp
 pattern OP_CHECKSIGADD = OP_CHECKDATASIG
 
--- | Opcode 0x65 as Bitcoin Cash names it: starts a loop (May 2026). It is
+-- | Opcode 0x65 as Bitcoin Cash names it: starts a loop. It is
 -- 'OP_VERIF' of Bitcoin, the same value.
 pattern OP_BEGIN :: ScriptOp
 pattern OP_BEGIN = OP_VERIF
 
--- | Opcode 0x66 as Bitcoin Cash names it: ends a loop (May 2026). It is
+-- | Opcode 0x66 as Bitcoin Cash names it: ends a loop. It is
 -- 'OP_VERNOTIF' of Bitcoin, the same value.
 pattern OP_UNTIL :: ScriptOp
 pattern OP_UNTIL = OP_VERNOTIF
 
--- | Opcode 0x7f as Bitcoin Cash names it: splits a byte string in two (May 2018). It is
+-- | Opcode 0x7f as Bitcoin Cash names it: splits a byte string in two. It is
 -- 'OP_SUBSTR' of Bitcoin, the same value.
 pattern OP_SPLIT :: ScriptOp
 pattern OP_SPLIT = OP_SUBSTR
 
--- | Opcode 0x80 as Bitcoin Cash names it: pads a number to a size (May 2018). It is
+-- | Opcode 0x80 as Bitcoin Cash names it: pads a number to a size. It is
 -- 'OP_LEFT' of Bitcoin, the same value.
 pattern OP_NUM2BIN :: ScriptOp
 pattern OP_NUM2BIN = OP_LEFT
 
--- | Opcode 0x81 as Bitcoin Cash names it: reads a byte string as a minimal number (May 2018). It is
+-- | Opcode 0x81 as Bitcoin Cash names it: reads a byte string as a minimal number. It is
 -- 'OP_RIGHT' of Bitcoin, the same value.
 pattern OP_BIN2NUM :: ScriptOp
 pattern OP_BIN2NUM = OP_RIGHT
 
--- | Opcode 0x89 as Bitcoin Cash names it: defines a function (May 2026). It is
+-- | Opcode 0x89 as Bitcoin Cash names it: defines a function. It is
 -- 'OP_RESERVED1' of Bitcoin, the same value.
 pattern OP_DEFINE :: ScriptOp
 pattern OP_DEFINE = OP_RESERVED1
 
--- | Opcode 0x8a as Bitcoin Cash names it: calls a function (May 2026). It is
+-- | Opcode 0x8a as Bitcoin Cash names it: calls a function. It is
 -- 'OP_RESERVED2' of Bitcoin, the same value.
 pattern OP_INVOKE :: ScriptOp
 pattern OP_INVOKE = OP_RESERVED2
 
--- | Opcode 0x8d as Bitcoin Cash names it: shifts a number left (May 2026). It is
+-- | Opcode 0x8d as Bitcoin Cash names it: shifts a number left. It is
 -- 'OP_2MUL' of Bitcoin, the same value.
 pattern OP_LSHIFTNUM :: ScriptOp
 pattern OP_LSHIFTNUM = OP_2MUL
 
--- | Opcode 0x8e as Bitcoin Cash names it: shifts a number right (May 2026). It is
+-- | Opcode 0x8e as Bitcoin Cash names it: shifts a number right. It is
 -- 'OP_2DIV' of Bitcoin, the same value.
 pattern OP_RSHIFTNUM :: ScriptOp
 pattern OP_RSHIFTNUM = OP_2DIV
 
--- | Opcode 0x98 as Bitcoin Cash names it: shifts a byte string left (May 2026). It is
+-- | Opcode 0x98 as Bitcoin Cash names it: shifts a byte string left. It is
 -- 'OP_LSHIFT' of Bitcoin, the same value.
 pattern OP_LSHIFTBIN :: ScriptOp
 pattern OP_LSHIFTBIN = OP_LSHIFT
 
--- | Opcode 0x99 as Bitcoin Cash names it: shifts a byte string right (May 2026). It is
+-- | Opcode 0x99 as Bitcoin Cash names it: shifts a byte string right. It is
 -- 'OP_RSHIFT' of Bitcoin, the same value.
 pattern OP_RSHIFTBIN :: ScriptOp
 pattern OP_RSHIFTBIN = OP_RSHIFT
 
 -- | The name that the reference node of a network gives an opcode, as its
--- @GetOpName@ does in @src\/script\/script.cpp@: Bitcoin Core 32.1 on the
--- Bitcoin networks, Bitcoin Cash Node 29.2.0 on the Bitcoin Cash networks. A
--- network and its testnets share their names. These are the names that the
+-- @GetOpName@ does in @src\/script\/script.cpp@: the pinned Bitcoin Core on
+-- the Bitcoin networks, the pinned Bitcoin Cash Node on the Bitcoin Cash
+-- networks. A network and its testnets share their names. These are the names that the
 -- @asm@ of a decoded script shows in the RPC of each node, so a program that
 -- prints scripts for one chain prints them as that chain does.
 --
@@ -588,12 +587,12 @@ instance Serial ScriptOp where
         | op == 0xb7 = return OP_NOP8
         | op == 0xb8 = return OP_NOP9
         | op == 0xb9 = return OP_NOP10
-        -- Bitcoin Cash Nov 2018 hard fork
+        -- Bitcoin Cash only
         | op == 0xba = return OP_CHECKDATASIG
         | op == 0xbb = return OP_CHECKDATASIGVERIFY
-        -- Bitcoin Cash May 2020 hard fork
+        -- Bitcoin Cash only
         | op == 0xbc = return OP_REVERSEBYTES
-        -- Bitcoin Cash May 2022 and May 2023 hard forks
+        -- Bitcoin Cash only: introspection
         | op == 0xc0 = return OP_INPUTINDEX
         | op == 0xc1 = return OP_ACTIVEBYTECODE
         | op == 0xc2 = return OP_TXVERSION
@@ -767,12 +766,12 @@ instance Serial ScriptOp where
     OP_NOP8 -> putWord8 0xb7
     OP_NOP9 -> putWord8 0xb8
     OP_NOP10 -> putWord8 0xb9
-    -- Bitcoin Cash Nov 2018 hard fork
+    -- Bitcoin Cash only
     OP_CHECKDATASIG -> putWord8 0xba
     OP_CHECKDATASIGVERIFY -> putWord8 0xbb
-    -- Bitcoin Cash May 2020 hard fork
+    -- Bitcoin Cash only
     OP_REVERSEBYTES -> putWord8 0xbc
-    -- Bitcoin Cash May 2022 and May 2023 hard forks
+    -- Bitcoin Cash only: introspection
     OP_INPUTINDEX -> putWord8 0xc0
     OP_ACTIVEBYTECODE -> putWord8 0xc1
     OP_TXVERSION -> putWord8 0xc2

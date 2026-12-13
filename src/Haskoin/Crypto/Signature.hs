@@ -15,8 +15,9 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- ECDSA signatures using secp256k1 curve. Uses functions from upstream secp256k1
--- library.
+-- ECDSA signatures using secp256k1 curve, and the Schnorr signatures of
+-- Bitcoin Cash, which 'verifyCashSchnorr' verifies. Uses functions from
+-- upstream secp256k1 library.
 module Haskoin.Crypto.Signature
   ( -- * Signatures
     signHash,
@@ -119,10 +120,10 @@ instance FromJSON Sig where
 -- * On Bitcoin it is a rule of the relay policy, one of the standard flags
 --   of Bitcoin Core. It is not a consensus rule, so a block may hold a
 --   signature with a high s.
--- * On Bitcoin Cash it is a consensus rule since November 2017, one of the
+-- * On Bitcoin Cash it is a consensus rule, one of the
 --   @MANDATORY_SCRIPT_VERIFY_FLAGS@ of Bitcoin Cash Node: no block holds an
---   ECDSA signature with a high s, and a node drops the peer that sends a
---   transaction with one.
+--   ECDSA signature with a high s, and a node refuses a transaction with
+--   one.
 --
 -- The decoders of this module do not apply the rule, and 'verifyHashSig'
 -- does not tell a high s from a low one. Check it with this function where
@@ -157,9 +158,8 @@ decodeStrictSig = importSig
 -- (@IsSchnorrSig@ in Bitcoin Cash Node). The node verifies it as one in
 -- @OP_CHECKSIG@, where an ECDSA signature fails, and takes no signature of
 -- that length in a multisig that has no field of bits. So no block of
--- Bitcoin Cash holds such an ECDSA signature, and a node drops the peer
--- that sends a transaction with one. On Bitcoin it is an ordinary
--- signature.
+-- Bitcoin Cash holds such an ECDSA signature, and a node refuses a
+-- transaction with one. On Bitcoin it is an ordinary signature.
 --
 -- The DER form has 6 bytes besides r and s, which mostly take 32 or 33
 -- bytes each. Here they take 58 together. The specification of the Schnorr
@@ -179,9 +179,8 @@ isCashSchnorrLength = (== 64) . BS.length . exportSig
 -- of a public key over a 32-byte digest. Any other length is 'False', also
 -- when the bytes hold the numbers of a valid signature.
 --
--- Bitcoin Cash has had these in @OP_CHECKSIG@ since May 2019, where a
--- signature of 64 bytes and the hash type byte is one, and most of its
--- wallets make them. They are not the Schnorr signatures of BIP 340,
+-- Bitcoin Cash has these in @OP_CHECKSIG@, where a signature of 64 bytes
+-- and the hash type byte is one, and most of its wallets make them. They are not the Schnorr signatures of BIP 340,
 -- which Taproot uses: the key is a full public key and not its x
 -- coordinate, the challenge is a plain SHA-256 of @r@, the compressed
 -- key and the digest, and @R@ is told from its negation by its y

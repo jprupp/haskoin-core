@@ -22,7 +22,8 @@
 -- Endpoints that return lists take a limit, an offset and a start, in a
 -- t'LimitsParam'. Results are ordered from newest to oldest.
 module Haskoin.Store.WebCommon
-  ( GetBlock (..),
+  ( startLimit,
+    GetBlock (..),
     GetBlocks (..),
     GetBlockRaw (..),
     GetBlockBest (..),
@@ -320,9 +321,13 @@ instance Param [Address] where
   encodeParam net = mapM (addrToText net)
   parseParam net = mapM (textToAddr net)
 
+-- | Numbers up to this are heights, and larger numbers times, in a start.
+startLimit :: Integer
+startLimit = 1230768000
+
 -- | Where a page of results starts. In URLs it is a transaction hash, a block
--- height, or a Unix timestamp. Numbers up to 1230768000 are heights and larger
--- ones are timestamps.
+-- height, or a Unix timestamp. Numbers up to 'startLimit' are heights and
+-- larger ones are timestamps.
 data StartParam
   = -- | start at a transaction
     StartParamHash {hash :: Hash256}
@@ -338,10 +343,10 @@ instance Param StartParam where
     case p of
       StartParamHash h -> return [txHashToHex (TxHash h)]
       StartParamHeight h -> do
-        guard $ h <= 1230768000
+        guard $ toInteger h <= startLimit
         return [cs $ show h]
       StartParamTime t -> do
-        guard $ t > 1230768000
+        guard $ toInteger t > startLimit
         return [cs $ show t]
   parseParam _net [s] =
     parseHash <|> parseHeight <|> parseUnix
@@ -352,11 +357,11 @@ instance Param StartParam where
         return $ StartParamHash x
       parseHeight = do
         x <- natural s
-        guard $ x <= 1230768000
+        guard $ toInteger x <= startLimit
         return $ StartParamHeight x
       parseUnix = do
         x <- bounded s
-        guard $ x > 1230768000
+        guard $ toInteger x > startLimit
         return $ StartParamTime x
   parseParam _net _ = Nothing
 

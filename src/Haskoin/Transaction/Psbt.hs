@@ -40,7 +40,7 @@
 --
 -- __The order of the rules.__ Where the BIPs decide, the module does what
 -- they say. Where they are silent or leave a choice open, it does what
--- Bitcoin Core does, checked against Bitcoin Core 32.1 on regtest. Where
+-- Bitcoin Core does, checked against the pinned node on regtest. Where
 -- neither decides, it takes the safer choice for the user. The few places
 -- where it does not do as Bitcoin Core are named where they are: in
 -- 'decodePsbt', 'signPsbt', 'finalizePsbt', 'combinePsbt',

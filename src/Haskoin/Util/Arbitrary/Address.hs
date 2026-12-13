@@ -8,6 +8,8 @@
 -- Maintainer  : jprupp@protonmail.ch
 -- Stability   : experimental
 -- Portability : POSIX
+--
+-- QuickCheck generators of addresses, for each kind and for each network.
 module Haskoin.Util.Arbitrary.Address where
 
 import qualified Data.ByteString as B

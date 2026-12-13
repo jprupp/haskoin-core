@@ -5,6 +5,8 @@
 -- Maintainer  : jprupp@protonmail.ch
 -- Stability   : experimental
 -- Portability : POSIX
+--
+-- QuickCheck generators of hashes and checksums.
 module Haskoin.Util.Arbitrary.Crypto where
 
 import Haskoin.Crypto.Hash

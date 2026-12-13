@@ -8,6 +8,9 @@
 -- Maintainer  : jprupp@protonmail.ch
 -- Stability   : experimental
 -- Portability : POSIX
+--
+-- QuickCheck generators of blocks, block headers and block hashes. A block
+-- holds transactions of the kind its network allows.
 module Haskoin.Util.Arbitrary.Block where
 
 import Haskoin.Block

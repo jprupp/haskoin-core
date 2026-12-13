@@ -12,7 +12,7 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Types to represent segregated witness data and auxilliary functions to
+-- Types to represent segregated witness data and auxiliary functions to
 -- manipulate it.  See [BIP 141](https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki)
 -- and [BIP 143](https://github.com/bitcoin/bips/blob/master/bip-0143.mediawiki) for
 -- details.
@@ -44,17 +44,13 @@ import Haskoin.Transaction.Common
 import Haskoin.Util.Marshal
 
 -- | Test if a 'ScriptOutput' is P2WPKH or P2WSH
---
--- @since 0.11.0.0
 isSegwit :: ScriptOutput -> Bool
 isSegwit = \case
   PayWitnessPKHash {} -> True
   PayWitnessScriptHash {} -> True
   _ -> False
 
--- | High level represenation of a (v0) witness program
---
--- @since 0.11.0.0
+-- | High level representation of a (v0) witness program
 data WitnessProgram
   = P2WPKH WitnessProgramPKH
   | P2WSH WitnessProgramSH
@@ -62,8 +58,6 @@ data WitnessProgram
   deriving (Eq, Show)
 
 -- | Encode a witness program
---
--- @since 0.11.0.0
 toWitnessStack :: Network -> WitnessProgram -> WitnessStack
 toWitnessStack net = \case
   P2WPKH (WitnessProgramPKH sig key) ->
@@ -74,8 +68,6 @@ toWitnessStack net = \case
     mempty
 
 -- | High level representation of a P2WPKH witness
---
--- @since 0.11.0.0
 data WitnessProgramPKH = WitnessProgramPKH
   { signature :: !TxSignature,
     key :: !PublicKey
@@ -83,8 +75,6 @@ data WitnessProgramPKH = WitnessProgramPKH
   deriving (Eq, Show)
 
 -- | High-level representation of a P2WSH witness
---
--- @since 0.11.0.0
 data WitnessProgramSH = WitnessProgramSH
   { stack :: ![ByteString],
     script :: !Script
@@ -92,8 +82,6 @@ data WitnessProgramSH = WitnessProgramSH
   deriving (Eq, Show)
 
 -- | Calculate the witness program from the transaction data
---
--- @since 0.11.0.0
 viewWitnessProgram ::
   Network ->
   ScriptOutput ->
@@ -120,26 +108,23 @@ viewWitnessProgram net so witness = case so of
 -- The caller only has 'encodeOutput' of the value returned here to hash
 -- and to sign, as 'Haskoin.Transaction.Builder.verifyStdInput' does. So a
 -- witness script that 'encodeOutput' would write back as other bytes is
--- refused, as 'decodeInput' refuses such a redeem script. If one was read,
--- a spend would verify although its witness script is not the one the coin
--- commits to: the hash and the digest are taken on the script written
--- back, which is the one of the coin. By consensus the hash of the bytes
--- in the witness must be the witness program (BIP 141), so no block holds
--- that spend.
+-- refused, as 'decodeInput' refuses such a redeem script. Otherwise a spend
+-- would verify although its witness script is not the one the coin commits
+-- to, because the hash and the digest are taken on the script written back.
+-- By consensus the hash of the bytes in the witness must be the witness
+-- program (BIP 141), so no block holds such a spend.
 --
--- The script this is about is a multisig whose keys are not direct pushes.
--- 'decodeOutput' does not read it, so it is refused before this check. The
--- check stays, so that a template that 'decodeOutput' learns later cannot
--- bring the fault back. The one script it still refuses by itself is a
--- data carrier whose data is not pushed in the shortest way, which is no
--- witness script that is read here anyway.
+-- The scripts this applies to are multisig scripts whose keys are not direct
+-- pushes. 'decodeOutput' does not read them, so they are refused before this
+-- check. The check stays, so that a template that 'decodeOutput' learns
+-- later cannot let them through. The one script 'decodeOutput' still refuses
+-- by itself is a data carrier whose data is not pushed in the shortest way,
+-- which is never a witness script that is read here.
 --
 -- The cost: the spend of a coin that does commit to such a multisig script
 -- is not read here, although a block may hold it. Nodes do not relay that
 -- spend (the @MINIMALDATA@ rule of the relay policy), and the signer of
 -- this library cannot make it.
---
--- @since 0.11.0.0
 decodeWitnessInput ::
   Network ->
   WitnessProgram ->
@@ -166,8 +151,6 @@ decodeWitnessInput net = \case
   EmptyWitnessProgram -> Left "decodeWitnessInput: Empty witness program"
 
 -- | Create the witness program for a standard input
---
--- @since 0.11.0.0
 calcWitnessProgram ::
   Network ->
   ScriptOutput ->
@@ -190,8 +173,6 @@ calcWitnessProgram net so si = case (so, si) of
       P2WSH . WitnessProgramSH (simpleInputStack net i) <$> encodeOutput o
 
 -- | Create the witness stack required to spend a standard P2WSH input
---
--- @since 0.11.0.0
 simpleInputStack :: Network -> SimpleInput -> [ByteString]
 simpleInputStack net = \case
   SpendPK sig -> [f sig]

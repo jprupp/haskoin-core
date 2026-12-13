@@ -27,8 +27,8 @@
 --
 -- = JSON, and its content type
 --
--- The store answers this API as @application\/json; charset=utf-8@, and
--- most of its native API as @application\/json@; the answers here say so
+-- This API answers as @application\/json; charset=utf-8@, and most of the
+-- native API as @application\/json@; the answers here say so
 -- ('Haskoin.Store.Api.Common.utf8JsonAnswer'). @rawtx@ and
 -- @rawblock@ answer hexadecimal text instead when asked, so their answer is
 -- one of two ('Warpy.Response.choice'), which the client tells apart by the
@@ -37,10 +37,9 @@
 -- = Under POST
 --
 -- @multiaddr@, @balance@, @unspent@ and @export-history@ are also answered
--- under @POST@, with their parameters in a form, as the store answers them
+-- under @POST@, with their parameters in a form
 -- ('Haskoin.Store.Api.Docs.postedAs'), and the documentation gives those
--- operations the names and words of the store's @swagger.yaml@, such as
--- @postBinfoBalance@.
+-- operations names of their own, such as @postBinfoBalance@.
 module Haskoin.Store.Api.Binfo
   ( -- * The whole API
     binfoApi,

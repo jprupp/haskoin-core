@@ -67,8 +67,8 @@ type KeyIndex = Word32
 --
 -- The constructor is not exported, so a value of this type is always in
 -- range, and the functions that take one (the path builders, the
--- derivations of one step, @cycleIndex@) have no index to refuse. There are
--- three ways to get one:
+-- derivations of one step) have no index to refuse. There are three ways
+-- to get one:
 --
 -- * 'idx' for a constant, checked by the compiler: @idx 44@.
 --
@@ -80,13 +80,8 @@ type KeyIndex = Word32
 --
 -- 'fromPathIndex' gives the number back.
 --
--- There is no 'Num' instance, on purpose. A bare literal such as @44@ of a
--- type of one's own goes through 'fromInteger' at run time, so the compiler
--- cannot check it: an index of 2^31 or more would have to throw, or wrap
--- around. A wrapped index is the worse of the two, as it silently names
--- another key, and a hardened index written with its hard bit, such as
--- @0x8000002c@ for @44'@, is an easy mistake to make. Without 'Num', every
--- constant goes through 'idx' and every run-time value through 'pathIndex',
+-- There is no 'Num' instance: every constant goes through 'idx' and every
+-- run-time value through 'pathIndex', so no index out of range is ever made
 -- and nothing throws. There is no 'Enum' instance either, whose 'succ' and
 -- 'toEnum' throw.
 --

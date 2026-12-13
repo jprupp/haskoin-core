@@ -72,11 +72,7 @@ btc =
 
 -- | Testnet3 for Bitcoin SegWit network. Deprecated: use 'btcTest4'.
 --
--- Bitcoin Core has deprecated testnet3 in favour of testnet4, whose BIP94
--- rules stop the storms of minimum-difficulty blocks that made testnet3 hard
--- to use. This value stays, still in 'allNets' and found by 'netByName', so
--- that code reading old testnet3 data keeps working, and will be removed in a
--- later major version.
+-- It stays in 'allNets' and is found by 'netByName'.
 btcTest :: Network
 btcTest =
   Network
@@ -238,13 +234,13 @@ bchTest4 =
 
 -- | Chipnet for Bitcoin Cash network: the test network on which Bitcoin Cash
 -- Node (@-chipnet@, chain name @chip@) turns the next upgrade on six months
--- early, on 15 November 2026 12:00 UTC for the upgrade of May 2027.
+-- early.
 --
 -- It began as a fork of testnet4 and shares its genesis block, its network
 -- magic and its disk magic, so none of these tells the two apart: the name
 -- of the chain that a node gives does. The ports are its own, 48333 for peers
 -- and 48332 for RPC. Its 'fasterBlocksTime' is the activation time of Bitcoin
--- Cash Node 29.2.0 for chipnet (@upgrade2027ActivationTime@ of
+-- Cash Node for chipnet (@upgrade2027ActivationTime@ of
 -- @chainparams.cpp@), six months before that of the other networks.
 bchChip :: Network
 bchChip =
@@ -255,7 +251,7 @@ bchChip =
 
 -- | Testnet3 for Bitcoin Cash network.
 --
--- Bitcoin Cash Node 29.2.0 supports testnet3 without a deprecation notice,
+-- Bitcoin Cash Node supports testnet3 without a deprecation notice,
 -- unlike Bitcoin Core, so this network is not deprecated. 'bchTest4' is the
 -- smaller test network, with blocks of 2 MB.
 --

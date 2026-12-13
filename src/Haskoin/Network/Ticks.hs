@@ -47,14 +47,11 @@
 -- is enough to say where a chain switched, and why a search by halves
 -- finds it.
 --
--- = Why not ask the node
+-- = Where the ticks come from
 --
--- The specification recommends that nodes give the tick of each block in
--- their answers (@ticks@ of @getblockheader@). Bitcoin Cash Node 29.2.0
--- does not, and a program that reads the node's block files, as
--- haskoin-store's bootstrap does, has the headers and not the answers.
--- The times of the headers are all that is needed, and they are the same
--- for every reader of the chain.
+-- The pinned Bitcoin Cash Node does not give the tick of each block in its
+-- answers (@ticks@ of @getblockheader@), so this module computes it from the
+-- times of the headers, which are the same for every reader of the chain.
 --
 -- = What this is not
 --

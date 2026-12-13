@@ -180,8 +180,8 @@ sigHashForkId = SigHash (sigHashFlagValue SIGHASH_FORKID)
 sigHashAnyoneCanPay :: SigHash
 sigHashAnyoneCanPay = SigHash (sigHashFlagValue SIGHASH_ANYONECANPAY)
 
--- | SIGHASH_UTXOS of Bitcoin Cash as a byte: the flag that came with
--- CashTokens, which the library does not sign with ('txSigHashCashToken').
+-- | SIGHASH_UTXOS of Bitcoin Cash as a byte: the flag of CashTokens,
+-- which the library does not sign with ('txSigHashCashToken').
 -- It is no t'SigHashFlag', so that a hash type made of the flags is one the
 -- library computes.
 sigHashUtxos :: SigHash
@@ -443,7 +443,7 @@ txSigHashForkIdWith ::
 txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 
 -- | 'txSigHashForkId' for a coin of Bitcoin Cash that holds tokens
--- (CashTokens, CHIP-2022-02, since May 2023). The digest of such a coin
+-- (CashTokens, CHIP-2022-02). The digest of such a coin
 -- also covers its token prefix, the bytes that 'splitTokenPrefix' takes off
 -- the front of its output script, which go in right before the script.
 -- With an empty prefix this is 'txSigHashForkId'.
@@ -477,8 +477,8 @@ txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 -- @src\/script\/sighashtype.h@), with the fork id flag 0x40 always, and
 -- either 'SIGHASH_ANYONECANPAY' (0x80) or @SIGHASH_UTXOS@ (0x20), not both
 -- (@CheckSighashEncoding@ of @src\/script\/sigencoding.cpp@). Those are
--- 0x41, 0x42, 0x43, 0xc1, 0xc2 and 0xc3, and since May 2023 0x61, 0x62 and
--- 0x63. @SIGHASH_UTXOS@ adds, after @hashPrevouts@, the hash of every coin
+-- 0x41, 0x42, 0x43, 0xc1, 0xc2 and 0xc3, and with @SIGHASH_UTXOS@ 0x61,
+-- 0x62 and 0x63. @SIGHASH_UTXOS@ adds, after @hashPrevouts@, the hash of every coin
 -- that the transaction spends, each written as an output with its token
 -- prefix (@GetUtxosHash@), so that a signature commits to all of them,
 -- tokens included.
@@ -489,9 +489,7 @@ txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 -- a hash type without the fork id flag, which no node takes. Leaving
 -- @SIGHASH_UTXOS@ out costs a wallet nothing, since a signature without it
 -- spends a coin that holds tokens as well; only contracts that look at the
--- other coins want it. To add it, the shared hashes would need the coins of
--- every input, as t'Haskoin.Transaction.Taproot.TaprootTxHashes' does for
--- Taproot. 'isSigHashUnknown' counts the flag as undefined, so
+-- other coins want it. 'isSigHashUnknown' counts the flag as undefined, so
 -- 'decodeTxSig', the signer and the verifiers of the library refuse such a
 -- signature too.
 --
@@ -644,8 +642,8 @@ splitTokenPrefix bytes = case splitTokenData bytes of
 -- transaction inputs are of type t'TxSignature'.
 --
 -- This is the form of a signature that nodes relay. The binary and JSON
--- forms, and 'decodeTxSig', apply the three signature rules of the standard
--- script flags of Bitcoin Core, and two rules of the network:
+-- forms, and 'decodeTxSig', apply these rules, the first three from the
+-- standard script flags of Bitcoin Core and the last two from the network:
 --
 -- * @DERSIG@: strict DER, as BIP 66 defines it, with r and s between 1 and
 --   the curve order minus 1.
@@ -662,10 +660,10 @@ splitTokenPrefix bytes = case splitTokenData bytes of
 --
 -- Nothing may follow the hash type byte.
 --
--- On Bitcoin only the first rule is a consensus rule, and only since BIP 66.
--- A block can therefore hold signatures that do not decode: one with a high
--- S, one with an undefined hash type byte, and, before BIP 66 activated, one
--- in a looser DER form. An input with such a signature fails
+-- On Bitcoin only the first rule is a consensus rule. A block can therefore
+-- hold signatures that do not decode: one with a high S, one with an
+-- undefined hash type byte, and, from before BIP 66, one in a looser DER
+-- form. An input with such a signature fails
 -- 'Haskoin.Script.Standard.decodeInput', and has no
 -- 'Haskoin.Address.inputAddress'. This type is not a parser for the whole
 -- chain history. 'Haskoin.Crypto.Signature.decodeStrictSig' reads a
@@ -681,7 +679,7 @@ splitTokenPrefix bytes = case splitTokenData bytes of
 -- Such an ECDSA signature exists: its r and s take 58 bytes together, where
 -- they mostly take 64 or 65. It verifies as ECDSA, and no block of Bitcoin
 -- Cash holds it, so to read it as a good signature is to call valid a
--- transaction that a node refuses and drops its peer for. The specification
+-- transaction that a node refuses. The specification
 -- of the Schnorr signatures of Bitcoin Cash gives one chance in 2^49 of
 -- making one by accident, but a computer makes one on purpose in a minute.
 -- On Bitcoin it is an ordinary signature, and it decodes. 'encodeTxSig'

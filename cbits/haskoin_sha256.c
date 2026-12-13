@@ -1,6 +1,6 @@
 /*
- * SHA-256 as FIPS 180-4 defines it, with two implementations of its
- * compression function: the SHA instructions of x86-64 and plain C.
+ * SHA-256 as FIPS 180-4 defines it, with three implementations of its
+ * compression function: the SHA instructions of x86-64, plain C and AVX2.
  * haskoin_sha256.h says why and how to use it.
  *
  * The padding, the contexts and the double hash are written once, over a
@@ -77,8 +77,7 @@ static uint32_t small_sigma1(uint32_t x) { return rotr(x, 17) ^ rotr(x, 19) ^ x 
 /* Ch and Maj of the standard, (x & y) ^ (~x & z) and
  * (x & y) ^ (x & z) ^ (y & z), in forms with fewer operations that give the
  * same bits: with the rounds below they make the portable implementation
- * as fast as that of crypton, which the forms of the standard left 10%
- * behind on long messages. */
+ * fast. */
 static uint32_t choose(uint32_t x, uint32_t y, uint32_t z) { return z ^ (x & (y ^ z)); }
 static uint32_t majority(uint32_t x, uint32_t y, uint32_t z) { return (x & y) | (z & (x | y)); }
 

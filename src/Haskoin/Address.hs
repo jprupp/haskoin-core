@@ -791,9 +791,8 @@ p2shP2wpkhAddr net h = do
 --
 -- The function takes no network, and the limit is the same on all of them.
 -- On Bitcoin Cash it is stricter than the network, which spends a redeem
--- script of up to 9,997 bytes since May 2025: the library gives no address
--- for a multisig of 16 to 20 keys there. 'maxRedeemScriptSize' has the
--- reason.
+-- script of up to 9,997 bytes: the library gives no address for a multisig
+-- of 16 to 20 keys there. 'maxRedeemScriptSize' has the reason.
 --
 -- Also fails for a value that 'encodeOutput' cannot write, such as a multisig
 -- that requires more signatures than it has keys.
@@ -999,7 +998,7 @@ outputAddress net =
 -- writes, so for a decoded input this is the hash of the redeem script bytes
 -- of the input. There is no address for a redeem script above
 -- 'maxRedeemScriptSize' bytes. On Bitcoin no valid input can carry one. On
--- Bitcoin Cash a valid input can, since May 2025, and this function still
+-- Bitcoin Cash a valid input can, and this function still
 -- gives no address for it: the library keeps one limit on every network.
 -- The function does not look at the output being spent, so it is a guess
 -- that a caller should confirm against that output when it has it.

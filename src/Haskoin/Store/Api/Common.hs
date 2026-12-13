@@ -133,9 +133,9 @@ unknownLimits :: ApiLimits
 unknownLimits = ApiLimits Nothing Nothing Nothing Nothing
 
 -- | The parameters of a page of results, @limit@, @offset@ and @height@ (the
--- start), as the store reads them; whether its items are full
+-- start), as the store reads them. The flag says whether its items are full
 -- transactions, which have a maximum of their own. The client leaves out an
--- offset of zero, as the store's client does.
+-- offset of zero.
 pageRequest :: ApiLimits -> Bool -> Request LimitsParam LimitsParam
 pageRequest lims full =
   LimitsParam
@@ -160,10 +160,9 @@ pageRequest lims full =
 noTxRequest :: (i -> NoTx) -> Request i NoTx
 noTxRequest sel = explained notxParamDoc (\c -> defaulted "notx" (NoTx False) c sel) noTxCodec
 
--- | The type of the addresses of an extended public key, as the store's
--- routes of extended keys read it: as 'deriveCodec' writes it and refuses,
--- but read on a network without SegWit as legacy whatever the text names,
--- as the store's @readDerive@ does.
+-- | The type of the addresses of an extended public key, as the routes of
+-- extended keys read it: as 'deriveCodec' writes it and refuses, but read on
+-- a network without SegWit as legacy whatever the text names.
 xPubDeriveCodec :: Network -> Codec DeriveType
 xPubDeriveCodec net = c {parse = parseIt}
   where
@@ -192,14 +191,12 @@ listAnswer = jsonList
 rawAnswer :: Json w -> Response (Stream ByteString)
 rawAnswer w = jsonStream w (InField "result" HexString)
 
--- | An answer in JSON as the store writes it with its helper
--- @streamEncoding@: as @application\/json; charset=utf-8@. The store chose
--- the content type by the helper that wrote an answer, not by the API: every
--- endpoint of Blockchain.info used that helper, and so did the two of the
--- double-spend proofs, which are native; its other native endpoints write
--- @application\/json@ ('jsonAnswer'). So the endpoint of an answer says
--- which helper the store wrote it with, and the bytes of the header are the
--- store's.
+-- | An answer in JSON with the content type
+-- @application\/json; charset=utf-8@. Every endpoint of Blockchain.info
+-- answers so, and so do the two endpoints of the double-spend proofs, which
+-- are native. The other native endpoints answer @application\/json@
+-- ('jsonAnswer'). So the endpoint of an answer says which content type it
+-- has.
 utf8JsonAnswer :: Json o -> Response o
 utf8JsonAnswer = withContentType utf8Json . json
 
@@ -208,7 +205,7 @@ utf8JsonAnswer = withContentType utf8Json . json
 utf8ListAnswer :: Json a -> Response (Stream a)
 utf8ListAnswer = withContentType utf8Json . jsonList
 
--- | The content type of the store's @streamEncoding@.
+-- | The content type @application\/json; charset=utf-8@.
 utf8Json :: ByteString
 utf8Json = "application/json; charset=utf-8"
 

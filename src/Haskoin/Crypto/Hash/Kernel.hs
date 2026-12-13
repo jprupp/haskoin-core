@@ -11,16 +11,12 @@
 -- SHA-256, and the double SHA-256 that gives the ids of Bitcoin, from the
 -- SHA-256 kernel in C of this package, @cbits\/haskoin_sha256.c@.
 --
--- = Why a kernel of its own
+-- = The kernel
 --
 -- Bitcoin hashes nearly everything with SHA-256, most of it twice: the id of
 -- every transaction and block header, every node of a Merkle tree, every
--- signature hash. The @crypton@ library, which the rest of this package uses
--- for its other hashes, has only a portable implementation of SHA-256 in C.
--- Most x86-64 processors made since 2017 or so (AMD Zen, Intel from Ice Lake
--- and the Atoms before it) have instructions that compute SHA-256, and with
--- them a hash takes a fifth of the time or less. The kernel has an
--- implementation with those instructions, one in plain C, and one with AVX2
+-- signature hash. The kernel has three implementations: one with the SHA
+-- instructions of the x86-64 processor, one in plain C, and one with AVX2
 -- that hashes eight messages at once for a processor without the SHA
 -- instructions. It asks the processor once, at the first hash, which it can
 -- run.
@@ -28,9 +24,7 @@
 -- The instructions are used through a function attribute, not a compiler
 -- flag: the same program runs on any x86-64 processor, and takes the
 -- portable implementation where the instructions are missing. On any other
--- architecture only the portable implementation is compiled. An
--- implementation for the SHA instructions of 64-bit ARM would be the next
--- step, and is not written yet.
+-- architecture only the portable implementation is compiled.
 --
 -- 'Haskoin.Crypto.Hash.sha256', 'Haskoin.Crypto.Hash.doubleSHA256' and
 -- 'Haskoin.Crypto.Hash.doubleSHA256Pair' hash with this kernel, so most
@@ -54,8 +48,7 @@
 -- thread that needs it waits. A message of 'largeMessage' bytes or more, a
 -- piece of that size, or a batch of messages that make that many bytes in
 -- all, is hashed with a @safe@ call, which lets them go on: the wait is then
--- at most the time of one 'largeMessage' (about 30 microseconds with the SHA
--- instructions, 200 without), whatever the size of the message.
+-- at most the time of one 'largeMessage', whatever the size of the message.
 --
 -- A @safe@ call needs the memory of the message not to move while it runs.
 -- The memory of a strict 'ByteString' never moves, and neither does that of
@@ -113,10 +106,9 @@ import System.IO.Unsafe (unsafeDupablePerformIO)
 -- transactions of a block or the nodes of one level of a Merkle tree, can go
 -- through the compression function of SHA-256 together. A processor without
 -- the SHA instructions but with AVX2 hashes eight of them at once, one in
--- each lane of its 256-bit registers, three to four times as fast as one
--- after the other. With the SHA instructions one message at a time is faster
--- still, and these functions then hash each message in turn, in one foreign
--- call for all of them.
+-- each lane of its 256-bit registers. With the SHA instructions one message
+-- at a time is faster still, and these functions then hash each message in
+-- turn, in one foreign call for all of them.
 
 -- $memory
 -- The hashes of memory that a program holds itself, for a binding that
@@ -200,9 +192,9 @@ doubleSha256PairsInto input pairs output =
 
 -- | The size from which a message, or a piece of one, is hashed with a
 -- @safe@ foreign call, which lets the garbage collector run: 64 KiB. A
--- @safe@ call costs about 100 nanoseconds more than an @unsafe@ one, a
--- fraction of a percent of the hash of 64 KiB, and an @unsafe@ call of
--- that size holds up the other threads for a time that no program notices.
+-- @safe@ call costs a fraction of a percent of the hash of 64 KiB, and an
+-- @unsafe@ call of that size holds up the other threads for a time that no
+-- program notices.
 largeMessage :: Int
 largeMessage = 65536
 

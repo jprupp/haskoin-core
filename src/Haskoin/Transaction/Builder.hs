@@ -686,9 +686,7 @@ mergeTxs net txs os = case txs of
         -- No digest commits to an input script, so the hashes of the
         -- first transaction hold for all of them
         let merged = mergedInput (txSigHashes tx)
-            -- A left fold, and not 'mapM', which keeps a stack frame for
-            -- each input while it works on the next ones: a call into
-            -- libsecp256k1 takes longer on a deep stack
+            -- A left fold, so that the stack stays shallow
             next done item = (: done) <$> merged item
         inputs <- foldM next [] (zip4 [0 ..] tx.inputs (coinsOf tx) scriptsByInput)
         return tx {inputs = reverse inputs}
@@ -822,8 +820,8 @@ mergeScripts net sigHashes so val tokens i scripts = do
 -- which Bitcoin Core relays an input, which are stricter than those of a
 -- block. It does not answer 'True' for an input that no block can
 -- contain, nor for one that a block may hold and that nodes do not relay:
--- 'verifyStdInput' lists them. A caller that hands a transaction to its
--- peers needs that answer, and a miner is the only one who can use the
+-- 'verifyStdInput' lists them. A caller that sends a transaction to the
+-- network needs that answer, and a miner is the only one who can use the
 -- other.
 --
 -- 'True' is still no promise that nodes relay the transaction. The relay
@@ -922,7 +920,7 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 --   'decodeWitnessInput' refuses it.
 -- * A redeem script is at most 'maxRedeemScriptSize' bytes, and a witness
 --   script at most 'maxWitnessScriptSize'. On Bitcoin Cash a block can
---   contain a longer redeem script since May 2025, and the answer is
+--   contain a longer redeem script, and the answer is
 --   'False' for it all the same: 'maxRedeemScriptSize' has the reason.
 -- * A multisig of Taproot has at most 999 keys, the limit of @multi_a@ in
 --   BIP 387. The stack holds at most 1000 items after each opcode (BIP
@@ -939,7 +937,7 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 --   ECDSA signature, and the answer is 'True' for it.
 --
 -- The answer is not 'True' either for an input that a block may hold and
--- that nodes do not relay. The rules are those by which Bitcoin Core 32.1
+-- that nodes do not relay. The rules are those by which the pinned node
 -- relays an input: @STANDARD_SCRIPT_VERIFY_FLAGS@ and @IsWitnessStandard@.
 -- They are:
 --
@@ -977,9 +975,8 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 -- one who has a miner to hand it to. The answer here is 'False' for it:
 -- 'judgeInputs' tells such an input, 'InputUndecided', from a forged one.
 --
--- 'True' is still no promise that nodes relay the transaction: the relay
--- policy also has rules on the whole transaction, such as its size, its
--- fee and its outputs, that are not looked at here.
+-- 'True' is still no promise that nodes relay the transaction: see
+-- 'verifyStdTx'.
 verifyStdInput :: Network -> Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Int -> Bool
 verifyStdInput net tx coins = verifyInput net (spentCoins tx coins)
 
@@ -1173,7 +1170,7 @@ data InputVerdict
     -- valid token prefix ('splitTokenData'). No node takes the
     -- transaction: it is the rule @bad-txns-vin-tokenprefix@ of
     -- @CheckTxTokens@ (@src\/consensus\/tokens.cpp@ of Bitcoin Cash Node),
-    -- a rule of the chain since CashTokens (May 2023)
+    -- a rule of the chain since CashTokens
     InputBadTokenPrefix
   | -- | neither: a script that is not run here, a coin that was not
     -- given, a hash type other than all, an encoding that is not read,
@@ -1185,7 +1182,17 @@ data InputVerdict
 
 -- | Judge each input of a transaction, given the output it spends, in
 -- order, as it is in the transaction that made it: 'Nothing' for one that
--- is not known.
+-- is not known. Each input gets one 'InputVerdict', without a script being
+-- run:
+--
+-- * 'InputVerified': the input is of a standard kind and its signatures
+--   verify.
+-- * 'InputForged': the input spends a coin of a simple kind and its
+--   signature or key does not open the coin, so no node takes the
+--   transaction.
+-- * 'InputBadTokenPrefix': on Bitcoin Cash, the coin can be spent by no
+--   transaction, because its token prefix is invalid.
+-- * 'InputUndecided': none of these. The question is left to a node.
 --
 -- 'verifyStdTx' answers 'False' both for a forged signature and for a
 -- script it does not read. To refuse a transaction before sending it,
@@ -1207,14 +1214,12 @@ data InputVerdict
 -- does: any form of push, a signature with a high S, a hybrid key. So it
 -- is not trusted to say that an input is good. On a network without a
 -- fork id, 'InputVerified' is the answer of 'verifyStdInput' and of
--- nothing else.
--- An input whose signature verifies and that 'verifyStdInput' refuses is
--- 'InputUndecided' there: one that a block may hold and that nodes do not
--- relay, such as a high S, a longer push or an uncompressed key in a
--- SegWit input, and one that no block holds, such as a witness
--- program nested in a script hash that is not pushed by its length (BIP
--- 141). The other way, a guard in the second reading for each such form,
--- lets a form that was forgotten pass as verified.
+-- nothing else. An input whose signature verifies and that
+-- 'verifyStdInput' refuses is 'InputUndecided' there: one that a block may
+-- hold and that nodes do not relay, such as a high S, a longer push or an
+-- uncompressed key in a SegWit input, and one that no block holds, such as
+-- a witness program nested in a script hash that is not pushed by its
+-- length (BIP 141).
 --
 -- On Bitcoin Cash it reads what 'verifyStdInput' does not: a Schnorr
 -- signature ('verifyCashSchnorr'), of one key or in a multisig, bare or in
@@ -1226,13 +1231,13 @@ data InputVerdict
 -- prefix can be spent by no transaction of Bitcoin Cash: its input is
 -- 'InputBadTokenPrefix', whatever its signature, as Bitcoin Cash Node
 -- refuses it before it runs a script (@bad-txns-vin-tokenprefix@ of
--- @CheckTxTokens@). On Bitcoin the byte 0xef is no prefix. A
--- signature with @SIGHASH_UTXOS@ is 'InputUndecided' too: its digest is not
--- computed here. A multisig is never 'InputForged': one
--- that does not verify is 'InputUndecided'. The field of bits of a
--- multisig with Schnorr signatures is read in the shortest push of it,
--- which is an opcode of its own for the bytes 0x01 to 0x10 and for 0x81
--- (@OP_1NEGATE@): the first key and the last of eight.
+-- @CheckTxTokens@). On Bitcoin the byte 0xef is no prefix. A signature
+-- with @SIGHASH_UTXOS@ is 'InputUndecided' too: its digest is not computed
+-- here. A multisig is never 'InputForged': one that does not verify is
+-- 'InputUndecided'. The field of bits of a multisig with Schnorr
+-- signatures is read in the shortest push of it, which is an opcode of its
+-- own for the bytes 0x01 to 0x10 and for 0x81 (@OP_1NEGATE@): the first
+-- key and the last of eight.
 --
 -- A signature of 64 bytes before its hash type byte is always read as a
 -- Schnorr signature, as a node reads it. A valid ECDSA signature whose DER
@@ -1243,7 +1248,7 @@ data InputVerdict
 -- must take no more than a block does. Bitcoin Cash applies to every block
 -- three rules of encoding that Bitcoin applies only to what it relays.
 -- They are among the @MANDATORY_SCRIPT_VERIFY_FLAGS@ of Bitcoin Cash Node,
--- which drops the peer that sends a transaction that breaks one:
+-- and a node refuses a transaction that breaks one:
 --
 -- * the S of an ECDSA signature is low (@LOW_S@, 'isCanonicalHalfOrder');
 -- * a key is compressed or uncompressed, and not hybrid (@STRICTENC@,
@@ -1252,23 +1257,16 @@ data InputVerdict
 --   (@MINIMALDATA@, 'isMinimalPush').
 --
 -- An input that breaks one of them is 'InputUndecided' on Bitcoin Cash,
--- also when its signature does not verify. This is the way of the guards
--- that the paragraph above warns about, and the only one as long as
--- 'verifyStdInput' does not read these inputs: a kind of input that the
--- second reading learns must come with the rules that a block of Bitcoin
--- Cash applies to it.
+-- also when its signature does not verify. A kind of input that the second
+-- reading learns must come with the rules that a block of Bitcoin Cash
+-- applies to it.
 --
 -- A coin locked to a multisig script whose keys are not direct pushes, or
 -- to the hash of one, is 'InputUndecided' on every network: 'decodeOutput'
 -- does not read that script. On Bitcoin Cash no block holds a spend of
 -- such a coin.
 --
--- __Cost.__ The time grows with the size of the transaction, and not with
--- its square: each coin is looked up once, and the hashes that the digests
--- of the inputs share are computed once ('TxSigHashes' for SegWit version 0
--- and for a network with a fork id, 'TaprootTxHashes' for Taproot). A
--- legacy input of Bitcoin is the exception: its digest hashes a copy of
--- the whole transaction, in Bitcoin Core too.
+-- For the cost, see 'verifyStdTx'.
 judgeInputs :: Network -> Tx -> [Maybe TxOut] -> [InputVerdict]
 judgeInputs net tx given = zipWith judge [0 ..] decoded
   where
@@ -1398,7 +1396,7 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
         -- the keys, and as many bits set as signatures are asked for.
         -- The signatures follow in the order of their keys, and every
         -- one must be a Schnorr signature that verifies. This is
-        -- OP_CHECKMULTISIG of Bitcoin Cash Node, since November 2019.
+        -- OP_CHECKMULTISIG of Bitcoin Cash Node.
         cashMultisig script keys asked bits sigs
           | B.null bits = InputUndecided
           | B.length bits /= (length keys + 7) `div` 8 = InputUndecided

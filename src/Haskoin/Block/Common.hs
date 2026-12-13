@@ -174,12 +174,8 @@ hexToReversedHash hex = do
   guard (B.length bs == 32)
   eitherToMaybe $ runGetS deserialize $ B.reverse bs
 
--- | Data type recording information of a t'Block'. The hash of a block is
--- defined as the hash of this data structure, serialized. The block mining
--- process involves finding a partial hash collision by varying the nonce in the
--- t'BlockHeader' or additional entropy in the coinbase transaction of this
--- t'Block'. Variations in the coinbase will result in different merkle roots in
--- the t'BlockHeader'.
+-- | The header of a t'Block': its summary, 80 bytes serialized. The hash of
+-- a block is the hash of its header.
 --
 -- The JSON form shows the previous block hash and the Merkle root in display
 -- order, like the @getblockheader@ RPC call of Bitcoin Core.

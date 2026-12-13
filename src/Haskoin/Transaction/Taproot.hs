@@ -117,8 +117,6 @@ import Haskoin.Util.Direct (encodeDirect)
 -- equality test only checks the x-coordinate.  An x-only pubkey serializes to 32
 -- bytes, and reads back as the point with the even y coordinate, as BIP 340
 -- defines.
---
--- @since 0.21.0
 newtype XOnlyPubKey = XOnlyPubKey {point :: PubKey}
   deriving (Read, Show)
 
@@ -171,7 +169,7 @@ keyParity key =
 
 {- Script trees -}
 
--- | @since 0.21.0
+-- | The version byte of a script tree leaf (0xc0 for tapscript, BIP 342).
 type TapLeafVersion = Word8
 
 -- | The leaf version of a Tapscript, @0xc0@, the only one BIP 342 defines.
@@ -186,8 +184,6 @@ tapscriptLeafVersion = 0xc0
 -- of opcodes, put its hash in the tree: @MASTCommitment (leafHashBytes
 -- version bytes)@. 'checkTapTree' tells whether every leaf of a tree can be
 -- spent.
---
--- @since 0.21.0
 data MAST
   = MASTBranch MAST MAST
   | MASTLeaf TapLeafVersion Script
@@ -203,8 +199,6 @@ data MAST
 -- A proof of more than 'maxControlBlockNodes' hashes cannot be used: no
 -- control block may hold it. 'checkTapTree' tells whether a tree has such
 -- a leaf.
---
--- @since 0.21.0
 getMerkleProofs :: MAST -> [(TapLeafVersion, Script, [Digest SHA256])]
 getMerkleProofs = snd . go
   where
@@ -223,8 +217,6 @@ getMerkleProofs = snd . go
       MASTCommitment commitment -> (commitment, [])
 
 -- | Calculate the root hash for this tree.
---
--- @since 0.21.0
 mastCommitment :: MAST -> Digest SHA256
 mastCommitment = \case
   MASTBranch leftBranch rightBranch ->
@@ -334,8 +326,6 @@ tapTreeFromLeaves = go []
 -- script tree, if there is one. Only the x coordinate of the internal key
 -- matters, as BIP 341 defines the output from the x-only internal key: a
 -- key and its negation give the same output.
---
--- @since 0.21.0
 data TaprootOutput = TaprootOutput
   { internalKey :: PubKey,
     mast :: Maybe MAST
@@ -362,8 +352,6 @@ data TaprootOutput = TaprootOutput
 -- To recognise a coin that someone else paid to such a tree, or to spend
 -- it by its key path, give the root of the tree in place of the tree:
 -- @MASTCommitment (mastCommitment tree)@. A commitment is not looked into.
---
--- @since 0.21.0
 taprootOutputKey :: TaprootOutput -> Either String PubKey
 taprootOutputKey TaprootOutput {..} = do
   mapM_ checkTapTree mast
@@ -394,16 +382,12 @@ taprootCommitment internalKey merkleRoot =
 -- | The output script of a Taproot output: witness version 1 and the
 -- x-only output key of 'taprootOutputKey', which gives no key for a tree
 -- that 'checkTapTree' refuses.
---
--- @since 0.21.0
 taprootScriptOutput :: TaprootOutput -> Either String ScriptOutput
 taprootScriptOutput = fmap (PayWitness 0x01 . runPutS . serialize . XOnlyPubKey) . taprootOutputKey
 
 {- Witnesses -}
 
 -- | Comprehension of taproot witness data
---
--- @since 0.21.0
 data TaprootWitness
   = -- | A key path spend: the signature, and the annex if there is one
     KeyPathSpend ByteString (Maybe ByteString)
@@ -412,8 +396,6 @@ data TaprootWitness
 
 -- | A script path spend: the items the script runs on, the script, and
 -- the control block that commits the script to the output key.
---
--- @since 0.21.0
 data ScriptPathData = ScriptPathData
   { annex :: Maybe ByteString,
     stack :: [ByteString],
@@ -483,8 +465,6 @@ decodeControlBlock bytes
 -- and more are the stack, the script and the control block. The script is
 -- read whatever its bytes are, see 'opaqueScript'. 'Nothing' for an empty
 -- witness and for a control block that 'decodeControlBlock' refuses.
---
--- @since 0.21.0
 viewTaprootWitness :: WitnessStack -> Maybe TaprootWitness
 viewTaprootWitness witnessStack =
   case reverse items of
@@ -533,8 +513,6 @@ viewTaprootWitness witnessStack =
 --   in a block but does not relay it. 'viewTaprootWitness' reads such a
 --   witness, so this function does not write back every witness that it
 --   reads.
---
--- @since 0.21.0
 encodeTaprootWitness :: TaprootWitness -> Either String WitnessStack
 encodeTaprootWitness = \case
   KeyPathSpend signature annex -> do
@@ -571,8 +549,6 @@ isAnnex bytes = case BS.uncons bytes of
 -- the leaf and its proof commit to the output key, with the parity the
 -- control block says, and the proof has at most 'maxControlBlockNodes'
 -- hashes. The leaf hash is taken on 'scriptPathScriptBytes'.
---
--- @since 0.21.0
 verifyScriptPathData ::
   -- | Output key
   PubKey ->

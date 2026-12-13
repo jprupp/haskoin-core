@@ -11,8 +11,8 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Support for legacy 'Base58' addresses. Superseded by Bech32 for Bitcoin SegWit
--- (BTC) and CashAddr for Bitcoin Cash (BCH).
+-- Support for legacy 'Base58' addresses. Bitcoin SegWit (BTC) uses Bech32 and
+-- Bitcoin Cash (BCH) uses CashAddr for newer addresses.
 module Haskoin.Address.Base58
   ( -- * Base58
     Base58,

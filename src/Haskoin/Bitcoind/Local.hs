@@ -612,9 +612,9 @@ findNode env kind = \case
 data NodeFacts = NodeFacts
   { -- | which node, from its @subversion@; 'Nothing' for neither
     kind :: !(Maybe NodeKind),
-    -- | its @subversion@, as @\/Satoshi:32.1.0\/@
+    -- | its @subversion@, as @\/Satoshi:VERSION\/@
     subversion :: !Text,
-    -- | its release as a number, as 320100
+    -- | its release as a number
     version :: !Int,
     -- | its network, as @getblockchaininfo@ names it: @main@, @regtest@…
     chain :: !Text,

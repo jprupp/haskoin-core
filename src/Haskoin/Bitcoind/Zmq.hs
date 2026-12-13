@@ -331,8 +331,7 @@ decodeSequence body = case (B.length body, B.unpack (B.take 1 (B.drop 32 body)))
     mempoolSequence = B.foldr (\w acc -> acc `shiftL` 8 .|. fromIntegral w) 0 (B.drop 33 body)
 
 -- | What a message of a topic says, read by the rules of a network (a
--- transaction with its witness on Bitcoin, in the old format on Bitcoin
--- Cash).
+-- transaction with its witness on Bitcoin, without one on Bitcoin Cash).
 decodeNotice :: Network -> ByteString -> ByteString -> Either Text Notice
 decodeNotice net t body = case t of
   "hashblock" -> BlockHashNotice <$> written body

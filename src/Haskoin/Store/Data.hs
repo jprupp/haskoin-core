@@ -27,20 +27,14 @@
 --   address depends on the network.
 --
 -- The binary encoding is written once for each type, in its 'Serial'
--- instance, for any monad. The server reads a record from its database for
--- every transaction, balance and unspent output that it returns, and writes
--- one for each that it imports, so the 'Serialize' instances of these types
--- do not run that code through the builder and the continuations of cereal:
--- they run it on a buffer directly, with 'putDirect' and 'getDirect' of
--- "Haskoin.Util.Direct", which give the same bytes and the same errors. The
--- smallest records, of two or three fields, are only read that way: the
--- builder writes them for less than a buffer of their own would cost. At
--- @-O2@, a transaction record is written in a quarter of the time that way
--- and read in a third of it. To write or read a record on its own,
--- 'encodeSerial' and 'decodeSerial' of haskoin-core are cheaper still,
--- because @encode@ of cereal allocates a buffer of 4 kB before it writes
--- anything. The 'Serial' methods are marked @INLINEABLE@ so that GHC can
--- compile them for those functions wherever they are called.
+-- instance, for any monad. The 'Serialize' instances of these types run
+-- that code on a buffer directly, with 'putDirect' and 'getDirect' of
+-- "Haskoin.Util.Direct", not through the builder of cereal; they give the
+-- same bytes and the same errors. The smallest records, of two or three
+-- fields, are only read that way. To write or read a record on its own,
+-- use 'encodeSerial' and 'decodeSerial'. The 'Serial' methods are marked
+-- @INLINEABLE@ so that GHC can compile them for those functions wherever
+-- they are called.
 --
 -- Types whose names start with @Binfo@ belong to the API compatible with
 -- Blockchain.info.
@@ -608,7 +602,7 @@ nullBalance _ = False
 -- are those of t'Balance'.
 --
 -- The amounts are written as strings in JSON, as in
--- t'TokenData' of haskoin-core: a category can have up to
+-- t'TokenData': a category can have up to
 -- 'maxTokenAmount' tokens, more than a JSON number holds exactly in many
 -- languages.
 --
@@ -828,11 +822,11 @@ instance Coin Unspent where
   coinInputKind = scriptInputKind . (.script)
 
 -- | Kind of the input that spends an output with this script, for fee
--- estimation. Read from the script bytes, without parsing public keys: their
--- shape is enough to tell the kind. A script hash or witness script hash does not tell what it
--- hides: they are taken for the most common single-key case, a nested
--- witness public key hash and a one-of-one witness multisig. Any other
--- script counts as a public key hash.
+-- estimation. It is read from the shape of the script bytes, without
+-- parsing public keys. A script hash or witness script hash does not tell
+-- what it hides, so it is taken for the most common case: a nested witness
+-- public key hash, or a one-of-one witness multisig. Any other script
+-- counts as a public key hash.
 scriptInputKind :: ByteString -> InputKind
 scriptInputKind s
   | len == 25 && B.take 3 s == B.pack [0x76, 0xa9, 0x14] && B.drop 23 s == B.pack [0x88, 0xac] =
@@ -1424,10 +1418,8 @@ toTransaction net t = toTransactionWithId net (txHash t.tx) t
 
 -- | 'toTransaction' for a transaction whose id is known, given here. It
 -- serializes nothing: the size and the weight are counted from the lengths
--- of the parts of the transaction (@txSizes@). Serializing and hashing a
--- transaction took a quarter of the time of building its API form, for
--- bytes that the store had just read. The id is taken as given, so it has
--- to be the id of the transaction.
+-- of the parts of the transaction (@txSizes@). The id is taken as given, so
+-- it has to be the id of the transaction.
 toTransactionWithId :: Network -> TxHash -> TxData -> Transaction
 toTransactionWithId net txid t =
   Transaction
@@ -1734,8 +1726,7 @@ instance FromJSON XPubSummary where
 -- checks, each of the same shape, as Consul's health checks are, whose
 -- three states (passing, warning, critical) these follow: a generic reader
 -- needs three fields of each, and a reader that knows a kind of check reads
--- its data too. An object with a key for each kind, as Spring Boot writes
--- its components, was rejected: a list allows one kind several times.
+-- its data too. A list also allows one kind of check several times.
 --
 -- = The JSON
 --
@@ -1749,7 +1740,7 @@ instance FromJSON XPubSummary where
 --   and needs no check: @ok@ false comes with @degraded@ false, whatever
 --   the checks that are degraded beside the one that fails.
 -- * @text@: one or two sentences for people: the state, then the first
---   check that fails, or else the first that is degraded ('healthText').
+--   check that fails, or else the first that is degraded (@healthText@).
 -- * @checks@: a list of t'Check', each with exactly @type@, @ok@,
 --   @degraded@, @text@ and @data@, always present.
 --
@@ -1768,8 +1759,8 @@ instance FromJSON XPubSummary where
 -- This type keeps to the rules itself: a check of a type it does not know,
 -- or of a known type whose @data@ it cannot read, is kept as an
 -- 'OtherDetail', with its status, its text and its raw data, and written
--- back as it was read. A client built on an older haskoin-core never fails
--- on the @\/health@ of a newer store.
+-- back as it was read. A client never fails on the @\/health@ of a newer
+-- store.
 --
 -- @ok@ and @degraded@ are not fields of the record but functions of the
 -- checks, as @h.ok@ and @h.degraded@ ('HasField' instances): they cannot
@@ -1778,7 +1769,7 @@ instance FromJSON XPubSummary where
 -- not read, so the answer of a store that does not write @degraded@ at the
 -- root is read too.
 data Health = Health
-  { -- | what the checks found, for people ('healthText')
+  { -- | what the checks found, for people (@healthText@)
     text :: !Text,
     -- | the checks, in the order in which the store made them
     checks :: ![Check]
@@ -1806,7 +1797,7 @@ instance FromJSON Health where
       checks <- o .: "checks"
       return Health {..}
 
--- | The answer of a store, from its checks: its text is 'healthText'.
+-- | The answer of a store, from its checks: its text is @healthText@.
 healthOf :: [Check] -> Health
 healthOf checks = Health {text = healthText checks, checks}
 
@@ -3526,10 +3517,9 @@ totalsText s =
         | otherwise -> plural n "table file" <> ", within the " <> open l <> ": all stay open."
     open l = shown l <> " open files allowed"
 
--- | Bytes in the largest unit of powers of 1,024 that keeps them above one,
--- with one decimal: @1610612736@ is @1.5 GiB@. Powers of
--- 1,000, as disks are sold, and @bytes@ of the health texts
--- uses them; memory is counted in powers of 1,024.
+-- | Bytes in the largest unit that keeps the number above one, with one
+-- decimal: @1610612736@ is @1.5 GiB@. The units are powers of 1,024, not of
+-- 1,000 as disks are sold.
 binaryBytes :: (Integral a) => a -> Text
 binaryBytes n = case dropWhile ((> toInteger n) . fst) units of
   (size, unit) : _ -> tenths (toInteger n * 10 `div` size) <> " " <> unit
@@ -3596,20 +3586,21 @@ instance FromJSON Event where
 -- the Bloom filter of BIP 37 that SPV clients send to a node, which hides
 -- the addresses among false positives.
 --
--- A connection starts unfiltered and hears of every transaction, as it did
--- before these existed, unless the URL that opened it says otherwise. The
--- first of these commands, other than 'EventAll', turns it into a filtered
--- one, which hears of a transaction
--- when it matches the filter or pays to or spends from a watched address or
--- one derived from a watched key. Blocks are always reported: there are few,
--- and they are how a client knows that its transactions confirmed.
+-- A connection starts unfiltered and hears of every transaction, unless the
+-- URL that opened it says otherwise. The first of these commands, other
+-- than 'EventAll', turns it into a filtered one, which hears of a
+-- transaction when it matches the filter or pays to or spends from a
+-- watched address or one derived from a watched key. Blocks are always
+-- reported: there are few, and they are how a client knows that its
+-- transactions confirmed.
 --
 -- There are no answers. As between a node and an SPV client, a command the
 -- server cannot accept ends the connection, with the reason in the close
 -- frame.
 --
--- A command is a JSON object with a @type@ ('MarshalJSON'). A key is watched under one type of address; a wallet
--- that uses several sends a command for each.
+-- A command is a JSON object with a @type@ ('MarshalJSON'). A key is
+-- watched under one type of address, so a wallet that uses several types
+-- sends a command for each.
 data EventCommand
   = -- | @{"type":"watch","addresses":[...]}@: watch these addresses as
     -- well
@@ -3826,9 +3817,10 @@ data Except
   | -- | the request asks for too much (413)
     RequestTooLarge
   | -- | the server is not synchronized with the network: it does not have
-    -- the block that it would answer from yet (503). The name and the
-    -- code, @behind-fleet@, are older than the message, and kept so that
-    -- clients and load balancers that look for them still find them.
+    -- the block that it would answer from yet (503). A \"fleet\" is the set
+    -- of stores that share one Redis and answer from one block, the fleet
+    -- tip; a store is behind when its node has not reached that block. The
+    -- code of the error in the JSON is @behind-fleet@.
     BehindFleet
   deriving (Show, Eq, Ord, Generic, NFData)
 
@@ -4579,7 +4571,8 @@ data BinfoTx = BinfoTx
     balance :: !(Maybe (Int64, Int64)),
     -- | time first seen, or time of its block
     timestamp :: !Word64,
-    -- | height of its block, if confirmed
+    -- | height of its block, if confirmed; Blockchain.info writes it as
+    -- @block_index@ too, with the same value as @blockHeight@
     blockIndex :: !(Maybe Word32),
     -- | height of its block, if confirmed
     blockHeight :: !(Maybe Word32),
