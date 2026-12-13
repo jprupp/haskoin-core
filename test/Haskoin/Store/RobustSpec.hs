@@ -28,13 +28,13 @@ import Data.List (isInfixOf)
 import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Haskoin
-import Haskoin.Store.Data
-import Haskoin.Store.Gen
 import Haskoin.Store.Api.Addresses (getAddrBalance)
 import Haskoin.Store.Api.Client
 import Haskoin.Store.Api.Errors (ApiError (..))
 import Haskoin.Store.Api.Events (noEvents)
 import Haskoin.Store.Api.Transactions (getTxs)
+import Haskoin.Store.Data
+import Haskoin.Store.Gen
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
 import Network.HTTP.Types (status404, status502)
@@ -159,7 +159,7 @@ spec = do
     it "do not wrap around when one is taken from a smaller one" $ do
       td <- generate (arbitraryTxData)
       txDataFee td {prevs = IntMap.empty} `shouldBe` 0
-      let far = BlocksHealth {headers = Just 3000000000, blocks = 10, maxLag = 2, age = 0, maxAge = 60}
+      let far = BlocksHealth {headers = Just 3000000000, blocks = 10, maxLag = 2, age = 0, maxAge = Just 60}
       blocksLag far `shouldBe` Just 2999999990
       (blocksCheck far).status `shouldBe` Failing
 

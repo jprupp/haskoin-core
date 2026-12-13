@@ -16,8 +16,8 @@ import Chains
 import Control.Monad (forM, forM_)
 import Data.Aeson (Value)
 import Data.Aeson.Types (Parser, withObject, withText, (.:))
-import Data.Functor.Identity (runIdentity)
 import Data.Bits (shiftR)
+import Data.Functor.Identity (runIdentity)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromJust)
 import Data.Text (Text)
@@ -152,6 +152,12 @@ subsidySpec = describe "the subsidy of a block" $ do
   prop "is that of the height alone on a chain that has not switched, on each chain" $
     \(NonNegative h) -> forM_ chains $ \net ->
       blockSubsidy net Nothing h `shouldBe` halved net h
+  prop "ignores the activation height given on a network without the upgrade" $
+    \a h -> forM_ chains $ \net ->
+      blockSubsidy net {fasterBlocksTime = Nothing} (Just a) h
+        `shouldBe` blockSubsidy net {fasterBlocksTime = Nothing} Nothing h
+  it "ignores the activation height given on Bitcoin" $
+    blockSubsidy btc (Just 0) 1 `shouldBe` blockSubsidy btc Nothing 1
   where
     -- 50 coins, halved every 'halvingInterval' blocks, nothing after 64 halvings
     halved :: Network -> BlockHeight -> Word64

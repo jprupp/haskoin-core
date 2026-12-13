@@ -163,7 +163,11 @@ tickSubsidy net tick interval
 -- switched at the height given ('fasterBlocksHeight'). On a chain that has
 -- not switched, and on Bitcoin, it is 50 coins halved every 'halvingInterval'
 -- blocks, and nothing after 64 halvings, as @GetBlockSubsidy@ of Bitcoin Core
--- computes it.
+-- computes it. The network decides: on one without the upgrade
+-- ('fasterBlocksTime' is 'Nothing') the activation height given is ignored,
+-- for that network has no other subsidy.
 blockSubsidy :: Network -> Maybe BlockHeight -> BlockHeight -> Word64
 blockSubsidy net activation height =
-  tickSubsidy net (blockTicks activation height) (blockInterval activation height)
+  tickSubsidy net (blockTicks switch height) (blockInterval switch height)
+  where
+    switch = net.fasterBlocksTime >> activation

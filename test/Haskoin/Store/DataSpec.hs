@@ -26,6 +26,8 @@ import Data.Maybe (fromJust, fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time.Format (defaultTimeLocale, formatTime)
 import Haskoin
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
@@ -186,7 +188,7 @@ spec = do
               checking = Nothing,
               reorganising = False
             }
-        blocksOf headers age = BlocksHealth {headers, blocks = 10, maxLag = 2, age, maxAge = 7200}
+        blocksOf headers age = BlocksHealth {headers, blocks = 10, maxLag = 2, age, maxAge = Just 7200}
         blocksAt = blocksOf (Just 10) 5
         mempoolFull =
           MempoolHealth
@@ -464,6 +466,33 @@ spec = do
       keyOf "lag" (A.toJSON (blocksOf Nothing 5)) `shouldBe` Just A.Null
       A.fromJSON (A.toJSON (blocksOf Nothing 5)) `shouldBe` A.Success (blocksOf Nothing 5)
       (A.fromJSON (without "headers" (A.toJSON blocksAt)) :: A.Result BlocksHealth) `shouldSatisfy` failed
+
+    it "has no age limit when max-age is Nothing, written -1, and refuses other negatives" $ do
+      let unlimited age = BlocksHealth {headers = Just 10, blocks = 10, maxLag = 2, age, maxAge = Nothing}
+          withMaxAge n = case A.toJSON blocksAt of
+            A.Object o -> A.Object (KeyMap.insert "max-age" (A.Number n) o)
+            v -> v
+      keyOf "max-age" (A.toJSON (unlimited 5)) `shouldBe` Just (A.Number (-1))
+      A.fromJSON (A.toJSON (unlimited 5)) `shouldBe` A.Success (unlimited 5)
+      A.fromJSON (withMaxAge (-1)) `shouldBe` A.Success (unlimited 5)
+      (A.fromJSON (withMaxAge (-2)) :: A.Result BlocksHealth) `shouldSatisfy` failed
+      (A.fromJSON (withMaxAge 0) :: A.Result BlocksHealth) `shouldBe` A.Success (BlocksHealth {headers = Just 10, blocks = 10, maxLag = 2, age = 5, maxAge = Just 0})
+      forM_ [5, 1000000000] $ \age -> (blocksCheck (unlimited age)).status `shouldBe` Passing
+      (blocksCheck (unlimited 14400)).text
+        `shouldBe` "The database has every block up to the best header, at height 10. \
+                   \The best header is 4 hours old, with no age limit."
+    it "names the height of the store in the healthy text, and how far it is behind" $ do
+      let at h b = BlocksHealth {headers = Just h, blocks = b, maxLag = 3, age = 5, maxAge = Just 7200}
+          text h b = (healthOf [blocksCheck (at h b)]).text
+      text 10 10 `shouldBe` "Healthy. It has every block of its node up to height 10."
+      text 10 11 `shouldBe` "Healthy. It has every block of its node up to height 11."
+      text 11 10 `shouldBe` "Healthy. It has the blocks of its node up to height 10, 1 behind its best block at 11."
+      text 13 10 `shouldBe` "Healthy. It has the blocks of its node up to height 10, 3 behind its best block at 13."
+      (healthOf [blocksCheck (at 14 10)]).ok `shouldBe` False
+    prop "writes the time as formatTime does, to the second" $
+      forAll (choose (0, 400000000000)) $ \s ->
+        keyOf "time" (A.toJSON (ServiceHealth {version = "3.0.0", net = "btc", time = s}))
+          === Just (A.String (T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" (posixSecondsToUTCTime (fromIntegral s)))))
 
     it "fails the database when writes stop or are not known, and is degraded when they are slow or erred" $ do
       let status d = (databaseCheck d).status
