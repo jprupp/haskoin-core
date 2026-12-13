@@ -11,7 +11,6 @@ module BitcoinCashNode
     Node,
     aroundNode,
     aroundNodeWith,
-    bchnVersion,
 
     -- * Calls
     RpcError (..),
@@ -21,13 +20,9 @@ module BitcoinCashNode
   )
 where
 
-import Nodes (Node, NodeKind (..), RpcError (..), at, release, rpc, textAt)
+import Nodes (Node, NodeKind (..), RpcError (..), at, rpc, textAt)
 import Nodes qualified
 import Test.Hspec (Spec, SpecWith)
-
--- | Release of Bitcoin Cash Node that the tests expect.
-bchnVersion :: String
-bchnVersion = release BitcoinCashNode
 
 -- | Run a group of tests with a node of Bitcoin Cash Node of its own, after
 -- a setup ("Nodes.aroundNode").

@@ -15,7 +15,6 @@ import Data.Maybe (isJust)
 import Haskoin.Address
 import Haskoin.Network.Data
 import Haskoin.Util.Arbitrary.Crypto
-import Haskoin.Util.Arbitrary.Util
 import Test.QuickCheck
 
 -- | Arbitrary address of a Bitcoin Cash network: pay-to-public-key-hash,
@@ -52,13 +51,6 @@ arbitraryAddress net =
   if isJust net.cashAddrPrefix
     then arbitraryBitcoinCashAddress
     else arbitraryBitcoinAddress
-
--- | Arbitrary valid combination of (Network, Address)
-arbitraryNetAddress :: Gen (Network, Address)
-arbitraryNetAddress = do
-  net <- arbitraryNetwork
-  addr <- arbitraryAddress net
-  return (net, addr)
 
 -- | Arbitrary pay-to-public-key-hash address.
 arbitraryPubKeyAddress :: Gen Address

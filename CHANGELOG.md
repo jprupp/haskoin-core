@@ -1422,6 +1422,7 @@ the kernel. Where you fed the context several parts, join them first.
   `captureParams` of `ApiResource` and the type `ProxyBox`
   (`Haskoin.Store.WebCommon`), `exceptStatus` (`Haskoin.Store.Api.Errors`)
   and `tokenAmountSchema` and `tokenDataSchema` (`Haskoin.Store.Api.Json`).
+- `arbitraryNetAddress` (`Haskoin.Util.Arbitrary.Address`): nothing used it.
 
 ## [3.0.1] - 2026-11-30
 
