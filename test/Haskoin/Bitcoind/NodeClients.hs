@@ -218,12 +218,11 @@ sameOnEveryNodeSpec = do
     fmap (\i -> (i.height, i.confirmations, i.next)) info `shouldBe` Right (height, 1, Nothing)
     fmap (fmap headerHash . decode . B.take 80) raw `shouldBe` Right (Right tip)
     missing `shouldSatisfy` nodeError (-8)
-  it "makes 200 calls in a few seconds" $ \n -> do
-    -- A node that closes the connection late (Bitcoin Core, up to 50 ms
-    -- after its answer) costs each call that wait if the end of the
-    -- connection ends the answer: see costLimit. Bitcoin Cash Node closes
-    -- at once, so only Core shows the fault. The calls are also the
-    -- example of the clients over TCP against a real node.
+  it "makes 200 calls within the cost limit" $ \n -> do
+    -- An answer ends by its Content-Length: if the end of the connection
+    -- ended it, a node that closes the connection late would cost each call
+    -- that wait (see costLimit). The calls are also the example of the
+    -- clients over TCP against a real node.
     start <- getMonotonicTime
     done <- timeout (30 * 1000000) (replicateM_ callCount (ok n (call (rpcOf n) getBlockCount)))
     end <- getMonotonicTime
@@ -239,10 +238,8 @@ sameOnEveryNodeSpec = do
       said `shouldSatisfy` either (const False) ("stopping" `T.isSuffixOf`)
 
 -- | The calls of the test of the cost of a call, and the seconds that they
--- may take. The answer read to the end of the connection (HTTP/1.0) cost
--- 50.4 to 50.7 ms a call on Bitcoin Core, 10 s for 200, four times the
--- limit; read by its Content-Length, a call took 0.22 ms over TCP and
--- 0.1 s for 200, a twenty-fifth.
+-- may take: a call over TCP takes well under a millisecond, so a call that
+-- waits for the node to close the connection goes over the limit at once.
 callCount :: Int
 callCount = 200
 
@@ -271,15 +268,17 @@ anyNodeError = \case
 walletTx :: NodeUnderTest -> IO Tx
 walletTx n = do
   address <- n.helper "getnewaddress" []
-  raw <- n.helper "createrawtransaction" [Array mempty, object [Key.fromText (asText address) .= Number 1]]
+  addressText <- asText address
+  raw <- n.helper "createrawtransaction" [Array mempty, object [Key.fromText addressText .= Number 1]]
   funded <- n.helper "fundrawtransaction" [raw] >>= field "hex"
   signed <- n.helper "signrawtransactionwithwallet" [funded] >>= field "hex"
-  bytes <- maybe (fail "hex") return (decodeHex (asText signed))
+  hex <- asText signed
+  bytes <- maybe (fail "hex") return (decodeHex hex)
   either fail return (if n.net.segWit then decodeTx bytes else decodeLegacyTx bytes)
   where
     asText = \case
-      String t -> t
-      _ -> ""
+      String t -> return t
+      other -> fail ("not text: " <> take 200 (show other))
     field k = \case
       Object o | Just v <- KeyMap.lookup k o -> return v
       other -> fail ("no " <> show k <> " in " <> take 200 (show other))

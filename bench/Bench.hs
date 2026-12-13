@@ -18,17 +18,14 @@
 -- The group @serial@ is about the other half of such a server: the bytes
 -- that it keeps. It reads a transaction from its database for every one that
 -- it returns, and writes and hashes every transaction of a block that it
--- imports. That group has no reference from 1.6.0: it measures each type
--- through every way to its bytes, with the memory that each allocates, and
--- is compared with a run of the release before.
+-- imports. That group has no reference: it measures each type through every
+-- way to its bytes, with the memory that each allocates.
 --
 -- Wherever it is possible, a function of the library is measured next to the
--- same work done the way haskoin-core 1.6.0 did it, copied into this file as
--- a reference. The reference is the benchmark named @as in 1.6.0@, and the
--- function of the library is the one named @now@, printed with the ratio
--- between the two: below 1 the library is faster than the reference. A
--- reference is a copy compiled here, not the old library, so it shows what
--- the old method costs, not exactly what the old release cost.
+-- same work done by a plain method, copied into this file as a reference.
+-- The reference is the benchmark named @reference@, and the function of the
+-- library is the one named @now@, printed with the ratio between the two:
+-- below 1 the library is faster than the reference.
 --
 -- Run it at both levels of optimisation. The package is built with @-O1@
 -- unless the user asks otherwise, and code that is only fast with @-O2@ is
@@ -87,12 +84,12 @@ main =
     ]
 
 -- | The benchmark of a function of the library, named @now@, after the same
--- work done as haskoin-core 1.6.0 did it, named @as in 1.6.0@. The first
+-- work done by a plain method, named @reference@. The first
 -- argument is the names of the groups that the pair is in, outermost first:
 -- tasty-bench finds the reference by its full name, to print how many times
 -- as long as the reference the library takes.
 versus :: [String] -> String -> Benchmarkable -> Benchmarkable -> Benchmark
-versus = versusNamed "as in 1.6.0"
+versus = versusNamed "reference"
 
 -- | 'versus' with another name for the reference, such as @crypton@ for the
 -- hashes that the library computed with crypton before its SHA-256 kernel.
@@ -162,12 +159,12 @@ megabyteSmallChunks = L.fromChunks (pieces (bytes 5 1000000))
 hexBenchmarks :: [Benchmark]
 hexBenchmarks =
   [ bgroup "hexBuilder" $
-      [ versus ["hex", "hexBuilder"] name (nf (toLazyByteString . hexBuilder160) input) $
+      [ versus ["hex", "hexBuilder"] name (nf (toLazyByteString . hexBuilderPlain) input) $
           nf (toLazyByteString . hexBuilder) input
       | (name, input) <- lazyInputs
       ],
     bgroup "hexEncoding" $
-      [ versus ["hex", "hexEncoding"] name (nf (encodingToLazyByteString . hexEncoding160) input) $
+      [ versus ["hex", "hexEncoding"] name (nf (encodingToLazyByteString . hexEncodingPlain) input) $
           nf (encodingToLazyByteString . hexEncoding) input
       | (name, input) <- lazyInputs
       ],
@@ -186,8 +183,8 @@ hexBenchmarks =
       | (name, raw) <- lazyInputs
       ],
     bgroup "hash" $
-      [ versus ["hex", "hash"] "txHashToHex" (nf txHashToHex160 txid) (nf txHashToHex txid),
-        versus ["hex", "hash"] "blockHashToHex" (nf blockHashToHex160 blockid) (nf blockHashToHex blockid)
+      [ versus ["hex", "hash"] "txHashToHex" (nf txHashToHexPlain txid) (nf txHashToHex txid),
+        versus ["hex", "hash"] "blockHashToHex" (nf blockHashToHexPlain blockid) (nf blockHashToHex blockid)
       ]
   ]
   where
@@ -197,27 +194,26 @@ hexBenchmarks =
              ("1 MB in chunks of 100 B", megabyteSmallChunks)
            ]
 
--- | 'hexBuilder' of haskoin-core 1.6.0: the hex of the builder of bytestring.
-hexBuilder160 :: L.ByteString -> Builder
-hexBuilder160 = lazyByteStringHex
+-- | 'hexBuilder' by a plain method: the hex of the builder of bytestring.
+hexBuilderPlain :: L.ByteString -> Builder
+hexBuilderPlain = lazyByteStringHex
 
--- | 'hexEncoding' of haskoin-core 1.6.0.
-hexEncoding160 :: L.ByteString -> Encoding
-hexEncoding160 b = unsafeToEncoding (char7 '"' <> hexBuilder160 b <> char7 '"')
+-- | 'hexEncoding' by a plain method.
+hexEncodingPlain :: L.ByteString -> Encoding
+hexEncodingPlain b = unsafeToEncoding (char7 '"' <> hexBuilderPlain b <> char7 '"')
 
 -- No reference: 'encodeHex', 'encodeHexLazy', 'decodeHex' and
--- 'decodeHexLazy' have no copy to compare with; the package no longer
--- depends on base16.
+-- 'decodeHexLazy' have no copy to compare with.
 
--- | 'txHashToHex' as haskoin-core 1.6.0 did it: serialize the hash, reverse
+-- | 'txHashToHex' by a plain method: serialize the hash, reverse
 -- it and write its hex. The hex is 'encodeHex', so
 -- this measures what the serializing and the reversing cost.
-txHashToHex160 :: TxHash -> Text
-txHashToHex160 (TxHash h) = encodeHex (B.reverse (runPutS (serialize h)))
+txHashToHexPlain :: TxHash -> Text
+txHashToHexPlain (TxHash h) = encodeHex (B.reverse (runPutS (serialize h)))
 
--- | 'blockHashToHex' as haskoin-core 1.6.0 did it.
-blockHashToHex160 :: BlockHash -> Text
-blockHashToHex160 (BlockHash h) = encodeHex (B.reverse (runPutS (serialize h)))
+-- | 'blockHashToHex' by a plain method.
+blockHashToHexPlain :: BlockHash -> Text
+blockHashToHexPlain (BlockHash h) = encodeHex (B.reverse (runPutS (serialize h)))
 
 txid :: TxHash
 txid = TxHash (doubleSHA256 (bytes 6 250))
@@ -262,8 +258,8 @@ scripts =
 addressBenchmarks :: [Benchmark]
 addressBenchmarks =
   [ bgroup "scriptToAddressBS" $
-      [ env (expecting name (address160 net script) (eitherToMaybe . scriptToAddressBS net) script) $ \s ->
-          versus ["address", "scriptToAddressBS"] name (nf (scriptToAddressBS160 net) s) $
+      [ env (expecting name (addressPlain net script) (eitherToMaybe . scriptToAddressBS net) script) $ \s ->
+          versus ["address", "scriptToAddressBS"] name (nf (scriptToAddressBSPlain net) s) $
             nf (scriptToAddressBS net) s
       | (name, net, script) <- scripts
       ],
@@ -277,29 +273,25 @@ addressBenchmarks =
   where
     -- The function and its reference give the same address, or both none.
     -- Their errors differ in their text.
-    address160 net = eitherToMaybe . scriptToAddressBS160 net
+    addressPlain net = eitherToMaybe . scriptToAddressBSPlain net
 
--- | 'scriptToAddressBS' of haskoin-core 1.6.0: parse the script whatever it
+-- | 'scriptToAddressBS' by a plain method: parse the script whatever it
 -- is, then decode the output, then find its address.
-scriptToAddressBS160 :: Network -> ByteString -> Either String Address
-scriptToAddressBS160 net =
-  maybeToEither "Could not decode address" . outputAddress net <=< unmarshal160
+scriptToAddressBSPlain :: Network -> ByteString -> Either String Address
+scriptToAddressBSPlain net =
+  maybeToEither "Could not decode address" . outputAddress net <=< unmarshalPlain
 
--- | What @unmarshal@ did for a 'ScriptOutput' in haskoin-core 1.6.0: run a
--- parser that is written for any monad, through the dictionary of its
--- class. The library called it that way, and that is why parsing a script of
--- 34 bytes took most of a microsecond. The pragma keeps GHC from making a
--- copy of this function for the one type it is used at here, which would
--- measure a parser that 1.6.0 did not have. With it, this reference takes
--- as long as @scriptToAddressBS@ of 1.6.0 built from its tag, or up to a
--- tenth less.
-unmarshal160 :: (Serial a) => ByteString -> Either String a
-unmarshal160 = runGetS $ do
+-- | A plain @unmarshal@ for a 'ScriptOutput': run a parser that is written
+-- for any monad, through the dictionary of its class. The pragma keeps GHC
+-- from making a copy of this function for the one type it is used at here,
+-- which would measure a parser that the plain method does not have.
+unmarshalPlain :: (Serial a) => ByteString -> Either String a
+unmarshalPlain = runGetS $ do
   value <- deserialize
   done <- isEmpty
   unless done $ fail "unmarshal: bytes left over after the value"
   return value
-{-# OPAQUE unmarshal160 #-}
+{-# OPAQUE unmarshalPlain #-}
 
 -- JSON
 
@@ -333,7 +325,7 @@ jsonBenchmarks :: [Benchmark]
 jsonBenchmarks =
   [ bgroup "toEncoding" $
       [bench name (nf encoded tx) | (name, tx) <- transactions]
-        <> [ versus ["json", "toEncoding"] "TxHash" (nf (encodingToLazyByteString . txHashEncoding160) txid) $
+        <> [ versus ["json", "toEncoding"] "TxHash" (nf (encodingToLazyByteString . txHashEncodingPlain) txid) $
                nf encoded txid,
              bench "BlockHash" (nf encoded blockid),
              bench "BlockHeader" (nf encoded header)
@@ -344,16 +336,16 @@ jsonBenchmarks =
     encoded = encodingToLazyByteString . toEncoding
     header = blockHeader
 
--- | The JSON encoding of 'TxHash' of haskoin-core 1.6.0.
-txHashEncoding160 :: TxHash -> Encoding
-txHashEncoding160 = hexEncoding160 . L.reverse . runPutL . serialize
+-- | The JSON encoding of 'TxHash' by a plain method.
+txHashEncodingPlain :: TxHash -> Encoding
+txHashEncodingPlain = hexEncodingPlain . L.reverse . runPutL . serialize
 
 -- Base58
 
 base58Benchmarks :: [Benchmark]
 base58Benchmarks =
   [ bgroup "encodeBase58" $
-      [ versus ["base58", "encodeBase58"] name (nf encodeBase58160 input) (nf encodeBase58 input)
+      [ versus ["base58", "encodeBase58"] name (nf encodeBase58Plain input) (nf encodeBase58 input)
       | (name, size) <- lengths,
         let input = bytes 60 size
       ],
@@ -369,10 +361,10 @@ base58Benchmarks =
     -- square of the length
     lengths = [("25 B", 25), ("82 B", 82), ("2 kB", 2000), ("20 kB", 20000)]
 
--- | 'encodeBase58' of haskoin-core 1.6.0: the bytes as one 'Integer',
+-- | 'encodeBase58' by a plain method: the bytes as one 'Integer',
 -- divided by 58 a digit at a time into a list of characters.
-encodeBase58160 :: ByteString -> Text
-encodeBase58160 bs = T.replicate (B.length zeros) "1" <> digits
+encodeBase58Plain :: ByteString -> Text
+encodeBase58Plain bs = T.replicate (B.length zeros) "1" <> digits
   where
     (zeros, rest) = B.span (== 0) bs
     digits
@@ -508,17 +500,17 @@ blockTransactions = map transaction [1 .. fromIntegral blockSize]
 -- | The Merkle root of a block, which a program computes to check that a
 -- block holds the transactions its header names, and the hash of a pair of
 -- nodes that it is made of. The reference writes the pair through
--- 'runPutS', as haskoin-core 1.6.0 did, and allocates a buffer of the
+-- 'runPutS' and allocates a buffer of the
 -- default size for 64 bytes.
 merkleBenchmarks :: [Benchmark]
 merkleBenchmarks =
-  [ versus ["merkle"] "doubleSHA256Pair" (nf (uncurry hashPairAsIn160) pair) (nf (uncurry doubleSHA256Pair) pair),
+  [ versus ["merkle"] "doubleSHA256Pair" (nf (uncurry hashPairAsInPlain) pair) (nf (uncurry doubleSHA256Pair) pair),
     bench "buildMerkleRoot of 2,000 txids" (nf buildMerkleRoot txids)
   ]
   where
     pair = (sha256 (B.pack [1]), sha256 (B.pack [2]))
     txids = [TxHash (sha256 (B.pack [fromIntegral i, fromIntegral (i `shiftR` 8)])) | i <- [0 .. 1999 :: Int]]
-    hashPairAsIn160 a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
+    hashPairAsInPlain a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
 
 -- SHA-256
 

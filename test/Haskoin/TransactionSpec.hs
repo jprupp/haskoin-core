@@ -1474,13 +1474,10 @@ segwitSpec =
 -- times the hashes of 200,000 outputs.
 --
 -- The limit is a time on the clock, so a slow or busy computer can fail a
--- test of code that is right. The many outputs are what keeps the two kinds
--- of code apart: they cost the code that hashes once next to nothing, and
--- they are most of what the other code hashes for each input. On the computer where
--- the tests were written, a test takes 0.3 seconds at most with the code
--- that hashes once, built with optimisation or without: a twentieth of
--- the limit. With code that hashes for each input it takes 35 seconds
--- built with optimisation, over four times the limit.
+-- test of code that is right: it is eight seconds, many times what code that
+-- hashes once takes. The many outputs are what keeps the two kinds of code
+-- apart: they cost the code that hashes once next to nothing, and they are
+-- most of what the other code hashes for each input.
 sharedHashesCostSpec :: Spec
 sharedHashesCostSpec =
   describe

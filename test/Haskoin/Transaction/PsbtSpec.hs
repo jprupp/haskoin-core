@@ -3147,11 +3147,10 @@ spendingTree kept depth scripts = onInputs (\m -> foldr insertTapLeafScript m le
       ]
 
 -- A PSBT that another party wrote can hold thousands of leaf scripts,
--- derivation records and signatures on one input, at no cost to its
--- writer. The signer and the finalizer once compared each leaf with each
--- record or signature. The seconds in the comments are those of that code
--- built without optimisation, on the computer where the tests were
--- written. The code that looks up takes 0.1 to 0.5 seconds there.
+-- derivation records and signatures on one input, at no cost to its writer.
+-- The signer and the finalizer must look up the record of a leaf, and not
+-- compare each leaf with each record or signature: that takes the square of
+-- the size. The limit is three seconds, many times what the lookup takes.
 taprootCostSpec :: Spec
 taprootCostSpec =
   describe "A Taproot input takes time by its size, and not by the square of its size: in under three seconds" $ do
@@ -3168,7 +3167,6 @@ taprootCostSpec =
           _ <- evaluate (B.length (encodePsbt psbt))
           timeout (seconds * 1000000) (evaluate (work psbt == Right psbt))
 
-    -- 2048 leaves × 16384 records = 33,554,432 comparisons of two keys: 13 seconds
     it "the signer leaves alone 2048 leaves and 16384 records of keys it does not hold" $ do
       let records m = foldr (\key -> insertInputTapDerivation key (TapDerivation [] derivation)) m strangers
       leavesAlone 3 (signPsbt btc (keySigner secretThree)) (onInputs records (spendingTree (const True) 11 leaves))
@@ -3176,7 +3174,6 @@ taprootCostSpec =
 
     -- The signatures are 64 bytes that verify for no key, filed under a
     -- leaf hash that is the hash of no leaf of the input.
-    -- 2048 leaves × 16384 signatures = 33,554,432 comparisons of two keys: 13 seconds
     it "the finalizer leaves alone 2048 leaves and 16384 signatures that are for none of them" $ do
       let signature key = Map.insert (Key 0x14 (exportXOnlyPubKey key <> B.replicate 32 0xaa)) (B.replicate 64 0x01)
           signatures m = foldr signature m strangers
@@ -3188,7 +3185,6 @@ taprootCostSpec =
     -- tree has 8192 leaves at depth 13: the same key check 4096 times, each
     -- beside a leaf of its own. The record of the key lists 262144 leaves,
     -- and not that one.
-    -- 4096 places × 262144 leaf hashes = 1,073,741,824 comparisons of two hashes: 13 seconds
     it "the signer leaves alone one leaf at 4096 places, whose record lists 262144 other leaves" $ do
       let own = keyLeaf secretTwo
           beside i = Script [opPushData (S.encode i), OP_DROP]

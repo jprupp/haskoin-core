@@ -240,13 +240,13 @@ pieces at message = zipWith slice (0 : at) (at <> [B.length message])
   where
     slice from to = B.take (to - from) (B.drop from message)
 
--- | The flags of the processor that Linux lists, or pending elsewhere.
+-- | The flags of the processor that Linux lists.
 withCpuFlags :: ([String] -> Expectation) -> Expectation
 withCpuFlags check = do
   cpuinfo <- try (readFile "/proc/cpuinfo") :: IO (Either IOException String)
   case cpuinfo of
     Right text -> check (concatMap (drop 1 . words) [l | l <- lines text, take 5 l == "flags"])
-    Left _ -> pendingWith "no /proc/cpuinfo to read the flags of the processor from"
+    Left err -> expectationFailure ("cannot read /proc/cpuinfo: " <> show err)
 
 -- | The name of the implementation that the kernel should choose for one
 -- message, or for many, from the implementations that this processor runs.

@@ -66,3 +66,55 @@ module headers.
 - Core's node reads its file with `ignore_invalid_keys` true (`common/init.cpp`), Bitcoin Cash Node's with false
   (`bitcoind.cpp`): a Core-only option (`chain=`, `signet=`) stops a Bitcoin Cash Node; its cli passes over it.
 - In `LocalNodes.hs`, the homes started by their file alone are those whose resolution has `arguments` empty.
+
+## What the nodes send (HTTP of the nodes)
+
+To HTTP/1.1, both nodes give every answer that has a body a
+`Content-Length`, and never chunks:
+
+* Bitcoin Core 32.1 has its own server: `HTTPRequest::WriteReply`
+  (`src/httpserver.cpp`) adds `Content-Length` to every answer of
+  HTTP/1.1 that needs a body ("HTTP/1.1 connections are kept alive by
+  default and always require Content-Length"), and answers
+  `Connection: close` with the same. It reads chunks in requests only.
+* Bitcoin Cash Node 29.2.0 answers with `evhttp_send_reply` of libevent
+  2.1.12 (`HTTPRequest::WriteReply` of its `src/httpserver.cpp`), never
+  with `evhttp_send_reply_start`, the only path of libevent that sends
+  chunks; `evhttp_make_header_response` (`http.c` of libevent) adds
+  `Content-Length` to every answer of HTTP/1.1 that needs a body.
+
+The errors take the same path as the results: a 401 and a 403 with an
+empty body and `Content-Length: 0`, a 404 or a 500 with the error of
+JSON-RPC in its body, the answer of a node that warms up. An answer
+with no body (a status of 1xx, 204 or 304) is complete after its
+headers. An answer with a body and neither `Content-Length` nor
+`Transfer-Encoding`, which HTTP allows and neither node sends to
+HTTP/1.1, ends with the connection. An answer in chunks, which neither
+node sends, is refused with an error that says so. A connection that
+ends before the bytes of the `Content-Length` have come is an answer cut
+short, as by a node that died: the node may have run the call.
+
+## Why not HTTP/1.0, and why one connection for each call
+
+To HTTP/1.0 both nodes send no `Content-Length`, and the end of the
+connection is then the only end of the answer. Bitcoin Core closes a
+connection on the next turn of its loop of sockets, which waits up to
+50 ms (`SELECT_TIMEOUT` of its `src/httpserver.cpp`): every call cost
+50.4 to 50.7 ms, some twenty calls a second, where the same call read by
+its length takes about half a millisecond, relay included (the cost
+spec of `test/Haskoin/Bitcoind/NodeClients.hs`). Bitcoin Cash Node
+closed at once.
+
+A connection kept for many calls would save the connection, but
+Bitcoin Cash Node, when it stops, waits until every connection has
+closed (`StopHTTPServer`: "after this and all connections are closed the
+event loop will quit"), and closes an idle one only after its
+`-rpcservertimeout`, 30 s by default (`DEFAULT_HTTP_SERVER_TIMEOUT` of
+its `src/httpserver.h`, given to `evhttp_set_timeout`). A request sent on
+a connection that the node has just closed also fails for no fault of
+its own. So each call has its own connection, which costs some tenths of
+a millisecond on the same machine; many calls share one request in a
+batch ("Haskoin.Bitcoind.Rpc.Protocol").
+
+No size is imposed on an answer: a block of Bitcoin Cash can be tens of
+megabytes, twice that in hexadecimal, and the node is trusted.

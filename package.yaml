@@ -35,9 +35,8 @@ extra-source-files:
   - test/data/*.yaml
   - scripts/validate-openapi.py
   - test/Haskoin/Crypto/Keys/slip39_verify.py
-# -Wall holds -Wincomplete-uni-patterns and -Wincomplete-record-updates since
-# GHC 9.2 (base >= 4.20 means GHC 9.10 or later). Naming them again only made
-# the ghc-options lines of haskoin-core.cabal longer than 120 columns.
+# -Wall holds -Wincomplete-uni-patterns and -Wincomplete-record-updates
+# (base >= 4.20 means GHC 9.10 or later).
 ghc-options:
   - -Wall
   - -Wcompat
@@ -107,6 +106,9 @@ tests:
     # Warp, which serves the endpoints to the specs of the clients, needs the
     # threaded runtime for its timers
     ghc-options: -threaded
+    when:
+      - condition: false
+        other-modules: Paths_haskoin_core
     verbatim:
       build-tool-depends:
           hspec-discover:hspec-discover
@@ -127,7 +129,7 @@ tests:
       - ram >= 0.22.0
       - secp256k1-haskell >= 3.1.2 && < 3.2
       - string-conversions >= 0.4.0.1
-      - text >= 1.2.3.0
+      - text >= 2.0
       - time >= 1.9.3
       - unordered-containers >= 0.2.10.0
       - vector >= 0.12.1.2
@@ -184,7 +186,7 @@ benchmarks:
       - haskoin-core
       - ram >= 0.22.0
       - tasty-bench >= 0.3
-      - text >= 1.2.3.0
+      - text >= 2.0
     when:
       - condition: false
         other-modules: Paths_haskoin_core

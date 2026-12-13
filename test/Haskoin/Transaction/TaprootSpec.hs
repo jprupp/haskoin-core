@@ -773,16 +773,10 @@ arbitraryMAST withCommitments = choose (0, 6 :: Int) >>= go
 -- hashes of 200,000 outputs.
 --
 -- The limit is a time on the clock, so a slow or busy computer can fail a
--- test of code that is right. The builder of Stackage did, at twice the
--- time of the computer where the tests were written, when the transaction
--- had 5000 inputs and one output and the limit was three seconds. The many
--- outputs are what keeps the two kinds of code apart: they cost the code
--- that hashes once next to nothing, and they are most of what the other
--- code hashes for each input. On that computer a test takes 0.4 seconds
--- at most with the code that hashes once, built with optimisation or
--- without: a twentieth of the limit. With code that hashes for each input
--- it takes 37 seconds built with optimisation and 100 without, over four
--- times the limit.
+-- test of code that is right: it is eight seconds, many times what code that
+-- hashes once takes. The many outputs are what keeps the two kinds of code
+-- apart: they cost the code that hashes once next to nothing, and they are
+-- most of what the other code hashes for each input.
 sharedHashesCostSpec :: Spec
 sharedHashesCostSpec =
   describe

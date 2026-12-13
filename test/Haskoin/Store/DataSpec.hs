@@ -123,8 +123,7 @@ spec = do
               recommendFee = True,
               cashAddr
             }
-    -- every network of the chain: a regression test of the bug that wrote
-    -- CashAddr anyway on all but mainnet, which compared the network with bch
+    -- on every network of the chain, and not on mainnet only
     it "writes legacy addresses on every network of Bitcoin Cash when not asked for CashAddr" $
       forM_ cashNets $ \net -> do
         let a = PubKeyAddress (ripemd160 B.empty)

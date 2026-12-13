@@ -189,7 +189,9 @@ spec = do
           encodeHex (exportSig (signHash coreKey2 h))
             `shouldBe` "3044022052d8a32079c11e79db95af63bb9600c5b04f21a9ca33dc129c2bfa8ac9dc1cd5\
                        \022061d8ae5e0f6c1a16bde3719c64c2fd70e404b6428ab9a69566962e8771b5944d"
-        _ -> pendingWith "the vector is for the nonce function of Bitcoin Core"
+        -- the vector is for the nonce function of Bitcoin Core
+        Just ImplCash -> return ()
+        Nothing -> assertFailure "Invalid secp256k1 library"
 
 hex :: Text -> ByteString
 hex = fromJust . decodeHex

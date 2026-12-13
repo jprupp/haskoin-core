@@ -186,5 +186,7 @@ publish p subs conn = do
     readShortFrame c = do
       header <- receiveExactly c 2
       case header of
-        Just h -> maybe B.empty id <$> receiveExactly c (fromIntegral (B.index h 1))
-        Nothing -> return B.empty
+        Just h ->
+          receiveExactly c (fromIntegral (B.index h 1))
+            >>= maybe (fail "the client cut a frame short") return
+        Nothing -> fail "the client cut a frame short"

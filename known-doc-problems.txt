@@ -1,5 +1,5 @@
 # The problems of the comments that the check of `haskell-dev docs` (of
-# jprupp/tools) found before it ran in CI, one a line as it prints them. The
+# jprupp/tools) knows and accepts, one a line as it prints them. The
 # check fails only on a problem that this file does not list, compared
 # without the line number. When a change fixes one, the check says that it is
 # gone: take its line out in the same change. Never add a line for a new

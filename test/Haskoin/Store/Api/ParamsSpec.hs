@@ -95,8 +95,7 @@ spec = do
       (addressesCodec bch).refuse [segwit] `shouldBe` Just "the address has no text form on bch"
 
   -- the store's own readers (its readNat, readBounded and the hash of
-  -- hashtoaddress), whose law is stated here, as no class of the old
-  -- client holds them
+  -- hashtoaddress), whose law is stated here
   describe "The store's exact readers" $ do
     prop "read a natural from its decimal digits, and only from them" $
       forAll arbitraryNatural $ \n ->

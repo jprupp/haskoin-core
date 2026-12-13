@@ -146,7 +146,7 @@ spec = do
   describe "The bound on an answer" $
     it "lets through twice the most detailed answer about the largest Bitcoin Cash block" $
       -- 2,000 MB of block, the ceiling of the chain's adaptive limit, and
-      -- 11 bytes of JSON for each: 10.31 measured on /blockchain/rawblock
+      -- 11 bytes of JSON for each, the most that /blockchain/rawblock takes
       -- for a block of the smallest transactions, with room for the longer
       -- fields of mainnet (warpy's defaultMaxAnswer says how)
       (storeConfig bch "https://api.haskoin.com/").settings.maxAnswer
