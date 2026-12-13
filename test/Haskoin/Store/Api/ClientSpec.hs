@@ -457,4 +457,4 @@ allCases bals =
     rawBlocks = small (arbitraryBlock net)
     rawTxs = small (arbitraryTx net)
     wallet = BinfoActive <$> small (BinfoAddr <$> address) <*> small (BinfoXpub <$> arbitraryXPubKey) <*> pure []
-    multiAddr w = BinfoMultiAddrRequest w [] (Just 5) 0 False Nothing False False BinfoFilterAll
+    multiAddr w = BinfoMultiAddrRequest w [] (Just 5) 0 False False Nothing False False BinfoFilterAll

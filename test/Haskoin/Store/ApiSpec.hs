@@ -238,9 +238,12 @@ onlyHere =
   ]
 
 -- | The parameters that differ, by operation: those the generated file has
--- and @swagger.yaml@ does not, then the reverse.
+-- and @swagger.yaml@ does not, then the reverse. @no_compact@ of @multiaddr@,
+-- the older name of @noCompact@, which the store still reads.
 paramDifferences :: [((Text, Text), [(Text, Bool)], [(Text, Bool)])]
-paramDifferences = []
+paramDifferences =
+  [ (("get", "/blockchain/multiaddr"), [("no_compact", False)], [])
+  ]
 
 -- | What the generated file of a network leaves unsaid: an operation without
 -- a summary, a parameter without a description, a successful answer without
@@ -452,6 +455,7 @@ binfoMultiAddr net =
     <*> binfoAddrs net
     <*> maybeOf nat
     <*> nat
+    <*> arbitrary
     <*> arbitrary
     <*> maybeOf (elements ["USD", "eur", "Jpy"])
     <*> arbitrary

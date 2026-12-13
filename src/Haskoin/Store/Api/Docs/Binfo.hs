@@ -1734,7 +1734,9 @@ binfoNoCompactDoc =
     { about =
         prose
           [ "Keep the outputs of incoming transactions that pay to other addresses. They",
-            "are left out by default, as they belong to other people and can be many."
+            "are left out by default, as they belong to other people and can be many.",
+            "`no_compact` is accepted as another name for it; `noCompact` wins if both",
+            "are given."
           ]
     }
 

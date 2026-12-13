@@ -173,6 +173,9 @@ data BinfoMultiAddrRequest = BinfoMultiAddrRequest
     offset :: !Natural,
     -- | @noCompact@
     noCompact :: !Bool,
+    -- | @no_compact@, a synonym of @noCompact@; either one true keeps the
+    -- answer whole
+    noCompactOld :: !Bool,
     currency :: !(Maybe Text),
     cashAddr :: !Bool,
     -- | @txidindex@: transactions by hash, not by short number
@@ -196,6 +199,7 @@ getBinfoMultiAddr net =
                  <*> explained D.binfoCountDoc (\c -> optional "n" c (.count)) natCodec
                  <*> offsetRequest (.offset)
                  <*> explained D.binfoNoCompactDoc (\c -> defaulted "noCompact" False c (.noCompact)) anyCaseBool
+                 <*> explained D.binfoNoCompactDoc (\c -> defaulted "no_compact" False c (.noCompactOld)) anyCaseBool
                  <*> currencyRequest (.currency)
                  <*> cashAddrRequest (.cashAddr)
                  <*> txidIndexRequest (.txidIndex)
