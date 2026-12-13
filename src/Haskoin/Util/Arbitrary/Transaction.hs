@@ -427,7 +427,8 @@ arbitraryPartialTxs net = do
     singleSig so val rdmM tx op prv = do
       -- The signer refuses SIGHASH_SINGLE on an input without an output
       -- at its index
-      let index = fromMaybe 0 (findIndex ((== op) . (.outpoint)) tx.inputs)
+      let index =
+            fromMaybe (error "arbitraryPartialTxs: input not found") (findIndex ((== op) . (.outpoint)) tx.inputs)
           refused sh = index >= length tx.outputs && isSigHashSingle sh
       sh <- arbitraryValidSigHash net `suchThat` (not . refused)
       let sigi = SigInput so val Nothing op sh rdmM

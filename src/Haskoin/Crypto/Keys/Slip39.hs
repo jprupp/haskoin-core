@@ -35,8 +35,8 @@
 -- A share is a secret. The 'Show' instances of this module leave the share
 -- values out, and an error names the position of a wrong word, never the
 -- word. A mnemonic can come from an untrusted source, so its length is
--- checked before anything else: a share has at most 1023 words. So is the
--- number of the shares to combine: a backup has at most 256.
+-- checked before anything else: a share has at most 1023 words. The number
+-- of the shares to combine is checked too: a backup has at most 256.
 --
 -- The field arithmetic looks bytes of the secret up in tables, as the
 -- reference implementation does, so its timing depends on them. Hardware

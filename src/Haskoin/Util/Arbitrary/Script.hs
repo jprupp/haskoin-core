@@ -202,7 +202,7 @@ arbitraryScriptOp =
       return $ OP_INVALIDOPCODE 0xff
     ]
 
--- | Arbtirary 'ScriptOp' with a value in @[OP_1 .. OP_16]@.
+-- | Arbitrary 'ScriptOp' with a value in @[OP_1 .. OP_16]@.
 arbitraryIntScriptOp :: Gen ScriptOp
 arbitraryIntScriptOp =
   elements
@@ -440,7 +440,7 @@ arbitraryNestedWitnessInput =
 arbitraryPKInput :: Network -> Gen ScriptInput
 arbitraryPKInput net = RegularInput . SpendPK <$> arbitraryTxSignatureEmpty net
 
--- | Arbitrary 'ScriptInput' of type 'SpendPK'.
+-- | Arbitrary 'ScriptInput' of type 'SpendPKHash'.
 arbitraryPKHashInput :: Network -> Gen ScriptInput
 arbitraryPKHashInput net = do
   sig <- arbitraryTxSignatureEmpty net

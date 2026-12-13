@@ -41,8 +41,8 @@ arbitraryBloomFlags =
       BloomUpdateP2PubKeyOnly
     ]
 
--- | Arbitrary bloom filter with random bits, within the limits a peer
--- accepts.
+-- | Arbitrary bloom filter with random bits, within the limits of BIP 37:
+-- at most 'maxHashFuncs' hash functions.
 arbitraryBloomFilter :: Gen BloomFilter
 arbitraryBloomFilter = do
   len <- choose (0, 1000)

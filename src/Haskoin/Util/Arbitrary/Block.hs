@@ -30,7 +30,7 @@ arbitraryBlock net = do
         Left _ -> h
   return $ Block header txs
 
--- | Arbitrary transaction of the kind a peer of the network sends: with or
+-- | Arbitrary transaction of the kind a block of the network holds: with or
 -- without a witness where the network has SegWit, without one elsewhere.
 arbitraryNetworkTx :: Network -> Gen Tx
 arbitraryNetworkTx net

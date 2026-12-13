@@ -79,7 +79,7 @@ type Seed = ByteString
 -- | Mnemonic key checksum.
 type Checksum = ByteString
 
--- | Paremeters for PBKDF2 function.
+-- | Parameters for PBKDF2 function.
 pbkdfParams :: Parameters
 pbkdfParams = Parameters {iterCounts = 2048, outputLength = 64}
 

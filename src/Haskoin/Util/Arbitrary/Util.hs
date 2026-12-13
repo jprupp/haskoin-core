@@ -95,7 +95,7 @@ arbitraryMaybe g =
       (5, Just <$> g)
     ]
 
--- | Generate an Network
+-- | Arbitrary t'Network'.
 arbitraryNetwork :: Gen Network
 arbitraryNetwork = elements allNets
 
