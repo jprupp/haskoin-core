@@ -72,8 +72,7 @@ asks it, with the clients here or others.
 - **Peer connections, chain management, proof of work and the validation
   of blocks and of the scripts of transactions.** A node does that: run
   bitcoind (Bitcoin Core or Bitcoin Cash Node) and ask it, with the clients
-  of [Talking to a full node](#talking-to-a-full-node). The code that did
-  it here is kept, unreleased, on the branch `validation` of this repository.
+  of [Talking to a full node](#talking-to-a-full-node).
 - **Address and transaction indexing.** Run
   [haskoin-store](https://github.com/jprupp/haskoin-store), and talk to it
   with the client here.
@@ -191,8 +190,8 @@ will save you time.
 Signing, verifying and deriving keys are pure functions that take only their
 data. The secp256k1 context that libsecp256k1 needs is created and randomized
 once, inside secp256k1-haskell, the first time a function uses it, and is
-shared by every thread. Up to version 1.6 most functions took that context as
-an argument. From 2.0.0 none does, and there is nothing to create or pass around.
+shared by every thread. No function takes it as an argument, and there is
+nothing to create or pass around.
 
 ### Networks
 
@@ -221,7 +220,7 @@ Bitcoin Cash Node still supports testnet3.
 
 The Bitcoin Cash testnet3 carries its number, `bchTest3` and `bchtest3`, as
 testnet4 does, so that neither looks like the default test network of Bitcoin
-Cash. Before 3.0.0 it was `bchTest` and `bchtest`. Its CashAddr prefix is still
+Cash. Its CashAddr prefix is still
 `bchtest`, which every Bitcoin Cash test network shares.
 
 `bchChip` is the chipnet of Bitcoin Cash Node, where the next upgrade starts six
@@ -955,8 +954,7 @@ allow that version, and the library builds no such spend.
 ### SLIP-39 secret sharing
 
 [SLIP-39](https://github.com/satoshilabs/slips/blob/master/slip-0039.md) splits a
-secret into mnemonic shares, and a threshold of shares rebuilds it. It is
-available from version 1.6.0. The `Haskoin` module does not re-export it, so
+secret into mnemonic shares, and a threshold of shares rebuilds it. The `Haskoin` module does not re-export it, so
 import it yourself.
 
 ```haskell
@@ -1178,11 +1176,6 @@ signature commit to the coins of every input, is refused by the digests (it
 needs the coins of all the inputs, which `SigInput` does not have); Schnorr
 signatures; and coins of P2SH32. `signPsbt` leaves a coin with tokens alone:
 Bitcoin Cash Node has its own form of PSBT, which the library does not read.
-
-Before 3.0.0 these outputs had no address. An index of addresses built with an
-older version left them out, and must be rebuilt, or have them added, before it
-runs with 3.0.0. Otherwise spending one of them takes from a balance an amount
-that was never added to it.
 
 What is not checked: the rules that need the whole transaction, such as the
 category being an input of it and the amounts adding up, and the limit on the
@@ -1503,7 +1496,7 @@ imports: `import Haskoin` does not bring them in.
   unchanged.
 
 The types and the client live with the rest of the library, rather than in a
-package of their own (haskoin-store-data, up to 5.0.0), so that a wallet that
+package of their own, so that a wallet that
 reads balances from a store and signs with this library depends on one
 package, and the store and its clients cannot use two versions of the types
 of the chain.
@@ -1662,21 +1655,19 @@ on bad ones, and the format of the basic types is pinned.
 
 #### The API of the store on warpy
 
-The store's HTTP API is moving onto [warpy](https://github.com/jprupp/warpy),
+The store's HTTP API is described on [warpy](https://github.com/jprupp/warpy),
 an HTTP API framework by the same maintainer in which an endpoint is a plain
 value, read three ways: the server routes it, the client calls it, and the
-OpenAPI file documents it. haskoin-core depends on warpy for that. The move
-goes in steps, and nothing of the old API changes on the way; the classes
-`Param` and `ApiResource` and the client `apiCall` stay until the new values
-replace them.
+OpenAPI file documents it. haskoin-core depends on warpy for that. The classes
+`Param` and `ApiResource` and the client `apiCall` stand beside the warpy
+values.
 
 **The dependency.** warpy is not on Hackage yet: `stack.yaml` takes it from
 its git repository by commit, an `extra-deps` entry that the release must
 replace by the Hackage version. A program built with Stack that depends on
 haskoin-core needs the same entry in its own `stack.yaml` until then. To a
-clean build of haskoin-core it adds two packages, warpy and websockets: the
-rest of what warpy needs (http-client, http-client-tls, aeson) the library
-needed already. Its WebSocket and HTTP dependencies link zlib, which the
+clean build of haskoin-core it adds two packages, warpy and websockets. Its
+WebSocket and HTTP dependencies link zlib, which the
 `nix:` section of `stack.yaml` lists for `stack --nix`.
 
 **The parameters.** `Haskoin.Store.Api.Params` holds a codec of warpy
@@ -1840,16 +1831,13 @@ withFile "block.dat" WriteMode $ \h ->
   storeEach store (getBlockRaw store.network) (GetBlockRaw hash) (\part -> B.hPut h part >> return True)
 ```
 
-The old client is a layer over it: `apiCall` calls the request's endpoint
-(the class `StoreRequest`, whose instances are the request types), and gives
-warpy's failures as the errors that it gave before (`toExcept`). Two of
-those no longer have a source: `DelCachedXPub` is now sent with `DELETE`,
-which the old client refused as an unsupported method, and a `PostTx`
-always has its body; and a line of the events longer than 64 kB, which the
-old client refused, is read. The library no longer depends on wreq. Unlike
-the old client, neither follows a redirect (a `Redirected` failure, given by
-`toExcept` as `StringError "HTTP 301: redirected to …"`) or takes a proxy
-from `http_proxy` or `https_proxy`: a request goes straight to its host.
+`apiCall` is a layer over it: it calls the request's endpoint (the class
+`StoreRequest`, whose instances are the request types), and gives warpy's
+failures as store errors (`toExcept`). `DelCachedXPub` is sent with `DELETE`,
+a `PostTx` always has its body, and a line of the events longer than 64 kB is
+read. A request does not follow a redirect (a `Redirected` failure, given by
+`toExcept` as `StringError "HTTP 301: redirected to …"`) and takes no proxy
+from `http_proxy` or `https_proxy`: it goes straight to its host.
 
 ## Module overview
 
@@ -1860,7 +1848,7 @@ modules you need, or to import it qualified.
 | Module                                 | Contents                                                              |
 | -------------------------------------- | --------------------------------------------------------------------- |
 | `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding                |
-| `Haskoin.Bitcoind.Endpoint`            | Where a node listens: a TCP port or a Unix socket (ZeroMQ only)        |
+| `Haskoin.Bitcoind.Endpoint`            | A node's TCP port, or Unix socket for ZeroMQ (separate import)        |
 | `Haskoin.Bitcoind.Rpc`                 | The JSON-RPC client of Bitcoin Core and Bitcoin Cash Node (separate)  |
 | `Haskoin.Bitcoind.Zmq`                 | The ZeroMQ subscriber of the same nodes (separate import)             |
 | `Haskoin.Bitcoind.Config`              | `bitcoin.conf` read by the rules of either node (separate import)     |
@@ -2239,31 +2227,12 @@ more than that, at either level, is a regression: fix it, or say in the
 changelog why it is worth it.
 
 Quote a timing in the changelog or in the documentation only with the level it
-was measured at, and only after running it here. The entries of 1.6.3 and
-1.6.4 in the changelog quoted timings that did not hold at `-O1`, and one that
-did not hold at either level, which is why this suite exists.
+was measured at, and only after running it here.
 
 The hex encoders and decoders (`encodeHex`, `encodeHexLazy`, `decodeHex`,
-`decodeHexLazy`) have no reference since 4.0.0. It was base16, which
-haskoin-core 1.6.0 encoded with and 3.0.1 decoded with, and which the package
-no longer depends on. The last run against it, twice at each level on one
-machine, gave these shares of base16's time (lower is faster):
-
-| Function        | Level | 32 B        | 250 B       | 1 MB        |
-| --------------- | ----- | ----------- | ----------- | ----------- |
-| `decodeHex`     | `-O1` | 0.16 - 0.18 | 0.14 - 0.16 | 0.14 - 0.15 |
-| `decodeHex`     | `-O2` | 0.32 - 0.33 | 0.55 - 0.58 | 0.53 - 0.85 |
-| `decodeHexLazy` | `-O1` | 0.42 - 0.43 | 0.47 - 0.52 | 0.55        |
-| `decodeHexLazy` | `-O2` | 0.47 - 0.49 | 0.51 - 0.54 | 0.55 - 0.58 |
-| `encodeHex`     | `-O1` | 0.54        | 0.46 - 0.54 | 0.31 - 0.34 |
-| `encodeHex`     | `-O2` | 0.43 - 0.44 | 0.47 - 0.48 | 0.31 - 0.32 |
-
-The lazy decoder is timed on lazy text in one chunk; in the chunks of a
-serialized block or in chunks of 100 bytes it took 0.45 to 0.54 at either
-level. base16's decoders are faster at `-O2` than at `-O1` because they are
-inlined into the caller. The lines `as in 1.6.0` of `txHashToHex` and
-`blockHashToHex` serialize and reverse the hash as 1.6.0 did, with the hex of
-`encodeHex` instead of base16's.
+`decodeHexLazy`) have no reference. The lines `as in 1.6.0` of `txHashToHex`
+and `blockHashToHex` serialize and reverse the hash as 1.6.0 did, with the hex
+of `encodeHex`.
 
 A reference is a copy of the old code compiled into the benchmark, not the old
 library. To time an old release itself, check out its tag, copy `bench/` and

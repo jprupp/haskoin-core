@@ -2,8 +2,8 @@
 
 `Haskoin.Network.Bloom`: the BIP 37 filter as a data structure (the store's
 event filter), the match of a transaction against it on each chain, and
-their tests. The P2P messages and the match of a block are gone (archive:
-branch `validation`).
+their tests. The P2P messages and the match of a block are gone (in git
+history, before commit d9b28c4f).
 
 ## Where the two nodes differ
 
