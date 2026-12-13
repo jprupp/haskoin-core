@@ -469,9 +469,6 @@ constantsSpec = describe "network constants" $ do
                    0xe2b7daaf,
                    0xdab5bffa
                  ]
-  it "uses the default port of each network" $
-    map (.defaultPort) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
-      `shouldBe` [8333, 18333, 48333, 18444, 8333, 18333, 28333, 48333, 18444]
   it "has the genesis block of each network" $
     map
       (headerHash . (.genesisHeader))

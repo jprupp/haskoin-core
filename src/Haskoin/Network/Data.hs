@@ -27,20 +27,17 @@
 -- and write: it has none of the rules of a chain (proof of work,
 -- checkpoints, activation heights, message limits), which are the node's.
 -- One activation is there all the same, 'fasterBlocksTime': the time
--- between blocks changes what a block is worth ('computeSubsidy',
--- "Haskoin.Network.Ticks"), which a program that only reads the chain
+-- between blocks changes what a block is worth ("Haskoin.Network.Ticks"), which a program that only reads the chain
 -- still states.
 module Haskoin.Network.Data
   ( Network (..),
     ChainFamily (..),
     getNetworkTx,
     genesisBlock,
-    computeSubsidy,
   )
 where
 
 import Control.DeepSeq
-import Data.Bits (shiftR)
 import Data.Bytes.Get (MonadGet)
 import Data.Bytes.Serial (deserialize)
 import Data.Text (Text)
@@ -83,7 +80,7 @@ data Network = Network
     -- | prefix for extended private key
     xPrvPrefix :: !Word32,
     -- | the magic bytes of the network, which start each block in the block
-    -- files of a node and each message between its peers
+    -- files of a node (@blk*.dat@), for a program that reads them
     magic :: !Word32,
     -- | genesis block header
     genesisHeader :: !BlockHeader,
@@ -91,8 +88,6 @@ data Network = Network
     genesisTx :: !Tx,
     -- | maximum amount of satoshi
     maxSatoshi :: !Word64,
-    -- | default port of the peer-to-peer connections of a node
-    defaultPort :: !Int,
     -- | BIP44 derivation path root
     bip44Coin :: !Word32,
     -- | fork id for replay protection
@@ -135,23 +130,3 @@ getNetworkTx net
 -- transaction that the header commits to.
 genesisBlock :: Network -> Block
 genesisBlock net = Block net.genesisHeader [net.genesisTx]
-
--- | The subsidy of the block at a height, in satoshi: 50 coins, halved every
--- 'halvingInterval' blocks, and nothing after 64 halvings, as
--- @GetBlockSubsidy@ of Bitcoin Core computes it. A block may pay its miner
--- this and the fees of its transactions.
---
--- It counts blocks of ten minutes, and is right for every block of
--- Bitcoin, and for every block of Bitcoin Cash up to the one that
--- activates its one-minute blocks (May 2027, 'fasterBlocksTime'). A block
--- after that one is worth a tenth of what this says:
--- 'Haskoin.Network.Ticks.blockSubsidy' is right for both, given the height
--- of that block. It is kept, unchanged, for the callers that only have the
--- height.
-computeSubsidy :: Network -> BlockHeight -> Word64
-computeSubsidy net height =
-  let halvings = height `div` net.halvingInterval
-      ini = 50 * 100 * 1000 * 1000
-   in if halvings >= 64
-        then 0
-        else ini `shiftR` fromIntegral halvings

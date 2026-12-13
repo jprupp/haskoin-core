@@ -61,7 +61,6 @@ btc =
       -- Hash 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 8333,
       bip44Coin = 0,
       sigHashForkId = Nothing,
       segWit = True,
@@ -100,7 +99,6 @@ btcTest =
       -- Hash 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 18333,
       bip44Coin = 1,
       sigHashForkId = Nothing,
       segWit = True,
@@ -133,7 +131,6 @@ btcTest4 =
       -- Hash 00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043
       genesisTx = testnet4GenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 48333,
       bip44Coin = 1,
       sigHashForkId = Nothing,
       segWit = True,
@@ -166,7 +163,6 @@ btcRegTest =
           2,
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 18444,
       bip44Coin = 1,
       sigHashForkId = Nothing,
       segWit = True,
@@ -199,7 +195,6 @@ bch =
       -- Hash 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 8333,
       bip44Coin = 145,
       sigHashForkId = Just 0,
       segWit = False,
@@ -232,7 +227,6 @@ bchTest4 =
       -- Hash 000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 28333,
       bip44Coin = 1,
       sigHashForkId = Just 0,
       segWit = False,
@@ -256,7 +250,6 @@ bchChip :: Network
 bchChip =
   bchTest4
     { name = "bchchip",
-      defaultPort = 48333,
       fasterBlocksTime = Just 1794744000
     }
 
@@ -292,7 +285,6 @@ bchTest3 =
       -- Hash 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 18333,
       bip44Coin = 1,
       sigHashForkId = Just 0,
       segWit = False,
@@ -325,7 +317,6 @@ bchRegTest =
           2,
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
-      defaultPort = 18444,
       bip44Coin = 1,
       sigHashForkId = Just 0,
       segWit = False,

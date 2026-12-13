@@ -17,6 +17,7 @@ import Control.Monad (forM, forM_)
 import Data.Aeson (Value)
 import Data.Aeson.Types (Parser, withObject, withText, (.:))
 import Data.Functor.Identity (runIdentity)
+import Data.Bits (shiftR)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromJust)
 import Data.Text (Text)
@@ -150,8 +151,13 @@ subsidySpec = describe "the subsidy of a block" $ do
       Just (sum [t | (_, _, _, _, _, t) <- ours]) `shouldBe` lookup name totals
   prop "is that of the height alone on a chain that has not switched, on each chain" $
     \(NonNegative h) -> forM_ chains $ \net ->
-      blockSubsidy net Nothing h `shouldBe` computeSubsidy net h
+      blockSubsidy net Nothing h `shouldBe` halved net h
   where
+    -- 50 coins, halved every 'halvingInterval' blocks, nothing after 64 halvings
+    halved :: Network -> BlockHeight -> Word64
+    halved net h =
+      let n = h `div` net.halvingInterval
+       in if n >= 64 then 0 else (50 * 100 * 1000 * 1000) `shiftR` fromIntegral n
     eraOf :: Word32 -> Network
     eraOf chunks = bch {halvingInterval = chunks}
     totalRows = withObject "subsidy" $ \o ->

@@ -23,10 +23,12 @@ import Data.String (fromString)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Word (Word64)
 import Haskoin.Block
 import Haskoin.Crypto hiding (msg, (:|))
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
+import Haskoin.Network.Ticks (blockSubsidy)
 import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
@@ -456,12 +458,16 @@ merkleVectors =
     )
   ]
 
+-- | The subsidy of a block on a chain that did not switch to faster blocks.
+plainSubsidy :: Network -> BlockHeight -> Word64
+plainSubsidy net = blockSubsidy net Nothing
+
 testSubsidy :: Network -> Assertion
 testSubsidy net = go (2 * 50 * 100 * 1000 * 1000) 0
   where
     go previous_subsidy halvings = do
       let height = halvings * net.halvingInterval
-          subsidy = computeSubsidy net height
+          subsidy = plainSubsidy net height
       if halvings >= 64
         then subsidy `shouldBe` 0
         else do
@@ -474,15 +480,15 @@ chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
     map (.halvingInterval) [btc, btcTest, btcTest4, bch, bchTest3, bchTest4, bchChip] `shouldBe` replicate 7 210000
     map (.halvingInterval) [btcRegTest, bchRegTest] `shouldBe` [150, 150]
   it "pays 50 coins before block 210000 and 25 from it" $ do
-    computeSubsidy btc 209999 `shouldBe` 5000000000
-    computeSubsidy btc 210000 `shouldBe` 2500000000
-    computeSubsidy btc 420000 `shouldBe` 1250000000
-    computeSubsidy btcRegTest 149 `shouldBe` 5000000000
-    computeSubsidy btcRegTest 150 `shouldBe` 2500000000
+    plainSubsidy btc 209999 `shouldBe` 5000000000
+    plainSubsidy btc 210000 `shouldBe` 2500000000
+    plainSubsidy btc 420000 `shouldBe` 1250000000
+    plainSubsidy btcRegTest 149 `shouldBe` 5000000000
+    plainSubsidy btcRegTest 150 `shouldBe` 2500000000
   it "pays one satoshi until block 6929999 and nothing from block 6930000" $ do
     -- 33 halvings: 5000000000 shifted right by 32 is 1, by 33 is 0
-    computeSubsidy btc 6929999 `shouldBe` 1
-    computeSubsidy btc 6930000 `shouldBe` 0
+    plainSubsidy btc 6929999 `shouldBe` 1
+    plainSubsidy btc 6930000 `shouldBe` 0
   it "names the chain of each network" $ do
     map (.chain) [btc, btcTest, btcTest4, btcRegTest] `shouldBe` replicate 4 Bitcoin
     map (.chain) [bch, bchTest3, bchTest4, bchChip, bchRegTest] `shouldBe` replicate 5 BitcoinCash

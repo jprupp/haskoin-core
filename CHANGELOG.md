@@ -261,6 +261,10 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   `queryPath`, `pathEncodes` and `paramLabel`. Use
   `Haskoin.Store.Api.Client`; the request types stay in
   `Haskoin.Store.WebCommon`.
+- `computeSubsidy` (`Haskoin.Network.Data`): `Haskoin.Network.Ticks.blockSubsidy`
+  with `Nothing` for the switch gives the same subsidy.
+- The field `defaultPort` of `Network`: it served the peer-to-peer
+  connections of a node, which this package no longer makes.
 
 ## [3.0.1] - 2026-11-30
 

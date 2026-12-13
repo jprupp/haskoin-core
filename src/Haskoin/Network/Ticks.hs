@@ -26,9 +26,8 @@
 -- made are the same in a year whatever the time between blocks.
 --
 -- A program that only reads the chain, such as an indexer, states the
--- subsidy of each block. Counted by height
--- ('Haskoin.Network.Data.computeSubsidy'), it would be
--- ten times too much after the switch. This module counts it in ticks.
+-- subsidy of each block. Counted by height, it would be ten times too much
+-- after the switch. This module counts it in ticks.
 --
 -- = Where the chain switched
 --
@@ -165,8 +164,9 @@ tickSubsidy net tick interval
 
 -- | The subsidy of the block at a height, in satoshi, on a chain that
 -- switched at the height given ('fasterBlocksHeight'). On a chain that has
--- not switched, and on Bitcoin, it is 'Haskoin.Network.Data.computeSubsidy'
--- at every height.
+-- not switched, and on Bitcoin, it is 50 coins halved every 'halvingInterval'
+-- blocks, and nothing after 64 halvings, as @GetBlockSubsidy@ of Bitcoin Core
+-- computes it.
 blockSubsidy :: Network -> Maybe BlockHeight -> BlockHeight -> Word64
 blockSubsidy net activation height =
   tickSubsidy net (blockTicks activation height) (blockInterval activation height)
