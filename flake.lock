@@ -16,28 +16,11 @@
         "type": "github"
       }
     },
-    "podman-test": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797169651,
-        "narHash": "sha256-skUQFhU2aYHsQfhZe9Iaj1eVC/CbtipQl1bUoDC/6G4=",
-        "owner": "jprupp",
-        "repo": "podman-test",
-        "rev": "6c1c119d3de5d21b4a2d1f005a0ef28e49a9421c",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jprupp",
-        "repo": "podman-test",
-        "rev": "6c1c119d3de5d21b4a2d1f005a0ef28e49a9421c",
-        "type": "github"
-      }
-    },
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
-        "podman-test": "podman-test",
         "secp256k1-haskell": "secp256k1-haskell",
+        "testbed": "testbed",
         "warpy": "warpy",
         "warpy-server": "warpy-server"
       }
@@ -56,6 +39,23 @@
         "owner": "jprupp",
         "repo": "secp256k1-haskell",
         "rev": "86f03dbf5494f6be22ba083a9ee38788076dace3",
+        "type": "github"
+      }
+    },
+    "testbed": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797190334,
+        "narHash": "sha256-0Nvyh2en7oYe7ibFCoHs6LIUGKV2OygejEIUH0ZTIaE=",
+        "owner": "jprupp",
+        "repo": "testbed",
+        "rev": "caee565030806ffa43ab918b87575a5296a84a5e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jprupp",
+        "repo": "testbed",
+        "rev": "caee565030806ffa43ab918b87575a5296a84a5e",
         "type": "github"
       }
     },

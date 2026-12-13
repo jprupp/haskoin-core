@@ -12,19 +12,19 @@
 -- interfaces talk to both.
 --
 -- A node runs one of two ways, chosen once for the whole run by
--- [podman-test](https://github.com/jprupp/podman-test)'s "Test.Backend":
+-- [testbed](https://github.com/jprupp/testbed)'s "Testbed":
 --
 -- * __Plain processes__, when @HASKOIN_TEST_BITCOIND@ and
 --   @HASKOIN_TEST_BCHN@ hold the full paths of the two programs, as the
 --   check of the flake (@nix build .#checks.x86_64-linux.default@) and its
 --   development shell set them: the node runs in a private folder of its
---   own ("Test.Process"), its RPC on a port of the loopback interface that
+--   own ("Testbed.Process"), its RPC on a port of the loopback interface that
 --   the system hands out, its ZeroMQ on a Unix socket of the folder and on
 --   another free port. Each program must say the release that the tests
 --   expect ('release').
 --
 -- * __Podman__, when neither is set, as from Stack: each node is a pod of
---   its own ("Test.Podman") that runs the program of this package's flake,
+--   its own ("Testbed.Container") that runs the program of this package's flake,
 --   @packages.SYSTEM.bitcoind@ or @packages.SYSTEM.bitcoin-cash-node@,
 --   which Nix fetches once into a volume of Podman from the binary caches
 --   that the flake names, and never builds ('BuildsRefused'). Its RPC and
@@ -41,7 +41,7 @@
 -- loading@, which both nodes print once their RPC answers.
 --
 -- This module is part of the test suite only, not of the library: the
--- library must not depend on podman-test.
+-- library must not depend on testbed.
 module Nodes
   ( -- * Running a node
     NodeKind (..),
@@ -111,39 +111,39 @@ import System.IO.Unsafe (unsafePerformIO)
 import System.Posix.Files (setFileMode)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (WriteOnly), defaultFileFlags, fdToHandle, openFd)
 import System.Process (CreateProcess (..), StdStream (..), proc, readCreateProcessWithExitCode)
-import Test.Address (Address (..), connectTo)
-import Test.Backend (Backend (..), chooseBackend)
 import Test.Hspec (Spec, SpecWith, aroundAll)
-import Test.Podman
+import TestFlake (flakeFolder, packageAttribute)
+import Testbed (Runner (..), chooseRunner)
+import Testbed.Address (Address (..), connectTo)
+import Testbed.Container
   ( Builds (..),
     ContainerSpec (..),
     Endpoint (..),
     FlakeProgram (..),
+    GroupSpec (..),
     Image (..),
-    PodSpec (..),
     Readiness (..),
     address,
     container,
+    containerGroup,
     flakeProgram,
-    pod,
     socketInside,
-    withPod,
+    withGroup,
   )
-import Test.Podman qualified as P
-import Test.Podman.Flake (realise)
-import Test.Process
+import Testbed.Container qualified as P
+import Testbed.Container.Flake (realise)
+import Testbed.Process
   ( Listen (..),
     Place (..),
-    Program (..),
+    Process (..),
     Ready (..),
     VersionCheck (..),
     inFolder,
-    program,
-    programPlace,
+    process,
+    processPlace,
     versionSays,
-    withProgram,
+    withProcess,
   )
-import TestFlake (flakeFolder, packageAttribute)
 
 -- | A node that runs, as the tests reach it.
 data Node = Node
@@ -189,16 +189,16 @@ versionText k = "v" <> threeParts (release k)
   where
     threeParts v = if length (filter (== '.') v) == 1 then v <> ".0" else v
 
--- | The check of a node's version, as "Test.Process" makes it.
+-- | The check of a node's version, as "Testbed.Process" makes it.
 versionCheck :: NodeKind -> VersionCheck
 versionCheck k = AskVersion ["--version"] (versionText k)
 
 -- | The way the nodes run, chosen once for the whole run.
-chosen :: IO Backend
+chosen :: IO Runner
 chosen = evaluate chosenOnce
 
-chosenOnce :: Backend
-chosenOnce = unsafePerformIO (chooseBackend (map variable [BitcoinCore, BitcoinCashNode]))
+chosenOnce :: Runner
+chosenOnce = unsafePerformIO (chooseRunner (map variable [BitcoinCore, BitcoinCashNode]))
 {-# NOINLINE chosenOnce #-}
 
 -- | Run a group of tests with a node of its own, after a setup that gives
@@ -235,8 +235,8 @@ withNode k options go = do
                 { tcp = "tcp://127.0.0.1:" <> show zmqPort,
                   socketPath = inFolder place "zmq"
                 }
-        withProgram (nodeProgram k s path (options . seenFrom)) $ \r -> do
-          let place = programPlace r
+        withProcess (nodeProgram k s path (options . seenFrom)) $ \r -> do
+          let place = processPlace r
           go
             Node
               { kind = k,
@@ -253,7 +253,7 @@ withNode k options go = do
         let conf = dir </> "node.conf"
             inside = Where {tcp = "tcp://0.0.0.0:28332", socketPath = socketInside "zmq"}
         private conf (confText s)
-        withPod (nodePod k flake conf (options inside)) $ \p ->
+        withGroup (nodePod k flake conf (options inside)) $ \p ->
           go
             Node
               { kind = k,
@@ -305,9 +305,9 @@ confText s = unlines ["rpcuser=test", "rpcpassword=" <> s]
 -- the loopback that it is given ('ListenOnLoopback'), since neither node
 -- serves RPC on a Unix socket. Both say "Unable to bind any endpoint for
 -- RPC server" when the port is taken, and are started again on another.
-nodeProgram :: NodeKind -> String -> FilePath -> (Place -> [String]) -> Program
+nodeProgram :: NodeKind -> String -> FilePath -> (Place -> [String]) -> Process
 nodeProgram k s path options =
-  (program name path (versionCheck k))
+  (process name path (versionCheck k))
     { listen = ListenOnLoopback,
       files = const [("node.conf", confText s)],
       arguments = \place -> case place.address of
@@ -334,9 +334,9 @@ nodeProgram k s path options =
 -- socket in the folder of the pod's sockets. The node runs as root of the
 -- container, which is the user of the tests on this machine, and so reads
 -- the file, which is open to that user alone.
-nodePod :: NodeKind -> FilePath -> FilePath -> [String] -> PodSpec
+nodePod :: NodeKind -> FilePath -> FilePath -> [String] -> GroupSpec
 nodePod k flake conf options =
-  (pod name [c])
+  (containerGroup name [c])
     { P.ready = [LogLine "bitcoind" "Done loading"],
       P.readyWithin = 120
     }
@@ -375,8 +375,8 @@ data Programs
   = -- | in this folder of this machine, as plain processes; the program has
     -- said the release that the tests expect
     OnThisMachine !FilePath
-  | -- | in this folder of the volume of Nix of podman-test, for a container
-    -- of "Test.Podman.Image"'s @flakeBase@ that mounts the volume on @\/nix@
+  | -- | in this folder of the volume of Nix of testbed, for a container
+    -- of "Testbed.Container.Image"'s @flakeBase@ that mounts the volume on @\/nix@
     InVolume !FilePath
 
 -- | The folder of a node's programs, as the nodes run in this run.

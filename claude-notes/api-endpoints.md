@@ -38,7 +38,7 @@ and the clients are in `warpy.md`.
 - The OpenAPI validation is warpy's `scripts/validate-openapi.py` and its
   `test/data/oas-3.1-*.json`, copied. The flake's package `openapi-validator`
   wraps them with a Python that has `jsonschema`, `referencing` and `pyyaml`;
-  the test runs it with podman-test's `runTool` (`HASKOIN_TEST_OPENAPI_VALIDATOR`
+  the test runs it with testbed's `runTool` (`HASKOIN_TEST_OPENAPI_VALIDATOR`
   as a plain process, the flake's program in Podman). A new file the
   validator needs goes in `openapiSource` of `flake.nix` and in `flakeFiles`
   of `test/TestFlake.hs`.

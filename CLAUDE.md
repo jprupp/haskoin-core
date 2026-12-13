@@ -129,7 +129,7 @@ Read a file before any work on what its line names.
   `testIdentity`, `testSerial` and `testJson`. A change there is a change of
   the public API. The helpers of one spec are at the top of its file.
 - `test/Nodes.hs` runs the nodes of the test suite (with `test/BitcoinCore.hs`,
-  `test/BitcoinCashNode.hs`): it needs podman-test, which the library must not.
+  `test/BitcoinCashNode.hs`): it needs testbed, which the library must not.
   `test/TestFlake.hs` copies the flake's files for Podman. Users: `PsbtSpec`,
   `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
 - A new module: `hpack` writes `haskoin-core.cabal` again in the Nix shell,

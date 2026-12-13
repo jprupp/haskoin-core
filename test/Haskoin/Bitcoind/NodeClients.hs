@@ -50,8 +50,8 @@ import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, tx
 import Haskoin.Util.Helpers (decodeHex)
 import Nodes (Node (..), Where (..), rpcConfig)
 import System.Timeout (timeout)
-import Test.Address (Address (..))
 import Test.Hspec
+import Testbed.Address (Address (..))
 
 -- | A node of a spec, as the shared examples see it.
 data NodeUnderTest = NodeUnderTest
@@ -83,7 +83,7 @@ zmqOptions k w =
   where
     unixAddress = T.unpack (nodeZmqOption k (UnixEndpoint w.socketPath))
 
--- | An endpoint of the clients for an address of podman-test.
+-- | An endpoint of the clients for an address of testbed.
 endpointFor :: Address -> Haskoin.Bitcoind.Endpoint.Endpoint
 endpointFor = \case
   UnixSocket path -> UnixEndpoint path

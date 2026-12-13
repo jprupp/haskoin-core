@@ -56,13 +56,13 @@ import Numeric.Natural (Natural)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import Test.Backend (chooseBackend)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
-import Test.Podman (flakeProgram)
 import Test.QuickCheck
-import Test.Tool (Tool, runTool, tool)
 import TestFlake (flakeFolder, packageAttribute)
+import Testbed (chooseRunner)
+import Testbed.Container (flakeProgram)
+import Testbed.Tool (Tool, runTool, tool)
 import Warpy.Endpoint (Endpoint (..), requestRoundTrips)
 import Warpy.Error (Errors (..), ParamError (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
@@ -187,7 +187,7 @@ spec = do
     -- the validator runs from its variable as a plain process, or from the
     -- flake in Podman: the test fails, and says why, when it can do neither
     it "validates against the official schemas of OpenAPI 3.1" $ do
-      backend <- chooseBackend [validatorVariable]
+      backend <- chooseRunner [validatorVariable]
       withSystemTempDirectory "openapi" $ \dir ->
         forM_' [btc, bch] $ \net -> case storeOpenApi net unknownLimits True of
           Left problems -> expectationFailure (show problems)

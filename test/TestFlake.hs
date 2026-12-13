@@ -4,8 +4,8 @@
 -- | The flake of this package as the tests that run in Podman see it: the
 -- programs that the tests need and that its @flake.nix@ builds, the nodes
 -- ("Nodes") and the validator of the OpenAPI file ("Haskoin.Store.ApiSpec"),
--- which Nix fetches into a volume from the binary caches, as podman-test's
--- "Test.Podman.Flake" does. This module is part of the test suite only.
+-- which Nix fetches into a volume from the binary caches, as testbed's
+-- "Testbed.Container.Flake" does. This module is part of the test suite only.
 module TestFlake
   ( flakeFolder,
     packageAttribute,

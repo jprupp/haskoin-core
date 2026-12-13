@@ -15,5 +15,5 @@ spec =
       Flavor
         { kind = BitcoinCore,
           net = btcRegTest,
-          podName = "local-core"
+          groupName = "local-core"
         }

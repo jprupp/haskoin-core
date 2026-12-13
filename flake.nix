@@ -23,10 +23,10 @@
       url = "github:jprupp/warpy/ecf9999aa5687b0750b343c04104128814e901d2";
       flake = false;
     };
-    # podman-test 0.3.1 is not on Hackage yet: this commit, which
-    # stack.yaml pins too, stands in for it (the test suite only)
-    podman-test = {
-      url = "github:jprupp/podman-test/6c1c119d3de5d21b4a2d1f005a0ef28e49a9421c";
+    # testbed is not on Hackage yet: this commit, which stack.yaml pins
+    # too, stands in for it (the test suite only)
+    testbed = {
+      url = "github:jprupp/testbed/caee565030806ffa43ab918b87575a5296a84a5e";
       flake = false;
     };
     # for the test suite only
@@ -36,7 +36,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, secp256k1-haskell, warpy, warpy-server, podman-test }:
+  outputs = { self, nixpkgs, secp256k1-haskell, warpy, warpy-server, testbed }:
     let
       inherit (nixpkgs) lib;
       # x86_64-linux is the one built and tested; aarch64-linux evaluates
@@ -62,7 +62,7 @@
               warpy = final.callCabal2nix "warpy" warpy { };
               warpy-server = final.callCabal2nix "warpy-server" warpy-server { };
               # its own tests run in its own flake's check
-              podman-test = hl.dontCheck (final.callCabal2nix "podman-test" podman-test { });
+              testbed = hl.dontCheck (final.callCabal2nix "testbed" testbed { });
               time-manager = hackage "time-manager" "0.4.2"
                 "sha256-tbSqIQWrhEh6rYaKqyRugRNpaBlDkE5xq1/QRLEfIo8=";
               # three tests of warp call curl, which its build lacks
@@ -121,7 +121,7 @@
           bitcoin-cash-node = pkgs.callPackage ./nix/bitcoin-cash-node.nix { };
 
           # The validator of the OpenAPI file of the store, which the tests run
-          # once on each file (podman-test's Test.Tool): the script and the
+          # once on each file (testbed's Testbed.Tool): the script and the
           # schemas that it reads, at the paths it expects of one another,
           # run by a Python with the three packages it imports. Everything of
           # it but this wrapper is in the binary cache of nixpkgs.
@@ -147,8 +147,8 @@
               chmod +x "$out/bin/openapi-validator"
             '';
 
-          # The programs that the tests run (podman-test's Test.Process and
-          # Test.Tool; test/Nodes.hs, test/Haskoin/Store/ApiSpec.hs): one
+          # The programs that the tests run (testbed's Testbed.Process and
+          # Testbed.Tool; test/Nodes.hs, test/Haskoin/Store/ApiSpec.hs): one
           # environment variable for each, holding its full path in the
           # store. Set in the check phase and in the development shell; with
           # none of them set, the tests run the same programs in Podman,

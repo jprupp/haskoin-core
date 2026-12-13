@@ -27,7 +27,7 @@
 -- Bitcoin Core alone.
 --
 -- The nodes run as "Nodes" runs them. As plain processes (under Nix), each
--- is a program of "Test.Process" with its home as @HOME@, started one after
+-- is a program of "Testbed.Process" with its home as @HOME@, started one after
 -- the other. In Podman, they share one container of the volume of Nix that
 -- holds their programs, whose folder is the temporary folder at the same
 -- path, so that the spec costs the start of one pod.
@@ -70,29 +70,29 @@ import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process (CreateProcess (..), StdStream (..), proc, readCreateProcessWithExitCode)
-import Test.Address (Address (..))
 import Test.Hspec
-import Test.Podman
+import Testbed.Address (Address (..))
+import Testbed.Container
   ( ContainerSpec (..),
     Image (..),
     Readiness (..),
     address,
     container,
+    containerGroup,
     exec,
-    pod,
-    withPod,
+    withGroup,
   )
-import Test.Podman qualified as P
-import Test.Podman.Flake (nixVolume)
-import Test.Podman.Image (flakeBase)
-import Test.Process (Listen (..), Program (..), ProgramError (..), Ready (..), VersionCheck (..), program, withProgram)
+import Testbed.Container qualified as P
+import Testbed.Container.Flake (nixVolume)
+import Testbed.Container.Image (flakeBase)
+import Testbed.Process (Listen (..), Process (..), ProcessError (..), Ready (..), VersionCheck (..), process, withProcess)
 
 -- | What differs between the nodes for these examples.
 data Flavor = Flavor
   { kind :: !NodeKind,
     net :: !Network,
     -- | the short name of the pod
-    podName :: !String
+    groupName :: !String
   }
 
 -- | A home of the examples: its name, the files of its @.bitcoin@ (paths
@@ -344,7 +344,7 @@ withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
             Just m | p == defaultPort -> TcpEndpoint "127.0.0.1" m
             _ -> TcpEndpoint "127.0.0.1" p
           node h =
-            (program ("node-" <> h.name) (dir </> "bitcoind") NoVersionCheck)
+            (process ("node-" <> h.name) (dir </> "bitcoind") NoVersionCheck)
               { listen = ListenOnSocket "unused",
                 arguments =
                   const (argumentsOf found want h <> h.extra <> movedArgs h.name <> ["-printtoconsole"] <> small),
@@ -359,13 +359,13 @@ withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
               (world reach (cliHere (dir </> "bitcoin-cli") root movedArgs) (listeningOn (readFile "/proc/net/tcp")))
           startAll (h : rest)
             | h.name `elem` refusing flavor.kind = do
-                r <- try @ProgramError (withProgram (node h) (const (return ())))
+                r <- try @ProcessError (withProcess (node h) (const (return ())))
                 writeFile (root </> "logs" </> (h.name <> ".err")) $ case r of
                   Left (EndedEarly _ _ ls) -> unlines ls
                   Left e -> show e
                   Right () -> "the node started"
                 startAll rest
-            | otherwise = withProgram (node h) (const (startAll rest))
+            | otherwise = withProcess (node h) (const (startAll rest))
       startAll running
     InVolume dir -> do
       let launch :: Home -> String
@@ -390,8 +390,8 @@ withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
             r <- try @SomeException (exec p "nodes" (["grep", "-l", "init message: Done loading"] <> waited))
             return (either (const False) ((== length waited) . length . lines) r)
           spec' =
-            ( pod
-                flavor.podName
+            ( containerGroup
+                flavor.groupName
                 [ (container "nodes" (Registry flakeBase))
                     { entrypoint = Just "sh",
                       command = ["-c", script],
@@ -411,7 +411,7 @@ withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
               { P.ready = [Probe "every node has loaded" loaded],
                 P.readyWithin = 120
               }
-      withPod spec' $ \p -> do
+      withGroup spec' $ \p -> do
         let published = Map.fromList [(listensOn h, address p ("rpc-" <> h.name)) | h <- running]
             reach port = case Map.lookup port published of
               Just (TcpPort host q) -> TcpEndpoint host q

@@ -15,5 +15,5 @@ spec =
       Flavor
         { kind = BitcoinCashNode,
           net = bchRegTest,
-          podName = "local-bchn"
+          groupName = "local-bchn"
         }

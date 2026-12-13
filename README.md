@@ -877,7 +877,7 @@ kind of value to a generator of `Haskoin.Util.Arbitrary`, add it to the list in
 `test/Haskoin/Util/ArbitrarySpec.hs`.
 
 Some tests check the library against a real node on regtest, Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0,
-started by [podman-test](https://github.com/jprupp/podman-test) as plain processes or in rootless
+started by [testbed](https://github.com/jprupp/testbed) as plain processes or in rootless
 [Podman](https://podman.io/); the header of `test/Nodes.hs` says which. The SHA-256 kernel in C has a check of its
 own, `cbits/check/run.sh`, which runs it under the sanitizers of the C compiler.
 

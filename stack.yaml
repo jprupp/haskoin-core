@@ -5,12 +5,11 @@ extra-deps:
   # entry by the Hackage version (secp256k1-haskell-3.1.2)
   - git: https://github.com/jprupp/secp256k1-haskell.git
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-  # podman-test 0.3.1 (Test.Tool, Test.Backend, Test.Process, programs of
-  # flakes) is not on Hackage yet: this commit, which flake.nix pins too,
-  # stands in for it, and its Hackage release must replace it before this
-  # package is released.
-  - git: https://github.com/jprupp/podman-test.git
-    commit: 6c1c119d3de5d21b4a2d1f005a0ef28e49a9421c
+  # testbed (the programs of the tests) is not on Hackage yet: this commit,
+  # which flake.nix pins too, stands in for it, and its Hackage release must
+  # replace it before this package is released.
+  - git: https://github.com/jprupp/testbed.git
+    commit: caee565030806ffa43ab918b87575a5296a84a5e
   # warpy is not on Hackage yet: taken by commit until its first release,
   # which must replace this entry by the Hackage version (warpy-0.1.0)
   - git: https://github.com/jprupp/warpy.git
