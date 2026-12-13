@@ -54,9 +54,8 @@ spec = do
     agree "notx" (const noTxCodec) (const (NoTx <$> arbitrary))
 
   describe "Parameter codecs, by example" $ do
-    it "read legacy, refuse normal, and read SegWit derivations only where there is SegWit" $ do
-      (deriveCodec btc).parse "legacy" `shouldBe` Right DeriveNormal
-      isLeft ((deriveCodec btc).parse "normal") `shouldBe` True
+    it "read normal as legacy, and SegWit derivations only where there is SegWit" $ do
+      (deriveCodec btc).parse "normal" `shouldBe` Right DeriveNormal
       (deriveCodec btc).render DeriveNormal `shouldBe` "legacy"
       (deriveCodec btc).parse "segwit" `shouldBe` Right DeriveP2WPKH
       isLeft ((deriveCodec bch).parse "segwit") `shouldBe` True
@@ -68,12 +67,12 @@ spec = do
       forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
         (deriveCodec net).parse "taproot" `shouldBe` Left "the network has no SegWit addresses"
       (deriveCodec bch).refuse DeriveP2TR `shouldBe` Just "bch has no SegWit addresses"
-      (deriveCodec btc).parse "Taproot" `shouldBe` Left "not legacy, compat, segwit or taproot"
+      (deriveCodec btc).parse "Taproot" `shouldBe` Left "not legacy, normal, compat, segwit or taproot"
     it "read every kind as legacy on the routes of keys of a network without SegWit" $ do
       forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        forM_ ["legacy", "compat", "segwit", "taproot"] $ \t ->
+        forM_ ["legacy", "normal", "compat", "segwit", "taproot"] $ \t ->
           (xPubDeriveCodec net).parse t `shouldBe` Right DeriveNormal
-      (xPubDeriveCodec bch).parse "p2tr" `shouldBe` Left "not legacy, compat, segwit or taproot: p2tr"
+      (xPubDeriveCodec bch).parse "p2tr" `shouldBe` Left "not legacy, normal, compat, segwit or taproot: p2tr"
       (xPubDeriveCodec btc).parse "taproot" `shouldBe` Right DeriveP2TR
     it "refuse an empty list, and a comma in a parameter of one value" $ do
       isLeft (txHashesCodec.parse "") `shouldBe` True

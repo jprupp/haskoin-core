@@ -272,8 +272,8 @@ import Prelude hiding (head, last, max, min, sequence)
 -- its cache by the hash of the key and of this byte, so a tag, once given,
 -- is never given to another kind.
 data DeriveType
-  = -- | legacy pay-to-public-key-hash addresses (@legacy@), as BIP 44
-    -- wallets use
+  = -- | legacy pay-to-public-key-hash addresses (@legacy@; @normal@
+    -- is read as the same), as BIP 44 wallets use
     DeriveNormal
   | -- | pay-to-witness-public-key-hash nested in pay-to-script-hash
     -- (@compat@), as BIP 49 wallets use
@@ -288,8 +288,11 @@ data DeriveType
   deriving (Show, Eq, Enum, Bounded, Generic, NFData)
 
 -- | Parse a derivation type from @legacy@, @compat@, @segwit@ or @taproot@.
+--
+-- @normal@ is read as @legacy@ too.
 textToDeriveType :: Text -> Maybe DeriveType
 textToDeriveType "legacy" = Just DeriveNormal
+textToDeriveType "normal" = Just DeriveNormal
 textToDeriveType "compat" = Just DeriveP2SH
 textToDeriveType "segwit" = Just DeriveP2WPKH
 textToDeriveType "taproot" = Just DeriveP2TR

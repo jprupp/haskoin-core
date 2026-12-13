@@ -1666,7 +1666,7 @@ xpubDeriveDoc =
             "",
             "- `legacy`: pay-to-public-key-hash (P2PKH), addresses starting with `1`",
             "  on BTC; the default, and the only kind on networks without SegWit, such as",
-            "  BCH;",
+            "  BCH. `normal` is accepted as another name for it;",
             "- `compat`: SegWit nested in pay-to-script-hash (P2SH-P2WPKH), addresses",
             "  starting with `3`, as BIP 49 wallets use;",
             "- `segwit`: native SegWit (P2WPKH), addresses starting with `bc1q`, as BIP",

@@ -282,9 +282,8 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
 - The test helpers `customCerealID`, `readTestFile` and `readTestFileParser`
   moved from `Haskoin.Util.Helpers`, and so from `Haskoin.Util`, to
   `Haskoin.Util.Arbitrary.Util`.
-- **Old wire names of the store's API.** `derive=normal` is no longer read
-  (use `legacy`; `textToDeriveType "normal"` is `Nothing`), `no_compact` of
-  `/blockchain/multiaddr` is gone (use `noCompact`; the field
+- **Old wire names of the store's API.** `no_compact` of
+  `/blockchain/multiaddr` is no longer read (use `noCompact`; the field
   `noCompactOld` of `BinfoMultiAddrRequest` goes with it), and the `nocache`
   parameter of the `/xpub` endpoints, which the store ignored, is gone with
   `NoCache`, `noCacheCodec` and the last field of `GetXPub`, `GetXPubTxs`,
