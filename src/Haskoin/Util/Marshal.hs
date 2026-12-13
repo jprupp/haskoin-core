@@ -14,9 +14,8 @@
 -- instances instead, whose functions take a parameter first, a @Network@
 -- in every instance of this library.
 --
--- Up to version 1.6 the parameter was also used to pass a secp256k1 context
--- to the types that hold a public key or a signature. The context is global
--- since 2.0.0, so those types went back to the ordinary classes, and
+-- The types that hold a public key or a signature need no parameter, since
+-- the secp256k1 context is global, so they use the ordinary classes, and
 -- 'encodeSerial' and 'decodeSerial' stand in for 'marshal' and 'unmarshal'
 -- on them.
 module Haskoin.Util.Marshal where

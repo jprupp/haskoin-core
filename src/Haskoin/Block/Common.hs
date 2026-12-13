@@ -109,8 +109,8 @@ newtype BlockHash = BlockHash {get :: Hash256}
   deriving (Eq, Ord, Generic, Hashable, NFData)
 
 -- | The instance is written out so that it can be inlined: one derived from
--- that of 'Hash256' has no code that GHC can see from another module, and a
--- block hash was then read through a dictionary, at thirty times the cost.
+-- that of 'Hash256' has no code that GHC can see from another module, so a
+-- block hash would be read through a dictionary.
 instance Serial BlockHash where
   serialize (BlockHash h) = serialize h
   {-# INLINE serialize #-}
@@ -288,7 +288,7 @@ headerHash h = BlockHash (doubleSHA256 (encodeDirect (serialize h)))
 -- mantissa. Bit number 24 represents the sign of \(N\).
 --
 -- \[
--- N = -1^{sign} \times mantissa \times 256^{exponent-3}
+-- N = (-1)^{sign} \times mantissa \times 256^{exponent-3}
 -- \]
 decodeCompact ::
   Word32 ->
@@ -321,7 +321,7 @@ decodeCompact nCompact = (if neg then res * (-1) else res, over)
 -- more than 255 bytes has no compact form: the result is then 'Nothing',
 -- where Bitcoin Core has an assertion. Its numbers have 256 bits, and every
 -- target of a block, which is at most the proof-of-work limit of the network,
--- has a compact form. Version 3.0.0 raised an error.
+-- has a compact form.
 encodeCompact :: Integer -> Maybe Word32
 encodeCompact i
   | nSize > 255 = Nothing

@@ -545,9 +545,9 @@ hashBytes = runPutS . serialize
 -- string. 'Nothing' for an address that has no text form on the network,
 -- such as a SegWit address on Bitcoin Cash.
 --
--- An address has no 'MarshalJSON' instance because that class cannot fail:
--- version 3.0.0 threw an 'error' for an address with no text form, and a
--- silent @null@ would put a hole in the output. An address from
+-- An address has no 'MarshalJSON' instance because that class cannot fail,
+-- and a silent @null@ for an address with no text form would put a hole in
+-- the output. An address from
 -- 'outputAddress', 'scriptToAddress', 'scriptToAddressBS', 'textToAddr' or
 -- 'addrFromJSON' of the same network always has a text form there. One from
 -- a constructor or from the binary form may not.
@@ -895,7 +895,7 @@ scriptToAddress net script
 -- bytes, without parsing the script: a key hash, a script hash, and on a
 -- network with SegWit a witness key hash and a witness script hash. A server
 -- reads the address of every input and output that it shows, and parsing
--- took most of that time.
+-- would take most of that time.
 --
 -- Any other script is parsed with 'decodeSerial', and gives what the parser
 -- gives, with the same text in a 'Left'; the tests hold both ways to the
@@ -904,13 +904,6 @@ scriptToAddress net script
 -- data carriers, bare public keys and multisig, and everything that is not
 -- standard. A script with public keys in it costs the most, because each
 -- key is checked to be a point of the curve before the answer is no.
---
--- By the benchmark of this package, at @-O1@ as at @-O2@, one of the four
--- kinds takes a twentieth or less of the time it took in version 1.6.0,
--- which parsed every script, a Taproot output about a tenth, and a data
--- carrier about an eighth. Versions 1.6.3 and 1.6.4 were as fast for the
--- four kinds, and nearly twice as slow as 1.6.0 for every script they
--- parsed.
 --
 -- On the Bitcoin Cash networks, the script field of an output that holds
 -- tokens (CashTokens) starts with a token prefix, which
@@ -936,11 +929,6 @@ scriptToAddress net script
 -- see the transaction refused: see 'Haskoin.Script.SigHash.txSigHashCashToken'.
 -- This is the mistake that token-aware addresses exist to prevent, and the
 -- server has to prevent it by other means.
---
--- Before version 3.0.0 these outputs had no address. An index of addresses
--- built with an older version left them out, and must be built again, or have
--- them added, before it runs with this one: otherwise it takes away from a
--- balance an output that it never added when that output is spent.
 scriptToAddressBS :: Network -> ByteString -> Either String Address
 scriptToAddressBS net bytes
   | isJust net.cashAddrPrefix,

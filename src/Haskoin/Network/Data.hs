@@ -52,8 +52,8 @@ import Haskoin.Transaction.Common (Tx, parseLegacyTx)
 -- | The chain that a network belongs to, and so the reference node whose
 -- rules it follows: Bitcoin Core for 'Bitcoin', Bitcoin Cash Node for
 -- 'BitcoinCash'. Code that has to choose between the rules of the two chains
--- asks 'chain' of the t'Network'. Before this field it guessed from
--- 'sigHashForkId', which a network made by hand could set either way.
+-- asks 'chain' of the t'Network', and does not guess from 'sigHashForkId',
+-- which a network made by hand could set either way.
 --
 -- The name says a family of networks (a main network and its test
 -- networks), and leaves @Chain@ to the programs that build on this

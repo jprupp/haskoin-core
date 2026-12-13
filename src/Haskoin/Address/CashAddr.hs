@@ -46,7 +46,6 @@ import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Unsafe qualified as BU
 import Data.Char (isAscii, isAsciiLower, isAsciiUpper)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
@@ -63,7 +62,7 @@ type CashPrefix = Text
 -- token-aware forms, introduced with CashTokens.
 type CashVersion = Word8
 
--- | High level 'CashAddr' human-reabale string, with explicit or implicit prefix.
+-- | High level 'CashAddr' human-readable string, with explicit or implicit prefix.
 type CashAddr = Text
 
 -- | Low level 'Cash32' is the human-readable low-level encoding used by 'CashAddr'.
@@ -264,8 +263,10 @@ toBase32 bs = fst $ B.unfoldrN groups group 0
 -- bits left over at the end.
 wholeBytes :: ByteString -> ByteString
 wholeBytes groups =
-  B.take (5 * B.length groups `div` 8) . B.pack . map fromIntegral . fromMaybe [] $
-    convertBits True 5 8 (map fromIntegral (B.unpack groups))
+  case convertBits True 5 8 (map fromIntegral (B.unpack groups)) of
+    -- Padding never fails for these widths, and the groups are below 32.
+    Nothing -> error "wholeBytes: a group above five bits"
+    Just ws -> B.take (5 * B.length groups `div` 8) (B.pack (map fromIntegral ws))
 
 -- | Convert base of 'ByteString' from five to eight bits per byte. Fails if
 -- the padding bits are not zero, or if there are enough of them to hold a

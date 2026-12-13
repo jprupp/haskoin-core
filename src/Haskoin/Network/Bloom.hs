@@ -306,8 +306,8 @@ scriptPushData = either (const []) id . runGetS pushes
 
 -- | Tells whether a transaction is relevant to a filter, and updates the
 -- filter, as @CBloomFilter::IsRelevantAndUpdate@ does in the node of the
--- network (Bitcoin Core, or Bitcoin Cash Node on a network with a fork id)
--- and as BIP 37 specifies. A transaction is relevant when the filter
+-- network (Bitcoin Core, or Bitcoin Cash Node on a network whose 'chain' is
+-- 'BitcoinCash') and as BIP 37 specifies. A transaction is relevant when the filter
 -- contains:
 --
 -- 1. its hash, or

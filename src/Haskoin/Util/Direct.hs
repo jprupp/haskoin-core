@@ -46,7 +46,7 @@
 -- gives up, for bytes that do not parse or for an operation that it does
 -- not have, the parser runs again through cereal from where it started. So
 -- the error of a bad input is the one cereal reports, and input that
--- arrives in pieces is read as before. Only the speed differs.
+-- arrives in pieces is still read. Only the speed differs.
 --
 -- The serializer is taken as a value that works in any monad, with a
 -- @forall@. To be fast, GHC must compile a copy of it for each monad here,
@@ -587,7 +587,8 @@ instance MonadGet Peek where
 -- 'Haskoin.Util.Marshal.decodeSerial' does.
 --
 -- When the bytes do not parse, the parser runs again through cereal to
--- report why, so a failure costs a little more than it did. Do not use this
+-- report why, so a failure costs a little more than the parser through cereal alone.
+-- Do not use this
 -- where most inputs are expected to fail.
 decodeDirect :: (forall m. (MonadGet m) => m a) -> ByteString -> Either String a
 decodeDirect p bytes =

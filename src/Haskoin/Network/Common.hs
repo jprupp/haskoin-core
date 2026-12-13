@@ -20,9 +20,6 @@
 -- in a transaction or a block, as Bitcoin Core writes and reads it
 -- (@WriteCompactSize@, @ReadCompactSize@ in @serialize.h@).
 --
--- The module keeps its name from the time when it also held the messages of
--- the peer-to-peer protocol, which the library does not have: a node speaks
--- to its peers, and the library reads and writes what a node gives it.
 -- Every list reader here refuses a count above 'maxListSize', as the node
 -- does, so that a count read from untrusted bytes cannot make the reader
 -- allocate without bound.
@@ -153,7 +150,7 @@ putVarIntList element xs = do
 
 -- | Read bytes that start with their count as a t'VarInt'. A count above
 -- 'maxListSize' fails the parse. A count of zero gives the one shared empty
--- byte string, so that a long run of empty items, as a peer can put in a
+-- byte string, so that a long run of empty items, as untrusted bytes can put in a
 -- witness, costs a list cell each and no more.
 getVarIntBytes :: (MonadGet m) => m ByteString
 getVarIntBytes = do

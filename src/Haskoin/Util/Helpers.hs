@@ -48,8 +48,6 @@ module Haskoin.Util.Helpers
     snd3,
     lst3,
 
-    -- * JSON Utilities
-
     -- * Serialization Helpers
     putList,
     getList,
@@ -132,8 +130,7 @@ bsToInteger bytes
 
 -- | Encode a 'Natural' to a 'ByteString' as big endian, in the fewest bytes
 -- that hold it: zero is one zero byte. A negative number has no such form,
--- and the type takes none: version 3.0.0 took an 'Integer' and raised an
--- error for a negative one. 'GHC.Num.integerToNatural' gives the absolute
+-- and the type takes none. 'GHC.Num.integerToNatural' gives the absolute
 -- value of an 'Integer'.
 --
 -- The time is close to linear in the length of the number: it is cut in
@@ -177,30 +174,20 @@ pokeBigEndian ptr count n
 -- Inside a builder, the hex is the builder's own, 'lazyByteStringHex' of
 -- bytestring. It looks up the two digits of each byte in a table and writes
 -- them straight into the output buffer, so it allocates nothing of its own.
--- Version 1.6.4 replaced it with a loop that made a strict string first and
--- copied it in, and that was slower at every size, at @-O1@ and at @-O2@.
+-- It is faster than a loop of the library's own that makes a strict string
+-- first and copies it in, at every size, at @-O1@ and at @-O2@.
 --
 -- Outside a builder, the result is a strict string or text of a known
 -- length, so the bytes are allocated once and filled by a loop over the
 -- input that writes each pair of digits with 'BP.word8HexFixed', the same
--- table lookup that the builder uses. On a transaction of 250 bytes that
--- takes less than half the time of base16, which 'encodeHex' used until
--- 1.6.3, and it costs less than running a builder for a short string.
+-- table lookup that the builder uses. It costs less than running a builder
+-- for a short string.
 --
--- The loop of 1.6.4 kept a table of its own in a 'ByteString'. GHC found
--- where that table was once, before the loop, only at @-O2@, where its
--- liberate-case pass runs. At @-O1@, the level this package is built at
--- unless the user asks otherwise, it looked again for every byte, and
--- 'encodeHex' was slower than the base16 it had replaced. The table of
--- bytestring is a literal with a fixed address, so the loop below is as
--- fast at @-O1@ as at @-O2@, and no option of the compiler is needed to
--- get its speed.
---
--- The benchmark of this package measures every function below at both
--- levels. The README says how to run it. Version 4.0.0 dropped base16, the
--- reference of the encoders and the decoders there until then; its last run,
--- twice at each level, timed 'encodeHex' at 0.31 to 0.54 of base16's time
--- (0.46 to 0.54 on 250 bytes) and 'encodeHexLazy' at 0.29 to 0.52.
+-- The table is the one of bytestring, a literal with a fixed address, which
+-- GHC reads in place at @-O1@, the level this package is built at unless the
+-- user asks otherwise, as at @-O2@. A table of the library's own, in a
+-- 'ByteString', is looked up again for every byte at @-O1@, which is slower.
+-- No option of the compiler is needed to get the speed.
 
 -- | JSON string of the hex of bytes, in lowercase.
 --
@@ -216,10 +203,7 @@ hexEncoding b =
 -- | Hex of bytes, in lowercase, to append to other output.
 --
 -- This is 'lazyByteStringHex' of bytestring, which writes the digits into
--- the buffer of the builder. Version 1.6.4 used a loop of its own for chunks
--- of 256 bytes and more. On a megabyte that took 1.5 times as long at @-O2@
--- and five times as long at @-O1@, so version 2.0.0 went back. Use this
--- function when the hex goes into a response or a file. For hex that you
+-- the buffer of the builder. Use this function when the hex goes into a response or a file. For hex that you
 -- keep as a value, 'encodeHex' and 'encodeHexBytes' cost less than running
 -- a builder.
 hexBuilder :: LB.ByteString -> Builder
@@ -258,8 +242,7 @@ encodeHexLazy = LT.fromChunks . map encodeHex . LB.toChunks
 --
 -- The hash of a block or of a transaction is kept in the order of its bytes
 -- on the wire and shown in the opposite order. Reading the bytes backwards
--- while writing the digits saves serializing the hash and reversing it,
--- which is what showing a hash cost until 1.6.3.
+-- while writing the digits saves serializing the hash and reversing it.
 encodeHexReversed :: ShortByteString -> Text
 encodeHexReversed h =
   T.decodeLatin1 . BI.unsafeCreate (2 * n) $ \out ->
@@ -301,12 +284,10 @@ pokeHex out w = BPI.runF BP.word8HexFixed w out
 -- one of @0-9@, @a-f@ and @A-F@: a space, a sign, a prefix @0x@ and a digit
 -- of another script are refused. The empty text is the empty string.
 --
--- This is the behaviour of base16 2.0, which this function called until
--- 4.0.0, and its specs check each edge of it. The decoder is the package's
--- own so that it builds with the libraries that a distribution packages,
--- which base16 is not one of, and because it is faster: base16 read the
--- input twice, once to check it and once to decode it, and copied the text
--- into a string of bytes before either.
+-- Its specs check each edge of this behaviour. The decoder is the package's
+-- own, so that it builds with the libraries that a distribution packages,
+-- and because it reads the input once, without copying the text into a
+-- string of bytes first.
 --
 -- Here the loop reads the UTF-8 bytes of the text where they are, and
 -- allocates the result once, at half their length. It looks up the value
@@ -320,22 +301,11 @@ pokeHex out w = BPI.runF BP.word8HexFixed w out
 --
 -- The table is a literal of the program, at a fixed address, as the table
 -- of bytestring that 'encodeHex' takes its digits from: GHC reads it in
--- place at @-O1@ as at @-O2@ (see the note on hex above). Two tables of
--- 16-bit entries, one with the high digit already shifted, were as fast but
--- depend on the byte order of the machine; reading eight digits as one word
--- gained nothing measurable. Neither was worth its code.
+-- place at @-O1@ as at @-O2@ (see the note on hex above).
 --
--- Against base16 2.0, parse and decode as 3.0.1 did, in the same run of the
--- benchmark of this package, twice at each level, this function took this
--- share of base16's time:
---
--- >          32 B         250 B        1 MB
--- > -O1   0.16 - 0.18   0.14 - 0.16   0.14 - 0.15
--- > -O2   0.32 - 0.33   0.55 - 0.58   0.53 - 0.85
---
--- 250 bytes took about 250 ns, a megabyte 0.85 ms, at either level. base16
--- is faster at @-O2@ because its loop is inlined into the caller, and so
--- compiled at the caller's level.
+-- Two tables of 16-bit entries, one with the high digit already shifted, are
+-- as fast but depend on the byte order of the machine; reading eight digits
+-- as one word gains nothing measurable. Neither is worth its code.
 decodeHex :: Text -> Maybe ByteString
 decodeHex (TI.Text arr off len)
   | odd len = Nothing
@@ -402,14 +372,9 @@ hexDigitValue (W8# w) =
 -- together: a chunk may end between the two digits of a byte, and the
 -- chunks of the text do not decide those of the result.
 --
--- Each chunk is decoded where it is, without joining the text first, which
--- base16 did. A chunk with an odd number of bytes leaves its last digit to
--- be decoded with the first of the next chunk.
---
--- In the same runs as those of 'decodeHex', this took 0.42 to 0.55 of the
--- time of base16 at @-O1@, and 0.47 to 0.58 at @-O2@, from 32 bytes to a
--- megabyte, in one chunk, in the chunks of a serialized block, or in chunks
--- of 100 bytes.
+-- Each chunk is decoded where it is, without joining the text first. A chunk
+-- with an odd number of bytes leaves its last digit to be decoded with the
+-- first of the next chunk.
 decodeHexLazy :: LT.Text -> Maybe LB.ByteString
 decodeHexLazy = go [] . LT.toChunks
   where
@@ -434,8 +399,7 @@ decodeHexLazy = go [] . LT.toChunks
 -- | Obtain 'Int' bits from beginning of 'ByteString'. Resulting 'ByteString'
 -- will be smallest required to hold that many bits, padded with zeroes to the
 -- right. 'Nothing' when the 'ByteString' does not hold that many bits, or
--- for a negative count, instead of returning fewer bits than asked; version
--- 3.0.0 raised an error.
+-- for a negative count, instead of returning fewer bits than asked.
 getBits :: Int -> ByteString -> Maybe ByteString
 getBits b bs
   | b < 0 || b > 8 * B.length bs = Nothing
@@ -595,8 +559,7 @@ getInt64be = do
 {-# INLINEABLE getInt64be #-}
 
 -- | Write an 'Integer' of any size, in the encoding of the @Integer@
--- instance of cereal, which versions before 0.20 used for the chain work of
--- a stored header:
+-- instance of cereal:
 --
 -- * a number that fits 32 bits is the byte 0x00, then its four bytes in
 --   two's complement, most significant first
@@ -627,10 +590,9 @@ putInteger n
 -- * the bytes of the wide form are the shortest that hold the number, so the
 --   last one is not zero
 --
--- This is the encoding that 'putInteger' has always written, so stored data
--- reads as before. The bytes are read in one piece and turned into a number
--- by 'bsToInteger', in close to linear time, so a long number cannot stall
--- the reader.
+-- The bytes are read in one piece and turned into a number by
+-- 'bsToInteger', in close to linear time, so a long number cannot stall the
+-- reader.
 getInteger :: (MonadGet m) => m Integer
 getInteger =
   getWord8 >>= \case
@@ -697,8 +659,7 @@ getCount = do
 
 -- | Read a map as a count and that many pairs of key and element. The keys
 -- must come in ascending order, each one once, which is how 'putIntMap'
--- writes them. A key given twice is refused. It used to be read, and the
--- second element silently replaced the first.
+-- writes them. A key given twice is refused.
 getIntMap :: (MonadGet m) => m Int -> m a -> m (IntMap a)
 getIntMap i m = do
   entries <- getList (getTwo i m)

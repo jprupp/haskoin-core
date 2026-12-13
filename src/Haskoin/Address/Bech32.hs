@@ -79,8 +79,7 @@ type Data = [Word8]
 
 -- | Five-bit word for Bech32. The constructor is not exported: 'word5' is
 -- the only way to build one, and it keeps the five low bits, so a 'Word5' is
--- always below 32 and always has a character. Version 3.0.0 exported the
--- constructor, which could hold any byte.
+-- always below 32 and always has a character.
 newtype Word5
   = UnsafeWord5 Word8
   deriving (Eq, Ord)
@@ -127,9 +126,8 @@ charsetMap c = do
 bech32Polymod :: [Word5] -> Word
 bech32Polymod values = foldl' go 1 values .&. 0x3fffffff
   where
-    -- the five generators, each where its bit of the top of the accumulator
-    -- is set, written out: a list of them for each character made the
-    -- checksum the most of the cost of an address
+    -- the five generators, each applied where its bit of the top of the
+    -- accumulator is set, written out so that no list is built for each character
     go !chk value =
       g 29 0x2a1462b3 . g 28 0x3d4233dd . g 27 0x1ea119fa . g 26 0x26508e6d $ g 25 0x3b6a57b2 chk'
       where
@@ -239,7 +237,7 @@ noPadding frombits bits padValue result = do
 {-# INLINE noPadding #-}
 
 -- | Big endian conversion of a bytestring from base \(2^{frombits}\) to base
--- \(2^{tobits}\). {frombits} and {twobits} must be positive and
+-- \(2^{tobits}\). @frombits@ and @tobits@ must be positive and
 -- \(2^{frombits}\) and \(2^{tobits}\) must be smaller than the size of Word.
 -- Every value in @dat@ must be strictly smaller than \(2^{frombits}\).
 convertBits :: (Functor f) => [Word] -> Int -> Int -> Pad f -> f [Word]
@@ -267,9 +265,8 @@ convertBits dat frombits tobits pad = concat . reverse <$> go dat 0 0 []
 -- | Convert from eight-bit to five-bit word string, adding padding as required.
 --
 -- Each five bits are read from the two bytes that hold them, as
--- "Haskoin.Address.CashAddr" does, rather than through @convertBits@, whose
--- lists made this most of the cost of writing a SegWit address. The tests
--- hold it to @convertBits@.
+-- "Haskoin.Address.CashAddr" does, rather than through @convertBits@, which
+-- builds lists. The tests hold it to @convertBits@.
 toBase32 :: [Word8] -> [Word5]
 toBase32 dat = map UnsafeWord5 (B.unpack (fst (B.unfoldrN groups group 0)))
   where

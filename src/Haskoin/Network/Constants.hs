@@ -268,9 +268,8 @@ bchChip =
 --
 -- The value and its 'name', @bchtest3@, carry the number of the testnet, as
 -- those of 'bchTest4' do, so that neither looks like the default test network
--- of Bitcoin Cash. They were @bchTest@ and @bchtest@ before 3.0.0. The
--- CashAddr prefix stays @bchtest@: Bitcoin Cash Node gives it to every test
--- network.
+-- of Bitcoin Cash. The CashAddr prefix is @bchtest@ all the same: Bitcoin
+-- Cash Node gives it to every test network.
 bchTest3 :: Network
 bchTest3 =
   Network

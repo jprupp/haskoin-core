@@ -73,7 +73,7 @@ b58Zero = 0x31
 b58' :: Word8 -> Maybe Word8
 b58' = (b58InvArray !)
 
--- | Decode the UTF-8 bytes of a 'Base58' string into an 'Integer'. Fails on
+-- | Decode the UTF-8 bytes of a 'Base58' string into a 'Natural'. Fails on
 -- the first byte that is not a 'Base58' digit.
 decodeBase58I :: ByteString -> Maybe Natural
 decodeBase58I = B.foldl' step (Just 0)
@@ -89,13 +89,9 @@ decodeBase58I = B.foldl' step (Just 0)
 -- The bytes are read as one number, and the number is divided by 58^10
 -- (430,804,206,899,405,824), the largest power of 58 that fits in a machine
 -- word: each division of the big number gives ten digits, which are then
--- taken apart in machine words. Version 1.6.0 divided the big number by 58
--- for every digit, ten times as many divisions. Versions 1.6.3 and 1.6.4
--- kept the number as a list of limbs of 32 bits and divided it by 58^5,
--- which was quicker than 1.6.0 for an address and slower from about 500
--- bytes up. This way is quicker than both at every length, by the benchmark
--- of this package, at @-O1@ as at @-O2@: about three times as fast as 1.6.0
--- for an address of 25 bytes, and about twelve times for 20,000 bytes.
+-- taken apart in machine words. This takes a tenth of the divisions that
+-- dividing by 58 for every digit would, and it is quicker than a big number
+-- kept as a list of limbs at every length.
 --
 -- The time still grows with the square of the length, as for
 -- 'decodeBase58'. That does not matter for anything in Bitcoin, where the
