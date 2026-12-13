@@ -363,18 +363,18 @@ allCases bals =
       freshList "GetTokenTxs" (getTokenTxs lims)
         <$> (GetTokenTxs <$> arbitraryTxHash <*> limits)
         <*> small arbitrary,
-      fresh "GetXPub" (getXPub net) <$> (GetXPub <$> arbitraryXPubKey <*> derive <*> noCache) <*> arbitrary,
+      fresh "GetXPub" (getXPub net) <$> (GetXPub <$> arbitraryXPubKey <*> derive) <*> arbitrary,
       freshList "GetXPubTxs" (getXPubTxs net lims)
-        <$> (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits <*> noCache)
+        <$> (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits)
         <*> small arbitrary,
       freshList "GetXPubTxsFull" (getXPubTxsFull net lims)
-        <$> (GetXPubTxsFull <$> arbitraryXPubKey <*> derive <*> limits <*> noCache)
+        <$> (GetXPubTxsFull <$> arbitraryXPubKey <*> derive <*> limits)
         <*> small transaction,
       freshList "GetXPubBalances" (getXPubBalances net)
-        <$> (GetXPubBalances <$> arbitraryXPubKey <*> derive <*> noCache)
+        <$> (GetXPubBalances <$> arbitraryXPubKey <*> derive)
         <*> small (arbitraryXPubBal net),
       freshList "GetXPubUnspent" (getXPubUnspent net lims)
-        <$> (GetXPubUnspent <$> arbitraryXPubKey <*> derive <*> limits <*> noCache)
+        <$> (GetXPubUnspent <$> arbitraryXPubKey <*> derive <*> limits)
         <*> small (arbitraryXPubUnspent net),
       fresh "DelCachedXPub" (delCachedXPub net)
         <$> (DelCachedXPub <$> arbitraryXPubKey <*> derive)
@@ -446,7 +446,6 @@ allCases bals =
   where
     lims = unknownLimits
     noTx = NoTx <$> arbitrary
-    noCache = NoCache <$> arbitrary
     height = HeightParam . fromIntegral <$> (arbitrary :: Gen Word32)
     time = TimeParam <$> arbitrary
     limits = LimitsParam <$> pure (Just (LimitParam 10)) <*> pure (OffsetParam 2) <*> pure Nothing
@@ -458,4 +457,4 @@ allCases bals =
     rawBlocks = small (arbitraryBlock net)
     rawTxs = small (arbitraryTx net)
     wallet = BinfoActive <$> small (BinfoAddr <$> address) <*> small (BinfoXpub <$> arbitraryXPubKey) <*> pure []
-    multiAddr w = BinfoMultiAddrRequest w [] (Just 5) 0 False False Nothing False False BinfoFilterAll
+    multiAddr w = BinfoMultiAddrRequest w [] (Just 5) 0 False Nothing False False BinfoFilterAll

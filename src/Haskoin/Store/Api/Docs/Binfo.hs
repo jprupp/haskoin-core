@@ -1666,7 +1666,7 @@ xpubDeriveDoc =
             "",
             "- `legacy`: pay-to-public-key-hash (P2PKH), addresses starting with `1`",
             "  on BTC; the default, and the only kind on networks without SegWit, such as",
-            "  BCH. `normal` is accepted as another name for it;",
+            "  BCH;",
             "- `compat`: SegWit nested in pay-to-script-hash (P2SH-P2WPKH), addresses",
             "  starting with `3`, as BIP 49 wallets use;",
             "- `segwit`: native SegWit (P2WPKH), addresses starting with `bc1q`, as BIP",
@@ -1734,9 +1734,7 @@ binfoNoCompactDoc =
     { about =
         prose
           [ "Keep the outputs of incoming transactions that pay to other addresses. They",
-            "are left out by default, as they belong to other people and can be many.",
-            "`no_compact` is accepted as another name for it; `noCompact` wins if both",
-            "are given."
+            "are left out by default, as they belong to other people and can be many."
           ]
     }
 

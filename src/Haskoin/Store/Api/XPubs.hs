@@ -21,9 +21,7 @@
 --
 -- @derive@ is read as the store's routes read it: on a network without
 -- SegWit every type reads as legacy, which is all such a network has
--- ('xPubDeriveCodec'). @nocache@ is accepted and has no effect, as in the
--- store, so that clients that send it are not refused; the documentation
--- does not name it.
+-- ('xPubDeriveCodec').
 module Haskoin.Store.Api.XPubs
   ( getXPub,
     getXPubTxs,
@@ -47,12 +45,11 @@ import Haskoin.Store.Api.Json
     xPubSummaryJson,
     xPubUnspentJson,
   )
-import Haskoin.Store.Api.Params (noCacheCodec)
 import Haskoin.Store.Data (DeriveType (..), GenericResult, Transaction, TxRef, XPubBal, XPubSummary, XPubUnspent)
 import Haskoin.Store.WebCommon
 import Warpy.Endpoint (Endpoint, delete, get)
 import Warpy.Json (booleanJson)
-import Warpy.Request (Request, capture, defaulted, doc, segment, within)
+import Warpy.Request (Request, capture, defaulted, segment, within)
 import Warpy.Stream (Stream)
 
 -- | @GET \/xpub\/:xpub@: what the addresses of an extended public key have
@@ -64,9 +61,8 @@ getXPub net =
       "The summary of an extended public key"
       ( segment "xpub"
           *> ( GetXPub
-                 <$> key net (\(GetXPub k _ _) -> k)
-                 <*> derive net (\(GetXPub _ d _) -> d)
-                 <*> noCache (\(GetXPub _ _ n) -> n)
+                 <$> key net (\(GetXPub k _) -> k)
+                 <*> derive net (\(GetXPub _ d) -> d)
              )
       )
       (jsonAnswer xPubSummaryJson)
@@ -80,11 +76,10 @@ getXPubTxs net lims =
       "The transactions of an extended public key"
       ( segment "xpub"
           *> ( GetXPubTxs
-                 <$> key net (\(GetXPubTxs k _ _ _) -> k)
+                 <$> key net (\(GetXPubTxs k _ _) -> k)
                  <* segment "transactions"
-                 <*> derive net (\(GetXPubTxs _ d _ _) -> d)
-                 <*> within (\(GetXPubTxs _ _ l _) -> l) (pageRequest lims False)
-                 <*> noCache (\(GetXPubTxs _ _ _ n) -> n)
+                 <*> derive net (\(GetXPubTxs _ d _) -> d)
+                 <*> within (\(GetXPubTxs _ _ l) -> l) (pageRequest lims False)
              )
       )
       (listAnswer txRefJson)
@@ -98,12 +93,11 @@ getXPubTxsFull net lims =
       "The transactions of an extended public key, whole"
       ( segment "xpub"
           *> ( GetXPubTxsFull
-                 <$> key net (\(GetXPubTxsFull k _ _ _) -> k)
+                 <$> key net (\(GetXPubTxsFull k _ _) -> k)
                  <* segment "transactions"
                  <* segment "full"
-                 <*> derive net (\(GetXPubTxsFull _ d _ _) -> d)
-                 <*> within (\(GetXPubTxsFull _ _ l _) -> l) (pageRequest lims True)
-                 <*> noCache (\(GetXPubTxsFull _ _ _ n) -> n)
+                 <*> derive net (\(GetXPubTxsFull _ d _) -> d)
+                 <*> within (\(GetXPubTxsFull _ _ l) -> l) (pageRequest lims True)
              )
       )
       (listAnswer (transactionJson net))
@@ -117,10 +111,9 @@ getXPubBalances net =
       "The balances of an extended public key"
       ( segment "xpub"
           *> ( GetXPubBalances
-                 <$> key net (\(GetXPubBalances k _ _) -> k)
+                 <$> key net (\(GetXPubBalances k _) -> k)
                  <* segment "balances"
-                 <*> derive net (\(GetXPubBalances _ d _) -> d)
-                 <*> noCache (\(GetXPubBalances _ _ n) -> n)
+                 <*> derive net (\(GetXPubBalances _ d) -> d)
              )
       )
       (listAnswer (xPubBalJson net))
@@ -134,11 +127,10 @@ getXPubUnspent net lims =
       "The unspent outputs of an extended public key"
       ( segment "xpub"
           *> ( GetXPubUnspent
-                 <$> key net (\(GetXPubUnspent k _ _ _) -> k)
+                 <$> key net (\(GetXPubUnspent k _ _) -> k)
                  <* segment "unspent"
-                 <*> derive net (\(GetXPubUnspent _ d _ _) -> d)
-                 <*> within (\(GetXPubUnspent _ _ l _) -> l) (pageRequest lims False)
-                 <*> noCache (\(GetXPubUnspent _ _ _ n) -> n)
+                 <*> derive net (\(GetXPubUnspent _ d _) -> d)
+                 <*> within (\(GetXPubUnspent _ _ l) -> l) (pageRequest lims False)
              )
       )
       (listAnswer (xPubUnspentJson net))
@@ -165,9 +157,3 @@ key net sel = explained xpubParamDoc (\c -> capture "xpub" c sel) (xPubWithExamp
 -- | @derive@, legacy when left out, with its words.
 derive :: Network -> (i -> DeriveType) -> Request i DeriveType
 derive net sel = explained xpubDeriveDoc (\c -> defaulted "derive" DeriveNormal c sel) (xPubDeriveCodec net)
-
--- | @nocache@, which the store takes and ignores.
-noCache :: (i -> NoCache) -> Request i NoCache
-noCache sel =
-  doc "Accepted and has no effect." $
-    defaulted "nocache" (NoCache False) noCacheCodec sel

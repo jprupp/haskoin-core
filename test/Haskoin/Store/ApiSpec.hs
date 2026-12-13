@@ -100,7 +100,7 @@ spec = do
       (paged getAddrsUnspent)
       (\net -> GetAddrsUnspent <$> listOf1 (arbitraryAddress net) <*> limits)
     trips "GetTokenHolders" getTokenHolders (const (GetTokenHolders <$> arbitraryTxHash <*> maybeOf limit <*> offset))
-    trips "GetXPubTxs" (paged getXPubTxs) (const (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits <*> noCache))
+    trips "GetXPubTxs" (paged getXPubTxs) (const (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits))
     trips "GetMempool" (const getMempool) (const (GetMempool <$> maybeOf limit <*> offset))
     trips "GetDsProof" (const getDsProof) (const (T.pack <$> listOf1 (elements "0123456789abcdef")))
     trips "Events" getEvents events
@@ -238,19 +238,9 @@ onlyHere =
   ]
 
 -- | The parameters that differ, by operation: those the generated file has
--- and @swagger.yaml@ does not, then the reverse. @nocache@, which the store
--- takes and ignores so that older clients are not refused, and which its
--- file does not name; and @no_compact@ of @multiaddr@, the older name of
--- @noCompact@, which the store still reads.
+-- and @swagger.yaml@ does not, then the reverse.
 paramDifferences :: [((Text, Text), [(Text, Bool)], [(Text, Bool)])]
-paramDifferences =
-  [ (("get", "/blockchain/multiaddr"), [("no_compact", False)], []),
-    (("get", "/xpub/{xpub}"), [("nocache", False)], []),
-    (("get", "/xpub/{xpub}/balances"), [("nocache", False)], []),
-    (("get", "/xpub/{xpub}/transactions"), [("nocache", False)], []),
-    (("get", "/xpub/{xpub}/transactions/full"), [("nocache", False)], []),
-    (("get", "/xpub/{xpub}/unspent"), [("nocache", False)], [])
-  ]
+paramDifferences = []
 
 -- | What the generated file of a network leaves unsaid: an operation without
 -- a summary, a parameter without a description, a successful answer without
@@ -396,9 +386,6 @@ forM_' xs f = mapM_ f xs
 noTx :: Gen NoTx
 noTx = NoTx <$> arbitrary
 
-noCache :: Gen NoCache
-noCache = NoCache <$> arbitrary
-
 natural :: Gen Natural
 natural = oneof [arbitrarySizedNatural, fromIntegral <$> (arbitrary :: Gen Word64)]
 
@@ -465,7 +452,6 @@ binfoMultiAddr net =
     <*> binfoAddrs net
     <*> maybeOf nat
     <*> nat
-    <*> arbitrary
     <*> arbitrary
     <*> maybeOf (elements ["USD", "eur", "Jpy"])
     <*> arbitrary

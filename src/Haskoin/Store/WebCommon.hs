@@ -73,7 +73,6 @@ module Haskoin.Store.WebCommon
     HeightParam (..),
     HeightsParam (..),
     TimeParam (..),
-    NoCache (..),
     NoTx (..),
   )
 where
@@ -256,23 +255,23 @@ data GetTokenTxs = GetTokenTxs !TxHash !LimitsParam
 -- XPubs
 
 -- | Request for summary of an extended public key: @GET \/xpub\/:xpub@.
-data GetXPub = GetXPub !XPubKey !Store.DeriveType !NoCache
+data GetXPub = GetXPub !XPubKey !Store.DeriveType
   deriving (Eq, Show)
 
 -- | Request for transactions of an extended public key: @GET \/xpub\/:xpub\/transactions@.
-data GetXPubTxs = GetXPubTxs !XPubKey !Store.DeriveType !LimitsParam !NoCache
+data GetXPubTxs = GetXPubTxs !XPubKey !Store.DeriveType !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for full transactions of an extended public key: @GET \/xpub\/:xpub\/transactions\/full@.
-data GetXPubTxsFull = GetXPubTxsFull !XPubKey !Store.DeriveType !LimitsParam !NoCache
+data GetXPubTxsFull = GetXPubTxsFull !XPubKey !Store.DeriveType !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for balances of the used addresses of an extended public key: @GET \/xpub\/:xpub\/balances@.
-data GetXPubBalances = GetXPubBalances !XPubKey !Store.DeriveType !NoCache
+data GetXPubBalances = GetXPubBalances !XPubKey !Store.DeriveType
   deriving (Eq, Show)
 
 -- | Request for unspent outputs of an extended public key: @GET \/xpub\/:xpub\/unspent@.
-data GetXPubUnspent = GetXPubUnspent !XPubKey !Store.DeriveType !LimitsParam !NoCache
+data GetXPubUnspent = GetXPubUnspent !XPubKey !Store.DeriveType !LimitsParam
   deriving (Eq, Show)
 
 -- | Request to remove an extended public key from the cache: @DELETE \/xpub\/:xpub@.
@@ -465,22 +464,6 @@ instance Param Store.DeriveType where
       _ -> Nothing
     guard (net.segWit || res == Store.DeriveNormal)
     return res
-
--- | @nocache@ of an xpub query: accepted, and has no effect.
-newtype NoCache = NoCache {get :: Bool}
-  deriving (Eq, Show, Read)
-
-instance Default NoCache where
-  def = NoCache False
-
-instance Param NoCache where
-  proxyLabel = const "nocache"
-  encodeParam _net (NoCache True) = Just ["true"]
-  encodeParam _net (NoCache False) = Just ["false"]
-  parseParam _net = \case
-    ["true"] -> Just $ NoCache True
-    ["false"] -> Just $ NoCache False
-    _ -> Nothing
 
 -- | Leave out the transaction hashes of a block, except that of the coinbase
 -- (@notx@).

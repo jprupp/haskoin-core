@@ -36,7 +36,6 @@ spec = do
     roundTrip (const (arbitrarySizedNatural :: Gen TimeParam))
     roundTrip (const (arbitraryXPubKey))
     roundTrip arbitraryDeriveType
-    roundTrip (const (NoCache <$> arbitrary))
     roundTrip (const (NoTx <$> arbitrary))
     roundTrip (const (listOf arbitraryBlockHash))
     roundTrip (const (listOf arbitraryTxHash))

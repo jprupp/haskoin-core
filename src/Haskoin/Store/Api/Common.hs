@@ -171,7 +171,7 @@ xPubDeriveCodec net = c {parse = parseIt}
       | net.segWit = c.parse t
       | otherwise = case textToDeriveType t of
           Just _ -> Right DeriveNormal
-          Nothing -> Left ("not legacy, normal, compat, segwit or taproot: " <> t :: Text)
+          Nothing -> Left ("not legacy, compat, segwit or taproot: " <> t :: Text)
 
 -- | An answer in JSON, as the store's native endpoints send it.
 jsonAnswer :: Json o -> Response o

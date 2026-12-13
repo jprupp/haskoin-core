@@ -1002,12 +1002,12 @@ spec = do
               === (Just (A.toJSON (Just t)), Just A.Null, Nothing)
 
   describe "Derivation types" $ do
-    it "are named legacy, compat, segwit and taproot, and read normal as legacy" $ do
+    it "are named legacy, compat, segwit and taproot, and no other name" $ do
       map deriveTypeToText [minBound .. maxBound]
         `shouldBe` ["legacy", "compat", "segwit", "taproot"]
-      map textToDeriveType ["legacy", "normal", "compat", "segwit", "taproot", "other", "Legacy", "p2tr"]
-        `shouldBe` map Just [DeriveNormal, DeriveNormal, DeriveP2SH, DeriveP2WPKH, DeriveP2TR]
-          <> [Nothing, Nothing, Nothing]
+      map textToDeriveType ["legacy", "compat", "segwit", "taproot", "normal", "other", "Legacy", "p2tr"]
+        `shouldBe` map Just [DeriveNormal, DeriveP2SH, DeriveP2WPKH, DeriveP2TR]
+          <> [Nothing, Nothing, Nothing, Nothing]
     it "are the tags 0 to 3 in binary, in the order of the kinds" $
       -- a store names the entries of its cache by these bytes: a kind
       -- keeps its tag

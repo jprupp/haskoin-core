@@ -91,7 +91,6 @@ module Haskoin.Store.Api.Params
     timeCodec,
 
     -- * Flags
-    noCacheCodec,
     noTxCodec,
 
     -- * Examples
@@ -123,7 +122,6 @@ import Haskoin.Store.WebCommon
   ( HeightParam (..),
     HeightsParam (..),
     LimitParam (..),
-    NoCache (..),
     NoTx (..),
     OffsetParam (..),
     StartParam (..),
@@ -252,7 +250,7 @@ xPubCodec net =
     }
 
 -- | The type of the addresses derived from an extended public key
--- (@derive@): @legacy@ (or its synonym @normal@), @compat@, @segwit@ or
+-- (@derive@): @legacy@, @compat@, @segwit@ or
 -- @taproot@. On a network without SegWit only the legacy type is read, and
 -- another is refused, as 'Haskoin.Store.WebCommon.encodeParam' refuses it:
 -- Taproot is a version of SegWit, and such a network has neither.
@@ -261,14 +259,14 @@ deriveCodec net =
   Codec
     { name = "DeriveType",
       schema =
-        described "The type of the addresses derived from the key; normal is a synonym of legacy" $
+        described "The type of the addresses derived from the key" $
           enum
             ( if net.segWit
-                then ["legacy", "normal", "compat", "segwit", "taproot"]
-                else ["legacy", "normal"]
+                then ["legacy", "compat", "segwit", "taproot"]
+                else ["legacy"]
             ),
       parse = \t -> single t $ case textToDeriveType t of
-        Nothing -> Left "not legacy, normal, compat, segwit or taproot"
+        Nothing -> Left "not legacy, compat, segwit or taproot"
         Just d
           | allowed d -> Right d
           | otherwise -> Left "the network has no SegWit addresses",
@@ -363,13 +361,6 @@ timeCodec :: Codec TimeParam
 timeCodec =
   describedCodec "A Unix time, in seconds" $
     mapCodec "Time" (Right . TimeParam) (.get) (bounded "UnixTime")
-
--- | Whether to answer without the cache of extended public keys
--- (@nocache@): @true@ or @false@.
-noCacheCodec :: Codec NoCache
-noCacheCodec =
-  describedCodec "Answer without the cache of extended public keys" $
-    mapCodec "NoCache" (Right . NoCache) (.get) bool
 
 -- | The hash of the genesis block of a network (@block@), which every store
 -- of the network has.
