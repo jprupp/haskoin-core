@@ -15,9 +15,7 @@
 -- clients do the same way whatever the node (HTTP over TCP, batches, the
 -- cost of a call, @stop@), which the recorded answers of both nodes in
 -- "Haskoin.Bitcoind.RpcSpec" already check without a node. A second node
--- there would only show again that the same code runs. The table of what
--- differs between the nodes, and which example keeps each difference, is
--- in the README, under the tests.
+-- there would only show again that the same code runs.
 --
 -- The node of a spec is one node for all its examples ("Nodes"), which run
 -- in any order: no example changes what another reads, but for the

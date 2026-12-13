@@ -28,7 +28,7 @@
   the record whole, or with a helper (`offline`, `blocksOf` of `DataSpec`).
 - `h.ok`, `c.ok` and `c.degraded` are `HasField` instances, not fields: a
   client needs the type imported with `(..)`, and the record of a detail
-  (`NodeHealth (..)`) for its fields, as the README example does.
+  (`NodeHealth (..)`) for its fields.
 - The `Pairs` function of each record writes both `toJSON` and
   `toEncoding`, in order; the check writes its data with `detailEncoding`.
   The examples of `healthCheckDoc` were printed by the encoder from a

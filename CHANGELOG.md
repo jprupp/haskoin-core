@@ -7,1424 +7,260 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [4.0.0] - Unreleased (haskoin-lite)
 
-This release makes the library smaller. Haskoin Core is now the shared
-library of a wallet, a block explorer and haskoin-store: keys, addresses,
-scripts, transactions as data, signing and its checks, PSBT, Taproot, and
-blocks as data. **What a node does is left to a node (bitcoind):** the
-library no longer speaks to peers, keeps a chain of headers, checks proof
-of work or validates blocks. **The validation of transactions and blocks
-that this version was to add is not released**, nor are the mempools, the
-address manager and the BIP 324 transport made with it: **they are
-dropped**. What 3.0.1 had of peers and chains stays in 3.0.1 (see
-"Removed"). **The readers of the block and undo files of a node go to
-haskoin-store**, which reads bitcoind's files.
+Haskoin Core is the shared library of a wallet, a block explorer and
+haskoin-store: keys, addresses, scripts, transactions and blocks as data,
+signing and its checks, PSBT and Taproot. What a node does is left to a node
+(Bitcoin Core or Bitcoin Cash Node): the library no longer speaks to peers,
+keeps a chain of headers or checks proof of work. In their place it has
+clients of the node (RPC and ZeroMQ, and the reading of its configuration
+files), and it holds what was the package haskoin-store-data: the data
+formats of Haskoin Store, the description of its API and its client.
 
-The comparison below is with 3.0.1, the last release on Hackage. This
-entry also covers the changes made after 3.0.0 that 3.0.1 did not carry.
-
-**What you lose.** **The peer-to-peer messages** (`Haskoin.Network.Message`,
-the message types of `Haskoin.Network.Common`, `Haskoin.Util.Arbitrary.Message`),
-**compact blocks and compact filters** (`Haskoin.Network.CompactBlock`,
-`Haskoin.Network.BlockFilter`), **the protocol machines of the reference
-nodes** (`Haskoin.Network.Protocol*`), **the header chain, proof of work,
-the difficulty rules of both chains and the checkpoints**
-(`Haskoin.Block.Headers`), **merkle blocks and partial Merkle trees**, and
-**the fields of `Network` that only they read**. Ask a node instead: its
-RPC (`getblockheader`, `getblockchaininfo`, `gettxoutproof`,
-`testmempoolaccept`) answers what these did. Code that used them stays on
-3.0.1.
-
-**What you keep, and gain.** **The data formats and the client of Haskoin
-Store, which were the package haskoin-store-data, are now in this one**
-(see "Added"). Everything a wallet needs is here, signing
-and its checks included (`signTx`, `verifyStdTx`, `judgeInputs`), with the
-changes of "Breaking changes" and
-"Changed": most functions that raised an error out of pure code say so in
-their type, a derivation path cannot hold an index out of range, a
-transaction is equal to itself however its witness list is written, and
-the decoders, the Merkle root and the big-number helpers are faster.
-
-**What you must change.** See "Breaking changes": the derivation paths,
-the functions that now give `Maybe` or `Either`, the new fields `chain` and
-`fasterBlocksTime` of `Network` and the fields it lost,
-`bloomRelevantUpdate`, which takes the network, and the checks of
-`Haskoin.Transaction.Judge`, which are gone but for `maxTxSize`.
-
-**Bitcoin Cash's one-minute blocks.** From May 2027 the blocks of Bitcoin
-Cash are one minute apart, and each is worth a tenth of the subsidy that
-`computeSubsidy` gives by its height. `Haskoin.Network.Ticks` gives the
-right subsidy on both chains, before and after (see "Added").
+This entry compares with 3.0.1, the last release on Hackage. Code that needs
+the peer-to-peer messages or the header chain stays on 3.0.1.
 
 ### Breaking changes
 
-Every public signature that changed or went away, by area, and what to write
-instead. The sections "Changed" and "Removed" give the reasons.
+**Compiler and libraries.** GHC 9.10 or later (`base >= 4.20`).
+secp256k1-haskell 3.1.2 or later (below 3.2), and libsecp256k1 0.4.0 or
+later with its `ellswift` module: Ubuntu 24.04 ships 0.2.0, which is too
+old. New dependencies: `warpy`, `http-types` and `network` (the store's
+client), `directory` and `filepath` (the node's files). No more `mtl`,
+`transformers` or `base16`.
 
-**Compiler and libraries.** GHC 9.10 or later (`base >= 4.20`), since `idx`
-takes a required type argument. secp256k1-haskell 3.1.2 or later (below
-3.2), and libsecp256k1 0.4.0 or later with its `ellswift` module, which
-that binding links: Ubuntu 24.04 ships libsecp256k1 0.2.0, which is too old;
-Ubuntu 26.04, Fedora, Homebrew and Nixpkgs ship versions with the module.
-The client of Haskoin Store (below) brings the dependencies `warpy`,
-`http-types` and `network`, and the reader of a node's files `directory` and
-`filepath`.
-
-**No monad transformer.** The library no longer depends on `mtl` or
-`transformers`, and no function takes or gives a transformer (conduits
-stay). `Haskoin.Util.Helpers` no longer exports `liftMaybe` and
-`liftEither`: write `either throwError return (maybeToEither e x)` in your
-own monad, or keep `Either`.
+**No monad transformer.** No function takes or gives a transformer
+(conduits stay). `liftMaybe` and `liftEither` are gone: write
+`either throwError return (maybeToEither e x)` in your own monad.
 
 **Gone with the node's work.** The modules `Haskoin.Block.Headers`,
 `Haskoin.Network.Message`, `Haskoin.Network.CompactBlock`,
 `Haskoin.Network.BlockFilter`, `Haskoin.Network.Protocol` and its
 submodules, and `Haskoin.Util.Arbitrary.Message`; the message types of
-`Haskoin.Network.Common` (`Version`, `Addr`, `AddrV2`, `Inv`, `GetData`,
-`Ping`, `Reject`, `MessageCommand` and the others, with `NetworkAddress`,
-`HostAddress`, the service bits `node*` and the message limits `max*Size`);
-the block messages of `Haskoin.Block.Common` (`BlockLocator`, `GetBlocks`,
-`GetHeaders`, `Headers`, `BlockHeaderCount`); `FilterLoad` and `FilterAdd`
-of `Haskoin.Network.Bloom`; and of `Haskoin.Block.Merkle`, `MerkleBlock`,
-`FlagBits`, `PartialMerkleTree`, `merkleBlockTxs`, `merkleBlockIndexedTxs`,
-`testMerkleRoot`, `buildPartialMerkle`, `extractMatches`,
-`extractIndexedMatches`, `maxMerkleFlagBits`, `decodeMerkleFlags`,
-`encodeMerkleFlags`, `calcTreeHeight`, `calcTreeWidth`, `calcHash`,
-`splitIn` and `boolsToWord8`. What
-stays of `Haskoin.Network.Common` is the compact size (`VarInt`,
-`VarString` and the list readers), and of `Haskoin.Block.Merkle` the root
-(`buildMerkleRoot`, `computeMerkleRoot`). `computeSubsidy` and
-`genesisBlock` keep their names and types, now in `Haskoin.Network.Data`.
+`Haskoin.Network.Common` (`Version`, `Addr`, `Inv`, `GetData`, `Ping`,
+`Reject`, `MessageCommand` and the others, with `NetworkAddress`,
+`HostAddress`, the service bits `node*` and the limits `max*Size`); the
+block messages of `Haskoin.Block.Common` (`BlockLocator`, `GetBlocks`,
+`GetHeaders`, `Headers`, `BlockHeaderCount`); `FilterLoad` and `FilterAdd`;
+and merkle blocks and partial Merkle trees (`MerkleBlock`,
+`PartialMerkleTree`, `buildPartialMerkle`, `extractMatches` and their
+helpers). `Haskoin.Network.Common` keeps the compact size (`VarInt`,
+`VarString`), and `Haskoin.Block.Merkle` the root (`buildMerkleRoot`,
+`computeMerkleRoot`). Ask the node instead: `getblockheader`,
+`getblockchaininfo`, `gettxoutproof`, `testmempoolaccept`.
 
-**Networks.** `Network` has a new field, `chain`, of type `ChainFamily`
-(`Bitcoin` or `BitcoinCash`), and has lost the fields that only the removed
-code read: `maxBlockSize`, `maxMessageSize`, `maxProtocolMessageSize`,
-`maxCompactBlockIndex`, `userAgent`, `minDiffBlocks`, `powNoRetarget`,
-`bip94`, `powLimit`, `bip34Height`, `bip34Hash`, `bip65Height`,
-`bip66Height`, `targetTimespan`, `targetSpacing`, `checkpoints`,
-`minimumChainWork`, `seeds`, `edaHeight`, `daaHeight`,
-`asertActivationTime`, `asertHalfLife`, `asertAnchorBlock` and
-`replaceByFee`. It has another new field, `fasterBlocksTime` (see
-"Added"): `Just 1810382400` on the networks of Bitcoin Cash, `Nothing` on
-those of Bitcoin. Code that builds a `Network` field by field sets `chain`
-and drops those; code that updates a copy of a network of the library
-compiles if it sets none of them. A program that defines a `Chain` of its
-own can import `Haskoin` whole: the type is not called `Chain`.
-
-**Bloom filters.** `bloomRelevantUpdate` takes the network first.
+**Networks.** `Network` has two new fields: `chain`, a `ChainFamily`
+(`Bitcoin` or `BitcoinCash`), and `fasterBlocksTime` (see "Added"). It lost
+the fields that only the removed code read: `maxBlockSize`,
+`maxMessageSize`, `maxProtocolMessageSize`, `maxCompactBlockIndex`,
+`userAgent`, `minDiffBlocks`, `powNoRetarget`, `bip94`, `powLimit`,
+`bip34Height`, `bip34Hash`, `bip65Height`, `bip66Height`,
+`targetTimespan`, `targetSpacing`, `checkpoints`, `minimumChainWork`,
+`seeds`, `edaHeight`, `daaHeight`, `asertActivationTime`, `asertHalfLife`,
+`asertAnchorBlock` and `replaceByFee`. Code that builds a `Network` field
+by field sets the new fields and drops those; code that updates a copy of a
+network of the library compiles if it sets none of them.
 
 **Derivation paths.** The index of a step is a `PathIndex`, 0 to 2^31 - 1,
-without the hard bit:
+without the hard bit, so a path cannot hold an index out of range:
 
-- `Deriv :| 44 :| 0 :/ 1`, with indices of type `KeyIndex`: write
-  `Deriv :| idx 44 :| idx 0 :/ idx 1`. An index known only at run time goes
-  through `pathIndex :: Word32 -> Maybe PathIndex`.
-- The constructors `HardStep` and `SoftStep` are gone: `(:|)` and `(:/)` are
-  the constructors now, where they were pattern synonyms.
-- `Bip32HardIndex` and `Bip32SoftIndex` hold a `PathIndex`.
-- `xPrvChild` and `xPubChild` return a `PathIndex`; `splitKeyIndex` splits
-  the field `index` of a key into its hard bit and a `PathIndex`.
+- `Deriv :| 44 :| 0 :/ 1` becomes `Deriv :| idx 44 :| idx 0 :/ idx 1`; an
+  index known only at run time goes through
+  `pathIndex :: Word32 -> Maybe PathIndex`.
+- `(:|)` and `(:/)` are the constructors; `HardStep` and `SoftStep` are gone.
+- `Bip32HardIndex` and `Bip32SoftIndex` hold a `PathIndex`; `xPrvChild` and
+  `xPubChild` return one; `splitKeyIndex` splits the field `index` of a key.
 
-**Extended keys.** Every derivation returns `Either String`, and takes a
-`PathIndex` where it took a `KeyIndex`. Handle the `Left` where you caught
-`DerivationException`:
+**Extended keys.** Every derivation takes a `PathIndex` and returns
+`Either String`; handle the `Left` where you caught `DerivationException`,
+which is gone:
 
-- `makeXPrvKey :: ByteString -> Either String XPrvKey`.
-- `prvSubKey`, `hardSubKey :: XPrvKey -> PathIndex -> Either String XPrvKey`,
-  and `pubSubKey :: XPubKey -> PathIndex -> Either String XPubKey`.
-- `prvSubKeys`, `hardSubKeys` and `pubSubKeys` give `Either String` of
-  their list.
-- `derivePath :: DerivPathI t -> XPrvKey -> Either String XPrvKey` and
-  `derivePubPath :: SoftPath -> XPubKey -> Either String XPubKey`. Write them
-  in place of `tryDerivePath` and `tryDerivePubPath`, which are gone.
-- `deriveAddr`, `deriveWitnessAddr` and `derivePathAddr` give `Either String`
-  of their pair, and `deriveAddrs`, `deriveWitnessAddrs` and
-  `derivePathAddrs` `Either String` of their list.
-- `deriveMSAddr`, `deriveMSAddrs`, `derivePathMSAddr` and `derivePathMSAddrs`
-  take a `PathIndex`.
+- `makeXPrvKey`, `prvSubKey`, `hardSubKey`, `pubSubKey`, and the lists
+  `prvSubKeys`, `hardSubKeys` and `pubSubKeys`.
+- `derivePath` and `derivePubPath`, in place of `tryDerivePath` and
+  `tryDerivePubPath`.
+- `deriveAddr`, `deriveWitnessAddr`, `derivePathAddr` and their lists
+  `deriveAddrs`, `deriveWitnessAddrs`, `derivePathAddrs`.
+- `deriveMSAddr`, `deriveMSAddrs`, `derivePathMSAddr` and
+  `derivePathMSAddrs` take a `PathIndex`, and give `Left` where they threw.
 
-**Nested SegWit addresses.** They take the network first, and give no
-address where it has no SegWit:
+The lists of children and addresses go from the index given to 2^31 - 1
+and end there, where they started again at 0; a caller that takes a prefix
+sees no change. A child that BIP 32 calls invalid (a chance below 2^-127)
+is left out and the list goes on, as BIP 32 says, where 3.0.1 threw.
 
-- `p2shP2wpkhAddr :: Network -> Hash160 -> Maybe Address`.
-- `pubKeyCompatWitnessAddr :: Network -> PublicKey -> Maybe Address`.
-- `payToNestedScriptAddress :: Network -> ScriptOutput -> Either String Address`.
-- `xPubCompatWitnessAddr :: Network -> XPubKey -> Maybe Address`.
-- `deriveCompatWitnessAddr ::
-  Network -> XPubKey -> PathIndex -> Either String (Address, PubKey)`, and
-  `deriveCompatWitnessAddrs` likewise with a list.
+**Nested SegWit addresses** take the network first, and give no address on
+a network without SegWit: `p2shP2wpkhAddr`, `pubKeyCompatWitnessAddr` and
+`xPubCompatWitnessAddr` give `Maybe Address`, `payToNestedScriptAddress`
+gives `Either String Address`, and `deriveCompatWitnessAddr` and
+`deriveCompatWitnessAddrs` take a `PathIndex` and give `Either String`.
 
-**Other addresses.** `Address` has no `MarshalJSON Network` instance: write
+**Other addresses.** `Address` has no `MarshalJSON Network` instance, which
+raised an error for an address with no text on the network: write
 `addrToJSON net` and `addrToEncoding net`, which give `Maybe`, and
 `addrFromJSON net`. `Word5` no longer exports its constructor and has no
 `Ix` instance.
 
-**Lists of children and addresses end at the last index.** `prvSubKeys`,
-`pubSubKeys`, `hardSubKeys`, `deriveAddrs`, `deriveWitnessAddrs`,
-`deriveCompatWitnessAddrs`, `deriveMSAddrs`, `derivePathAddrs` and
-`derivePathMSAddrs` list the indices from the one given to 2^31 - 1, and
-end there: they went on from index 0, giving again the keys of the first
-indices. A caller that took a prefix of the list (`take`) sees no change.
+**Scripts and transactions.**
 
-**Lists of children skip an invalid child.** In those lists, a child that
-BIP 32 calls invalid (the tweak is not below the order of the curve, or
-gives the point at infinity, with a chance below 2^-127) is left out, and
-the list goes on with the next index, as the text of BIP 32 says: "one
-should proceed with the next value for i". Version 3.0.1 raised
-`DerivationException` when such an element was used, as Bitcoin Core's
-descriptor wallet stops at that index. `deriveMSAddrs` skipped already.
+- `SigHashFlag` has no `Enum` instance: write `sigHashFlagValue`,
+  `sigHashFlagOfValue` and `sigHashFlags`.
+- `psbtFee` and `bloomRelevantUpdate` take the network first.
+- `==`, `compare` and `hash` of a `Tx` no longer see how its witness list is
+  written (see "Fixed"), so the hash of a transaction is another number.
+- `SigInput` has a new strict field `tokens :: Maybe TokenData`, after
+  `value`: write `SigInput script value Nothing outpoint sighash redeem` for
+  a coin without CashTokens. Its JSON must have the key `tokens` (`null` for
+  none). The coins of `verifyStdTx`, `verifyStdInput` and `mergeTxs` are
+  `(ScriptOutput, Word64, Maybe TokenData, OutPoint)`; `makeSigHash`,
+  `makeSigHashWith`, `buildInput`, `countMulSig` and `mergeTxInput` take the
+  tokens after the value; `SpentCoins.coins` holds them too.
+- `InputVerdict` has a new constructor, `InputBadTokenPrefix` (see
+  "Fixed"): a `case` over it needs a branch for it.
+- `Haskoin.Transaction.Judge` is gone: `judge`, `judgeRelayed`, `Rules`,
+  `rulesAt`, `Coin`, `Refusal`, `maxStandardSize`, `isDust` and
+  `tokenRules`. Ask the node (`testmempoolaccept`). `maxTxSize` is in
+  `Haskoin.Transaction.Builder`, and `judgeInputs` still says of each input
+  whether its signature verifies.
 
-**Scripts and transactions.** `SigHashFlag` has no `Enum` instance: write
-`sigHashFlagValue`, `sigHashFlagOfValue` and `sigHashFlags`. `psbtFee` takes
-the network first. `==`, `compare` and `hash` of a `Tx` no longer see how its
-witness list is written, so the hash of a transaction is another number.
+**Hashes and utilities.**
 
-**The tokens of a coin, in signing and verifying.** `SigInput` has a new
-strict field `tokens :: Maybe TokenData`, after `value`: write
-`SigInput script value Nothing outpoint sighash redeem` for a coin without
-tokens (every coin of Bitcoin), and `Just tokens` for a coin of Bitcoin Cash
-that holds them. Its JSON must have the key `tokens` (`null` for none); a
-JSON without it is refused. The coins of `verifyStdTx`, `verifyStdInput`
-and `mergeTxs` are `(ScriptOutput, Word64, Maybe TokenData, OutPoint)`:
-add `Nothing` after the amount. `makeSigHash`, `makeSigHashWith`,
-`buildInput`, `countMulSig` and `mergeTxInput` take the tokens after the
-value. `SpentCoins.coins` holds them too.
-
-**A coin whose tokens cannot be read.** `InputVerdict` has a new
-constructor, `InputBadTokenPrefix` (see "Fixed"): a `case` over it needs a
-branch for it.
-
-**The checks of a transaction without a node.** `Haskoin.Transaction.Judge`
-keeps `maxTxSize` alone. `judge`, `judgeRelayed`, `Rules`, `rulesAt`,
-`Coin`, `Refusal`, `maxStandardSize`, `isDust` and `tokenRules` are gone
-(see "Removed"). Ask the node: `testmempoolaccept` answers what `judge`
-did, scripts included. `judgeInputs` of `Haskoin.Transaction` still says
-of each input whether its signature verifies.
-
-**Utilities and test helpers.** `integerToBS` takes a `Natural`. `getBits`
-returns `Maybe ByteString`. `SerialBox` asks for `Serialize` and `Binary`
-instances besides `Serial`.
-
-**Tagged hashes.** `initTaggedHash`, which gave a `Context SHA256` of
-crypton with the tag hashed in, is gone: write `taggedHash tag message`,
-which gives the `Hash256` of BIP 340 from the whole message, hashed with
-the kernel. Where you fed the context several parts, join them first.
+- `Hash512`, `Hash256` and `Hash160` have no exported field `get`: `h.get`
+  still reads the bytes (through `HasField`), but a record update no longer
+  compiles, and an import list names the type alone.
+- `initTaggedHash` is gone: write `taggedHash tag message`, which gives the
+  `Hash256` of BIP 340.
+- `hash2` of `Haskoin.Block.Merkle` is `doubleSHA256Pair` of
+  `Haskoin.Crypto.Hash`.
+- `integerToBS` takes a `Natural`; `getBits` and `encodeCompact` give
+  `Maybe`; `SerialBox` asks for `Serialize` and `Binary` instances besides
+  `Serial`.
 
 ### Added
 
-- **The network `bchChip`, the chipnet of Bitcoin Cash Node** (name
-  `bchchip`, in `allNets` and found by `netByName`). Chipnet is the test
-  network where the next upgrade starts six months early. It shares the
-  genesis block, the network magic and the CashAddr prefix of `bchTest4`, and
-  has its own peer port, 48333. Its `fasterBlocksTime` is `Just 1794744000`
-  (15 November 2026 at 12:00 UTC), the activation time of Bitcoin Cash Node
-  29.2.0 for chipnet. `nodeNetworkOf` maps it to the node's `Chipnet`. As the
-  magic is no longer unique to a network, nothing may tell networks apart by
-  it.
+- **Clients of the node.** `Haskoin.Bitcoind.Rpc`, a JSON-RPC client of
+  Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, with a typed value for
+  each method that a program which follows a node needs, batches, cookie or
+  password authentication and typed errors; `Haskoin.Bitcoind.Zmq`, a
+  ZeroMQ subscriber over TCP or a Unix socket, with no system library.
+- **The user's own node, found from its files.** `Haskoin.Bitcoind.Config`,
+  `Haskoin.Bitcoind.Local` and `Haskoin.Bitcoind.Zmq.Discover` read
+  `bitcoin.conf` by the rules of each node and give the RPC settings that
+  its `bitcoin-cli` would use (`findLocalNode`, `findDefaultNode`), say
+  whether that node answers (`probeLocalNode`), and find or suggest its
+  ZeroMQ sockets (`discoverZmq`).
+- **Haskoin Store's data, API and client.** `Haskoin.Store.Data` and
+  `Haskoin.Store.WebCommon` hold the types that the store answers with and
+  keeps, with their JSON and binary forms, and the requests of its REST
+  API (formerly haskoin-store-data). `Haskoin.Store.Api` describes every
+  endpoint for the warpy HTTP framework, from which the store serves its
+  API and its OpenAPI file; `Haskoin.Store.Api.Client` is the client over
+  it, which streams lists and raw blocks and can retry.
+- **The chipnet of Bitcoin Cash Node,** `bchChip` (`bchchip`).
+- **Taproot addresses of extended public keys, as BIP 86 derives them**:
+  `xPubTaprootAddr`, `deriveTaprootAddr`, `deriveTaprootAddrs`, and
+  `p2trAddr` for an output key already tweaked. `DeriveType` has a fourth
+  constructor, `DeriveP2TR` (`taproot`), and derives `Enum` and `Bounded`.
+- **Bitcoin Cash's one-minute blocks** (May 2027): `Haskoin.Network.Ticks`
+  gives the subsidy of a block on both chains, before and after the
+  switch (`blockSubsidy`), and finds the height of the switch from the
+  block times (`fasterBlocksHeight`). `Network` has the field
+  `fasterBlocksTime`.
+- **Signing and verifying the spends of Bitcoin Cash coins that hold
+  CashTokens**, with ECDSA, in every form that the signer takes on Bitcoin
+  Cash (`signTx`, `signInput`, `mergeTxs`, `verifyStdTx`, `judgeInputs`), and
+  `buildTokenTx`. Not done: `SIGHASH_UTXOS`, Schnorr signatures, P2SH32, and
+  coins with tokens in a PSBT.
+- **A faster SHA-256**: a kernel in C that uses the SHA instructions of
+  x86-64 where the processor has them, chosen at run time;
+  `doubleSHA256Pair` and `doubleSHA256Pairs`. The Merkle root, `decodeTx`
+  and the big-number helpers (`bsToInteger`, `integerToBS`) are faster too.
+- `decodeLegacyTx`, which reads a transaction with no inputs; `xPubKeyHash`,
+  `pubKeyHash` and `indicesFrom` are exported.
 
-- **A flake, for the tests and the documentation with Nix.** `flake.nix`
-  builds the library and runs its tests (`nix build`), and gives the
-  development shell (`nix develop`) in which `haskell-dev` (jprupp/tools)
-  runs Cabal without Hackage, at the pins of `stack.yaml` and on the nixpkgs
-  of haskoin-store's flake (README, "Development"). It is for development:
-  the library is still released to Hackage and built by users with Cabal or
-  Stack.
+### Migrating from haskoin-store-data 4.0.0
 
-- **Taproot addresses of extended public keys, as BIP 86 derives them, and
-  the kind `taproot` of the store's parameter `derive`.** A wallet of BIP 86
-  pays to the Taproot address of each child key: the key is the internal
-  key, tweaked with the tagged hash `TapTweak` of its x-only form and no
-  script tree (BIP 341), and the address is the witness version 1 program of
-  the x-only output key, in Bech32m (BIP 350). `xPubTaprootAddr`,
-  `deriveTaprootAddr` and `deriveTaprootAddrs` of
-  `Haskoin.Crypto.Keys.Extended` give it beside the legacy and SegWit
-  functions, with the internal key; `Haskoin.Address.p2trAddr` gives the
-  address of an output key that is already tweaked, and cannot fail. Where
-  BIP 341 gives no output key, about once in 2^128 keys, the first two give
-  `Left` and the list leaves the index out, as it leaves out an invalid
-  child: never an address of another kind. The tests hold them to the
-  vectors of BIP 86, and to the addresses that Bitcoin Core's descriptors
-  `tr(KEY/0/*)` and `tr(KEY/1/*)` derive (`PsbtSpec`). `DeriveType` has a
-  fourth constructor, `DeriveP2TR`, named `taproot`, of tag 3 in binary,
-  after the tags 0 to 2 of the other kinds, which keep theirs; and it
-  derives `Enum` and `Bounded`, so that a program can list every kind with
-  `[minBound .. maxBound]`. The codec of `derive` (`deriveCodec`), the
-  routes of extended keys (`xPubDeriveCodec`), the events and their
-  commands, and the API reference of the store take it: on a network
-  without SegWit, such as Bitcoin Cash, `deriveCodec` refuses it as it
-  refuses `compat` and `segwit`, and the routes of keys read it as legacy,
-  as they read those. A program that matches on `DeriveType` has one case
-  more to handle.
-- **The subsidy of Bitcoin Cash after its blocks become one minute apart.**
-  Bitcoin Cash moves from ten-minute to one-minute blocks in May 2027
-  (CHIP-2025-03 "Faster Blocks", version 1.3.1), and counts in ticks,
-  seconds of the target time between blocks, what it counted in blocks: a
-  block of one minute is worth a tenth of the subsidy, which halves at the
-  same ticks as before. `computeSubsidy` counts by height, and would say ten
-  times the subsidy of each block after the switch. The new module
-  `Haskoin.Network.Ticks`, exported by `Haskoin.Network` and `Haskoin`,
-  gives `blockSubsidy` and `tickSubsidy`, the tick of a block
-  (`blockTicks`) and its target time (`blockInterval`), and
-  `fasterBlocksHeight`, the height at which a chain switched: the first
-  block whose median time past (`medianTimePast`) is at or after the time
-  of the network, found from the times of the blocks, so that a reader of
-  the node's files needs nothing but the headers. `Network` has a new
-  field, `fasterBlocksTime`, that time: `Just 1810382400` (15 May 2027 at
-  noon UTC) on the networks of Bitcoin Cash, as Bitcoin Cash Node 29.2.0
-  has it (`upgrade2027ActivationTime`), and `Nothing` on Bitcoin. Nothing
-  changes on Bitcoin, nor on Bitcoin Cash before the switch:
-  `computeSubsidy` is unchanged, and right for every block up to it. The
-  tests hold the functions to the vectors of the specification
-  (`data/faster_blocks_ticks.json`, `data/faster_blocks_subsidy.json`).
-  Chipnet (`bchChip`) switches on 15 November 2026.
-- **Signing and verifying the spends of coins of Bitcoin Cash that hold
-  CashTokens.** The digest that a signature of Bitcoin Cash commits to
-  covers the token prefix of the coin it spends, after the outpoint and
-  before the script code (`SignatureHash` of Bitcoin Cash Node,
-  `src/script/interpreter.cpp`), and the signer had no place for it: it
-  could not spend such a coin, and `verifyStdTx` did not verify one.
-  `SigInput` now carries the tokens of its coin (see "Breaking changes"),
-  with no default, so that a caller cannot forget them and sign a digest
-  the node refuses. `signTx`, `signInput` and `mergeTxs` sign such a coin
-  in every form that they sign on Bitcoin Cash (P2PK, P2PKH, bare multisig
-  and P2SH of those) with ECDSA; `verifyStdTx` and `judgeInputs` verify
-  those signatures and refuse one made without the tokens or for other
-  ones. `buildTokenTx` builds a transaction whose outputs hold tokens.
-  Tokens on a network without a fork id are refused. `txSigHashCashToken`
-  now refuses, as the node does, a hash type without `SIGHASH_FORKID` on a
-  network with a fork id. Not done: `SIGHASH_UTXOS`, which it refuses too
-  (it needs the coins of every input), Schnorr signatures and P2SH32. The
-  PSBT signer and finalizer leave a coin with tokens alone. Tested with the
-  vectors of
-  Bitcoin Cash Node for the signing serialization of a coin with tokens
-  (`data/bchn_token_sighash.json`), with properties, and against the node
-  on regtest, which takes a genesis, moves of fungible tokens, a mint and
-  moves of NFTs and a spend of a P2SH multisig with tokens, all signed by
-  the library, and refuses the same spend signed without the tokens.
-- **`arbitraryTokenSigInput`**, a generator of a signed coin of Bitcoin
-  Cash that holds tokens.
-- **A SHA-256 kernel in C, with the SHA instructions of x86-64**
-  (`cbits/haskoin_sha256.c`, `Haskoin.Crypto.Hash.Kernel`), moved here from
-  haskoin-store so that everything that hashes with SHA-256 has it. It has
-  three implementations, chosen once at run time by asking the processor:
-  the SHA instructions (most x86-64 processors since about 2017), plain C
-  everywhere else, and AVX2, which hashes eight messages of a batch at once
-  on a processor without the SHA instructions. The instructions are reached
-  through a function attribute, not a compiler flag, so the same build runs
-  on any processor; other architectures compile only the plain C. Nothing
-  makes it take a slower implementation: no setting, no variable of the
-  environment.
-  `Haskoin.Crypto.Hash.Kernel` gives it over bytes: `sha256`,
-  `doubleSha256`, a message in pieces (`sha256Pieces`,
-  `doubleSha256Pieces`), many messages in one call (`doubleSha256Many`,
-  `doubleSha256Pairs`), the same in memory (`sha256Into`,
-  `doubleSha256Into`, `doubleSha256PairsInto`), and the `With` forms that
-  take an `Implementation` from `implementations`, for the tests of each.
-  A message, a piece or a batch of 64 KiB or more (`largeMessage`) is
-  hashed with a `safe` foreign call, so that the garbage collector is not
-  held up for its length. **The header `haskoin_sha256.h` is installed**
-  (`install-includes`) and the library holds its symbols, all named
-  `haskoin_sha256...`, so that the C code of a package that depends on this
-  one includes the header and calls the kernel directly. The kernel is
-  tested against FIPS 180-4, `sha256sum` and crypton, with every
-  implementation this processor runs, and `cbits/check/run.sh` checks it
-  under the sanitizers of the C compiler.
-- **`doubleSHA256Pairs`** of `Haskoin.Crypto.Hash`: `doubleSHA256Pair` of
-  each pair of a list in one call of the kernel, the parents of one level
-  of a Merkle tree.
+The modules keep their names: drop haskoin-store-data and keep the imports.
 
-- **A dependency on warpy** (<https://github.com/jprupp/warpy>), the HTTP
-  API framework that the API of Haskoin Store is built on: endpoints as
-  values, with codecs of parameters and of JSON, schemas and an OpenAPI
-  generator. warpy is not on Hackage yet, so `stack.yaml` takes it by
-  git commit; the release must replace that entry by the Hackage version.
-  It adds two packages to a clean build, warpy and websockets, and zlib to
-  the `nix:` packages of `stack.yaml`. The test suite runs warpy-server (by
-  commit, a test dependency only) to serve every endpoint to both clients,
-  and is built with `-threaded`, which Warp needs. What the clients of this
-  library take from warpy:
-  - Its client sends one request, follows no redirect and takes no proxy from
-    `http_proxy` or `https_proxy`, where http-client followed up to ten
-    redirects, sending the request and its credential again. A redirect is
-    the failure `Redirected`, which the old client's `toExcept` gives as
-    `StringError "HTTP 301: redirected to …"`; a call that was sent and got
-    no answer (`Unanswered`: a timeout, a dropped connection) is given as a
-    server never reached.
-  - It reads answers of up to 64 GiB by default (`defaultMaxAnswer`), at
-    least twice the most detailed answer about the largest block that
-    Bitcoin Cash can ever have (2,000 MB). The RPC client and both store
-    clients take it: a node's `getblock` in hexadecimal is twice its block,
-    and its `getrawmempool` grows with its blocks. Whole answers are held in
-    memory, so a client that reads whole blocks reads them an item at a time
-    (`storeEach` of `Haskoin.Store.Api.Client`).
-  - Its `Unknown` refusal carries the parameters of the route beside those
-    refused; `storeErrors` still names only those refused (`Unknown
-    parameter: limt`), as the store always has.
-- **Lists and raw blocks are streams**, sent and read a piece at a time, so
-  that a long list or a block of hundreds of megabytes costs a client and
-  the store the memory of one item, not of the answer. Every endpoint that
-  answers a list is an `Endpoint i (Stream a)` (warpy's `Stream`), as are
-  the raw blocks (`Stream ByteString`, parts of the bytes of the block, from
-  `"result"` in hexadecimal: `rawAnswer`), the raw lists of blocks and
-  transactions (`Stream Block`, `Stream Tx`, with `serialHexJson`), the
-  events over HTTP and the lists of the Blockchain.info API, its blocks of a
-  height among them (inside `"blocks"`). `storeCall` does not compile on
-  them: read them with `storeEach` (an item at a time) or `storeWith` (an
-  action that gives the next item), or whole with `storeStrict`, which the
-  client's `maxAnswer` bounds. The bytes on the wire do not change, nor
-  does the old client: `apiCall` still gives a `SerialList`, a `RawResult`
-  or a `RawResultList`, read whole. `getTxRaw` stays whole: a transaction
-  is small. The answers of an address or an xpub that hold a list inside an
-  object (`multiaddr`, `rawaddr`) are read whole.
-- **A block of Blockchain.info is a stream too.** `getBinfoBlock` answers
-  `Either (Stream (Part BinfoBlock BinfoTx)) (Stream ByteString)`: in JSON,
-  the block without its transactions (an `Opens`), then each transaction
-  (an `Inside`), written as one object (`binfoBlockForm`); with
-  `format=hex`, the bytes of the block in parts. `getBinfoBlockHeight`
-  streams the parts of every block at the height. Read them whole with
-  `storeStrictChoice` and `binfoBlocksOfParts`, or join the parts of one
-  block with `binfoBlockWithTxs`. `binfoBlockHead` gives the fields of a
-  block before `"tx"`. The bytes on the wire do not change.
-- **`Haskoin.Store.Api.Params`: the parameters of the API of Haskoin Store
-  as codecs of warpy**, one for each `Param` instance of
-  `Haskoin.Store.WebCommon` (16), reading and writing exactly what the
-  instances do, refusals included. Those of addresses, extended public
-  keys and derivations take the network. A value that `encodeParam`
-  refuses, and an empty list that the server would refuse, the codec
-  refuses with the reason, and warpy's client sends nothing for it. The
-  `Param` class stays, for the old client.
-- **The codecs of the store's own readers are exact.** Counts, offsets and
-  confirmations of Blockchain.info (`natCodec`), its block height and time
-  in a path, and the Bloom filter numbers of `/events` (`boundedCodec`)
-  read decimal digits and nothing else, within their type, so `-1`, `+1`,
-  `0x1`, `(1)` and a number past the type are refused; `hash160Codec` reads
-  exactly twenty bytes. Their schemas are strings of decimal digits. The
-  parameters of `/events` and of the wallets of Blockchain.info are refused
-  in the store's words (`refusedWith`), and in the order in which the store
-  reads them. The operations under `POST` of Blockchain.info have the names
-  and words of the store's file (`postBinfoBalance` and the like,
-  `postedAs`).
-- The endpoints of the double-spend proofs and those of Blockchain.info
-  answer as `application/json; charset=utf-8`, as the store writes them
-  (`utf8JsonAnswer` and `utf8ListAnswer` of `Haskoin.Store.Api.Common`;
-  `binfoAnswer` is the first of them); its other native endpoints answer
-  as `application/json`.
-- **`Haskoin.Store.Api.Client`: the client of the store's API over warpy**:
-  a `StoreClient` that holds the network and limits that the endpoints take,
-  over HTTP, HTTPS or a Unix socket; `storeCall` for the endpoints that
-  answer whole; `storeBatch`, the batches of `apiBatch`, read an item at a
-  time; `storeEvents`, the events over the WebSocket of `/events` (over
-  `wss://` to a store at `https://`); and `storeEventLines`, the events as
-  lines of JSON over HTTP (`jsonLines`, still `application/json`), which
-  `callEach` reads.
-- **The client of the store recovers, if asked** (`recovery` of
-  `StoreConfig`, `Nothing` by default, when every call still sends one
-  request): `storeCall`, `storeBatch`, `storeEvents` and `storeEventLines`
-  then go through warpy's `callWith`, `callEachWith` and `connectWith`,
-  which wait the `Retry-After` of a 429 or a 503 and ask again, follow a
-  redirect by warpy's rules, and try again a store not reached, within the
-  bounds of the `Recovery`. A request that got no answer is sent again only
-  for `GET` and `DELETE`: the client turns `repeatable` off, so
-  `POST /transactions` is never sent twice. `Recovery`, `Step` and
-  `defaultRecovery` are exported from `Haskoin.Store.Api.Client`, and
-  `StoreClient` has the field `recovering`. A `StoreConfig` written field by
-  field needs `recovery = Nothing`. The old layer, `Haskoin.Store.WebClient`,
-  keeps one request a call: its `ApiConfig` is unchanged.
-- **`Haskoin.Store.WebClient` is a layer over the new client**, its
-  functions and its errors unchanged: `apiCall` calls each request's
-  endpoint (the class `StoreRequest`, which `apiCall` and `Batchable` take
-  in place of `ApiResource`; every request type has an instance), and
-  `toExcept` gives warpy's failures as the errors of the old client.
-  `DelCachedXPub` is sent with `DELETE`, where the old client answered
-  `StringError "Unsupported HTTP method"`. `apiEvents` reads the events
-  over HTTP through `storeEventLines`, so the library does not depend on
-  wreq.
-- **`Haskoin.Store.Api`: every endpoint of the API of Haskoin Store as a
-  value of warpy**, by area (`Blocks`, `Transactions`, `Addresses`,
-  `XPubs`, `Mempool`, `Health`, `Events`, `Binfo`), with `storeApi`, the list
-  of them all, and `storeOpenApi`, the OpenAPI file made from it. A program
-  that calls the store no longer needs haskoin-store. The inputs are the
-  request types of `Haskoin.Store.WebCommon`, which derive `Eq` and
-  `Show`; the endpoints of Blockchain.info take records of their own
-  (`Haskoin.Store.Api.Binfo`, with `.Query` for the answers in plain text
-  and `.Params` for their parameters); the specs hold each endpoint to the
-  request of the old client,
-  the file to the official schemas of OpenAPI 3.1, and its paths and
-  parameters to the store's `swagger.yaml`, a copy of which is in
-  `test/data`. `Haskoin.Store.Api.Errors` holds the one error type of the
-  API, and `Haskoin.Store.Api.Docs` the words of the documentation, moved
-  out of `swagger.yaml`. Before a request is sent, an empty list that the
-  server requires to have an item is refused, and so is a transaction with
-  witnesses on a network without SegWit; the old client sent both, and the
-  server answered an error.
-- **The generated OpenAPI file says all that the hand-written one did.** Each
-  answer 200 has the words of the old file (`success` of `OpDoc`); the 400, 413 and 500 of
-  `POST /transactions`, the 400 of the xpub reads and of `rawaddr`, the 404 of
-  `/blockchain/blocks/{milliseconds}` and `/blockchain/block-height/{height}`
-  and the 409 of the `/q/` reads of a transaction are documented with an
-  example of each body (`errors` of `OpDoc`), and the 429 and 503 of every
-  endpoint of wallets have their own words and examples (`walletNotReady`,
-  `walletFailed`). The examples written for Bitcoin Cash are shown on every
-  network with their addresses written as that network writes them, so that
-  Bitcoin has them too; the answers that had none (raw blocks and
-  transactions, `/dbstats`, the `/q/` reads, the 503 of `/health`) have one.
-  The `/q/` values of a transaction are satoshis, and `conversion` of
-  `multiaddr` is a number. A spec fails when an operation has no summary, a
-  parameter no description, or an answer 2xx no example.
-- **The examples of parameters of the generated OpenAPI file are valid on
-  the network served, or absent**, so that a reader of the page of the
-  reference can try every operation without typing. Each is a value of the
-  network, given to its codec, which warpy writes only if the codec reads it
-  back: the genesis block's hash, height 0 and time, the genesis block's
-  transaction, the address of the key that the genesis block of Bitcoin
-  pays, the master public key of BIP 32's first test vector, and that key and
-  its hash for the conversions of `/q/` (`exampleBlockHash`,
-  `exampleTxHash`, `exampleTime`, `examplePublicKey`, `exampleAddress`,
-  `exampleXPub` of `Haskoin.Store.Api.Params`, and the codecs
-  `...WithExample` of `Haskoin.Store.Api.Common` and
-  `Haskoin.Store.Api.Binfo.Params`). A required parameter that no value
-  serves everywhere has no example, nor does an optional one, but `active`
-  of `multiaddr`, `balance`, `unspent` and `export-history`.
-  `ExamplesSpec` holds that every example reads back on each chain and
-  that the operations left blank are those listed. The endpoints whose
-  examples are of a network take it: `getBlockRaw`, `getBlockTimeRaw`,
-  `getBlockMTPRaw`, `getTxRaw`, `getTxsRaw`, `getTxsBlockRaw`,
-  `getTxAfter`, `getBinfoBlocksDay` and, of
-  `Haskoin.Store.Api.Binfo.Query`, `getTotalOutput`, `getTotalInput` and
-  `getTxFee`.
-- **`Haskoin.Store.Api.Json` and `Haskoin.Store.Api.Json.Binfo`: the JSON
-  of the API of Haskoin Store as codecs of warpy, with schemas.** One codec
-  for each type of `Haskoin.Store.Data` that travels in JSON, those of the
-  Blockchain.info API included, made of the existing encoder and parser,
-  unchanged, so the bytes do not change, and a schema written by hand,
-  as tight as is true of what the encoder writes, with patterns for the
-  forms of addresses, extended keys, paths, times and token amounts. Codecs of types whose
-  JSON depends on the network are functions of it. The specs check every
-  generated value against its schema with warpy's `conforms`, its round
-  trip, and its bytes against the store's encoder.
-- **The data formats and the client of Haskoin Store,
-  `Haskoin.Store.Data`, `Haskoin.Store.WebCommon` and
-  `Haskoin.Store.WebClient`, from the package haskoin-store-data (last
-  released as 4.0.0), under the same names.** The types that
-  the server answers with and keeps in its database, with their JSON and
-  binary forms, the requests of its REST API, and `apiCall` and
-  `apiEvents`. An address with no text on its network is `null` in the JSON. A program
-  that used both packages drops haskoin-store-data and keeps its imports.
-  The client does I/O, as do the clients of a full node below, and nothing
-  else in this library. Its specs run in this suite.
-
-  Against haskoin-store-data 4.0.0, the health check is new, and
-  describes a store that follows a full node and has no peers of its own:
-  - **Removed:** `HealthCheck`, the class `Healthy` with `isOK`, the
-    types `BlockHealth`, `TimeHealth`, `MaxHealth`, `CountHealth`,
-    `ConsensusHealth` and `RefusalHealth`, and every function of their
-    texts (`healthText` of a `HealthCheck`, `blocksText`, `peersText`,
-    `redisText`...); `PeerInfo` and the request `GetPeers` (`/peers`); and
-    the 503 with `Haskoin-Degraded: redis` of `/health`: Redis is a hard
-    dependency of the store, which stops without it. The old JSON of
-    `/health`, with one field for each check, is not read: no store that
-    writes it follows a node.
-  - **Added:** `Health`, the answer of `/health`, which a newer store can
-    add checks to without breaking an older client. At the root, exactly
-    `ok` (`h.ok`, true when every check is ok), `degraded` (`h.degraded`,
-    true when the store is ok and at least one check is degraded), `text`
-    (the state, then the first check that fails or else that is degraded,
-    by `healthText`) and `checks`, a list of `Check`. A check has exactly `type`, `ok`,
-    `degraded`, `text` and `data` in the JSON; in Haskell a `CheckStatus` of
-    three constructors (`Passing`, `Degraded`, `Failing`, so `ok` false
-    with `degraded` true cannot be built, and is read as failing), a text,
-    and a `Detail`: one constructor for each known type with its record,
-    and `OtherDetail` for a type that this version does not know, or a
-    known type whose data it cannot read, kept and written back as read.
-    The rules for clients are in the Haddock of `Health` and in the OpenAPI
-    file: ignore unknown types and fields, need no check, read `ok`,
-    `degraded` and the data rather than the texts. `healthOf` makes the
-    answer from its checks, and each known type has a function that judges
-    it from its record, so that a check cannot say one thing and hold
-    another: `serviceCheck` (`ServiceHealth`: `version`, `net`, `time` in
-    ISO 8601; passes), `nodeCheck` (`NodeHealth`: the booleans `rpc`,
-    `zmq`, `synced` and `following`, with the follower's reason in `stop`
-    and, while the store makes the first check of its chain at a start, how
-    far it has gone in `checking` (`{"done": N, "total": M}`, else `null`;
-    `following` is true exactly when both are `null`), each failing when
-    false, and the fact `reorganising`; the check of the chain is said as the
-    normal step of a start that it is (`checkingText`), and not as the alarm
-    of a stop),
-    `blocksCheck` (`BlocksHealth`: `headers`, `null` until the store has
-    heard its node's best block, `blocks`, `lag` and `max-lag`, `age` and
-    `max-age` of the best header; fails when the lag is unknown or too
-    large, or the header too old; `blocksLag`), `databaseCheck`
-    (`DatabaseHealth`, each number a `Maybe`, `null` for one that RocksDB
-    does not give; fails when `writes` is `stopped` or not known, degraded
-    when it is `delayed` or there were errors in the background),
-    `mempoolCheck` (`MempoolHealth`: `synced`, `primed`, `restoring`,
-    `dirty`, `known`,
-    `held`, `pending` and `max-pending`, `age` and `max-age` of the newest
-    transaction or block; never fails, degraded when no transaction came
-    for too long or too many wait; `restoring`, required in the JSON, is
-    true from a reorganisation that took transactions out of the shared
-    mempool until the store has taken in the first whole reading of its
-    node's mempool made after it, which brings back what the node kept: a
-    client that must not miss a transaction refuses the store meanwhile,
-    which `synced` cannot tell it, since one transaction that the pool
-    refused keeps that false until the next block), `fleetCheck` (`FleetHealth`: the fact
-    `keeper`; fails when
-    the store's node is on another chain than the keeper's next block with
-    at least as much work, `conflict`, or two blocks or more behind it,
-    `behind`; degraded while the shared mempool fills again from the
-    keeper's node, `rebuilding`, when answers show only part of the
-    mempool), `pricesCheck` (`PriceHealth`, for
-    the ticker and the history a `PriceService`: not asked, up with the
-    seconds since its success, or down with the seconds since the last
-    success or never; degraded when a last request failed, never failing)
-    and `preparationCheck` (`PreparationHealth`, a store that is not ready:
-    its `PreparePhase`, whether it runs its node, the node's answers and
-    heights, the step of the bootstrap, and why the database is built
-    again; always fails).
-    `getHealth` answers 200 or 503 by `ok`, with `Retry-After: 5` on a 503
-    and `Cache-Control: no-store` on both. `healthJson`, `checkJson` and a
-    codec for each record give the schemas, the data as open objects.
-  - **Added:** `DbStats`, the state of the store's RocksDB database that
-    `/dbstats` now answers in JSON instead of text, and the request
-    `GetDbStats`: per column family (`DbFamilyStats`) the bytes of its
-    memtables and table readers, its full memtables, the bytes that
-    compaction has to rewrite, its live data and table files, its files per
-    level and its estimated keys; the block cache (`DbBlockCache`: capacity,
-    usage, pinned); the compactions and flushes running, whether writes are
-    stopped or slowed, the background errors, and the limit of open files
-    (`OpenFilesLimit`). Each number is an integer with its unit in its
-    name, and `null` (a `Maybe`) when RocksDB does not give it, never 0.
-    `dbTotals` adds the column families up (`DbTotals`, the `total` of
-    the JSON, with the memory of RocksDB); the parser refuses a `total`
-    that is not their sum, a missing key and a column family named twice.
-    As in the health check, each part of the JSON has a `text` for an
-    operator, which the parser ignores: `dbStatsText` (whether the database
-    keeps up, or what needs attention), `familyText`, `blockCacheText` and
-    `totalsText`, with memory in GiB and MiB and a value not given said to
-    be not known.
-
-- **Clients of the full node, `Haskoin.Bitcoind.Rpc` and `Haskoin.Bitcoind.Zmq`.**
-  The library leaves the network and the rules to a node, and these are how
-  a program talks to it: a JSON-RPC client and a ZeroMQ subscriber of
-  Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, the RPC over TCP, ZeroMQ over TCP or a
-  Unix socket (`Haskoin.Bitcoind.Endpoint`), separate imports. The RPC client has one
-  typed value for each method that a program which follows a node needs
-  (chain, mempool, node, `stop`), runs them alone or in batches,
-  authenticates by cookie file or by user and password, and gives every
-  failure as an `RpcError` that keeps apart a node that cannot be reached,
-  one that may have run the call, one that warms up and an error of the
-  node. The ZeroMQ client speaks ZMTP 3.0 itself, with no system library,
-  and gives typed events: the subscription made, each message with the
-  continuity of its topic's counter, and each end of a connection. Neither
-  has a timer; a dead TCP connection is found by the kernel's keepalive
-  probes. The differences between the two nodes are in the types, each seen
-  on both nodes in the specs, which run offline on recorded answers and
-  against both nodes in Podman. The RPC client calls through warpy's
-  JSON-RPC client (`Warpy.Rpc`): one transport for each node, made at its
-  first call, a connection for each call read by its length, the cookie file
-  read at each request, nothing sent twice, and `RpcCannotConnect` only
-  where nothing was sent. `callWithin` and `runBatchWithin` bound a call
-  with the nodes' own values `rpcClientTimeout` (900 s) and
-  `rpcServerTimeout` (30 s); `call` and `runBatch` wait as long as the node
-  takes. The ZeroMQ subscriber connects to a Unix socket with warpy's
-  `openUnix` (`connectEndpoint`): a node whose listener has its queue full
-  is waited for, as a blocking socket does. It needs the threaded runtime;
-  without it, a busy listener still fails the connection.
-
-- **The user's own node, found from its files: `Haskoin.Bitcoind.Config`,
-  `Haskoin.Bitcoind.Local` and `Haskoin.Bitcoind.Zmq.Discover`,** separate
-  imports. `findLocalNode` resolves, from the default data directory and
-  `bitcoin.conf` read by the rules of Bitcoin Core 32.1 or of Bitcoin Cash
-  Node 29.2.0 (sections, network-only options, `includeconf`, negations,
-  `datadir`, `blocksdir`, `rpcconnect`, `rpcport`, `rpccookiefile`,
-  `rpcuser`, `rpcpassword`), the `RpcConfig` that the node's `bitcoin-cli`
-  would use, the data and blocks directories and where each value came
-  from, or a typed error with its file and line. `probeLocalNode` says,
-  typed, whether the node wanted answers, nothing runs, the credentials are
-  refused, the cookie cannot be read, or a node of the other chain or
-  network answers. `discoverZmq` asks `getzmqnotifications` for the sockets
-  of the topics a caller needs, or writes the lines to add, in that node's
-  syntax. Checked offline and against both nodes in Podman, with the
-  node's own `bitcoin-cli`. Two new dependencies, `directory` and
-  `filepath`, both shipped with GHC.
-- **`findDefaultNode`, the user's node with no network given,** in
-  `Haskoin.Bitcoind.Local`: the node that `bitcoin-cli` of a kind run
-  with no argument talks to, on the network that `bitcoin.conf` and its
-  included files choose by that node's rules (main when they choose none;
-  two networks refused, as by the node), with the data directory, section,
-  port and credentials of that network. It equals `findLocalNode` of that
-  network, whose search it shares. `findDefaultNodes` gives the reading of
-  each kind, Bitcoin Core first, since one file can choose a network for one
-  node and main for the other (`chipnet=1`); `chainOfName` in
-  `Haskoin.Bitcoind.Config` turns the `chain` of a probe back into a
-  `Chain`.
-- **`xPubKeyHash` and `pubKeyHash` are exported,** the hash that the
-  addresses of an extended key and of a public key hold, and
-  **`indicesFrom`**, the indices of the lists of children.
-- **The chain of a network is a field.** `Network` has a field `chain`, of
-  the new type `ChainFamily` (`Bitcoin` or `BitcoinCash`), which says which
-  node the network follows. The code that guessed it from `sigHashForkId`
-  (the Bloom filters, `opName`) asks it. The type is
-  not called `Chain`, which haskoin-store gives to its chain of
-  headers: a module that imports `Haskoin` needs no `hiding`.
-- **`decodeLegacyTx` reads a transaction in the old format, from bytes that
-  hold it and nothing else.** It is in `Haskoin.Transaction.Common`, beside
-  `decodeTx`. It reads a transaction with no inputs, which `decodeTx` does
-  not: `decodeTx` follows the reader that Bitcoin Core has for a
-  transaction, and takes a zero after the version for the marker
-  of BIP 144. The library writes such a transaction
-  (`buildAddrTx net [] outputs`), and a program may hand one to a funder, as
-  with `fundrawtransaction` of Bitcoin Core. `decodeLegacyTx` does not read
-  a transaction with a witness.
-  `decodeTx` does not try both formats, as the decoding tools of Bitcoin
-  Core do: some bytes are a whole transaction in both.
-- **`arbitraryNoInputTx` makes a transaction with no inputs,** in
-  `Haskoin.Util.Arbitrary.Transaction`. No other generator makes one, since
-  `deserialize` does not read it back.
-- **`arbitraryWitnessSpelling` writes the witness list of a transaction
-  another way.** It is in `Haskoin.Util.Arbitrary.Transaction`: stacks
-  beyond the inputs, the empty stacks at the end left out, or a list of
-  empty stacks for a transaction without witness. The result is equal to
-  the transaction given. See "Fixed" below.
-
-- **Tests of each refusal of `applyPath`, and of a path with no start
-  letter.** Each refusal has the reason that `applyPath` gives, and the
-  list has a private path without a hardened step, so that `applyPath`
-  cannot derive a public key for a path that starts with `m`, which asks
-  for a private key. A path without `m` or `M` takes the kind of the key it
-  is given: six cases run on the keys of BIP 32 test vectors 1 and 2 and
-  from a key below the master key, whose text holds its depth.
-- **Tests at the bounds of the helpers of `Haskoin.Util`.** `getMaybe`
-  reads the tag bytes 0x00 and 0x01 and refuses any other, whatever
-  follows it; `putInteger` writes the wide form only outside 32 bits, which
-  `getInteger` reads, and a property holds it to the bytes that the
-  `Integer` instance of cereal writes; `convertBits` is tested on either
-  side of its limit of 64 bits for the two widths together, and `getBits`
-  when it asks for every bit of its input.
-- **Tests of the sighash type that `finalizePsbt` asks of every partial
-  signature.** The finalizer leaves an input as it is when one of its
-  partial signatures is not of the type the input names, or of
-  `SIGHASH_ALL` when it names none, as BIP 174 and Bitcoin Core have it.
-  Two cases that only this check stops are tested: a signature of another
-  type under a key that the coin does not name, which the finalizer never
-  verifies, and the signature of the coin with its last byte changed, which
-  still verifies, since the finalizer verifies a signature against the
-  digest of the type of the input, and which a node, which reads the type in
-  the last byte, refuses.
-- **`testInstancesAgree` tests that the cereal and the binary instance of
-  a type are its `Serial` instance.** It is in
-  `Haskoin.Util.Arbitrary.Util`, beside `testSerial`, and `testIdentity`
-  runs it for every `SerialBox`. See "Changed" below.
-- **Tests of what the generators make.** The new spec
-  `test/Haskoin/Util/ArbitrarySpec.hs` states which kinds each of the main
-  generators makes, and asks for a share of each with `checkCoverage` of
-  QuickCheck, which runs as many cases as it needs to be sure of it: the
-  kinds of output, of input and of address of Bitcoin and of Bitcoin Cash,
-  a witness in the transactions and blocks that may have one and in no
-  other, and the other ways of writing a witness list. A generator that
-  stops making a kind fails a test.
-- **`arbitraryTaprootOutput` makes a Taproot output,** in
-  `Haskoin.Util.Arbitrary.Script`, and `arbitraryScriptOutput` draws from
-  it on a network with SegWit. A Taproot output is a witness program of
-  version 1 with 32 bytes and has no constructor of its own, and
-  `arbitraryWitOutput` draws one program in 624 of that form. On Bitcoin
-  one output in nine is a Taproot output.
-- **Tests of the direct reader and writer, and `encodeShortDirect`.** Inside
-  `getDirect`, `isEmpty` and `remaining` answer for the whole input, and
-  only cereal knows whether more input follows the piece at hand: a test
-  reads a lazy input. The two monads that write have their `>>=`, `<*>` and
-  `fmap` tested, since a fault there makes the buffer of `encodeDirect` too
-  short. `getByteString` copies its bytes, so that a script kept from a
-  block does not keep the whole block in memory: a test checks it in
-  `decodeTx`, `decodeSerial` and `decode` of cereal. The rewrite rules of
-  `putShortBytes` fire only in an optimised build: `encodeShortDirect` runs
-  the code that writes every hash of an optimised build in any build, for
-  the tests.
-- **Tests of the lengths that a WIF, a mini key and a Schnorr signature of
-  Bitcoin Cash must have.** `fromWif` refuses a payload of 31 or 34 bytes;
-  on the networks of the library the length of the text refuses a payload
-  of 34 bytes first, so a test also reads one on a network whose prefix of
-  a secret key is 00. `fromMiniKey` reads 22 and 30 characters, the two
-  lengths of the Bitcoin wiki, and is tested with 26, 29 and 31.
-  `verifyCashSchnorr` takes 64 bytes, and is tested with 63 and 65 bytes
-  that hold the numbers of a valid signature.
-- **Tests of the normal form of a mnemonic sentence, of the last bit of its
-  checksum, and of a passphrase that starts with combining characters.** A
-  sentence in fullwidth letters with ideographic spaces, as a Japanese or
-  Chinese input method types it, gives the seed of the first vector of
-  BIP-39. For each length of sentence, a sentence whose checksum is wrong in
-  its last bit only is refused. A passphrase of 30 combining characters with
-  nothing before them gives its seed, and 31 are refused.
-- **Tests of the bytes that `scriptToAddressBS` reads, of the order of the
-  leaves of a Taproot tree, and the vectors that the specs had left out.**
-  `scriptToAddressBS` reads P2PKH, P2SH, P2WPKH and P2WSH by their bytes
-  before it parses a script. Fixed tests change each byte of the four
-  templates in turn, and add or take off a byte, and expect no address.
-  `tapTreeFromLeaves` puts the older of two nodes on the left, as Bitcoin
-  Core does; its tests compare the trees, not the commitments, which sort
-  the two children of a branch. The specs hold every vector of BIP 173 and
-  BIP 350 and of the Base58 file of Bitcoin Core. The 67 addresses of the
-  token types file of Bitcoin Cash Node are in
-  `data/cashaddr_token_types.json`, and each is read and written back; the
-  vectors of the CashAddr specification are written back too, not only read.
-
-### Changed
-
-- **The Nix packages of Bitcoin Core and Bitcoin Cash Node live here**
-  (`nix/bitcoind.nix`, `nix/bitcoin-cash-node.nix`; the flake's packages
-  `bitcoind` and `bitcoin-cash-node`), for haskoin-store to reuse. The node
-  tests run them as plain processes in the flake's check and development
-  shell, and in Podman otherwise, with the programs of the flake from the
-  binary cache of packages.haskoin.com instead of the images on ghcr.io
-  (README, "Building and testing"). Each node has a random password in a
-  private file, and every port outside the sandbox is one that the system
-  hands out. The check of the OpenAPI file runs the flake's package
-  `openapi-validator` (`scripts/validate-openapi.py` with its Python) the
-  same way, so the test needs no Python on the machine. The tests need
-  podman-test 0.3.1.
-
-- **No dependency on base16.** `decodeHex` and `decodeHexLazy` are the
-  package's own decoder, as the encoders already were. base16 is not
-  packaged by the Linux distributions, and it read the input twice. The
-  behaviour is that of base16 2.0: either case or both mixed, the empty text
-  is the empty string, `Nothing` for an odd number of digits or any other
-  character, whatever its script; lazy text gives what the joined text gives,
-  however it is cut in chunks. The loop reads the UTF-8 bytes of the text in
-  place, looks each up in a table of 256 entries, writes each byte without a
-  test and checks the or of all the values once at the end. Against base16
-  in the same run, `decodeHex` took 0.14 to 0.18 of its time at `-O1` and
-  0.32 to 0.85 at `-O2`, and `decodeHexLazy` 0.42 to 0.58, from 32 bytes to
-  a megabyte (README, "Benchmarks"). The library needs text 2.0 or later,
-  which keeps text in UTF-8. secp256k1-haskell 3.1.2, which haskoin-core
-  now requires, dropped base16 as well, so no `base16` entry is needed in a
-  `stack.yaml`.
-
-- **The test suite runs fewer and cheaper cases, for the same faults.** A
-  property runs 10 cases instead of the 100 of QuickCheck, set once for the
-  suite in `test/SpecHook.hs` (`--qc-max-success` still sets the count of
-  a run); the edges that the volume met by chance are examples. A
-  behaviour that the code runs alike on every network runs on one of each
-  chain, `btc` and `bch` (`test/Chains.hs`), where it ran on the eight or
-  on a random one: the networks of a chain differ only in the values of
-  their constants, and the constants spec checks that every network has the
-  switches of the main network of its chain (SegWit, the Bech32 and CashAddr
-  prefixes, the fork id, the one-minute blocks). Tests that repeated another
-  (the Read and binary identity of public keys, the identity of extended
-  keys through cereal) are gone. The tests against a node in Podman run a
-  check on both Bitcoin Core and Bitcoin Cash Node only where what it
-  checks differs between the nodes and the library has code for it (README,
-  "Development"). Nothing changes in the library.
-- **The OpenAPI file of the store no longer carries the line breaks of the
-  source.** Its descriptions (operations, parameters, answers, the
-  introduction and the tags) were wrapped by hand to stay under 120 columns
-  and joined with `T.unlines`, so a sentence broke in the middle in the
-  file, in `/openapi.json` and in Swagger UI, and some ended with a
-  newline. They are now written with `prose` of `Haskoin.Store.Api.Docs`,
-  which joins the lines of a paragraph, or of an item of a list, with
-  spaces, and keeps the blank lines, the items, the rows of a table, the
-  headings and the fenced code as they are, and ends with no newline: the
-  viewer wraps. The words are the same. A spec
-  (`Haskoin.Store.Api.DescriptionsSpec`) holds that no description, summary
-  or title of the file of either chain, with or without Blockchain.info,
-  has a break that `prose` would remove.
-- **SHA-256 is three to seven times as fast where the processor has the SHA
-  instructions**, and up to a quarter faster elsewhere: `sha256`,
-  `doubleSHA256`, `doubleSHA256Pair`, `checkSum32` and the SHA-256 of
-  `addressHash` hash with the new kernel instead of crypton, and with them
-  the ids of transactions and blocks, the Merkle root and the signature
-  hashes. The results are the same bytes, and the types the same. Each
-  hash is one foreign call, where crypton's interface took three, and
-  allocates 207 bytes in place of 447. In nanoseconds, with the release
-  build (`stack bench`, `-O1`) on an AMD Ryzen 9 3900X, before, then with
-  the SHA instructions, then with plain C (the `Portable` implementation):
-
-  | Function, input              | Before    | SHA instructions | Plain C   |
-  | ---------------------------- | --------- | ---------------- | --------- |
-  | `sha256`, 32 B               | 347       | 104              | 264       |
-  | `sha256`, 64 B               | 516       | 130              | 441       |
-  | `sha256`, 80 B               | 515       | 134              | 452       |
-  | `sha256`, 250 B              | 1,092     | 233              | 1,015     |
-  | `sha256`, 1 MB               | 3,057,000 | 460,000          | 2,925,000 |
-  | `doubleSHA256`, 32 B         | 598       | 148              | 458       |
-  | `doubleSHA256`, 64 B         | 825       | 185              | 641       |
-  | `doubleSHA256`, 80 B         | 801       | 181              | 644       |
-  | `doubleSHA256`, 250 B        | 1,472     | 281              | 1,210     |
-  | `doubleSHA256`, 1 MB         | 3,058,000 | 458,000          | 2,910,000 |
-  | `doubleSHA256Pair`           | 894       | 191              | 660       |
-  | `addressHash`, 33 B          | 1,398     | 382              | 545       |
-  | `headerHash`                 | 898       | 210              | 712       |
-  | `txHash`, 2 inputs 2 outputs | 2,019     | 462              | 1,853     |
-
-  On 1 MB the plain C is within the noise of crypton, which the same run
-  timed at 2.86 ms; nothing stays on crypton, as no size is slower on the
-  kernel. `buildMerkleRoot` of 2,000 transactions now hashes each level in
-  one call of `doubleSHA256Pairs`: 0.39 ms with the SHA instructions, 0.44
-  ms with the eight lanes of AVX2 (the `Avx2` implementation) and 1.33 ms with
-  plain C, from 3.27 ms, and 736 kB allocated, from 20 MB. The bench group
-  `sha256` keeps a copy of the hashes with crypton as its reference, and
-  times each implementation the processor runs in its subgroup
-  `implementations`. The tagged hash of BIP 340 (`taggedHash`, in place of
-  `initTaggedHash`) and the checksum of a BIP 39 mnemonic hash with the
-  kernel too. The other hashes stay on crypton: SHA-512, RIPEMD-160, SHA-1,
-  the HMACs (HMAC-SHA256 included) and PBKDF2, which no hot path computes.
-
-- Every export has Haddock (each opcode, the
-  PSBT field setters, the serialization helpers, the generators), and the
-  documentation check of `haskell-dev docs` finds no problem: the list of
-  known problems, `known-doc-problems.txt`, holds none.
-
-- **The library builds with `-Wall -Wcompat -Wredundant-constraints` and
-  no warning**, for the library, the tests and the benchmarks (`-Wall`
-  includes `-Wincomplete-uni-patterns` and `-Wincomplete-record-updates`
-  since GHC 9.2). Unused imports, shadowed names and incomplete patterns
-  are gone.
-- **Most functions that raised an error out of pure code give an error
-  value.** A partial function (`head`, `!!`, `last`, `fromJust`, `error`)
-  stopped a program far from the input that caused it, and nothing in its
-  type said so. The library no longer calls them on input it does not
-  control, and the types say where an answer may be missing:
-  - `encodeCompact` for a number of more than 255 bytes;
-  - every derivation of an extended key, and `makeXPrvKey` for a seed of a
-    wrong length;
-  - the JSON of an address with no text on the network, now
-    `addrToJSON` and `addrToEncoding`;
-  - `getBits` for bytes that do not hold the bits asked for, and
-    `integerToBS`, which takes a `Natural` and so has no negative number to
-    refuse;
-  - the flags of a hash type, whose `Enum` instance raised errors in
-    `toEnum`, `succ` and `pred`: `sigHashFlagValue`, `sigHashFlagOfValue`
-    and `sigHashFlags` take its place.
-
-  The readers of signatures, control blocks, PSBT keys, token prefixes and
-  word lists, the Merkle root and the generators of
-  `Haskoin.Util.Arbitrary` take their input apart without partial functions
-  too, with the answers they gave. The `IsString` instances of hashes,
-  paths, keys and commitments still raise an error on a bad literal, as the
-  README says, and so does the writer of a push of data too long for any
-  script.
-- **No silent default where a check or a constant guarantees the answer.**
-  Such a place reads the value from the check itself (the fee buckets and
-  the CashAddr hash sizes are `NonEmpty`; the DER checks of PSBT read their
-  bytes in `Maybe`) or raises an error that names the invariant. The
-  generators of `Haskoin.Util.Arbitrary` no longer switch to another kind
-  of address or an empty permutation, and `indicesToBS` refuses a negative
-  index.
-
-- **The field `replaceByFee` of `Network` is gone.** Nothing in the library
-  read it, and neither reference node has such a parameter of the chain:
-  Bitcoin Core replaces a transaction of its mempool by rules of the mempool,
-  which are outside this library, and Bitcoin Cash Node does not replace.
-- **The index of a derivation path step is a `PathIndex`, which cannot be
-  out of range, and the path builders cannot fail.** `PathIndex`, in
-  `Haskoin.Crypto.Keys.Extended`, holds 0 to 2^31 - 1, the index of a step
-  without its hard bit; its constructor is not exported. The path builders
-  `(:|)` and `(:/)` took a `KeyIndex` (`Word32`) and threw
-  `DerivationException` for 2^31 or more, so an index that came from outside
-  could stop a program far from where it came in, and a hardened index
-  written with its hard bit (`0x8000002c` for `44'`) did not compile into an
-  error. They are now plain constructors that take a `PathIndex`. A constant
-  is written with `idx`, whose index is a type-level number given as a
-  required type argument, and the compiler refuses one of 2^31 or more:
-
-  ```haskell
-  Deriv :| idx 84 :| idx 0 :| idx 0 :: HardPath
-  -- idx 2147483648 does not compile:
-  --   Cannot satisfy: 2147483648 <= 2147483647
-  ```
-
-  A number known at run time goes through `pathIndex :: Word32 -> Maybe
-  PathIndex`, and `fromPathIndex` gives it back. `splitKeyIndex` splits a
-  child number with its hard bit, such as the field `index` of an extended
-  key, and `hardKeyIndex` joins it again. `PathIndex` has no `Num` instance
-  on purpose: a bare literal of such a type goes through `fromInteger` at
-  run time, where an index out of range must throw or wrap around, and a
-  wrapped index silently names another key. It has no `Enum` instance
-  either. `Show` writes `idx 44`, and `Read` reads it back.
-
-  `KeyIndex` stays, for a whole child number with the hard bit: the field
-  `index` of `XPrvKey` and `XPubKey`, their binary form, `pathToList` and
-  `listToPath`. The texts, JSON and binary forms of the path types,
-  `ParsedPath` and `Bip32PathIndex` are as before.
-
-  The types that changed, `KeyIndex` before:
-
-  ```haskell
-  (:|) :: HardOrAny t => DerivPathI t -> PathIndex -> DerivPathI t
-  (:/) :: AnyOrSoft t => DerivPathI t -> PathIndex -> DerivPathI t
-  data Bip32PathIndex = Bip32HardIndex PathIndex | Bip32SoftIndex PathIndex
-  prvSubKey, hardSubKey :: XPrvKey -> PathIndex -> Either String XPrvKey
-  pubSubKey :: XPubKey -> PathIndex -> Either String XPubKey
-  prvSubKeys, hardSubKeys :: XPrvKey -> PathIndex -> Either String [(XPrvKey, PathIndex)]
-  pubSubKeys :: XPubKey -> PathIndex -> Either String [(XPubKey, PathIndex)]
-  xPrvChild :: XPrvKey -> PathIndex
-  xPubChild :: XPubKey -> PathIndex
-  deriveAddr, deriveWitnessAddr :: XPubKey -> PathIndex -> Either String (Address, PubKey)
-  deriveCompatWitnessAddr :: Network -> XPubKey -> PathIndex -> Either String (Address, PubKey)
-  deriveAddrs, deriveWitnessAddrs :: XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
-  deriveCompatWitnessAddrs ::
-    Network -> XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
-  deriveMSAddr :: [XPubKey] -> Int -> PathIndex -> Either String (Address, RedeemScript)
-  deriveMSAddrs :: [XPubKey] -> Int -> PathIndex -> Either String [(Address, RedeemScript, PathIndex)]
-  derivePathAddr :: XPubKey -> SoftPath -> PathIndex -> Either String (Address, PubKey)
-  derivePathAddrs :: XPubKey -> SoftPath -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
-  derivePathMSAddr :: [XPubKey] -> SoftPath -> Int -> PathIndex -> Either String (Address, RedeemScript)
-  derivePathMSAddrs ::
-    [XPubKey] -> SoftPath -> Int -> PathIndex -> Either String [(Address, RedeemScript, PathIndex)]
-  ```
-
-  The derivations give `Left` for a parent at depth 255, which has no
-  child, and for the child that BIP 32 calls invalid, which a list leaves
-  out, as BIP 32 asks; an index out of range is no longer one of their
-  errors, since it cannot be written.
-  `DerivationException` is gone, since nothing throws it. The generator
-  `arbitraryPathIndex` is new in `Haskoin.Util.Arbitrary.Keys`.
-
-  Required type arguments came with GHC 9.10, so the lower bound of `base`
-  is 4.20. A caller needs no language extension to write `idx 44`.
-
-- **`Hash512`, `Hash256` and `Hash160` have no field `get`: `h.get` still gives
-  the bytes, and a record update of them no longer compiles.** The constructors
-  are hidden so that a hash always has the length of its type, but the field
-  was exported, and a record update such as `hash {get = bytes}` replaced the
-  bytes without any check. A `Hash256` of three bytes made that way is written
-  as three bytes in a transaction. `get` is now served by an instance of
-  `HasField`, so `h.get` and `(.get)` read the bytes as before. Only an update,
-  or an import list that names `Hash256 (get)`, has to change: import `Hash256`
-  alone. `CheckSum32` keeps its field, since every `Word32` is a checksum.
-
-- **The nested SegWit address functions take the network, and give no address
-  on a network without SegWit.** A nested SegWit address (P2SH-P2WPKH or
-  P2SH-P2WSH) is an ordinary pay-to-script-hash address. The functions that
-  make one took no network, so the address had a valid text on Bitcoin Cash
-  too, and a wallet could show it to a payer there. Bitcoin Cash has no
-  witness, and only a witness holds the signature that protects such coins.
-  Since May 2019 a block of Bitcoin Cash may spend them with the witness
-  program alone as the input script, without any signature, and nodes do not
-  relay that spend. So any miner can take the coins, and the owner cannot
-  spend them without a miner. Bitcoin Cash Node 29.2.0 on regtest refused
-  such a spend in its mempool and accepted the block that held it. The
-  functions now take the network as their first argument and refuse where
-  `segWit` is false. On a network with SegWit they give the addresses they
-  gave before.
-
-  The types now:
-
-  ```haskell
-  p2shP2wpkhAddr :: Network -> Hash160 -> Maybe Address
-  pubKeyCompatWitnessAddr :: Network -> PublicKey -> Maybe Address
-  payToNestedScriptAddress :: Network -> ScriptOutput -> Either String Address
-  xPubCompatWitnessAddr :: Network -> XPubKey -> Maybe Address
-  deriveCompatWitnessAddr :: Network -> XPubKey -> PathIndex -> Either String (Address, PubKey)
-  deriveCompatWitnessAddrs ::
-    Network -> XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
-  ```
-
-  Before, none took the network. `p2shP2wpkhAddr` and `xPubCompatWitnessAddr`
-  returned an `Address`, `deriveCompatWitnessAddr` a pair and
-  `deriveCompatWitnessAddrs` a list, without `Maybe` or `Either`.
-  `pubKeyCompatWitnessAddr` and `payToNestedScriptAddress` keep their result
-  types.
-
-  To migrate, pass the network, and handle `Nothing` or `Left` as "this
-  network has no such address". `deriveCompatWitnessAddrs` gives `Left`
-  and not an empty list there, so that a caller cannot take it for a wallet
-  without addresses. The native SegWit functions (`pubKeyWitnessAddr`,
-  `xPubWitnessAddr`, `payToWitnessScriptAddress` and the others) keep their
-  types: their address has no text on a network without SegWit, so it cannot
-  be shown to a payer there.
-- **`bloomRelevantUpdate` takes the network.** The function that tests a
-  transaction against a Bloom filter followed Bitcoin Core on every
-  network. Bitcoin Cash Node does not match as Bitcoin Core does, in two
-  places:
-
-  - An output may carry tokens in front of its locking script. The node
-    matches the locking script alone. The library scanned the whole field
-    as a script, so a payment to a key or to its hash that carried tokens
-    did not match, and its outpoint was not followed.
-  - With `BloomUpdateP2PubKeyOnly`, the node inserts the outpoint of a bare
-    multisig of at most 16 keys, each a direct push. The library took the
-    multisig of Bitcoin Core there: up to 20 keys, pushed in any way.
-
-  ```haskell
-  bloomRelevantUpdate :: Network -> BloomFilter -> Tx -> Maybe BloomFilter
-  ```
-
-  Before, it took no network. To migrate, pass the network. Nothing changes
-  on a Bitcoin network.
-
-- **`psbtFee` takes the network, and gives a fee only for a transaction
-  that can exist.** It is the fee that a wallet shows a user who is asked to
-  sign. It gave one in two cases where no transaction pays it.
-
-  ```haskell
-  psbtFee :: Network -> Psbt -> Either String Word64
-  ```
-
-  Before, it took the PSBT alone. To migrate, pass the network.
-
-  - *Coins that hold more than there is.* The amounts of the coins were
-    added without a limit and the result cut to 64 bits. Two coins of 2^63
-    satoshi with outputs that pay nothing gave a fee of 0, and one coin of
-    21,000,001 BTC gave a fee of that amount. A node refuses a transaction
-    that spends more than 21,000,000 BTC, and `decodepsbt` of Bitcoin Core
-    shows no fee for such a PSBT. `psbtFee` now gives `Left` when the coins
-    together hold more than the `maxSatoshi` of the network, which is why
-    it takes the network. So its result is never above `maxSatoshi`.
-  - *A coin spent by two inputs.* The coin was counted for each input: one
-    coin of 1000 satoshi, spent twice, with an output of 900, gave a fee of
-    1100. A node refuses such a transaction. `psbtFee` now gives `Left`
-    and names the two inputs. Here it is stricter than Bitcoin Core, whose
-    `decodepsbt` and `analyzepsbt` count the coin twice.
-
-  Nothing else changes: a PSBT in which every input carries its previous
-  transaction, no coin is spent twice and the amounts are real has the fee
-  it had. `decodePsbt`, `signPsbt` and `inputCoins` read the PSBTs that
-  `psbtFee` now refuses as they did, as Bitcoin Core does.
-
-  `psbtFee` still gives no fee for a Taproot coin that the PSBT gives as a
-  witness output only, which is what the wallet of Bitcoin Core writes when
-  every input spends a Taproot coin. Its documentation and the README now
-  say so, and say what a caller does with such a PSBT. The documentation of
-  `inputCoins` said that a Taproot signature commits to the amount of every
-  coin. It now names the exception: with a sighash type that has
-  `ANYONECANPAY`, the signature commits to the amount of its own coin only.
-
-- **The JSON identity tests compare the two encoders of a type.**
-  `testJson`, and with it every `JsonBox` and `MarshalJsonBox` given to
-  `testIdentity`, makes one example more for each type: what `toEncoding`
-  writes must be the JSON value of `toJSON`, as the documentation of aeson
-  asks, and what `marshalEncoding` writes must be the value of
-  `marshalValue`. The two identities that the helpers had do not show it. A
-  parser passes over a member that it does not know, so a `toEncoding` with
-  a member more than `toJSON` came back as the value, and every test
-  passed. A program then gives two JSON forms of one value: one where it
-  answers through `toEncoding`, as haskoin-store does, and another where it
-  calls `toJSON`. Every type of the library keeps the rule today. A spec of
-  another package that gives its own types to these helpers runs the new
-  example too, and it fails for a type whose encoders differ.
-
-- **`SerialBox` asks for the `Serialize` and `Binary` instances of its
-  type, and `testIdentity` compares them with `Serial`.** A type of the
-  library has its binary form under three classes: `Serial`, `Serialize`
-  of cereal and `Binary` of binary. `testSerial` runs `serialize` and
-  `deserialize` alone, so the suite never ran most instances of the two
-  other classes: a `Binary` instance of a derivation path that read every
-  input as the empty path passed every test. Programs call exactly those
-  instances: haskoin-store stores its data through cereal.
-
-  ```haskell
-  data SerialBox
-    = forall a.
-      (Show a, Eq a, Typeable a, Serial a, Serialize a, Binary a) =>
-      SerialBox (Gen a)
-  ```
-
-  Before, the box asked for `Serial` alone. For each box `testIdentity`
-  now makes two examples more, with the new `testInstancesAgree`: cereal,
-  then binary, writes the bytes of `serialize` and reads those bytes back
-  as the value, with nothing left. The rule is on the bytes: an instance
-  with another form of its own is an identity too.
-
-  The box asks for the three classes, and not a second box beside it, so
-  that the compiler gives the rule to every boxed type: a spec cannot pick
-  a weaker box. To migrate a `SerialBox` of a type that has `Serial`
-  alone, give the type the two instances (`put = serialize`,
-  `get = deserialize`), or call `testSerial` on its generator, which keeps
-  its type. The suite does the second for `PrivateKey`, which gets no new
-  instance.
-
-  Three types with a `Serial` instance had no box, and get one, so that the
-  rule reaches every `Serialize` and `Binary` instance of the library:
-  `Fingerprint`, `Sig` and `XOnlyPubKey`. `TxHash` gets one too.
-  `Fingerprint`, `Sig` and `XOnlyPubKey` also get a `JsonBox`. No instance
-  of the library differed.
-- **The Merkle root of a block allocates 27 times less and takes 8 times
-  less time with the SHA instructions.** `hash2` wrote its two hashes
-  through `runPutS`, which allocated about 10 kB for 64 bytes. It is
-  replaced by `doubleSHA256Pair` of `Haskoin.Crypto.Hash`, which copies the
-  two hashes next to the SHA-256 context and allocates only its result: 0.19
-  µs with the SHA instructions, from 1.37 µs and 9.7 kB. `buildMerkleRoot`
-  ports `ComputeMerkleRoot` of Bitcoin Core: it hashes one level after the
-  other, in one call for each level (see above), instead of building a node
-  for every hash. The root of 2,000 transactions takes 0.39 ms and 736 kB,
-  from 3.27 ms and 20 MB (release build, bench group `merkle`). The digests
-  of signatures (legacy, BIP 143 and Taproot, and the hashes their inputs
-  share) and the outpoints and transaction hashes that a Bloom filter is
-  tested with are written with `encodeDirect` instead of `runPutS` too. The
-  results are the same bytes.
-- **CI checks the length of the lines and the comments that a change adds,
-  and the benchmarks check what they time.** The rules of the repository
-  ask for lines under 120 characters and for no new problem in the comment
-  check of `haskell-dev docs`, and CI checked neither. It now runs both,
-  through the shared workflow of jprupp/tools, on what a change adds only:
-  the long lines that are older than the rules stay. The workflow
-  gets a token that can only read the repository. Each benchmark of a
-  function that can fail, such as the decoders of the group `serial`,
-  `decodeBase58Check` and `scriptToAddressBS`, first checks
-  its result, and a wrong one stops the run: a decoder that failed at once
-  was timed as fast.
+- **The health check is new.** `/health` answers a `Health`: `ok`,
+  `degraded`, `text` and a list of `checks`, each with a `type`, a status,
+  a text and its `data`; a check of a type that this version does not know
+  is kept as `OtherDetail`. Clients read `ok`, `degraded` and the data, not
+  the texts. Gone: `HealthCheck`, the class `Healthy`, `BlockHealth`,
+  `TimeHealth`, `MaxHealth`, `CountHealth`, `ConsensusHealth`,
+  `RefusalHealth` and their texts. The old JSON is not read.
+- **No peers.** `PeerInfo` and the request `GetPeers` (`/peers`) are gone:
+  the store follows a node and has no peers of its own.
+- **`/dbstats` answers JSON**, a `DbStats` (request `GetDbStats`), in place
+  of text.
+- **The client is `Haskoin.Store.Api.Client`.** `Haskoin.Store.WebClient`
+  and the class layer of `Haskoin.Store.WebCommon` (`ApiResource`,
+  `apiCall`, `apiEvents` and the rest) are gone; the request types stay.
+- **`/blockchain/multiaddr` writes legacy addresses** on every network.
+- **The JSON parser of `TokenBalance` reads its amounts exactly.**
 
 ### Fixed
 
-- **`judgeInputs` refuses the spend of a coin of
-  Bitcoin Cash whose script field starts with the token prefix byte 0xef
-  and holds no valid token prefix**, as Bitcoin Cash Node does
-  (`bad-txns-vin-tokenprefix` of `CheckTxTokens`, a rule of the chain since
-  May 2023, applied in the mempool and in blocks). It called such an input
-  `InputUndecided`, and `judge` of 3.0 passed a transaction that no node
-  takes. `judgeInputs` answers `InputBadTokenPrefix` for that input. On
-  Bitcoin the byte 0xef is no prefix and nothing changes.
-- **`/blockchain/multiaddr` writes legacy addresses on every network of
-  Bitcoin Cash when it is asked to, not only on mainnet.** The encoder of
-  `BinfoMultiAddr` switched to the legacy form of Base58 when `cashAddr`
-  was false only on mainnet `bch`, by comparing the network with it; the
-  test networks and regtest of Bitcoin Cash wrote CashAddr anyway. The
-  chain of the network (its `chain` field) decides now. **This changes
-  the answers on the test networks and regtest of Bitcoin Cash**, which now
-  write legacy addresses with their own prefixes where they wrote CashAddr;
-  mainnet writes the same bytes as before. The parser already read either
-  form.
-- **The JSON parser of `TokenBalance` reads its amounts exactly as they
-  are written.** It read them with `readMaybe`, which took `"-1"` as
-  18446744073709551615, and spaces around, a wrong amount with no error.
-  It now reads decimal digits and nothing else: no sign, no spaces, no
-  `+`, no zero in front but in `0`. `confirmed` and `unconfirmed`, what
-  an address holds, are at most 9223372036854775807 (`maxTokenAmount`),
-  the supply that CashTokens allows a category; `received` counts tokens
-  again each time they come back, so it can pass what 64 bits hold: its
-  Haddock now says that haskoin-store keeps it exact up to 2^64 - 1 and
-  stops it there, a lower bound of the true sum from then on, never a
-  number that wrapped around. The
-  schema of `tokenBalanceJson` says 19 digits for the amounts held. No
-  other parser of `Haskoin.Store.Data` read a number with `readMaybe`.
-- **`mnemonicToSeed` gives the same seed for a passphrase in every build: it
-  refuses a passphrase with a code point that Unicode does not assign.**
-  The passphrase is normalised with the Unicode data of the build, from the
-  package `unicode-data`, which the bounds of this package let be any version
-  from Unicode 14 on. A code point that a version leaves unassigned can get a
-  decomposition or a combining class in a later one: Unicode 17 made U+A7F1
-  a modifier letter whose NFKD form is S, and added 34 combining marks. A passphrase
-  with such a code point gave one seed with the older data and another with
-  the newer, so a program built again could show none of the funds of its
-  wallet. An assigned character keeps its NFKD form in every later version,
-  so a seed that `mnemonicToSeed` gives now stays the same. The refusal is
-  stricter than BIP-39, which promises a seed for every passphrase, as the
-  limit of 30 combining characters is: a refusal is seen when the
-  passphrase is chosen, a changed seed is not. Noncharacters such as U+FDD0
-  are refused too. Private use characters are assigned, and are taken. The
-  README now states both limits of a passphrase.
-- **`decodePsbt` names the PSBT of Bitcoin Cash Node when it refuses one,
-  and the documentation says that the two formats differ.** Bitcoin Cash
-  Node writes the coin of an input under the key 0x00 as an output, where
-  BIP 174 has the previous transaction. `decodePsbt` refused such a PSBT
-  with `the value of the key 0x00 is not a transaction: it does not decode`,
-  which does not tell the cause. It now says
-  `is an output, the form of Bitcoin Cash Node, and not the previous
-  transaction of BIP 174`. Nothing else changes: the library reads and
-  writes BIP 174 on every network, and signs for Bitcoin Cash as before.
-  The README, the module header and the Haddock of `decodePsbt` did not
-  say that the PSBT of the library and the one of the node do not pass
-  between them once they hold a coin. They now say it, with the reasons
-  and with what a caller does. A previous transaction whose bytes also read
-  as an output, as those of one short transaction in 256 do, is read as
-  before.
-- **The README says that `decodePsbt` refuses a PSBT of version 2 whose
-  inputs require lock times that no transaction can have,** which the
-  Haddock of `decodePsbt` already said. The module header of
-  `Haskoin.Transaction.Psbt` names `psbtFee` among the functions whose
-  Haddock tells where the module does not do as Bitcoin Core.
-- **`bsToInteger`, `integerToBS` and `putInteger` take close to linear
-  time.** Each took one byte at a time and moved the whole number at every
-  step, so its time grew with the square of the length: on the release
-  build `bsToInteger` took 0.5 s for 128 kB, and `integerToBS` and
-  `putInteger` 5 s for 512 kB. They now cut the number in halves, as
-  `getInteger` and the Base58 encoder already did with code of their own:
-  3 ms and 5 ms for those sizes, and under 0.2 s for 8 MB. The short
-  numbers of the library are quicker too. A number of 32 bytes is read in a
-  fifth of the time and written in two thirds of it. No answer changes:
-  `putInteger` writes the bytes it wrote. The library has one reader of
-  bytes into a number now, `bsToInteger`, in place of three.
-- **`convertBits` refuses two widths whose sum wraps around.** It added its
-  two widths and compared the sum with 64. For a width near the largest
-  `Int` the sum is a negative number, which passed the check:
-  `convertBits True 8 9223372036854775800 [1, 2, 3]` gave `Just [0]`, and
-  `convertBits True 5 9223372036854775804 [1]` threw `arithmetic overflow`
-  out of pure code. Both give `Nothing` now, as the Haddock said. The
-  library calls the function with the widths 5 and 8 only, so no address
-  changes.
-- **`updateIndex` answers for a list with no end.** It counted the whole list
-  before anything else, so `take 3 (updateIndex 1 [1 ..] f)` never ended and
-  kept the list in memory. It now reads the list as far as the index and no
-  further. A list with an end gets the answer it got.
-- **The multisig derivation functions give an error value where they
-  threw.** `deriveMSAddr`, `deriveMSAddrs`, `derivePathMSAddr` and
-  `derivePathMSAddrs` return `Either String`, and gave `Left` for a number
-  of signatures that the keys cannot meet and for a redeem script that is
-  too long. For a key without the child that was asked for, they threw
-  `DerivationException` out of pure code instead: a key at depth 255, which
-  has no child, an index of 2^31 or more, and a path that leads below depth
-  255. A key at depth 255 is a valid extended key, which `xPubImport` reads
-  as Bitcoin Core does. So a program that makes multisig addresses from the
-  keys of other parties, and handles the `Left`, could still be stopped by
-  the key of one party. They now give `Left "Maximum derivation depth
-  exceeded"`, as every derivation does, and an index of 2^31 or more cannot
-  be written (see "Changed"). Keys that derive give the addresses they gave.
+- **`judgeInputs` refuses a Bitcoin Cash input whose coin starts with the
+  token prefix byte 0xef but holds no valid token prefix**
+  (`InputBadTokenPrefix`), as Bitcoin Cash Node does. It called it
+  `InputUndecided`.
 - **A transaction is equal to itself however its witness list is written.**
-  The witness of a `Tx` is a list beside the inputs, so one transaction has
-  several lists: none or a list of empty stacks, with or without the empty
-  stacks of its last inputs, with or without stacks beyond its inputs. They
-  are written as the same bytes and have the same txid and witness txid.
-  The derived `Eq`, `Ord` and `Hashable` compared the lists, so `==` said
-  `False` for two of them, and their hashes differed. A transaction with a
-  list of empty stacks was not equal to itself after a write and a read, a
-  `Set` or a `HashMap` counted it twice, and `mergeTxs` refused two copies
-  of one transaction with "Transactions do not match". The three instances
-  now compare the version, the inputs, the outputs, the lock time and the
-  witness stack of each input, as `CTransaction::Equals` of Bitcoin Core
-  does. The order of two transactions that were written from different
-  bytes does not change. The hash of a transaction is another number than
-  before. `Show` and the field `witness` give the list as it was built.
-- **`decodeTx` says which format it read when bytes with a zero after the
-  version are not a transaction.** A transaction with no inputs and one
-  output gave `Left "too few bytes"`, which does not say what happened. The
-  error now starts with "Read in the extended format of BIP 144, since the
-  byte after the version is zero (decodeLegacyTx reads a transaction with no
-  inputs): ". The Haddock of `decodeTx` and the README say which
-  transaction it does not read back, and which function reads it. The error
-  for bytes after a transaction, and for bytes without that zero, does not
-  change.
-- **`decodeTx` is ten times faster.** On the release build, 40
-  transactions of 2000 inputs and 2000 outputs with a witness took 0.071 s,
-  and now take 0.007 s. The answers do not change.
-- **The JSON form of a transaction writes one witness stack per input, or
-  none.** It wrote the list as it was built. A list with a stack beyond the
-  inputs, or without the empty stack of a last input, gave JSON that
-  `FromJSON` refuses ("The witness data must have one stack per input, or
-  none"). The JSON of a transaction that was read from bytes does not
-  change.
-- **The generators draw the values that hid these faults.**
-  `arbitraryTx`, `arbitraryLegacyTx` and `arbitraryWitnessTx` write the
-  witness list another way one time in ten (`arbitraryWitnessSpelling`),
-  and an input after the first has no witness one time in four. A test of
-  another package that reads the field `witness` of a generated transaction
-  now sees these lists.
-- **`bloomCreate` is total.** A rate above 1 or a count below 0 gave a filter
-  that threw `replicate takes a nonnegative integer argument` when it was
-  used, and both together could give a filter with 4,294,967,295 hash
-  functions, which no peer takes and `bloomInsert` cannot finish. The
-  reference nodes give no value to follow there. A count of 0 or less, or a
-  rate of 1 or more, now gives the filter of no bytes, which matches
-  everything, as a count of 0 and a rate of 1 already did: a caller with a
-  wrong argument hears of every transaction and misses none. A rate of 0 or
-  less, or one that is not a number, gives the largest filter, as before.
-  `bloomCreate 0 0` gives the filter of no bytes, where it gave 36,000 bytes
-  and no hash function, which matched everything too.
-- **The comments of the Bloom filter say "a filter of no bytes" for the
-  filter that matches everything.** The word "empty" stood for that filter
-  in `bloomContains`, and for a filter with no bit set in `isBloomEmpty`,
-  which matches nothing. The Haddocks of `isBloomEmpty` and `isBloomFull`
-  now say what such a filter matches, and that both are true for a filter
-  of no bytes.
+  The same bytes can be built with different witness lists (none, empty
+  stacks, missing trailing stacks); `Eq`, `Ord` and `Hashable` now compare
+  the witness stack of each input, as Bitcoin Core does, so `mergeTxs` no
+  longer refuses two copies of one transaction. The JSON of a transaction
+  writes one witness stack per input, or none.
+- **`mnemonicToSeed` refuses a passphrase with a code point that Unicode
+  does not assign,** which could give another seed when the library was
+  built with newer Unicode data.
 - **The legacy Base58 form of a P2SH32 address of Bitcoin Cash is read and
-  written.** Bitcoin Cash Node writes the address of a pay-to-script-hash
-  output with a 256-bit hash in the legacy format when it runs with
-  `-usecashaddr=0`, and reads it: the version byte of a script address, then
-  the 32 bytes of the hash, 50 or 51 characters. `textToAddr`, `base58ToAddr`
-  and the JSON parser of `Address` refused that text, and `addrToBase58` gave
-  `Nothing` for a `Script32Address`, so a program that shows legacy addresses
-  had no text for such an output. They now read and write it on the networks
-  with CashAddr, and give the texts of the node. Nothing changes on the
-  Bitcoin networks, which have no such address. A Base58 address may now
-  have up to 51 characters before it is refused without decoding, where the
-  bound was 35.
-- **The documentation no longer says that a pay-to-script-hash redeem script
-  above 520 bytes can never be spent on any network.** That is true on
-  Bitcoin. On Bitcoin Cash a push holds up to 10,000 bytes since the upgrade
-  of May 2025, and Bitcoin Cash Node 29.2.0 relays and mines the spend of a
-  redeem script of up to 9,997 bytes. The library keeps the limit of 520
-  bytes on every network (`maxRedeemScriptSize`): it gives no address for a
-  longer redeem script, does not sign its coins and does not verify a spend
-  of them, so a pay-to-script-hash multisig of 16 to 20 keys cannot be used
-  through it on Bitcoin Cash. No code changed. The Haddocks of
-  `maxRedeemScriptSize`, `toP2SH`, `payToScriptAddress`, `inputAddress`,
-  `deriveMSAddr`, `makeSignature`, `signPsbt` and `verifyStdInput`, and the
-  README, now say that the limit is stricter than that network, and why it
-  stays: one limit for every chain cannot give an address that only one
-  chain can spend, and a refusal loses no coins.
-- **The documentation says that a WIF or an extended key with white space
-  around it is refused.** Bitcoin Core skips white space before and after a
-  WIF, an address or an extended key in Base58. The library refuses it, as
-  the Haddock of `textToAddr` already said for an address. The Haddocks of
-  `fromWif`, `xPrvImport`, `xPubImport` and `decodeBase58` now say so too,
-  and the README says it for all three kinds of text. No code changed: a
-  refusal cannot give a wrong key, and the caller trims the text.
-- **Sentences of the README and the Haddocks that were false.** No code
-  changed.
-  - The Haddock of `scriptToAddressBS` said that a Taproot output takes about
-    a fifth of the time it took in 1.6.0. It takes about a tenth, and a data
-    carrier about an eighth.
-  - The documentation said that a Taproot leaf of version `0x50` can never be
-    spent. A node takes its spend in a block when the control block starts
-    with `0x51` or comes before an annex, and does not relay it. BIP 341 does
-    not allow the version, and `checkTapTree` and `encodeTaprootWitness`
-    still refuse it.
-  - The message of the testnet4 genesis block lost its two slashes on its
-    page, five links of the Haddocks led nowhere, and 16 module headers
-    named their module by an old name. `Haskoin.Network.Data` has a header.
+  written**, as Bitcoin Cash Node writes it with `-usecashaddr=0`.
+- **`decodePsbt` says when it refuses the PSBT of Bitcoin Cash Node**, which
+  writes the coin of an input as an output where BIP 174 has the previous
+  transaction.
+- **`decodeTx` says which format it read** when bytes with a zero after the
+  version are not a transaction.
+- **`bloomCreate` is total**: a count of 0 or less, or a rate of 1 or more,
+  gives the filter that matches everything, where it threw.
+- **`convertBits` refuses two widths whose sum wraps around**, where it gave
+  a wrong answer or threw.
+- **`updateIndex` answers for an infinite list.**
+- **`bsToInteger`, `integerToBS` and `putInteger` take linear time**, not
+  quadratic.
+- **Partial functions.** The library no longer calls `head`, `!!`,
+  `fromJust` or `error` on input it does not control; the types say where an
+  answer may be missing (see "Breaking changes"). The `IsString` instances
+  still raise an error on a bad literal.
 
 ### Removed
 
-- **The checks of a transaction without a node** (`judge`, `judgeRelayed`
-  and their rules, from `Haskoin.Transaction.Judge`), with their tests. Nothing
-  called them: not this library, nor haskoin-store, which leaves them to
-  its node since it no longer validates, nor hx, nor any branch of the
-  wallet and the indexer that build on the library (December 2026). Their
-  rules counted blocks: a coinbase could be spent a hundred blocks after
-  its own, and a lock time by height was a height, where Bitcoin Cash
-  counts 60,000 ticks and lock times in ticks from May 2027. `maxTxSize`
-  stays, since the client of Haskoin Store and the indexer read it.
-- Code that nothing used: `greedyAddSink`
-  (`chooseCoinsSink` replaced it), `hash2` (an alias of `doubleSHA256Pair`),
-  `cycleIndex` (the lists of children end at the last index), `getVarIntListMax`,
-  `dropFieldLabel` and `dropSumLabels`, `BlockPos`, `relevantTxs`, the
-  request type `GetEvents` and `capturePath`, and the generators
-  `arbitrarySimpleOutput`, `arbitraryMSOutputC`, `arbitraryP2SHMSOutput`,
-  `arbitraryP2SHMSOutputC`, `arbitrarySimpleInput`, `arbitraryPKHashInputFull`,
+- **Peer-to-peer networking, compact blocks, compact filters, the protocol
+  machines, the header chain, proof of work, difficulty, checkpoints,
+  merkle blocks and partial Merkle trees**: see "Breaking changes".
+- **`Haskoin.Transaction.Judge`**, the checks of a transaction without a
+  node: see "Breaking changes".
+- `DerivationException`, `tryDerivePath` and `tryDerivePubPath`; the
+  constructors `HardStep` and `SoftStep`; the field `replaceByFee` of
+  `Network`; the `MarshalJSON Network Address` instance; the `Enum`
+  instance of `SigHashFlag`; the constructor and `Ix` instance of `Word5`;
+  `initTaggedHash`; `liftMaybe` and `liftEither`.
+- Code that nothing used: `greedyAddSink`, `cycleIndex`,
+  `getVarIntListMax`, `dropFieldLabel` and `dropSumLabels`.
+- Test generators that nothing used: `arbitrarySimpleOutput`,
+  `arbitraryMSOutputC`, `arbitraryP2SHMSOutput`, `arbitraryP2SHMSOutputC`,
+  `arbitrarySimpleInput`, `arbitraryPKHashInputFull`,
   `arbitraryMulSigSHInputC`, `arbitraryMulSigSHInputFull`,
-  `arbitraryAddrOnlyTx`, `arbitraryAddrOnlyTxIn`, `arbitraryBSS1` and
-  `arbitraryBSSn`.
-- `DerivationException`, `tryDerivePath` and `tryDerivePubPath`: no
-  derivation throws, and `derivePath` and `derivePubPath` return
-  `Either String`.
-- The constructors `HardStep` and `SoftStep` of a derivation path: `(:|)`
-  and `(:/)` are the constructors.
-- The field `replaceByFee` of `Network`.
-- The `MarshalJSON Network Address` instance, which raised an error for an
-  address without text on the network: `addrToJSON`, `addrToEncoding` and
-  `addrFromJSON`.
-- The `Enum` instance of `SigHashFlag`: `sigHashFlagValue`,
-  `sigHashFlagOfValue` and `sigHashFlags`.
-- The constructor of `Word5`, from the exports, and its `Ix` instance, so
-  that a five-bit word is always below 32.
-- **Peer-to-peer networking, compact blocks, compact filters and the
-  protocol machines**, and **the header chain, proof of work, difficulty and
-  checkpoints**: see "Breaking changes" for the list. A node does this work;
-  3.0.1 keeps the code.
-- **Merkle blocks and partial Merkle trees**: ask a node for a proof
-  (`gettxoutproof`, `verifytxoutproof`).
-- **Exports that nothing used outside their module:** `networkOnlyOptions`
-  (`Haskoin.Bitcoind.Config`), `secretIndex` and `digestIndex`
-  (`Haskoin.Crypto.Keys.Slip39`), `binfoAnswer` (`Haskoin.Store.Api.Binfo`),
-  `retrySchema` (`Haskoin.Store.Api.Errors`), `publishedJson` and `txBody`
-  (`Haskoin.Store.Api.Transactions`) and `binfoAddrDoc`
-  (`Haskoin.Store.Api.Docs.Binfo`, deleted) and `arbitraryUTCTime`
-  (`Haskoin.Util.Arbitrary.Util`, deleted), `fromTransaction`, `getUnixTime`
-  and `putUnixTime` (`Haskoin.Store.Data`), `noMaybeBox`, the method
-  `captureParams` of `ApiResource` and the type `ProxyBox`
-  (`Haskoin.Store.WebCommon`), `exceptStatus` (`Haskoin.Store.Api.Errors`)
-  and `tokenAmountSchema` and `tokenDataSchema` (`Haskoin.Store.Api.Json`).
-- `arbitraryNetAddress` (`Haskoin.Util.Arbitrary.Address`): nothing used it.
-- **`Haskoin.Store.WebClient` and the class layer of `Haskoin.Store.WebCommon`**, brought in from haskoin-store-data and retired: `ApiConfig`, `apiCall`, `apiBatch`, `apiClient`, `apiEvents`, `apiEventsAfter`, `toExcept`, `StoreRequest`, `Batchable`, the classes `ApiResource` and `ApiResponse`, the types `PostBox` and `ParamBox`, and the helpers `<:>`, `<+>`, `<++>`, `fill`, `noDefBox`, `asProxy`, `queryPath`, `pathEncodes` and `paramLabel`. Use `Haskoin.Store.Api.Client`; the request types stay in `Haskoin.Store.WebCommon`.
-- `Haskoin.Transaction.Judge`, whose one name left, `maxTxSize`, is now in `Haskoin.Transaction.Builder` (and so in `Haskoin.Transaction`).
+  `arbitraryAddrOnlyTx`, `arbitraryAddrOnlyTxIn`, `arbitraryBSS1`,
+  `arbitraryBSSn`, `arbitraryNetAddress` and `arbitraryUTCTime`.
+- **`Haskoin.Store.WebClient` and the class layer of
+  `Haskoin.Store.WebCommon`**, brought in from haskoin-store-data and
+  retired: `ApiConfig`, `apiCall`, `apiBatch`, `apiClient`, `apiEvents`,
+  `apiEventsAfter`, `toExcept`, `StoreRequest`, `Batchable`, the classes
+  `ApiResource` and `ApiResponse`, the types `PostBox` and `ParamBox`, and
+  the helpers `<:>`, `<+>`, `<++>`, `fill`, `noDefBox`, `asProxy`,
+  `queryPath`, `pathEncodes` and `paramLabel`. Use
+  `Haskoin.Store.Api.Client`; the request types stay in
+  `Haskoin.Store.WebCommon`.
 
 ## [3.0.1] - 2026-11-30
 

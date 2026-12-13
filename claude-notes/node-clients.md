@@ -42,7 +42,7 @@ module headers.
   `0.0.0.0` in the container, never to one on `127.0.0.1` (Podman 6.2, pasta).
 - A new example against a node: in `nodeClientsSpec` or `everyNodeExamples` (both nodes) only if it checks a
   difference the library has code for; else in `sameOnEveryNodeSpec` or `sameOnEveryNodeExamples` (Core alone).
-  Keep the list of differences in the README (Development) true. A home Bitcoin Cash Node needs: `everyNodeHomes`.
+  A home Bitcoin Cash Node needs: `everyNodeHomes`.
 - A refused password costs 250 ms on Bitcoin Core. A call that takes 50 ms on Core reads
   to the end of the connection: Core closes late (`test/RpcHttp.hs`, cost example).
 - A Haskell string `"\x05ERROR"` is byte 0x5E then `RROR`: the hex escape eats
