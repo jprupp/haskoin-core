@@ -174,8 +174,8 @@ data BinfoMultiAddrRequest = BinfoMultiAddrRequest
     offset :: !Natural,
     -- | @noCompact@
     noCompact :: !Bool,
-    -- | @no_compact@, the older name, which the store still reads; either
-    -- one true keeps the answer whole
+    -- | @no_compact@, a synonym of @noCompact@; either one true keeps the
+    -- answer whole
     noCompactOld :: !Bool,
     currency :: !(Maybe Text),
     cashAddr :: !Bool,

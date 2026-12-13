@@ -848,7 +848,7 @@ instance Param Store.DeriveType where
     guard (net.segWit || res == Store.DeriveNormal)
     return res
 
--- | Do not use the cache to answer an xpub query (@nocache@).
+-- | @nocache@ of an xpub query: accepted, and has no effect.
 newtype NoCache = NoCache {get :: Bool}
   deriving (Eq, Show, Read)
 

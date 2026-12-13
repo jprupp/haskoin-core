@@ -1006,6 +1006,7 @@ instance FromJSON BlockData where
       fee <- o .: "fees"
       outputs <- o .: "outputs"
       work <- o .: "work"
+      -- a field that is optional in the JSON: without @weight@, 0
       weight <- o .:? "weight" .!= 0
       return BlockData {header = BlockHeader {..}, ..}
 
@@ -1585,7 +1586,9 @@ instance MarshalJSON Network Transaction where
     block <- o .: "block"
     deleted <- o .: "deleted"
     timestamp <- o .: "time"
+    -- a field that is optional in the JSON: without @rbf@, false
     rbf <- o .:? "rbf" .!= False
+    -- a field that is optional in the JSON: without @weight@, 0
     weight <- o .:? "weight" .!= 0
     size <- o .: "size"
     txid <- o .: "txid"
@@ -3704,6 +3707,7 @@ instance MarshalJSON Network EventCommand where
           when (B.length filterBytes > maxBloomSize) $ fail "Filter too large"
           functions <- o .: "functions"
           when (functions > maxHashFuncs) $ fail "Too many hash functions"
+          -- a field that is optional in the JSON: without @tweak@, 0
           filterTweak <- o .:? "tweak" .!= 0
           flags <- o .:? "flags" .!= (0 :: Word8) >>= flag
           return . EventFilterLoad $
@@ -3718,6 +3722,7 @@ instance MarshalJSON Network EventCommand where
         o .:? "xpub" >>= \case
           Just v -> do
             key <- unmarshalValue net v
+            -- a field that is optional in the JSON: without @derive@, legacy
             name <- o .:? "derive" .!= "legacy"
             deriv <- maybe (fail "Unknown derivation") return (textToDeriveType name)
             return $ xs XPubSpec {..}
@@ -4052,6 +4057,7 @@ instance MarshalJSON Network BinfoMultiAddr where
       txs <- mapM (unmarshalValue net) =<< o .: "txs"
       info <- o .: "info"
       recommendFee <- o .: "recommend_include_fee"
+      -- a field that is optional in the JSON: without @cash_addr@, false
       cashAddr <- o .:? "cash_addr" .!= False
       return BinfoMultiAddr {..}
 
@@ -4677,6 +4683,7 @@ instance MarshalJSON Network BinfoTx where
     blockHeight <- o .: "block_height"
     inputs <- o .: "inputs" >>= mapM (unmarshalValue net)
     outputs <- o .: "out" >>= mapM (unmarshalValue net)
+    -- a field that is optional in the JSON: without @rbf@, false
     rbf <- o .:? "rbf" .!= False
     res <- o .:? "result"
     bal <- o .:? "balance"
