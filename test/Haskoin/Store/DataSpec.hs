@@ -138,7 +138,17 @@ spec = do
               === encodingToLazyByteString (marshalEncoding btc legacy)
 
   describe "Token balance" $ do
-    let balance = zeroTokenBalance (PubKeyAddress (ripemd160 B.empty)) (TxHash (sha256 B.empty))
+    let balance =
+          TokenBalance
+            { address = PubKeyAddress (ripemd160 B.empty),
+              category = TxHash (sha256 B.empty),
+              confirmedTokens = 0,
+              unconfirmedTokens = 0,
+              nfts = 0,
+              tokenUtxo = 0,
+              tokenTxs = 0,
+              receivedTokens = 0
+            }
         with key v = case marshalValue btc balance of
           A.Object o -> A.Object (KeyMap.insert key (A.String v) o)
           other -> other

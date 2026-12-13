@@ -18,6 +18,7 @@ import Data.Text qualified as T
 import Haskoin.Address
 import Haskoin.Network.Constants
 import Haskoin.Util
+import Haskoin.Util.Arbitrary.Util (readTestFileParser)
 import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec

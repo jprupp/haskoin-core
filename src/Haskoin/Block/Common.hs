@@ -26,7 +26,6 @@ module Haskoin.Block.Common
     blockHashToHex,
     hexToBlockHash,
     decodeCompact,
-    encodeCompact,
   )
 where
 
@@ -315,39 +314,3 @@ decodeCompact nCompact = (if neg then res * (-1) else res, over)
                || nWord > 0xff && nSize > 33
                || nWord > 0xffff && nSize > 32
            )
-
--- | Encode an 'Integer' to the compact number format used in the difficulty
--- target of a block. The exponent is a single byte, so a number that needs
--- more than 255 bytes has no compact form: the result is then 'Nothing',
--- where Bitcoin Core has an assertion. Its numbers have 256 bits, and every
--- target of a block, which is at most the proof-of-work limit of the network,
--- has a compact form.
-encodeCompact :: Integer -> Maybe Word32
-encodeCompact i
-  | nSize > 255 = Nothing
-  | otherwise = Just nCompact
-  where
-    i' = abs i
-    neg = i < 0
-    nSize' :: Int
-    nSize' =
-      let f 0 = 0
-          f n = 1 + f (n `shiftR` 8)
-       in f i'
-    nCompact''' :: Word32
-    nCompact'''
-      | nSize' <= 3 = fromIntegral $ (low64 .&. i') `shiftL` (8 * (3 - nSize'))
-      | otherwise = fromIntegral $ low64 .&. (i' `shiftR` (8 * (nSize' - 3)))
-    nCompact'' :: Word32
-    nSize :: Int
-    (nCompact'', nSize)
-      | nCompact''' .&. 0x00800000 /= 0 = (nCompact''' `shiftR` 8, nSize' + 1)
-      | otherwise = (nCompact''', nSize')
-    nCompact' :: Word32
-    nCompact' = nCompact'' .|. (fromIntegral nSize `shiftL` 24)
-    nCompact :: Word32
-    nCompact
-      | neg && (nCompact' .&. 0x007fffff /= 0) = nCompact' .|. 0x00800000
-      | otherwise = nCompact'
-    low64 :: Integer
-    low64 = 0xffffffffffffffff

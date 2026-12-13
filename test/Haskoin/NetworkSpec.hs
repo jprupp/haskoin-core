@@ -283,19 +283,6 @@ bloomSpec = describe "bloom filters" $ do
       maxBloomSize `shouldBe` 36000
       maxHashFuncs `shouldBe` 50
       maxFilterAddSize `shouldBe` 520
-    it "isBloomValid accepts the limits and refuses one more" $ do
-      isBloomValid (BloomFilter (S.replicate 36000 0) 50 0 BloomUpdateAll) `shouldBe` True
-      isBloomValid (BloomFilter (S.replicate 36001 0) 50 0 BloomUpdateAll) `shouldBe` False
-      isBloomValid (BloomFilter (S.replicate 36000 0) 51 0 BloomUpdateAll) `shouldBe` False
-    it "isBloomEmpty is true for all-zero bytes" $ do
-      isBloomEmpty (BloomFilter (S.fromList [0, 0]) 1 0 BloomUpdateAll) `shouldBe` True
-      isBloomEmpty (BloomFilter (S.fromList [0, 1]) 1 0 BloomUpdateAll) `shouldBe` False
-    it "isBloomFull is true for all-0xff bytes" $ do
-      isBloomFull (BloomFilter (S.fromList [0xff, 0xff]) 1 0 BloomUpdateAll) `shouldBe` True
-      isBloomFull (BloomFilter (S.fromList [0xff, 0xfe]) 1 0 BloomUpdateAll) `shouldBe` False
-    it "isBloomEmpty and isBloomFull are both true for a filter of no bytes" $ do
-      isBloomEmpty (BloomFilter S.empty 1 0 BloomUpdateAll) `shouldBe` True
-      isBloomFull (BloomFilter S.empty 1 0 BloomUpdateAll) `shouldBe` True
   describe "scriptPushData" $ do
     it "lists the data pushed by a pay-to-pubkey-hash script" $
       scriptPushData p2pkhScript `shouldBe` [p2pkhHash]

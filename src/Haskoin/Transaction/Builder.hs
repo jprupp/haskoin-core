@@ -35,7 +35,6 @@ module Haskoin.Transaction.Builder
     mergeTxs,
     sigKeys,
     mergeTxInput,
-    findSigInput,
     verifyStdInput,
     InputVerdict (..),
     judgeInputs,
@@ -643,12 +642,6 @@ signNestedInput ::
   Network -> Tx -> Int -> SigInput -> PrivateKey -> Either String Tx
 signNestedInput net tx i si =
   Sign.signInput net tx i (si, True)
-
--- | Order the 'SigInput' with respect to the transaction inputs. This allows
--- the user to provide the 'SigInput' in any order. Users can also provide only
--- a partial set of 'SigInput' entries.
-findSigInput :: [SigInput] -> [TxIn] -> [(SigInput, Int)]
-findSigInput = Sign.findInputIndex (.outpoint)
 
 {- Merge multisig transactions -}
 

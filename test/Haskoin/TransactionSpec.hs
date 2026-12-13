@@ -1323,13 +1323,6 @@ mergeSpec =
       count [TxSignature (signHash k1.key (sha256 ("other" :: ByteString))) sigHashAll] `shouldBe` 0
       count [] `shouldBe` 0
 
-    it "findSigInput pairs the signing parameters with the index of their input" $ do
-      let ops = [OutPoint (fromJust (hexToTxHash genesisTxId)) i | i <- [0 .. 2]]
-          tx = buildTx ops []
-          sigi op = SigInput (PayPKHash "0000000000000000000000000000000000000000") 1 Nothing op sigHashAll Nothing
-      map snd (findSigInput [sigi (ops !! 2), sigi (ops !! 0)] tx.inputs) `shouldBe` [0, 2]
-      findSigInput [sigi (OutPoint (fromJust (hexToTxHash genesisTxId)) 9)] tx.inputs `shouldBe` []
-
     it "buildInput refuses an index out of range, a Taproot output and a mismatched redeem script" $ do
       let (k, p) = fixedKey 1
       let op = OutPoint (fromJust (hexToTxHash genesisTxId)) 0

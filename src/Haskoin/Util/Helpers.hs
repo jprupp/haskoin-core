@@ -26,7 +26,6 @@ module Haskoin.Util.Helpers
     hexEncoding,
     hexBuilder,
     encodeHex,
-    encodeHexBytes,
     encodeHexLazy,
     encodeHexReversed,
     hexEncodingReversed,
@@ -45,7 +44,6 @@ module Haskoin.Util.Helpers
 
     -- * Triples
     fst3,
-    snd3,
     lst3,
 
     -- * Serialization Helpers
@@ -57,26 +55,13 @@ module Haskoin.Util.Helpers
     getLengthBytes,
     putInteger,
     getInteger,
-    putInt32be,
-    getInt32be,
-    putInt64be,
-    getInt64be,
     getIntMap,
     putIntMap,
-    getTwo,
-    putTwo,
-
-    -- * Test Helpers
-    customCerealID,
-    readTestFile,
-    readTestFileParser,
   )
 where
 
 import Control.Monad
-import Data.Aeson (eitherDecodeFileStrict)
 import Data.Aeson.Encoding
-import Data.Aeson.Types
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -93,7 +78,6 @@ import Data.Bytes.Put
 import Data.Int
 import Data.IntMap (IntMap)
 import Data.IntMap qualified as IntMap
-import Data.Serialize qualified as S
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Array qualified as TA
@@ -203,15 +187,15 @@ hexEncoding b =
 -- | Hex of bytes, in lowercase, to append to other output.
 --
 -- This is 'lazyByteStringHex' of bytestring, which writes the digits into
--- the buffer of the builder. Use this function when the hex goes into a response or a file. For hex that you
--- keep as a value, 'encodeHex' and 'encodeHexBytes' cost less than running
--- a builder.
+-- the buffer of the builder. Use this function when the hex goes into a
+-- response or a file. For hex that you keep as a value, 'encodeHex' costs
+-- less than running a builder.
 hexBuilder :: LB.ByteString -> Builder
 hexBuilder = lazyByteStringHex
 
 -- | Hex of bytes, in lowercase.
 --
--- The text is the digits of 'encodeHexBytes', which are ASCII.
+-- The text is the ASCII digits, written in one pass.
 encodeHex :: ByteString -> Text
 encodeHex = T.decodeLatin1 . encodeHexBytes
 
@@ -467,10 +451,6 @@ matchTemplate as (b : bs) f = case break (`f` b) as of
 fst3 :: (a, b, c) -> a
 fst3 (a, _, _) = a
 
--- | Returns the second value of a triple.
-snd3 :: (a, b, c) -> b
-snd3 (_, b, _) = b
-
 -- | Returns the last value of a triple.
 lst3 :: (a, b, c) -> c
 lst3 (_, _, c) = c
@@ -521,9 +501,8 @@ convertBits pad frombits tobits i
 --
 
 -- | Write a signed 32-bit number as four bytes, two's complement, most
--- significant first. The serializers of the library write unsigned words;
--- this is for the few stored numbers that can be negative, such as the
--- short form of 'putInteger'. 'getInt32be' reads it back.
+-- significant first, for the short form of 'putInteger'. 'getInt32be' reads
+-- it back.
 putInt32be :: (MonadPut m) => Int32 -> m ()
 putInt32be n
   | n < 0 = putWord32be (complement (fromIntegral (abs n)) + 1)
@@ -539,24 +518,6 @@ getInt32be = do
     then return (negate (complement (fromIntegral n) + 1))
     else return (fromIntegral n)
 {-# INLINEABLE getInt32be #-}
-
--- | Write a signed 64-bit number as eight bytes, two's complement, most
--- significant first. 'getInt64be' reads it back.
-putInt64be :: (MonadPut m) => Int64 -> m ()
-putInt64be n
-  | n < 0 = putWord64be (complement (fromIntegral (abs n)) + 1)
-  | otherwise = putWord64be (fromIntegral (abs n))
-{-# INLINEABLE putInt64be #-}
-
--- | Read what 'putInt64be' wrote: eight bytes, two's complement, most
--- significant first.
-getInt64be :: (MonadGet m) => m Int64
-getInt64be = do
-  n <- getWord64be
-  if testBit n 63
-    then return (negate (complement (fromIntegral n) + 1))
-    else return (fromIntegral n)
-{-# INLINEABLE getInt64be #-}
 
 -- | Write an 'Integer' of any size, in the encoding of the @Integer@
 -- instance of cereal:
@@ -707,30 +668,3 @@ getList f = do
 {-# INLINEABLE getList #-}
 
 --
--- Test Helpers
---
-
--- | Whether the putter and the getter of cereal given read a value back as
--- it was written: the identity test of a serializer written by hand, for a
--- property test. 'Haskoin.Util.Arbitrary.Util.testIdentity' covers the
--- serializers of the classes.
-customCerealID :: (Eq a) => S.Get a -> S.Putter a -> a -> Bool
-customCerealID g p a = (S.runGet g . S.runPut . p) a == Right a
-
--- | Read a JSON file of test vectors from the folder @data@ of the package,
--- failing with the name of the file and the error of aeson. It is for the
--- test suite, which runs from the root of the package.
-readTestFile :: (FromJSON a) => FilePath -> IO a
-readTestFile fp =
-  eitherDecodeFileStrict ("data/" <> fp) >>= either (fail . message) return
-  where
-    message aesonErr = "Could not read test file " <> fp <> ": " <> aesonErr
-
--- | Like 'readTestFile', reading the JSON with the parser given, for vectors
--- whose layout no 'FromJSON' instance fits.
-readTestFileParser :: (Value -> Parser a) -> FilePath -> IO a
-readTestFileParser p fp = do
-  v <- readTestFile fp
-  case parse p v of
-    Error s -> fail s
-    Success x -> return x

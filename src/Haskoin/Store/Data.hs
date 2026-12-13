@@ -66,7 +66,6 @@ module Haskoin.Store.Data
 
     -- * Tokens
     TokenBalance (..),
-    zeroTokenBalance,
     scriptTokens,
 
     -- * Block Data
@@ -720,20 +719,6 @@ instance MarshalJSON Network TokenBalance where
       -- what it ever received counts tokens again each time they come
       -- back, and has only the bound of its type
       count = maybe (fail "Not a count of tokens of 64 bits") return . countText maxBound
-
--- | The tokens of a category that an address that never held any holds.
-zeroTokenBalance :: Address -> TxHash -> TokenBalance
-zeroTokenBalance address category =
-  TokenBalance
-    { address,
-      category,
-      confirmedTokens = 0,
-      unconfirmedTokens = 0,
-      nfts = 0,
-      tokenUtxo = 0,
-      tokenTxs = 0,
-      receivedTokens = 0
-    }
 
 -- | The tokens that the script field of an output holds (CashTokens), on the
 -- Bitcoin Cash networks.

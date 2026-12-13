@@ -25,7 +25,6 @@ module Haskoin.Transaction.Builder.Sign
     makeSigHash,
     makeSigHashWith,
     signTx,
-    findInputIndex,
     signInput,
     signTaprootInput,
     buildInput,

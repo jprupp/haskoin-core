@@ -23,7 +23,6 @@ import Data.Bytes.Put
 import Data.Bytes.Serial (deserialize, serialize)
 import Data.Either (isLeft)
 import Data.Foldable (toList)
-import Data.Int (Int32, Int64)
 import Data.IntMap qualified as IntMap
 import Data.List (isInfixOf, permutations, subsequences)
 import Data.Maybe
@@ -189,7 +188,6 @@ spec =
         let every = B.pack [0 .. 255]
             digit n = "0123456789abcdef" !! n
             digits = concat [[digit (n `div` 16), digit (n `mod` 16)] | n <- [0 .. 255]]
-        encodeHexBytes every `shouldBe` C.pack digits
         encodeHex every `shouldBe` T.pack digits
         toLazyByteString (hexBuilder (BL.fromStrict every)) `shouldBe` BL.fromStrict (C.pack digits)
         encodeHexReversed (SBS.toShort (B.reverse every)) `shouldBe` T.pack digits
@@ -198,7 +196,6 @@ spec =
       it "writes every byte value as the builder of bytestring does" $ do
         let every = B.pack [0 .. 255]
             reference = BL.toStrict (toLazyByteString (byteStringHex every))
-        encodeHexBytes every `shouldBe` reference
         encodeHex every `shouldBe` TE.decodeLatin1 reference
       prop "writes what the builder of bytestring writes, whatever the chunks" $
         forAll (listOf (sized (\n -> B.pack <$> vectorOf (n * 7) arbitrary))) $ \chunks -> do
@@ -260,9 +257,8 @@ spec =
       prop "testing matchTemplate with two lists" testMatchTemplateLen
 
     describe "Triples" $
-      it "fst3, snd3 and lst3 take the parts of a triple" $ do
+      it "fst3 and lst3 take the parts of a triple" $ do
         fst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 1
-        snd3 (1 :: Int, "b" :: String, 'c') `shouldBe` "b"
         lst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 'c'
 
     describe "convertBits" $ do
@@ -404,16 +400,6 @@ spec =
         let n = i * 2 ^ (abs k `mod` 256) in runGetS getInteger (S.encode n) === Right n
       prop "putInteger writes what the Integer instance of cereal writes" $ \(i :: Integer) (k :: Int) ->
         let n = i * 2 ^ (abs k `mod` 256) in runPutS (putInteger n) === S.encode n
-      it "putInt32be and putInt64be write two's complement, big-endian" $ do
-        runPutS (putInt32be (-1)) `shouldBe` "\xff\xff\xff\xff"
-        runPutS (putInt32be minBound) `shouldBe` "\x80\x00\x00\x00"
-        runPutS (putInt32be 1) `shouldBe` "\x00\x00\x00\x01"
-        runPutS (putInt64be (-2)) `shouldBe` "\xff\xff\xff\xff\xff\xff\xff\xfe"
-        runPutS (putInt64be minBound) `shouldBe` "\x80\x00\x00\x00\x00\x00\x00\x00"
-        runGetS getInt32be "\x80\x00\x00\x00" `shouldBe` Right (minBound :: Int32)
-        runGetS getInt64be "\xff\xff\xff\xff\xff\xff\xff\xfe" `shouldBe` Right (-2 :: Int64)
-      prop "getInt32be . putInt32be" $ \i -> runGetS getInt32be (runPutS (putInt32be i)) === Right (i :: Int32)
-      prop "getInt64be . putInt64be" $ \i -> runGetS getInt64be (runPutS (putInt64be i)) === Right (i :: Int64)
       it "putIntMap and getIntMap write the pairs in key order after their count" $ do
         let m = IntMap.fromList [(2, 20), (1, 10 :: Word8)]
         runPutS (putIntMap (putWord8 . fromIntegral) putWord8 m) `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x02\x14"
@@ -425,9 +411,6 @@ spec =
         -- the keys 2 then 1
         runGetS (getIntMap (fromIntegral <$> getWord8) getWord8) "\x00\x00\x00\x00\x00\x00\x00\x02\x02\x14\x01\x0a"
           `shouldSatisfy` either ("ascending" `isInfixOf`) (const False)
-      it "putTwo and getTwo write a pair" $ do
-        runPutS (putTwo putWord8 putWord16be (1, 2)) `shouldBe` "\x01\x00\x02"
-        runGetS (getTwo getWord8 getWord16be) "\x01\x00\x02" `shouldBe` Right (1, 2)
 
     describe "Marshalling" $ do
       let key = fromJust (secKey (B.replicate 32 1))

@@ -35,7 +35,8 @@ import Data.Text.IO qualified as TIO
 import Data.Vector qualified as V
 import Haskoin (btc, makeXPrvKey, xPrvExport)
 import Haskoin.Crypto.Keys.Slip39
-import Haskoin.Util (decodeHex, encodeHex, readTestFile)
+import Haskoin.Util (decodeHex, encodeHex)
+import Haskoin.Util.Arbitrary.Util (readTestFile)
 import System.Timeout (timeout)
 import Test.Hspec
 import Test.QuickCheck

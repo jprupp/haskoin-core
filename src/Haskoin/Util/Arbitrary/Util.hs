@@ -35,6 +35,9 @@ module Haskoin.Util.Arbitrary.Util
     testInstancesAgree,
     testRead,
     testJson,
+    customCerealID,
+    readTestFile,
+    readTestFileParser,
   )
 where
 
@@ -317,3 +320,28 @@ testMarshalJson gen = do
 
 toMap :: a -> Map.Map String a
 toMap = Map.singleton "object"
+
+-- | Whether the putter and the getter of cereal given read a value back as
+-- it was written: the identity test of a serializer written by hand, for a
+-- property test. 'Haskoin.Util.Arbitrary.Util.testIdentity' covers the
+-- serializers of the classes.
+customCerealID :: (Eq a) => Cereal.Get a -> Cereal.Putter a -> a -> Bool
+customCerealID g p a = (Cereal.runGet g . Cereal.runPut . p) a == Right a
+
+-- | Read a JSON file of test vectors from the folder @data@ of the package,
+-- failing with the name of the file and the error of aeson. It is for the
+-- test suite, which runs from the root of the package.
+readTestFile :: (A.FromJSON a) => FilePath -> IO a
+readTestFile fp =
+  A.eitherDecodeFileStrict ("data/" <> fp) >>= either (fail . message) return
+  where
+    message aesonErr = "Could not read test file " <> fp <> ": " <> aesonErr
+
+-- | Like 'readTestFile', reading the JSON with the parser given, for vectors
+-- whose layout no 'FromJSON' instance fits.
+readTestFileParser :: (A.Value -> A.Parser a) -> FilePath -> IO a
+readTestFileParser p fp = do
+  v <- readTestFile fp
+  case A.parse p v of
+    A.Error s -> fail s
+    A.Success x -> return x

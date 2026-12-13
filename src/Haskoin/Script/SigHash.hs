@@ -41,8 +41,6 @@ module Haskoin.Script.SigHash
     isSigHashSingle,
     isSigHashUnknown,
     sigHashAddForkId,
-    sigHashGetForkId,
-    sigHashAddNetworkId,
     txSigHash,
     txSigHashForkId,
     txSigHashCashToken,
@@ -232,15 +230,6 @@ isSigHashUnknown sh = base < sigHashAll || base > sigHashSingle
 -- | Add a fork id to a t'SigHash'.
 sigHashAddForkId :: SigHash -> Word32 -> SigHash
 sigHashAddForkId sh w = (fromIntegral w `shiftL` 8) .|. (sh .&. 0x000000ff)
-
--- | Add fork id of a particular network to a t'SigHash'.
-sigHashAddNetworkId :: Network -> SigHash -> SigHash
-sigHashAddNetworkId net =
-  (`sigHashAddForkId` fromMaybe 0 net.sigHashForkId)
-
--- | Get fork id from t'SigHash'.
-sigHashGetForkId :: SigHash -> Word32
-sigHashGetForkId (SigHash n) = fromIntegral $ n `shiftR` 8
 
 -- | Computes the hash that will be used for signing a transaction input that
 -- is not a SegWit input.

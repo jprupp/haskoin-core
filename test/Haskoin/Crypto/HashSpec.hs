@@ -22,7 +22,6 @@ import Data.String (fromString)
 import Data.String.Conversions
 import Data.Text (Text)
 import Data.Word
-import Haskoin.Block
 import Haskoin.Crypto hiding (msg)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
@@ -57,7 +56,6 @@ spec =
       prop "join512( split512(h) ) == h" $
         forAll arbitraryHash256 $
           forAll arbitraryHash256 . joinSplit512
-      prop "decodeCompact . encodeCompact i == i" decEncCompact
       prop "from string Hash512" $
         forAll arbitraryHash512 $ \h ->
           fromString (cs $ encodeHex $ runPutS $ serialize h) == h
@@ -148,17 +146,6 @@ taggedHex tag msg =
 
 joinSplit512 :: Hash256 -> Hash256 -> Bool
 joinSplit512 a b = split512 (join512 (a, b)) == (a, b)
-
--- After encoding and decoding, we may lose precision so the new result is >=
--- to the old one.
-decEncCompact :: Integer -> Bool
-decEncCompact i
-  -- Integer completely fits inside the mantisse
-  | abs i <= 0x007fffff = maybe (i, True) decodeCompact (encodeCompact i) == (i, False)
-  -- Otherwise precision will be lost and the decoded result will
-  -- be smaller than the original number
-  | i >= 0 = fst (maybe (i, True) decodeCompact (encodeCompact i)) < i
-  | otherwise = fst (maybe (i, True) decodeCompact (encodeCompact i)) > i
 
 -- Test vectors from:
 -- https://github.com/bitcoin/bitcoin/blob/master/src/test/crypto_tests.cpp

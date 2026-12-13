@@ -269,6 +269,19 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   `tokenPrefixByte` (`Haskoin.Script.CashToken`), `chooseCoinsSink`
   (`Haskoin.Transaction.Builder`), `psbtMagic` (`Haskoin.Transaction.Psbt`)
   and `marshalGetAll` (`Haskoin.Util.Marshal`, which now has an export list).
+- Helpers of the chain and the sighash that nothing used: `encodeCompact`
+  (`Haskoin.Block.Common`; `decodeCompact` stays), `isBloomEmpty`,
+  `isBloomFull`, `isBloomValid` (`Haskoin.Network.Bloom`),
+  `sigHashAddNetworkId` and `sigHashGetForkId` (`Haskoin.Script.SigHash`),
+  `findSigInput` (`Haskoin.Transaction.Builder`), `putInt64be`,
+  `getInt64be` and `snd3` (`Haskoin.Util.Helpers`).
+- Names no longer exported, since only their own module uses them:
+  `findInputIndex` (`Haskoin.Transaction.Builder.Sign`), `putInt32be`,
+  `getInt32be`, `putTwo`, `getTwo` and `encodeHexBytes`
+  (`Haskoin.Util.Helpers`).
+- The test helpers `customCerealID`, `readTestFile` and `readTestFileParser`
+  moved from `Haskoin.Util.Helpers`, and so from `Haskoin.Util`, to
+  `Haskoin.Util.Arbitrary.Util`.
 
 ## [3.0.1] - 2026-11-30
 

@@ -48,9 +48,6 @@ module Haskoin.Network.Bloom
     bloomCreate,
     bloomInsert,
     bloomContains,
-    isBloomValid,
-    isBloomEmpty,
-    isBloomFull,
     bloomRelevantUpdate,
     scriptPushData,
   )
@@ -266,8 +263,7 @@ bloomInsert b bs
 -- | Tests if some arbitrary data matches the filter. This can be either because
 -- the data was inserted into the filter or because it is a false positive. A
 -- filter of no bytes, and a filter with no hash functions, match everything.
--- A filter that has bytes and hash functions and no bit set matches nothing:
--- that is the filter for which 'isBloomEmpty' is the right question.
+-- A filter that has bytes and hash functions and no bit set matches nothing.
 bloomContains ::
   -- | Bloom filter
   BloomFilter ->
@@ -477,26 +473,3 @@ scriptNumber op =
       case BS.unpack bs of
         [b] -> return (fromIntegral b)
         _ -> Nothing
-
--- | Returns True if no bit of the filter is set (all bytes are 0x00). Such a
--- filter matches nothing, with two exceptions that match everything: a
--- filter of no bytes, for which this is True too, and a filter with no hash
--- functions. Ask 'bloomContains' what a filter matches.
-isBloomEmpty :: BloomFilter -> Bool
-isBloomEmpty b = all (== 0x00) $ F.toList b.array
-
--- | Returns True if every bit of the filter is set (all bytes are 0xff).
--- Such a filter matches everything. It is True for a filter of no bytes
--- too, which also matches everything. A filter with no hash functions
--- matches everything whatever its bits are, so it may not be full.
-isBloomFull :: BloomFilter -> Bool
-isBloomFull b = all (== 0xff) $ F.toList b.array
-
--- | Tests if a given bloom filter is valid.
-isBloomValid ::
-  -- | Bloom filter to test
-  BloomFilter ->
-  -- | True if the given filter is valid
-  Bool
-isBloomValid BloomFilter {..} =
-  S.length array <= maxBloomSize && functions <= maxHashFuncs

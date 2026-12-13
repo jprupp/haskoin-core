@@ -27,7 +27,7 @@ import Haskoin.Block.Common (BlockHeader (..), BlockHeight)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Network.Ticks
-import Haskoin.Util (readTestFileParser)
+import Haskoin.Util.Arbitrary.Util (readTestFileParser)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck

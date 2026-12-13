@@ -890,15 +890,6 @@ sigHashTypeSpec = do
     0xffff `sigHashAddForkId` 0x00004444 `shouldBe` 0x004444ff
     0xff01 `sigHashAddForkId` 0x44440000 `shouldBe` 0x44000001
     0xff03 `sigHashAddForkId` 0x00550000 `shouldBe` 0x55000003
-  it "can extract a forkid" $ do
-    sigHashGetForkId 0x00000000 `shouldBe` 0x00000000
-    sigHashGetForkId 0x80000000 `shouldBe` 0x00800000
-    sigHashGetForkId 0xffffffff `shouldBe` 0x00ffffff
-    sigHashGetForkId 0xabac3403 `shouldBe` 0x00abac34
-  it "adds the fork id of the network, which is 0 on Bitcoin Cash" $ do
-    sigHashAddNetworkId btc 0x01 `shouldBe` 0x01
-    sigHashAddNetworkId bch 0x41 `shouldBe` 0x41
-    sigHashAddNetworkId bch 0xaa0041 `shouldBe` 0x41
   it "can build some vectors" $ do
     sigHashAll `shouldBe` 0x01
     sigHashNone `shouldBe` 0x02

@@ -144,13 +144,6 @@ compactSpec :: Spec
 compactSpec = describe "compact number" $ do
   it "compact number local vectors" testCompact
   it "compact number imported vectors" testCompactBitcoinCore
-  it "refuses a number wider than 255 bytes" $
-    encodeCompact (2 ^ (2048 :: Int)) `shouldBe` Nothing
-  it "refuses the largest 255-byte number" $
-    -- 255 bytes of 0xff: the top byte has the sign bit set, so the mantissa
-    -- shifts down one byte and the exponent becomes 256, which cannot be
-    -- represented either
-    encodeCompact (2 ^ (2040 :: Int) - 1) `shouldBe` Nothing
   it "flags a number of 2^256, written with a size of 33, 34 or 35 bytes" $
     -- 0x010000 * 2^240, 0x000100 * 2^248 and 0x000001 * 2^256 are all 2^256,
     -- one more than 256 bits can hold
@@ -277,20 +270,13 @@ merkleSpec = describe "merkle trees" $ do
 
 testCompact :: Assertion
 testCompact = do
-  assertEqual "vector 1" (Just 0x05123456) (encodeCompact 0x1234560000)
   assertEqual "vector 2" (0x1234560000, False) (decodeCompact 0x05123456)
-  assertEqual "vector 3" (Just 0x0600c0de) (encodeCompact 0xc0de000000)
   assertEqual "vector 4" (0xc0de000000, False) (decodeCompact 0x0600c0de)
-  assertEqual "vector 5" (Just 0x05c0de00) (encodeCompact (-0x40de000000))
   assertEqual "vector 6" (-0x40de000000, False) (decodeCompact 0x05c0de00)
 
 testCompactBitcoinCore :: Assertion
 testCompactBitcoinCore = do
   assertEqual "zero" (0, False) (decodeCompact 0x00000000)
-  assertEqual
-    "zero (encode · decode)"
-    (Just 0x00000000)
-    (encodeCompact . fst $ decodeCompact 0x00000000)
   assertEqual "rounds to zero" (0, False) (decodeCompact 0x00123456)
   assertEqual "rounds to zero" (0, False) (decodeCompact 0x01003456)
   assertEqual "rounds to zero" (0, False) (decodeCompact 0x02000056)
@@ -303,62 +289,29 @@ testCompactBitcoinCore = do
   assertEqual "rounds to zero" (0, False) (decodeCompact 0x04800000)
   assertEqual "vector 1 (decode)" (0x12, False) (decodeCompact 0x01123456)
   assertEqual
-    "vector 1 (encode · decode)"
-    (Just 0x01120000)
-    (encodeCompact . fst $ decodeCompact 0x01123456)
-  assertEqual "0x80 bit set" (Just 0x02008000) (encodeCompact 0x80)
-  assertEqual
     "vector 2 (negative) (decode)"
     (-0x7e, False)
     (decodeCompact 0x01fedcba)
-  assertEqual
-    "vector 2 (negative) (encode · decode)"
-    (Just 0x01fe0000)
-    (encodeCompact . fst $ decodeCompact 0x01fedcba)
   assertEqual "vector 3 (decode)" (0x1234, False) (decodeCompact 0x02123456)
-  assertEqual
-    "vector 3 (encode · decode)"
-    (Just 0x02123400)
-    (encodeCompact . fst $ decodeCompact 0x02123456)
   assertEqual "vector 4 (decode)" (0x123456, False) (decodeCompact 0x03123456)
-  assertEqual
-    "vector 4 (encode · decode)"
-    (Just 0x03123456)
-    (encodeCompact . fst $ decodeCompact 0x03123456)
   assertEqual
     "vector 5 (decode)"
     (0x12345600, False)
     (decodeCompact 0x04123456)
   assertEqual
-    "vector 5 (encode · decode)"
-    (Just 0x04123456)
-    (encodeCompact . fst $ decodeCompact 0x04123456)
-  assertEqual
     "vector 6 (decode)"
     (-0x12345600, False)
     (decodeCompact 0x04923456)
   assertEqual
-    "vector 6 (encode · decode)"
-    (Just 0x04923456)
-    (encodeCompact . fst $ decodeCompact 0x04923456)
-  assertEqual
     "vector 7 (decode)"
     (0x92340000, False)
     (decodeCompact 0x05009234)
-  assertEqual
-    "vector 7 (encode · decode)"
-    (Just 0x05009234)
-    (encodeCompact . fst $ decodeCompact 0x05009234)
   assertEqual
     "vector 8 (decode)"
     ( 0x1234560000000000000000000000000000000000000000000000000000000000,
       False
     )
     (decodeCompact 0x20123456)
-  assertEqual
-    "vector 8 (encode · decode)"
-    (Just 0x20123456)
-    (encodeCompact . fst $ decodeCompact 0x20123456)
   assertBool "vector 9 (decode) (overflow)" (snd $ decodeCompact 0xff123456)
   assertBool
     "vector 9 (decode) (positive)"
