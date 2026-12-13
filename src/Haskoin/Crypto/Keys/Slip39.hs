@@ -113,6 +113,7 @@ import Data.Text.Encoding qualified as E
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word (Word8)
+import Haskoin.Util.Helpers (bsToInteger)
 import System.Entropy (getEntropy)
 
 {- Shares -}
@@ -545,7 +546,7 @@ headerOf share = integerToIndices headerWords headerInt
 -- | A share value as words: its bits, left-padded with zeros to a multiple
 -- of ten.
 valueWords :: ByteString -> [Int]
-valueWords bytes = integerToIndices wordCount (bytesToInteger bytes)
+valueWords bytes = integerToIndices wordCount (bsToInteger bytes)
   where
     wordCount = (8 * B.length bytes + 9) `div` 10
 
@@ -790,7 +791,7 @@ generateSharesFrom randomBytes scheme ext iterExponent passphrase secret =
     Left e -> return (Left e)
     Right () ->
       draw 2 `andThen` \idBytes ->
-        let identifier = fromIntegral (bytesToInteger idBytes .&. 0x7fff)
+        let identifier = fromIntegral (bsToInteger idBytes .&. 0x7fff)
          in drawAll (map drawSplitRandom (schemeThresholds scheme)) `andThen` \randoms ->
               return (generateSharesWith scheme identifier ext iterExponent passphrase secret randoms)
   where
@@ -954,10 +955,6 @@ indicesToInteger = foldl' (\acc i -> (acc `shiftL` 10) .|. toInteger i) 0
 -- | A number as the given count of 10-bit indices, big-endian.
 integerToIndices :: Int -> Integer -> [Int]
 integerToIndices count n = [fromIntegral ((n `shiftR` (10 * i)) .&. 1023) | i <- reverse [0 .. count - 1]]
-
--- | The big-endian number of a byte string.
-bytesToInteger :: ByteString -> Integer
-bytesToInteger = B.foldl' (\acc b -> (acc `shiftL` 8) .|. toInteger b) 0
 
 -- | A number as the given count of bytes, big-endian.
 integerToBytes :: Int -> Integer -> ByteString

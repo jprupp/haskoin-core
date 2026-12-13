@@ -87,6 +87,7 @@ import Haskoin.Script
 import Haskoin.Transaction.Builder.Sign
   ( SigInput,
     buildInput,
+    isTaprootOutput,
     makeSignature,
     makeSignatureWith,
     sigKeys,
@@ -980,10 +981,10 @@ verifyInput net spent i = case coin of
     -- tokens exist only on a network with a fork id, and only on coins
     -- that are no witness programs: the digest refuses them elsewhere,
     -- and a coin of Taproot or SegWit would not reach it
-    | isJust tokens && (isNothing net.sigHashForkId || isSegwit so0 || isTaproot so0) -> False
+    | isJust tokens && (isNothing net.sigHashForkId || isSegwit so0 || isTaprootOutput so0) -> False
     | isSegwit so0 ->
         net.segWit && fromRight False ((B.null inp &&) . verifySegwitInput so0 val <$> wp so0)
-    | isTaproot so0 ->
+    | isTaprootOutput so0 ->
         net.segWit && B.null inp && verifyTaprootInput so0
     | otherwise ->
         or $
@@ -1458,13 +1459,6 @@ multiA (OP_PUSHDATA first OPCODE : OP_CHECKSIG : rest) = go [first] rest
           Just (reverse keys, asked)
     go _ _ = Nothing
 multiA _ = Nothing
-
--- | Whether an output script is a Taproot output: a witness program of
--- version 1 that is 32 bytes long
-isTaproot :: ScriptOutput -> Bool
-isTaproot = \case
-  PayWitness 1 program -> B.length program == 32
-  _ -> False
 
 -- | Count the signatures of a multisig input that verify against the keys
 -- of its script, taken in the order of the keys. An empty item counts for

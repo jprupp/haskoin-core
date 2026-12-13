@@ -31,6 +31,7 @@ module Haskoin.Transaction.Builder.Sign
     buildInput,
     inputSpends,
     sigKeys,
+    isTaprootOutput,
   )
 where
 
