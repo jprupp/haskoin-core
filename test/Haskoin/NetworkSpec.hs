@@ -490,7 +490,7 @@ constantsSpec = describe "network constants" $ do
     map (.bip44Coin) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
       `shouldBe` [0, 1, 1, 1, 145, 1, 1, 1, 1]
   -- The specs run a behaviour on btc and bch only (test/Chains.hs): these
-  -- two examples are what lets them leave the six other networks out.
+  -- two examples are what lets them leave the seven other networks out.
   it "gives Bitcoin its switches and Bitcoin Cash its own" $ do
     switches btc `shouldBe` (Bitcoin, True, True, False, Nothing, False, 2100000000000000)
     switches bch `shouldBe` (BitcoinCash, False, False, True, Just 0, True, 2100000000000000)

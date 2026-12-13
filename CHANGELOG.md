@@ -837,79 +837,60 @@ the kernel. Where you fed the context several parts, join them first.
   (`nix/bitcoind.nix`, `nix/bitcoin-cash-node.nix`; the flake's packages
   `bitcoind` and `bitcoin-cash-node`), for haskoin-store to reuse. The node
   tests run them as plain processes in the flake's check and development
-  shell, where none of them is pending any more, and in Podman otherwise,
-  with the programs of the flake from the binary cache of
-  packages.haskoin.com instead of the images on ghcr.io (README, "Building
-  and testing"). Each node has a random password in a private file, and
-  every port outside the sandbox is one that the system hands out. The
-  tests need podman-test 0.3.0.
-
-- **The check of the OpenAPI file runs its Python from the flake.** The
-  flake's package `openapi-validator` is `scripts/validate-openapi.py` with
-  a Python that has `jsonschema`, `referencing` and `pyyaml` (all from the
-  binary cache of nixpkgs), and the test "validates against the official
-  schemas of OpenAPI 3.1" runs it with podman-test 0.3.1's `runTool`: as a
-  plain process when `HASKOIN_TEST_OPENAPI_VALIDATOR` holds its path (the
-  check and the development shell set it), in Podman otherwise. The test no
-  longer needs a Python on the machine and no longer skips itself without
-  one. The tests need podman-test 0.3.1.
+  shell, and in Podman otherwise, with the programs of the flake from the
+  binary cache of packages.haskoin.com instead of the images on ghcr.io
+  (README, "Building and testing"). Each node has a random password in a
+  private file, and every port outside the sandbox is one that the system
+  hands out. The check of the OpenAPI file runs the flake's package
+  `openapi-validator` (`scripts/validate-openapi.py` with its Python) the
+  same way, so the test needs no Python on the machine. The tests need
+  podman-test 0.3.1.
 
 - **No dependency on base16.** `decodeHex` and `decodeHexLazy` are the
   package's own decoder, as the encoders already were. base16 is not
   packaged by the Linux distributions, and it read the input twice. The
-  behaviour is that of base16 2.0, pinned by examples checked against it
-  before it went: either case or both mixed, the empty text is the empty
-  string, `Nothing` for an odd number of digits or any other character,
-  whatever its script; lazy text gives what the joined text gives, however
-  it is cut in chunks. The loop reads the UTF-8 bytes of the text in place,
-  looks each up in a table of 256 entries, writes each byte without a test
-  and checks the or of all the values once at the end. In the benchmark
-  against base16 in the same run, `decodeHex` took 0.14 to 0.18 of its time
-  at `-O1` and 0.32 to 0.85 at `-O2`, and `decodeHexLazy` 0.42 to 0.58, from
-  32 bytes to a megabyte (README, "Benchmarks"). The library needs text 2.0
-  or later, which keeps text in UTF-8. The benchmark no longer compares the
-  hex functions with base16, and records the last comparison instead.
-  secp256k1-haskell 3.1.2, which haskoin-core now requires, dropped base16
-  as well, so no `base16` entry is needed in a `stack.yaml`.
+  behaviour is that of base16 2.0: either case or both mixed, the empty text
+  is the empty string, `Nothing` for an odd number of digits or any other
+  character, whatever its script; lazy text gives what the joined text gives,
+  however it is cut in chunks. The loop reads the UTF-8 bytes of the text in
+  place, looks each up in a table of 256 entries, writes each byte without a
+  test and checks the or of all the values once at the end. Against base16
+  in the same run, `decodeHex` took 0.14 to 0.18 of its time at `-O1` and
+  0.32 to 0.85 at `-O2`, and `decodeHexLazy` 0.42 to 0.58, from 32 bytes to
+  a megabyte (README, "Benchmarks"). The library needs text 2.0 or later,
+  which keeps text in UTF-8. secp256k1-haskell 3.1.2, which haskoin-core
+  now requires, dropped base16 as well, so no `base16` entry is needed in a
+  `stack.yaml`.
 
 - **The test suite runs fewer and cheaper cases, for the same faults.** A
   property runs 10 cases instead of the 100 of QuickCheck, set once for the
   suite in `test/SpecHook.hs` (`--qc-max-success` still sets the count of
-  a run). The edges that the volume met by chance are examples now, found
-  by breaking the code under test: two of them even 100 cases met only now
-  and then, a start of a page at the time 1230768000, which reads back as a
-  height, and a look ahead of `Haskoin.Util.Direct` that fails after it
-  read. A
-  behaviour that the code runs alike on every network runs on one network,
-  or on one of each chain, `btc` and `bch` (`test/Chains.hs`), where it ran
-  on the eight or on a random one: the networks of a chain differ only in
-  the values of their constants, and the constants spec checks that every
-  network has the switches of the main network of its chain (SegWit, the
-  Bech32 and CashAddr prefixes, the fork id, the one-minute blocks). Tests
-  that repeated another (the Read and binary identity of public keys, the
-  identity of extended keys through cereal) are gone. The tests against a
-  node in Podman run a check on both Bitcoin Core and Bitcoin Cash Node
-  only where what it checks differs between the nodes and the library has
-  code for it (README, "Development"): what the clients of the node and the
-  search for a local node do the same way on every node runs on Bitcoin
-  Core alone, 13 of the 50 examples of those four specs are gone, and the
-  container of Bitcoin Cash Node that finds itself starts 5 nodes instead of
-  10. Nothing changes in the library.
+  a run); the edges that the volume met by chance are examples. A
+  behaviour that the code runs alike on every network runs on one of each
+  chain, `btc` and `bch` (`test/Chains.hs`), where it ran on the eight or
+  on a random one: the networks of a chain differ only in the values of
+  their constants, and the constants spec checks that every network has the
+  switches of the main network of its chain (SegWit, the Bech32 and CashAddr
+  prefixes, the fork id, the one-minute blocks). Tests that repeated another
+  (the Read and binary identity of public keys, the identity of extended
+  keys through cereal) are gone. The tests against a node in Podman run a
+  check on both Bitcoin Core and Bitcoin Cash Node only where what it
+  checks differs between the nodes and the library has code for it (README,
+  "Development"). Nothing changes in the library.
 - **The OpenAPI file of the store no longer carries the line breaks of the
   source.** Its descriptions (operations, parameters, answers, the
   introduction and the tags) were wrapped by hand to stay under 120 columns
   and joined with `T.unlines`, so a sentence broke in the middle in the
-  file, in `/openapi.json` and in Swagger UI, and 77 of them ended with a
-  newline; 216 of the 980 human texts of the file of Bitcoin with
-  Blockchain.info had such a break. They are now written with `prose`
-  of `Haskoin.Store.Api.Docs`, which joins the lines of a paragraph, or of
-  an item of a list, with spaces, and keeps the blank lines, the items,
-  the rows of a table, the headings and the fenced code as they are, and
-  ends with no newline: the viewer wraps. The words are the same. A spec
+  file, in `/openapi.json` and in Swagger UI, and some ended with a
+  newline. They are now written with `prose` of `Haskoin.Store.Api.Docs`,
+  which joins the lines of a paragraph, or of an item of a list, with
+  spaces, and keeps the blank lines, the items, the rows of a table, the
+  headings and the fenced code as they are, and ends with no newline: the
+  viewer wraps. The words are the same. A spec
   (`Haskoin.Store.Api.DescriptionsSpec`) holds that no description, summary
   or title of the file of either chain, with or without Blockchain.info,
   has a break that `prose` would remove.
-- **SHA-256 is four to seven times as fast where the processor has the SHA
+- **SHA-256 is three to seven times as fast where the processor has the SHA
   instructions**, and up to a quarter faster elsewhere: `sha256`,
   `doubleSHA256`, `doubleSHA256Pair`, `checkSum32` and the SHA-256 of
   `addressHash` hash with the new kernel instead of crypton, and with them
@@ -942,7 +923,7 @@ the kernel. Where you fed the context several parts, join them first.
   kernel. `buildMerkleRoot` of 2,000 transactions now hashes each level in
   one call of `doubleSHA256Pairs`: 0.39 ms with the SHA instructions, 0.44
   ms with the eight lanes of AVX2 (the `Avx2` implementation) and 1.33 ms with
-  plain C, from 1.69 ms, and 736 kB allocated, from 924 kB. The bench group
+  plain C, from 3.27 ms, and 736 kB allocated, from 20 MB. The bench group
   `sha256` keeps a copy of the hashes with crypton as its reference, and
   times each implementation the processor runs in its subgroup
   `implementations`. The tagged hash of BIP 340 (`taggedHash`, in place of
@@ -953,13 +934,13 @@ the kernel. Where you fed the context several parts, join them first.
 - Every export has Haddock (each opcode, the
   PSBT field setters, the serialization helpers, the generators), and the
   documentation check of `haskell-dev docs` finds no problem: the list of
-  known problems, `known-doc-problems.txt`, is empty.
+  known problems, `known-doc-problems.txt`, holds none.
 
-- **The library builds with `-Wall` and four more warning flags, with no
-  warning.** The flags are `-Wall -Wcompat -Wincomplete-uni-patterns
-  -Wincomplete-record-updates -Wredundant-constraints`, for the library, the
-  tests and the benchmarks. Unused imports, shadowed names and incomplete
-  patterns are gone.
+- **The library builds with `-Wall -Wcompat -Wredundant-constraints` and
+  no warning**, for the library, the tests and the benchmarks (`-Wall`
+  includes `-Wincomplete-uni-patterns` and `-Wincomplete-record-updates`
+  since GHC 9.2). Unused imports, shadowed names and incomplete patterns
+  are gone.
 - **Most functions that raised an error out of pure code give an error
   value.** A partial function (`head`, `!!`, `last`, `fromJust`, `error`)
   stopped a program far from the input that caused it, and nothing in its
