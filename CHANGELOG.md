@@ -1416,7 +1416,8 @@ the kernel. Where you fed the context several parts, join them first.
   (`Haskoin.Crypto.Keys.Slip39`), `binfoAnswer` (`Haskoin.Store.Api.Binfo`),
   `retrySchema` (`Haskoin.Store.Api.Errors`), `publishedJson` and `txBody`
   (`Haskoin.Store.Api.Transactions`) and `binfoAddrDoc`
-  (`Haskoin.Store.Api.Docs.Binfo`, deleted).
+  (`Haskoin.Store.Api.Docs.Binfo`, deleted) and `arbitraryUTCTime`
+  (`Haskoin.Util.Arbitrary.Util`, deleted).
 
 ## [3.0.1] - 2026-11-30
 

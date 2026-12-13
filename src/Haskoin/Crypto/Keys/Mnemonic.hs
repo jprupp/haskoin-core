@@ -197,8 +197,7 @@ normalizedToSeed pf ms =
 -- would hold more than 30 combining characters in a row, which no real
 -- text does. That is the limit of the Stream-Safe Text Format of Unicode
 -- (Unicode Standard Annex 15, UAX15-D3). Without it the time to normalise
--- such a run grows with the square of its length, so that 32 KB of text
--- from an untrusted source took half a minute.
+-- such a run grows with the square of its length.
 --
 -- The passphrase is also refused when it holds a code point to which the
 -- Unicode data of this build assigns no character. That data comes from the

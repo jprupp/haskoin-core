@@ -12,12 +12,8 @@
 --
 -- A server that indexes the block chain writes hex, addresses and JSON for
 -- every input and output that it shows, so those few functions decide how
--- fast it answers. Releases 1.6.3 and 1.6.4 rewrote them for speed. Some of
--- the rewrites were slower than what they replaced, and some of the figures
--- quoted for them held only at @-O2@, or not at all. The package had no
--- benchmark to check them with. This suite is here so that a claim about
--- speed can be checked by anyone, and so that the next rewrite is measured
--- before it is released.
+-- fast it answers. This suite lets anyone check a claim about their speed,
+-- and measures a rewrite before it is released.
 --
 -- The group @serial@ is about the other half of such a server: the bytes
 -- that it keeps. It reads a transaction from its database for every one that
@@ -175,8 +171,7 @@ hexBenchmarks =
           nf (encodingToLazyByteString . hexEncoding) input
       | (name, input) <- lazyInputs
       ],
-    -- The references of these four were base16, which the package no
-    -- longer depends on: see "No reference" below.
+    -- No reference for these four: see "No reference" below.
     bgroup "encodeHex" $
       [bench name (nf encodeHex (bytes 1 size)) | (name, size) <- sizes],
     bgroup "encodeHexLazy" $
@@ -211,13 +206,11 @@ hexEncoding160 :: L.ByteString -> Encoding
 hexEncoding160 b = unsafeToEncoding (char7 '"' <> hexBuilder160 b <> char7 '"')
 
 -- No reference: 'encodeHex', 'encodeHexLazy', 'decodeHex' and
--- 'decodeHexLazy' were measured against base16 2.0, which haskoin-core 1.6.0
--- encoded and 3.0.1 decoded with, until the package dropped it in 4.0.0. The
--- ratios of that last run are recorded in the comments of the functions, in
--- "Haskoin.Util.Helpers", and in the README.
+-- 'decodeHexLazy' have no copy to compare with; the package no longer
+-- depends on base16.
 
 -- | 'txHashToHex' as haskoin-core 1.6.0 did it: serialize the hash, reverse
--- it and write its hex. The hex was base16's, and is 'encodeHex' now, so
+-- it and write its hex. The hex is 'encodeHex', so
 -- this measures what the serializing and the reversing cost.
 txHashToHex160 :: TxHash -> Text
 txHashToHex160 (TxHash h) = encodeHex (B.reverse (runPutS (serialize h)))

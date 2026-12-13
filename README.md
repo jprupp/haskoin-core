@@ -1886,7 +1886,7 @@ test network before you use it on mainnet.
 - **Secrets in logs.** `PrivateKey` and `XPrvKey` show as `<redacted>` and have no
   `Read` instance. `toWif` and `xPrvExport` write a key out on purpose. A bare
   `SecKey`, such as the `key` field of a `PrivateKey`, shows as
-  `SecKey <redacted>` too, since secp256k1-haskell 3.0.0. The
+  `SecKey <redacted>` too. The
   errors of `fromMnemonic` and `mnemonicToSeed` name the position of a bad word,
   never the word.
 - **Secrets in memory.** Keys live in the GHC heap. The library cannot wipe them,
@@ -2253,7 +2253,7 @@ Pull requests are welcome.
   adds: `known-doc-problems.txt` lists the problems of the comments from
   before. When you fix one, take its line out of the file; the check says
   which ones are gone.
-- Describe the change under `[Unreleased]` in `CHANGELOG.md`. The file follows
+- Describe the change under the next version in `CHANGELOG.md`. The file follows
   [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and versions follow
   [Semantic Versioning](https://semver.org/).
 

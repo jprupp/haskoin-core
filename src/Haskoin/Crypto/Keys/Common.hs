@@ -161,7 +161,7 @@ data PrivateKey = PrivateKey
 -- out and read it back.
 --
 -- The 'SecKey' inside is protected in the same way. Its 'Show' instance
--- comes from the secp256k1 binding and, since version 3.0.0 of it, prints
+-- comes from the secp256k1 binding and prints
 -- @SecKey \<redacted\>@, so @show privateKey.key@ and a record of your own
 -- that holds a 'SecKey' and derives 'Show' do not give the secret away
 -- either. 'Read' still parses the hex of a 'SecKey', so it is not the inverse
@@ -202,8 +202,7 @@ wrapSecKey c d = PrivateKey d c
 -- form.
 --
 -- The checks are those of 'Crypto.Secp256k1.secKey', which this function
--- calls. Version 2.0.0 of the binding checks the range. Earlier versions only
--- checked the length, and this package requires 2.0.0 or later.
+-- calls.
 decodeSecKey :: ByteString -> Maybe SecKey
 decodeSecKey = secKey
 

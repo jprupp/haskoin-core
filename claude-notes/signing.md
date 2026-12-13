@@ -17,7 +17,7 @@ The signer and the verifier of whole transactions: `signTx`, `signInput`,
 - `signTx` signs each input on its input script and witness stack
   (`signSpend`, `spendInput`, `taprootKeyWitness`) and puts the transaction
   together once. `signInput`, `buildInput` and `signTaprootInput` run the
-  same code for one input. A wrong number of stacks is told last, as before.
+  same code for one input. A wrong number of stacks is told last.
 - The timed tests, 1000 inputs and 200,000 outputs in under eight seconds
   for each caller: `sharedHashesCostSpec` of `TaprootSpec.hs` (Taproot) and
   of `TransactionSpec.hs` (SegWit version 0 and Bitcoin Cash). The outputs
@@ -25,7 +25,7 @@ The signer and the verifier of whole transactions: `signTx`, `signInput`,
 - To see the timed tests fail: `(txSigHashes hashes.tx).hashOutputs` for
   each hash in `txSigHashCashTokenWith`, and in `taprootSigHashWith` the
   five hashes again from `hashes.inputs` and `hashes.outputs`. The run
-  takes 6 minutes with `stack test`: the fixtures are built untimed.
+  takes 6 minutes: the fixtures are built untimed.
 - `mergeTxs` merges each input on its input scripts (`mergeScripts`, with
   `txSigHashes` of the first transaction) and puts the transaction together
   once. `mergeTxInput` runs `mergeScripts` for one input. Its timed test is

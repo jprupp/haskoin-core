@@ -53,7 +53,7 @@ textToFingerprint t = do
   S.decode bs
 
 instance Show Fingerprint where
-  show = show . Text.unpack . encodeHex . S.encode
+  show = show . Text.unpack . fingerprintToText
 
 instance Read Fingerprint where
   readPrec = readPrec >>= either fail pure . textToFingerprint

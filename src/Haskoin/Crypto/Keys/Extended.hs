@@ -234,7 +234,7 @@ data XPrvKey = XPrvKey
 -- use 'xPrvExport' and 'xPrvImport' to write a key out and read it back.
 --
 -- The @key@ field is a 'SecKey', whose own 'Show' instance prints
--- @SecKey \<redacted\>@ since secp256k1-haskell 3.0.0, so showing that field
+-- @SecKey \<redacted\>@, so showing that field
 -- by itself does not reveal the secret either.
 instance Show XPrvKey where
   showsPrec d k =

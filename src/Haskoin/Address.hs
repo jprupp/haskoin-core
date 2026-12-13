@@ -327,8 +327,8 @@ instance Serial Address where
       checked kind = maybe (fail ("Invalid " <> kind <> " address")) return
   {-# INLINEABLE deserialize #-}
 
--- | Write bytes behind their length. The length is a 64-bit word to stay
--- compatible with data serialized by earlier versions.
+-- | Write bytes behind their length. The length is a 64-bit word, as the
+-- serialisation format fixes.
 putSized :: (MonadPut m) => ByteString -> m ()
 putSized d = do
   putWord64be (fromIntegral (B.length d))
