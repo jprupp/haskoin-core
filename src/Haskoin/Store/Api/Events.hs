@@ -78,8 +78,8 @@ data EventsRequest = EventsRequest
     derive :: ![DeriveType],
     -- | a Bloom filter in hexadecimal
     filter :: !(Maybe Text),
-    -- | its number of hash functions, its tweak and its flags; zero when
-    -- left out
+    -- | its number of hash functions, its tweak and its flags; all three
+    -- are required with a filter, and a filter lacking one is refused
     functions :: !(Maybe Word32),
     tweak :: !(Maybe Word32),
     flags :: !(Maybe Word32)

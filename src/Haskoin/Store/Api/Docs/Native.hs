@@ -2251,8 +2251,8 @@ getEventStreamFilterDoc =
   ParamText
     { about =
         prose
-          [ "Bloom filter to start with, in hex, with `functions`, and `tweak`",
-            "and `flags` when they are not 0."
+          [ "Bloom filter to start with, in hex. `functions`, `tweak` and",
+            "`flags` are all required with it: a filter lacking one is refused."
           ]
     }
 
