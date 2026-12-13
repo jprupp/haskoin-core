@@ -16,15 +16,15 @@ packages:
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
-    commit: caee565030806ffa43ab918b87575a5296a84a5e
+    commit: f3593f2828694b81274980274b362e86ddd91a28
     git: https://github.com/jprupp/testbed.git
     name: testbed
     pantry-tree:
-      sha256: f186cb969f5a6d8d08fd499a8359c95454d5683914375ece24d8c288c70651e7
-      size: 1781
-    version: 0.1.0
+      sha256: 6de1e1c5c0ceb994f3609e9064011ae1a78a66450c87cdbfb460e761c32e662b
+      size: 1782
+    version: 0.2.0
   original:
-    commit: caee565030806ffa43ab918b87575a5296a84a5e
+    commit: f3593f2828694b81274980274b362e86ddd91a28
     git: https://github.com/jprupp/testbed.git
 - completed:
     commit: ecf9999aa5687b0750b343c04104128814e901d2

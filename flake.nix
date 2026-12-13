@@ -26,7 +26,7 @@
     # testbed is not on Hackage yet: this commit, which stack.yaml pins
     # too, stands in for it (the test suite only)
     testbed = {
-      url = "github:jprupp/testbed/caee565030806ffa43ab918b87575a5296a84a5e";
+      url = "github:jprupp/testbed/f3593f2828694b81274980274b362e86ddd91a28";
       flake = false;
     };
     # for the test suite only

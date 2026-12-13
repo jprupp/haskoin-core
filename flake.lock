@@ -45,17 +45,17 @@
     "testbed": {
       "flake": false,
       "locked": {
-        "lastModified": 1797190334,
-        "narHash": "sha256-0Nvyh2en7oYe7ibFCoHs6LIUGKV2OygejEIUH0ZTIaE=",
+        "lastModified": 1797193110,
+        "narHash": "sha256-cR9H3oIbl4PEf0ijXzTU6Zbu5VfU0jeMpx1WlffzM/w=",
         "owner": "jprupp",
         "repo": "testbed",
-        "rev": "caee565030806ffa43ab918b87575a5296a84a5e",
+        "rev": "f3593f2828694b81274980274b362e86ddd91a28",
         "type": "github"
       },
       "original": {
         "owner": "jprupp",
         "repo": "testbed",
-        "rev": "caee565030806ffa43ab918b87575a5296a84a5e",
+        "rev": "f3593f2828694b81274980274b362e86ddd91a28",
         "type": "github"
       }
     },
