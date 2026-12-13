@@ -180,7 +180,6 @@ module Haskoin.Store.Data
     BinfoBlock (..),
     binfoBlockHead,
     binfoBlockWithTxs,
-    toBinfoBlock,
     BinfoTx (..),
     toBinfoTx,
     toBinfoTxSimple,
@@ -199,7 +198,6 @@ module Haskoin.Store.Data
     parseBinfoDate,
     BinfoHeader (..),
     BinfoMempool (..),
-    BinfoBlockInfos (..),
   )
 where
 
@@ -4439,28 +4437,6 @@ instance MarshalJSON Network BinfoUnspents where
       us <- mapM (unmarshalValue net) =<< o .: "unspent_outputs"
       return (BinfoUnspents us)
 
--- | Block in the Blockchain.info format, from its data, its transactions and the hashes of its children.
-toBinfoBlock :: BlockData -> [BinfoTx] -> [BlockHash] -> BinfoBlock
-toBinfoBlock b transactions next_blocks =
-  BinfoBlock
-    { hash = headerHash b.header,
-      version = b.header.version,
-      prev = b.header.prev,
-      merkle = b.header.merkle,
-      timestamp = b.header.timestamp,
-      bits = b.header.bits,
-      next = next_blocks,
-      fee = b.fee,
-      nonce = b.header.nonce,
-      ntx = fromIntegral (length transactions),
-      size = b.size,
-      index = b.height,
-      main = b.main,
-      height = b.height,
-      weight = b.weight,
-      txs = transactions
-    }
-
 -- | Block in the Blockchain.info format.
 data BinfoBlock = BinfoBlock
   { -- | block hash
@@ -5568,21 +5544,6 @@ instance MarshalJSON Network BinfoMempool where
   unmarshalValue net =
     A.withObject "BinfoMempool" $ \o ->
       BinfoMempool <$> (mapM (unmarshalValue net) =<< o .: "txs")
-
--- | List of short block information.
-newtype BinfoBlockInfos = BinfoBlockInfos {get :: [BinfoBlockInfo]}
-  deriving stock (Eq, Show, Generic)
-  deriving anyclass (NFData)
-
-instance ToJSON BinfoBlockInfos where
-  toJSON b = A.object ["blocks" .= b.get]
-  toEncoding b =
-    A.pairs $ A.pair "blocks" $ A.list toEncoding b.get
-
-instance FromJSON BinfoBlockInfos where
-  parseJSON =
-    A.withObject "BinfoBlockInfos" $ \o ->
-      BinfoBlockInfos <$> o .: "blocks"
 
 -- | The JSON of an address that the API writes in a field that must have
 -- one: its text on the network, or @null@ for an address that has none there.

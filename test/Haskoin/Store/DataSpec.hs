@@ -88,7 +88,6 @@ spec = do
     jsonLaws (arbitrary :: Gen BinfoShortBal)
     jsonLaws (arbitrary :: Gen BinfoHistory)
     jsonLaws (arbitrary :: Gen BinfoHeader)
-    jsonLaws (arbitrary :: Gen BinfoBlockInfos)
 
   -- Balance, Unspent, StoreInput, StoreOutput and the inputs and outputs of
   -- BinfoTx are encoded through their own instances inside these.

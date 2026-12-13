@@ -667,6 +667,3 @@ instance Arbitrary BinfoHeader where
 arbitraryBinfoMempool :: Network -> Gen BinfoMempool
 arbitraryBinfoMempool net =
   BinfoMempool <$> small (arbitraryBinfoTx net)
-
-instance Arbitrary BinfoBlockInfos where
-  arbitrary = BinfoBlockInfos <$> small arbitrary
