@@ -1,7 +1,7 @@
 # The data formats and the client of Haskoin Store
 
 `Haskoin.Store.Data`, `Haskoin.Store.WebCommon`, the client `Haskoin.Store.Api.Client` and their specs
-(`test/Haskoin/Store/`). `Haskoin.Store.WebClient` is being retired: write new code on the Api client.
+(`test/Haskoin/Store/`).
 
 ## Language
 

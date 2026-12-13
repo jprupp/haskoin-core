@@ -113,7 +113,8 @@ With Cabal, add `base`, `bytes` (to serialize values with `runPutS` and `seriali
 `build-depends`, and run `cabal update` first: Haskoin Core needs a recent secp256k1-haskell, and a stale package
 index makes the build fail with a dependency error.
 
-Haskoin Core is not in Stackage, so with Stack add it to `stack.yaml` as an extra dependency. Use the
+Haskoin Core and [warpy](https://github.com/jprupp/warpy) are not in Stackage, and Haskoin Core needs a newer
+secp256k1-haskell than Stackage has, so with Stack add the three to `stack.yaml` as extra dependencies. Use the
 [latest version from Hackage](https://hackage.haskell.org/package/haskoin-core).
 
 ```yaml
@@ -121,6 +122,7 @@ resolver: nightly-2026-10-28
 extra-deps:
   - haskoin-core-4.0.0
   - secp256k1-haskell-3.1.2
+  - warpy-0.1.0
 ```
 
 ### With Nix
@@ -223,7 +225,6 @@ print (map (.value) btc.genesisTx.outputs)
 -- => [5000000000]
 ```
 
-
 Many records share field names. `Tx` and `Psbt` both have `inputs`, for example.
 To update such a field, import the module qualified and name the field through
 it, as the [PSBT example](#psbt) does.
@@ -274,7 +275,7 @@ and `decodeTx` does the same for a transaction. `runGetS deserialize` reads a
 value from the start of the bytes and ignores the rest.
 
 `decodeTx` reads a transaction as Bitcoin Core reads one from a peer: a zero after the version is the marker of
-BIP 144, and not an input count. `decodeLegacyTx` reads the old format only.
+BIP-144, and not an input count. `decodeLegacyTx` reads the old format only.
 
 `encodeSerial` and `decodeSerial` are the fastest way to write and read a value: they use one buffer of the exact
 length. Keep `runPutS (serialize x)` and `runGetS deserialize` for a value that is part of a longer stream.
@@ -301,7 +302,7 @@ field of the same name is in scope, and `import Data.Bytes.Put (runPutS)` with `
 Generate entropy with a cryptographic source, such as `getEntropy` of the
 [entropy](https://hackage.haskell.org/package/entropy) package. `toMnemonic` turns 16 bytes of it into 12 words and
 32 bytes into 24; `mnemonicToSeed passphrase words` checks the words and the checksum and gives the 64-byte seed
-(use "" for no passphrase), and `fromMnemonic` gives the entropy back. 
+(use "" for no passphrase), and `fromMnemonic` gives the entropy back.
 
 ```haskell
 -- decodeSecKey refuses zero and values at or above the curve order.
@@ -498,7 +499,7 @@ they count 72 bytes per signature. See `InputKind` and `OutputKind` in `Haskoin.
 
 ### PSBT
 
-Use a PSBT (a partially signed transaction, BIP 174) when several parties or devices sign a transaction.
+Use a PSBT (a partially signed transaction, BIP-174) when several parties or devices sign a transaction.
 This example continues the one in [Building and signing](#building-and-signing-a-transaction).
 
 ```haskell
@@ -582,7 +583,7 @@ path spends. `signPsbt` also signs a script path when the leaf is a single key
 check, `<key> OP_CHECKSIG`. For other scripts, build the witness yourself with
 `taprootSigHash` and `encodeTaprootWitness`. To compute the digest of each input,
 take the hashes that the inputs share once with `taprootTxHashes`, and each digest with
-`taprootSigHashWith`. `checkTapTree` tells whether BIP 341 lets every leaf of a tree be
+`taprootSigHashWith`. `checkTapTree` tells whether BIP-341 lets every leaf of a tree be
 spent; `taprootOutputKey` and `taprootScriptOutput` give `Left` for a tree that it refuses.
 
 ### Bitcoin Cash
@@ -613,7 +614,7 @@ print (addrToText bch (xPubWitnessAddr (deriveXPubKey key)))
   and its coins are not signed or verified here.
 - **Signing.** `signTx` sets the fork id flag of the signature hash when the network needs it. Pass
   `sigHashAll` as usual. `signPsbt` does the same, but the PSBT that Bitcoin Cash Node itself writes
-  holds its coins in another form than BIP 174, and `decodePsbt` refuses it: see `Haskoin.Transaction.Psbt`.
+  holds its coins in another form than BIP-174, and `decodePsbt` refuses it: see `Haskoin.Transaction.Psbt`.
 - **Encoding rules.** Bitcoin Cash applies to every block three rules that Bitcoin applies only to the
   transactions it relays: a low S in an ECDSA signature, a compressed or uncompressed key, and the shortest
   push for each item of an input script. `verifyStdTx` and `judgeInputs` verify no input that breaks one, on
@@ -679,7 +680,7 @@ print (buildMerkleRoot (map txHash (genesisBlock btc).txs) == Right btc.genesisH
 ```
 
 Blocks and headers are data here: their types, serialization, JSON and hashes,
-the compact form of a target (`decodeCompact`, `encodeCompact`), and the
+the compact form of a target (`decodeCompact`), and the
 Merkle root of the transactions of a block (`buildMerkleRoot`), which refuses
 a mutated tree, as Bitcoin Core does. The library keeps no chain of headers and
 checks no proof of work: a program that needs a chain asks a node for it.
@@ -764,7 +765,6 @@ leaves the mempool. A client may be set to recover from a busy store (`recovery`
 fit but a check is degraded, `h.text` for people, and `h.checks`. The header of `Haskoin.Store.Data` has the
 rules for clients. The JSON of every type, for a client in another language, is in
 [`swagger.yaml`](https://github.com/jprupp/haskoin-store/blob/master/swagger.yaml) in the haskoin-store repository.
-
 
 On Bitcoin Cash an output can hold tokens: `scriptTokens net script` reads them from the script of a
 `StoreOutput`, a `StoreInput` or an `Unspent`, and the token requests are `GetAddrTokens`, `GetTokenHolders`,

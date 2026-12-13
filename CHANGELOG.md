@@ -131,8 +131,7 @@ raised an error for an address with no text on the network: write
   `Hash256` of BIP 340.
 - `hash2` of `Haskoin.Block.Merkle` is `doubleSHA256Pair` of
   `Haskoin.Crypto.Hash`.
-- `integerToBS` takes a `Natural`; `getBits` and `encodeCompact` give
-  `Maybe`; `SerialBox` asks for `Serialize` and `Binary` instances besides
+- `integerToBS` takes a `Natural`; `getBits` gives `Maybe`; `SerialBox` asks for `Serialize` and `Binary` instances besides
   `Serial`.
 
 **The JSON readers of the store's data refuse a missing field.** The
@@ -202,8 +201,12 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
 - **`/dbstats` answers JSON**, a `DbStats` (request `GetDbStats`), in place
   of text.
 - **The client is `Haskoin.Store.Api.Client`.** `Haskoin.Store.WebClient`
-  and the class layer of `Haskoin.Store.WebCommon` (`ApiResource`,
-  `apiCall`, `apiEvents` and the rest) are gone; the request types stay.
+  and the class layer of `Haskoin.Store.WebCommon` are gone: `ApiConfig`,
+  `apiCall`, `apiBatch`, `apiClient`, `apiEvents`, `apiEventsAfter`,
+  `toExcept`, `StoreRequest`, `Batchable`, the classes `ApiResource` and
+  `ApiResponse`, the types `PostBox` and `ParamBox`, and the helpers `<:>`,
+  `<+>`, `<++>`, `fill`, `noDefBox`, `asProxy`, `queryPath`, `pathEncodes`
+  and `paramLabel`. The request types stay.
 - **`/blockchain/multiaddr` writes legacy addresses** on every network.
 - **The JSON parser of `TokenBalance` reads its amounts exactly.**
 
@@ -261,15 +264,6 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   `arbitraryMulSigSHInputC`, `arbitraryMulSigSHInputFull`,
   `arbitraryAddrOnlyTx`, `arbitraryAddrOnlyTxIn`, `arbitraryBSS1`,
   `arbitraryBSSn`, `arbitraryNetAddress` and `arbitraryUTCTime`.
-- **`Haskoin.Store.WebClient` and the class layer of
-  `Haskoin.Store.WebCommon`**, brought in from haskoin-store-data and
-  retired: `ApiConfig`, `apiCall`, `apiBatch`, `apiClient`, `apiEvents`,
-  `apiEventsAfter`, `toExcept`, `StoreRequest`, `Batchable`, the classes
-  `ApiResource` and `ApiResponse`, the types `PostBox` and `ParamBox`, and
-  the helpers `<:>`, `<+>`, `<++>`, `fill`, `noDefBox`, `asProxy`,
-  `queryPath`, `pathEncodes` and `paramLabel`. Use
-  `Haskoin.Store.Api.Client`; the request types stay in
-  `Haskoin.Store.WebCommon`.
 - `computeSubsidy` (`Haskoin.Network.Data`): `Haskoin.Network.Ticks.blockSubsidy`
   with `Nothing` for the switch gives the same subsidy.
 - The field `defaultPort` of `Network`: it served the peer-to-peer

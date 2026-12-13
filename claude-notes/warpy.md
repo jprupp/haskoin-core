@@ -15,11 +15,11 @@ on warpy. The OpenAPI documents are in `api-endpoints.md`.
 
 ## Parameters
 
-- The text a codec must read is what the store's server gives `parseParam`:
-  `parseParam net . T.splitOn ","` (`paramOptional`, `paramCapture` in
-  haskoin-store's `Web.hs`); the client joins `encodeParam` with commas. So
-  an empty list goes out as `""` and is refused: a round trip of a list must
-  go through the joined text, not `encodeParam >>= parseParam`.
+- `ParamsSpec` checks each codec against the `Param` class of `WebCommon.hs`:
+  a codec reads what `parseParam net . T.splitOn ","` reads, and renders the
+  pieces of `encodeParam` joined with commas. So an empty list goes out as
+  `""` and is refused: a round trip of a list must go through the joined
+  text, not `encodeParam >>= parseParam`.
 - Where `encodeParam` is `Nothing` a codec's `refuse` gives the reason, and
   `render` must still be total. `commaList` also refuses `[]`, which
   `encodeParam` writes as `""`: `renders` of `ParamsSpec.hs` allows that.
