@@ -171,7 +171,6 @@ library
       Haskoin.Transaction.Builder.Sign
       Haskoin.Transaction.Common
       Haskoin.Transaction.Genesis
-      Haskoin.Transaction.Judge
       Haskoin.Transaction.Psbt
       Haskoin.Transaction.Segwit
       Haskoin.Transaction.Taproot

@@ -1424,6 +1424,7 @@ the kernel. Where you fed the context several parts, join them first.
   and `tokenAmountSchema` and `tokenDataSchema` (`Haskoin.Store.Api.Json`).
 - `arbitraryNetAddress` (`Haskoin.Util.Arbitrary.Address`): nothing used it.
 - **`Haskoin.Store.WebClient` and the class layer of `Haskoin.Store.WebCommon`**, brought in from haskoin-store-data and retired: `ApiConfig`, `apiCall`, `apiBatch`, `apiClient`, `apiEvents`, `apiEventsAfter`, `toExcept`, `StoreRequest`, `Batchable`, the classes `ApiResource` and `ApiResponse`, the types `PostBox` and `ParamBox`, and the helpers `<:>`, `<+>`, `<++>`, `fill`, `noDefBox`, `asProxy`, `queryPath`, `pathEncodes` and `paramLabel`. Use `Haskoin.Store.Api.Client`; the request types stay in `Haskoin.Store.WebCommon`.
+- `Haskoin.Transaction.Judge`, whose one name left, `maxTxSize`, is now in `Haskoin.Transaction.Builder` (and so in `Haskoin.Transaction`).
 
 ## [3.0.1] - 2026-11-30
 

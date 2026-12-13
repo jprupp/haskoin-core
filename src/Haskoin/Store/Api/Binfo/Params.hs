@@ -26,14 +26,12 @@ module Haskoin.Store.Api.Binfo.Params
     natCodec,
 
     -- * Addresses and keys
-    binfoAddrCodec,
     binfoAddrsCodec,
     hash160Codec,
     pubKeyCodec,
 
     -- * Blocks and transactions
     binfoTxIdCodec,
-    binfoBlockIdCodec,
 
     -- * The rest
     binfoFilterCodec,

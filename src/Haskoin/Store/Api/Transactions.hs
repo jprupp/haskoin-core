@@ -74,7 +74,7 @@ import Haskoin.Store.Api.Json
 import Haskoin.Store.Data (GenericResult, RawResult, Transaction)
 import Haskoin.Store.WebCommon
 import Haskoin.Transaction (Tx (..), TxHash, hexToTxHash)
-import Haskoin.Transaction.Judge (maxTxSize)
+import Haskoin.Transaction.Builder (maxTxSize)
 import Haskoin.Util (decodeHex, encodeHex)
 import Network.HTTP.Types (status200, status202)
 import Warpy.Endpoint (Endpoint, alsoPost, get, post)
