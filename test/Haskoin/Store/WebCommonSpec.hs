@@ -8,17 +8,14 @@
 module Haskoin.Store.WebCommonSpec (spec) where
 
 import Chains
-import Data.Aeson qualified as A
-import Data.Aeson.Types qualified as A
 import Data.ByteString qualified as B
-import Data.Maybe (fromJust)
 import Data.Proxy (Proxy (..))
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Word (Word64)
 import Haskoin
-import Haskoin.Store.Data (DbStats, DeriveType (..), SerialList (..), TxRef)
-import Haskoin.Store.Gen (arbitraryDeriveType, arbitraryTransaction)
+import Haskoin.Store.Data (DeriveType (..))
+import Haskoin.Store.Gen (arbitraryDeriveType)
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
 import Test.Hspec
@@ -44,19 +41,6 @@ spec = do
     roundTrip (const (listOf arbitraryBlockHash))
     roundTrip (const (listOf arbitraryTxHash))
 
-  -- the client reads what the server writes: lists in the JSON of the
-  -- network, and the rest in plain JSON
-  describe "Responses" $ do
-    prop "a list of transactions" . eachChain $ \net ->
-      forAll (listOf (arbitraryTransaction net)) $ \xs ->
-        A.parseEither (parseResponse net) (A.toJSON (map (marshalValue net) xs))
-          === Right (SerialList xs)
-    prop "a list of references" . forAll (listOf arbitrary) $ \xs ->
-      A.parseEither (parseResponse btc) (A.toJSON (xs :: [TxRef]))
-        === Right (SerialList xs)
-    prop "the state of the database" . forAll arbitrary $ \x ->
-      A.parseEither (parseResponse btc) (A.toJSON (x :: DbStats)) === Right x
-
   describe "Start of a page" $ do
     it "is a transaction hash, a height up to 1230768000, or a later time" $ do
       parse ["1230768000"] `shouldBe` Just (StartParamHeight 1230768000)
@@ -79,24 +63,6 @@ spec = do
       encodeParam btc DeriveP2TR `shouldBe` Just ["taproot"]
       parseParam btc ["taproot"] `shouldBe` Just DeriveP2TR
       parseParam bch ["taproot"] `shouldBe` (Nothing :: Maybe DeriveType)
-
-  describe "Paths" $ do
-    let addr = fromJust (textToAddr btc "1111111111111111111114oLvT2")
-        path :: (ApiResource a b) => a -> String
-        path = cs . queryPath btc
-    it "of a block" $ do
-      path (GetBlockBest (NoTx False)) `shouldBe` "/block/best"
-      path (GetBlockHeight (HeightParam 5) (NoTx False)) `shouldBe` "/block/height/5"
-    it "of a transaction" $
-      path (GetTx z) `shouldBe` "/transaction/" <> cs (txHashToHex z)
-    it "of the state of the database" $
-      path GetDbStats `shouldBe` "/dbstats"
-    it "of an address" $
-      path (GetAddrBalance addr) `shouldBe` "/address/1111111111111111111114oLvT2/balance"
-    prop "of an xpub" $
-      forAll (arbitraryXPubKey) $ \x ->
-        path (GetXPubBalances x DeriveNormal (NoCache False))
-          `shouldBe` "/xpub/" <> cs (xPubExport btc x) <> "/balances"
   where
     z = TxHash (sha256 B.empty)
     parse = parseParam btc :: [Text] -> Maybe StartParam

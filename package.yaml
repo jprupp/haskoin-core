@@ -153,7 +153,7 @@ tests:
       - process >= 1.6
       - http-types >= 0.12
       # a server of the endpoints with canned answers, on a Unix socket, for
-      # the specs of the clients (Haskoin.Store.Api.Client, WebClient)
+      # the specs of the client (Haskoin.Store.Api.Client)
       - warpy-server >= 0.1.0
       - warp >= 3.4
       - wai >= 3.2

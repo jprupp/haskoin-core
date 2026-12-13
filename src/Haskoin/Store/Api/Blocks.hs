@@ -15,8 +15,7 @@
 -- The endpoints of the blocks of the API of Haskoin Store, as values of
 -- warpy: blocks by hash, height and time, the best and the latest blocks,
 -- and their serialized form. Their inputs are the request types of
--- "Haskoin.Store.WebCommon", which the store's client sends today, so that
--- a program moves from one client to the other without new types.
+-- "Haskoin.Store.WebCommon".
 --
 -- The endpoints whose answers hold addresses or depend on SegWit are
 -- functions of the network, as the codecs of their answers are.

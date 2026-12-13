@@ -24,20 +24,26 @@ import Data.Bytes.Get (runGetS)
 import Data.Bytes.Serial (deserialize)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.IntMap qualified as IntMap
-import Data.List (isInfixOf, isPrefixOf)
+import Data.List (isInfixOf)
 import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Haskoin
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
-import Haskoin.Store.WebClient
+import Haskoin.Store.Api.Addresses (getAddrBalance)
+import Haskoin.Store.Api.Client
+import Haskoin.Store.Api.Errors (ApiError (..))
+import Haskoin.Store.Api.Events (noEvents)
+import Haskoin.Store.Api.Transactions (getTxs)
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
+import Network.HTTP.Types (status404, status502)
 import Network.Socket qualified as S
 import Network.Socket.ByteString qualified as S
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 import Test.QuickCheck (generate)
+import Warpy.Error (Failure (..))
 
 -- | Change a field of an object.
 with :: A.Key -> A.Value -> A.Value -> A.Value
@@ -50,7 +56,7 @@ failed = either (const True) (const False)
 -- | A server on a Unix socket of a folder of its own that answers one
 -- request with these pieces, a moment apart, and closes. The action is given
 -- a client of it, for a network.
-serving :: [B.ByteString] -> ((Network -> ApiConfig) -> IO a) -> IO a
+serving :: [B.ByteString] -> ((Network -> IO StoreClient) -> IO a) -> IO a
 serving pieces go =
   withSystemTempDirectory "haskoin-store-" $ \dir -> do
     let path = dir <> "/server.sock"
@@ -60,7 +66,7 @@ serving pieces go =
         void (S.recv conn 65536)
         forM_ pieces $ \piece -> S.sendAll conn piece >> threadDelay 50000
         S.close conn
-      go (\n -> ApiConfig n "http://localhost/" (Just path))
+      go (clientAt path)
   where
     open path = do
       sock <- S.socket S.AF_UNIX S.Stream S.defaultProtocol
@@ -70,10 +76,16 @@ serving pieces go =
 
 -- | A client of a server that is not there: a Unix socket in a folder of
 -- its own, that nothing listens on.
-nowhere :: ((Network -> ApiConfig) -> IO a) -> IO a
+nowhere :: ((Network -> IO StoreClient) -> IO a) -> IO a
 nowhere go =
   withSystemTempDirectory "haskoin-store-" $ \dir ->
-    go (\n -> ApiConfig n "http://localhost/" (Just (dir <> "/nothing.sock")))
+    go (clientAt (dir <> "/nothing.sock"))
+
+-- | A client of the store on a network that talks through a Unix socket.
+clientAt :: FilePath -> Network -> IO StoreClient
+clientAt path net =
+  newStoreClient (storeConfig net "http://localhost/") {socket = Just path}
+    >>= either (fail . show) return
 
 -- | The head of a response whose body comes in chunks.
 chunked :: B.ByteString -> B.ByteString
@@ -161,25 +173,30 @@ spec = do
 
   describe "Client" $ do
     let segwit = fromJust (textToAddr btc "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
-        reason (Left (StringError why)) = why
-        reason _ = ""
-    it "answers an error for an address that the network cannot write" $
-      nowhere $
-        \conf -> apiCall (conf bch) (GetAddrBalance segwit) `shouldReturn` Left (UserError "Invalid Param")
-    it "answers an error, and throws nothing, when there is no server" $ nowhere $ \conf -> do
-      r <- apiCall (conf btc) (GetAddrBalance segwit)
-      reason r `shouldSatisfy` ("Could not reach the server" `isPrefixOf`)
-      e <- apiEvents (conf btc) (\_ -> return True)
-      reason e `shouldSatisfy` ("Could not reach the server" `isPrefixOf`)
+        balance sc = storeCall sc (getAddrBalance sc.network) (GetAddrBalance segwit)
+        unreached (Left (Unreachable _)) = True
+        unreached _ = False
+    it "fails an address that the network cannot write, before it sends anything" $
+      nowhere $ \conf -> do
+        sc <- conf bch
+        r <- balance sc
+        r `shouldSatisfy` \case Left (Unwritable _ _) -> True; _ -> False
+    it "answers a failure, and throws nothing, when there is no server" $ nowhere $ \conf -> do
+      sc <- conf btc
+      r <- balance sc
+      r `shouldSatisfy` unreached
+      e <- storeEventLines sc noEvents (\_ -> return True)
+      e `shouldSatisfy` unreached
     it "ends a batch of size zero" $ nowhere $ \conf -> do
-      r <- apiBatch 0 (conf btc) (GetTxs [TxHash (sha256 ("a" :: B.ByteString))])
-      reason r `shouldSatisfy` ("Could not reach the server" `isPrefixOf`)
+      sc <- conf btc
+      r <- storeBatch sc 0 (getTxs sc.network) (GetTxs [TxHash (sha256 ("a" :: B.ByteString))])
+      r `shouldSatisfy` unreached
     it "reads an error that comes in pieces" $ do
       let body = BL.toStrict (A.encode ThingNotFound)
           (one, two) = B.splitAt 10 body
       r <- serving [chunked "404 Not Found", chunk one, chunk two, "0\r\n\r\n"] $ \conf ->
-        apiCall (conf btc) (GetAddrBalance segwit)
-      r `shouldBe` Left ThingNotFound
+        conf btc >>= balance
+      r `shouldBe` Left (Refused status404 (ApiExcept ThingNotFound))
     it "says the status and the start of an answer that is not from the server" $ do
       let page = "<html>Bad Gateway</html>"
           answer =
@@ -187,8 +204,8 @@ spec = do
               <> C.pack (show (B.length page))
               <> "\r\n\r\n"
               <> page
-      r <- serving [answer] $ \conf -> apiCall (conf btc) (GetAddrBalance segwit)
-      r `shouldBe` Left (StringError "HTTP 502: <html>Bad Gateway</html>")
+      r <- serving [answer] $ \conf -> conf btc >>= balance
+      r `shouldBe` Left (Unexpected status502 (BL.fromStrict page))
     it "goes on after a line of events that it does not know" $ do
       let one = TxHash (sha256 ("one" :: B.ByteString))
           two = TxHash (sha256 ("two" :: B.ByteString))
@@ -201,6 +218,8 @@ spec = do
           chunk end,
           "0\r\n\r\n"
         ]
-        $ \conf -> apiEvents (conf btc) (\e -> modifyIORef' heard (<> [e]) >> return True)
+        $ \conf -> do
+          sc <- conf btc
+          storeEventLines sc noEvents (\e -> modifyIORef' heard (<> [e]) >> return True)
       r `shouldBe` Right ()
       readIORef heard `shouldReturn` [EventTx one, EventTx two]

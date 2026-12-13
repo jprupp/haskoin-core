@@ -165,7 +165,6 @@ library
       Haskoin.Store.Api.Transactions
       Haskoin.Store.Api.XPubs
       Haskoin.Store.Data
-      Haskoin.Store.WebClient
       Haskoin.Store.WebCommon
       Haskoin.Transaction
       Haskoin.Transaction.Builder

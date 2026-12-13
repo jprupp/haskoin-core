@@ -34,9 +34,8 @@
 -- * __Lists and raw blocks read in parts__: an endpoint that answers a
 --   list, or a raw block, is a t'Warpy.Stream.Stream', and 'storeCall'
 --   does not compile on it. 'storeEach' hands its items to a function one
---   at a time, 'storeWith' gives an action that reads the next one, both
---   in the memory of one item, however long the answer; 'storeStrict'
---   reads it whole, at the cost of its length, within the client's bound
+--   at a time, in the memory of one item, however long the answer;
+--   'storeStrict' reads it whole, at the cost of its length, within the client's bound
 --   on an answer; 'storeStrictChoice' the same of a block of
 --   Blockchain.info, a stream in JSON or in hexadecimal as asked.
 --
@@ -60,9 +59,6 @@
 -- @
 -- Right store <- 'newStoreClient' ('storeConfig' bch url) {recovery = Just 'defaultRecovery'}
 -- @
---
--- "Haskoin.Store.WebClient" is a layer over this one, kept for compatibility,
--- with functions and an error type of its own.
 module Haskoin.Store.Api.Client
   ( -- * Clients of a store
     StoreConfig (..),
@@ -74,7 +70,6 @@ module Haskoin.Store.Api.Client
 
     -- * Lists and raw blocks, read in parts
     storeEach,
-    storeWith,
     storeStrict,
     storeStrictChoice,
 
@@ -128,8 +123,6 @@ import Warpy.Client
     defaultTransportSettings,
     newTransport,
     unixTransport,
-    withCall,
-    withCallWith,
   )
 import Warpy.Endpoint (Endpoint, get)
 import Warpy.Error (Failure)
@@ -230,11 +223,6 @@ storeCall sc = maybe call callWith sc.recovering sc.client
 -- recovery. A raw block comes as parts of its bytes.
 storeEach :: StoreClient -> Endpoint i (Stream a) -> i -> (a -> IO Bool) -> IO (Either StoreFailure ())
 storeEach sc = maybe callEach callEachWith sc.recovering sc.client
-
--- | Read a stream with an action that gives its next item, 'Nothing' at its
--- end: 'withCall', or 'withCallWith' with the client's recovery.
-storeWith :: StoreClient -> Endpoint i (Stream a) -> i -> (IO (Maybe a) -> IO r) -> IO (Either StoreFailure r)
-storeWith sc = maybe withCall withCallWith sc.recovering sc.client
 
 -- | Read a stream whole, its items in memory: 'callStrict', or
 -- 'callStrictWith' with the client's recovery. For a list known to be

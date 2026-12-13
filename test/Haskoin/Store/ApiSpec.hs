@@ -5,8 +5,7 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The endpoints of "Haskoin.Store.Api" against the store's client and
--- documentation: the same requests as the old client for every
--- request type it has, a server that parses back what the client renders,
+-- documentation: a server that parses back what the client renders,
 -- an OpenAPI file that validates and whose examples conform, and the same
 -- paths, methods and parameters as the store's @swagger.yaml@, but for
 -- the differences listed here with their reasons.
@@ -25,7 +24,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Time (Day (..))
 import Data.Word (Word64)
 import Data.Yaml qualified as Yaml
@@ -40,7 +38,6 @@ import Haskoin.Store.Api.Docs.Binfo qualified as BinfoDocs
 import Haskoin.Store.Api.Docs.Native qualified as NativeDocs
 import Haskoin.Store.Api.Errors (ApiError (..), storeErrors)
 import Haskoin.Store.Api.Events
-import Haskoin.Store.Api.Health
 import Haskoin.Store.Api.Mempool
 import Haskoin.Store.Api.Transactions
 import Haskoin.Store.Api.XPubs
@@ -54,7 +51,7 @@ import Haskoin.Store.Data
   )
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
-import Network.HTTP.Types (Method, hContentType, renderStdMethod)
+import Network.HTTP.Types (Method, hContentType)
 import Numeric.Natural (Natural)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -76,58 +73,7 @@ import Warpy.Tree (toValue)
 
 spec :: Spec
 spec = do
-  describe "Endpoints render the requests of the old client" $ do
-    same "GetBlockBest" getBlockBest (const (GetBlockBest <$> noTx))
-    same "GetBlockBestRaw" (const getBlockBestRaw) (const (pure GetBlockBestRaw))
-    same "GetBlockLatest" getBlockLatest (const (GetBlockLatest <$> noTx))
-    same "GetBlock" getBlock (const (GetBlock <$> arbitraryBlockHash <*> noTx))
-    same "GetBlockRaw" getBlockRaw (const (GetBlockRaw <$> arbitraryBlockHash))
-    same "GetBlocks" getBlocks (const (GetBlocks <$> listOf1 arbitraryBlockHash <*> noTx))
-    same "GetBlockHeight" getBlockHeight (const (GetBlockHeight <$> height <*> noTx))
-    same "GetBlockHeightRaw" (const getBlockHeightRaw) (const (GetBlockHeightRaw <$> height))
-    same "GetBlockTime" getBlockTime (const (GetBlockTime <$> time <*> noTx))
-    same "GetBlockTimeRaw" getBlockTimeRaw (const (GetBlockTimeRaw <$> time))
-    same "GetBlockMTP" getBlockMTP (const (GetBlockMTP <$> time <*> noTx))
-    same "GetBlockMTPRaw" getBlockMTPRaw (const (GetBlockMTPRaw <$> time))
-    same "GetBlockHeights" getBlockHeights (const (GetBlockHeights <$> heights <*> noTx))
-    same "GetTx" getTx (const (GetTx <$> arbitraryTxHash))
-    same "GetTxs" getTxs (const (GetTxs <$> listOf1 arbitraryTxHash))
-    same "GetTxRaw" getTxRaw (const (GetTxRaw <$> arbitraryTxHash))
-    same "GetTxsRaw" getTxsRaw (const (GetTxsRaw <$> listOf1 arbitraryTxHash))
-    same "GetTxsBlock" getTxsBlock (const (GetTxsBlock <$> arbitraryBlockHash))
-    same "GetTxsBlockRaw" getTxsBlockRaw (const (GetTxsBlockRaw <$> arbitraryBlockHash))
-    same "GetTxAfter" getTxAfter (const (GetTxAfter <$> arbitraryTxHash <*> height))
-    same "PostTx" postTx (\net -> PostTx <$> sendable net)
-    same "GetMempool" (const getMempool) (const (GetMempool <$> maybeOf limit <*> offset))
-    same "GetAddrTxs" (paged getAddrTxs) (const (GetAddrTxs <$> address <*> limits))
-    same "GetAddrsTxs" (paged getAddrsTxs) (const (GetAddrsTxs <$> listOf1 address <*> limits))
-    same "GetAddrTxsFull" (paged getAddrTxsFull) (const (GetAddrTxsFull <$> address <*> limits))
-    same "GetAddrsTxsFull" (paged getAddrsTxsFull) (const (GetAddrsTxsFull <$> listOf1 address <*> limits))
-    same "GetAddrBalance" getAddrBalance (const (GetAddrBalance <$> address))
-    same "GetAddrsBalance" getAddrsBalance (const (GetAddrsBalance <$> listOf1 address))
-    same "GetAddrUnspent" (paged getAddrUnspent) (const (GetAddrUnspent <$> address <*> limits))
-    same "GetAddrsUnspent" (paged getAddrsUnspent) (const (GetAddrsUnspent <$> listOf1 address <*> limits))
-    same "GetAddrTokens" getAddrTokens (const (GetAddrTokens <$> address))
-    same
-      "GetTokenHolders"
-      getTokenHolders
-      (const (GetTokenHolders <$> arbitraryTxHash <*> maybeOf limit <*> offset))
-    same "GetTokenUnspent" (paged getTokenUnspent) (const (GetTokenUnspent <$> arbitraryTxHash <*> limits))
-    same "GetTokenTxs" (const (getTokenTxs unknownLimits)) (const (GetTokenTxs <$> arbitraryTxHash <*> limits))
-    same "GetXPub" getXPub (const (GetXPub <$> arbitraryXPubKey <*> derive <*> noCache))
-    same "GetXPubTxs" (paged getXPubTxs) (const (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits <*> noCache))
-    same
-      "GetXPubTxsFull"
-      (paged getXPubTxsFull)
-      (const (GetXPubTxsFull <$> arbitraryXPubKey <*> derive <*> limits <*> noCache))
-    same "GetXPubBalances" getXPubBalances (const (GetXPubBalances <$> arbitraryXPubKey <*> derive <*> noCache))
-    same
-      "GetXPubUnspent"
-      (paged getXPubUnspent)
-      (const (GetXPubUnspent <$> arbitraryXPubKey <*> derive <*> limits <*> noCache))
-    same "DelCachedXPub" delCachedXPub (const (DelCachedXPub <$> arbitraryXPubKey <*> derive))
-    same "GetHealth" (const getHealth) (const (pure GetHealth))
-    same "GetDbStats" (const getDbStats) (const (pure GetDbStats))
+  describe "Events" $ do
     it "the events endpoint, as a request for every event" $
       forM_' chains $ \net ->
         new (getEvents net) noEvents `shouldBe` Right ("GET", "/events", [])
@@ -424,37 +370,12 @@ operationsOf doc =
     at (k : ks) (Object o) = KeyMap.lookup (Key.fromText k) o >>= at ks
     at _ _ = Nothing
 
--- | The method, path and query that the old client sends for a request,
--- or 'Nothing' where it answers an error instead.
-old :: (ApiResource a b) => Network -> a -> Maybe (Method, Text, [(Text, Text)])
-old net a
-  | not (pathEncodes net a) = Nothing
-  | otherwise = do
-      qs <- mapM (\(ParamBox p) -> (paramLabel p,) . T.intercalate "," <$> encodeParam net p) (snd (queryParams a))
-      Just (renderStdMethod (resourceMethod (asProxy a)), queryPath net a, qs)
-
 -- | The method, path and query that an endpoint renders for an input, or
 -- the refusal.
 new :: Endpoint i o -> i -> Either Text (Method, Text, [(Text, Text)])
 new e i = case renderRequest e.request i of
   Left r -> Left r.reason
   Right r -> Right (e.method, "/" <> T.intercalate "/" r.segments, r.query)
-
--- | An endpoint against the old client on generated inputs and networks:
--- the same request, and a refusal where the old client answers an error.
--- The body of a publication too.
-same :: (ApiResource a b, Show a) => String -> (Network -> Endpoint a o) -> (Network -> Gen a) -> Spec
-same name endpoint gen =
-  prop name $ eachChain $ \net -> forAll (gen net) $ \a ->
-    case (old net a, new (endpoint net) a) of
-      (Just o, Right n) -> o === n .&&. body net a === sentBody (endpoint net) a
-      (Nothing, Left _) -> property True
-      (o, n) -> counterexample (show (o, n)) False
-  where
-    body net a = case resourceBody a of
-      Just (PostBox t) | pathEncodes net a -> Just (L.fromStrict (TE.encodeUtf8 t))
-      _ -> Nothing
-    sentBody e a = either (const Nothing) (fmap snd . (.bodyOut)) (renderRequest e.request a)
 
 -- | The law of an endpoint on generated inputs that the client writes.
 trips :: (Eq i, Show i) => String -> (Network -> Endpoint i o) -> (Network -> Gen i) -> Spec
@@ -487,9 +408,6 @@ height = HeightParam <$> natural
 heights :: Gen HeightsParam
 heights = HeightsParam <$> listOf1 natural
 
-time :: Gen TimeParam
-time = TimeParam <$> arbitrary
-
 limit :: Gen LimitParam
 limit = LimitParam <$> natural
 
@@ -512,15 +430,11 @@ limits :: Gen LimitsParam
 limits = LimitsParam <$> maybeOf limit <*> offset <*> maybeOf start
 
 -- | A transaction that the network reads: on a network without SegWit, one
--- without witnesses, which the old client sent and the store refused.
+-- without witnesses, which the store refuses.
 sendable :: Network -> Gen Tx
 sendable net
   | net.segWit = arbitraryTx net
   | otherwise = arbitraryTx net `suchThat` (null . (.witness))
-
--- | An address of any network, so that some cannot be written.
-address :: Gen Address
-address = elements chains >>= arbitraryAddress
 
 derive :: Gen DeriveType
 derive = elements [minBound .. maxBound]

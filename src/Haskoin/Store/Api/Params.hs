@@ -18,7 +18,7 @@
 -- instance in "Haskoin.Store.WebCommon", which the server parses with, the
 -- client renders with, and the documentation shows.
 --
--- = Why
+-- = Use
 --
 -- In warpy an endpoint is a value made of codecs (see warpy's DESIGN.md,
 -- the section Describing an API), and the endpoints of "Haskoin.Store.Api" take their
@@ -43,9 +43,7 @@
 -- SegWit addresses on a network without SegWit, a start that would read back
 -- as another kind of start. A codec here refuses those values with the
 -- reason (the field @refuse@ of a codec), and warpy's client then fails the
--- call before it sends anything, where a request type of
--- "Haskoin.Store.WebCommon" gives a @UserError@ (query) or calls 'error'
--- (path).
+-- call before it sends anything.
 --
 -- A list that the server requires to have an item is refused too when it
 -- is empty: its text would be empty, and the server refuses it. warpy's
@@ -54,8 +52,8 @@
 -- = The network
 --
 -- Addresses, extended public keys and derivations are written as the
--- network writes them, so their codecs are functions of the t'Network', as
--- warpy's design says of context known at start. The others are values.
+-- network writes them, so their codecs are functions of the t'Network'. The
+-- others are values.
 --
 -- The t'Haskoin.Store.WebCommon.Param' instances are in
 -- "Haskoin.Store.WebCommon", and this module does not call them.

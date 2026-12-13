@@ -309,8 +309,7 @@ textToDeriveType _ = Nothing
 -- | Text form of a derivation type: @legacy@, @compat@, @segwit@ or
 -- @taproot@.
 --
--- Clients never send the default type, legacy, in a request (see
--- @noDefBox@ in "Haskoin.Store.WebCommon").
+-- Clients never send the default type, legacy, in a request.
 deriveTypeToText :: DeriveType -> Text
 deriveTypeToText DeriveNormal = "legacy"
 deriveTypeToText DeriveP2SH = "compat"

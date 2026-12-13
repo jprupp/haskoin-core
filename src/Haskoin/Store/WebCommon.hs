@@ -1,6 +1,5 @@
 {-# LANGUAGE GHC2024 #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE FunctionalDependencies #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -13,24 +12,17 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The requests of the REST API of Haskoin Store, one type for each endpoint. They are
--- the inputs of the endpoint values of "Haskoin.Store.Api" and the requests of
--- "Haskoin.Store.WebClient".
+-- The requests of the REST API of Haskoin Store, one type for each endpoint.
+-- They are the inputs of the endpoint values of "Haskoin.Store.Api", which
+-- "Haskoin.Store.Api.Client" calls.
 --
--- Each endpoint is a type, such as t'GetBlock', with an 'ApiResource' instance
--- that gives its HTTP method, path, parameters and response type. Parameters
--- are types with a 'Param' instance, which knows how to encode them in a URL
--- and parse them back. The specs compare the method, path and query that the
--- instances give with those of the endpoint values.
+-- Parameters are types with a 'Param' instance, which knows how to encode them
+-- in a URL and parse them back.
 --
 -- Endpoints that return lists take a limit, an offset and a start, in a
 -- t'LimitsParam'. Results are ordered from newest to oldest.
 module Haskoin.Store.WebCommon
-  ( ApiResource (..),
-    ApiResponse (..),
-    PostBox (..),
-    ParamBox (..),
-    GetBlock (..),
+  ( GetBlock (..),
     GetBlocks (..),
     GetBlockRaw (..),
     GetBlockBest (..),
@@ -72,15 +64,6 @@ module Haskoin.Store.WebCommon
     DelCachedXPub (..),
     GetHealth (..),
     GetDbStats (..),
-    (<:>),
-    (<+>),
-    (<++>),
-    fill,
-    noDefBox,
-    asProxy,
-    queryPath,
-    pathEncodes,
-    paramLabel,
     Param (..),
     StartParam (..),
     OffsetParam (..),
@@ -96,20 +79,14 @@ where
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
-import Data.Aeson qualified as A
-import Data.Aeson.Types qualified as A
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial
 import Data.Default (Default, def)
-import Data.Foldable (toList)
 import Data.Proxy (Proxy (..))
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address
 import Haskoin.Block
-  ( Block,
-    BlockHash,
+  ( BlockHash,
     blockHashToHex,
     hexToBlockHash,
   )
@@ -118,111 +95,11 @@ import Haskoin.Crypto.Keys
 import Haskoin.Network.Data
 import Haskoin.Store.Data qualified as Store
 import Haskoin.Transaction
-import Haskoin.Util (MarshalJSON (..), encodeHex)
-import Network.HTTP.Types (StdMethod (..))
 import Numeric.Natural (Natural)
 
--------------------
--- API Resources --
--------------------
-
--- | An endpoint of the API. The request type @a@ determines the response type
--- @b@, which the client reads from its JSON ('ApiResponse').
-class (ApiResponse b) => ApiResource a b | a -> b where
-  -- | HTTP method; 'GET' by default.
-  resourceMethod :: Proxy a -> StdMethod
-  resourceMethod _ = GET
-
-  -- | Path of the endpoint, given the encoded values of the parameters that
-  -- are part of the path.
-  resourcePath :: Proxy a -> ([Text] -> Text)
-
-  -- | Parameters of a request: those that go in the path, and those that go in
-  -- the query string.
-  queryParams :: a -> ([ParamBox], [ParamBox]) -- (resource, querystring)
-  queryParams _ = ([], [])
-
-  -- | Body of the request, if any.
-  resourceBody :: a -> Maybe PostBox
-  resourceBody = const Nothing
-
--- | Body of a request, as the text that is sent: a transaction to publish
--- goes in hex.
-newtype PostBox = PostBox Text
-
--- | How the client reads a response from its JSON.
---
--- The API speaks JSON only. Many responses hold addresses, whose text
--- depends on the network ('MarshalJSON'), so the reader is given the
--- network, and a type that does not need it ignores it.
--- A class of its own, rather than @MarshalJSON Network@, lets each
--- response say which of its JSON instances to use, without new instances
--- on the data types.
-class ApiResponse b where
-  -- | Read a response from its JSON.
-  parseResponse :: Network -> A.Value -> A.Parser b
-
-instance ApiResponse Store.BlockData where
-  parseResponse net = unmarshalValue net
-
-instance ApiResponse Store.Transaction where
-  parseResponse net = unmarshalValue net
-
-instance ApiResponse Store.Balance where
-  parseResponse net = unmarshalValue net
-
-instance ApiResponse Store.TokenBalance where
-  parseResponse net = unmarshalValue net
-
-instance ApiResponse Store.Unspent where
-  parseResponse net = unmarshalValue net
-
-instance ApiResponse Store.XPubBal where
-  parseResponse net = unmarshalValue net
-
-instance ApiResponse Store.XPubUnspent where
-  parseResponse net = unmarshalValue net
-
-instance ApiResponse Store.TxRef where
-  parseResponse _ = A.parseJSON
-
-instance ApiResponse Store.XPubSummary where
-  parseResponse _ = A.parseJSON
-
-instance ApiResponse Store.Health where
-  parseResponse _ = A.parseJSON
-
-instance ApiResponse Store.DbStats where
-  parseResponse _ = A.parseJSON
-
-instance ApiResponse Store.TxId where
-  parseResponse _ = A.parseJSON
-
-instance ApiResponse Store.Event where
-  parseResponse _ = A.parseJSON
-
-instance ApiResponse TxHash where
-  parseResponse _ = A.parseJSON
-
-instance (A.FromJSON a) => ApiResponse (Store.GenericResult a) where
-  parseResponse _ = A.parseJSON
-
-instance (Serial a) => ApiResponse (Store.RawResult a) where
-  parseResponse _ = A.parseJSON
-
-instance (Serial a) => ApiResponse (Store.RawResultList a) where
-  parseResponse _ = A.parseJSON
-
-instance (ApiResponse a) => ApiResponse (Store.SerialList a) where
-  parseResponse net =
-    A.withArray "list" $ fmap Store.SerialList . mapM (parseResponse net) . toList
-
--- | Parameter value of any type.
-data ParamBox = forall p. (Eq p, Param p) => ParamBox !p
-
---------------------
--- Resource Paths --
---------------------
+--------------
+-- Requests --
+--------------
 
 -- Blocks
 
@@ -411,270 +288,6 @@ data GetHealth = GetHealth
 -- @GET \/dbstats@. See t'Haskoin.Store.Data.DbStats'.
 data GetDbStats = GetDbStats
   deriving (Eq, Show)
-
-------------
--- Blocks --
-------------
-
-instance ApiResource GetBlock Store.BlockData where
-  resourcePath _ = ("/block/" <:>)
-  queryParams (GetBlock h t) = ([ParamBox h], noDefBox t)
-
-instance ApiResource GetBlocks (Store.SerialList Store.BlockData) where
-  resourcePath _ _ = "/blocks"
-  queryParams (GetBlocks hs t) = ([], [ParamBox hs] <> noDefBox t)
-
-instance ApiResource GetBlockRaw (Store.RawResult Block) where
-  resourcePath _ = "/block/" <+> "/raw"
-  queryParams (GetBlockRaw h) = ([ParamBox h], [])
-
-instance ApiResource GetBlockBest Store.BlockData where
-  resourcePath _ _ = "/block/best"
-  queryParams (GetBlockBest t) = ([], noDefBox t)
-
-instance ApiResource GetBlockBestRaw (Store.RawResult Block) where
-  resourcePath _ _ = "/block/best/raw"
-
-instance ApiResource GetBlockLatest (Store.SerialList Store.BlockData) where
-  resourcePath _ _ = "/block/latest"
-  queryParams (GetBlockLatest t) = ([], noDefBox t)
-
-instance ApiResource GetBlockHeight (Store.SerialList Store.BlockData) where
-  resourcePath _ = ("/block/height/" <:>)
-  queryParams (GetBlockHeight h t) = ([ParamBox h], noDefBox t)
-
-instance ApiResource GetBlockHeights (Store.SerialList Store.BlockData) where
-  resourcePath _ _ = "/block/heights"
-  queryParams (GetBlockHeights hs t) = ([], [ParamBox hs] <> noDefBox t)
-
-instance ApiResource GetBlockHeightRaw (Store.RawResultList Block) where
-  resourcePath _ = "/block/height/" <+> "/raw"
-  queryParams (GetBlockHeightRaw h) = ([ParamBox h], [])
-
-instance ApiResource GetBlockTime Store.BlockData where
-  resourcePath _ = ("/block/time/" <:>)
-  queryParams (GetBlockTime u t) = ([ParamBox u], noDefBox t)
-
-instance ApiResource GetBlockTimeRaw (Store.RawResult Block) where
-  resourcePath _ = "/block/time/" <+> "/raw"
-  queryParams (GetBlockTimeRaw u) = ([ParamBox u], [])
-
-instance ApiResource GetBlockMTP Store.BlockData where
-  resourcePath _ = ("/block/mtp/" <:>)
-  queryParams (GetBlockMTP u t) = ([ParamBox u], noDefBox t)
-
-instance ApiResource GetBlockMTPRaw (Store.RawResult Block) where
-  resourcePath _ = "/block/mtp/" <+> "/raw"
-  queryParams (GetBlockMTPRaw u) = ([ParamBox u], [])
-
-------------------
--- Transactions --
-------------------
-
-instance ApiResource GetTx Store.Transaction where
-  resourcePath _ = ("/transaction/" <:>)
-  queryParams (GetTx h) = ([ParamBox h], [])
-
-instance ApiResource GetTxs (Store.SerialList Store.Transaction) where
-  resourcePath _ _ = "/transactions"
-  queryParams (GetTxs hs) = ([], [ParamBox hs])
-
-instance ApiResource GetTxRaw (Store.RawResult Tx) where
-  resourcePath _ = "/transaction/" <+> "/raw"
-  queryParams (GetTxRaw h) = ([ParamBox h], [])
-
-instance ApiResource GetTxsRaw (Store.RawResultList Tx) where
-  resourcePath _ _ = "/transactions/raw"
-  queryParams (GetTxsRaw hs) = ([], [ParamBox hs])
-
-instance ApiResource GetTxsBlock (Store.SerialList Store.Transaction) where
-  resourcePath _ = ("/transactions/block/" <:>)
-  queryParams (GetTxsBlock h) = ([ParamBox h], [])
-
-instance ApiResource GetTxsBlockRaw (Store.RawResultList Tx) where
-  resourcePath _ = "/transactions/block/" <+> "/raw"
-  queryParams (GetTxsBlockRaw h) = ([ParamBox h], [])
-
-instance ApiResource GetTxAfter (Store.GenericResult (Maybe Bool)) where
-  resourcePath _ = "/transaction/" <++> "/after/"
-  queryParams (GetTxAfter h i) = ([ParamBox h, ParamBox i], [])
-
-instance ApiResource PostTx Store.TxId where
-  resourceMethod _ = POST
-  resourcePath _ _ = "/transactions"
-  resourceBody (PostTx tx) = Just . PostBox . encodeHex . runPutS $ serialize tx
-
-instance ApiResource GetMempool (Store.SerialList TxHash) where
-  resourcePath _ _ = "/mempool"
-  queryParams (GetMempool l o) = ([], noMaybeBox l <> noDefBox o)
-
--------------
--- Address --
--------------
-
-instance ApiResource GetAddrTxs (Store.SerialList Store.TxRef) where
-  resourcePath _ = "/address/" <+> "/transactions"
-  queryParams (GetAddrTxs a (LimitsParam l o sM)) =
-    ([ParamBox a], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
-instance ApiResource GetAddrsTxs (Store.SerialList Store.TxRef) where
-  resourcePath _ _ = "/address/transactions"
-  queryParams (GetAddrsTxs as (LimitsParam l o sM)) =
-    ([], [ParamBox as] <> noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
-instance ApiResource GetAddrTxsFull (Store.SerialList Store.Transaction) where
-  resourcePath _ = "/address/" <+> "/transactions/full"
-  queryParams (GetAddrTxsFull a (LimitsParam l o sM)) =
-    ([ParamBox a], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
-instance ApiResource GetAddrsTxsFull (Store.SerialList Store.Transaction) where
-  resourcePath _ _ = "/address/transactions/full"
-  queryParams (GetAddrsTxsFull as (LimitsParam l o sM)) =
-    ([], [ParamBox as] <> noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
-instance ApiResource GetAddrBalance Store.Balance where
-  resourcePath _ = "/address/" <+> "/balance"
-  queryParams (GetAddrBalance a) = ([ParamBox a], [])
-
-instance ApiResource GetAddrsBalance (Store.SerialList Store.Balance) where
-  resourcePath _ _ = "/address/balances"
-  queryParams (GetAddrsBalance as) = ([], [ParamBox as])
-
-instance ApiResource GetAddrUnspent (Store.SerialList Store.Unspent) where
-  resourcePath _ = "/address/" <+> "/unspent"
-  queryParams (GetAddrUnspent a (LimitsParam l o sM)) =
-    ([ParamBox a], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
-instance ApiResource GetAddrsUnspent (Store.SerialList Store.Unspent) where
-  resourcePath _ _ = "/address/unspent"
-  queryParams (GetAddrsUnspent as (LimitsParam l o sM)) =
-    ([], [ParamBox as] <> noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
-instance ApiResource GetAddrTokens (Store.SerialList Store.TokenBalance) where
-  resourcePath _ = "/address/" <+> "/tokens"
-  queryParams (GetAddrTokens a) = ([ParamBox a], [])
-
-instance ApiResource GetTokenHolders (Store.SerialList Store.TokenBalance) where
-  resourcePath _ = "/token/" <+> "/holders"
-  queryParams (GetTokenHolders c l o) = ([ParamBox c], noMaybeBox l <> noDefBox o)
-
-instance ApiResource GetTokenUnspent (Store.SerialList Store.Unspent) where
-  resourcePath _ = "/token/" <+> "/unspent"
-  queryParams (GetTokenUnspent c (LimitsParam l o sM)) =
-    ([ParamBox c], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
-instance ApiResource GetTokenTxs (Store.SerialList Store.TxRef) where
-  resourcePath _ = "/token/" <+> "/transactions"
-  queryParams (GetTokenTxs c (LimitsParam l o sM)) =
-    ([ParamBox c], noMaybeBox l <> noDefBox o <> noMaybeBox sM)
-
------------
--- XPubs --
------------
-
-instance ApiResource GetXPub Store.XPubSummary where
-  resourcePath _ = ("/xpub/" <:>)
-  queryParams (GetXPub p d n) = ([ParamBox p], noDefBox d <> noDefBox n)
-
-instance ApiResource GetXPubTxs (Store.SerialList Store.TxRef) where
-  resourcePath _ = "/xpub/" <+> "/transactions"
-  queryParams (GetXPubTxs p d (LimitsParam l o sM) n) =
-    ( [ParamBox p],
-      noDefBox d <> noMaybeBox l <> noDefBox o <> noMaybeBox sM <> noDefBox n
-    )
-
-instance ApiResource GetXPubTxsFull (Store.SerialList Store.Transaction) where
-  resourcePath _ = "/xpub/" <+> "/transactions/full"
-  queryParams (GetXPubTxsFull p d (LimitsParam l o sM) n) =
-    ( [ParamBox p],
-      noDefBox d <> noMaybeBox l <> noDefBox o <> noMaybeBox sM <> noDefBox n
-    )
-
-instance ApiResource GetXPubBalances (Store.SerialList Store.XPubBal) where
-  resourcePath _ = "/xpub/" <+> "/balances"
-  queryParams (GetXPubBalances p d n) = ([ParamBox p], noDefBox d <> noDefBox n)
-
-instance ApiResource GetXPubUnspent (Store.SerialList Store.XPubUnspent) where
-  resourcePath _ = "/xpub/" <+> "/unspent"
-  queryParams (GetXPubUnspent p d (LimitsParam l o sM) n) =
-    ( [ParamBox p],
-      noDefBox d <> noMaybeBox l <> noDefBox o <> noMaybeBox sM <> noDefBox n
-    )
-
-instance ApiResource DelCachedXPub (Store.GenericResult Bool) where
-  resourceMethod _ = DELETE
-  resourcePath _ = ("/xpub/" <:>)
-  queryParams (DelCachedXPub p d) = ([ParamBox p], noDefBox d)
-
-------------
--- Health --
-------------
-
-instance ApiResource GetHealth Store.Health where
-  resourcePath _ _ = "/health"
-
-instance ApiResource GetDbStats Store.DbStats where
-  resourcePath _ _ = "/dbstats"
-
--------------
--- Helpers --
--------------
-
--- | Path made of a prefix followed by one parameter.
-(<:>) :: Text -> [Text] -> Text
-(<:>) = (<+> "")
-
--- | Path made of a prefix, one parameter and a suffix.
-(<+>) :: Text -> Text -> [Text] -> Text
-a <+> b = fill 1 [a, b]
-
--- | Path made of a prefix, a parameter, an infix and another parameter.
-(<++>) :: Text -> Text -> [Text] -> Text
-a <++> b = fill 2 [a, b]
-
--- | Interleave path fragments with this many parameters. Calls 'error' if the number of parameters is wrong.
-fill :: Int -> [Text] -> [Text] -> Text
-fill i a b
-  | length b /= i = error "Invalid query parameters"
-  | otherwise = mconcat $ uncurry (<>) <$> zip a (b <> repeat "")
-
--- | Parameter to send, unless it has its default value.
-noDefBox :: (Default p, Param p, Eq p) => p -> [ParamBox]
-noDefBox p = [ParamBox p | p /= def]
-
--- | Parameter to send, if any.
-noMaybeBox :: (Param p, Eq p) => Maybe p -> [ParamBox]
-noMaybeBox (Just p) = [ParamBox p]
-noMaybeBox _ = []
-
--- | Proxy for the type of a value.
-asProxy :: a -> Proxy a
-asProxy = const Proxy
-
--- | Whether the path parameters of a request can be written for the
--- network: an address of another network cannot. 'queryPath' fails with
--- 'error' when they cannot, so ask this first.
-pathEncodes :: (ApiResource a b) => Network -> a -> Bool
-pathEncodes net a = all ok (fst (queryParams a))
-  where
-    ok (ParamBox p) = case encodeParam net p of
-      Just [_] -> True
-      _ -> False
-
--- | Path of a request, with its path parameters filled in. Fails with
--- 'error' for a parameter that the network cannot write ('pathEncodes').
-queryPath :: (ApiResource a b) => Network -> a -> Text
-queryPath net a = f $ encParam <$> fst (queryParams a)
-  where
-    f = resourcePath $ asProxy a
-    encParam (ParamBox p) =
-      case encodeParam net p of
-        Just [res] -> res
-        _ -> error "Invalid query param"
-
--- | Name of a parameter in URLs.
-paramLabel :: (Param p) => p -> Text
-paramLabel = proxyLabel . asProxy
 
 -------------
 -- Options --

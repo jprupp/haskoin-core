@@ -4,13 +4,12 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | The clients of the store's API, "Haskoin.Store.Api.Client" and the old
--- "Haskoin.Store.WebClient" over it, against a real server: warpy-server
--- serves every endpoint of "Haskoin.Store.Api" on a Unix socket, each with
--- an answer generated for it, and records what it was asked. Each endpoint
--- is called once through the new client, and the native ones once more
--- through the old layer; the answer must decode to what the server was
--- given, and the server must have read the input that the client sent.
+-- | The client of the store's API, "Haskoin.Store.Api.Client", against a
+-- real server: warpy-server serves every endpoint of "Haskoin.Store.Api" on
+-- a Unix socket, each with an answer generated for it, and records what it
+-- was asked. Each endpoint is called once; the answer must decode to what
+-- the server was given, and the server must have read the input that the
+-- client sent.
 module Haskoin.Store.Api.ClientSpec (spec) where
 
 import Control.Concurrent (forkIO, killThread)
@@ -42,16 +41,15 @@ import Haskoin.Store.Api.Transactions
 import Haskoin.Store.Api.XPubs
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
-import Haskoin.Store.WebClient (ApiConfig (..), StoreRequest, apiBatch, apiCall, apiEvents, toExcept)
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
-import Network.HTTP.Types (status200, status301, status404, status429, status500, status502)
+import Network.HTTP.Types (status429)
 import Network.Socket qualified as S
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
-import Test.QuickCheck (Gen, arbitrary, generate, listOf, suchThat, vectorOf)
+import Test.QuickCheck (Gen, arbitrary, generate, listOf, suchThat)
 import Warpy.Client (TransportSettings (..))
 import Warpy.Endpoint (Endpoint)
 import Warpy.Error (Failure (..))
@@ -63,58 +61,33 @@ import Warpy.Stream (Part (..), Stream, Whole, streamOf)
 net :: Network
 net = bch
 
--- | An endpoint, its input and the answer of the server, how the new
--- client reads it and what it must read, with the check through the old
--- layer, if the endpoint has a request type of it.
+-- | An endpoint, its input and the answer of the server, how the client
+-- reads it and what it must read.
 data Case = forall i o x. (Eq i, Show i, Eq x, Show x) => Case
   { name :: String,
     endpoint :: Endpoint i o,
     input :: i,
     output :: o,
     reading :: StoreClient -> Endpoint i o -> i -> IO (Either StoreFailure x),
-    expected :: x,
-    old :: Maybe (ApiConfig -> Expectation)
+    expected :: x
   }
 
--- | A case of a native endpoint, with its call through the old layer,
--- whose answer is the server's in the old client's form.
-native ::
-  (Eq i, Show i, Eq o, Show o, Whole o, StoreRequest i b, Eq b, Show b) =>
-  String ->
-  Endpoint i o ->
-  (o -> b) ->
-  i ->
-  o ->
-  Case
-native n e f i o = Case n e i o storeCall o (Just (\conf -> apiCall conf i `shouldReturn` Right (f o)))
+-- | A case of an endpoint that answers one value.
+fresh :: (Eq i, Show i, Eq o, Show o, Whole o) => String -> Endpoint i o -> i -> o -> Case
+fresh n e i o = Case n e i o storeCall o
 
--- | 'native' for an endpoint that streams a list: the server sends the
--- items, which the new client reads whole.
-nativeList ::
-  (Eq i, Show i, Eq a, Show a, StoreRequest i b, Eq b, Show b) =>
-  String ->
-  Endpoint i (Stream a) ->
-  ([a] -> b) ->
-  i ->
-  [a] ->
-  Case
-nativeList n e f i xs =
-  Case n e i (streamOf xs) storeStrict xs (Just (\conf -> apiCall conf i `shouldReturn` Right (f xs)))
+-- | 'fresh' for an endpoint that streams a list: the server sends the
+-- items, which the client reads whole.
+freshList :: (Eq i, Show i, Eq a, Show a) => String -> Endpoint i (Stream a) -> i -> [a] -> Case
+freshList n e i xs = Case n e i (streamOf xs) storeStrict xs
 
--- | 'native' for a raw block, sent as parts of its bytes: the client must
--- read the bytes of its serialization, and the old layer the block.
-nativeRaw ::
-  (Eq i, Show i, StoreRequest i (RawResult Block)) =>
-  String ->
-  Endpoint i (Stream ByteString) ->
-  i ->
-  Block ->
-  Case
-nativeRaw n e i b =
-  Case n e i (streamOf (inParts bytes)) (\sc e' -> fmap (fmap B.concat) . storeStrict sc e') bytes old
+-- | 'fresh' for a raw block, sent as parts of its bytes: the client must
+-- read the bytes of its serialization.
+freshRaw :: (Eq i, Show i) => String -> Endpoint i (Stream ByteString) -> i -> Block -> Case
+freshRaw n e i b =
+  Case n e i (streamOf (inParts bytes)) (\sc e' -> fmap (fmap B.concat) . storeStrict sc e') bytes
   where
     bytes = runPutS (serialize b)
-    old = Just (\conf -> apiCall conf i `shouldReturn` Right (RawResult b))
 
 -- | The case of @\/blockchain\/rawblock@: a block of Blockchain.info in
 -- parts, read back whole. One route serves an endpoint, so the answer in
@@ -129,21 +102,12 @@ binfoBlockCase parts =
     (Left (streamOf parts) :: Either (Stream (Part BinfoBlock BinfoTx)) (Stream ByteString))
     storeStrictChoice
     (Left parts)
-    Nothing
 
 -- | Bytes in parts of 1,000 bytes, as a store sends a raw block.
 inParts :: ByteString -> [ByteString]
 inParts b
   | B.null b = []
   | otherwise = let (h, t) = B.splitAt 1000 b in h : inParts t
-
--- | A case of an endpoint that only the new client calls.
-fresh :: (Eq i, Show i, Eq o, Show o, Whole o) => String -> Endpoint i o -> i -> o -> Case
-fresh n e i o = Case n e i o storeCall o Nothing
-
--- | 'fresh' for an endpoint that streams a list.
-freshList :: (Eq i, Show i, Eq a, Show a) => String -> Endpoint i (Stream a) -> i -> [a] -> Case
-freshList n e i xs = Case n e i (streamOf xs) storeStrict xs Nothing
 
 spec :: Spec
 spec = do
@@ -153,52 +117,29 @@ spec = do
   recorded <- runIO (mapM (const (newIORef Nothing)) cases)
   let routes = zipWith route cases recorded <> eventRoutes evs
   aroundAll (withServer routes) $ do
-    describe "Every endpoint, through the new client" $
+    describe "Every endpoint" $
       mapM_ (\(c, ref) -> it c.name (newCall c ref)) (zip cases recorded)
-    describe "Every native endpoint, through the old layer" $
-      mapM_ (\c -> it c.name (oldCall c)) [c | c@Case {old = Just _} <- cases]
-    describe "The errors of the old layer" $ do
-      it "a value that cannot be written is UserError \"Invalid Param\"" $ \(_, conf) -> do
+    describe "Failures" $ do
+      it "a value that cannot be written is Unwritable, and nothing is sent" $ \sc -> do
         tx <- generate (arbitraryTx net `suchThat` (not . null . (.witness)))
-        apiCall conf (PostTx tx) `shouldReturn` Left (UserError "Invalid Param")
-      it "a server that cannot be reached is a StringError" $ \(_, conf) ->
-        apiCall ApiConfig {net = conf.net, host = conf.host, socket = Just "/nonexistent/socket"} GetHealth
-          >>= (`shouldSatisfy` either isStringError (const False))
-      it "each failure of warpy is the error of the old client" $ \_ -> do
-        toExcept (Refused status404 (ApiExcept ThingNotFound)) `shouldBe` ThingNotFound
-        -- the old client read a code of error that it did not know as a StringError
-        toExcept (Refused status429 (ServerBusy (Just 3))) `shouldBe` StringError "server-busy"
-        toExcept (Unexpected status502 "<html>bad gateway</html>")
-          `shouldBe` StringError "HTTP 502: <html>bad gateway</html>"
-        toExcept (Unexpected status500 "{\"error\":\"server-error\",\"message\":\"\"}") `shouldBe` ServerError
-        toExcept (Undecodable status200 "no") `shouldBe` StringError "Could not read the response: no"
-        toExcept (Unreachable "down") `shouldBe` StringError "Could not reach the server: down"
-        toExcept (Unanswered "timed out") `shouldBe` StringError "Could not reach the server: timed out"
-        toExcept (AnswerTooLarge 512) `shouldBe` StringError "Could not read the response: it is larger than 512 bytes"
-        toExcept (Unwritable "addresses" "an empty list") `shouldBe` UserError "Invalid Param"
-        toExcept (Redirected status301 "https://elsewhere/bch")
-          `shouldBe` StringError "HTTP 301: redirected to https://elsewhere/bch"
+        storeCall sc (postTx net) (PostTx tx) >>= (`shouldSatisfy` \case Left (Unwritable _ _) -> True; _ -> False)
+      it "a server that cannot be reached is Unreachable" $ \_ -> do
+        down <- newStoreClient (storeConfig net "http://localhost/") {socket = Just "/nonexistent/socket"}
+        d <- either (fail . T.unpack) return down
+        storeCall d getHealth GetHealth >>= (`shouldSatisfy` \case Left (Unreachable _) -> True; _ -> False)
     describe "Batches" $ do
-      it "of the old layer call the server once a part and join the answers in order" $ \(_, conf) -> do
-        addrs <- generate (vectorOf 5 (arbitraryAddress net))
-        -- the server answers the same list to every part
-        apiBatch 2 conf (GetAddrsBalance addrs) `shouldReturn` Right (SerialList (concat (replicate 3 bals)))
-      it "of no item make no call" $ \(sc, _) ->
+      it "of no item make no call" $ \sc ->
         storeBatch sc 2 (getAddrsBalance net) (GetAddrsBalance []) `shouldReturn` Right []
     describe "Events" $ do
-      it "over the WebSocket of the new client" $ \(sc, _) -> do
+      it "over the WebSocket" $ \sc -> do
         heard <- newIORef []
         storeEvents sc noEvents (\e -> modifyIORef' heard (e :) >> return True) `shouldReturn` Right ()
         reverse <$> readIORef heard `shouldReturn` evs
-      it "as lines over HTTP, through the new client" $ \(sc, _) -> do
+      it "as lines over HTTP" $ \sc -> do
         heard <- newIORef []
         storeEventLines sc noEvents (\e -> modifyIORef' heard (e :) >> return True) `shouldReturn` Right ()
         reverse <$> readIORef heard `shouldReturn` evs
-      it "over HTTP, through the old layer" $ \(_, conf) -> do
-        heard <- newIORef []
-        apiEvents conf (\e -> modifyIORef' heard (e :) >> return True) `shouldReturn` Right ()
-        reverse <$> readIORef heard `shouldReturn` evs
-      it "stop when the function says so" $ \(sc, _) -> do
+      it "stop when the function says so" $ \sc -> do
         heard <- newIORef (0 :: Int)
         storeEvents sc noEvents (\_ -> modifyIORef' heard (+ 1) >> return False) `shouldReturn` Right ()
         readIORef heard `shouldReturn` 1
@@ -226,13 +167,13 @@ spec = do
           storeEach sc e i (\x -> modifyIORef' n (+ size x) >> return True) `shouldReturn` Right ()
           readIORef n
     it "read a raw block of 8 MB (16 MB of hexadecimal) in parts" $
-      withServerSettings tiny Nothing id long $ \(sc, _) ->
+      withServerSettings tiny Nothing id long $ \sc ->
         counted sc (getBlockRaw net) (GetBlockRaw hash) B.length `shouldReturn` pieces * B.length piece
     it "read a list of 200,000 transaction ids (13 MB) an item at a time" $
-      withServerSettings tiny Nothing id long $ \(sc, _) ->
+      withServerSettings tiny Nothing id long $ \sc ->
         counted sc getMempool (GetMempool Nothing (OffsetParam 0)) (const 1) `shouldReturn` mempool
     it "refuse to read the raw block whole over the bound" $
-      withServerSettings tiny Nothing id long $ \(sc, _) ->
+      withServerSettings tiny Nothing id long $ \sc ->
         storeStrict sc (getBlockRaw net) (GetBlockRaw hash)
           >>= (`shouldSatisfy` \case Left (AnswerTooLarge _) -> True; _ -> False)
   describe "Calls that recover" $ do
@@ -247,14 +188,14 @@ spec = do
               { sleep = \us -> modifyIORef' waits (us :),
                 onStep = \s -> modifyIORef' steps (s :)
               }
-      withServerOf (Just recovery) (busyFirst asked) best $ \(sc, _) -> do
+      withServerOf (Just recovery) (busyFirst asked) best $ \sc -> do
         fmap B.concat <$> storeStrict sc getBlockBestRaw GetBlockBestRaw `shouldReturn` Right block
         readIORef asked `shouldReturn` 2
         readIORef waits `shouldReturn` [2000000]
         readIORef steps `shouldReturn` [Waiting status429 2000000]
     it "give the 429 at once without one, after one request" $ do
       asked <- newIORef 0
-      withServerOf Nothing (busyFirst asked) best $ \(sc, _) -> do
+      withServerOf Nothing (busyFirst asked) best $ \sc -> do
         storeStrict sc getBlockBestRaw GetBlockBestRaw
           >>= ( `shouldSatisfy`
                   \case
@@ -263,15 +204,9 @@ spec = do
               )
         readIORef asked `shouldReturn` 1
   where
-    newCall Case {endpoint, input, reading, expected} ref (sc, _) = do
+    newCall Case {endpoint, input, reading, expected} ref sc = do
       reading sc endpoint input `shouldReturn` Right expected
       readIORef ref `shouldReturn` Just (show input)
-    oldCall Case {old} (_, conf) = mapM_ ($ conf) old
-
-isStringError :: Except -> Bool
-isStringError = \case
-  StringError _ -> True
-  _ -> False
 
 -- | The route of a case, which answers its output and records its input.
 route :: Case -> IORef (Maybe String) -> Route () ()
@@ -286,7 +221,7 @@ eventRoutes evs =
 
 -- | Run the server of routes on a Unix socket under @\/bch@, as a store
 -- of the network serves its API, and give the clients of it.
-withServer :: [Route () ()] -> ((StoreClient, ApiConfig) -> IO ()) -> IO ()
+withServer :: [Route () ()] -> (StoreClient -> IO ()) -> IO ()
 withServer = withServerOf Nothing id
 
 -- | 'withServer' with a client that recovers or not, and the application
@@ -295,7 +230,7 @@ withServerOf ::
   Maybe Recovery ->
   (Wai.Application -> Wai.Application) ->
   [Route () ()] ->
-  ((StoreClient, ApiConfig) -> IO ()) ->
+  (StoreClient -> IO ()) ->
   IO ()
 withServerOf = withServerSettings id
 
@@ -305,7 +240,7 @@ withServerSettings ::
   Maybe Recovery ->
   (Wai.Application -> Wai.Application) ->
   [Route () ()] ->
-  ((StoreClient, ApiConfig) -> IO ()) ->
+  (StoreClient -> IO ()) ->
   IO ()
 withServerSettings change recovery wrap routes test =
   withSystemTempDirectory "haskoin-api" $ \dir -> do
@@ -325,7 +260,7 @@ withServerSettings change recovery wrap routes test =
                   recovery = recovery
                 }
         sc <- newStoreClient cfg >>= either (fail . T.unpack) return
-        test (sc, ApiConfig {net = net, host = "http://localhost/", socket = Just file})
+        test sc
   where
     listenOn file = do
       sock <- S.socket S.AF_UNIX S.Stream S.defaultProtocol
@@ -350,102 +285,102 @@ busyFirst asked app req respond = do
 allCases :: [Balance] -> Gen [Case]
 allCases bals =
   sequence
-    [ native "GetBlockBest" (getBlockBest net) id <$> (GetBlockBest <$> noTx) <*> blockData,
-      nativeRaw "GetBlockBestRaw" getBlockBestRaw GetBlockBestRaw <$> arbitraryBlock net,
-      nativeList "GetBlockLatest" (getBlockLatest net) SerialList <$> (GetBlockLatest <$> noTx) <*> small (blockData),
-      native "GetBlock" (getBlock net) id <$> (GetBlock <$> arbitraryBlockHash <*> noTx) <*> blockData,
-      nativeRaw "GetBlockRaw" (getBlockRaw net)
+    [ fresh "GetBlockBest" (getBlockBest net) <$> (GetBlockBest <$> noTx) <*> blockData,
+      freshRaw "GetBlockBestRaw" getBlockBestRaw GetBlockBestRaw <$> arbitraryBlock net,
+      freshList "GetBlockLatest" (getBlockLatest net) <$> (GetBlockLatest <$> noTx) <*> small (blockData),
+      fresh "GetBlock" (getBlock net) <$> (GetBlock <$> arbitraryBlockHash <*> noTx) <*> blockData,
+      freshRaw "GetBlockRaw" (getBlockRaw net)
         <$> (GetBlockRaw <$> arbitraryBlockHash)
         <*> arbitraryBlock net,
-      nativeList "GetBlocks" (getBlocks net) SerialList
+      freshList "GetBlocks" (getBlocks net)
         <$> (GetBlocks <$> small1 arbitraryBlockHash <*> noTx)
         <*> small blockData,
-      nativeList "GetBlockHeight" (getBlockHeight net) SerialList
+      freshList "GetBlockHeight" (getBlockHeight net)
         <$> (GetBlockHeight <$> height <*> noTx)
         <*> small blockData,
-      nativeList "GetBlockHeightRaw" getBlockHeightRaw RawResultList <$> (GetBlockHeightRaw <$> height) <*> rawBlocks,
-      native "GetBlockTime" (getBlockTime net) id <$> (GetBlockTime <$> time <*> noTx) <*> blockData,
-      nativeRaw "GetBlockTimeRaw" (getBlockTimeRaw net)
+      freshList "GetBlockHeightRaw" getBlockHeightRaw <$> (GetBlockHeightRaw <$> height) <*> rawBlocks,
+      fresh "GetBlockTime" (getBlockTime net) <$> (GetBlockTime <$> time <*> noTx) <*> blockData,
+      freshRaw "GetBlockTimeRaw" (getBlockTimeRaw net)
         <$> (GetBlockTimeRaw <$> time)
         <*> arbitraryBlock net,
-      native "GetBlockMTP" (getBlockMTP net) id <$> (GetBlockMTP <$> time <*> noTx) <*> blockData,
-      nativeRaw "GetBlockMTPRaw" (getBlockMTPRaw net)
+      fresh "GetBlockMTP" (getBlockMTP net) <$> (GetBlockMTP <$> time <*> noTx) <*> blockData,
+      freshRaw "GetBlockMTPRaw" (getBlockMTPRaw net)
         <$> (GetBlockMTPRaw <$> time)
         <*> arbitraryBlock net,
-      nativeList "GetBlockHeights" (getBlockHeights net) SerialList
+      freshList "GetBlockHeights" (getBlockHeights net)
         <$> (GetBlockHeights <$> (HeightsParam <$> small1 (fromIntegral <$> (arbitrary :: Gen Word32))) <*> noTx)
         <*> small blockData,
-      native "GetTx" (getTx net) id <$> (GetTx <$> arbitraryTxHash) <*> transaction,
-      nativeList "GetTxs" (getTxs net) SerialList <$> (GetTxs <$> small1 arbitraryTxHash) <*> small transaction,
-      native "GetTxRaw" (getTxRaw net) id <$> (GetTxRaw <$> arbitraryTxHash) <*> (RawResult <$> arbitraryTx net),
-      nativeList "GetTxsRaw" (getTxsRaw net) RawResultList <$> (GetTxsRaw <$> small1 arbitraryTxHash) <*> rawTxs,
-      nativeList "GetTxsBlock" (getTxsBlock net) SerialList
+      fresh "GetTx" (getTx net) <$> (GetTx <$> arbitraryTxHash) <*> transaction,
+      freshList "GetTxs" (getTxs net) <$> (GetTxs <$> small1 arbitraryTxHash) <*> small transaction,
+      fresh "GetTxRaw" (getTxRaw net) <$> (GetTxRaw <$> arbitraryTxHash) <*> (RawResult <$> arbitraryTx net),
+      freshList "GetTxsRaw" (getTxsRaw net) <$> (GetTxsRaw <$> small1 arbitraryTxHash) <*> rawTxs,
+      freshList "GetTxsBlock" (getTxsBlock net)
         <$> (GetTxsBlock <$> arbitraryBlockHash)
         <*> small transaction,
-      nativeList "GetTxsBlockRaw" (getTxsBlockRaw net) RawResultList
+      freshList "GetTxsBlockRaw" (getTxsBlockRaw net)
         <$> (GetTxsBlockRaw <$> arbitraryBlockHash)
         <*> rawTxs,
-      native "GetTxAfter" (getTxAfter net) id
+      fresh "GetTxAfter" (getTxAfter net)
         <$> (GetTxAfter <$> arbitraryTxHash <*> height)
         <*> (GenericResult <$> arbitrary),
-      native "PostTx" (postTx net) (\p -> TxId p.txid)
+      fresh "PostTx" (postTx net)
         <$> (PostTx <$> arbitraryTx net `suchThat` (null . (.witness)))
         <*> (Published <$> arbitraryTxHash <*> (Just . T.pack <$> listOf (pure 'a'))),
-      nativeList "GetMempool" getMempool SerialList
+      freshList "GetMempool" getMempool
         <$> (GetMempool <$> pure Nothing <*> pure (OffsetParam 0))
         <*> small arbitraryTxHash,
-      nativeList "GetAddrTxs" (getAddrTxs net lims) SerialList
+      freshList "GetAddrTxs" (getAddrTxs net lims)
         <$> (GetAddrTxs <$> address <*> limits)
         <*> small arbitrary,
-      nativeList "GetAddrsTxs" (getAddrsTxs net lims) SerialList
+      freshList "GetAddrsTxs" (getAddrsTxs net lims)
         <$> (GetAddrsTxs <$> small1 address <*> limits)
         <*> small arbitrary,
-      nativeList "GetAddrTxsFull" (getAddrTxsFull net lims) SerialList
+      freshList "GetAddrTxsFull" (getAddrTxsFull net lims)
         <$> (GetAddrTxsFull <$> address <*> limits)
         <*> small transaction,
-      nativeList "GetAddrsTxsFull" (getAddrsTxsFull net lims) SerialList
+      freshList "GetAddrsTxsFull" (getAddrsTxsFull net lims)
         <$> (GetAddrsTxsFull <$> small1 address <*> limits)
         <*> small transaction,
-      native "GetAddrBalance" (getAddrBalance net) id <$> (GetAddrBalance <$> address) <*> arbitraryBalance net,
-      nativeList "GetAddrsBalance" (getAddrsBalance net) SerialList
+      fresh "GetAddrBalance" (getAddrBalance net) <$> (GetAddrBalance <$> address) <*> arbitraryBalance net,
+      freshList "GetAddrsBalance" (getAddrsBalance net)
         <$> (GetAddrsBalance <$> small1 address)
         <*> pure bals,
-      nativeList "GetAddrUnspent" (getAddrUnspent net lims) SerialList
+      freshList "GetAddrUnspent" (getAddrUnspent net lims)
         <$> (GetAddrUnspent <$> address <*> limits)
         <*> small (arbitraryUnspent net),
-      nativeList "GetAddrsUnspent" (getAddrsUnspent net lims) SerialList
+      freshList "GetAddrsUnspent" (getAddrsUnspent net lims)
         <$> (GetAddrsUnspent <$> small1 address <*> limits)
         <*> small (arbitraryUnspent net),
-      nativeList "GetAddrTokens" (getAddrTokens net) SerialList
+      freshList "GetAddrTokens" (getAddrTokens net)
         <$> (GetAddrTokens <$> address)
         <*> small (arbitraryTokenBalance net),
-      nativeList "GetTokenHolders" (getTokenHolders net) SerialList
+      freshList "GetTokenHolders" (getTokenHolders net)
         <$> (GetTokenHolders <$> arbitraryTxHash <*> pure Nothing <*> pure (OffsetParam 0))
         <*> small (arbitraryTokenBalance net),
-      nativeList "GetTokenUnspent" (getTokenUnspent net lims) SerialList
+      freshList "GetTokenUnspent" (getTokenUnspent net lims)
         <$> (GetTokenUnspent <$> arbitraryTxHash <*> limits)
         <*> small (arbitraryUnspent net),
-      nativeList "GetTokenTxs" (getTokenTxs lims) SerialList
+      freshList "GetTokenTxs" (getTokenTxs lims)
         <$> (GetTokenTxs <$> arbitraryTxHash <*> limits)
         <*> small arbitrary,
-      native "GetXPub" (getXPub net) id <$> (GetXPub <$> arbitraryXPubKey <*> derive <*> noCache) <*> arbitrary,
-      nativeList "GetXPubTxs" (getXPubTxs net lims) SerialList
+      fresh "GetXPub" (getXPub net) <$> (GetXPub <$> arbitraryXPubKey <*> derive <*> noCache) <*> arbitrary,
+      freshList "GetXPubTxs" (getXPubTxs net lims)
         <$> (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits <*> noCache)
         <*> small arbitrary,
-      nativeList "GetXPubTxsFull" (getXPubTxsFull net lims) SerialList
+      freshList "GetXPubTxsFull" (getXPubTxsFull net lims)
         <$> (GetXPubTxsFull <$> arbitraryXPubKey <*> derive <*> limits <*> noCache)
         <*> small transaction,
-      nativeList "GetXPubBalances" (getXPubBalances net) SerialList
+      freshList "GetXPubBalances" (getXPubBalances net)
         <$> (GetXPubBalances <$> arbitraryXPubKey <*> derive <*> noCache)
         <*> small (arbitraryXPubBal net),
-      nativeList "GetXPubUnspent" (getXPubUnspent net lims) SerialList
+      freshList "GetXPubUnspent" (getXPubUnspent net lims)
         <$> (GetXPubUnspent <$> arbitraryXPubKey <*> derive <*> limits <*> noCache)
         <*> small (arbitraryXPubUnspent net),
-      native "DelCachedXPub" (delCachedXPub net) id
+      fresh "DelCachedXPub" (delCachedXPub net)
         <$> (DelCachedXPub <$> arbitraryXPubKey <*> derive)
         <*> (GenericResult <$> arbitrary),
-      native "GetHealth" getHealth id GetHealth <$> arbitrary,
-      native "GetDbStats" getDbStats id GetDbStats <$> arbitrary,
+      fresh "GetHealth" getHealth GetHealth <$> arbitrary,
+      fresh "GetDbStats" getDbStats GetDbStats <$> arbitrary,
       freshList "GetDsProofs" getDsProofs DsProofs <$> small (T.pack <$> listOf (pure 'f')),
       fresh "GetDsProof" getDsProof <$> (txHashToHex <$> arbitraryTxHash) <*> pure (A.object []),
       -- Blockchain.info

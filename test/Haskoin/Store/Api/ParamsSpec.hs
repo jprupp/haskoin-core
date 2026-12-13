@@ -185,7 +185,7 @@ agree name codec gen = describe name $ do
 -- writes, joined by commas as the client sends them; and its refusals
 -- against the values that 'encodeParam' cannot write. The codec also
 -- refuses what 'encodeParam' writes and 'parseParam' refuses, the empty
--- list, which the old client sent for the server to refuse.
+-- list.
 renders :: (Param a, Show a) => Network -> Codec a -> a -> Property
 renders net c x = case (encodeParam net x, c.refuse x) of
   (Just pieces, Nothing) -> c.render x === T.intercalate "," pieces
