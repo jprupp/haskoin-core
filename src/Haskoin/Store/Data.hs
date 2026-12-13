@@ -243,6 +243,7 @@ import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
+import Data.Time.Calendar (Day (ModifiedJulianDay), toGregorian)
 import Data.Time.Clock (UTCTime)
 import Data.Time.Clock.POSIX
   ( posixSecondsToUTCTime,
@@ -1988,7 +1989,7 @@ healthText checks
     named = T.intercalate ", " . map (checkType . (.detail))
     details = map (.detail) checks
     summary =
-      [ "It has every block of its node up to height " <> shown top <> "."
+      [ blocksSummary b top
       | BlocksDetail b <- details,
         Just top <- [b.headers]
       ]
@@ -1997,6 +1998,21 @@ healthText checks
            ]
         <> [syncingText | MempoolDetail m <- details, not m.synced]
         <> [restoringText | MempoolDetail m <- details, m.restoring]
+
+-- | What a healthy store says of its blocks: its own height, which is what
+-- it has. It is at the best header or ahead of it, or a few blocks behind,
+-- within @max-lag@.
+blocksSummary :: BlocksHealth -> BlockHeight -> Text
+blocksSummary b top
+  | b.blocks >= top = "It has every block of its node up to height " <> shown b.blocks <> "."
+  | otherwise =
+      "It has the blocks of its node up to height "
+        <> shown b.blocks
+        <> ", "
+        <> shown (toInteger top - toInteger b.blocks)
+        <> " behind its best block at "
+        <> shown top
+        <> "."
 
 -- | What a store is, and when it answered: the @data@ of the check of type
 -- @service@, which always passes. It is here so that a reader of one
@@ -2036,7 +2052,15 @@ instance FromJSON ServiceHealth where
 
 -- | Seconds since 1970 as an ISO 8601 time in UTC, to the second.
 isoTime :: Word64 -> Text
-isoTime s = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" (posixSecondsToUTCTime (fromIntegral s)))
+isoTime s =
+  T.pack (pad 4 year <> "-" <> pad 2 (toInteger month) <> "-" <> pad 2 (toInteger day) <> "T" <> pad 2 hours <> ":" <> pad 2 minutes <> ":" <> pad 2 seconds <> "Z")
+  where
+    (days, secondOfDay) = toInteger s `divMod` 86400
+    (year, month, day) = toGregorian (ModifiedJulianDay (days + 40587))
+    (hours, rest) = secondOfDay `divMod` 3600
+    (minutes, seconds) = rest `divMod` 60
+    pad :: Int -> Integer -> String
+    pad n x = let digits = show x in replicate (n - length digits) '0' <> digits
 
 -- | The check of type @service@: it passes.
 serviceCheck :: ServiceHealth -> Check
@@ -2399,8 +2423,11 @@ data BlocksHealth = BlocksHealth
     -- heard of it if that is earlier; zero or less for a header dated ahead
     -- of the clock, as miners may date them
     age :: !Int64,
-    -- | seconds that the best header may be old
-    maxAge :: !Int64
+    -- | seconds that the best header may be old; 'Nothing' for no limit,
+    -- as on a regtest chain, where blocks come only when asked for, and
+    -- @-1@ in the JSON. Any other negative number is refused when read.
+    -- A client that compares @age <= max-age@ must read @-1@ as no limit.
+    maxAge :: !(Maybe Int64)
   }
   deriving (Show, Eq, Generic, NFData)
 
@@ -2423,7 +2450,7 @@ blocksHealthPairs b =
     "lag" .= blocksLag b,
     "max-lag" .= b.maxLag,
     "age" .= b.age,
-    "max-age" .= b.maxAge
+    "max-age" .= fromMaybe (-1) b.maxAge
   ]
 
 instance FromJSON BlocksHealth where
@@ -2433,7 +2460,11 @@ instance FromJSON BlocksHealth where
       blocks <- o .: "blocks"
       maxLag <- o .: "max-lag"
       age <- o .: "age"
-      maxAge <- o .: "max-age"
+      written <- o .: "max-age"
+      maxAge <- case compare written (0 :: Int64) of
+        LT | written == -1 -> return Nothing
+        LT -> fail "max-age is -1 for no limit, or a number of seconds, not less than 0"
+        _ -> return (Just written)
       return BlocksHealth {..}
 
 -- | The check of type @blocks@: it fails when the database is too far
@@ -2448,7 +2479,7 @@ blocksCheck b =
     }
   where
     lagOK = maybe False (<= toInteger b.maxLag) (blocksLag b)
-    ageOK = b.age <= b.maxAge
+    ageOK = maybe True (b.age <=) b.maxAge
     lagText = case b.headers of
       Nothing ->
         "The best block of the node is not known yet: \
@@ -2475,16 +2506,23 @@ blocksCheck b =
         where
           behind = toInteger top - toInteger b.blocks
     ageText
-      | b.age <= 0 = "The best header is new, within the " <> duration b.maxAge <> " allowed."
-      | ageOK =
+      | Nothing <- b.maxAge =
+          if b.age <= 0
+            then "The best header is new, with no age limit."
+            else "The best header is " <> duration b.age <> " old, with no age limit."
+      | Just limit <- b.maxAge,
+        b.age <= 0 =
+          "The best header is new, within the " <> duration limit <> " allowed."
+      | Just limit <- b.maxAge,
+        ageOK =
           T.unwords
             [ "The best header is " <> duration b.age <> " old,",
-              "within the " <> duration b.maxAge <> " allowed."
+              "within the " <> duration limit <> " allowed."
             ]
       | otherwise =
           T.unwords
             [ "The best header is " <> duration b.age <> " old,",
-              "more than the " <> duration b.maxAge <> " allowed:",
+              "more than the " <> duration (fromMaybe 0 b.maxAge) <> " allowed:",
               "the node may be stuck or behind, or the network has found no block for that long."
             ]
 
@@ -2710,11 +2748,14 @@ data MempoolHealth = MempoolHealth
     -- and has not read the node's mempool since: it gave some up, its
     -- ZeroMQ messages had a gap, or the shared mempool lost what it had
     dirty :: !Bool,
-    -- | transaction ids on their way to the shared mempool: heard of and
-    -- not yet taken in, or held
+    -- | distinct transaction ids on their way to the shared mempool: to
+    -- fetch from the node, fetched and not yet taken in, or held (each id
+    -- once)
     known :: !Word32,
-    -- | transactions held: being offered, or waiting for one that they
-    -- spend from
+    -- | transaction ids held: the shared mempool would not take them yet,
+    -- because a parent is missing or a conflict lasts until the next block,
+    -- and the store does not ask for them again; some of the @known@, so
+    -- never more than @known@
     held :: !Word32,
     -- | transactions of the node's mempool that the store asked its node
     -- for and has not taken in yet

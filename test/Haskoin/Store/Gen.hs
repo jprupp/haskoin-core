@@ -191,7 +191,7 @@ instance Arbitrary BlocksHealth where
       <*> arbitrary
       <*> arbitrary
       <*> arbitrary
-      <*> arbitrary
+      <*> oneof [pure Nothing, Just . getNonNegative <$> arbitrary]
 
 instance Arbitrary MempoolHealth where
   arbitrary =
