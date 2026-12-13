@@ -12,16 +12,17 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The words of the documentation of the API of the store that answers like Blockchain.info, as the store's
--- @swagger.yaml@ had them: for each operation, its summary, description,
--- tags, name, the meaning of its 200 and of its 404, its other errors with
--- an example of each, and examples of its answers (the type t'OpDoc'); for each parameter, what it is for and examples
--- (the type t'ParamText'). The endpoint values put them on themselves with
+-- The words of the documentation of the API of the store that answers like
+-- Blockchain.info: for each operation, its summary, description, tags, name,
+-- the meaning of its 200 and of its 404, its other errors with an example
+-- of each, and examples of its answers (the type t'OpDoc'); for each
+-- parameter, what it is for (the type t'ParamText'). The endpoint values
+-- put them on themselves with
 -- 'Haskoin.Store.Api.Docs.documented' and
 -- 'Haskoin.Store.Api.Docs.explained'.
 --
 -- A module of data, long for that reason: the prose is kept whole and in
--- the order of the file it came from, so that it reads as documentation.
+-- the order of the reference, so that it reads as documentation.
 --
 -- A text is written as the lines of its source, wrapped under 120 columns,
 -- with 'Haskoin.Store.Api.Docs.prose', which makes of them the text that the
@@ -1700,10 +1701,7 @@ xpubDeriveDoc =
             "",
             "On a network without SegWit, such as BCH, the parameter is taken and",
             "ignored: `compat`, `segwit` and `taproot` give the legacy addresses, the",
-            "same answer as `legacy` or no parameter, from the same entry of the cache.",
-            "Up to version 3.0.0 the `/xpub` endpoints refused them there, and the",
-            "events and the Blockchain.info endpoints derived SegWit addresses that",
-            "the network does not have."
+            "same answer as `legacy` or no parameter, from the same entry of the cache."
           ]
     }
 

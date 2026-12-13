@@ -12,24 +12,24 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The words of the documentation of the API of Haskoin Store, moved out of
--- its hand-written @swagger.yaml@ into values: what the file says of the
--- API as a whole ('storeInfo'), of each operation (the type t'OpDoc', in
--- "Haskoin.Store.Api.Docs.Native" and "Haskoin.Store.Api.Docs.Binfo") and
--- of each parameter (the type t'ParamText'), and the functions that put them on the
--- endpoint values ('documented', 'explained').
+-- The words of the documentation of the API of Haskoin Store, as values:
+-- what it says of the API as a whole ('storeInfo'), of each operation (the
+-- type t'OpDoc', in "Haskoin.Store.Api.Docs.Native" and
+-- "Haskoin.Store.Api.Docs.Binfo") and of each parameter (the type
+-- t'ParamText'), and the functions that put them on the endpoint values
+-- ('documented', 'explained').
 --
 -- = Why the words are apart from the endpoints
 --
 -- An endpoint value says what goes on the wire; its words are long prose,
 -- some forty lines for an endpoint. Kept in the modules of the endpoints
--- they would hide them; kept here, in the order and layout of the file they
--- came from, they are read as the documentation they are, and an endpoint
--- names its words in one line.
+-- they would hide them; kept here, in the order of the reference, they are
+-- read as the documentation they are, and an endpoint names its words in
+-- one line.
 --
 -- = Examples are values
 --
--- The examples of answers of @swagger.yaml@ are JSON, written for one
+-- The examples of answers are JSON, written for one
 -- network or another (CashAddr on Bitcoin Cash, Bech32 on Bitcoin). An
 -- endpoint takes them as values of its output ('Warpy.Endpoint.exampleAnswers'),
 -- read with its own response, so that the documentation shows each as the
@@ -177,8 +177,7 @@ walletFailed =
 
 -- | An endpoint also answered under @POST@, with its parameters in a form,
 -- whose operation under @POST@ the documentation names and describes as an
--- operation of its own, as the store's @swagger.yaml@ did
--- ('Warpy.Endpoint.alsoPostAs').
+-- operation of its own ('Warpy.Endpoint.alsoPostAs').
 postedAs :: OpDoc -> Endpoint i o -> Endpoint i o
 postedAs d = E.alsoPostAs d.operationId d.summary d.description
 
@@ -309,10 +308,9 @@ data Flow = Closed | Open | Fenced
 explained :: ParamText -> (Codec a -> Request i b) -> Codec a -> Request i b
 explained p piece c = doc (T.strip p.about) (piece c)
 
--- | What the documentation of the API says of it as a whole, from the
--- top of the store's @swagger.yaml@: its title, version, description,
--- contact, licence, the server relative to the file, and its tags with
--- what each means, in the order the page shows them.
+-- | What the documentation of the API says of it as a whole: its title,
+-- version, description, contact, licence, the server relative to the file,
+-- and its tags with what each means, in the order the page shows them.
 storeInfo :: Info
 storeInfo =
   Info
@@ -432,6 +430,8 @@ storeInfo =
               \ich. |",
               "| 404 | `not-found-or-invalid-arg` | The thing does not exist, or a value in the path is no\
               \t valid. |",
+              "| 405 | `method-not-allowed` | The path does not have this method; the `Allow` header lists those\
+              \ it has. |",
               "| 409 | `multiple-tx-index` | A short transaction number matches several transactions. |",
               "| 413 | `request-too-large` | The body of `POST /transactions` is longer than a transaction\
               \ can be. |",
@@ -480,9 +480,7 @@ storeInfo =
               "",
               "Fetched by its id, such a transaction gives 404, as one that the server",
               "never saw: the server keeps nothing of a transaction that left its",
-              "mempool unconfirmed. Earlier versions answered with the transaction and",
-              "`\"deleted\": true`, which clients that did not look at that field took",
-              "for a pending payment.",
+              "mempool unconfirmed.",
               "",
               "## Reorganisations",
               "",

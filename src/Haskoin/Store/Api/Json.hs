@@ -20,16 +20,15 @@
 -- "Haskoin.Store.Api.Json.Binfo", which uses the pieces at the top of this
 -- one.
 --
--- = Why the encoders are the old ones
+-- = Why the encoders are those of "Haskoin.Store.Data"
 --
--- The JSON of the store must not change by one byte when it moves onto
--- warpy. So every codec here is made of the existing encoder ('Data.Aeson.toEncoding'
--- or 'marshalEncoding') and the existing parser ('Data.Aeson.parseJSON' or
--- 'unmarshalValue'), unchanged, and only the schema is new. warpy's
--- DESIGN.md (section 7) says why a schema written beside a fast encoder,
--- and held to it by a property, was chosen over one codec from which the
--- encoder, the parser and the schema all come: that would have meant
--- rewriting the encoders, at the risk of the bytes.
+-- The JSON of the store must not change by one byte. So every codec here is
+-- made of the encoder ('Data.Aeson.toEncoding' or 'marshalEncoding') and the
+-- parser ('Data.Aeson.parseJSON' or 'unmarshalValue') of its type, and only
+-- the schema is written here. warpy's DESIGN.md (section 7) says why a schema
+-- written beside a fast encoder, and held to it by a property, was chosen
+-- over one codec from which the encoder, the parser and the schema all come:
+-- that would mean rewriting the encoders, at the risk of the bytes.
 --
 -- = How tight the schemas are
 --

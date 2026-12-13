@@ -12,16 +12,16 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The words of the documentation of the native API of the store, as the store's
--- @swagger.yaml@ had them: for each operation, its summary, description,
--- tags, name, the meaning of its 200 and of its 404, its other errors with
--- an example of each, and examples of its answers (the type t'OpDoc'); for each parameter, what it is for and examples
--- (the type t'ParamText'). The endpoint values put them on themselves with
+-- The words of the documentation of the native API of the store: for each
+-- operation, its summary, description, tags, name, the meaning of its 200
+-- and of its 404, its other errors with an example of each, and examples of
+-- its answers (the type t'OpDoc'); for each parameter, what it is for (the
+-- type t'ParamText'). The endpoint values put them on themselves with
 -- 'Haskoin.Store.Api.Docs.documented' and
 -- 'Haskoin.Store.Api.Docs.explained'.
 --
 -- A module of data, long for that reason: the prose is kept whole and in
--- the order of the file it came from, so that it reads as documentation.
+-- the order of the reference, so that it reads as documentation.
 --
 -- A text is written as the lines of its source, wrapped under 120 columns,
 -- with 'Haskoin.Store.Api.Docs.prose', which makes of them the text that the
@@ -252,8 +252,8 @@ healthCheckDoc =
               \.0 on bch, at 2021-06-14T10:21:43Z.\",\"data\":{\"version\":\"3.0.0\",\"net\":\"bch\",\"time\":\"202\
               \1-06-14T10:21:43Z\"}},{\"type\":\"node\",\"ok\":false,\"degraded\":false,\"text\":\"The node does no\
               \t answer its RPC: the store can read nothing more from it until it does. The node runs apart from th\
-              \e store.\",\"data\":{\"rpc\":false,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"e\
-              \mbedded\":false,\"reorganising\":false}},{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\
+              \e store.\",\"data\":{\"rpc\":false,\"zmq\":true,\"synced\":true,\"following\":true,\"stop\":null,\"r\
+              \eorganising\":false}},{\"type\":\"blocks\",\"ok\":false,\"degraded\":false,\"text\
               \\":\"The database is 4 blocks behind the best header, at height 688,798, more than the 2 allowed: th\
               \e store is syncing, or cannot import blocks fast enough. The best header is 54 minutes old, within t\
               \he 2 hours allowed.\",\"data\":{\"headers\":688798,\"blocks\":688794,\"lag\":4,\"max-lag\":2,\"age\"\
@@ -2061,8 +2061,7 @@ getDbStatsDoc =
             "",
             "The call is cheap enough to poll: it reads counters that RocksDB keeps",
             "up to date, and walks the list of the table files in memory for two",
-            "of them. Before version 3.0.0 this answered RocksDB's own report as",
-            "plain text."
+            "of them."
           ],
       tags = ["Network"],
       operationId = "getDbStats",
@@ -2356,9 +2355,6 @@ xpubDeriveDoc =
             "",
             "On a network without SegWit, such as BCH, the parameter is taken and",
             "ignored: `compat`, `segwit` and `taproot` give the legacy addresses, the",
-            "same answer as `legacy` or no parameter, from the same entry of the cache.",
-            "Up to version 3.0.0 the `/xpub` endpoints refused them there, and the",
-            "events and the Blockchain.info endpoints derived SegWit addresses that",
-            "the network does not have."
+            "same answer as `legacy` or no parameter, from the same entry of the cache."
           ]
     }

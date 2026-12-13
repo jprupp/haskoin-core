@@ -14,15 +14,15 @@
 --
 -- The JSON of the API of Haskoin Store that is compatible with
 -- Blockchain.info, as codecs of warpy: the types of "Haskoin.Store.Data"
--- whose names start with @Binfo@, each with its existing encoder and parser
--- and a schema written beside them.
+-- whose names start with @Binfo@, each with its encoder and parser and a
+-- schema written beside them.
 --
 -- It is a module of its own, apart from "Haskoin.Store.Api.Json", because
 -- it is a second API with its own conventions (snake-case fields, numbers
 -- for short transaction ids, amounts in hexadecimal) that a reader looks
 -- up apart, and because the two together would make one module of a
 -- thousand lines. The rules of that module hold here: the bytes are those
--- of the old encoders, and each schema is as tight as is true of what they
+-- of the encoders of "Haskoin.Store.Data", and each schema is as tight as is true of what they
 -- write, held to them by a property in the specs.
 --
 -- The types of Blockchain.info that are only read from requests
