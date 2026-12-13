@@ -45,6 +45,8 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           hl = pkgs.haskell.lib.compose;
+          # python3 with what scripts/validate-openapi.py imports
+          python = pkgs.python3.withPackages (ps: [ ps.jsonschema ps.referencing ps.pyyaml ]);
           # The versions that stack.yaml names and nixpkgs lacks or has
           # older, as haskoin-store's flake has them: from Hackage by the
           # hash of the release archive, since the copy of Hackage's index
@@ -85,6 +87,9 @@
               # default of nixpkgs). The source is only what the build and the
               # tests read, so that a change of the README builds nothing.
               haskoin-core = hl.overrideCabal (old: {
+                # the check of the OpenAPI description runs python3 with
+                # jsonschema (test/Haskoin/Store/ApiSpec.hs)
+                testToolDepends = (old.testToolDepends or [ ]) ++ [ python ];
                 # the nodes of the tests, as plain processes of the sandbox,
                 # whose loopback is its own: a node may take its default port
                 preCheck = (old.preCheck or "") + testProgramsExport + ''
@@ -109,6 +114,7 @@
               (lib.fileset.fromSource coreSource)
               ./test
               ./data
+              ./scripts/validate-openapi.py
             ];
           };
           hs = pkgs.haskellPackages.extend overlay;
@@ -152,7 +158,7 @@
           '';
           shell = hs.shellFor {
             packages = p: [ p.haskoin-core ];
-            nativeBuildInputs = [ pkgs.cabal-install pkgs.hpack ];
+            nativeBuildInputs = [ pkgs.cabal-install pkgs.hpack python ];
             shellHook = testProgramsExport + ''
               export CABAL_CONFIG=${pkgs.writeText "cabal.config" ''
                 repository nix-store
