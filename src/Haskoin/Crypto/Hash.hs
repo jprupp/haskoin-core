@@ -267,7 +267,7 @@ sha256 b =
 ripemd160 :: (ByteArrayAccess b) => b -> Hash160
 ripemd160 = Hash160 . toShort . convert . hashWith RIPEMD160
 
--- | Claculate SHA1 hash.
+-- | Calculate SHA1 hash.
 sha1 :: (ByteArrayAccess b) => b -> Hash160
 sha1 = Hash160 . toShort . convert . hashWith SHA1
 
@@ -291,10 +291,10 @@ doubleSHA256 b =
 --
 -- It is 'doubleSHA256' of the 64 bytes of the two hashes, but it copies them
 -- into the memory that it holds for the call instead of building them as a
--- 'ByteString' first. Writing them with 'runPutS', as this library did,
--- allocates a buffer of the default size, about 15 kB, for each pair, and
--- the garbage collector then spends more time on a block than the hashing.
--- The only memory left on the heap is the 32 bytes of the result.
+-- 'ByteString' first, which would allocate a buffer of the default size,
+-- about 15 kB, for each pair, and the garbage collector would then spend more
+-- time on a block than the hashing. The only memory left on the heap is the
+-- 32 bytes of the result.
 doubleSHA256Pair :: Hash256 -> Hash256 -> Hash256
 doubleSHA256Pair (Hash256 a) (Hash256 b) =
   Hash256 . unsafeDupablePerformIO $
@@ -419,12 +419,10 @@ join512 (a, b) = Hash512 (toShort (a.get `app` b.get))
 -- made for one purpose can never be taken for one made for another.
 --
 -- It hashes with the kernel of "Haskoin.Crypto.Hash.Kernel", the message
--- after the two hashes of the tag without copying them together. Versions
--- before 4.0.0 had @initTaggedHash@, which gave a context of crypton with the
--- tag already hashed, to be fed and finished with crypton's functions; the
--- kernel's contexts are not crypton's, and a hash of the tag costs about 100
--- nanoseconds, so a function of the whole message is all there is now. Give
--- it the parts of a message joined, as "Haskoin.Transaction.Taproot" does.
+-- after the two hashes of the tag without copying them together. A hash of
+-- the tag costs about 100 nanoseconds, so there is no context with the tag
+-- already hashed, only this function of the whole message. Give it the parts
+-- of a message joined, as "Haskoin.Transaction.Taproot" does.
 --
 -- @since 4.0.0
 taggedHash ::

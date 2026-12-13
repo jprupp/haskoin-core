@@ -5,8 +5,8 @@
  *
  * Why: Bitcoin hashes everything with SHA-256, most of it twice: the id
  * of every transaction and block, every node of a merkle tree, every
- * signature hash. The crypton library, which haskoin-core hashed with
- * before, has no code for the SHA instructions, which make SHA-256
+ * signature hash. The crypton library, which haskoin-core uses for its
+ * other hashes, has no code for the SHA instructions, which make SHA-256
  * several times faster.
  *
  * There are two implementations of the compression function of SHA-256

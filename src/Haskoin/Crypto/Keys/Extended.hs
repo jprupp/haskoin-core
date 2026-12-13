@@ -860,9 +860,7 @@ instance AnyOrSoft SoftDeriv
 -- plain constructors that cannot fail. A constant index is written with
 -- 'idx', which the compiler checks; a number known at run time goes through
 -- 'pathIndex' first, and 'listToPath' reads a list of child numbers with
--- their hard bits. Version 3.0.0 took a 'KeyIndex' in the steps and threw
--- for one of 2^31 or more, so an index from outside could crash a program
--- far from where it came in.
+-- their hard bits.
 data DerivPathI t where
   -- | A hardened step. The index is given without the hard bit.
   (:|) :: (HardOrAny t) => !(DerivPathI t) -> !PathIndex -> DerivPathI t
