@@ -10,8 +10,8 @@ files `data/slip39_*` and the verifier
   verifier. A script outside the repository can import it and call `encrypt`,
   `decrypt`, `encode_share` and `generate_shares`. Run that script with
   `python3 -B`, or the import leaves a `__pycache__` folder under `test/`.
-- A test at a high iteration exponent: the cipher takes 45 ms at 4 and 90 ms
-  at 5 in the spec, and minutes at 15. State the count with `roundIterations`
+- A test at a high iteration exponent: the cost of the cipher doubles with each
+  step of the exponent, and is minutes at 15. State the count with `roundIterations`
   and do not run the cipher above 5.
 - A test of what `generateSharesFrom` draws: `scripted` of the spec is a
   source that gives a fixed stream of bytes, and `drawnBytes` is the stream
@@ -24,4 +24,4 @@ files `data/slip39_*` and the verifier
 - A test of `combineShares` on a long list: more than 256 shares are refused
   by their number first, so no test can time the grouping of the shares.
 - To see a test fail on a changed `Slip39.hs`: `haskell-dev test Slip39`
-  builds and runs it in 25 seconds, and no other spec imports the module.
+  builds and runs it, and no other spec imports the module.

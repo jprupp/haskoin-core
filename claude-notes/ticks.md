@@ -16,8 +16,8 @@ in ticks, and the height at which a chain switched. Its spec is `TicksSpec`.
 ## Traps
 
 - `[h - min h 10 .. h - 1]` on a `BlockHeight` (Word32) of 0 is `[0 .. maxBound]`:
-  the median time past of the genesis block read four billion heights. Write
-  `[h - k | k <- [1 .. min h 10]]`; the property of `fasterBlocksHeight` found it.
+  the median time past of the genesis block would read every height. Write
+  `[h - k | k <- [1 .. min h 10]]`.
 
 ## Networks
 

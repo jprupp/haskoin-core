@@ -1,7 +1,7 @@
 # The data formats and the client of Haskoin Store
 
-`Haskoin.Store.Data`, `Haskoin.Store.WebCommon`, `Haskoin.Store.WebClient`
-and their specs (`test/Haskoin/Store/`).
+`Haskoin.Store.Data`, `Haskoin.Store.WebCommon`, the client `Haskoin.Store.Api.Client` and their specs
+(`test/Haskoin/Store/`). `Haskoin.Store.WebClient` is being retired: write new code on the Api client.
 
 ## Language
 
@@ -14,15 +14,14 @@ and their specs (`test/Haskoin/Store/`).
   hiding (head, last, max, min, sequence)` and call `Ord.max`. A field named
   as a function of the module (`confirmed`, `bytes`): bind it by name
   (`Balance {confirmed = conf, ..}`).
-- `def {net = btc}` of an `ApiConfig` is an ambiguous record update under
-  `import Haskoin` (`XKey` has `net` too): build `ApiConfig {..}` instead,
-  as the README does.
+- The configuration of a client is `storeConfig network url`
+  (`Haskoin.Store.Api.Client`), then `newStoreClient`; the README shows it.
 
 ## Health
 
-- `/health` is `Health`: `ok`, `text` and a list of `Check` (type, ok,
-  degraded, text, data). A new type of check: a record, a `Detail` constructor, its
-  name in `checkType` and `readDetail`, a `...Check` judge, a shape in
+- `/health` is `Health`: `text` and a list of `Check` (`status`, `text`,
+  `detail`); `ok` and `degraded` are derived from the statuses. A new type of check: a record, a `Detail`
+  constructor, its name in `checkType` and `readDetail`, a `...Check` judge, a shape in
   `checkJson`, and the generators of `Gen.hs` (`Detail`, `knownTypes`).
 - Record updates of `rpc`, `synced`, `headers`, `blocks`, `age`, `maxAge`,
   `reorganising` are ambiguous (several check records have them): build
@@ -33,7 +32,7 @@ and their specs (`test/Haskoin/Store/`).
 - The `Pairs` function of each record writes both `toJSON` and
   `toEncoding`, in order; the check writes its data with `detailEncoding`.
   The examples of `healthCheckDoc` were printed by the encoder from a
-  `main` (`stack exec -- ghc`), then cut with string gaps.
+  `main` (`ghc` in the Nix shell), then cut with string gaps.
 - The Blockchain.info types keep their peer fields (`connected`,
   `relayed`). `EventFilterLoad` and `EventFilterAdd` stay: the Bloom filter
   of a client of `/events`.

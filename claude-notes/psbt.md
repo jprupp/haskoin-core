@@ -60,8 +60,7 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
 - A change of `heldTaprootKeys`, `singleKeyLeaves` or `smallestSignedLeaf`:
   the records and the signatures are found by a lookup in a map by the bytes
   of the key, and each leaf script is asked for once, whatever its number of
-  entries. `taprootCostSpec` fails within three seconds per test when a
-  lookup becomes a walk.
+  entries. `taprootCostSpec` fails when a lookup becomes a walk.
 - A new digest in the signer or the finalizer: `taprootSigHashWith` on the
   hashes of `taprootHashes`, and `makeSignatureWith` or `makeSigHashWith` on
   `txSigHashes tx`, never a function that takes the transaction and hashes
@@ -80,8 +79,7 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
 - A decoder case: `tinyPsbt GLOBAL INPUT OUTPUT`, each an entry in hex: the
   length of the key, the key (type first), the length of the value, the
   value. The vectors of BIP 373 are read with the type `Vectors371`.
-- A new file under `data/`: `stack build --dry-run` adds it to
+- A new file under `data/`: `hpack` adds it to
   `haskoin-core.cabal`, as for a new module.
 - To see a test fail on a changed `Psbt.hs`: `haskell-dev test Psbt` builds
-  and runs it in about two minutes. Do not edit the file while such a run
-  goes.
+  and runs it. Do not edit the file while such a run goes.

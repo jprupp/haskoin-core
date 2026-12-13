@@ -18,7 +18,7 @@ and their index) and the working notes, and keeps them without asking:
 - Build: `haskell-dev build`
 - All tests: `haskell-dev test`
 - One spec: `haskell-dev test Psbt` (a word of the module name;
-  `--match "/Haskoin.Block/asert/"` narrows it)
+  `--match "/Haskoin.Block/merkle trees/"` narrows it)
 - Documentation: `haskell-dev docs`
 - `haskell-dev` is a script of [jprupp/tools](https://github.com/jprupp/tools),
   shared with the other packages, and not a file of this repository. It must
@@ -106,13 +106,14 @@ Read a file before any work on what its line names.
 - `claude-notes/keys.md`: `fromWif`, `fromMiniKey`, Base58 extended keys, `verifyCashSchnorr`.
 - `claude-notes/node-clients.md`: the JSON-RPC and ZeroMQ clients (`Haskoin.Bitcoind.*`), node specs.
 - `claude-notes/psbt.md`: `decodePsbt`, `signPsbt`, `finalizePsbt`, differences from Core.
-- `claude-notes/sha256.md`: the SHA-256 kernel in C, its timing and checks.
+- `claude-notes/sha256.md`: the SHA-256 kernel in C, its benchmarks and checks.
 - `claude-notes/signing.md`: `signTx`, `signInput`, `verifyStdTx`, `judgeInputs`, shared digests.
 - `claude-notes/slip39.md`: SLIP-39 shares and the sources of their test values.
 - `claude-notes/store-data.md`: Haskoin Store data formats and client (`Haskoin.Store.*`).
 - `claude-notes/ticks.md`: Bitcoin Cash one-minute blocks, ticks and subsidy.
 - `claude-notes/test-helpers.md`: `testIdentity` and the identity tests, a test of a `Spec` helper.
-- `claude-notes/warpy.md`: the warpy codecs (`Haskoin.Store.Api.*`), the pin of warpy.
+- `claude-notes/warpy.md`: the warpy codecs and clients (`Haskoin.Store.Api.*`), the pin of warpy.
+- `claude-notes/api-endpoints.md`: the OpenAPI documents of the endpoints, their examples and checks.
 - `claude-notes/performance.md`: speed, allocation, benchmarks, a test of a cost.
 - `claude-notes/tests.md`: writing or running a spec, Bitcoin Core in tests, memory caps.
 
@@ -126,14 +127,15 @@ Read a file before any work on what its line names.
   `src/Haskoin/Util/Arbitrary/` holds the generators, and its `Util.hs` holds
   `testIdentity`, `testSerial` and `testJson`. A change there is a change of
   the public API. The helpers of one spec are at the top of its file.
-- `test/Nodes.hs` runs the nodes of the test suite (with `test/BitcoinCore.hs`, `test/BitcoinCashNode.hs`):
-  it needs podman-test, which the library must not. `test/TestFlake.hs` copies the flake's files for Podman. Users: `PsbtSpec`, `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
-- A new module: `stack build --dry-run` writes `haskoin-core.cabal` again in
-  under a second, without a build. The file is tracked, so it is part of the
-  change.
+- `test/Nodes.hs` runs the nodes of the test suite (with `test/BitcoinCore.hs`,
+  `test/BitcoinCashNode.hs`): it needs podman-test, which the library must not.
+  `test/TestFlake.hs` copies the flake's files for Podman. Users: `PsbtSpec`,
+  `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
+- A new module: `hpack` writes `haskoin-core.cabal` again in the Nix shell,
+  without a build. The file is tracked, so it is part of the change.
 - A change of a function that a README example calls: nothing compiles
   the README. Copy the example into a `main` and build it with
-  `stack exec -- ghc -O0`, then run it for the `-- =>` lines.
+  `ghc -O0` in the Nix shell, then run it for the `-- =>` lines.
 - "This binding for `idx` shadows the existing binding": a local named `idx`
   hides the `idx` of path indices that `Haskoin` exports. Rename the local.
 - "Non type-variable argument in the constraint: HasField": a local function
@@ -147,14 +149,14 @@ Read a file before any work on what its line names.
 - `haskell-dev docs` fails only on a problem that `known-doc-problems.txt`
   does not list, and CI runs the same check. A problem it reports as gone is
   fixed: take its line out of the file in the same change.
-- `haskell-dev ... --nix` runs Cabal in the flake's development shell (`nix develop`), in `dist-haskell-dev-nix*`:
-  a new module must be in git (`git add -N`) first.
-- A probe with `stack exec -- runghc` or `ghc` uses the library as last built: run `haskell-dev build` first,
+- `haskell-dev` runs Cabal in the flake's development shell (`nix develop`), in
+  `dist-haskell-dev-nix*`: a new module must be in git (`git add -N`) first.
+- A probe with `runghc` or `ghc` uses the library as last built: run `haskell-dev build` first,
   after any change (a reverted fix too), or it fails "Could not load module Haskoin ... missing dependencies".
 - "haskell-dev: not in a git repository", in a copy of the tree made with
   `git archive`: run `git init` in the copy. No commit is needed.
 - `haskell-dev test Script` also runs the Podman specs whose names hold the
-  word, for minutes: add `--match "/Haskoin.Script/"`.
+  word: add `--match "/Haskoin.Script/"`.
 - `--match "/Module/name/"` runs nothing unless `name` is the whole name of
   a `describe`. Without slashes, a part of the name is enough.
 - The long-line check of the whole tree prints many old lines. CI

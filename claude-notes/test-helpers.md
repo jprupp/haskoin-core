@@ -48,5 +48,4 @@ which every spec calls with its boxes, and the spec that defends them
   `marshalEncoding` that writes text fails the identity, not the comparison
   of the encoders. Only an object with a member more shows that rule.
 - To see that a test of the spec can fail, change one line of a helper and
-  run `haskell-dev test Arbitrary`: it runs this spec alone, in about 20
-  seconds with the build.
+  run `haskell-dev test Arbitrary`: it runs this spec alone.
