@@ -81,11 +81,9 @@
 -- each end as an event ('Ended'). The client waits on nothing but the
 -- socket: it has no timer, no delay and no retry of its own. When to
 -- connect again is the caller's choice, made in the action that it gives,
--- on an event of its own, as the RPC answering again. The code of
--- haskoin-store that this replaces gathered the ids of transactions for 20
--- ms before it delivered them, and connected again by the timers of its
--- peer manager; both are gone, and a caller that wants to gather does so
--- on what it receives.
+-- on an event of its own, as the RPC answering again. Messages are
+-- delivered as they arrive, with no gathering delay; a caller that wants
+-- to gather does so on what it receives.
 --
 -- A node that stops closes its sockets, and the connection ends at once
 -- ('ClosedByNode'). A node on another machine that vanishes without

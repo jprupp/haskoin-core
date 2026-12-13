@@ -51,11 +51,11 @@
 -- refuse a new one: a blocking @connect@ waits in the kernel until the node
 -- accepts. The sockets of the package network are non-blocking, and on
 -- Linux their @connect@ to such a listener fails at once with EAGAIN, which
--- ended a subscriber's session for a moment's load. So a Unix socket is
+-- would end a subscriber's session for a moment's load. So a Unix socket is
 -- connected with warpy's 'Warpy.Client.openUnix', which waits as a blocking
 -- socket does, and which an asynchronous exception (a 'System.Timeout.timeout',
 -- a cancellation) ends. It needs the threaded runtime: without it, or off
--- Linux, a busy listener fails the connection as before.
+-- Linux, a busy listener fails the connection at once.
 module Haskoin.Bitcoind.Endpoint
   ( -- * Where a node answers
     Endpoint (..),

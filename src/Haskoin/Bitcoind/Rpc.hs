@@ -222,11 +222,11 @@ runBatchWithin bound cfg b
 --
 -- The transport of a node is made once and kept for the life of the
 -- program ('transports'), and each call bounds it with its own timeout
--- ('withTimeout'). A transport per call cost an http-client manager per
--- call, whose reaper thread sleeps five seconds before it sees that its
+-- ('withTimeout'). A transport per call would cost an http-client manager
+-- per call, whose reaper thread sleeps five seconds before it sees that its
 -- manager is gone: about 1.4 kB a call held for five seconds, so a store
--- that makes many calls held a heap that grew with its rate of calls
--- (1,000 quick calls held 1.37 MB until their reapers woke). One
+-- that makes many calls would hold a heap that grows with its rate of calls
+-- (1,000 quick calls hold 1.37 MB until their reapers wake). One
 -- transport a node, with a connection of its own for each call and no
 -- connection kept between calls, holds nothing between calls.
 clientOf :: Maybe Int -> RpcConfig -> IO (Either RpcError RpcClient)
@@ -273,7 +273,8 @@ fromFailure cfg named = \case
   W.RpcMalformed why -> RpcMalformed (named why)
   -- an answer over warpy's bound on its size ('W.maxAnswer'): read no
   -- further, as one that cannot be read
-  W.RpcTooLarge n -> RpcMalformed (named ("an answer of more than " <> T.pack (show n) <> " bytes, the bound of the client"))
+  W.RpcTooLarge n ->
+    RpcMalformed (named ("an answer of more than " <> T.pack (show n) <> " bytes, the bound of the client"))
   W.RpcNoAnswer why -> RpcNoAnswer (where' cfg <> why)
   W.RpcUnreachable why -> RpcCannotConnect (where' cfg <> why)
 
