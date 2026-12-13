@@ -40,7 +40,7 @@ asks it, with the clients here or others.
   mnemonics, SLIP-39 Shamir shares.
 - **Signatures.** Deterministic ECDSA (RFC 6979) and BIP-340 Schnorr.
 - **SHA-256.** A kernel in C that hashes with the SHA instructions of x86-64
-  where the processor has them, four to seven times as fast as before, and
+  where the processor has them, and
   otherwise with plain C, chosen at run time: the ids of transactions and
   blocks, the Merkle root and the signature hashes use it. Its header is
   installed for the C code of other packages. See
@@ -112,7 +112,7 @@ by default.
 
 ### Compiler
 
-The library is tested with GHC 9.10 and 9.12. It cannot build below GHC 9.10,
+The library is built with GHC 9.12. `base >= 4.20` sets the floor at GHC 9.10: it cannot build below,
 because `idx`, which writes the index of a derivation path step, takes a
 required type argument. Your own code needs no language extension to call it.
 
@@ -1189,7 +1189,7 @@ print (headerHash btc.genesisHeader)
 -- => "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
 
 -- 3.125 BTC since the halving at this height.
-print (computeSubsidy btc 840000)
+print (blockSubsidy btc Nothing 840000)
 -- => 312500000
 
 -- The Merkle root of the genesis block is its one transaction's id.
@@ -1209,9 +1209,7 @@ Bitcoin Cash makes its blocks one minute apart instead of ten from May 2027
 (CHIP-2025-03 "Faster Blocks"). What was counted in blocks is then counted in
 *ticks*, seconds of the target time between blocks: a block of ten minutes adds
 600 ticks to the chain, a block of one minute 60. The subsidy is a tenth, and
-halves at the same ticks as before. `computeSubsidy` counts blocks of ten
-minutes: it is right on Bitcoin, and on Bitcoin Cash up to the block that
-switched. `Haskoin.Network.Ticks` is right on both:
+halves at the same ticks as before. `Haskoin.Network.Ticks` counts both:
 
 ```haskell
 -- On a chain of Bitcoin Cash that switched at block 1,000,000: that block is
@@ -1244,9 +1242,7 @@ hash, which implementation it can run: the SHA instructions, else plain C.
 The same program runs on any processor; on other architectures only the
 plain C is compiled. `sha256`, `doubleSHA256`, `doubleSHA256Pair` and the
 SHA-256 of `addressHash` use it, and so `txHash`, `headerHash`, `taggedHash`,
-`buildMerkleRoot` and the signature hashes, with the same results. A double
-SHA-256 of 250 bytes, a transaction of ordinary size, takes 281 ns with the
-instructions where it took 1,472 ns (see the CHANGELOG for every size).
+`buildMerkleRoot` and the signature hashes, with the same results. 
 
 `Haskoin.Crypto.Hash.Kernel` gives the kernel as bytes, for a program that
 hashes in bulk: a message in pieces without copying them together, and many
@@ -1488,12 +1484,9 @@ imports: `import Haskoin` does not bring them in.
   JSON. The types that the server keeps in its database also have a binary
   encoding, for the server's own use.
 - `Haskoin.Store.WebCommon`: the requests of the API, one type per endpoint,
-  with their paths and parameters.
-- `Haskoin.Store.WebClient`: `apiCall`, which sends a request and reads the
-  answer, and `apiEvents`, which listens to the events of a server. It is
-  kept for compatibility, a layer over the client on warpy
-  (`Haskoin.Store.Api.Client`, below), with its functions and errors
-  unchanged.
+  with their parameters.
+- `Haskoin.Store.Api.Client`: the client, which sends a request and reads the
+  answer, and listens to the events of a server (below).
 
 The types and the client live with the rest of the library, rather than in a
 package of their own, so that a wallet that
@@ -1502,24 +1495,19 @@ package, and the store and its clients cannot use two versions of the types
 of the chain.
 
 ```haskell
-import Haskoin.Store.WebClient
+import Haskoin.Store.Api.Addresses (getAddrBalance)
+import Haskoin.Store.Api.Client
+import Haskoin.Store.WebCommon (GetAddrBalance (..))
 
 -- the requests go to https://api.haskoin.com/btc/...
-let cfg = ApiConfig {net = btc, host = "https://api.haskoin.com/", socket = Nothing}
+Right store <- newStoreClient (storeConfig btc "https://api.haskoin.com/")
 addr <- maybe (fail "not an address") pure (textToAddr btc "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
-balance <- apiCall cfg (GetAddrBalance addr)
-print balance
+balance <- storeCall store (getAddrBalance store.network) (GetAddrBalance addr)
 ```
 
-The client appends the name of the network to the host, as in the layout of
-api.haskoin.com; `def` of `Data.Default` is that host on Bitcoin Cash. The API
-speaks JSON, and so does the client. Errors come back as `Left` an `Except`. A
-store on the same machine may listen on a Unix socket (`--socket`): give its
-path in `socket`, and every request goes to it, whatever host the URL names:
-
-```haskell
-let local = ApiConfig {net = btc, host = "http://localhost/", socket = Just "/run/haskoin-store/web.sock"}
-```
+The client appends the name of the network to the host, as in the layout of api.haskoin.com. The API
+speaks JSON, and so does the client. A store on the same machine may listen on a Unix socket
+(`--socket`): the module header of `Haskoin.Store.Api.Client` says how to reach it.
 
 #### Tokens of Bitcoin Cash in the store
 
@@ -1553,11 +1541,8 @@ requests with empty lists.
 
 #### Events
 
-`apiEvents` calls a function with each new block and each transaction that
+`storeEvents` of `Haskoin.Store.Api.Client` calls a function with each new block and each transaction that
 enters or leaves the mempool, for as long as the function answers `True`.
-After a lost connection, `apiEventsAfter` takes up from the last event
-heard, so nothing is missed; if the server no longer has that event it
-answers `ThingNotFound`, and the client reads what it follows again.
 
 Over the WebSocket at `/events` a client can also choose the transactions
 it hears about. `EventCommand` is what it sends: addresses to watch,
@@ -1582,7 +1567,7 @@ URL says what to watch, or `quiet=true` for blocks alone.
 
 #### Health
 
-`apiCall cfg GetHealth` reads `/health`, a `Health`: `h.ok`, whether the
+`storeCall store getHealth GetHealth` reads `/health`, a `Health`: `h.ok`, whether the
 store is fit to serve; `h.degraded`, whether it is fit and a check is
 degraded, so that someone should look; `h.text`, what it found in a
 sentence or two for people; and `h.checks`, the checks that it made. Each `Check` has a
@@ -1658,17 +1643,8 @@ on bad ones, and the format of the basic types is pinned.
 The store's HTTP API is described on [warpy](https://github.com/jprupp/warpy),
 an HTTP API framework by the same maintainer in which an endpoint is a plain
 value, read three ways: the server routes it, the client calls it, and the
-OpenAPI file documents it. haskoin-core depends on warpy for that. The classes
-`Param` and `ApiResource` and the client `apiCall` stand beside the warpy
-values.
-
-**The dependency.** warpy is not on Hackage yet: `stack.yaml` takes it from
-its git repository by commit, an `extra-deps` entry that the release must
-replace by the Hackage version. A program built with Stack that depends on
-haskoin-core needs the same entry in its own `stack.yaml` until then. To a
-clean build of haskoin-core it adds two packages, warpy and websockets. Its
-WebSocket and HTTP dependencies link zlib, which the
-`nix:` section of `stack.yaml` lists for `stack --nix`.
+OpenAPI file documents it. haskoin-core depends on warpy for that. The class
+`Param` stands beside the warpy values.
 
 **The parameters.** `Haskoin.Store.Api.Params` holds a codec of warpy
 (`Codec`) for each type that has a `Param` instance in
@@ -1729,9 +1705,8 @@ never compiles haskoin-store: one module for each area (`.Blocks`,
 `.Health`, `.Events` with its WebSocket, `.Binfo`), and `storeApi`, the
 list of them all in the order of the store's documentation, from which
 `storeOpenApi` makes the OpenAPI file. The inputs are the request types of
-`Haskoin.Store.WebCommon`, and the specs hold each endpoint to the old
-client: the same method, path and query for every generated request. The
-Blockchain.info endpoints, which the old client never called, take records
+`Haskoin.Store.WebCommon`, and the specs hold each endpoint to the requests that the store reads. The
+Blockchain.info endpoints take records
 of their own (`BinfoMultiAddrRequest` and the like), and read their
 parameters exactly as the store does (`Haskoin.Store.Api.Binfo.Params`):
 numbers in decimal digits only and within their type, a hash of 160 bits
@@ -1765,7 +1740,7 @@ nothing without it. Two things
 change on the wire, both refusals before a request is sent: a list that
 the server requires to have an item, when it is empty, and a transaction
 with witnesses on a network without SegWit; and a wrong method is answered
-405 by the server, which the owner approved. A parameter that does not read
+405 by the server. A parameter that does not read
 is answered in the store's words, those of the endpoint where the store has
 its own (`invalid address` on Blockchain.info, `Could not read parameter
 quiet` on `/events`), as `Warpy.Request.refusedWith` gives them.
@@ -1776,7 +1751,7 @@ import Haskoin.Store.Api.Blocks (getBlock)
 import Haskoin.Store.WebCommon (GetBlock (..), NoTx (..))
 import Warpy (renderRequest)
 
--- the request of the old client: GET /block/<hash>?notx=true
+-- the request: GET /block/<hash>?notx=true
 renderRequest (getBlock bch).request (GetBlock hash (NoTx True))
 ```
 
@@ -1786,7 +1761,7 @@ input. `Haskoin.Store.Api.Client` adds what is particular to this API: a
 limits of the server) with warpy's client and the store's errors, over
 HTTP, HTTPS or a Unix socket; `storeBatch`, which splits a long list of
 addresses, transactions or blocks into requests of at most so many items,
-as `apiBatch` did, and reads each answer an item at a time; and
+and reads each answer an item at a time; and
 `storeEvents` and `storeEventLines`, the events over the WebSocket of
 `/events` or as its lines of JSON over HTTP. A failure is warpy's
 `Failure ApiError`.
@@ -1818,8 +1793,7 @@ balance <- storeCall store (getAddrBalance store.network) (GetAddrBalance addr)
 block, is a `Stream`: the store sends it while it reads it, and the client
 reads it a piece at a time, so that a block of hundreds of megabytes costs
 the memory of one part. `storeCall` does not compile on such an endpoint.
-`storeEach` hands the items to a function as they come, `storeWith` gives an
-action that reads the next one, and `storeStrict` reads the whole list,
+`storeEach` hands the items to a function as they come, and `storeStrict` reads the whole list,
 within the client's bound on an answer:
 
 ```haskell
@@ -1830,14 +1804,6 @@ import Haskoin.Store.WebCommon (GetBlockRaw (..))
 withFile "block.dat" WriteMode $ \h ->
   storeEach store (getBlockRaw store.network) (GetBlockRaw hash) (\part -> B.hPut h part >> return True)
 ```
-
-`apiCall` is a layer over it: it calls the request's endpoint (the class
-`StoreRequest`, whose instances are the request types), and gives warpy's
-failures as store errors (`toExcept`). `DelCachedXPub` is sent with `DELETE`,
-a `PostTx` always has its body, and a line of the events longer than 64 kB is
-read. A request does not follow a redirect (a `Redirected` failure, given by
-`toExcept` as `StringError "HTTP 301: redirected to …"`) and takes no proxy
-from `http_proxy` or `https_proxy`: it goes straight to its host.
 
 ## Module overview
 
@@ -1869,9 +1835,7 @@ modules you need, or to import it qualified.
 | `Haskoin.Store.Api.Params`             | The parameters of the store's API as codecs of warpy (separate)       |
 | `Haskoin.Store.Data`                   | The types of Haskoin Store and their JSON (separate import)           |
 | `Haskoin.Store.WebCommon`              | The requests of the API of Haskoin Store (separate import)            |
-| `Haskoin.Store.WebClient`              | The old client of Haskoin Store, over the new one (separate import)   |
 | `Haskoin.Transaction`                  | Transaction types, builder, signing, SegWit, Taproot and PSBT         |
-| `Haskoin.Transaction.Judge`            | The largest transaction of a network, `maxTxSize` (separate import)   |
 | `Haskoin.Util`                         | Hexadecimal helpers, `Marshal` and small utilities                    |
 | `Haskoin.Util.Direct`                  | Serializers run straight on a buffer (separate import)                |
 | `Haskoin.Util.Arbitrary`               | QuickCheck generators such as `arbitraryTx` (separate import)         |
@@ -1915,55 +1879,16 @@ test network before you use it on mainnet.
   `cash32decode` reads data of any length by design, and holds hundreds of
   bytes for each character: limit its input too.
 
-## Building and testing
-
-Nix is the builder for everyday work, chosen in `haskell-dev.toml`. Stack and Cabal work too, and are tested before a
-release.
-
-**With Nix.**
-
-```sh
-nix build             # haskoin-core: builds the library and runs its tests
-nix flake check       # the same, as the flake's check
-nix develop           # a shell: GHC with every dependency, cabal-install, hpack
-nix develop -c cabal test      # build and test with Cabal in it, offline
-nix develop -c cabal haddock   # the Haddock pages
-```
-
-`nix build` builds the library and runs its test suite in Nix's sandbox (nixpkgs' default `doCheck`): a failing test fails the build. To use the package from another flake, add `inputs.haskoin-core.url = "github:jprupp/haskoin-core";` and take `haskoin-core.packages.${system}.default`. `flake.nix` names the project's binary cache, `https://packages.haskoin.com/nix`; Nix uses it only for a user it trusts, or with `--accept-flake-config`. Nix sees only the files that git knows: `git add -N` a new file before a build.
-
-**With Stack.** `stack build` and `stack test`, on the snapshot of `stack.yaml`.
-
-**With Cabal.** `cabal build` and `cabal test`: the `.cabal` file is in the repository (generated from `package.yaml`
-by hpack).
-
-**The project's own checks** run on Nix, because `haskell-dev.toml` says `builder = "nix"`: `haskell-dev test` and
-`haskell-dev docs` of [haskell-dev](https://github.com/jprupp/tools) build with Cabal in the flake's development shell
-(`nix develop`), compiling only what changed, run the tests and check the comments. `--stack` or `--cabal` on the
-command line runs them with Stack or Cabal instead.
-
 ## Development
 
-```sh
-git clone https://github.com/jprupp/haskoin-core.git
-cd haskoin-core
-
-stack build                                         # build the library
-stack test                                          # run all the tests
-stack test --test-arguments='--match "Slip39"'      # run the tests of one module
-stack haddock --no-haddock-deps                     # build the API documentation
-```
-
-`cabal build` and `cabal test` work too. On NixOS, or with `stack --nix`, the
-`nix` section of `stack.yaml` provides libsecp256k1.
-
-These commands build the library as it is released, with optimisation, which
-takes minutes. For the time between two commits there is a faster loop:
-`haskell-dev`, a script of [jprupp/tools](https://github.com/jprupp/tools).
+The daily loop is `haskell-dev`, a script of [jprupp/tools](https://github.com/jprupp/tools) that builds,
+tests and checks the documentation in the Nix development shell (`nix develop`).
 Clone that repository once and put its folder on your `PATH`, for example in
 `~/.bashrc`; a terminal opened before the change needs `source ~/.bashrc`.
 
 ```sh
+git clone https://github.com/jprupp/haskoin-core.git
+cd haskoin-core
 git clone https://github.com/jprupp/tools.git ~/Source/tools
 echo 'export PATH="$HOME/Source/tools:$PATH"' >> ~/.bashrc
 ```
@@ -1989,24 +1914,13 @@ shares them between the processes. When a test fails, the output gives the
 seed: run the test again alone with `--seed` and `--match` on its path, which
 prints the usual output of hspec.
 
-**Timings under Nix.** After any change,
-Nix compiles the whole library again, in a clean folder, where Stack
-compiles the modules that changed. On the owner's workstation (11 December 2026),
-with the libraries already built: a build of the whole library and the
-tests 30 seconds (Stack, from a clean folder: 41; after a change of one
-line: 8), the suite 34 seconds with either, `docs` 52 seconds (Stack:
-157). The first build with nothing in the Nix store also compiles some
-twenty libraries that cache.nixos.org lacks, about six minutes. 
-
 A property of the tests runs 10 random cases, not the 100 of QuickCheck
 (`test/SpecHook.hs`), and a behaviour that takes a network runs on one
 network of each chain, `btc` and `bch` (`test/Chains.hs`), where the code
 branches by chain. The tests state the edges as examples: the boundaries,
 each kind of value with code of its own, the vectors of the specifications
 and of the reference nodes. The random cases are there to try what nobody
-thought of. To search longer, raise the count of a run:
-`stack test --test-arguments='--qc-max-success=1000'`.
-
+thought of. 
 Do not mix the two kinds of build in one
 folder. When no source has changed, Stack does not see that the flags have,
 and keeps the objects of the other build: a plain `stack build` right after
