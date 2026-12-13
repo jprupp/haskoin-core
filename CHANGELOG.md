@@ -131,8 +131,8 @@ raised an error for an address with no text on the network: write
   `Hash256` of BIP 340.
 - `hash2` of `Haskoin.Block.Merkle` is `doubleSHA256Pair` of
   `Haskoin.Crypto.Hash`.
-- `integerToBS` takes a `Natural`; `getBits` gives `Maybe`; `SerialBox` asks for `Serialize` and `Binary` instances besides
-  `Serial`.
+- `integerToBS` takes a `Natural`; `getBits` gives `Maybe`; `SerialBox` asks for `Serialize` and `Binary` instances
+  besides `Serial`.
 
 **The JSON readers of the store's data refuse a missing field.** The
 store writes these fields always, and a reader that fills one in hid a
