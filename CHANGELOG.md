@@ -222,8 +222,8 @@ the kernel. Where you fed the context several parts, join them first.
   it.
 
 - **A flake, for the tests and the documentation with Nix.** `flake.nix`
-  builds the library and the outputs that `haskell-dev --nix` (jprupp/tools)
-  builds and runs: `dev-tests`, `release-tests` and `docs`, at the pins of
+  builds the library, and gives the development shell in which `haskell-dev
+  --nix` (jprupp/tools) runs Cabal without Hackage, at the pins of
   `stack.yaml` and on the nixpkgs of haskoin-store's flake (README,
   "Development"). It is for development: the library is still released to
   Hackage and built by users with Cabal or Stack.
