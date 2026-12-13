@@ -16,22 +16,22 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     # The owner's libraries at the commits that stack.yaml pins.
     secp256k1-haskell = {
-      url = "github:jprupp/secp256k1-haskell/4a8910257e40e1b371964a7c82ce0c4e7bfe8da4";
+      url = "github:jprupp/secp256k1-haskell/86f03dbf5494f6be22ba083a9ee38788076dace3";
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/a48276c34a756c407033685fddf6e9e5395f4b8f";
+      url = "github:jprupp/warpy/ecf9999aa5687b0750b343c04104128814e901d2";
       flake = false;
     };
     # podman-test 0.3.1 is not on Hackage yet: this commit, which
     # stack.yaml pins too, stands in for it (the test suite only)
     podman-test = {
-      url = "github:jprupp/podman-test/e1047c41d2023daf542b007b739a8754cf3601c1";
+      url = "github:jprupp/podman-test/6c1c119d3de5d21b4a2d1f005a0ef28e49a9421c";
       flake = false;
     };
     # for the test suite only
     warpy-server = {
-      url = "github:jprupp/warpy-server/b8ecab1ccf80ff9f6f09134130bd103f9ac6928a";
+      url = "github:jprupp/warpy-server/4eb6fc9b570a7d900afddfa8bd51842a5dec18ff";
       flake = false;
     };
   };
