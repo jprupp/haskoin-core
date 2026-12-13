@@ -24,7 +24,6 @@ module Haskoin.Util.Arbitrary.Util
     arbitraryBSS,
     arbitraryMaybe,
     arbitraryNetwork,
-    arbitraryUTCTime,
     ReadBox (..),
     JsonBox (..),
     MarshalJsonBox (..),
@@ -54,10 +53,7 @@ import Data.Default
 import qualified Data.Map.Strict as Map
 import Data.Proxy
 import qualified Data.Serialize as Cereal
-import Data.Time.Clock (UTCTime (..))
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import qualified Data.Typeable as T
-import Data.Word (Word32)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Util
@@ -80,12 +76,6 @@ arbitraryBSn n = pack <$> vectorOf n arbitrary
 -- | Arbitrary t'Data.ByteString.Short.ShortByteString'.
 arbitraryBSS :: Gen BSS.ShortByteString
 arbitraryBSS = BSS.pack <$> arbitrary
-
--- | Arbitrary UTCTime that generates dates after 01 Jan 1970 01:00:00 CET
-arbitraryUTCTime :: Gen UTCTime
-arbitraryUTCTime = do
-  w <- arbitrary :: Gen Word32
-  return $ posixSecondsToUTCTime $ realToFrac w
 
 -- | Generate a Maybe from a Gen a
 arbitraryMaybe :: Gen a -> Gen (Maybe a)
