@@ -26,5 +26,4 @@ in ticks, and the height at which a chain switched. Its spec is `TicksSpec`.
   1810382400. A node's `-upgrade2027activationtime` replaces either on any
   network, so a store given another time must set `fasterBlocksTime` the same.
 - chipnet shares the genesis block, the network magic and the CashAddr prefix
-  with `bchTest4`: nothing in the library tells them apart but `name` and the
-  port (48333).
+  with `bchTest4`: nothing in the library tells them apart but `name`.

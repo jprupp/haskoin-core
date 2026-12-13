@@ -10,8 +10,8 @@ data formats and the client of [Haskoin Store](https://github.com/jprupp/haskoin
 (a server that indexes the chain of a node and serves it over a REST API, called
 "the store" below), and the JSON-RPC and ZeroMQ clients of a full node.
 
-Apart from its clients, of the store and of the node, it does no I/O of its
-own: it never opens a socket or writes a file. You can use it in a wallet or
+Apart from its two clients, of the store and of the node, it does no I/O of
+its own: it never opens a socket or writes a file. You can use it in a wallet or
 a block explorer, and bring your own storage. It does not speak to peers,
 keep a chain or validate blocks: a node (bitcoind) does that, and a program
 asks it, with the clients here or others.
@@ -210,7 +210,7 @@ chain, such as proof of work or activation heights: those are the node's. The
 exception is `fasterBlocksTime`, the median time past from which the blocks of
 Bitcoin Cash are one minute apart (May 2027), since it changes the subsidy that
 a program reading the chain states: see [Blocks and headers](#blocks-and-headers).
-`bchChip` shares the genesis block and the magic of testnet4, so neither tells the two apart:
+`bchChip` shares the genesis block and the magic of `bchTest4`, so neither tells the two apart:
 ask a node which chain it runs.
 
 ### Record fields
