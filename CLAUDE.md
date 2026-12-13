@@ -46,9 +46,10 @@ the same commit or pull request. Check each of these:
 
 Documentation explains the purpose and spirit of the code, not only its
 behaviour: what problem a module, type or function solves, why it is designed
-this way, the trade-offs and the alternatives it rejects, when to use it and
-when not. Keep to the structure the README already has, and put new material
-in the section where a reader would look for it.
+this way, the trade-offs, when to use it and when not. Document the current
+design: no rejected alternatives and no history. Keep to the structure the
+README already has, and put new material in the section where a reader would
+look for it.
 
 Build the documentation with `haskell-dev docs`: it must show no warning
 about broken markup, and its final check of the comments must report nothing

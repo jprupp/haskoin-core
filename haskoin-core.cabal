@@ -99,6 +99,13 @@ extra-source-files:
     cbits/haskoin_sha256.h
     cbits/check/sha256_check.c
     cbits/check/run.sh
+    test/data/oas-3.1-dialect-base.json
+    test/data/oas-3.1-meta-base.json
+    test/data/oas-3.1-schema-base.json
+    test/data/oas-3.1-schema.json
+    test/data/store-swagger.yaml
+    scripts/validate-openapi.py
+    test/Haskoin/Crypto/Keys/slip39_verify.py
 
 source-repository head
   type: git

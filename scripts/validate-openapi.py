@@ -5,9 +5,11 @@
 
 The schemas are those that the OpenAPI Initiative publishes for 3.1, kept in
 test/data: oas-3.1-schema.json for the structure of the file, and
-oas-3.1-schema-base.json with its dialect and vocabulary, which also checks
-every schema in it as JSON Schema 2020-12. Needs the Python package jsonschema (4.18 or later), and PyYAML for a
-YAML file. Exits with 0 if the file is valid, 1 with the problems if not.
+oas-3.1-schema-base.json, oas-3.1-dialect-base.json and
+oas-3.1-meta-base.json, its base schema, dialect and vocabulary, which also
+check every schema in the file as JSON Schema 2020-12. Needs the Python
+package jsonschema (4.18 or later), and PyYAML for a YAML file. Exits with 0
+if the file is valid, 1 with the problems if not.
 """
 
 import json
