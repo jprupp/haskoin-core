@@ -289,7 +289,7 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   is gone with `NoCache`, `noCacheCodec` and the last field of `GetXPub`,
   `GetXPubTxs`, `GetXPubTxsFull`, `GetXPubBalances` and `GetXPubUnspent`.
   `no_compact` of `/blockchain/multiaddr` stays: it is read as another name of
-  `noCompact`, which wins if both are given.
+  `noCompact`; the outputs are kept if either is true.
 
 ## [3.0.1] - 2026-11-30
 
