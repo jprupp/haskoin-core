@@ -17,7 +17,7 @@ packages:
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
     commit: e1047c41d2023daf542b007b739a8754cf3601c1
-    git: /home/jprupp/Source/podman-test
+    git: https://github.com/jprupp/podman-test.git
     name: podman-test
     pantry-tree:
       sha256: a01cd184b52f0ca206f2247bf100d6650ba408e75017fee76f3c9dbb74cb3239
@@ -25,7 +25,7 @@ packages:
     version: 0.3.1
   original:
     commit: e1047c41d2023daf542b007b739a8754cf3601c1
-    git: /home/jprupp/Source/podman-test
+    git: https://github.com/jprupp/podman-test.git
 - completed:
     commit: a48276c34a756c407033685fddf6e9e5395f4b8f
     git: https://github.com/jprupp/warpy.git
