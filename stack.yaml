@@ -9,8 +9,7 @@ extra-deps:
   # flakes) is not on Hackage yet: this commit, which flake.nix pins too,
   # stands in for it, and its Hackage release must replace it before this
   # package is released.
-  # LOCAL: the commit is in the local clone, not pushed; re-pin to GitHub
-  - git: /home/jprupp/Source/podman-test
+  - git: https://github.com/jprupp/podman-test.git
     commit: e1047c41d2023daf542b007b739a8754cf3601c1
   # warpy is not on Hackage yet: taken by commit until its first release,
   # which must replace this entry by the Hackage version (warpy-0.1.0)

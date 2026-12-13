@@ -25,9 +25,8 @@
     };
     # podman-test 0.3.1 is not on Hackage yet: this commit, which
     # stack.yaml pins too, stands in for it (the test suite only)
-    # LOCAL: the commit is in the local clone, not pushed; re-pin to GitHub
     podman-test = {
-      url = "git+file:///home/jprupp/Source/podman-test?ref=tool&rev=e1047c41d2023daf542b007b739a8754cf3601c1";
+      url = "github:jprupp/podman-test/e1047c41d2023daf542b007b739a8754cf3601c1";
       flake = false;
     };
     # for the test suite only
