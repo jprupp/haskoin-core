@@ -1,8 +1,9 @@
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The clients of a node ("Haskoin.Bitcoind.Rpc", "Haskoin.Bitcoind.Zmq")
--- against Bitcoin Cash Node in Podman: the examples of
+-- against Bitcoin Cash Node ("Nodes"): the examples of
 -- "Haskoin.Bitcoind.NodeClients" that check what differs between the
 -- nodes, on one node, whose default wallet is turned on
 -- (@-disablewallet=0@), and which publishes on TCP and on a Unix socket.
@@ -10,17 +11,16 @@
 -- alone.
 module Haskoin.Bitcoind.BitcoinCashNodeSpec (spec) where
 
-import BitcoinCashNode (aroundNodeEndpoints, execNode, nodeAddress, rpc)
 import Data.Aeson (Value (..))
-import Haskoin.Bitcoind.NodeClients (NodeUnderTest (..), nodeClientsSpec, nodeEndpoints, zmqOptions)
-import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
+import Haskoin.Bitcoind.NodeClients (NodeUnderTest (..), nodeClientsSpec, zmqOptions)
 import Haskoin.Network.Constants (bchRegTest)
+import Nodes (NodeKind (..), aroundNodeWhere, rpc, withNode)
 import Test.Hspec
 
 spec :: Spec
-spec = describe "Bitcoin Cash Node" $ aroundNodeEndpoints (nodeEndpoints BitcoinCashNode) options setup nodeClientsSpec
+spec = describe "Bitcoin Cash Node" $ aroundNodeWhere BitcoinCashNode options setup nodeClientsSpec
   where
-    options = zmqOptions BitcoinCashNode <> ["-disablewallet=0"]
+    options w = zmqOptions BitcoinCashNode w <> ["-disablewallet=0"]
     setup node = do
       address <- rpc node "getnewaddress" []
       _ <- rpc node "generatetoaddress" [Number 101, address]
@@ -29,7 +29,6 @@ spec = describe "Bitcoin Cash Node" $ aroundNodeEndpoints (nodeEndpoints Bitcoin
           { kind = BitcoinCashNode,
             net = bchRegTest,
             helper = rpc node,
-            endpointOf = nodeAddress node,
-            execute = execNode node,
-            program = "/bin/bitcoind"
+            node,
+            another = withNode BitcoinCashNode (const [])
           }

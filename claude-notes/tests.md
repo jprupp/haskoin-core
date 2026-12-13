@@ -12,6 +12,10 @@ tests are in `test-helpers.md`.
   property tests then fail with an `ErrorCall`. Make the generators avoid it.
 - Calls to Bitcoin Core in the tests are positional: check the order in the
   RPC `help METHOD`. `walletcreatefundedpsbt` takes a lock time before options.
+- A wallet of a node hears of a new transaction or block after the call that
+  made it answers: before another wallet funds or signs a spend of it, call
+  `syncwithvalidationinterfacequeue` (`settled` of `PsbtSpec`). The flake's
+  sandbox showed the race (an unsigned input); a dev shell rarely does.
 - A spec that becomes the longest share of `haskell-dev test`: add its module
   to `slow-specs` in `haskell-dev.toml`, and each top `describe` of it runs
   in a process of its own. Split a long `describe` to spread it further.

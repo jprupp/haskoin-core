@@ -8,15 +8,13 @@ module headers.
 
 ## Recording answers and probing a node
 
-- To see what a node answers, run its image of the test helpers by hand:
-  `podman run -d --rm --network none --tmpfs /chain --entrypoint
-  /opt/bitcoin-core/bin/bitcoind localhost/haskoin-core-bitcoind:TAG -regtest
-  -datadir=/chain ...` (Bitcoin Cash Node: `/opt/bchn/bin/bitcoind`, image
-  `haskoin-core-bchnd`), then `podman exec NAME .../bitcoin-cli ...`. `-help` and
-  `help METHOD` show the arguments. Remove the container after.
-- The raw HTTP of an answer: `curl -s -i --raw` inside the container (the images
-  have curl). `data/bitcoind/http/` holds both nodes' answers, recorded so with
-  `--network none` and `-rpcwhitelist` for the 403; a 404 needs the method in it.
+- To see what a node answers, run the flake's node by hand: `nix build
+  .#bitcoind` (or `.#bitcoin-cash-node`), then `result/bin/bitcoind -regtest
+  -datadir=DIR ...` and `result/bin/bitcoin-cli -regtest -datadir=DIR ...`.
+  `-help` and `help METHOD` show the arguments. Stop it after.
+- The raw HTTP of an answer: `curl -s -i --raw` with the cookie of DIR.
+  `data/bitcoind/http/` holds both nodes' answers, recorded with
+  `-rpcwhitelist` for the 403; a 404 needs the method in it.
 - `listunspent` is empty after 101 blocks and one `sendtoaddress`: the change is
   unconfirmed. Use `listunspent 0`.
 
@@ -28,17 +26,19 @@ module headers.
 
 ## The node specs
 
-- hspec runs the examples of a pod in a random order: an example that kills the
-  node (`stop`) runs on a second node that it starts in the same container
-  (`execNode`, the bridged endpoint `rpc2`).
+- `test/Nodes.hs` runs every node: plain processes when `HASKOIN_TEST_BITCOIND`
+  and `HASKOIN_TEST_BCHN` are set (flake check, dev shell), Podman with the
+  flake's programs otherwise. hspec runs examples in a random order: `stop`
+  runs on a second node (`NodeUnderTest.another`).
 - The node takes a ZeroMQ subscription a moment after it is sent: the example
   mines until both connections hear a block (`untilHeard`) before it counts.
 - The notices of one action come in no fixed order across topics (`hashtx`,
   `sequence` and `hashblock` of Bitcoin Core): wait for a set in any order
   (`awaitAll`); waiting for them one by one skips those read past.
-- Extra endpoints of a pod: `aroundNodeEndpoints` and `nodeAddress` of
-  `test/BitcoinCore.hs` and `test/BitcoinCashNode.hs`. A `Published` port is
-  TCP on `127.0.0.1`; a `Native` socket is made by the node in `/podman-test`.
+- Where a node publishes ZeroMQ: `aroundNodeWhere` hands the options a `Where`
+  (TCP, Unix socket, as the node sees them); the tests reach `zmqTcp` and
+  `zmqSocket` of `Node`. Podman publishes a port only to a service bound to
+  `0.0.0.0` in the container, never to one on `127.0.0.1` (Podman 6.2, pasta).
 - A new example against a node: in `nodeClientsSpec` or `everyNodeExamples` (both nodes) only if it checks a
   difference the library has code for; else in `sameOnEveryNodeSpec` or `sameOnEveryNodeExamples` (Core alone).
   Keep the list of differences in the README (Development) true. A home Bitcoin Cash Node needs: `everyNodeHomes`.
@@ -58,9 +58,10 @@ module headers.
   there with both programs, not by the source of one.
 - A network-only option (`rpcport`...) only in the default section stops the node
   off main, with the error on stderr: the specs redirect each node's stderr.
-- `LocalNodes.hs` runs one regtest node per home in one container (`sh -c`, the
-  temp folder mounted at the same path with `:z`); ready when every `-debuglogfile`
-  has "Done loading", which both nodes log after the RPC warmup ends.
+- `LocalNodes.hs` runs one regtest node per home: one `withProgram` each, or in
+  Podman one container (`sh -c`, the temp folder mounted at the same path with
+  `:z`, ready when every `-debuglogfile` has "Done loading"). Every port is random
+  (`Ports`) but the default home's 18443, moved by `reach` in the dev shell.
 - No network given (`findDefaultNode`): the network flags are read from the default section only, each by its
   last value; the main file's network picks whose `includeconf` is read, then it is chosen again on all files
   (`ReadConfigFiles`, both nodes). The node's names, ports and sections differ: see the module head of `Local`.

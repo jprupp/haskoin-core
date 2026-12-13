@@ -2129,15 +2129,29 @@ file, an empty or negated `datadir`, `blocksdir` or `rpccookiefile`, the
 forms of `rpcconnect`, the ports of testnet4) are checked without a node,
 by `LocalSpec`, against what each node's source does.
 
-They need rootless [Podman](https://podman.io/) on Linux: each group of
-these tests starts a node of its own in a container, through
-[podman-test](https://github.com/jprupp/podman-test), so test processes that
-run at once share nothing. The first run pulls the image of each node,
-a small image that haskoin-store builds with Nix and publishes on ghcr.io,
-pinned by its digest; after that a node starts in a few seconds. Without Podman these tests are pending, and
-say why; set `PODMAN_TEST_SKIP` to leave them out on purpose. The image and
-the RPC client of the tests are in `test/BitcoinCore.hs`;
-`test/BitcoinCashNode.hs` has those of Bitcoin Cash Node.
+Each group of these tests starts nodes of its own, so test processes that
+run at once share nothing. The nodes are Bitcoin Core and Bitcoin Cash Node
+as this repository's flake builds them (`nix/bitcoind.nix`,
+`nix/bitcoin-cash-node.nix`, the flake's packages `bitcoind` and
+`bitcoin-cash-node`, which haskoin-store reuses), run by
+[podman-test](https://github.com/jprupp/podman-test) one of two ways:
+
+- **As plain processes**, when `HASKOIN_TEST_BITCOIND` and
+  `HASKOIN_TEST_BCHN` hold the full paths of the two `bitcoind`: the flake
+  sets them in its check (`nix build .#checks.x86_64-linux.default`, every
+  node test runs in the build's sandbox) and in its development shell
+  (`haskell-dev test --nix`). Set both or neither.
+- **In rootless [Podman](https://podman.io/)**, when neither is set (`stack
+  test`): the programs come from the flake, fetched from the binary cache
+  of [packages.haskoin.com](https://packages.haskoin.com/nix) into a volume
+  of Nix that the containers mount; nothing is built. The first run fetches
+  them; after that a node starts in a few seconds.
+
+Each node has a random password of its own, in a file open to the user
+alone, never on a command line. Outside the sandbox every port of a node
+is one that the system hands out. `test/Nodes.hs` runs the nodes and holds
+the RPC client of the tests; `test/BitcoinCore.hs` and
+`test/BitcoinCashNode.hs` name them for `PsbtSpec` and `BchnTokensSpec`.
 
 `data/psbt_complex_core32.json` comes from such a node. To make a new one, run
 the tests with the path of the file in `HASKOIN_COMPLEX_PSBT`, and format it

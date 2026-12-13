@@ -11,8 +11,7 @@
 -- a temporary folder, each with a @.bitcoin@ that exercises rules of the
 -- files, are resolved by "Haskoin.Bitcoind.Local", and then one node is
 -- started for each home, with that @HOME@ and no argument but what the
--- resolution says that @bitcoin-cli@ takes, in one container whose
--- folder is the temporary folder at the same path. The examples check
+-- resolution says that @bitcoin-cli@ takes. The examples check
 -- that the node listens where the resolution says and takes its
 -- credentials, that the node's own @bitcoin-cli@ succeeds exactly where
 -- the probe finds the node, the outcomes of the probe, and the sockets of
@@ -27,8 +26,22 @@
 -- that publishes nothing) is the same code on both nodes, so it runs on
 -- Bitcoin Core alone.
 --
--- All the nodes of a spec share one container, started once: each is a
--- small regtest node, so the spec costs the start of one pod.
+-- The nodes run as "Nodes" runs them. As plain processes (under Nix), each
+-- is a program of "Test.Process" with its home as @HOME@, started one after
+-- the other. In Podman, they share one container of the volume of Nix that
+-- holds their programs, whose folder is the temporary folder at the same
+-- path, so that the spec costs the start of one pod.
+--
+-- Each home listens on a port that the system hands out, written into its
+-- files, so that runs at once never meet. The home without a file listens
+-- on the default port of its node, which is fixed: in Podman it is a port
+-- of the pod, and under the check of the flake a port of the sandbox's own
+-- loopback ('privateLoopback'); in a development shell, whose processes
+-- share the ports of the machine, its node and @bitcoin-cli@ are given
+-- another port, and the examples reach it there. Podman publishes only
+-- what listens on every address of the container, so there each node is
+-- also told to listen on every address (@-rpcbind=0.0.0.0:PORT@), which
+-- the resolution, reading only files, never sees.
 module Haskoin.Bitcoind.LocalNodes
   ( Flavor (..),
     localNodesSpec,
@@ -36,11 +49,11 @@ module Haskoin.Bitcoind.LocalNodes
 where
 
 import Control.Exception (Exception, IOException, SomeException, throwIO, try)
-import Control.Monad (forM, forM_)
+import Control.Monad (forM, forM_, replicateM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, nub)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
@@ -49,34 +62,35 @@ import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq (Topic (..), ZmqEvent (..), allTopics, nodeZmqOption, zmqConnect)
 import Haskoin.Bitcoind.Zmq.Discover
 import Haskoin.Network.Data (Network)
+import Nodes (Programs (..), freePort, nodePrograms, privateLoopback)
 import Numeric (readHex)
 import System.Directory (createDirectoryIfMissing, doesFileExist, emptyPermissions, setPermissions)
+import System.Environment (getEnvironment)
+import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
+import System.Process (CreateProcess (..), StdStream (..), proc, readCreateProcessWithExitCode)
+import Test.Address (Address (..))
 import Test.Hspec
 import Test.Podman
-  ( Address (..),
-    ContainerSpec (..),
-    Image,
-    Pod,
-    PodSpec (..),
+  ( ContainerSpec (..),
+    Image (..),
     Readiness (..),
     address,
     container,
     exec,
     pod,
-    podmanUsable,
     withPod,
   )
 import Test.Podman qualified as P
+import Test.Podman.Flake (nixVolume)
+import Test.Podman.Image (flakeBase)
+import Test.Process (Listen (..), Program (..), ProgramError (..), Ready (..), VersionCheck (..), program, withProgram)
 
 -- | What differs between the nodes for these examples.
 data Flavor = Flavor
   { kind :: !NodeKind,
     net :: !Network,
-    image :: !Image,
-    -- | the folder of @bitcoind@ and @bitcoin-cli@ in the image
-    bin :: !FilePath,
     -- | the short name of the pod
     podName :: !String
   }
@@ -94,10 +108,36 @@ data Home = Home
 
 -- | The homes of a node: all of them on Bitcoin Core, those of
 -- 'everyNodeHomes' on Bitcoin Cash Node.
-homes :: NodeKind -> FilePath -> [Home]
-homes kind root = case kind of
-  BitcoinCore -> allHomes kind root
-  BitcoinCashNode -> filter (\h -> h.name `elem` everyNodeHomes) (allHomes kind root)
+homes :: NodeKind -> FilePath -> Ports -> [Home]
+homes kind root ports = case kind of
+  BitcoinCore -> allHomes kind root ports
+  BitcoinCashNode -> filter (\h -> h.name `elem` everyNodeHomes) (allHomes kind root ports)
+
+-- | The ports of the homes, by name: that of the RPC of each home as its
+-- file says, @override-arg@ for the port of the argument of @override@,
+-- and @zmq@ for ZeroMQ on TCP. Each was free when the spec started.
+type Ports = Map.Map String Int
+
+-- | The names of 'Ports'.
+portNames :: [String]
+portNames =
+  ["sections", "include", "negated", "connect", "datadir", "outside", "override", "override-arg", "wrongpass", "locked", "stopped", "zmq"]
+
+-- | A port of 'Ports', which must be there.
+portOf :: Ports -> String -> Int
+portOf ports n = case Map.lookup n ports of
+  Just p -> p
+  Nothing -> error ("No port named " <> n)
+
+-- | Free ports for every name of 'portNames', all different.
+freePorts :: IO Ports
+freePorts = do
+  ps <- replicateM (length portNames) freePort
+  if length (nub ps) == length ps then return (Map.fromList (zip portNames ps)) else freePorts
+
+-- | The default port of the RPC of both nodes on regtest.
+defaultPort :: Int
+defaultPort = 18443
 
 -- | The homes that every node gets: those where the nodes read their
 -- files differently, and the resolution with them.
@@ -105,8 +145,8 @@ everyNodeHomes :: [String]
 everyNodeHomes = ["sections", "include", "negated", "connect", "default"]
 
 -- | Every home, for a node. Each runs its RPC on a port of its own.
-allHomes :: NodeKind -> FilePath -> [Home]
-allHomes kind root =
+allHomes :: NodeKind -> FilePath -> Ports -> [Home]
+allHomes kind root ports =
   [ -- a section, an option outside it that main only takes, a user and a
     -- password with odd characters, and every topic of ZeroMQ on TCP
     Home
@@ -119,11 +159,11 @@ allHomes kind root =
               "[main]",
               "rpcport=18599",
               "[regtest]",
-              "rpcport=18502",
+              "rpcport=" <> port "sections",
               "rpcuser=alice",
               "rpcpassword=p@ss w=rd!\"'$\\"
             ]
-              <> ["zmqpub" <> C.pack (topic t) <> "=tcp://0.0.0.0:28501" | t <- allTopics kind]
+              <> ["zmqpub" <> C.pack (topic t) <> "=tcp://127.0.0.1:" <> port "zmq" | t <- allTopics kind]
         )
       ]
       []
@@ -137,7 +177,7 @@ allHomes kind root =
           C.unlines
             [ "regtest=1",
               "[regtest]",
-              "rpcport=18503",
+              "rpcport=" <> port "include",
               "zmqpubhashblock=" <> C.pack (T.unpack (nodeZmqOption kind (UnixEndpoint (zmqSocket root))))
             ]
         )
@@ -154,7 +194,7 @@ allHomes kind root =
               "rpcpassword=secret",
               "norpcpassword=1",
               "[regtest]",
-              "rpcport=18504"
+              "rpcport=" <> port "negated"
             ]
         )
       ]
@@ -167,9 +207,9 @@ allHomes kind root =
       [ ( "bitcoin.conf",
           C.unlines
             [ "regtest=1",
-              "rpcconnect=127.0.0.1:18511",
+              "rpcconnect=127.0.0.1:" <> port "connect",
               "[regtest]",
-              "rpcbind=127.0.0.1:18511",
+              "rpcbind=127.0.0.1:" <> port "connect",
               "rpcallowip=127.0.0.1"
             ]
         )
@@ -185,7 +225,7 @@ allHomes kind root =
               "datadir=" <> C.pack (root </> "elsewhere"),
               "blocksdir=" <> C.pack (root </> "blocks"),
               "[regtest]",
-              "rpcport=18505"
+              "rpcport=" <> port "datadir"
             ]
         )
       ]
@@ -194,21 +234,26 @@ allHomes kind root =
     -- no file: the defaults, with the argument of the network
     Home "default" [] [] True,
     -- rpcport outside its section, which the node refuses on regtest
-    Home "outside" [("bitcoin.conf", "rpcport=18506\n")] [] True,
+    Home "outside" [("bitcoin.conf", "rpcport=" <> port "outside" <> "\n")] [] True,
     -- a node started with another port than its file says
-    Home "override" [("bitcoin.conf", "regtest=1\n[regtest]\nrpcport=18507\n")] ["-rpcport=18517"] True,
+    Home
+      "override"
+      [("bitcoin.conf", "regtest=1\n[regtest]\nrpcport=" <> port "override" <> "\n")]
+      ["-rpcport=" <> show (portOf ports "override-arg")]
+      True,
     -- a node started with another password than its file says
     Home
       "wrongpass"
-      [("bitcoin.conf", "regtest=1\nrpcuser=u\nrpcpassword=right\n[regtest]\nrpcport=18508\n")]
+      [("bitcoin.conf", "regtest=1\nrpcuser=u\nrpcpassword=right\n[regtest]\nrpcport=" <> port "wrongpass" <> "\n")]
       ["-rpcpassword=other"]
       True,
     -- a node whose cookie the example makes unreadable
-    Home "locked" [("bitcoin.conf", "regtest=1\n[regtest]\nrpcport=18509\n")] [] True,
+    Home "locked" [("bitcoin.conf", "regtest=1\n[regtest]\nrpcport=" <> port "locked" <> "\n")] [] True,
     -- no node
-    Home "stopped" [("bitcoin.conf", "regtest=1\n[regtest]\nrpcport=18510\n")] [] False
+    Home "stopped" [("bitcoin.conf", "regtest=1\n[regtest]\nrpcport=" <> port "stopped" <> "\n")] [] False
   ]
   where
+    port = C.pack . show . portOf ports
     topic t = case t of
       HashBlock -> "hashblock"
       HashTx -> "hashtx"
@@ -223,12 +268,22 @@ zmqSocket :: FilePath -> FilePath
 zmqSocket root = root </> "zmq.sock"
 
 -- | What the examples are given: the temporary folder, the resolution of
--- each home, the pod, and the flavor.
+-- each home, the flavor, the ports of the homes, and how the examples
+-- reach the nodes, wherever they run.
 data World = World
   { root :: !FilePath,
     found :: !(Map.Map String (Either ConfigError LocalNode)),
-    thePod :: !Pod,
-    flavor :: !Flavor
+    flavor :: !Flavor,
+    ports :: !Ports,
+    -- | where the examples reach a port of the RPC that a resolution
+    -- names: the port of the pod in Podman, another port for the default
+    -- one in a development shell, the port itself otherwise
+    reach :: !(Int -> Endpoint),
+    -- | run the node's own @bitcoin-cli@ of each home, with that @HOME@ and
+    -- these arguments, and say whether it succeeds
+    cli :: !([(String, [String])] -> IO (Map.Map String Bool)),
+    -- | the ports that something listens on, on IPv4, where the nodes run
+    listening :: !(IO [Int])
   }
 
 -- | The environment of a home.
@@ -237,18 +292,16 @@ envOf root n = Environment {home = Just (root </> n), workingDirectory = root, p
 
 -- | The examples of a node.
 localNodesSpec :: Flavor -> Spec
-localNodesSpec flavor = do
-  usable <- runIO podmanUsable
-  case usable of
-    Left why -> it "finds the local node" (pendingWith ("the nodes need Podman: " <> why))
-    Right () -> aroundAll (withWorld flavor) $ case flavor.kind of
-      BitcoinCore -> everyNodeExamples >> sameOnEveryNodeExamples
-      BitcoinCashNode -> everyNodeExamples
+localNodesSpec flavor =
+  aroundAll (withWorld flavor) $ case flavor.kind of
+    BitcoinCore -> everyNodeExamples >> sameOnEveryNodeExamples
+    BitcoinCashNode -> everyNodeExamples
 
 -- | Make the homes, resolve them, and run their nodes for the examples.
 withWorld :: Flavor -> (World -> IO ()) -> IO ()
 withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
-  let hs = homes flavor.kind root
+  ports <- freePorts
+  let hs = homes flavor.kind root ports
       want = NodeNetwork flavor.kind Regtest
   createDirectoryIfMissing True (root </> "logs")
   createDirectoryIfMissing True (root </> "elsewhere")
@@ -258,46 +311,132 @@ withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
     forM_ h.files $ \(f, bytes) -> B.writeFile (root </> h.name </> ".bitcoin" </> f) bytes
     (,) h.name <$> findLocalNode (envOf root h.name) want
   let running = filter (.started) hs
-      bridged = [P.Bridged ("rpc-" <> n) p | (n, Right l) <- Map.toList found, TcpEndpoint _ p <- [l.rpc.endpoint]]
-      launch :: Home -> String
-      launch h =
-        unwords $
-          ["HOME=" <> root </> h.name, flavor.bin </> "bitcoind"]
-            <> argumentsOf found want h
-            <> h.extra
-            <> [ "-printtoconsole=0",
-                 "-debuglogfile=" <> logOf root h.name,
-                 "-listen=0",
-                 "-dbcache=4",
-                 "-maxmempool=5",
-                 "-par=1",
-                 "-rpcthreads=2",
-                 "2>" <> root </> "logs" </> (h.name <> ".err"),
-                 "&"
-               ]
-      script = unwords (map launch running) <> " wait"
-      loaded p = do
-        let waited = [logOf root h.name | h <- running, h.name `notElem` refusing flavor.kind]
-        -- grep -l names each log that has the line, and fails while one
-        -- has not
-        r <- try @SomeException (exec p "nodes" (["grep", "-l", "init message: Done loading"] <> waited))
-        return (either (const False) ((== length waited) . length . lines) r)
-      spec' =
-        ( pod
-            flavor.podName
-            [ (container "nodes" flavor.image)
-                { entrypoint = Just "sh",
-                  command = ["-c", script],
-                  memory = Just "2g",
-                  options = ["--user", "0:0", "--volume", root <> ":" <> root <> ":z"],
-                  endpoints = bridged
-                }
-            ]
-        )
-          { ready = [Probe "every node has loaded" loaded],
-            readyWithin = 120
-          }
-  withPod spec' $ \p -> test World {root, found, thePod = p, flavor}
+      -- the port where the node of a home listens
+      listensOn :: Home -> Int
+      listensOn h
+        | h.name == "default" = defaultPort
+        | h.name == "override" = portOf ports "override-arg"
+        | otherwise = portOf ports h.name
+      small = ["-listen=0", "-dbcache=4", "-maxmempool=5", "-par=1", "-rpcthreads=2"]
+      world reach cli listening = World {root, found, flavor, ports, reach, cli, listening}
+  nodePrograms flavor.kind >>= \case
+    OnThisMachine dir -> do
+      private <- privateLoopback
+      -- the default port is the machine's own outside the sandbox: the
+      -- default node and its bitcoin-cli take another
+      moved <- if private then return Nothing else Just <$> freePort
+      let movedArgs n = case moved of
+            Just m | n == "default" -> ["-rpcport=" <> show m]
+            _ -> []
+          reach p = case moved of
+            Just m | p == defaultPort -> TcpEndpoint "127.0.0.1" m
+            _ -> TcpEndpoint "127.0.0.1" p
+          node h =
+            (program ("node-" <> h.name) (dir </> "bitcoind") NoVersionCheck)
+              { listen = ListenOnSocket "unused",
+                arguments = const (argumentsOf found want h <> h.extra <> movedArgs h.name <> ["-printtoconsole"] <> small),
+                environment = const [("HOME", root </> h.name)],
+                ready = ReadyOnLine "Done loading",
+                readyWithin = 120
+              }
+          -- one node after the other; a node that refuses its file ends,
+          -- and its words are kept where the example reads them
+          startAll [] = test (world reach (cliHere (dir </> "bitcoin-cli") root movedArgs) (listeningOn (readFile "/proc/net/tcp")))
+          startAll (h : rest)
+            | h.name `elem` refusing flavor.kind = do
+                r <- try @ProgramError (withProgram (node h) (const (return ())))
+                writeFile (root </> "logs" </> (h.name <> ".err")) $ case r of
+                  Left (EndedEarly _ _ ls) -> unlines ls
+                  Left e -> show e
+                  Right () -> "the node started"
+                startAll rest
+            | otherwise = withProgram (node h) (const (startAll rest))
+      startAll running
+    InVolume dir -> do
+      let launch :: Home -> String
+          launch h =
+            unwords $
+              ["HOME=" <> root </> h.name, dir </> "bitcoind"]
+                <> argumentsOf found want h
+                <> h.extra
+                -- Podman publishes only what listens on every address
+                <> [ "-rpcbind=0.0.0.0:" <> show (listensOn h),
+                     "-rpcallowip=0.0.0.0/0",
+                     "-printtoconsole=0",
+                     "-debuglogfile=" <> logOf root h.name
+                   ]
+                <> small
+                <> ["2>" <> root </> "logs" </> (h.name <> ".err"), "&"]
+          script = unwords (map launch running) <> " wait"
+          loaded p = do
+            let waited = [logOf root h.name | h <- running, h.name `notElem` refusing flavor.kind]
+            -- grep -l names each log that has the line, and fails while one
+            -- has not
+            r <- try @SomeException (exec p "nodes" (["grep", "-l", "init message: Done loading"] <> waited))
+            return (either (const False) ((== length waited) . length . lines) r)
+          spec' =
+            ( pod
+                flavor.podName
+                [ (container "nodes" (Registry flakeBase))
+                    { entrypoint = Just "sh",
+                      command = ["-c", script],
+                      memory = Just "2g",
+                      options =
+                        [ "--user",
+                          "0:0",
+                          "--volume",
+                          nixVolume <> ":/nix:ro",
+                          "--volume",
+                          root <> ":" <> root <> ":z"
+                        ],
+                      endpoints = [P.Published ("rpc-" <> h.name) (listensOn h) | h <- running]
+                    }
+                ]
+            )
+              { P.ready = [Probe "every node has loaded" loaded],
+                P.readyWithin = 120
+              }
+      withPod spec' $ \p -> do
+        let published = Map.fromList [(listensOn h, address p ("rpc-" <> h.name)) | h <- running]
+            reach port = case Map.lookup port published of
+              Just (TcpPort host q) -> TcpEndpoint host q
+              Just (UnixSocket path) -> UnixEndpoint path
+              Nothing -> TcpEndpoint "127.0.0.1" port
+            cli homesArgs = do
+              let line (n, args) =
+                    unwords $
+                      ["HOME=" <> root </> n, dir </> "bitcoin-cli"]
+                        <> args
+                        <> ["getblockcount", ">/dev/null", "2>&1;", "echo", n <> "=$?;"]
+              out <- exec p "nodes" ["sh", "-c", unwords (map line homesArgs)]
+              return . Map.fromList $ [(n, code == "=0") | l <- lines out, let (n, code) = break (== '=') l]
+        test (world reach cli (listeningOn (exec p "nodes" ["cat", "/proc/net/tcp"])))
+
+-- | Run the node's own @bitcoin-cli@ on this machine for each home, with
+-- that @HOME@, the arguments given, and those that move the default port.
+cliHere :: FilePath -> FilePath -> (String -> [String]) -> [(String, [String])] -> IO (Map.Map String Bool)
+cliHere path root moved homesArgs = do
+  inherited <- getEnvironment
+  fmap Map.fromList . forM homesArgs $ \(n, args) -> do
+    let env' = ("HOME", root </> n) : filter ((/= "HOME") . fst) inherited
+    (code, _, _) <-
+      readCreateProcessWithExitCode
+        (proc path (args <> moved n <> ["getblockcount"])) {env = Just env', std_in = NoStream}
+        ""
+    return (n, code == ExitSuccess)
+
+-- | The ports that something listens on, on IPv4, read from a table of
+-- @\/proc\/net\/tcp@.
+listeningOn :: IO String -> IO [Int]
+listeningOn readTable = do
+  out <- readTable
+  return
+    [ port
+    | l <- drop 1 (lines out),
+      (_ : local : _ : st : _) <- [words l],
+      st == "0A",
+      [(port, "")] <- [readHex (drop 1 (dropWhile (/= ':') local))]
+    ]
 
 -- | The arguments of the node and of @bitcoin-cli@ of a home: those of its
 -- resolution, or the network's when it has none.
@@ -319,7 +458,7 @@ refusing = \case
 cliFails :: NodeKind -> [String]
 cliFails kind = refusing kind <> filter (`elem` everyHome) ["override", "wrongpass", "stopped", "include"]
   where
-    everyHome = map (.name) (homes kind "")
+    everyHome = map (.name) (homes kind "" Map.empty)
 
 -- | The homes whose node runs as its file says.
 answeringHomes :: NodeKind -> [String]
@@ -337,47 +476,23 @@ nodeOf w n = case Map.lookup n w.found of
   Just (Right l) -> return l
   other -> fail ("the home " <> n <> " was not resolved: " <> show other)
 
--- | A node as the tests reach it: its RPC through the bridge of its port.
-bridgedNode :: World -> LocalNode -> LocalNode
-bridgedNode w n =
-  case [k | (k, Right l) <- Map.toList w.found, l.rpc.endpoint == n.rpc.endpoint] of
-    k : _ -> case address w.thePod ("rpc-" <> k) of
-      UnixSocket path -> n {rpc = n.rpc {endpoint = UnixEndpoint path}}
-      TcpPort h p -> n {rpc = n.rpc {endpoint = TcpEndpoint h p}}
-    [] -> n
+-- | A node as the tests reach it: its RPC where 'reach' says.
+reached :: World -> LocalNode -> LocalNode
+reached w n = case n.rpc.endpoint of
+  TcpEndpoint _ p -> n {rpc = n.rpc {endpoint = w.reach p}}
+  UnixEndpoint _ -> n
 
--- | Whether the node's own @bitcoin-cli@ succeeds for each home, run in the
--- container with that @HOME@ and the arguments of the resolution.
+-- | Whether the node's own @bitcoin-cli@ succeeds for each home, with that
+-- @HOME@ and the arguments of the resolution.
 cliResults :: World -> IO (Map.Map String Bool)
-cliResults w = do
-  let hs = homes w.flavor.kind w.root
-      want = NodeNetwork w.flavor.kind Regtest
-      line :: Home -> String
-      line h =
-        unwords $
-          ["HOME=" <> w.root </> h.name, w.flavor.bin </> "bitcoin-cli"]
-            <> argumentsOf w.found want h
-            <> ["getblockcount", ">/dev/null", "2>&1;", "echo", h.name <> "=$?;"]
-  out <- exec w.thePod "nodes" ["sh", "-c", unwords (map line hs)]
-  return . Map.fromList $ [(n, code == "=0") | l <- lines out, let (n, code) = break (== '=') l]
+cliResults w =
+  w.cli [(h.name, argumentsOf w.found (NodeNetwork w.flavor.kind Regtest) h) | h <- homes w.flavor.kind w.root w.ports]
 
 -- | Whether the probe finds the node of a home, as its outcome.
 answering :: Probe -> Bool
 answering = \case
   Answering _ -> True
   _ -> False
-
--- | The ports that something listens on, on IPv4, in the container.
-listening :: World -> IO [Int]
-listening w = do
-  out <- exec w.thePod "nodes" ["cat", "/proc/net/tcp"]
-  return
-    [ port
-    | l <- drop 1 (lines out),
-      (_ : local : _ : st : _) <- [words l],
-      st == "0A",
-      [(port, "")] <- [readHex (drop 1 (dropWhile (/= ':') local))]
-    ]
 
 data Stop = Stop
   deriving (Show)
@@ -393,17 +508,17 @@ everyNodeExamples = do
         endpointOf n = either (const Nothing) (Just . (.rpc.endpoint)) <$> Map.lookup n w.found
         credsOf n = either (const Nothing) (Just . (.rpc.credentials)) <$> Map.lookup n w.found
         home n = w.root </> n </> ".bitcoin"
-    endpointOf "sections" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" 18502))
+    endpointOf "sections" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" (portOf w.ports "sections")))
     credsOf "sections" `shouldBe` Just (Just (UserPassword "alice" (password "p@ss w=rd!\"'$\\")))
     credsOf "include" `shouldBe` Just (Just (CookieFile (home "include" </> "regtest" </> "my.cookie")))
-    endpointOf "negated" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" 18504))
+    endpointOf "negated" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" (portOf w.ports "negated")))
     case k of
-      BitcoinCore -> endpointOf "connect" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" 18511))
+      BitcoinCore -> endpointOf "connect" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" (portOf w.ports "connect")))
       BitcoinCashNode ->
         fmap (either (Just . (.problem)) (const Nothing)) (Map.lookup "connect" w.found)
           `shouldBe` Just (Just (NodeRefusesOption "rpcconnect"))
     credsOf "negated" `shouldBe` Just (Just (UserPassword "bob" (password "0")))
-    endpointOf "default" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" 18443))
+    endpointOf "default" `shouldBe` Just (Just (TcpEndpoint "127.0.0.1" defaultPort))
     d <- nodeOf w "default"
     d.arguments `shouldBe` maybe [] pure (networkArgument (NodeNetwork k Regtest))
     s <- nodeOf w "sections"
@@ -411,7 +526,7 @@ everyNodeExamples = do
   it "reaches each node where the resolution says, with its credentials" $ \w ->
     forM_ (answeringHomes w.flavor.kind) $ \n -> do
       l <- nodeOf w n
-      probeLocalNode (bridgedNode w l) >>= \case
+      probeLocalNode (reached w l) >>= \case
         Answering f -> do
           (f.kind, f.chain, f.pruned) `shouldBe` (Just w.flavor.kind, "regtest", False)
         other -> expectationFailure (n <> ": " <> show other)
@@ -423,7 +538,7 @@ everyNodeExamples = do
       if null l.arguments
         then do
           d `shouldBe` Right l
-          fmap answering (probeLocalNode (bridgedNode w l)) `shouldReturn` True
+          fmap answering (probeLocalNode (reached w l)) `shouldReturn` True
         else case d of
           Right m -> do
             (n, m.network, m.arguments) `shouldBe` (n, NodeNetwork k Main, [])
@@ -432,11 +547,11 @@ everyNodeExamples = do
           Left e -> expectationFailure (n <> ": " <> show e)
   it "sees the node's own bitcoin-cli succeed exactly where the probe finds the node, but for includeconf" $ \w -> do
     cli <- cliResults w
-    forM_ (homes w.flavor.kind w.root) $ \h -> do
+    forM_ (homes w.flavor.kind w.root w.ports) $ \h -> do
       found' <- case Map.lookup h.name w.found of
         Just (Right l)
           | h.name `elem` ["override", "stopped"] -> answering <$> probeLocalNode l
-          | otherwise -> answering <$> probeLocalNode (bridgedNode w l)
+          | otherwise -> answering <$> probeLocalNode (reached w l)
         _ -> return False
       -- bitcoin-cli does not read included files: it misses the node of
       -- include, which the probe finds
@@ -458,13 +573,13 @@ everyNodeExamples = do
   it "finds every topic on TCP, reached on the loopback" $ \w -> do
     l <- nodeOf w "sections"
     let k = w.flavor.kind
-    discoverZmq (bridgedNode w l).rpc Nothing (allTopics k)
-      `shouldReturn` Right (Map.fromList [(t, TcpEndpoint "127.0.0.1" 28501) | t <- allTopics k])
+    discoverZmq (reached w l).rpc Nothing (allTopics k)
+      `shouldReturn` Right (Map.fromList [(t, TcpEndpoint "127.0.0.1" (portOf w.ports "zmq")) | t <- allTopics k])
   it "finds a topic on a Unix socket, which a client connects to, and writes the missing ones" $ \w -> do
     l <- nodeOf w "include"
     let k = w.flavor.kind
         conf = w.root </> "include" </> ".bitcoin" </> "bitcoin.conf"
-        rpc' = (bridgedNode w l).rpc
+        rpc' = (reached w l).rpc
         unix = zmqSocket w.root
         other = case k of
           BitcoinCore -> HashDs
@@ -510,8 +625,8 @@ sameOnEveryNodeExamples = do
       l <- nodeOf w n
       doesFileExist (l.blocksDirectory </> "blk00000.dat") `shouldReturn` True
   it "finds nothing at the port of a node that listens elsewhere" $ \w -> do
-    ports <- listening w
-    (18507 `elem` ports, 18517 `elem` ports) `shouldBe` (False, True)
+    ports <- w.listening
+    (portOf w.ports "override" `elem` ports, portOf w.ports "override-arg" `elem` ports) `shouldBe` (False, True)
     l <- nodeOf w "override"
     probeLocalNode l >>= \case
       NotRunning (CannotConnect _) -> return ()
@@ -522,7 +637,7 @@ sameOnEveryNodeExamples = do
       `shouldReturn` NotRunning (NoCookie (w.root </> "stopped" </> ".bitcoin" </> "regtest" </> ".cookie"))
   it "says when the node refuses the credentials" $ \w -> do
     l <- nodeOf w "wrongpass"
-    probeLocalNode (bridgedNode w l) `shouldReturn` CredentialsRefused
+    probeLocalNode (reached w l) `shouldReturn` CredentialsRefused
   it "says when the cookie cannot be read" $ \w -> do
     l <- nodeOf w "locked"
     case l.rpc.credentials of
@@ -532,7 +647,7 @@ sameOnEveryNodeExamples = do
         case r of
           Right _ -> pendingWith "this user reads every file"
           Left _ ->
-            probeLocalNode (bridgedNode w l) >>= \case
+            probeLocalNode (reached w l) >>= \case
               Unreadable p _ -> p `shouldBe` path
               other -> expectationFailure (show other)
       other -> expectationFailure (show other)
@@ -544,17 +659,17 @@ sameOnEveryNodeExamples = do
     case fromOther of
       Left e -> expectationFailure (show e)
       Right l ->
-        probeLocalNode (bridgedNode w l) >>= \case
+        probeLocalNode (reached w l) >>= \case
           OtherNode f -> (f.kind, f.chain) `shouldBe` (Just w.flavor.kind, "regtest")
           p -> expectationFailure (show p)
     s <- nodeOf w "sections"
-    probeLocalNode (bridgedNode w s {network = NodeNetwork w.flavor.kind Testnet4}) >>= \case
+    probeLocalNode (reached w s {network = NodeNetwork w.flavor.kind Testnet4}) >>= \case
       OtherNode f -> (f.kind, f.chain) `shouldBe` (Just w.flavor.kind, "regtest")
       p -> expectationFailure (show p)
   it "writes every needed topic for a node that publishes none" $ \w -> do
     l <- nodeOf w "negated"
     let conf = w.root </> "negated" </> ".bitcoin" </> "bitcoin.conf"
-    discoverZmq (bridgedNode w l).rpc (Just conf) [HashBlock, RawBlock] >>= \case
+    discoverZmq (reached w l).rpc (Just conf) [HashBlock, RawBlock] >>= \case
       Left (ZmqMissing m) ->
         m.advice
           `shouldBe` T.unlines

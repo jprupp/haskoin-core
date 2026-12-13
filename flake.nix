@@ -23,6 +23,12 @@
       url = "github:jprupp/warpy/a48276c34a756c407033685fddf6e9e5395f4b8f";
       flake = false;
     };
+    # podman-test 0.3.0 is not on Hackage yet: this commit, which
+    # stack.yaml pins too, stands in for it (the test suite only)
+    podman-test = {
+      url = "github:jprupp/podman-test/abce7fbc754da8292962107a718cb4bbba473de3";
+      flake = false;
+    };
     # for the test suite only
     warpy-server = {
       url = "github:jprupp/warpy-server/b8ecab1ccf80ff9f6f09134130bd103f9ac6928a";
@@ -30,7 +36,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, secp256k1-haskell, warpy, warpy-server }:
+  outputs = { self, nixpkgs, secp256k1-haskell, warpy, warpy-server, podman-test }:
     let
       inherit (nixpkgs) lib;
       # x86_64-linux is the one built and tested; aarch64-linux evaluates
@@ -55,8 +61,8 @@
               secp256k1-haskell = final.callCabal2nix "secp256k1-haskell" secp256k1-haskell c;
               warpy = final.callCabal2nix "warpy" warpy { };
               warpy-server = final.callCabal2nix "warpy-server" warpy-server { };
-              podman-test = revised "1" "0075c74eb912f2a2b93a8bd7271f0cab39d2381108f1b8582e20acc7e9f343b0"
-                (hackage "podman-test" "0.1.0" "sha256-UNzVNvu2ZKYcMIIPhlsnADZHV4PdLmAkl3uxRxJJqg0=");
+              # its own tests run in its own flake's check
+              podman-test = hl.dontCheck (final.callCabal2nix "podman-test" podman-test { });
               time-manager = hackage "time-manager" "0.4.2"
                 "sha256-tbSqIQWrhEh6rYaKqyRugRNpaBlDkE5xq1/QRLEfIo8=";
               # three tests of warp call curl, which its build lacks
@@ -78,7 +84,13 @@
               # Nix runs the tests of the package in its build (doCheck, the
               # default of nixpkgs). The source is only what the build and the
               # tests read, so that a change of the README builds nothing.
-              haskoin-core = final.callCabal2nix "haskoin-core" testSource { };
+              haskoin-core = hl.overrideCabal (old: {
+                # the nodes of the tests, as plain processes of the sandbox,
+                # whose loopback is its own: a node may take its default port
+                preCheck = (old.preCheck or "") + testProgramsExport + ''
+                  export HASKOIN_TEST_PRIVATE_LOOPBACK=1
+                '';
+              }) (final.callCabal2nix "haskoin-core" testSource { });
             };
           coreSource = lib.fileset.toSource {
             root = ./.;
@@ -101,6 +113,25 @@
           };
           hs = pkgs.haskellPackages.extend overlay;
 
+          # The nodes that the tests run: Bitcoin Core and Bitcoin Cash Node,
+          # built with what a test needs of a node. Each file is a plain
+          # function of nixpkgs, which haskoin-store imports from its pinned
+          # copy of this repository, so that both packages run one build.
+          bitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
+          bitcoin-cash-node = pkgs.callPackage ./nix/bitcoin-cash-node.nix { };
+
+          # The programs that the tests start as plain processes (podman-test's
+          # Test.Process; test/Nodes.hs): one environment variable for each,
+          # holding its full path in the store. Set in the check phase and in
+          # the development shell; with none of them set, the tests run the
+          # same programs in Podman, fetched from this flake.
+          testPrograms = {
+            HASKOIN_TEST_BITCOIND = "${bitcoind}/bin/bitcoind";
+            HASKOIN_TEST_BCHN = "${bitcoin-cash-node}/bin/bitcoind";
+          };
+          testProgramsExport = lib.concatStrings
+            (lib.mapAttrsToList (name: value: "export ${name}=${value}\n") testPrograms);
+
           # The development shell, for Cabal and `haskell-dev --nix`: GHC
           # with the dependencies of the package and of its tests from the
           # package set above. Cabal's configuration there names no
@@ -122,7 +153,7 @@
           shell = hs.shellFor {
             packages = p: [ p.haskoin-core ];
             nativeBuildInputs = [ pkgs.cabal-install pkgs.hpack ];
-            shellHook = ''
+            shellHook = testProgramsExport + ''
               export CABAL_CONFIG=${pkgs.writeText "cabal.config" ''
                 repository nix-store
                   url: file+noindex://${cabalRepository}
@@ -133,6 +164,7 @@
           packages = {
             haskoin-core = hs.haskoin-core;
             default = hs.haskoin-core;
+            inherit bitcoind bitcoin-cash-node;
           };
           # `nix flake check` builds the package, so it runs the tests
           checks.default = hs.haskoin-core;

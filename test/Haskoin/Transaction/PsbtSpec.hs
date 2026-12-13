@@ -1224,6 +1224,7 @@ complexOfNode node = do
   let coins = singles <> multis
   let amounts = Json.object [Key.fromText a .= (0.5 :: Double) | (a, _) <- coins]
   funding <- text =<< walletRpc node "miner" "sendmany" [Json.String "", amounts]
+  settled node
   outputs <- list =<< at "vout" =<< rpc node "getrawtransaction" [Json.String funding, Json.Bool True]
   initial <-
     text
@@ -1279,6 +1280,16 @@ mine :: Node -> Int -> IO ()
 mine node n = do
   address <- walletRpc node "miner" "getnewaddress" []
   _ <- rpc node "generatetoaddress" [Json.toJSON n, address]
+  settled node
+
+-- | Wait until every wallet of the node has seen what the node took: the
+-- node tells its wallets of a transaction or a block on a queue of its
+-- own, after the call that made it answered, and a wallet that has not
+-- yet heard of a coin can neither fund nor sign a spend of it. The call
+-- returns once the queue is empty (a hidden RPC of Bitcoin Core).
+settled :: Node -> IO ()
+settled node = do
+  _ <- rpc node "syncwithvalidationinterfacequeue" []
   return ()
 
 -- | Import a descriptor into a wallet, or fail with the reason the wallet

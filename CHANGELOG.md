@@ -833,9 +833,16 @@ the kernel. Where you fed the context several parts, join them first.
 
 ### Changed
 
-- The node tests pull the images of Bitcoin Core and Bitcoin Cash Node that
-  haskoin-store builds with Nix and publishes on ghcr.io, pinned by digest,
-  instead of building their own Ubuntu images.
+- **The Nix packages of Bitcoin Core and Bitcoin Cash Node live here**
+  (`nix/bitcoind.nix`, `nix/bitcoin-cash-node.nix`; the flake's packages
+  `bitcoind` and `bitcoin-cash-node`), for haskoin-store to reuse. The node
+  tests run them as plain processes in the flake's check and development
+  shell, where none of them is pending any more, and in Podman otherwise,
+  with the programs of the flake from the binary cache of
+  packages.haskoin.com instead of the images on ghcr.io (README, "Building
+  and testing"). Each node has a random password in a private file, and
+  every port outside the sandbox is one that the system hands out. The
+  tests need podman-test 0.3.0.
 
 - **No dependency on base16.** `decodeHex` and `decodeHexLazy` are the
   package's own decoder, as the encoders already were. base16 is not

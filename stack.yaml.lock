@@ -16,15 +16,15 @@ packages:
     commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
-    commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
+    commit: abce7fbc754da8292962107a718cb4bbba473de3
     git: https://github.com/jprupp/podman-test.git
     name: podman-test
     pantry-tree:
-      sha256: 180dbcfa3c90ba8af9adabb7238dc93cf0470d8fbef79e6ee29095c4665e2d22
-      size: 960
-    version: 0.1.0
+      sha256: 2d655e5884745ffd13f8a967c33b378fef9ead643c1a9be2d1448f7b1be652bf
+      size: 1622
+    version: 0.3.0
   original:
-    commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
+    commit: abce7fbc754da8292962107a718cb4bbba473de3
     git: https://github.com/jprupp/podman-test.git
 - completed:
     commit: a48276c34a756c407033685fddf6e9e5395f4b8f
