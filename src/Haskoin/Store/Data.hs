@@ -52,8 +52,7 @@
 -- These types live in haskoin-core, apart from the server, so that clients
 -- of the API can use them without depending on RocksDB, Redis or the
 -- server, and so that the server and its clients share one version of the
--- types of the chain. They were the package @haskoin-store-data@ up to
--- 5.0.0.
+-- types of the chain.
 --
 -- Values that refer to positions in the chain sort newest first: the binary
 -- encoding of t'BlockRef' stores inverted heights and times, and mempool positions
@@ -250,9 +249,6 @@ import Data.Maybe
     isNothing,
     maybeToList,
   )
--- The fields of the records of the API, which record wildcards bind, have
--- the names of these functions.
-
 import Data.Ord qualified as Ord
 import Data.Sequence qualified as Seq
 import Data.Serialize (Serialize (..))
@@ -276,6 +272,8 @@ import GHC.Generics (Generic)
 import GHC.Records (HasField (..))
 import Haskoin
 import Haskoin.Util.Direct (getDirect, putDirect)
+-- The fields of the records of the API, which record wildcards bind, have
+-- the names of these functions.
 import Prelude hiding (head, last, max, min, sequence)
 
 -- | Type of the addresses derived from an extended public key.
@@ -287,8 +285,8 @@ import Prelude hiding (head, last, max, min, sequence)
 -- its cache by the hash of the key and of this byte, so a tag, once given,
 -- is never given to another kind.
 data DeriveType
-  = -- | legacy pay-to-public-key-hash addresses (@legacy@, formerly
-    -- @normal@), as BIP 44 wallets use
+  = -- | legacy pay-to-public-key-hash addresses (@legacy@; @normal@
+    -- is read as the same), as BIP 44 wallets use
     DeriveNormal
   | -- | pay-to-witness-public-key-hash nested in pay-to-script-hash
     -- (@compat@), as BIP 49 wallets use
@@ -304,10 +302,8 @@ data DeriveType
 
 -- | Parse a derivation type from @legacy@, @compat@, @segwit@ or @taproot@.
 --
--- @normal@ is read as @legacy@ too. It was the only name of legacy addresses
--- up to version 1.8, and URLs and programs written then keep working; but
--- "normal" says nothing about the kind of address, and suggests the others
--- are not, which they have long been, hence the new name.
+-- @normal@ is read as @legacy@ too, so that URLs and programs that use the
+-- old name keep working.
 textToDeriveType :: Text -> Maybe DeriveType
 textToDeriveType "legacy" = Just DeriveNormal
 textToDeriveType "normal" = Just DeriveNormal
@@ -383,8 +379,7 @@ instance Serial XPubSpec where
     index <- getWord32be
     chain <- deserialize
     -- The internal form of libsecp256k1, as the key was stored; pubKey
-    -- checks that it is one, which the raw constructor of secp256k1-haskell
-    -- 1.x did not
+    -- checks that it is one
     key <- maybe (fail "XPubSpec: not a public key") return . pubKey =<< getByteString 64
     deriv <- deserialize
     return XPubSpec {key = XPubKey {..}, deriv}
@@ -2735,11 +2730,9 @@ databaseCheck d =
 -- Nothing of the mempool fails the health. A store at the head of the
 -- chain answers every request rightly from what it has, whatever the state
 -- of its mempool: one that just started and is still filling it, one whose
--- node has gone quiet, one that waits for transactions to take in. Such
--- checks did fail it once, and a store was taken out of service for the
--- state of its mempool while it had every block. Two things make the check
--- degraded, for someone to look: no transaction or block for longer than
--- @maxAge@ (the store may hear nothing from its node), and more
+-- node has gone quiet, one that waits for transactions to take in. Two
+-- things make the check degraded, for someone to look: no transaction or
+-- block for longer than @maxAge@ (the store may hear nothing from its node), and more
 -- transactions waiting to be taken in than 'maxPending'. A mempool that is
 -- not synced, as after a start or a reorganisation, is neither: the text
 -- says it, and @synced@. One that a reorganisation left short says it in
@@ -3780,8 +3773,8 @@ instance (FromJSON a) => FromJSON (GenericResult a) where
   parseJSON =
     A.withObject "GenericResult" $ \o -> GenericResult <$> o .: "result"
 
--- | Response with a value in its peer-to-peer serialization, encoded in JSON as
--- a hex string in @{\"result\": hex}@.
+-- | Response with a value in its Bitcoin wire serialization, encoded in JSON
+-- as a hex string in @{\"result\": hex}@.
 newtype RawResult a = RawResult {get :: a}
   deriving stock (Show, Eq, Generic)
   deriving anyclass (NFData)
@@ -3817,7 +3810,7 @@ instance (ToJSON a) => ToJSON (SerialList a) where
 instance (FromJSON a) => FromJSON (SerialList a) where
   parseJSON = fmap SerialList . parseJSON
 
--- | List of values in their peer-to-peer serialization, encoded in JSON as a
+-- | List of values in their Bitcoin wire serialization, encoded in JSON as a
 -- list of hex strings.
 newtype RawResultList a = RawResultList {get :: [a]}
   deriving stock (Show, Eq, Generic)
@@ -4114,11 +4107,8 @@ instance MarshalJSON Network BinfoMultiAddr where
 -- Base58 with the prefixes of the network; else the network itself.
 --
 -- The chain decides, so that the test networks and regtest of Bitcoin Cash
--- write the legacy form as mainnet does. Up to haskoin-core 4.0.0 only
--- mainnet did, by comparing the network with @bch@, and the others wrote
--- CashAddr whatever was asked. On mainnet the bytes are those it wrote,
--- through @btc@, which has the same prefixes: an address with no Base58
--- form (a P2SH32 or a token-aware address) is @null@ in both.
+-- write the legacy form as mainnet does. An address with no Base58 form (a
+-- P2SH32 or a token-aware address) is @null@.
 binfoAddressNetwork :: Bool -> Network -> Network
 binfoAddressNetwork cashAddr net
   | net.chain == BitcoinCash && not cashAddr = net {cashAddrPrefix = Nothing}
@@ -4919,9 +4909,8 @@ data BinfoXPubPath = BinfoXPubPath
   }
   deriving (Eq, Show, Generic, NFData)
 
--- | By the fingerprint of the parent and the path first, as it always
--- was, and then by the rest of the key, so that only equal values compare
--- equal.
+-- | By the fingerprint of the parent and the path first, and then by the
+-- rest of the key, so that only equal values compare equal.
 instance Ord BinfoXPubPath where
   compare = compare `on` f
     where
@@ -4957,9 +4946,8 @@ instance MarshalJSON Network BinfoXPubPath where
 -- | Information about the chain and prices in @\/blockchain\/multiaddr@.
 data BinfoInfo = BinfoInfo
   { -- | number of connected peers (@nconnected@). Kept so that the JSON
-    -- stays that of Blockchain.info, whose clients read it. haskoin-store
-    -- has written the number of its own peer connections; a store that
-    -- follows a node and has no peers has none to count.
+    -- stays that of Blockchain.info, whose clients read it. A store that
+    -- follows a node has no peers of its own to count.
     connected :: !Word32,
     -- | satoshi per unit of the fiat currency
     conversion :: !Double,
@@ -5630,10 +5618,8 @@ instance FromJSON BinfoBlockInfos where
 -- | The JSON of an address that the API writes in a field that must have
 -- one: its text on the network, or @null@ for an address that has none there.
 --
--- haskoin-core 3 stopped the program with an error for such an address;
--- haskoin-core 4 says it with a 'Maybe'. The store makes its addresses from
--- the scripts of the network, which always have a text, so the old output is
--- unchanged for them. A value built by hand can have no text form (a
+-- The store makes its addresses from the scripts of the network, which
+-- always have a text. A value built by hand can have no text form (a
 -- SegWit address on a network without SegWit, say). A @null@ is the same
 -- thing the optional fields write for an output without an address, and it
 -- does not read back as an address, so the mistake shows where the JSON is

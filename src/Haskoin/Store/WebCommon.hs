@@ -13,19 +13,18 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Description of the REST API, shared by the server (@Haskoin.Store.Web@ of haskoin-store) and
--- the client ("Haskoin.Store.WebClient").
+-- The requests of the REST API of Haskoin Store, one type for each endpoint. They are
+-- the inputs of the endpoint values of "Haskoin.Store.Api" and the requests of
+-- "Haskoin.Store.WebClient".
 --
 -- Each endpoint is a type, such as t'GetBlock', with an 'ApiResource' instance
 -- that gives its HTTP method, path, parameters and response type. Parameters
 -- are types with a 'Param' instance, which knows how to encode them in a URL
--- and parse them back.
+-- and parse them back. The specs compare the method, path and query that the
+-- instances give with those of the endpoint values.
 --
 -- Endpoints that return lists take a limit, an offset and a start, in a
 -- t'LimitsParam'. Results are ordered from newest to oldest.
--- Describing each endpoint once, as a type, keeps the server and the client from
--- drifting apart: the path, parameters and response type that the server routes
--- are the same ones the client builds requests from.
 module Haskoin.Store.WebCommon
   ( ApiResource (..),
     ApiResponse (..),
@@ -245,7 +244,7 @@ data GetBlock = GetBlock !BlockHash !NoTx
 data GetBlocks = GetBlocks ![BlockHash] !NoTx
   deriving (Eq, Show)
 
--- | Request for a block by hash, serialized as in the peer-to-peer protocol: @GET \/block\/:block\/raw@.
+-- | Request for a block by hash, in the Bitcoin wire format: @GET \/block\/:block\/raw@.
 newtype GetBlockRaw = GetBlockRaw BlockHash
   deriving (Eq, Show)
 
@@ -724,8 +723,8 @@ paramLabel = proxyLabel . asProxy
 -- | Type that can be a parameter of a request.
 --
 -- "Haskoin.Store.Api.Params" has a codec of warpy for each instance, which
--- reads and writes the same texts; they replace this class when the
--- endpoints move onto warpy.
+-- reads and writes the same texts: the endpoints use those codecs, and the
+-- specs hold them to this class.
 class Param a where
   -- | Name of the parameter in URLs.
   proxyLabel :: Proxy a -> Text
