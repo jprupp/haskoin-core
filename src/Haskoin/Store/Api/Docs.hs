@@ -50,8 +50,6 @@ module Haskoin.Store.Api.Docs
     OpDoc (..),
     documented,
     postedAs,
-    walletNotReady,
-    walletFailed,
     deriveRefused,
     indexConflict,
 
@@ -149,31 +147,6 @@ errorOf (st, meaning, body) e =
     }
   where
     s = mkStatus st ""
-
--- | A wallet that is not in the cache yet, for an operation that reads
--- one: 429, in the store's words, with the body that it sends.
-walletNotReady :: (Int, Text, Text)
-walletNotReady =
-  ( 429,
-    T.unwords
-      [ "A wallet asked for is not in the cache yet, and cannot be there soon: many wallets are waiting to be",
-        "read, or this one is large; another server that shares the cache may be reading it, which this one waits",
-        "for as long as it would for its own. Unless its queue is full, or it is not in sync with the network,",
-        "the server goes on reading it. Ask again after `Retry-After` seconds, when the server expects to have",
-        "it, or ask another server. A request for several wallets is refused if one of them is not ready, with",
-        "the longest wait of those that are not."
-      ],
-    "{\"error\":\"server-busy\"}"
-  )
-
--- | Reading a wallet into the cache failed, for an operation that reads
--- one: 503, with the body that the store sends and @Retry-After: 1@.
-walletFailed :: (Int, Text, Text)
-walletFailed =
-  ( 503,
-    "Reading a wallet into the cache failed. Ask again after a second (`Retry-After` is always one second).",
-    "{\"error\":\"server-error\",\"message\":\"Server error\"}"
-  )
 
 -- | An endpoint also answered under @POST@, with its parameters in a form,
 -- whose operation under @POST@ the documentation names and describes as an
@@ -328,8 +301,7 @@ storeInfo =
               "in the peer-to-peer network: the node does that.",
               "",
               "Every Haskoin Store serves this reference about itself, at its root, and",
-              "the requests it describes go to the server that served it: the reference",
-              "always matches the version of the server in front of you.",
+              "the requests it describes go to the server that served it.",
               "",
               "## The basics",
               "",
@@ -362,9 +334,8 @@ storeInfo =
               "Lists take three parameters:",
               "",
               "- `limit`: how many items to return. Without it the server returns its",
-              "  default number (100, unless the operator changed it). There is a maximum,",
-              "  lower for lists of full transactions, which are much larger; `limit=0`",
-              "  asks for that maximum.",
+              "  default number, 100. There is a maximum, 200,000, and 5,000 for lists of",
+              "  full transactions, which are much larger; `limit=0` asks for that maximum.",
               "- `height`: where the page starts. It can be:",
               "  - a **transaction id**: the page starts at that transaction, which is",
               "    included;",
@@ -378,7 +349,7 @@ storeInfo =
               "  number is midnight on 1 January 2009, before the first block, so no time",
               "  of a block is mistaken for a height, and no chain will reach that height.",
               "- `offset`: how many items to skip after the start. The server has a",
-              "  maximum (50,000, unless the operator changed it).",
+              "  maximum, 50,000.",
               "",
               "**To get the next page, pass the id of the last transaction you received as",
               "`height`, and `offset=1` to skip it.** An offset counts from the newest item,",
@@ -392,8 +363,8 @@ storeInfo =
               "- **JSON**, without spaces, to keep responses small. Pipe it through a",
               "  tool such as `jq` to read it indented.",
               "",
-              "Endpoints that end in `/raw` return data serialized as in the Bitcoin",
-              "protocol, in hexadecimal inside JSON (`{\"result\": \"0100…\"}`).",
+              "Endpoints that end in `/raw` return data in Bitcoin's wire format,",
+              "in hexadecimal inside JSON (`{\"result\": \"0100…\"}`).",
               "",
               "## Parameters are checked",
               "",
@@ -435,14 +406,10 @@ storeInfo =
               "| 409 | `multiple-tx-index` | A short transaction number matches several transactions. |",
               "| 413 | `request-too-large` | The body of `POST /transactions` is longer than a transaction\
               \ can be. |",
-              "| 429 | `server-busy` | A wallet asked for is not in the cache yet, and the server cannot h\
-              \ave it there soon. Try again after the seconds of its `Retry-After` header. Any endpoint of\
-              \ wallets may answer it; `/events` only for an `xpub` to watch. |",
               "| 429 | `server-busy` | The server has more long requests (lists, whole blocks, wallets) th\
               \an it can answer now. Try again after a second, or ask another server. |",
               "| 500 | `server-error` | Something went wrong on the server; it is logged there. |",
-              "| 503 | `server-error` | Reading a wallet into the cache failed; ask again after a second. |",
-              "| 503 | | From `/health`: the server is not ready. |",
+              "| 503 | (none) | From `/health`: the server is not healthy; the body is its health report. |",
               "| 503 | `behind-fleet` | The server is not synchronized with its fleet: it does not have th\
               \e block to answer from yet, or cannot reach its Redis. Another server of the fleet may have\
               \ it. |",
@@ -458,7 +425,7 @@ storeInfo =
               "transaction by a short number; the error lists the matching ids in `txids`.",
               "",
               "The code `server-timeout` is part of the format, for clients that decode",
-              "it, but this version of the server does not send it.",
+              "it; the server does not send it.",
               "",
               "## Unconfirmed transactions",
               "",
@@ -529,22 +496,11 @@ storeInfo =
               "without the parameter. No SegWit address, nested, native or Taproot, is",
               "derived there. A value that is no kind of address is refused on every network.",
               "",
-              "Servers keep wallets ready in a cache, in the Redis that the servers of",
-              "a fleet share. A wallet that is not in the cache is read",
-              "into it first, once, by one server: the queries that come meanwhile, to",
-              "this server or to another that shares the Redis, wait for that one",
-              "reading, ten seconds at most by default, and are then answered with it.",
-              "When the wallet is not expected to be ready within that time, because",
-              "many wallets are waiting or this one is large, or when the wait runs out,",
-              "the server answers 429 with `Retry-After`: the seconds after which the",
-              "server that reads it expects to have it. Every server that shares the",
-              "Redis gives the same number, from that one estimate. The reading goes on",
-              "meanwhile, so ask again then. A cached answer is always the same as the",
-              "database's at some moment, never parts of two. The caches keep the wallets used most recent\
-              \ly and those that take",
-              "longest to read. The servers of a fleet share one cache in Redis, and each",
-              "answers from it what it would answer from its database at the block that",
-              "the fleet answers from.",
+              "The servers of a fleet keep the wallets used most recently in a cache, in",
+              "the Redis that they share, which makes their pages quicker to read. A",
+              "wallet that is not in the cache is read from the database at once. Either",
+              "way the answer is the same: that of the database at the block that the",
+              "fleet answers from, never parts of two.",
               "",
               "## Live updates",
               "",
@@ -614,12 +570,8 @@ storeInfo =
               "- **`Vary: Accept-Encoding`** is on every answer, so that a cache keeps",
               "  compressed and plain answers apart.",
               "- **`Retry-After`** is on a 503: one second from a server that is behind",
-              "  its fleet or failed to read a wallet into its cache, and five from a",
-              "  health check that fails. It is on a 429 too: one second from a server",
-              "  that is too busy; for a wallet that is not in the cache yet, it is when",
-              "  the server expects to have it there, from the wallets ahead of it and",
-              "  how long a wallet takes to read; from a server that another one is",
-              "  reading it for, when that one expects to be done.",
+              "  its fleet, and five from a health check that fails. It is on a 429",
+              "  too: one second from a server that is too busy.",
               "- **A busy server makes long requests wait** for a moment, and refuses",
               "  with 429 those that it cannot start soon. A request that it started",
               "  is answered in full.",

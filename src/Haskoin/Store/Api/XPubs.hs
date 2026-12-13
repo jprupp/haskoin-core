@@ -21,11 +21,9 @@
 --
 -- @derive@ is read as the store's routes read it: on a network without
 -- SegWit every type reads as legacy, which is all such a network has
--- ('xPubDeriveCodec'). @nocache@ is taken and ignored, as the store does,
--- so that clients that send it are not refused; the documentation does not
--- name it. A wallet that is not in the cache yet
--- is answered 429 with @Retry-After@, and one whose reading failed 503
--- (the type t'Haskoin.Store.Api.Errors.ApiError').
+-- ('xPubDeriveCodec'). @nocache@ is accepted and has no effect, as in the
+-- store, so that clients that send it are not refused; the documentation
+-- does not name it.
 module Haskoin.Store.Api.XPubs
   ( getXPub,
     getXPubTxs,
@@ -171,5 +169,5 @@ derive net sel = explained xpubDeriveDoc (\c -> defaulted "derive" DeriveNormal 
 -- | @nocache@, which the store takes and ignores.
 noCache :: (i -> NoCache) -> Request i NoCache
 noCache sel =
-  doc "Taken and ignored: the cache always answers. Older clients send it." $
+  doc "Accepted and has no effect." $
     defaulted "nocache" (NoCache False) noCacheCodec sel

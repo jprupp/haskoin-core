@@ -106,7 +106,7 @@ module Haskoin.Store.Api.Docs.Native
 where
 
 import Data.Text qualified as T
-import Haskoin.Store.Api.Docs (OpDoc (..), ParamText (..), deriveRefused, prose, walletFailed, walletNotReady)
+import Haskoin.Store.Api.Docs (OpDoc (..), ParamText (..), deriveRefused, prose)
 
 -- | Every operation of this part of the API, in the order of the
 -- documentation.
@@ -319,7 +319,7 @@ getAddressTxsFullDoc =
             "of their ids.",
             "",
             "Full transactions are much larger, so the most that one call returns is",
-            "lower (5,000, unless the operator changed it).",
+            "lower: 5,000.",
             "",
             "It is sent while it is read (see \"Answers in pieces\" above)."
           ],
@@ -670,7 +670,7 @@ getRawBlockHeadDoc =
     { summary = "Raw Block Chain Head",
       description =
         Just . prose $
-          [ "The newest block, serialized as in the peer-to-peer protocol, with all its",
+          [ "The newest block, in Bitcoin's wire format, with all its",
             "transactions."
           ],
       tags = ["Block"],
@@ -770,7 +770,7 @@ getRawBlockDoc =
     { summary = "Raw Block",
       description =
         Just . prose $
-          [ "A block by its hash, serialized as in the peer-to-peer protocol, with all",
+          [ "A block by its hash, in Bitcoin's wire format, with all",
             "its transactions."
           ],
       tags = ["Block"],
@@ -874,7 +874,7 @@ getRawBlocksAtHeightDoc :: OpDoc
 getRawBlocksAtHeightDoc =
   OpDoc
     { summary = "Raw Blocks at Height",
-      description = Just "The blocks at a height, serialized as in the peer-to-peer protocol.",
+      description = Just "The blocks at a height, in Bitcoin's wire format.",
       tags = ["Block"],
       operationId = "getRawBlocksAtHeight",
       success = Just "Bitcoin protocol blocks. Hex strings when using JSON.",
@@ -930,7 +930,7 @@ getRawBlockAtTimeDoc :: OpDoc
 getRawBlockAtTimeDoc =
   OpDoc
     { summary = "Raw Block Mined at Time",
-      description = Just "Like `/block/time/{time}`, serialized as in the peer-to-peer protocol.",
+      description = Just "Like `/block/time/{time}`, in Bitcoin's wire format.",
       tags = ["Block"],
       operationId = "getRawBlockAtTime",
       success = Just "Bitcoin protocol block mined at or before specified time. Hex string when using JSON.",
@@ -988,7 +988,7 @@ getRawBlockMTPDoc :: OpDoc
 getRawBlockMTPDoc =
   OpDoc
     { summary = "Raw Block at Median Time Past",
-      description = Just "Like `/block/mtp/{time}`, serialized as in the peer-to-peer protocol.",
+      description = Just "Like `/block/mtp/{time}`, in Bitcoin's wire format.",
       tags = ["Block"],
       operationId = "getRawBlockMTP",
       success =
@@ -1092,7 +1092,7 @@ getRawTransactionDoc =
     { summary = "Raw Transaction",
       description =
         Just . prose $
-          [ "A transaction serialized as in the peer-to-peer protocol, as a node would",
+          [ "A transaction in Bitcoin's wire format, as a node would",
             "send it."
           ],
       tags = ["Transaction"],
@@ -1355,7 +1355,7 @@ getRawBlockTransactionsDoc =
     { summary = "Raw Block Transactions",
       description =
         Just . prose $
-          [ "The transactions of a block, serialized as in the peer-to-peer protocol, in",
+          [ "The transactions of a block, in Bitcoin's wire format, in",
             "the order of the block."
           ],
       tags = ["Transaction", "Block"],
@@ -1396,7 +1396,7 @@ getRawTransactionsDoc =
     { summary = "Raw Transactions",
       description =
         Just . prose $
-          [ "Several transactions by id, serialized as in the peer-to-peer protocol. Ids",
+          [ "Several transactions by id, in Bitcoin's wire format. Ids",
             "that are not known are left out."
           ],
       tags = ["Transaction"],
@@ -1431,8 +1431,8 @@ getMempoolDoc =
           [ "The ids of the unconfirmed transactions, newest first, by the time the",
             "node took them into its mempool.",
             "",
-            "There is no maximum `limit` here: the mempool is bounded by the network, and",
-            "ids are small."
+            "Paged like every list of ids: `limit` and `offset` have the usual maximums,",
+            "200,000 and 50,000, so paging reaches the first 250,000 transactions."
           ],
       tags = ["Transaction"],
       operationId = "getMempool",
@@ -1620,13 +1620,6 @@ getEventStreamDoc =
             "- **No answers.** As between a node and an SPV client, nothing is sent",
             "  back. A message that the server cannot read or will not do closes",
             "  the connection with code 1008 and the reason.",
-            "- **Wallets come from the cache.** An `xpub` to watch that the server",
-            "  does not have in its cache yet is read into it first, as for",
-            "  `/xpub/{xpub}`. If that cannot be done soon, the stream, or the",
-            "  opening of the websocket, is answered 429 with `Retry-After`, or",
-            "  503 if reading the wallet failed; a message to watch a key on an open",
-            "  websocket closes it with code 1013, to try again later, with the",
-            "  seconds to wait in the reason.",
             "- When the server does not know the transaction of an event, which",
             "  happens when one leaves the mempool long after it entered, the event",
             "  goes to every client."
@@ -1642,9 +1635,7 @@ getEventStreamDoc =
                 "xpub too deep to derive addresses, at depth 254 or 255."
               ],
             "{\"error\":\"user-error\",\"message\":\"Could not read parameter quiet\"}"
-          ),
-          walletNotReady,
-          walletFailed
+          )
         ],
       answers =
         [ ( 200,
@@ -1790,10 +1781,7 @@ getXPubSummaryDoc =
       success = Just "Information about extended public key.",
       notFound = Just "Invalid extended public key.",
       errors =
-        [ deriveRefused,
-          walletNotReady,
-          walletFailed
-        ],
+        [deriveRefused],
       answers =
         [ ( 200,
             Right
@@ -1846,10 +1834,7 @@ getXPubTransactionsFullDoc =
       success = Just "List of transaction objects.",
       notFound = Just "Invalid extended public key.",
       errors =
-        [ deriveRefused,
-          walletNotReady,
-          walletFailed
-        ],
+        [deriveRefused],
       answers =
         [ ( 200,
             Right
@@ -1957,10 +1942,7 @@ getXPubTransactionsDoc =
       success = Just "List of transactions.",
       notFound = Just "Invalid extended public key.",
       errors =
-        [ deriveRefused,
-          walletNotReady,
-          walletFailed
-        ],
+        [deriveRefused],
       answers =
         [ ( 200,
             Right
@@ -1990,10 +1972,7 @@ getXPubBalancesDoc =
       success = Just "Balances only for used addresses.",
       notFound = Just "Invalid extended public key.",
       errors =
-        [ deriveRefused,
-          walletNotReady,
-          walletFailed
-        ],
+        [deriveRefused],
       answers =
         [ ( 200,
             Right
@@ -2022,10 +2001,7 @@ getXPubUnspentDoc =
       success = Just "List of unspent output objects.",
       notFound = Just "Invalid extended public key.",
       errors =
-        [ deriveRefused,
-          walletNotReady,
-          walletFailed
-        ],
+        [deriveRefused],
       answers =
         [ ( 200,
             Right
@@ -2127,10 +2103,8 @@ offsetParamDoc =
   ParamText
     { about =
         prose
-          [ "How many items to skip after the start. Above the server's maximum (50,000",
-            "unless the operator changed it), the request fails with 400; use `height` to",
-            "go further back. A server without a maximum refuses an offset above",
-            "4,294,967,295 the same way."
+          [ "How many items to skip after the start. Above the server's maximum,",
+            "50,000, the request fails with 400; use `height` to go further back."
           ]
     }
 
@@ -2140,8 +2114,8 @@ limitParamDoc =
   ParamText
     { about =
         prose
-          [ "How many items to return at most. Without it, the server's default (100",
-            "unless the operator changed it). `0` asks for the server's maximum. A",
+          [ "How many items to return at most. Without it, the server's default,",
+            "100. `0` asks for the server's maximum. A",
             "larger number is lowered to the maximum rather than refused. See *Paging* at",
             "the top."
           ]

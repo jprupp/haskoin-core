@@ -19,14 +19,13 @@
 -- = Why a type around 'Except'
 --
 -- Most errors of the store are an 'Except', answered with the status that
--- the error decides and its JSON. Two answers are not: a wallet that is
--- not in the cache yet (429, @{"error":"server-busy"}@ and @Retry-After@),
--- and a wallet whose reading failed (503 with the body of 'ServerError'
--- and @Retry-After: 1@). Those are in no type of the store's. warpy
--- has one error type for an API, which every answer that is not a success
--- must be: t'ApiError' holds 'Except' and those two, so that the client
--- tells them apart and the documentation shows each with its status and
--- headers. The bytes of each are those that the store sends.
+-- the error decides and its JSON. A server too busy to take a long request
+-- is not: it answers 429, @{"error":"server-busy"}@ and @Retry-After: 1@
+-- ('ServerBusy'). warpy has one error type for an API, which every answer
+-- that is not a success must be: t'ApiError' holds 'Except' and the others,
+-- so that the client tells them apart and the documentation shows each
+-- with its status and headers. The bytes of each are those that the store
+-- sends.
 --
 -- = Method not allowed
 --
@@ -84,13 +83,13 @@ data ApiError
   = -- | an error of the store, with the status that it decides
     -- (@exceptStatus@); 'BehindFleet' comes with @Retry-After: 1@
     ApiExcept !Except
-  | -- | a wallet that is not in the cache yet (429): the seconds after which
-    -- to ask again, which the server sends in @Retry-After@. The client
-    -- reads errors from their bodies only, and gets 'Nothing' here: the
-    -- body does not say.
+  | -- | the server is too busy to take the request now (429): the seconds
+    -- after which to ask again, which the server sends in @Retry-After@.
+    -- The client reads errors from their bodies only, and gets 'Nothing'
+    -- here: the body does not say.
     ServerBusy !(Maybe Word64)
-  | -- | reading a wallet into the cache failed (503, with the body of
-    -- 'ServerError' and @Retry-After: 1@)
+  | -- | a 503 with the body of 'ServerError' and @Retry-After: 1@. The
+    -- store sends none; a client that receives one reads it as this
     WalletFailed
   | -- | the path has other methods than the one asked (405), which the
     -- server also lists in @Allow@
@@ -132,11 +131,10 @@ storeErrors =
           (status405, "The path does not have this method; Allow lists those it has", methodSchema),
           (status409, "A short transaction number matches several transactions", exceptJson.schema),
           (status413, "The body of the request is too large", exceptJson.schema),
-          (status429, "A wallet asked for is not in the cache yet: ask again after Retry-After", busySchema),
+          (status429, "The server is too busy: ask again after Retry-After", busySchema),
           (status500, "An error of the server, or a request that took too long", exceptJson.schema),
           ( status503,
-            "The server is not synchronized with the network, or reading a wallet failed: \
-            \ask again after Retry-After",
+            "The server is not synchronized with its fleet: ask again after Retry-After",
             exceptJson.schema
           )
         ],

@@ -97,8 +97,6 @@ import Haskoin.Store.Api.Docs
     deriveRefused,
     indexConflict,
     prose,
-    walletFailed,
-    walletNotReady,
   )
 
 -- | Every operation of this part of the API, in the order of the
@@ -153,9 +151,7 @@ getBinfoBalanceDoc =
       success = Just "Balance object map.",
       notFound = Just "Invalid argument.",
       errors =
-        [ walletNotReady,
-          walletFailed
-        ],
+        [],
       answers =
         [ ( 200,
             Right
@@ -205,10 +201,7 @@ getBinfoRawAddrDoc =
       success = Just "Address balance & transactions.",
       notFound = Just "Invalid argument.",
       errors =
-        [ deriveRefused,
-          walletNotReady,
-          walletFailed
-        ],
+        [deriveRefused],
       answers =
         [ ( 200,
             Right
@@ -313,16 +306,18 @@ getBinfoMultiAddrDoc =
             "Transactions show the change to the balance of the wallet as a whole, and,",
             "by default, incoming transactions leave out outputs to other addresses",
             "(`noCompact` keeps them): a payment from an exchange can have hundreds of",
-            "outputs to other people, which the wallet has no use for."
+            "outputs to other people, which the wallet has no use for.",
+            "",
+            "`n_tx` and `n_tx_filtered` of the wallet count the transactions of this",
+            "answer, not every transaction of the wallet: to see more, ask for the next",
+            "page with `offset`."
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoMultiAddr",
       success = Just "Wallet information object.",
       notFound = Just "Invalid argument.",
       errors =
-        [ walletNotReady,
-          walletFailed
-        ],
+        [],
       answers =
         [ ( 200,
             Right
@@ -558,7 +553,7 @@ getBinfoBlockDoc =
       description =
         Just . prose $
           [ "A block with its transactions, by hash or height, as Blockchain.info answers.",
-            "With `format=hex`, the block serialized as in the peer-to-peer protocol."
+            "With `format=hex`, the block in Bitcoin's wire format."
           ],
       tags = ["Blockchain"],
       operationId = "getBinfoBlock",
@@ -1067,7 +1062,7 @@ getBinfoRawTxDoc =
       description =
         Just . prose $
           [ "A transaction by id or by short number, as Blockchain.info answers. With",
-            "`format=hex`, the transaction serialized as in the peer-to-peer protocol.",
+            "`format=hex`, the transaction in Bitcoin's wire format.",
             "",
             "A short number that matches several transactions gives 409 with their ids."
           ],
@@ -1116,9 +1111,7 @@ getBinfoUnspentDoc =
       success = Just "Unspent outputs.",
       notFound = Just "Invalid argument.",
       errors =
-        [ walletNotReady,
-          walletFailed
-        ],
+        [],
       answers =
         [ ( 200,
             Right
@@ -1183,8 +1176,8 @@ getBinfoHistoryDoc =
           [ "The history of a wallet between two dates, one entry per transaction, with",
             "its value in a currency at the time and now, for accounting.",
             "",
-            "Prices come from the price service that the operator configured",
-            "(Blockchain.info by default). If it cannot be reached, the prices are zero",
+            "Prices come from the price history service of the server, Blockchain.info's",
+            "unless its operator names another. If it cannot be reached, the prices are zero",
             "and the rest of the history is still there."
           ],
       tags = ["Blockchain"],
@@ -1192,9 +1185,7 @@ getBinfoHistoryDoc =
       success = Just "Transaction history with price.",
       notFound = Just "Invalid argument.",
       errors =
-        [ walletNotReady,
-          walletFailed
-        ],
+        [],
       answers =
         [ ( 200,
             Right
@@ -1793,8 +1784,8 @@ binfoFormatDoc =
   ParamText
     { about =
         prose
-          [ "`json`, the default, or `hex` for the data serialized as in the peer-to-peer",
-            "protocol."
+          [ "`json`, the default, or `hex` for the data in Bitcoin's wire",
+            "format."
           ]
     }
 

@@ -21,7 +21,7 @@
 -- = Why
 --
 -- In warpy an endpoint is a value made of codecs (see warpy's DESIGN.md,
--- section 13), and the endpoints of "Haskoin.Store.Api" take their
+-- the section Describing an API), and the endpoints of "Haskoin.Store.Api" take their
 -- parameters from this module. The request types of
 -- "Haskoin.Store.WebCommon" write theirs with the class
 -- t'Haskoin.Store.WebCommon.Param', whose texts these codecs read and write.
