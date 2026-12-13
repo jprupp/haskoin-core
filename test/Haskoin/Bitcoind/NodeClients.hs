@@ -34,7 +34,7 @@ where
 import Control.Concurrent (forkIO, killThread)
 import Control.Concurrent.Chan (Chan, newChan, readChan, writeChan)
 import Control.Exception (bracket)
-import Control.Monad (forM_, replicateM_, unless, void)
+import Control.Monad (replicateM_, unless, void)
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -50,7 +50,7 @@ import Haskoin.Block.Common (BlockHash, headerHash, hexToBlockHash)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, txHash)
 import Haskoin.Util.Helpers (decodeHex)
-import Nodes (Node (..), Where (..), rpcConfig, rpcConfigUnix)
+import Nodes (Node (..), Where (..), rpcConfig)
 import System.Timeout (timeout)
 import Test.Address (Address (..))
 import Test.Hspec
@@ -221,47 +221,40 @@ sameOnEveryNodeSpec = do
     fmap (\i -> (i.height, i.confirmations, i.next)) info `shouldBe` Right (height, 1, Nothing)
     fmap (fmap headerHash . decode . B.take 80) raw `shouldBe` Right (Right tip)
     missing `shouldSatisfy` nodeError (-8)
-  it "makes 200 calls in a few seconds over the Unix socket and over TCP" $ \n -> do
+  it "makes 200 calls in a few seconds" $ \n -> do
     -- A node that closes the connection late (Bitcoin Core, up to 50 ms
     -- after its answer) costs each call that wait if the end of the
     -- connection ends the answer: see costLimit. Bitcoin Cash Node closes
-    -- at once, so only Core shows the fault. The calls over TCP are also
-    -- the example of the clients over TCP against a real node.
-    forM_ [("the Unix socket", rpcOf n), ("TCP", rpcTcpOf n)] $ \(way, rpc) -> do
-      start <- getMonotonicTime
-      done <- timeout (30 * 1000000) (replicateM_ callCount (ok n (call rpc getBlockCount)))
-      end <- getMonotonicTime
-      let took = end - start
-      unless (done == Just () && took < costLimit) $
-        expectationFailure
-          (show callCount <> " calls over " <> way <> " took " <> show took <> " s, more than " <> show costLimit)
+    -- at once, so only Core shows the fault. The calls are also the
+    -- example of the clients over TCP against a real node.
+    start <- getMonotonicTime
+    done <- timeout (30 * 1000000) (replicateM_ callCount (ok n (call (rpcOf n) getBlockCount)))
+    end <- getMonotonicTime
+    let took = end - start
+    unless (done == Just () && took < costLimit) $
+      expectationFailure
+        (show callCount <> " calls took " <> show took <> " s, more than " <> show costLimit)
   it "stops a node, which answers before it goes" $ \(n :: NodeUnderTest) ->
     -- a second node, ready once it has said so: stopping the node of the
     -- other examples would end them
     n.another $ \second -> do
-      said <- call (rpcConfigUnix second) stop
+      said <- call (rpcConfig second) stop
       said `shouldSatisfy` either (const False) ("stopping" `T.isSuffixOf`)
 
 -- | The calls of the test of the cost of a call, and the seconds that they
 -- may take. The answer read to the end of the connection (HTTP/1.0) cost
 -- 50.4 to 50.7 ms a call on Bitcoin Core, 10 s for 200, four times the
 -- limit; read by its Content-Length, a call took 0.22 ms over TCP and
--- 0.46 ms through a relay of a Unix socket on both nodes, 0.1 s for 200, a
--- twenty-fifth.
+-- 0.1 s for 200, a twenty-fifth.
 callCount :: Int
 callCount = 200
 
 costLimit :: Double
 costLimit = 2.5
 
--- | The RPC of the node over its Unix socket (through the relay of
--- "Nodes"), with its password: where the examples call it.
+-- | The RPC of the node, with its password.
 rpcOf :: NodeUnderTest -> RpcConfig
-rpcOf n = rpcConfigUnix n.node
-
--- | The RPC of the node over TCP.
-rpcTcpOf :: NodeUnderTest -> RpcConfig
-rpcTcpOf n = rpcConfig n.node
+rpcOf n = rpcConfig n.node
 
 -- | A result, or a failure of the test.
 ok :: NodeUnderTest -> IO (Either RpcError a) -> IO a

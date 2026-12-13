@@ -14,7 +14,8 @@
 -- connection to it that the ZeroMQ subscriber ("Haskoin.Bitcoind.Zmq")
 -- opens. The JSON-RPC client ("Haskoin.Bitcoind.Rpc") is told where the
 -- node is by an endpoint, and connects through warpy, which sets the same
--- keepalive.
+-- keepalive. The RPC client takes TCP endpoints only; a Unix socket is for
+-- ZeroMQ.
 --
 -- = Why both kinds
 --
@@ -22,9 +23,9 @@
 -- best reached through a Unix socket: no port is open to the network, and
 -- the permissions of the file say who may connect. A node elsewhere is
 -- reached over TCP. Neither Bitcoin Core 32.1 nor Bitcoin Cash Node 29.2
--- serves its JSON-RPC on a Unix socket (both refuse @-rpcbind=unix:…@), so a
--- Unix socket of the RPC is a relay, such as @socat@, in front of the TCP
--- port of the node. Both publish ZeroMQ on a Unix socket themselves.
+-- serves its JSON-RPC on a Unix socket (both refuse @-rpcbind=unix:…@), so
+-- the RPC is reached over TCP only. Both publish ZeroMQ on a Unix socket
+-- themselves.
 --
 -- = A connection that dies without closing
 --

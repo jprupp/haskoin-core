@@ -20,6 +20,7 @@ import Data.ByteString qualified as B
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
+import Haskoin.Bitcoind.FakeServer (closedPort)
 import Haskoin.Bitcoind.Local
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq (Topic (..))
@@ -546,7 +547,8 @@ probeSpec = describe "probeLocalNode" $ do
   it "finds no node when nothing listens" $
     withHome $ \env _ -> do
       n <- found env coreRegtest
-      let closed = n {rpc = RpcConfig (UnixEndpoint "/nonexistent/rpc.sock") (UserPassword "u" (password "p"))}
+      port <- closedPort
+      let closed = n {rpc = RpcConfig (TcpEndpoint "127.0.0.1" port) (UserPassword "u" (password "p"))}
       probeLocalNode closed >>= \case
         NotRunning (CannotConnect _) -> return ()
         other -> expectationFailure (show other)

@@ -9,7 +9,7 @@
 -- | The JSON-RPC client without a node: the raw HTTP of the nodes that the
 -- helpers of the Podman specs read ("RpcHttp"), the envelope and the errors
 -- of JSON-RPC as the client gives them, the readers of the answers, and
--- whole calls against a scripted server on a Unix socket, which answers
+-- whole calls against a scripted server on a TCP port, which answers
 -- the bytes that the nodes sent.
 --
 -- The answers in @data\/bitcoind\/@ are the results that Bitcoin Core 32.1
@@ -30,7 +30,7 @@ import Data.List (isInfixOf)
 import Data.Text qualified as T
 import GHC.Conc.Sync (listThreads)
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
-import Haskoin.Bitcoind.FakeServer (withHttpServer, withHttpServerHolding, withSocketFolder)
+import Haskoin.Bitcoind.FakeServer (closedPort, withHttpServer, withHttpServerHolding, withSocketFolder)
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Rpc.Protocol (batchCalls)
 import Haskoin.Block.Common (BlockHash, blockHashToHex, hexToBlockHash)
@@ -142,8 +142,8 @@ protocolSpec = describe "Haskoin.Bitcoind.Rpc.Protocol" $ do
     forM_ nodes $ \node -> do
       recorded' <- recordedHttp (node <> "-batch11")
       let b = (,) <$> one getBlockCount <*> one (getBlockHash 9999)
-      withHttpServer (const (return recorded')) $ \path ->
-        runBatch (config path noAuth) b
+      withHttpServer (const (return recorded')) $ \port ->
+        runBatch (config port noAuth) b
           `shouldReturn` Right (Right 0, Left (RpcNodeError (-8) "Block height out of range"))
   it "matches the answers of a batch to the calls by their ids, not their places" $
     property $ \(Shuffled order) -> ioProperty $ do
@@ -194,7 +194,7 @@ protocolSpec = describe "Haskoin.Bitcoind.Rpc.Protocol" $ do
       "{\"result\":\"" <> T.unpack (blockHashToHex (hashOf i)) <> "\",\"error\":null,\"id\":" <> show i <> "}"
     commas = foldr1 (\a b -> a <> "," <> b)
     -- a call of a node that answers these bytes
-    recordedCall bytes m = withHttpServer (const (return bytes)) $ \path -> call (config path noAuth) m
+    recordedCall bytes m = withHttpServer (const (return bytes)) $ \port -> call (config port noAuth) m
 
 -- | An answer of HTTP\/1.1 of a status and a body, with its length, as the
 -- nodes write one.
@@ -210,16 +210,16 @@ httpAnswer code body =
 
 -- | A call of a scripted node that answers a status and a body.
 answered :: Int -> ByteString -> Method a -> IO (Either RpcError a)
-answered code body m = withHttpServer (const (return (httpAnswer code body))) $ \path -> call (config path noAuth) m
+answered code body m = withHttpServer (const (return (httpAnswer code body))) $ \port -> call (config port noAuth) m
 
 -- | A batch sent to a scripted node that answers a status and a body.
 batchAnswered :: Int -> ByteString -> Batch a -> IO (Either RpcError a)
 batchAnswered code body b =
-  withHttpServer (const (return (httpAnswer code body))) $ \path -> runBatch (config path noAuth) b
+  withHttpServer (const (return (httpAnswer code body))) $ \port -> runBatch (config port noAuth) b
 
--- | The node at a socket.
-config :: FilePath -> Credentials -> RpcConfig
-config path = RpcConfig (UnixEndpoint path)
+-- | The node at a port of the loopback interface.
+config :: Int -> Credentials -> RpcConfig
+config port = RpcConfig (TcpEndpoint "127.0.0.1" port)
 
 -- | A user and password that the scripted node does not check.
 noAuth :: Credentials
@@ -322,18 +322,18 @@ answersSpec = describe "Haskoin.Bitcoind.Rpc.Answers" $ do
 
 clientSpec :: Spec
 clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
-  it "makes a call over a Unix socket, with the user and password in the header" $
-    withHttpServer (const (return okSingle)) $ \path -> do
-      r <- call (config path (UserPassword "test" (password "test"))) getBlockCount
+  it "makes a call over TCP, with the user and password in the header" $
+    withHttpServer (const (return okSingle)) $ \port -> do
+      r <- call (config port (UserPassword "test" (password "test"))) getBlockCount
       r `shouldBe` Right 101
   it "sends Basic credentials of the user and password" $ do
     unauthorized <- recordedHttp "core-unauthorized401"
     let check request
           | "Authorization: Basic dGVzdDpzZWNyZXQ=\r\n" `B.isInfixOf` request = return okSingle
           | otherwise = return unauthorized
-    withHttpServer check $ \path -> do
-      call (config path (UserPassword "test" (password "secret"))) getBlockCount `shouldReturn` Right 101
-      call (config path (UserPassword "test" (password "wrong"))) getBlockCount `shouldReturn` Left RpcUnauthorized
+    withHttpServer check $ \port -> do
+      call (config port (UserPassword "test" (password "secret"))) getBlockCount `shouldReturn` Right 101
+      call (config port (UserPassword "test" (password "wrong"))) getBlockCount `shouldReturn` Left RpcUnauthorized
   it "reads the cookie file for each request, so that a new cookie is used" $ do
     unauthorized <- recordedHttp "bchn-unauthorized401"
     withSocketFolder $ \dir -> do
@@ -341,8 +341,8 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
           check request
             | "Authorization: Basic X19jb29raWVfXzpvbmU=\r\n" `B.isInfixOf` request = return okSingle
             | otherwise = return unauthorized
-      withHttpServer check $ \path -> do
-        let cfg = config path (CookieFile cookie)
+      withHttpServer check $ \port -> do
+        let cfg = config port (CookieFile cookie)
         call cfg getBlockCount >>= (`shouldSatisfy` cannotConnect)
         B.writeFile cookie "__cookie__:one"
         call cfg getBlockCount `shouldReturn` Right 101
@@ -352,32 +352,37 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
         call cfg getBlockCount >>= (`shouldSatisfy` cannotConnect)
   it "makes a batch in one request, and none for an empty batch" $ do
     okBatch <- recordedHttp "core-batch11"
-    withHttpServer (const (return okBatch)) $ \path -> do
+    withHttpServer (const (return okBatch)) $ \port -> do
       let b = (,) <$> one getBlockCount <*> one (getBlockHash 9999)
-      runBatch (config path noAuth) b
+      runBatch (config port noAuth) b
         `shouldReturn` Right (Right 0, Left (RpcNodeError (-8) "Block height out of range"))
-    runBatch (config "/nonexistent/rpc.sock" noAuth) (pure ()) `shouldReturn` Right ()
+    port <- closedPort
+    runBatch (config port noAuth) (pure ()) `shouldReturn` Right ()
   it "says that it cannot connect, without an exception" $ do
-    r <- call (config "/nonexistent/rpc.sock" noAuth) getBlockCount
+    port <- closedPort
+    r <- call (config port noAuth) getBlockCount
+    r `shouldSatisfy` cannotConnect
+  it "refuses an endpoint that is a Unix socket, as one that cannot be reached" $ do
+    r <- call (RpcConfig (UnixEndpoint "/nonexistent/rpc.sock") noAuth) getBlockCount
     r `shouldSatisfy` cannotConnect
   it "says that a node that closes without an answer may have run the call" $
-    withHttpServer (const (return "")) $ \path ->
-      call (config path noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
+    withHttpServer (const (return "")) $ \port ->
+      call (config port noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
   it "says the same of an answer cut short by a node that dies" $
-    withHttpServer (const (return (B.dropEnd 5 okSingle))) $ \path ->
-      call (config path noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
+    withHttpServer (const (return (B.dropEnd 5 okSingle))) $ \port ->
+      call (config port noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
   it "has the answer when its last byte comes, with the connection still open" $
-    withHttpServerHolding okSingle $ \path ->
-      timeout 5000000 (call (config path noAuth) getBlockCount) `shouldReturn` Just (Right 101)
+    withHttpServerHolding okSingle $ \port ->
+      timeout 5000000 (call (config port noAuth) getBlockCount) `shouldReturn` Just (Right 101)
   it "reads an answer of HTTP/1.0 of both nodes, which ends with the connection" $
     forM_ nodes $ \node -> do
       bytes <- recordedHttp (node <> "-ok10")
-      withHttpServer (const (return bytes)) $ \path ->
-        call (config path noAuth) getBlockCount `shouldReturn` Right 0
+      withHttpServer (const (return bytes)) $ \port ->
+        call (config port noAuth) getBlockCount `shouldReturn` Right 0
   it "asks the node to close the connection, and sends the length of the body" $ do
     seen <- newIORef ""
-    withHttpServer (\r -> writeIORef seen r >> return okSingle) $ \path ->
-      call (config path noAuth) getBlockCount `shouldReturn` Right 101
+    withHttpServer (\r -> writeIORef seen r >> return okSingle) $ \port ->
+      call (config port noAuth) getBlockCount `shouldReturn` Right 101
     request <- readIORef seen
     let (headers, rest) = B.breakSubstring "\r\n\r\n" request
         lower = C.map toLowerAscii headers
@@ -385,8 +390,8 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
     "\r\nconnection: close" `B.isInfixOf` lower `shouldBe` True
     "POST / HTTP/1.1\r\n" `B.isPrefixOf` request `shouldBe` True
   it "holds no thread and no memory for each call, after many calls" $
-    withHttpServer (const (return okSingle)) $ \path -> do
-      let cfg = config path noAuth
+    withHttpServer (const (return okSingle)) $ \port -> do
+      let cfg = config port noAuth
           calls = replicateM_ 500 (call cfg getBlockCount >>= (`shouldBe` Right 101))
       -- the first calls make what lasts: the transport of the node
       calls
@@ -397,8 +402,8 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
       -- for five seconds: 500 here
       (threadsAfter - threadsBefore) `shouldSatisfy` (< 10)
   it "gives up on a call within the bound that the caller chose, as one that may have run" $
-    withHttpServer (\_ -> threadDelay 10000000 >> return okSingle) $ \path ->
-      callWithin (Just 200000) (config path noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
+    withHttpServer (\_ -> threadDelay 10000000 >> return okSingle) $ \port ->
+      callWithin (Just 200000) (config port noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
   it "takes the bounds of the nodes: 900 s for bitcoin-cli, 30 s for the server" $
     (rpcClientTimeout, rpcServerTimeout) `shouldBe` (900000000, 30000000)
   it "never shows a password, in a configuration or an error" $

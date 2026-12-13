@@ -113,7 +113,7 @@ and the dependency on warpy. The plan of the move is section 13 of warpy's
 ## Tests
 
 - "pokeSockAddr: path is too long" in the specs of the clients (Store,
-  RPC, ZeroMQ): their Unix sockets live in `TMPDIR`, under 108 bytes in all.
+  ZeroMQ): their Unix sockets live in `TMPDIR`, under 108 bytes in all.
   Keep `TMPDIR` to about 25 characters; a symlink does not help, since
   `withSystemTempDirectory` resolves it.
 - `haskell-dev test` refuses `--qc-max-success`. For more cases, build, then

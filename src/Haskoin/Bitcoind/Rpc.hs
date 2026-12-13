@@ -35,12 +35,13 @@
 --
 -- A call, or a batch of calls, is one request of warpy's JSON-RPC client
 -- ("Warpy.Rpc"), on a connection of its own (@Connection: close@), to a
--- TCP port or a Unix socket ("Haskoin.Bitcoind.Endpoint"), read by its
+-- TCP port ("Haskoin.Bitcoind.Endpoint"), read by its
 -- @Content-Length@: complete when its last byte has come. A connection kept
 -- open would hold up the stop of Bitcoin Cash Node for 30 seconds, and an
 -- answer read to the end of the connection, as HTTP\/1.0 must be, cost 50 ms
--- a call on Bitcoin Core, which closes late. Neither node serves its RPC on
--- a Unix socket, so that is a relay in front of its port. The credentials
+-- a call on Bitcoin Core, which closes late. The RPC is TCP only: neither
+-- node serves it on a Unix socket, and an endpoint that is a Unix socket is
+-- refused ('RpcCannotConnect'). The credentials
 -- are a user and a password, or the cookie file that the node writes at each
 -- start, read again for every request ('Warpy.Client.basicFile'), so that
 -- a node that started again is reached with its new cookie.
@@ -121,7 +122,6 @@ import Warpy.Client
     basicFile,
     defaultTransportSettings,
     newTransport,
-    unixTransport,
     withTimeout,
   )
 import Warpy.Json (Json, jsonOf)
@@ -131,7 +131,7 @@ import Warpy.Schema (anything)
 
 -- | A node to call.
 data RpcConfig = RpcConfig
-  { -- | where its RPC answers: its port, or a Unix socket that relays to it
+  { -- | where its RPC answers: its TCP port (a Unix socket is refused)
     endpoint :: !Endpoint,
     credentials :: !Credentials
   }
@@ -236,7 +236,8 @@ clientOf bound cfg =
     Nothing -> do
       made <- case cfg.endpoint of
         TcpEndpoint h p -> newTransport settings ("http://" <> T.pack (hostOf h) <> ":" <> T.pack (show p) <> "/")
-        UnixEndpoint path -> unixTransport settings path "http://localhost/"
+        UnixEndpoint _ ->
+          return (Left "the RPC of a node is reached on a TCP port only, not on a Unix socket")
       return $ case made of
         Left why -> (known, Left (RpcCannotConnect (where' cfg <> why)))
         Right t -> ((cfg, t) : known, Right (client t))

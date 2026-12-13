@@ -4,16 +4,19 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TypeApplications #-}
 
--- | Servers on a Unix socket for the specs of the clients of a node, which
+-- | Servers for the specs of the clients of a node, which
 -- play the node's side from a script: an HTTP server that answers each
 -- request with bytes of its choice, and a ZeroMQ publisher that greets,
 -- takes the subscriptions and sends messages. They check the clients'
 -- side of the conversation without a node, in milliseconds; the specs with
--- the nodes in Podman check the nodes' side.
+-- the nodes in Podman check the nodes' side. The HTTP servers listen on a TCP
+-- port of the loopback interface (the RPC is TCP only), the publishers on a
+-- Unix socket.
 module Haskoin.Bitcoind.FakeServer
   ( withSocketFolder,
     withHttpServer,
     withHttpServerHolding,
+    closedPort,
     withPublisher,
     withBusyPublisher,
     Publisher (..),
@@ -51,6 +54,27 @@ withSocketFolder act = do
           | isAlreadyExistsError e -> fresh tmp (n + 1)
           | otherwise -> ioError e
 
+-- | A listening TCP socket on a port of the loopback interface that the
+-- system picks, served by a thread for the action, which gets the port.
+servingTcp :: (Socket -> IO ()) -> (Int -> IO a) -> IO a
+servingTcp serve act =
+  bracket (socket AF_INET Stream defaultProtocol) close $ \listener -> do
+    bind listener (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
+    listen listener 8
+    port <- socketPort listener
+    t <- forkIO . forever $ do
+      (conn, _) <- accept listener
+      serve conn `finally` close conn
+    act (fromIntegral port) `finally` killThread t
+
+-- | A port of the loopback interface where nothing listens: the system
+-- hands it out, and it is closed again.
+closedPort :: IO Int
+closedPort =
+  bracket (socket AF_INET Stream defaultProtocol) close $ \s -> do
+    bind s (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
+    fromIntegral <$> socketPort s
+
 -- | A listening socket at a path, served by a thread for the action.
 serving :: FilePath -> (Socket -> IO ()) -> IO a -> IO a
 serving path serve act =
@@ -62,13 +86,12 @@ serving path serve act =
       serve conn `finally` close conn
     act `finally` killThread t
 
--- | An HTTP server at a socket of a new folder: each request, read whole
--- by its @Content-Length@, is given to a function, whose bytes are sent
--- back before the connection is closed.
-withHttpServer :: (ByteString -> IO ByteString) -> (FilePath -> IO a) -> IO a
-withHttpServer answer act = withSocketFolder $ \dir -> do
-  let path = dir </> "rpc.sock"
-  serving path (\conn -> readRequest conn B.empty >>= answer >>= sendAll conn) (act path)
+-- | An HTTP server on a TCP port of the loopback interface: each request,
+-- read whole by its @Content-Length@, is given to a function, whose bytes
+-- are sent back before the connection is closed. The action gets the port.
+withHttpServer :: (ByteString -> IO ByteString) -> (Int -> IO a) -> IO a
+withHttpServer answer act =
+  servingTcp (\conn -> readRequest conn B.empty >>= answer >>= sendAll conn) act
   where
     readRequest conn got = do
       let (headers, rest) = B.breakSubstring "\r\n\r\n" got
@@ -84,14 +107,13 @@ withHttpServer answer act = withSocketFolder $ \dir -> do
         [v] -> fst <$> C.readInt (C.dropWhile (== ' ') v)
         _ -> Nothing
 
--- | An HTTP server at a socket of a new folder that sends the same answer
--- to every request and then keeps the connection open until the client
--- closes it: a client that waits for the end of the connection to end the
--- answer waits for ever.
-withHttpServerHolding :: ByteString -> (FilePath -> IO a) -> IO a
-withHttpServerHolding answer act = withSocketFolder $ \dir -> do
-  let path = dir </> "rpc.sock"
-  serving path (\conn -> sendAll conn answer >> drain conn) (act path)
+-- | An HTTP server on a TCP port of the loopback interface that sends the
+-- same answer to every request and then keeps the connection open until the
+-- client closes it: a client that waits for the end of the connection to
+-- end the answer waits for ever.
+withHttpServerHolding :: ByteString -> (Int -> IO a) -> IO a
+withHttpServerHolding answer act =
+  servingTcp (\conn -> sendAll conn answer >> drain conn) act
   where
     drain conn = recv conn 65536 >>= \chunk -> if B.null chunk then return () else drain conn
 

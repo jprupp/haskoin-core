@@ -4,7 +4,6 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 
 -- | The regtest nodes of the tests, Bitcoin Core and Bitcoin Cash Node,
@@ -36,9 +35,7 @@
 -- Some set and some not is an error, and so is neither with no Podman: the
 -- tests fail and say why, rather than wait.
 --
--- Either way, a relay of the test makes the RPC also available on a Unix
--- socket of a folder open to the user alone ('rpcSocket'), for the tests of
--- the clients over a Unix socket. The RPC user @test@ has a password made at random for the
+-- Either way, the RPC user @test@ has a password made at random for the
 -- node, which is in a file of configuration open to the user alone, never
 -- on a command line nor in a log. A node is ready when it says @Done
 -- loading@, which both nodes print once their RPC answers.
@@ -67,17 +64,14 @@ module Nodes
     rpc,
     walletRpc,
     rpcConfig,
-    rpcConfigUnix,
     at,
     textAt,
   )
 where
 
-import Control.Concurrent (forkIO, killThread)
-import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
-import Control.Exception (Exception, SomeException, bracket, catch, evaluate, finally, throwIO)
+import Control.Exception (Exception, bracket, evaluate, finally, throwIO)
 import Control.Lens ((^?))
-import Control.Monad (forM_, forever, unless)
+import Control.Monad (forM_, unless)
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
@@ -97,7 +91,7 @@ import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.Rpc (Credentials (..), RpcConfig (..), password)
 import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
 import Haskoin.Util.Helpers (encodeHex)
-import Network.Socket (Family (AF_INET, AF_UNIX), SockAddr (SockAddrInet, SockAddrUnix), SocketType (Stream), accept, bind, close, defaultProtocol, getSocketName, listen, socket, tupleToHostAddress)
+import Network.Socket (Family (AF_INET), SockAddr (SockAddrInet), SocketType (Stream), bind, close, defaultProtocol, getSocketName, socket, tupleToHostAddress)
 import Network.Socket.ByteString (recv, sendAll)
 import RpcHttp (HttpAnswer (..), readAnswer)
 import System.Directory (XdgDirectory (XdgCache), createDirectoryIfMissing, doesFileExist, getXdgDirectory, renameFile)
@@ -148,10 +142,6 @@ data Node = Node
   { kind :: !NodeKind,
     -- | its RPC, on a TCP port of @127.0.0.1@
     rpcAddress :: !Address,
-    -- | its RPC on a Unix socket of a folder open to the user alone, which
-    -- a relay of the test makes from the socket to the TCP port, as long as
-    -- the node runs: neither node serves RPC on a Unix socket itself
-    rpcSocket :: !FilePath,
     -- | the password of its RPC user @test@, made for this node: never to
     -- be shown
     secret :: !String,
@@ -239,11 +229,10 @@ withNode k options go = do
                 }
         withProgram (nodeProgram k s path (options . seenFrom)) $ \r -> do
           let place = programPlace r
-          withRelay place.address $ \sock -> go
+          go
             Node
               { kind = k,
                 rpcAddress = place.address,
-                rpcSocket = sock,
                 secret = s,
                 zmqTcp = TcpPort "127.0.0.1" zmqPort,
                 zmqSocket = inFolder place "zmq",
@@ -257,11 +246,10 @@ withNode k options go = do
             inside = Where {tcp = "tcp://0.0.0.0:28332", socketPath = socketInside "zmq"}
         private conf (confText s)
         withPod (nodePod k flake conf (options inside)) $ \p ->
-          withRelay (address p "rpc") $ \sock -> go
+          go
             Node
               { kind = k,
                 rpcAddress = address p "rpc",
-                rpcSocket = sock,
                 secret = s,
                 zmqTcp = address p "zmqtcp",
                 zmqSocket = case address p "zmq" of
@@ -269,32 +257,6 @@ withNode k options go = do
                   other -> error ("The socket of ZeroMQ is not a socket: " <> show other),
                 seen = inside
               }
-
--- | A relay from a Unix socket to a TCP address, for the action: the
--- socket is in a folder of its own that only the user may enter, and the
--- relay, with the connections that it serves, ends with the action. Each
--- connection of the socket is a connection of its own to the address, and
--- ends when either side closes.
-withRelay :: Address -> (FilePath -> IO a) -> IO a
-withRelay target act = withSystemTempDirectory "rpc" $ \dir -> do
-  setFileMode dir 0o700
-  let path = dir </> "rpc.sock"
-  bracket (socket AF_UNIX Stream defaultProtocol) close $ \listener -> do
-    bind listener (SockAddrUnix path)
-    listen listener 16
-    bracket (forkIO (forever (accept listener >>= forkIO . serve . fst))) killThread (const (act path))
-  where
-    serve client = (relay `finally` close client) `catch` \(_ :: SomeException) -> return ()
-      where
-        relay = bracket (connectTo target) close $ \upstream -> do
-          done <- newEmptyMVar
-          let pipe from to = (forward from to `catch` \(_ :: SomeException) -> return ()) `finally` putMVar done ()
-          a <- forkIO (pipe client upstream)
-          b <- forkIO (pipe upstream client)
-          takeMVar done `finally` (killThread a >> killThread b)
-    forward from to = do
-      bytes <- recv from 65536
-      unless (B.null bytes) (sendAll to bytes >> forward from to)
 
 -- | The options of every node of the tests: regtest, no peers, small
 -- caches and mempool, and its wallet where it has one. The options of a
@@ -509,10 +471,6 @@ rpcConfig n =
         UnixSocket path -> UnixEndpoint path,
       credentials = UserPassword "test" (password (T.pack n.secret))
     }
-
--- | The RPC of a node on its Unix socket, through the relay.
-rpcConfigUnix :: Node -> RpcConfig
-rpcConfigUnix n = (rpcConfig n) {endpoint = UnixEndpoint n.rpcSocket}
 
 -- | Call a method of the node, and give its result.
 rpc :: Node -> Text -> [Value] -> IO Value

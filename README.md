@@ -64,7 +64,7 @@ asks it, with the clients here or others.
 - **Haskoin Store.** The types of its REST API, with their JSON and binary
   forms, its requests, and a client for it.
 - **Full node.** A JSON-RPC client and a ZeroMQ subscriber of Bitcoin Core
-  and Bitcoin Cash Node, over TCP or a Unix socket.
+  and Bitcoin Cash Node: the RPC over TCP, ZeroMQ over TCP or a Unix socket.
 - **Testing.** QuickCheck generators for the library's types.
 
 ### What is not included
@@ -1331,8 +1331,8 @@ The full node of each chain, Bitcoin Core for Bitcoin and Bitcoin Cash Node
 for Bitcoin Cash, speaks to the network and holds the rules; this library
 does neither. A program talks to the node through two clients:
 `Haskoin.Bitcoind.Rpc` asks over JSON-RPC, and `Haskoin.Bitcoind.Zmq` hears
-over ZeroMQ. Both reach the node on a TCP port or a Unix socket
-(`Haskoin.Bitcoind.Endpoint`). They are separate imports: `import Haskoin`
+over ZeroMQ. The RPC reaches the node on a TCP port; ZeroMQ on a TCP port
+or a Unix socket (`Haskoin.Bitcoind.Endpoint`). They are separate imports: `import Haskoin`
 does not bring them in.
 
 The two go together by one rule: nothing is read from the RPC on a clock.
@@ -1398,8 +1398,8 @@ are each one node's. Each difference was seen on both nodes.
 
 The topics are `hashblock`, `hashtx`, `rawblock` and `rawtx` on both nodes,
 `sequence` on Bitcoin Core and `hashds` and `rawds` (double spends) on
-Bitcoin Cash Node. Neither node serves its RPC on a Unix socket, so a socket
-of the RPC is a relay such as `socat`; both publish ZeroMQ on one, written
+Bitcoin Cash Node. Neither node serves its RPC on a Unix socket, and the RPC client
+refuses an endpoint that is one (`RpcCannotConnect`); both publish ZeroMQ on one, written
 `unix:PATH` for Bitcoin Core and `ipc://PATH` for Bitcoin Cash Node
 (`nodeZmqOption`). The ZeroMQ client is ZMTP 3.0 written in Haskell, not a
 binding of libzmq: it needs no library of the system, and it reports every
@@ -1860,7 +1860,7 @@ modules you need, or to import it qualified.
 | Module                                 | Contents                                                              |
 | -------------------------------------- | --------------------------------------------------------------------- |
 | `Haskoin.Address`                      | Address types and Base58, Bech32 and CashAddr encoding                |
-| `Haskoin.Bitcoind.Endpoint`            | Where a node listens: a TCP port or a Unix socket (separate import)   |
+| `Haskoin.Bitcoind.Endpoint`            | Where a node listens: a TCP port or a Unix socket (ZeroMQ only)        |
 | `Haskoin.Bitcoind.Rpc`                 | The JSON-RPC client of Bitcoin Core and Bitcoin Cash Node (separate)  |
 | `Haskoin.Bitcoind.Zmq`                 | The ZeroMQ subscriber of the same nodes (separate import)             |
 | `Haskoin.Bitcoind.Config`              | `bitcoin.conf` read by the rules of either node (separate import)     |

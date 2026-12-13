@@ -652,8 +652,8 @@ the kernel. Where you fed the context several parts, join them first.
 - **Clients of the full node, `Haskoin.Bitcoind.Rpc` and `Haskoin.Bitcoind.Zmq`.**
   The library leaves the network and the rules to a node, and these are how
   a program talks to it: a JSON-RPC client and a ZeroMQ subscriber of
-  Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, over TCP or a Unix socket
-  (`Haskoin.Bitcoind.Endpoint`), separate imports. The RPC client has one
+  Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0, the RPC over TCP, ZeroMQ over TCP or a
+  Unix socket (`Haskoin.Bitcoind.Endpoint`), separate imports. The RPC client has one
   typed value for each method that a program which follows a node needs
   (chain, mempool, node, `stop`), runs them alone or in batches,
   authenticates by cookie file or by user and password, and gives every
@@ -1455,6 +1455,10 @@ the kernel. Where you fed the context several parts, join them first.
   stays: one limit for every chain cannot give an address that only one
   chain can spend, and a refusal loses no coins.
 ### Removed
+
+- **The JSON-RPC client's Unix-socket transport.** The RPC of a node is reached on
+  a TCP port only (neither node serves it on a socket): `RpcConfig` with a
+  `UnixEndpoint` gives `RpcCannotConnect`. ZeroMQ keeps its Unix sockets.
 
 - **The checks of a transaction without a node** (`judge`, `judgeRelayed`
   and their rules, `Haskoin.Transaction.Judge`), with their tests. Nothing
