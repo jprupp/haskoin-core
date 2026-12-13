@@ -29,7 +29,7 @@
 --
 -- The store answers this API as @application\/json; charset=utf-8@, and
 -- most of its native API as @application\/json@; the answers here say so
--- ('binfoAnswer', 'Haskoin.Store.Api.Common.utf8JsonAnswer'). @rawtx@ and
+-- ('Haskoin.Store.Api.Common.utf8JsonAnswer'). @rawtx@ and
 -- @rawblock@ answer hexadecimal text instead when asked, so their answer is
 -- one of two ('Warpy.Response.choice'), which the client tells apart by the
 -- content type.
@@ -73,7 +73,6 @@ module Haskoin.Store.Api.Binfo
     getBinfoBlocksDay,
 
     -- * Pieces
-    binfoAnswer,
     binfoBlockForm,
     binfoBlockParts,
     binfoBlocksOfParts,

@@ -1512,6 +1512,12 @@ the kernel. Where you fed the context several parts, join them first.
   the code stays on the branch `validation`.
 - **Merkle blocks and partial Merkle trees**: ask a node for a proof
   (`gettxoutproof`, `verifytxoutproof`).
+- **Exports that nothing used outside their module:** `networkOnlyOptions`
+  (`Haskoin.Bitcoind.Config`), `secretIndex` and `digestIndex`
+  (`Haskoin.Crypto.Keys.Slip39`), `binfoAnswer` (`Haskoin.Store.Api.Binfo`),
+  `retrySchema` (`Haskoin.Store.Api.Errors`), `publishedJson` and `txBody`
+  (`Haskoin.Store.Api.Transactions`) and `binfoAddrDoc`
+  (`Haskoin.Store.Api.Docs.Binfo`, deleted).
 
 ## [3.0.1] - 2026-11-30
 

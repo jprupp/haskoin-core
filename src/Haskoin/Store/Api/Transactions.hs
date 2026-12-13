@@ -37,8 +37,6 @@ module Haskoin.Store.Api.Transactions
     -- * Publishing
     postTx,
     Published (..),
-    publishedJson,
-    txBody,
   )
 where
 

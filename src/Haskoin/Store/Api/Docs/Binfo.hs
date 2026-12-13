@@ -68,7 +68,6 @@ module Haskoin.Store.Api.Docs.Binfo
     binfoActiveBech32Doc,
     binfoCashAddrDoc,
     binfoJsonFormatDoc,
-    binfoAddrDoc,
     binfoLimitDoc,
     binfoOffsetDoc,
     xpubDeriveDoc,
@@ -1642,13 +1641,6 @@ binfoJsonFormatDoc =
             "`format=json`, so it is accepted; any other value is refused rather than",
             "answered in JSON anyway."
           ]
-    }
-
--- | The parameter @address@ (path).
-binfoAddrDoc :: ParamText
-binfoAddrDoc =
-  ParamText
-    { about = "An address or an extended public key."
     }
 
 -- | The parameter @limit@ (query).

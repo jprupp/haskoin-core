@@ -72,8 +72,6 @@ module Haskoin.Crypto.Keys.Slip39
     splitSecret,
     recoverSecret,
     interpolate,
-    secretIndex,
-    digestIndex,
 
     -- * The field GF(256)
     gfMul,

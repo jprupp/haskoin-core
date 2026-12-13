@@ -49,7 +49,6 @@ module Haskoin.Store.Api.Errors
     storeErrors,
     encodeError,
     exceptStatus,
-    retrySchema,
   )
 where
 

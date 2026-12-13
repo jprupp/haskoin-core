@@ -74,7 +74,7 @@
 -- on the main network, or when negated there. Those are, for
 -- @bitcoin-cli@, @rpcport@ alone; for the node, @addnode@, @bind@,
 -- @connect@, @port@, @rpcbind@, @rpcport@, @wallet@, and in Core also
--- @walletdir@ ('networkOnlyOptions'). The node refuses to start on another
+-- @walletdir@. The node refuses to start on another
 -- network than main when one of these is set in the default section and
 -- not in the network's own (@GetUnsuitableSectionOnlyArgs@, called in
 -- @AppInitParameterInteraction@ of @src\/init.cpp@ of both).
@@ -120,7 +120,6 @@ module Haskoin.Bitcoind.Config
     optionText,
     optionValues,
     interpretBool,
-    networkOnlyOptions,
     unsuitableOption,
     nodeRefusedOption,
     selectedChain,
