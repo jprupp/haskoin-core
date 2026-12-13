@@ -356,7 +356,6 @@ benchmark bench
     , bytes >=0.17
     , bytestring >=0.11
     , cereal >=0.5.8
-    , containers >=0.6.2.1
     , crypton >=1.0.0
     , deepseq >=1.4.4.0
     , haskoin-core
