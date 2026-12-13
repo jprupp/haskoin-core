@@ -5,8 +5,8 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The codecs of "Haskoin.Store.Api.Params" hold to the 'Param' instances
--- of "Haskoin.Store.WebCommon", which the store's server and client use
--- today: the same text written for every value, the same values read from
+-- of "Haskoin.Store.WebCommon", which the store's server and client use:
+-- the same text written for every value, the same values read from
 -- every text, valid or not, and the same values refused. The store's own
 -- readers of numbers and of a hash, which no class holds, have their law
 -- stated directly.

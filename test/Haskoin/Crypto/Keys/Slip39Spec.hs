@@ -256,11 +256,11 @@ spec = do
         `shouldBe` Left "The mnemonic has 1025 words, but a share has at most 1023"
     it "refuses a share of 256,007 words with a valid checksum within a second" $ do
       -- The header of the first vector, then 256,000 words of value with
-      -- every bit set, which leave no padding, then their checksum. Such a
-      -- share used to have its words turned into one number, in time that
-      -- grew with the square of the length: 1.8 seconds for half as many
-      -- words. The checksum is computed here because the share is the
-      -- input of the test, not its expectation.
+      -- every bit set, which leave no padding, then their checksum. Turning
+      -- the words into one number takes time that grows with the square of
+      -- the length, so the length must be refused before that. The checksum
+      -- is computed here because the share is the input of the test, not
+      -- its expectation.
       let dataWords = [248, 288, 0, 0] ++ replicate 256000 1023
           checksum = rs1024Checksum (customizationString False) dataWords
           mnemonic = T.unwords (map (slip39WordList V.!) (dataWords ++ checksum))
@@ -473,7 +473,7 @@ spec = do
     it "refuses a passphrase outside printable ASCII on decryption too" $ do
       -- "the passphrase MUST be a string containing only printable ASCII
       -- characters" (SLIP-39). Two spellings of one visible passphrase
-      -- used to open two wallets.
+      -- would open two wallets.
       decryptMasterSecret "caf\x00e9" cafeEms
         `shouldBe` Left "The passphrase must contain only printable ASCII characters, code points 32 to 126"
       decryptMasterSecret "cafe\x0301" cafeEms
@@ -717,9 +717,8 @@ spec = do
       fmap (map length) drawn `shouldBe` Right (replicate 16 16)
       (combineMnemonics "" . concat =<< drawn) `shouldBe` Right secret
     it "refuses 100,000 shares within a second" $
-      -- The shares of each group used to be put in a list one after the
-      -- other, each at its end, in time that grew with the square of their
-      -- number: 6.7 seconds for 32,000 shares.
+      -- The number of shares is checked before they are grouped, so the
+      -- time does not grow with the square of their number.
       timeout 1000000 (evaluate (force (fmap (const ()) (combineShares (replicate 100000 vector1)))))
         `shouldReturn` Just (Left "There are 100000 shares, but a backup has at most 256")
 

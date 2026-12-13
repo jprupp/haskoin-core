@@ -259,7 +259,7 @@ vectors370Spec vectors = do
 -- | Why each invalid PSBT of BIP 174 is refused, in the order of the BIP,
 -- as the start of the reason. The cases are: no magic bytes, a map
 -- missing, a script in the unsigned transaction, no unsigned transaction,
--- a key twice, twelve keys whose data is not what their type takes, and
+-- a key twice, thirteen keys whose data is not what their type takes, and
 -- an unsigned transaction that is not in the serialization without witness
 -- or not whole.
 refusals174 :: [String]
@@ -1081,7 +1081,7 @@ coreSigningSpec =
         ("p2wpkh", "wpkh(" <> single <> ")", [k1]),
         ("p2wsh-ms", "wsh(" <> multi <> ")", [k1, k2])
       ]
-    -- The miner has the coinbases of a hundred blocks to spend
+    -- The miner mines 200 blocks, so the coinbases of the first hundred are mature
     withMiner node = do
       _ <- rpc node "createwallet" [Json.String "miner"]
       mine node 200
@@ -1390,7 +1390,7 @@ signerChecksSpec =
     let secret = PrivateKey secretOne True
         public = derivePublicKey secret
         otherPublic = compressedKey secretTwo
-        (psbt, coins) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
+        (psbt, _) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
         parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
         coin = firstOf "the outputs of the parent" parent.outputs
         withInput m = withInputs [m] psbt
@@ -1536,7 +1536,6 @@ signerChecksSpec =
       signsAndVerifies btc [secret] (p2shFields, p2shCoins) `shouldBe` Right True
       -- The other key is not held
       (signatureCount =<< signPsbt btc (keySigner secret.key) (fst (spendingPsbt (PayPKHash (addressHash (encodeSerial otherPublic)))))) `shouldBe` Right 0
-      coins `seq` return ()
 
     it
       "the finalizer leaves alone an input whose signature is not a signature, \

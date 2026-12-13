@@ -166,7 +166,7 @@ spec = do
           >>= (`shouldSatisfy` either isStringError (const False))
       it "each failure of warpy is the error of the old client" $ \_ -> do
         toExcept (Refused status404 (ApiExcept ThingNotFound)) `shouldBe` ThingNotFound
-        -- the old client read a code of error that it did not know as one
+        -- the old client read a code of error that it did not know as a StringError
         toExcept (Refused status429 (ServerBusy (Just 3))) `shouldBe` StringError "server-busy"
         toExcept (Unexpected status502 "<html>bad gateway</html>")
           `shouldBe` StringError "HTTP 502: <html>bad gateway</html>"

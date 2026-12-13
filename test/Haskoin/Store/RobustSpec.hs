@@ -5,10 +5,10 @@
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
--- | What a review of the package found in November 2026, each held here
--- by the input that showed it: values that failed with 'error' after
--- their parser had answered, numbers that wrapped around, a loop, and a
--- client that lost what the server said.
+-- | Inputs that broke the package, each held here by the input that showed
+-- it: values that failed with 'error' after their parser had answered,
+-- numbers that wrapped around, a loop, and a client that lost what the
+-- server said.
 module Haskoin.Store.RobustSpec (spec) where
 
 import Control.Concurrent (forkIO, threadDelay)
@@ -52,7 +52,7 @@ failed = either (const True) (const False)
 -- a client of it, for a network.
 serving :: [B.ByteString] -> ((Network -> ApiConfig) -> IO a) -> IO a
 serving pieces go =
-  withSystemTempDirectory "haskoin-store-data-" $ \dir -> do
+  withSystemTempDirectory "haskoin-store-" $ \dir -> do
     let path = dir <> "/server.sock"
     bracket (open path) S.close $ \sock -> do
       void . forkIO $ do
@@ -72,7 +72,7 @@ serving pieces go =
 -- its own, that nothing listens on.
 nowhere :: ((Network -> ApiConfig) -> IO a) -> IO a
 nowhere go =
-  withSystemTempDirectory "haskoin-store-data-" $ \dir ->
+  withSystemTempDirectory "haskoin-store-" $ \dir ->
     go (\n -> ApiConfig n "http://localhost/" (Just (dir <> "/nothing.sock")))
 
 -- | The head of a response whose body comes in chunks.

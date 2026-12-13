@@ -21,7 +21,7 @@ import Haskoin.Store.Api.Json
 import Haskoin.Store.Api.Json.Binfo
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
-import Haskoin.Store.Laws (codecLaws, codecMarshalLaws)
+import Haskoin.Store.Laws (anyNet, codecLaws, codecMarshalLaws)
 import Haskoin.Util.Arbitrary
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
@@ -130,5 +130,3 @@ spec = do
     codecMarshalLaws binfoTxOutputJson marshalEncoding arbitraryBinfoTxOutput
     codecMarshalLaws binfoXPubPathJson marshalEncoding arbitraryBinfoXPubPath
     codecMarshalLaws binfoMempoolJson marshalEncoding arbitraryBinfoMempool
-  where
-    anyNet g = elements chains >>= g

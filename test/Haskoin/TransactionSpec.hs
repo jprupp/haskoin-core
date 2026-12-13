@@ -294,9 +294,7 @@ pkHashVectors =
 -- Transaction Properties --
 
 -- The first output pays the address, whatever its kind, and an address
--- with no output script (a CashAddr kind of no known script) is refused. A
--- test that kept only the legacy kinds gave up when the generator drew too
--- few of them.
+-- with no output script (a CashAddr kind of no known script) is refused.
 testBuildAddrTx :: Network -> Address -> TestCoin -> IO ()
 testBuildAddrTx net a coin =
   case addressToOutput a of
@@ -760,8 +758,6 @@ bytesSpec =
       (eitherDecode "{\"value\":-1,\"outputscript\":\"\"}" :: Either String TxOut) `shouldSatisfy` isLeft
       (eitherDecode "{\"value\":5000000000,\"outputscript\":\"51\"}" :: Either String TxOut) `shouldBe` Right (TxOut 5000000000 "\x51")
 
-{- Sizes and fees -}
-
 {- Equality -}
 
 -- | Two values of 'Tx' are one transaction when they differ only in how
@@ -833,6 +829,8 @@ equalitySpec =
       hash (one [[]] 0) `shouldBe` hash (one [] 0)
       hash (one [["ab"], ["cd"]] 0) `shouldBe` hash (one [["ab"]] 0)
       hash (two [["ab"]] 0) `shouldBe` hash (two [["ab"], []] 0)
+
+{- Sizes and fees -}
 
 sizeSpec :: Spec
 sizeSpec =
@@ -1483,11 +1481,9 @@ segwitSpec =
 -- times the hashes of 200,000 outputs.
 --
 -- The limit is a time on the clock, so a slow or busy computer can fail a
--- test of code that is right, as the builder of Stackage did when the
--- transaction had 5000 inputs and 8000 outputs and the limit was three
--- seconds. The many outputs are what keeps the two kinds of code apart:
--- they cost the code that hashes once next to nothing, and they are most
--- of what the other code hashes for each input. On the computer where
+-- test of code that is right. The many outputs are what keeps the two kinds
+-- of code apart: they cost the code that hashes once next to nothing, and
+-- they are most of what the other code hashes for each input. On the computer where
 -- the tests were written, a test takes 0.3 seconds at most with the code
 -- that hashes once, built with optimisation or without: a twentieth of
 -- the limit. With code that hashes for each input it takes 35 seconds

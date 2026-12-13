@@ -928,7 +928,7 @@ spec = do
   -- Bitcoin Core 32.1 judged them on regtest with the relay policy of
   -- mainnet (-acceptnonstdtxn=0). It took every one of them in a block,
   -- and its mempool refused some. The verifiers answer for the mempool: a
-  -- caller hands a verified transaction to its peers.
+  -- caller relays a verified transaction.
   describe "verifyStdTx and judgeInputs on spends that Bitcoin Core 32.1 takes in a block" $ do
     let -- a coin of the hash of a compressed key
         keyHashCoin = hex "76a91479b000887626b294a914501a4cd226b58b23598388ac"

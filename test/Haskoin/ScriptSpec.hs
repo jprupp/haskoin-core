@@ -1534,13 +1534,6 @@ scriptSigSignatures =
   [ "304402205ca6249f43538908151fe67b26d020306c0e59fa206cf9f3ccf641f333\
     \57119d02206c82f244d04ac0a48024fb9cc246b66e58598acf206139bdb7b75a29\
     \41a2b1e401"
-    -- Signature in input of txid
-    -- fb0a1d8d34fa5537e461ac384bac761125e1bfa7fec286fa72511240fa66864d.
-    -- Strange DER sizes, but in Blockchain. Now invalid as Haskoin can only
-    -- decode strict signatures.
-    -- "3048022200002b83d59c1d23c08efd82ee0662fec23309c3adbcbd1f0b8695378d\
-    -- \b4b14e736602220000334a96676e58b1bb01784cb7c556dd8ce1c220171904da22\
-    -- \e18fe1e7d1510db501"
   ]
 
 encodeScriptVector :: Assertion

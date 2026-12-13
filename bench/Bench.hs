@@ -153,8 +153,7 @@ megabyteSerialized :: L.ByteString
 megabyteSerialized = toLazyByteString (B.foldr (\w b -> word8 w <> b) mempty (bytes 4 1000000))
 
 -- | A megabyte in chunks of 100 bytes, as a list of scripts joined together
--- would be. haskoin-core 1.6.4 treated chunks under 256 bytes differently
--- from longer ones, so both sides of that line are measured.
+-- would be: many small chunks, where the other inputs are a few large ones.
 megabyteSmallChunks :: L.ByteString
 megabyteSmallChunks = L.fromChunks (pieces (bytes 5 1000000))
   where
@@ -515,9 +514,9 @@ blockTransactions = map transaction [1 .. fromIntegral blockSize]
 
 -- | The Merkle root of a block, which a program computes to check that a
 -- block holds the transactions its header names, and the hash of a pair of
--- nodes that it is made of. The
--- reference writes the pair through 'runPutS', as haskoin-core 1.6.0 did,
--- and allocates a buffer of the default size for 64 bytes.
+-- nodes that it is made of. The reference writes the pair through
+-- 'runPutS', as haskoin-core 1.6.0 did, and allocates a buffer of the
+-- default size for 64 bytes.
 merkleBenchmarks :: [Benchmark]
 merkleBenchmarks =
   [ versus ["merkle"] "doubleSHA256Pair" (nf (uncurry hashPairAsIn160) pair) (nf (uncurry doubleSHA256Pair) pair),

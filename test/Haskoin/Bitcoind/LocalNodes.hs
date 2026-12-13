@@ -121,7 +121,19 @@ type Ports = Map.Map String Int
 -- | The names of 'Ports'.
 portNames :: [String]
 portNames =
-  ["sections", "include", "negated", "connect", "datadir", "outside", "override", "override-arg", "wrongpass", "locked", "stopped", "zmq"]
+  [ "sections",
+    "include",
+    "negated",
+    "connect",
+    "datadir",
+    "outside",
+    "override",
+    "override-arg",
+    "wrongpass",
+    "locked",
+    "stopped",
+    "zmq"
+  ]
 
 -- | A port of 'Ports', which must be there.
 portOf :: Ports -> String -> Int
@@ -334,14 +346,17 @@ withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
           node h =
             (program ("node-" <> h.name) (dir </> "bitcoind") NoVersionCheck)
               { listen = ListenOnSocket "unused",
-                arguments = const (argumentsOf found want h <> h.extra <> movedArgs h.name <> ["-printtoconsole"] <> small),
+                arguments =
+                  const (argumentsOf found want h <> h.extra <> movedArgs h.name <> ["-printtoconsole"] <> small),
                 environment = const [("HOME", root </> h.name)],
                 ready = ReadyOnLine "Done loading",
                 readyWithin = 120
               }
           -- one node after the other; a node that refuses its file ends,
           -- and its words are kept where the example reads them
-          startAll [] = test (world reach (cliHere (dir </> "bitcoin-cli") root movedArgs) (listeningOn (readFile "/proc/net/tcp")))
+          startAll [] =
+            test
+              (world reach (cliHere (dir </> "bitcoin-cli") root movedArgs) (listeningOn (readFile "/proc/net/tcp")))
           startAll (h : rest)
             | h.name `elem` refusing flavor.kind = do
                 r <- try @ProgramError (withProgram (node h) (const (return ())))

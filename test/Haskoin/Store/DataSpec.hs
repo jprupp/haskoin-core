@@ -951,8 +951,8 @@ spec = do
           === (b.confirmed == 0 && b.unconfirmed == 0 && b.utxo == 0 && b.txs == 0 && b.received == 0)
           .&&. nullBalance (zeroBalance b.address)
 
-  -- a SegWit address has no text form on Bitcoin Cash, and haskoin-core 3
-  -- stopped the program for it: the JSON says null, or leaves the field out
+  -- a SegWit address has no text form on Bitcoin Cash: the JSON says null,
+  -- or leaves the field out
   describe "An address with no text form on its network" $ do
     let (witness, net) = (WitnessPubKeyAddress, bch)
     it "has no text there, and the JSON of its fields is null or absent" $

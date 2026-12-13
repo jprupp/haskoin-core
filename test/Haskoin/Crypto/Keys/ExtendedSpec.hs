@@ -130,9 +130,9 @@ spec = do
     it "imports the testnet form of a key on testnet" $ do
       fmap (.key) (xPrvImport btcTest tprv1Text) `shouldBe` Just xprv1.key
       fmap (.key) (xPubImport btcTest tpub1Text) `shouldBe` Just xpub1.key
-    it "writes a key with the version bytes of each of the eight networks" $ do
+    it "writes a key with the version bytes of each of the nine networks" $ do
       -- xprv and xpub (0488ade4, 0488b21e) on the two main networks, tprv and
-      -- tpub (04358394, 043587cf) on the six others: chainparams.cpp of
+      -- tpub (04358394, 043587cf) on the seven others: chainparams.cpp of
       -- Bitcoin Core and of Bitcoin Cash Node. The key is the master key of
       -- BIP32 test vector 1.
       forM_ [btc, bch] $ \net -> do
@@ -689,15 +689,12 @@ spec = do
         answers work answer = do
           _ <- evaluate (low == high)
           timeout 3000000 (evaluate (work == answer))
-    -- The seconds are those of the code that walked the path again at each
-    -- step, built without optimisation as the tests are.
-    -- 38 seconds
+    -- A function that walked the path again at each step would take tens of
+    -- seconds on 50000 steps, built without optimisation as the tests are.
     it "pathToStr writes a path of 50000 steps" $
       answers (pathToStr low) ("/1/5'" <> concat (replicate (steps `div` 2 - 1) "/5/5'")) `shouldReturn` Just True
-    -- 32 seconds
     it "two paths of 50000 steps that differ at the first step are put in order" $
       answers (compare low high, compare high low) (LT, GT) `shouldReturn` Just True
-    -- 25 seconds
     it "++/ puts a path of 50000 steps after another" $
       answers
         (pathToList ((Deriv :| idx 44 :: HardPath) ++/ low))

@@ -10,8 +10,8 @@
 -- and no error changed when they did.
 --
 -- The reference is always the same serializer run in the monad of cereal
--- with 'runPutS' or 'runGetS', which is the code that the library ran
--- before and that nothing here replaced. The first half checks the three
+-- with 'runPutS' or 'runGetS', which is the code that the functions of
+-- "Haskoin.Util.Direct" must match. The first half checks the three
 -- monads operation by operation, on programs made of every method of
 -- 'MonadPut' and 'MonadGet' and chained in every way of 'Monad', on input
 -- that is whole, that arrives in pieces and that is lazy. The second half
@@ -208,8 +208,8 @@ inMemoryOf input part =
     unsafeUseAsCStringLen part $ \(at, _) ->
       return (at >= start && at < start `plusPtr` len)
 
--- | Two rounds of SHA-256 through the pure interface of crypton, as
--- 'doubleSHA256' was written before it called the C code itself.
+-- | Two rounds of SHA-256 through the pure interface of crypton, the
+-- reference for 'doubleSHA256'.
 reference :: ByteString -> Hash256
 reference bytes =
   either error id . runGetS deserialize . BA.convert $ hashWith SHA256 (hashWith SHA256 bytes)
@@ -463,7 +463,7 @@ codec (Box (gen :: Gen a)) = describe (show (typeRep (Proxy :: Proxy a))) $ do
     forAll gen $ \x -> forAll (damaged (runPutS (serialize x)) >>= pieces) $ \chunks ->
       feed Cereal.get chunks `shouldBe` (feed deserialize chunks :: Either String (a, ByteString))
   where
-    -- what decodeSerial was before it read the bytes directly
+    -- the rule of decodeSerial: the value must take all the bytes
     whole :: (Serial b) => Cereal.Get b
     whole = do
       value <- deserialize

@@ -12,9 +12,9 @@ It checks that:
   distinct four-letter prefixes.
 - Every case of data/slip39_vectors.json, the vectors of the reference
   implementation, gives the master secret stated, or is refused when none is
-  stated, and that the master secret derives the BIP-32 key stated.
+  stated, and the master secret derives the BIP-32 key stated.
 - Every case of data/slip39_split.json gives the shares stated when split
-  with the random values stated, and that every threshold of those shares
+  with the random values stated, and every threshold of those shares
   rebuilds the master secret. With --write, the file is written from the
   cases defined below instead; the Haskell tests take their literal shares
   from it.

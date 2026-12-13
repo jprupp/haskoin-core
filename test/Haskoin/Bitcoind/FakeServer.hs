@@ -8,10 +8,10 @@
 -- play the node's side from a script: an HTTP server that answers each
 -- request with bytes of its choice, and a ZeroMQ publisher that greets,
 -- takes the subscriptions and sends messages. They check the clients'
--- side of the conversation without a node, in milliseconds; the specs with
--- the nodes in Podman check the nodes' side. The HTTP servers listen on a TCP
--- port of the loopback interface (the RPC is TCP only), the publishers on a
--- Unix socket.
+-- side of the conversation without a node, in milliseconds; the specs that
+-- run the nodes ("Nodes") check the nodes' side. The HTTP servers listen on
+-- a TCP port of the loopback interface (the RPC is TCP only), the publishers
+-- on a Unix socket.
 module Haskoin.Bitcoind.FakeServer
   ( withSocketFolder,
     withHttpServer,

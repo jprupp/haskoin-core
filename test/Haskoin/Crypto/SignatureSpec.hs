@@ -350,7 +350,7 @@ testBip143p2wpkh =
     Just ImplCore ->
       assertEqual "BIP143 Core p2wpkh" (Right signedTxCore) generatedSignedTx
     Just ImplCash ->
-      assertEqual "BIP143 ABC p2wpkh" (Right signedTxCash) generatedSignedTx
+      assertEqual "BIP143 Cash p2wpkh" (Right signedTxCash) generatedSignedTx
     Nothing -> assertFailure "Invalid secp256k1 library"
   where
     signedTxCore =
@@ -507,7 +507,7 @@ testBip143p2shp2wpkhMulsig =
         generatedSignedTx
     Just ImplCash ->
       assertEqual
-        "BIP143 Core p2sh-p2wsh multisig"
+        "BIP143 Cash p2sh-p2wsh multisig"
         (Right signedTxCash)
         generatedSignedTx
     Nothing -> assertFailure "Invalid secp256k1 library"

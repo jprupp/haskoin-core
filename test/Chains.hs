@@ -10,7 +10,7 @@
 -- SegWit, a Bech32 prefix, a CashAddr prefix or the fork id of Bitcoin
 -- Cash, and that spec also checks that every network of a chain agrees on
 -- those with its main network. So a behaviour runs on one network of each
--- chain, the main ones, and not on the eight: the six others would run the
+-- chain, the main ones, and not on the nine: the seven others would run the
 -- same branches with other constants.
 --
 -- A property draws its value for each chain in every case, rather than a

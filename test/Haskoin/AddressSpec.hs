@@ -996,9 +996,6 @@ base58InvalidVectors =
     ("bad0IOl", Nothing),
     ("goodbad0IOl", Nothing),
     ("good\0bad0IOl", Nothing)
-    --  Haskoin does not remove white spaces before decoding base58 strings
-    -- , (" \t\n\v\f\r skip \r\f\v\n\t a", Nothing)
-    -- , (" \t\n\v\f\r skip \r\f\v\n\t ", Just "971a55")
   ]
 
 testBase58ChkInvalidVector :: (Text, Maybe Text) -> Assertion
@@ -1033,9 +1030,8 @@ compatWitnessVectors =
     )
   ]
 
--- | Base58 as it was written until haskoin-core 1.6.2: the bytes as one
--- 'Integer', divided by 58 until nothing is left, and a 1 for each leading
--- zero byte.
+-- | Base58 by the plain conversion: the bytes as one 'Integer', divided by 58
+-- until nothing is left, and a 1 for each leading zero byte.
 slowBase58 :: ByteString -> Text
 slowBase58 bs = T.replicate (B.length zeros) "1" <> T.pack (map (T.index alphabet) (digits number []))
   where
@@ -1045,8 +1041,9 @@ slowBase58 bs = T.replicate (B.length zeros) "1" <> T.pack (map (T.index alphabe
     digits n acc = digits (n `div` 58) (fromInteger (n `mod` 58) : acc)
     alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
--- | The address of a script as the parser reads it, which is what
--- 'scriptToAddressBS' did for every script until haskoin-core 1.6.2.
+-- | The address of a script as the parser reads it, which 'scriptToAddressBS'
+-- must give for every script too, though it reads the standard kinds by
+-- their bytes.
 parsed :: Network -> ByteString -> Either String Address
 parsed net bytes = maybeToEither "Could not decode address" . outputAddress net =<< decodeSerial bytes
 

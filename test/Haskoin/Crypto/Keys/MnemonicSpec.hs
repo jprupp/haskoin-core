@@ -80,8 +80,8 @@ spec =
       fromMnemonic "legal winner thankk year wave sausage wort useful legal winner thank yellow"
         `shouldBe` Left "fromMnemonic: words 3 and 7 are not in the list"
     it "keeps every word of an upper-case sentence out of the error text" $ do
-      -- A sentence typed in capitals is a real secret. It used to be
-      -- echoed whole.
+      -- A sentence typed in capitals is a real secret, and the error must
+      -- not echo it.
       let capitals = "LEGAL WINNER THANK YEAR WAVE SAUSAGE WORTH USEFUL LEGAL WINNER THANK YELLOW"
           refusal = Left "fromMnemonic: words 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 are not in the list"
       fromMnemonic capitals `shouldBe` refusal
@@ -167,8 +167,8 @@ spec =
       fmap encodeHex (mnemonicToSeed "correct horse battery staple" abandon12)
         `shouldBe` Right "af1c9b2fb5ae8365dc09b9abfd57c2319bf328aee47fad36e1b06c5c115f20285dd3b29aa5a84bbc8167237869e80a0556581cecfab3f2363f844f082bc87837"
     it "refuses a sentence of one word of 10,001 characters within a second" $
-      -- "a" followed by 10,000 combining acute accents. Normalising it took
-      -- about ten seconds, and the time grew with the square of the length.
+      -- "a" followed by 10,000 combining acute accents. Normalising it must
+      -- not take time that grows with the square of the length.
       withinOneSecond (fromMnemonic ("a" <> T.replicate 10000 "\x0301"))
         `shouldReturn` Just (Left "fromMnemonic: wrong number of words: 1")
     it "refuses a word of 10,001 characters in a sentence of 12 words within a second" $

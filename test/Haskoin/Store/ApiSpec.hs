@@ -5,7 +5,7 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The endpoints of "Haskoin.Store.Api" against the store's client and
--- documentation of today: the same requests as the old client for every
+-- documentation: the same requests as the old client for every
 -- request type it has, a server that parses back what the client renders,
 -- an OpenAPI file that validates and whose examples conform, and the same
 -- paths, methods and parameters as the store's @swagger.yaml@, but for
@@ -279,8 +279,7 @@ refused r q = either (Just . storeErrors.param) (const Nothing) (parseRequest r 
 -- | The operations of the generated file that @swagger.yaml@ does not
 -- have: the native endpoints that the store also answers under @POST@,
 -- with their lists in a form ('Warpy.Endpoint.alsoPost'), which the
--- store's file never listed, and the aliases of @rawaddr@ that the store
--- answers and its file does not name.
+-- store's file does not list.
 onlyHere :: [(Text, Text)]
 onlyHere =
   [ ("post", "/address/balances"),
@@ -295,7 +294,7 @@ onlyHere =
 -- | The parameters that differ, by operation: those the generated file has
 -- and @swagger.yaml@ does not, then the reverse. @nocache@, which the store
 -- takes and ignores so that older clients are not refused, and which its
--- file no longer names; and @no_compact@ of @multiaddr@, the older name of
+-- file does not name; and @no_compact@ of @multiaddr@, the older name of
 -- @noCompact@, which the store still reads.
 paramDifferences :: [((Text, Text), [(Text, Bool)], [(Text, Bool)])]
 paramDifferences =
@@ -309,8 +308,7 @@ paramDifferences =
 
 -- | What the generated file of a network leaves unsaid: an operation without
 -- a summary, a parameter without a description, a successful answer without
--- an example, but for those that 'noExample' lists. The hand-written file
--- said all of it, and a gap that opens again is found here.
+-- an example, but for those that 'noExample' lists.
 undocumented :: Network -> [Text]
 undocumented net = case storeOpenApi net unknownLimits True of
   Left problems -> problems

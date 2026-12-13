@@ -17,13 +17,11 @@
 -- that asks the node to close the connection after its answer
 -- (@Connection: close@), and the answer read by its @Content-Length@, so
 -- that it is complete as soon as its last byte has arrived.
--- The helpers of the nodes in Podman ("BitcoinCore", "BitcoinCashNode")
--- send the request and give 'readAnswer' the bytes of the connection as
--- they come: the raw HTTP of the nodes, under the control of the tests.
--- It was the library's own HTTP until "Haskoin.Bitcoind.Rpc" moved onto
--- warpy, which reads answers the same way (by their length, a connection
--- for each call); what it found of the nodes, below, is why warpy is set
--- so.
+-- The helpers of the nodes ("Nodes") give 'readAnswer' the bytes of the
+-- connection as they come: the raw HTTP of the nodes, under the control of
+-- the tests. "Haskoin.Bitcoind.Rpc" reads answers the same way, through
+-- warpy (by their length, a connection for each call); what this module
+-- found of the nodes, below, is why warpy is set so.
 --
 -- = What the nodes send
 --

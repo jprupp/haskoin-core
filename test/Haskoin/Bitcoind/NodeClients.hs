@@ -199,8 +199,7 @@ nodeClientsSpec = do
 
 -- | The examples of what the clients do the same way on every node, run on
 -- Bitcoin Core alone, for a node that has mined 101 blocks to its wallet.
--- The refusal of
--- wrong credentials by a real node is the example of
+-- The refusal of wrong credentials by a real node is the example of
 -- "Haskoin.Bitcoind.LocalNodes" with the home @wrongpass@.
 sameOnEveryNodeSpec :: SpecWith NodeUnderTest
 sameOnEveryNodeSpec = do

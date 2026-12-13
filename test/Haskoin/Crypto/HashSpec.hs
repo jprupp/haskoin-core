@@ -149,7 +149,7 @@ taggedHex tag msg =
 joinSplit512 :: Hash256 -> Hash256 -> Bool
 joinSplit512 a b = split512 (join512 (a, b)) == (a, b)
 
--- After encoding and decoding, we may loose precision so the new result is >=
+-- After encoding and decoding, we may lose precision so the new result is >=
 -- to the old one.
 decEncCompact :: Integer -> Bool
 decEncCompact i

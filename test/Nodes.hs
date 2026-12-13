@@ -90,7 +90,17 @@ import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.Rpc (Credentials (..), RpcConfig (..), password)
 import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
 import Haskoin.Util.Helpers (encodeHex)
-import Network.Socket (Family (AF_INET), SockAddr (SockAddrInet), SocketType (Stream), bind, close, defaultProtocol, getSocketName, socket, tupleToHostAddress)
+import Network.Socket
+  ( Family (AF_INET),
+    SockAddr (SockAddrInet),
+    SocketType (Stream),
+    bind,
+    close,
+    defaultProtocol,
+    getSocketName,
+    socket,
+    tupleToHostAddress,
+  )
 import Network.Socket.ByteString (recv, sendAll)
 import RpcHttp (HttpAnswer (..), readAnswer)
 import System.Environment (getEnvironment, lookupEnv)

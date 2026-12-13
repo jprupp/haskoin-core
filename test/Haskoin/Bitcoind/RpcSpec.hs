@@ -16,7 +16,8 @@
 -- (@core-…@) and Bitcoin Cash Node 29.2.0 (@bchn-…@) gave on regtest, with
 -- @bitcoin-cli@, after 101 blocks and one transaction of their wallets:
 -- each file is the result of the method of its name. The raw answers of
--- HTTP below were read with @curl --http1.0@ from the same nodes.
+-- HTTP below were read with @curl@ from the same nodes (with @--http1.0@
+-- for those of HTTP\/1.0).
 module Haskoin.Bitcoind.RpcSpec (spec) where
 
 import Control.Concurrent (threadDelay)
@@ -299,7 +300,7 @@ answersSpec = describe "Haskoin.Bitcoind.Rpc.Answers" $ do
       `shouldBe` [("rawtx", "ipc:///tmp/z.sock", Just 1000)]
     map (.kind) bchn `shouldBe` ["hashblock", "hashds", "hashtx", "rawblock", "rawds", "rawtx"]
     all ((== Nothing) . (.highWaterMark)) bchn `shouldBe` True
-  it "reads getrpcinfo and gettxoutsetinfo of both nodes" $ do
+  it "reads getrpcinfo of Bitcoin Core, and gettxoutsetinfo of both nodes" $ do
     rpcInfo <- recorded readRpcInfo "core-getrpcinfo"
     rpcInfo.logPath `shouldBe` "/chain/regtest/debug.log"
     map (.method) rpcInfo.activeCommands `shouldBe` ["getrpcinfo"]
@@ -398,8 +399,7 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
       threadsBefore <- length <$> listThreads
       calls
       threadsAfter <- length <$> listThreads
-      -- a transport per call left a thread of http-client for each call,
-      -- for five seconds: 500 here
+      -- a thread left behind by each call would show here: 500 of them
       (threadsAfter - threadsBefore) `shouldSatisfy` (< 10)
   it "gives up on a call within the bound that the caller chose, as one that may have run" $
     withHttpServer (\_ -> threadDelay 10000000 >> return okSingle) $ \port ->

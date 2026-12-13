@@ -335,8 +335,8 @@ testCashAddr (len, typ, addr, hex) = do
 tokenVector :: Value -> Parser (Text, CashVersion, Text)
 tokenVector = withObject "vector" $ \o -> (,,) <$> o .: "cashaddr" <*> o .: "type" <*> o .: "payload"
 
--- | All vectors starting with @pref@ had the wrong version in the spec
--- document.
+-- | The larger vectors of the CashAddr specification: hash size, type,
+-- address and payload in hex.
 vectors :: [(Int, CashVersion, Text, Text)]
 vectors =
   [ ( 20,

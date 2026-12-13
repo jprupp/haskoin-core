@@ -88,9 +88,9 @@ spec =
         forAll arbitraryBS $ \bs ->
           let digits = showHex (numberOf bs) ""
            in encodeHex (integerToBS (fromInteger (numberOf bs))) === T.pack (['0' | odd (length digits)] <> digits)
-      -- The helpers used to take one byte at a time, and moved the whole
-      -- number at every step: on these sizes bsToInteger took 22 seconds,
-      -- and integerToBS and putInteger 10 seconds each.
+      -- The helpers take time close to linear in the size. A helper that
+      -- moves the whole number at every byte would need seconds, or
+      -- minutes, on these sizes.
       it "bsToInteger reads 200,000 bytes in well under two seconds" $
         timeout 2000000 (evaluate (bsToInteger (B.replicate 200000 0xff) == 256 ^ (200000 :: Int) - 1))
           `shouldReturn` Just True
@@ -113,7 +113,7 @@ spec =
         decodeHex "00 " `shouldBe` Nothing
         decodeHexLazy "abc" `shouldBe` Nothing
       -- These edges are the specification of the decoder. They were checked
-      -- against base16 2.0, which the library decoded with until 4.0.0.
+      -- against base16 2.0.
       describe "decodeHex at its edges" $ do
         it "decodes nothing to nothing, and refuses a single digit" $ do
           decodeHex "" `shouldBe` Just ""
@@ -363,7 +363,7 @@ spec =
         runGetS getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80" `shouldBe` Right 2147483648
         runGetS getInteger "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80" `shouldBe` Right (-2147483649)
       -- A number has one encoding, the one putInteger writes. The cases
-      -- below are other ways to write a number that getInteger used to read.
+      -- below are other ways to write a number, which getInteger refuses.
       it "getInteger refuses a tag byte other than 0 and 1" $
         -- tag 2, then sign 0, length 1 and the byte 5
         runGetS getInteger "\x02\x00\x00\x00\x00\x00\x00\x00\x00\x01\x05"
@@ -390,7 +390,7 @@ spec =
       it "getInteger reads the smallest 32-bit number, -2^31" $
         runGetS getInteger "\x00\x80\x00\x00\x00" `shouldBe` Right (-2147483648)
       it "getInteger reads a number of 200,000 bytes in well under two seconds" $ do
-        -- 256^200000 - 1: every byte is 0xff. The old reader took 11 seconds.
+        -- 256^200000 - 1: every byte is 0xff
         let input = "\x01\x01\x00\x00\x00\x00\x00\x03\x0d\x40" <> B.replicate 200000 0xff
             expected = 256 ^ (200000 :: Int) - 1 :: Integer
         timeout 2000000 (evaluate (runGetS getInteger input == Right expected))
@@ -398,8 +398,8 @@ spec =
       prop "getInteger . putInteger" $ \i -> runGetS getInteger (runPutS (putInteger i)) === Right (i :: Integer)
       prop "getInteger . putInteger for wide numbers" $ \(i :: Integer) (k :: Int) ->
         let n = i * 2 ^ (abs k `mod` 256) in runGetS getInteger (runPutS (putInteger n)) === Right n
-      -- Versions before 0.20 wrote the chain work of a header with the
-      -- Integer instance of cereal. Headers stored then must still read.
+      -- putInteger and getInteger keep the bytes of the Integer instance of
+      -- cereal, so data written with that instance still reads.
       prop "getInteger reads what the Integer instance of cereal writes" $ \(i :: Integer) (k :: Int) ->
         let n = i * 2 ^ (abs k `mod` 256) in runGetS getInteger (S.encode n) === Right n
       prop "putInteger writes what the Integer instance of cereal writes" $ \(i :: Integer) (k :: Int) ->
