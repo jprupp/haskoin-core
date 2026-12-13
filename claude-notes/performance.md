@@ -18,6 +18,6 @@ slow, how to build and compare the benchmarks, and how to test a cost.
   `PsbtSpec.hs`. Size it so that the old code is 4 times over the limit and
   the right code takes a tenth of it at most, both built with `stack test`
   too: Stackage builds with optimisation, on a builder twice as slow.
-- The seconds that `haskell-dev test` prints change with the load of the
-  machine: 3 to 9 for one spec. To time examples, run the built `spec` of
-  `.stack-work/dist` with `--match "/Module/" --times`.
+- To time examples, run the built `spec` of `.stack-work/dist` with
+  `--match "/Module/" --times`: the seconds that `haskell-dev test` prints
+  change with the load of the machine.

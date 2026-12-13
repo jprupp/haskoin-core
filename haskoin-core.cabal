@@ -61,13 +61,11 @@ extra-source-files:
     data/bitcoind/bchn-getmempoolentry.json
     data/bitcoind/bchn-getnetworkinfo.json
     data/bitcoind/bchn-getrawmempool.json
-    data/bitcoind/bchn-getrpcinfo.json
     data/bitcoind/bchn-gettxoutsetinfo.json
     data/bitcoind/bchn-getzmqnotifications.json
     data/bitcoind/bchn-testmempoolaccept-dup.json
     data/bitcoind/bchn-testmempoolaccept-ok.json
     data/bitcoind/bchn-testmempoolaccept-unsigned.json
-    data/bitcoind/bchn-uptime.json
     data/bitcoind/core-getblockchaininfo.json
     data/bitcoind/core-getblockheader.json
     data/bitcoind/core-getmempoolentry.json
@@ -80,8 +78,6 @@ extra-source-files:
     data/bitcoind/core-testmempoolaccept-dup.json
     data/bitcoind/core-testmempoolaccept-ok.json
     data/bitcoind/core-testmempoolaccept-two.json
-    data/bitcoind/core-testmempoolaccept-unsigned.json
-    data/bitcoind/core-uptime.json
     data/bitcoind/http/bchn-batch11.http
     data/bitcoind/http/bchn-error500.http
     data/bitcoind/http/bchn-forbidden403.http

@@ -1,8 +1,9 @@
 # Bitcoin Cash Node, which nixpkgs lacks, built from the source of its
-# release tag with only what the tests of haskoin-core and haskoin-store need of a node compiled in
-# (docs/nix.md lists it): the daemon, its RPC server, ZeroMQ, and
-# bitcoin-cli, which the pod's health checks call. The options are those
-# of src/CMakeLists.txt and doc/CMakeLists.txt at the tag.
+# release tag with only what the tests of haskoin-core and haskoin-store
+# need of a node compiled in (docs/nix.md of haskoin-store lists it): the
+# daemon, its RPC server, ZeroMQ, and bitcoin-cli, which the pod's health
+# checks call. The options are those of src/CMakeLists.txt and
+# doc/CMakeLists.txt at the tag.
 #
 # The wallet stays: the store's tests call wallet RPCs of the node
 # (createwallet, getnewaddress, sendtoaddress, fundrawtransaction and

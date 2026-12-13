@@ -51,9 +51,9 @@ P2SH redeem script, and their tests.
   (`deriveaddresses`): `coreDerivationSpec` of `PsbtSpec`, in the pod of
   the PSBT tests. Its node is regtest: export the key with `btcRegTest`.
 
-- A literal address text of a node, with no node running: the offline
-  `bitcoin-tx` of Bitcoin Core or Bitcoin Cash Node, `-json -create
-  "outscript=0.001:HASH256 0x20 0x<hash> EQUAL"`, and `outaddr=0.001:<text>`
+- A literal address text of a node, with no node running: an installed offline
+  `bitcoin-tx` of Bitcoin Core or Bitcoin Cash Node (the flake builds none),
+  `-json -create "outscript=0.001:HASH256 0x20 0x<hash> EQUAL"`, and `outaddr=0.001:<text>`
   to read one back. `-usecashaddr=0` gives the legacy form.
 - A test of a list of children or addresses (2^31 - i elements, to the
   last index): compare `isNothing` or `take n` of it. `shouldBe` on the

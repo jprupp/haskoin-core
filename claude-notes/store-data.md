@@ -1,8 +1,7 @@
 # The data formats and the client of Haskoin Store
 
 `Haskoin.Store.Data`, `Haskoin.Store.WebCommon`, `Haskoin.Store.WebClient`
-and their specs (`test/Haskoin/Store/`), folded in from haskoin-store-data
-5.0.0 (its commit 171a0771).
+and their specs (`test/Haskoin/Store/`).
 
 ## Language
 

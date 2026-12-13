@@ -32,8 +32,7 @@ The signer and the verifier of whole transactions: `signTx`, `signInput`,
   on Bitcoin Cash: on Bitcoin the legacy digest is the square by design.
 - A loop over the inputs whose work calls libsecp256k1 many times for each
   input: a left fold (`foldM`, as in `mergeTxs`), not `mapM` of `Either`.
-  The bindings use `safe` foreign calls, which take longer on a deep stack:
-  `mergeTxs` of ten transactions of 2000 inputs took 1.07 s, and now 0.40.
+  The bindings use `safe` foreign calls, which take longer on a deep stack.
 - Not done: a legacy multisig computes its digest again for each key that a
   signature is tried against (`countMulSig'`, `spendInput`, `mergeScripts`).
   Bitcoin Core keeps it by hash type (`SigHashCache`). `countMulSig` is for
