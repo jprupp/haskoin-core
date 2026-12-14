@@ -9,7 +9,7 @@ extra-deps:
   # which flake.nix pins too, stands in for it, and its Hackage release must
   # replace it before this package is released.
   - git: https://github.com/jprupp/testbed.git
-    commit: f3593f2828694b81274980274b362e86ddd91a28
+    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
   # warpy is not on Hackage yet: taken by commit until its first release,
   # which must replace this entry by the Hackage version (warpy-0.1.0)
   - git: https://github.com/jprupp/warpy.git
