@@ -376,9 +376,6 @@ allCases bals =
       freshList "GetXPubUnspent" (getXPubUnspent net lims)
         <$> (GetXPubUnspent <$> arbitraryXPubKey <*> derive <*> limits)
         <*> small (arbitraryXPubUnspent net),
-      fresh "DelCachedXPub" (delCachedXPub net)
-        <$> (DelCachedXPub <$> arbitraryXPubKey <*> derive)
-        <*> (GenericResult <$> arbitrary),
       fresh "GetHealth" getHealth GetHealth <$> arbitrary,
       fresh "GetDbStats" getDbStats GetDbStats <$> arbitrary,
       freshList "GetDsProofs" getDsProofs DsProofs <$> small (T.pack <$> listOf (pure 'f')),

@@ -3034,42 +3034,6 @@ paths:
           $ref: '#/components/responses/walletNotReady'
         '503':
           $ref: '#/components/responses/walletFailed'
-    delete:
-      tags:
-        - Address
-      operationId: deleteCachedXPub
-      summary: Delete Cached Extended Key
-      description: |
-        Remove a wallet from the cache of the fleet, in Redis.
-        The answer says whether the cache had it.
-
-        There is rarely a reason to call this: cached wallets are kept up to date
-        with every block and transaction, and when a cache is full it evicts the
-        wallets that were used least recently and are quickest to read again. It is
-        there to free memory, or to rule out the cache when looking into a problem.
-      parameters:
-        - $ref: '#/components/parameters/xpubParam'
-        - $ref: '#/components/parameters/xpubDerive'
-      responses:
-        '200':
-          description: True if xpub got deleted from cache.
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - result
-                properties:
-                  result:
-                    type: boolean
-                    nullable: false
-                    example: true
-        '404':
-          description: Invalid argument.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
 
   '/xpub/{xpub}/transactions/full':
     get:

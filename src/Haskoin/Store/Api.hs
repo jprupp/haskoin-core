@@ -106,7 +106,6 @@ storeApi net lims binfo =
     document (getTokenUnspent net lims),
     document (getTokenTxs lims),
     document (getXPub net),
-    document (delCachedXPub net),
     document (getXPubTxsFull net lims),
     document (getXPubTxs net lims),
     document (getXPubBalances net),

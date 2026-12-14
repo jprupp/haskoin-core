@@ -68,7 +68,6 @@ module Haskoin.Store.Api.Docs.Native
     getTokenUnspentDoc,
     getTokenTransactionsDoc,
     getXPubSummaryDoc,
-    deleteCachedXPubDoc,
     getXPubTransactionsFullDoc,
     getXPubTransactionsDoc,
     getXPubBalancesDoc,
@@ -151,7 +150,6 @@ operations =
     getTokenUnspentDoc,
     getTokenTransactionsDoc,
     getXPubSummaryDoc,
-    deleteCachedXPubDoc,
     getXPubTransactionsFullDoc,
     getXPubTransactionsDoc,
     getXPubBalancesDoc,
@@ -1787,34 +1785,6 @@ getXPubSummaryDoc =
             Right
               "{\"balance\":{\"confirmed\":84994,\"unconfirmed\":0,\"received\":137003577,\"utxo\":3},\"indic\
               \es\":{\"change\":27,\"external\":73}}"
-          )
-        ]
-    }
-
--- | @DELETE \/xpub\/{xpub}@: Delete Cached Extended Key
-deleteCachedXPubDoc :: OpDoc
-deleteCachedXPubDoc =
-  OpDoc
-    { summary = "Delete Cached Extended Key",
-      description =
-        Just . prose $
-          [ "Remove a wallet from the cache of the fleet, in Redis.",
-            "The answer says whether the cache had it.",
-            "",
-            "There is rarely a reason to call this: cached wallets are kept up to date",
-            "with every block and transaction, and when a cache is full it evicts the",
-            "wallets that were used least recently and are quickest to read again. It is",
-            "there to free memory, or to rule out the cache when looking into a problem."
-          ],
-      tags = ["Address"],
-      operationId = "deleteCachedXPub",
-      success = Just "True if xpub got deleted from cache.",
-      notFound = Just "Invalid argument.",
-      errors = [],
-      answers =
-        [ ( 200,
-            Right
-              "{\"result\":true}"
           )
         ]
     }

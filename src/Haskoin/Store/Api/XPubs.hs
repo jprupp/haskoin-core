@@ -28,7 +28,6 @@ module Haskoin.Store.Api.XPubs
     getXPubTxsFull,
     getXPubBalances,
     getXPubUnspent,
-    delCachedXPub,
   )
 where
 
@@ -47,7 +46,7 @@ import Haskoin.Store.Api.Json
   )
 import Haskoin.Store.Data (DeriveType (..), GenericResult, Transaction, TxRef, XPubBal, XPubSummary, XPubUnspent)
 import Haskoin.Store.WebCommon
-import Warpy.Endpoint (Endpoint, delete, get)
+import Warpy.Endpoint (Endpoint, get)
 import Warpy.Json (booleanJson)
 import Warpy.Request (Request, capture, defaulted, segment, within)
 import Warpy.Stream (Stream)
@@ -134,21 +133,6 @@ getXPubUnspent net lims =
              )
       )
       (listAnswer (xPubUnspentJson net))
-
--- | @DELETE \/xpub\/:xpub@: take an extended public key out of the cache;
--- whether it was there.
-delCachedXPub :: Network -> Endpoint DelCachedXPub (GenericResult Bool)
-delCachedXPub net =
-  documented deleteCachedXPubDoc $
-    delete
-      "Take an extended public key out of the cache"
-      ( segment "xpub"
-          *> ( DelCachedXPub
-                 <$> key net (\(DelCachedXPub k _) -> k)
-                 <*> derive net (\(DelCachedXPub _ d) -> d)
-             )
-      )
-      (jsonAnswer (genericResultJson "BooleanResult" booleanJson))
 
 -- | An extended public key in the path, with its words and its example.
 key :: Network -> (i -> XPubKey) -> Request i XPubKey
