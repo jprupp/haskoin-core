@@ -29,6 +29,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
+import Data.Word (Word64)
 import Haskoin
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
