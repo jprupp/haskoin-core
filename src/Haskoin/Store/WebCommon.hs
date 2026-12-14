@@ -62,7 +62,6 @@ module Haskoin.Store.WebCommon
     GetXPubTxsFull (..),
     GetXPubBalances (..),
     GetXPubUnspent (..),
-    DelCachedXPub (..),
     GetHealth (..),
     GetDbStats (..),
     Param (..),
@@ -272,10 +271,6 @@ data GetXPubBalances = GetXPubBalances !XPubKey !Store.DeriveType
 
 -- | Request for unspent outputs of an extended public key: @GET \/xpub\/:xpub\/unspent@.
 data GetXPubUnspent = GetXPubUnspent !XPubKey !Store.DeriveType !LimitsParam
-  deriving (Eq, Show)
-
--- | Request to remove an extended public key from the cache: @DELETE \/xpub\/:xpub@.
-data DelCachedXPub = DelCachedXPub !XPubKey !Store.DeriveType
   deriving (Eq, Show)
 
 -- Health

@@ -299,6 +299,9 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   `GetXPubTxs`, `GetXPubTxsFull`, `GetXPubBalances` and `GetXPubUnspent`.
   `no_compact` of `/blockchain/multiaddr` stays: it is read as another name of
   `noCompact`; the outputs are kept if either is true.
+- **`DELETE /xpub/:xpub` is gone**, which took an extended public key out of the
+  cache by hand: `delCachedXPub`, `DelCachedXPub` and `deleteCachedXPubDoc`,
+  and its entry in the OpenAPI file.
 
 ## [3.0.1] - 2026-11-30
 
