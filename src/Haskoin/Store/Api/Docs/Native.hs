@@ -186,7 +186,7 @@ healthCheckDoc =
             "|---|---|---|",
             "| `service` | never: `version`, `net`, `time` (ISO 8601) | never |",
             "| `node` | `rpc`, `zmq`, `synced` or `following` is false (`stop` says why) | never |",
-            "| `blocks` | `lag` is `null` or above `max-lag`, or `age` above `max-age` (never, when `max-age` is -1) | never |",
+            "| `blocks` | `lag` is `null` or above `max-lag`, or `age` above `max-age` (-1: no limit) | never |",
             "| `database` | `writes` is `stopped` or `null` | `writes` is `delayed`, or `background-errors` |",
             "| `mempool` | never | `age` above `max-age`, or `pending` above `max-pending` |",
             "| `fleet` | `conflict` or `behind` is true; `rebuilding` and `keeper` are facts | never |",

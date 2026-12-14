@@ -804,7 +804,12 @@ blocksHealthJson =
         field "lag" (described "Blocks that the database is behind the best header" (nullable lagSchema)),
         field "max-lag" (described "Blocks that the database may be behind" word32Schema),
         field "age" (secondsSchema "Seconds since the best header came"),
-        field "max-age" (described "Seconds that the best header may be old; -1 for no limit" (integerBetween (Just (-1)) (Just (toInteger (maxBound :: Word64)))))
+        field
+          "max-age"
+          ( described
+              "Seconds that the best header may be old; -1 for no limit"
+              (integerBetween (Just (-1)) (Just (toInteger (maxBound :: Word64))))
+          )
       ]
   where
     lagSchema = integerBetween (Just (negate maxHeight)) (Just maxHeight)
