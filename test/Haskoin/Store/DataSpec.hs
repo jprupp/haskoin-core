@@ -477,7 +477,8 @@ spec = do
       A.fromJSON (withMaxAge (-1)) `shouldBe` A.Success (unlimited 5)
       (A.fromJSON (withMaxAge (-2)) :: A.Result BlocksHealth) `shouldSatisfy` failed
       (A.fromJSON (withMaxAge 18446744073709551616) :: A.Result BlocksHealth) `shouldSatisfy` failed
-      (A.fromJSON (withMaxAge 0) :: A.Result BlocksHealth) `shouldBe` A.Success (BlocksHealth {headers = Just 10, blocks = 10, maxLag = 2, age = 5, maxAge = Just 0})
+      let zero = BlocksHealth {headers = Just 10, blocks = 10, maxLag = 2, age = 5, maxAge = Just 0}
+      (A.fromJSON (withMaxAge 0) :: A.Result BlocksHealth) `shouldBe` A.Success zero
       forM_ [5, 1000000000] $ \age -> (blocksCheck (unlimited age)).status `shouldBe` Passing
       (blocksCheck (unlimited 14400)).text
         `shouldBe` "The database has every block up to the best header, at height 10. \
@@ -493,7 +494,7 @@ spec = do
     prop "writes the time as formatTime does, to the second" $
       forAll (choose (0, 400000000000)) $ \s ->
         keyOf "time" (A.toJSON (ServiceHealth {version = "3.0.0", net = "btc", time = s}))
-          === Just (A.String (T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" (posixSecondsToUTCTime (fromIntegral s)))))
+          === Just (A.String (T.pack (formatTime defaultTimeLocale isoFormat (posixSecondsToUTCTime (fromIntegral s)))))
 
     it "fails the database when writes stop or are not known, and is degraded when they are slow or erred" $ do
       let status d = (databaseCheck d).status
@@ -1170,3 +1171,7 @@ wire x j h =
 -- | Read a JSON literal.
 json :: BL.ByteString -> Value
 json = fromJust . A.decode
+
+-- | The format of a time in a health report, for 'formatTime'.
+isoFormat :: String
+isoFormat = "%Y-%m-%dT%H:%M:%SZ"

@@ -2053,12 +2053,14 @@ instance FromJSON ServiceHealth where
 -- | Seconds since 1970 as an ISO 8601 time in UTC, to the second.
 isoTime :: Word64 -> Text
 isoTime s =
-  T.pack (pad 4 year <> "-" <> pad 2 (toInteger month) <> "-" <> pad 2 (toInteger day) <> "T" <> pad 2 hours <> ":" <> pad 2 minutes <> ":" <> pad 2 seconds <> "Z")
+  T.pack (date <> "T" <> clock <> "Z")
   where
     (days, secondOfDay) = toInteger s `divMod` 86400
     (year, month, day) = toGregorian (ModifiedJulianDay (days + 40587))
     (hours, rest) = secondOfDay `divMod` 3600
     (minutes, seconds) = rest `divMod` 60
+    date = pad 4 year <> "-" <> pad 2 (toInteger month) <> "-" <> pad 2 (toInteger day)
+    clock = pad 2 hours <> ":" <> pad 2 minutes <> ":" <> pad 2 seconds
     pad :: Int -> Integer -> String
     pad n x = let digits = show x in replicate (n - length digits) '0' <> digits
 
