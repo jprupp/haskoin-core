@@ -26,6 +26,7 @@ import Data.Maybe (fromJust, fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
+import Data.Time.Clock (UTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
 import Haskoin
@@ -494,7 +495,7 @@ spec = do
     prop "writes the time as formatTime does, to the second" $
       forAll (choose (0, 400000000000)) $ \s ->
         keyOf "time" (A.toJSON (ServiceHealth {version = "3.0.0", net = "btc", time = s}))
-          === Just (A.String (T.pack (formatTime defaultTimeLocale isoFormat (posixSecondsToUTCTime (fromIntegral s)))))
+          === Just (A.String (T.pack (formatTime defaultTimeLocale isoFormat (secondsTime s))))
 
     it "fails the database when writes stop or are not known, and is degraded when they are slow or erred" $ do
       let status d = (databaseCheck d).status
@@ -1175,3 +1176,7 @@ json = fromJust . A.decode
 -- | The format of a time in a health report, for 'formatTime'.
 isoFormat :: String
 isoFormat = "%Y-%m-%dT%H:%M:%SZ"
+
+-- | A count of seconds since 1970 as a time.
+secondsTime :: Word64 -> UTCTime
+secondsTime = posixSecondsToUTCTime . fromIntegral
