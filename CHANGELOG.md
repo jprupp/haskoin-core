@@ -170,7 +170,9 @@ as the store writes it only on a network with SegWit, and so do `rbf` of a
   constructor, `DeriveP2TR` (`taproot`), and derives `Enum` and `Bounded`.
 - **Bitcoin Cash's one-minute blocks** (May 2027): `Haskoin.Network.Ticks`
   gives the subsidy of a block on both chains, before and after the
-  switch (`blockSubsidy`), and finds the height of the switch from the
+  switch (`blockSubsidy`, `blockTicks`, `blockInterval`: each takes the
+  network, and ignores the activation height on one without the upgrade),
+  and finds the height of the switch from the
   block times (`fasterBlocksHeight`). `Network` has the field
   `fasterBlocksTime`.
 - **Signing and verifying the spends of Bitcoin Cash coins that hold
@@ -213,9 +215,6 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
   `ApiResponse`, the types `PostBox` and `ParamBox`, and the helpers `<:>`,
   `<+>`, `<++>`, `fill`, `noDefBox`, `asProxy`, `queryPath`, `pathEncodes`
   and `paramLabel`. The request types stay.
-- **`blockSubsidy` follows the network:** on one without the faster-blocks
-  upgrade the activation height given is ignored, and the ten-minute subsidy
-  is the answer.
 - **`/blockchain/multiaddr` writes legacy addresses** on every network.
 - **The JSON parser of `TokenBalance` reads its amounts exactly.**
 

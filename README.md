@@ -687,8 +687,9 @@ checks no proof of work: a program that needs a chain asks a node for it.
 
 From May 2027 the blocks of Bitcoin Cash are one minute apart instead of ten (CHIP-2025-03 "Faster Blocks").
 What was counted in blocks is then counted in *ticks*, seconds of the target time between blocks, so that the
-subsidy halves at the same ticks as before. `blockSubsidy` and `blockTicks` of `Haskoin.Network.Ticks` take the
-height at which a chain switched, which `fasterBlocksHeight` finds; the module header explains how.
+subsidy halves at the same ticks as before. `blockSubsidy`, `blockTicks` and `blockInterval` of
+`Haskoin.Network.Ticks` take the network and the height at which a chain switched, which `fasterBlocksHeight`
+finds; the module header explains how.
 
 ### Talking to a full node
 

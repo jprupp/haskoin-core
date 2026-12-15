@@ -95,8 +95,19 @@ ticksSpec = describe "the ticks of a block" $ do
     property $ \(Positive a) (NonNegative k) -> do
       let switched = Just (a :: BlockHeight)
           h = a + fromIntegral (k `mod` 1000 :: Int)
-      blockTicks switched h `shouldBe` 600 * fromIntegral a + 60 * fromIntegral (h - a)
-      blockTicks switched a `shouldBe` blockTicks Nothing a
+      blockTicks bch switched h `shouldBe` 600 * fromIntegral a + 60 * fromIntegral (h - a)
+      blockTicks bch switched a `shouldBe` blockTicks bch Nothing a
+  prop "ignore the height given on a network without the upgrade" $
+    \a h -> forM_ chains $ \net -> do
+      let plain = net {fasterBlocksTime = Nothing}
+      blockTicks plain (Just a) h `shouldBe` 600 * fromIntegral h
+      blockInterval plain (Just a) h `shouldBe` 600
+  it "ignore the height given on Bitcoin" $ do
+    blockTicks btc (Just 0) 1 `shouldBe` 600
+    blockInterval btc (Just 0) 1 `shouldBe` 600
+  prop "agree with the subsidy, on every network" $
+    \a h -> forM_ allNets $ \net ->
+      blockSubsidy net a h `shouldBe` tickSubsidy net (blockTicks net a h) (blockInterval net a h)
   where
     schedule :: Value -> Parser (Text, [Query])
     schedule = withObject "schedule" $ \o -> do
@@ -107,9 +118,9 @@ ticksSpec = describe "the ticks of a block" $ do
       Query <$> o .: "op" <*> (o .: "arg" >>= number) <*> (o .: "expected" >>= number)
     answer :: Maybe BlockHeight -> Text -> BlockHeight -> Maybe Integer
     answer a op h = case op of
-      "GetBlockIntervalTime" -> Just (toInteger (blockInterval a h))
-      "GetNextBlockIntervalTime" | h < maxBound -> Just (toInteger (blockInterval a (h + 1)))
-      "HeightToTick" -> Just (toInteger (blockTicks a h))
+      "GetBlockIntervalTime" -> Just (toInteger (blockInterval bch a h))
+      "GetNextBlockIntervalTime" | h < maxBound -> Just (toInteger (blockInterval bch a (h + 1)))
+      "HeightToTick" -> Just (toInteger (blockTicks bch a h))
       _ -> Nothing
 
 -- | A block of @subsidy.json@: its schedule, the chunks of an era, its
@@ -130,7 +141,7 @@ subsidySpec = describe "the subsidy of a block" $ do
     length used `shouldBe` 141
     forM_ used $ \(row@(Row _ chunks h tick interval subsidy), a) -> do
       let net = eraOf chunks
-      (row, blockTicks a h, blockInterval a h, blockSubsidy net a h) `shouldBe` (row, tick, interval, subsidy)
+      (row, blockTicks net a h, blockInterval net a h, blockSubsidy net a h) `shouldBe` (row, tick, interval, subsidy)
   it "makes the totals of the vectors, era by era, before and after a switch at block 1,000,000" $ do
     totals <- readTestFileParser totalRows "faster_blocks_subsidy.json"
     eras <- readTestFileParser eraRows "faster_blocks_subsidy.json"
