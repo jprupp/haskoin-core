@@ -458,7 +458,7 @@ getBinfoMempool net =
 -- | What @\/blockchain\/block-height\/:height@ reads.
 data BinfoBlockHeightRequest = BinfoBlockHeightRequest
   { -- | decimal digits of any length; the store refuses one above 4294967295
-    -- (400), as it reads it ('parseBinfoHeight')
+    -- (400), as it reads it ('Haskoin.Store.Data.parseBinfoHeight')
     height :: !BinfoHeight,
     txidIndex :: !Bool
   }
