@@ -37,17 +37,15 @@ import Haskoin.Store.Api.Common (ApiLimits (..), jsonAnswer, listAnswer, pageReq
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
 import Haskoin.Store.Api.Json
-  ( genericResultJson,
-    transactionJson,
+  ( transactionJson,
     txRefJson,
     xPubBalJson,
     xPubSummaryJson,
     xPubUnspentJson,
   )
-import Haskoin.Store.Data (DeriveType (..), GenericResult, Transaction, TxRef, XPubBal, XPubSummary, XPubUnspent)
+import Haskoin.Store.Data (DeriveType (..), Transaction, TxRef, XPubBal, XPubSummary, XPubUnspent)
 import Haskoin.Store.WebCommon
 import Warpy.Endpoint (Endpoint, get)
-import Warpy.Json (booleanJson)
 import Warpy.Request (Request, capture, defaulted, segment, within)
 import Warpy.Stream (Stream)
 

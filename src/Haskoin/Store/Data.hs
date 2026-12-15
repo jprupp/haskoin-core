@@ -255,7 +255,7 @@ import Data.Time.Format
     parseTimeM,
   )
 import Data.Vector qualified as V
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word32, Word64)
 import GHC.Generics (Generic)
 import GHC.Records (HasField (..))
 import Haskoin
