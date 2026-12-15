@@ -32,6 +32,7 @@ module Haskoin.Store.Api.Binfo.Params
 
     -- * Blocks and transactions
     binfoTxIdCodec,
+    binfoHeightCodec,
 
     -- * The rest
     binfoFilterCodec,
@@ -57,7 +58,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (Day, defaultTimeLocale, formatTime, utctDay)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Data.Word (Word32, Word64)
+import Data.Word (Word64)
 import Haskoin.Address (addrToText, textToAddr)
 import Haskoin.Block (blockHashToHex)
 import Haskoin.Crypto (Hash160)
@@ -71,11 +72,13 @@ import Haskoin.Store.Data
     BinfoBlockId (..),
     BinfoDate (..),
     BinfoFilter (..),
+    BinfoHeight (..),
     BinfoTxId (..),
     parseBinfoAddr,
     parseBinfoBlockId,
     parseBinfoDate,
     parseBinfoFilter,
+    parseBinfoHeight,
     parseBinfoTxId,
   )
 import Haskoin.Transaction (txHashToHex)
@@ -182,6 +185,22 @@ binfoTxIdCodec =
       examples = []
     }
 
+-- | A height of any size, in decimal digits ('parseBinfoHeight'). One above
+-- 4294967295 is read, and the store refuses it (400); a text that is not
+-- decimal digits is not read (404).
+binfoHeightCodec :: Codec BinfoHeight
+binfoHeightCodec =
+  Codec
+    { name = "BinfoHeight",
+      schema = described "Decimal digits only" decimalString,
+      parse = maybe (Left "not decimal digits") Right . parseBinfoHeight,
+      render = \case
+        BinfoHeightAt h -> T.pack (show h)
+        BinfoHeightPast d -> d,
+      refuse = const Nothing,
+      examples = []
+    }
+
 -- | A block by hash, or by height ('parseBinfoBlockId').
 binfoBlockIdCodec :: Codec BinfoBlockId
 binfoBlockIdCodec =
@@ -190,11 +209,12 @@ binfoBlockIdCodec =
       schema =
         described
           "A block hash, or a height"
-          (anyOf [blockHashSchema, integerBetween (Just 0) (Just (toInteger (maxBound :: Word32)))]),
+          (anyOf [blockHashSchema, decimalString]),
       parse = maybe (Left "neither a block hash nor a height") Right . parseBinfoBlockId,
       render = \case
         BinfoBlockHash h -> blockHashToHex h
-        BinfoBlockIndex i -> T.pack (show i),
+        BinfoBlockIndex i -> T.pack (show i)
+        BinfoBlockPast d -> d,
       refuse = const Nothing,
       examples = []
     }

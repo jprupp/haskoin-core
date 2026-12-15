@@ -218,6 +218,27 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
 - **`/blockchain/multiaddr` writes legacy addresses** on every network.
 - **The JSON parser of `TokenBalance` reads its amounts exactly.**
 
+### Changed
+
+- **Blockchain.info heights are read as digits, of any length, and a height
+  above 4294967295 is refused (400).** `parseBinfoHeight` (new) reads a
+  height from the text of a path argument: decimal digits and nothing else,
+  zeros in front dropped, never read as one number, so a long text costs
+  nothing. It gives the new type `BinfoHeight`, `BinfoHeightAt` for a height
+  that fits 32 bits and `BinfoHeightPast` for a larger one, kept as its
+  digits. `BinfoBlockHeightRequest.height` is a `BinfoHeight` (was `Word32`),
+  and `BinfoBlockId` has a third case, `BinfoBlockPast`, for a block asked by
+  a height above 4294967295 (code that matches it exhaustively needs the new
+  case); `BinfoBlockIndex` keeps its `Word32`. `parseBinfoBlockId` uses
+  `parseBinfoHeight`, so a height of more than 20 characters, zeros in front
+  included, no longer fails to read. Text of 64 digits is still read as a
+  block hash first. A text that is not decimal digits is not read (404). New
+  codec `binfoHeightCodec`. The OpenAPI schema of both parameters is a string
+  of decimal digits with no largest value. The store answers `400` with
+  `height exceeded: N > 4294967295` for such a height on
+  `/blockchain/block-height/:height` and `/blockchain/rawblock/:block`; both
+  were `404` before.
+
 ### Fixed
 
 - **`judgeInputs` refuses a Bitcoin Cash input whose coin starts with the

@@ -141,7 +141,9 @@ spec = do
   describe "Numbers" $ do
     it "of parameters are decimal digits that fit, and nothing else" $ do
       parseBinfoBlockId "7" `shouldBe` Just (BinfoBlockIndex 7)
-      forM_ ["4294967296", "-1", "0x10", " 7", "7 ", "", "1e3"] $ \t ->
+      -- a height above 32 bits is read, and kept as its digits
+      parseBinfoBlockId "4294967296" `shouldBe` Just (BinfoBlockPast "4294967296")
+      forM_ ["-1", "0x10", " 7", "7 ", "", "1e3"] $ \t ->
         (t, parseBinfoBlockId t) `shouldBe` (t, Nothing)
       parseBinfoTxId "18446744073709551616" `shouldBe` Nothing
       parseBinfoFilter " 0x6 " `shouldSatisfy` (not . isJust)

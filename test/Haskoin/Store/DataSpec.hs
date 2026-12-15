@@ -939,6 +939,8 @@ spec = do
       parseBinfoTxId "nonsense" `shouldBe` Nothing
       parseBinfoBlockId (blockHashToHex b) `shouldBe` Just (BinfoBlockHash b)
       parseBinfoBlockId "100" `shouldBe` Just (BinfoBlockIndex 100)
+      parseBinfoBlockId "00000000000000000000000000000000000000000000000000000000000000100"
+        `shouldBe` Just (BinfoBlockIndex 100)
       map parseBinfoFilter ["0", "1", "2", "3", "4", "5", "6", "7"]
         `shouldBe` [ Just BinfoFilterAll,
                      Just BinfoFilterSent,

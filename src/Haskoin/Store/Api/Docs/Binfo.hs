@@ -91,6 +91,7 @@ module Haskoin.Store.Api.Docs.Binfo
   )
 where
 
+import Data.Text (Text)
 import Haskoin.Store.Api.Docs
   ( OpDoc (..),
     ParamText (..),
@@ -559,7 +560,7 @@ getBinfoBlockDoc =
       operationId = "getBinfoBlock",
       success = Just "Raw block with transaction data.",
       notFound = Just "Block not found.",
-      errors = [],
+      errors = [heightPast],
       answers =
         [ ( 200,
             Right
@@ -1028,8 +1029,8 @@ getBinfoBlockHeightDoc =
       tags = ["Blockchain"],
       operationId = "getBinfoBlockHeight",
       success = Just "List of blocks with transaction data.",
-      notFound = Just "A height that is not decimal digits within 32 bits.",
-      errors = [],
+      notFound = Just "A height that is not decimal digits.",
+      errors = [heightPast],
       answers =
         [ ( 200,
             Right
@@ -1775,7 +1776,13 @@ binfoFilterDoc =
 binfoBlockIdDoc :: ParamText
 binfoBlockIdDoc =
   ParamText
-    { about = "A block hash in hexadecimal, or a block height."
+    { about =
+        prose
+          [ "A block hash in hexadecimal, or a block height in decimal digits. A",
+            "height with no block is not found (404); one above 4294967295 is",
+            "refused (400). Text of 64 characters that are all digits is read as a",
+            "block hash first, so an unknown one is not found (404)."
+          ]
     }
 
 -- | The parameter @format@ (query).
@@ -1807,8 +1814,8 @@ getBinfoBlockHeightHeightDoc =
   ParamText
     { about =
         prose
-          [ "Decimal digits only, at most 4294967295 (32 bits). A sign, any other",
-            "character or a larger number is not found (404)."
+          [ "Decimal digits only. Above the tip: an empty list. Above 4294967295:",
+            "400. A sign or any other character is not found (404)."
           ]
     }
 
@@ -1876,3 +1883,11 @@ pubKeyParamDoc =
   ParamText
     { about = "A public key in hexadecimal, compressed or not."
     }
+
+-- | The 400 of a height above 4294967295, on the routes that read a height.
+heightPast :: (Int, Text, Text)
+heightPast =
+  ( 400,
+    "Height above 4294967295.",
+    "{\"error\":\"user-error\",\"message\":\"height exceeded: 4294967296 > 4294967295\"}"
+  )

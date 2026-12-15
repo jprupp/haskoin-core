@@ -82,7 +82,7 @@ import Data.ByteString (ByteString)
 import Data.HashMap.Strict (HashMap)
 import Data.Text (Text)
 import Data.Time (Day)
-import Data.Word (Word32, Word64)
+import Data.Word (Word64)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
@@ -98,6 +98,7 @@ import Haskoin.Store.Data
     BinfoBlockInfo,
     BinfoFilter (..),
     BinfoHeader,
+    BinfoHeight (..),
     BinfoHistory,
     BinfoMempool,
     BinfoMultiAddr,
@@ -456,16 +457,17 @@ getBinfoMempool net =
 
 -- | What @\/blockchain\/block-height\/:height@ reads.
 data BinfoBlockHeightRequest = BinfoBlockHeightRequest
-  { -- | decimal digits that fit 32 bits, as the store reads it
-    height :: !Word32,
+  { -- | decimal digits of any length; the store refuses one above 4294967295
+    -- (400), as it reads it ('Haskoin.Store.Data.parseBinfoHeight')
+    height :: !BinfoHeight,
     txidIndex :: !Bool
   }
   deriving stock (Eq, Show)
 
 -- | @GET \/blockchain\/block-height\/:height@: the blocks at a height,
--- those of other chains included. The height is decimal digits that fit
--- 32 bits; anything else, @-1@ among them, matches no route (404), as the
--- store answers it. Each block is written in parts ('binfoBlockForm').
+-- those of other chains included. The height is decimal digits, of any
+-- length (the store refuses a height above 4294967295, 400); anything else,
+-- @-1@ among them, matches no route (404), as the store answers it. Each block is written in parts ('binfoBlockForm').
 getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest (Stream (Part BinfoBlock BinfoTx))
 getBinfoBlockHeight net =
   documented D.getBinfoBlockHeightDoc $
@@ -476,7 +478,7 @@ getBinfoBlockHeight net =
                  <$> explained
                    D.getBinfoBlockHeightHeightDoc
                    (\c -> capture "height" c (.height))
-                   (withCodecExamples [0] (boundedCodec "BlockHeight"))
+                   (withCodecExamples [BinfoHeightAt 0] binfoHeightCodec)
                  <*> txidIndexRequest (.txidIndex)
              )
           <* jsonOnly
