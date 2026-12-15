@@ -37,9 +37,10 @@
 -- is still one of ten minutes, and the blocks after it are of one minute.
 -- So its height depends on the times of the blocks, and may differ from
 -- one branch of the chain to another until the chain is buried deep
--- enough. The functions here take that height, or 'Nothing' when the chain
--- has not reached it, and 'fasterBlocksHeight' finds it from the times of
--- the blocks of a chain.
+-- enough. The functions here take the network and that height, or 'Nothing'
+-- when the chain has not reached it, and 'fasterBlocksHeight' finds it from
+-- the times of the blocks of a chain. The network decides: on one without
+-- the upgrade the height given is ignored.
 --
 -- The median time past of a chain never goes back (each block must be
 -- later than the median time past of its parent), so once a block has
@@ -122,24 +123,34 @@ fasterBlocksHeight net timeAt tip = case net.fasterBlocksTime of
           reached <- (>= time) <$> mtpAt mid
           if reached then search time lo mid else search time (mid + 1) hi
 
+-- | The height at which a chain switched, as the network allows it: the
+-- height given when the network has the upgrade, 'Nothing' when it has not.
+-- The one rule of the module, which the network decides: a height given on a
+-- network without the upgrade is ignored, for that network has no other
+-- answer.
+switchOf :: Network -> Maybe BlockHeight -> Maybe BlockHeight
+switchOf net activation = net.fasterBlocksTime >> activation
+
 -- | The target time of the block at a height, in seconds, on a chain that
 -- switched at the height given ('fasterBlocksHeight'): 600 up to that block,
--- and 60 after it. 600 for the genesis block, and for every block when the
--- chain has not switched. @GetBlockIntervalTime@ of the specification;
--- the interval of the block after a tip, which a node mines next, is that
--- of the height after it.
-blockInterval :: Maybe BlockHeight -> BlockHeight -> Word32
-blockInterval activation height = case activation of
+-- and 60 after it. 600 for the genesis block, for every block when the
+-- chain has not switched, and on a network without the upgrade
+-- ('fasterBlocksTime' is 'Nothing'), where the height given is ignored.
+-- @GetBlockIntervalTime@ of the specification; the interval of the block
+-- after a tip, which a node mines next, is that of the height after it.
+blockInterval :: Network -> Maybe BlockHeight -> BlockHeight -> Word32
+blockInterval net activation height = case switchOf net activation of
   Just a | height > a -> 60
   _ -> 600
 
 -- | The tick of the block at a height, on a chain that switched at the
 -- height given: what the blocks up to it add, its own included, 600 for
 -- each block of ten minutes and 60 for each of one minute. 0 for the
--- genesis block, @600 * height@ on a chain that has not switched.
+-- genesis block, @600 * height@ on a chain that has not switched and on a
+-- network without the upgrade, where the height given is ignored.
 -- @HeightToTick@ of the specification.
-blockTicks :: Maybe BlockHeight -> BlockHeight -> Word64
-blockTicks activation height = case activation of
+blockTicks :: Network -> Maybe BlockHeight -> BlockHeight -> Word64
+blockTicks net activation height = case switchOf net activation of
   Just a | height > a -> 600 * fromIntegral a + 60 * fromIntegral (height - a)
   _ -> 600 * fromIntegral height
 
@@ -168,6 +179,4 @@ tickSubsidy net tick interval
 -- for that network has no other subsidy.
 blockSubsidy :: Network -> Maybe BlockHeight -> BlockHeight -> Word64
 blockSubsidy net activation height =
-  tickSubsidy net (blockTicks switch height) (blockInterval switch height)
-  where
-    switch = net.fasterBlocksTime >> activation
+  tickSubsidy net (blockTicks net activation height) (blockInterval net activation height)
