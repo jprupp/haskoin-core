@@ -4,6 +4,9 @@
 # The builder of haskell-dev here: Nix. `--stack` on the command line overrides it.
 builder = "nix"
 
+# Warnings are errors in the build
+werror = true
+
 # The spec modules that take most of the time of the tests. Each of their
 # groups is run apart, so that the test processes share them evenly.
 slow-specs = [
