@@ -45,10 +45,12 @@ import Haskoin.Store.Data
   ( BinfoAddr (..),
     BinfoBlockId (..),
     BinfoFilter (..),
+    BinfoHeight (..),
     BinfoTxId (..),
     DeriveType (..),
     Except (..),
   )
+import Haskoin.Store.Gen ()
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
 import Network.HTTP.Types (Method, hContentType)
@@ -146,6 +148,42 @@ spec = do
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
       refused (getBinfoMultiAddr btc).request [("onlyShow", "nope")]
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
+
+  describe "A height of Blockchain.info is read as digits, never as a number" $ do
+    let height t =
+          either
+            (Left . storeErrors.param)
+            (Right . (.height))
+            (parseRequest (getBinfoBlockHeight btc).request (Incoming [("height", t)] [] [] Nothing))
+        block t =
+          either
+            (Left . storeErrors.param)
+            (Right . (.block))
+            (parseRequest (getBinfoBlock btc).request (Incoming [("block", t)] [] [] Nothing))
+        digits30 = "123456789012345678901234567890"
+    it "block-height: up to 4294967295 fits, above it is kept as its digits" $ do
+      height "0" `shouldBe` Right (BinfoHeightAt 0)
+      height "4294967295" `shouldBe` Right (BinfoHeightAt 4294967295)
+      height "4294967296" `shouldBe` Right (BinfoHeightPast "4294967296")
+      height digits30 `shouldBe` Right (BinfoHeightPast digits30)
+      height "0004294967296" `shouldBe` Right (BinfoHeightPast "4294967296")
+      height "0000000000000000000000000000001" `shouldBe` Right (BinfoHeightAt 1)
+    it "block-height: a text that is not decimal digits is not found (404)" $
+      forM_' ["x", "-1", "+1", "0x1", "", "1.5", " 1"] $ \t ->
+        (t, height t) `shouldBe` (t, Left (ApiExcept ThingNotFound))
+    it "rawblock: the same, as a block index" $ do
+      block "4294967295" `shouldBe` Right (BinfoBlockIndex 4294967295)
+      block "4294967296" `shouldBe` Right (BinfoBlockPast "4294967296")
+      block digits30 `shouldBe` Right (BinfoBlockPast digits30)
+      block "0004294967296" `shouldBe` Right (BinfoBlockPast "4294967296")
+    it "rawblock: 64 digits are a block hash first, as before" $
+      block (T.replicate 64 "7") `shouldSatisfy` (\case Right (BinfoBlockHash _) -> True; _ -> False)
+    it "rawblock: a text that is not decimal digits is not found (404)" $
+      forM_' ["x", "-1", "+1", "0x1", ""] $ \t ->
+        (t, block t) `shouldBe` (t, Left (ApiExcept ThingNotFound))
+    it "a height of 100,000 digits is read at once" $ do
+      height (T.replicate 100000 "9") `shouldBe` Right (BinfoHeightPast (T.replicate 100000 "9"))
+      block (T.replicate 100000 "9") `shouldBe` Right (BinfoBlockPast (T.replicate 100000 "9"))
 
   describe "The content type, in the bytes the store writes" $ do
     let contentType :: Endpoint i o -> o -> Maybe ByteString
@@ -446,7 +484,11 @@ binfoTxId :: Gen BinfoTxId
 binfoTxId = oneof [BinfoTxIdHash <$> arbitraryTxHash, BinfoTxIdIndex <$> arbitrary]
 
 binfoBlockId :: Gen BinfoBlockId
-binfoBlockId = oneof [BinfoBlockHash <$> arbitraryBlockHash, BinfoBlockIndex <$> arbitrary]
+binfoBlockId = oneof [BinfoBlockHash <$> arbitraryBlockHash, atHeight <$> arbitrary]
+  where
+    atHeight = \case
+      BinfoHeightAt h -> BinfoBlockIndex h
+      BinfoHeightPast d -> BinfoBlockPast d
 
 binfoMultiAddr :: Network -> Gen BinfoMultiAddrRequest
 binfoMultiAddr net =

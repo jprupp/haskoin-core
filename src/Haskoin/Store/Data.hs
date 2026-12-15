@@ -151,6 +151,8 @@ module Haskoin.Store.Data
 
     -- * Blockchain.info API
     BinfoInfo (..),
+    BinfoHeight (..),
+    parseBinfoHeight,
     BinfoBlockId (..),
     parseBinfoBlockId,
     BinfoTxId (..),
@@ -3960,20 +3962,53 @@ toIntTxId h =
   let bs = runPutS (serialize h)
    in either error id (runGetS getWord64be bs) `shift` (-11)
 
+-- | A height as Blockchain.info routes read it: decimal digits and nothing
+-- else, of any length. The store keeps a height in 32 bits, so a larger one
+-- is kept as its digits and never read as a number.
+data BinfoHeight
+  = -- | a height that fits 32 bits
+    BinfoHeightAt !Word32
+  | -- | a height above 4294967295: its digits, with no zero in front
+    BinfoHeightPast !Text
+  deriving (Eq, Show, Read, Generic, NFData)
+
+-- | Read a height from the text of a path argument: 'Nothing' unless it is
+-- one or more decimal digits (no sign, no space, no @0x@). Zeros in front
+-- are dropped. A height of more than ten digits, or of ten digits above
+-- 4294967295, is 'BinfoHeightPast'. The text is never read as one number, so
+-- its length costs nothing.
+parseBinfoHeight :: Text -> Maybe BinfoHeight
+parseBinfoHeight t
+  | T.null t || T.any (\c -> c < '0' || c > '9') t = Nothing
+  | T.null d = Just (BinfoHeightAt 0)
+  | n > 10 || (n == 10 && d > "4294967295") = Just (BinfoHeightPast d)
+  | otherwise = Just (BinfoHeightAt (fromInteger (T.foldl' step 0 d)))
+  where
+    d = T.dropWhile (== '0') t
+    n = T.length d
+    step acc c = acc * 10 + toInteger (fromEnum c - fromEnum '0')
+
 -- | Block identified by hash or by height.
 data BinfoBlockId
   = -- | by hash
     BinfoBlockHash !BlockHash
   | -- | by height
     BinfoBlockIndex !Word32
+  | -- | by a height above 4294967295: its digits, with no zero in front
+    BinfoBlockPast !Text
   deriving (Eq, Show, Read, Generic, NFData)
 
 -- | Read a block identifier from the text of a request parameter: a block
--- hash in hex, or a height.
+-- hash in hex (64 digits that are also hexadecimal are a hash first), or a
+-- height ('parseBinfoHeight').
 parseBinfoBlockId :: Text -> Maybe BinfoBlockId
 parseBinfoBlockId t =
   (BinfoBlockHash <$> hexToBlockHash t)
-    <|> (BinfoBlockIndex <$> decimal t)
+    <|> ( \case
+            BinfoHeightAt h -> BinfoBlockIndex h
+            BinfoHeightPast d -> BinfoBlockPast d
+        )
+      <$> parseBinfoHeight t
 
 -- | Transaction identified by hash or by short number; see @toIntTxId@.
 data BinfoTxId

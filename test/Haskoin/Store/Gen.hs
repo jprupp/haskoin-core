@@ -66,6 +66,14 @@ instance Arbitrary BlockRef where
   arbitrary =
     oneof [BlockRef <$> arbitrary <*> arbitrary, MemRef <$> arbitrary]
 
+-- | A height that fits 32 bits, or one above, up to 31 digits.
+instance Arbitrary BinfoHeight where
+  arbitrary =
+    oneof
+      [ BinfoHeightAt <$> arbitrary,
+        BinfoHeightPast . cs . show . (4294967296 +) <$> chooseInteger (0, 10 ^ (30 :: Int))
+      ]
+
 instance Arbitrary Prev where
   arbitrary = Prev <$> arbitraryBS1 <*> arbitrary
 
