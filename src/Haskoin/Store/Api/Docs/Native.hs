@@ -81,6 +81,8 @@ module Haskoin.Store.Api.Docs.Native
     limitParamDoc,
     addressesParamDoc,
     notxParamDoc,
+    protectParamDoc,
+    exemptParamDoc,
     blockParamDoc,
     blocksParamDoc,
     blockHeightParamDoc,
@@ -1217,9 +1219,9 @@ postTransactionDoc =
             "**Every transaction goes to the node** (`sendrawtransaction` over its",
             "RPC), and the node judges it: it runs every script, holds the",
             "transaction to its relay rules, its replacement rules and the limits",
-            "of its mempool, and relays what it takes to its peers. This server",
-            "checks nothing of the transaction itself, so a refusal is the node's,",
-            "in the node's words.",
+            "of its mempool, and relays what it takes to its peers. Unless the",
+            "request asks for protection (below), this server checks nothing of the",
+            "transaction itself, so a refusal is the node's, in the node's words.",
             "",
             "**A 202 means that the node took the transaction** into its mempool, or",
             "had it already. It does not say that the network took it: the node",
@@ -1230,7 +1232,35 @@ postTransactionDoc =
             "A transaction that this server has in a block is answered 200 and not",
             "sent. One that it has unconfirmed is given to the node again, as the",
             "node may have forgotten it: after a reorganisation, or when the node",
-            "lost its mempool. Posting the same transaction again is always safe."
+            "lost its mempool. Posting the same transaction again is always safe.",
+            "",
+            "**Protection against key exposure, when asked.** The longer a public key",
+            "is shown, the more likely someone else has its private key. With",
+            "`protect=true` this server refuses, before the node sees it, a",
+            "transaction that would make or leave a coin on an address whose key is",
+            "already shown, or that the transaction itself shows. List in `exempt`",
+            "the addresses that are not the wallet's own, its payees: no rule looks",
+            "at them. Every other address that the transaction spends from or pays",
+            "is held to these rules:",
+            "",
+            "1. An address that the transaction spends from holds nothing after it:",
+            "   the transaction pays nothing to it and spends all its coins.",
+            "2. An address that the transaction pays has never spent, in a block or",
+            "   in the mempool.",
+            "3. The transaction pays an address at most once.",
+            "4. The transaction has no output that shows its key at once: no",
+            "   pay-to-public-key output and no Taproot output.",
+            "5. Every input spends an output that this server has: it cannot place",
+            "   one that it does not have. This rule is checked first, then 1 to 4.",
+            "",
+            "A pay-to-public-key output or coin counts under the P2PKH address of its",
+            "key. A transaction that this server has in a block or in its mempool is",
+            "not checked. **The answer has `\"checked\": true` when the rules ran**,",
+            "and no such field otherwise: a server that does not know `protect`",
+            "may ignore it, and an answer without the field was not checked. The",
+            "check comes after signing: a refused transaction is still valid, and",
+            "this server has it. A request with `protect=true` counts as a long",
+            "request (429 when the server is busy)."
           ],
       tags = ["Transaction"],
       operationId = "postTransaction",
@@ -1245,7 +1275,14 @@ postTransactionDoc =
                 "  request body`.",
                 "* The node refused it: `A node refused the transaction: ` and the",
                 "  reason that the node gave, such as `insufficient fee, rejecting",
-                "  replacement ...` or `txn-mempool-conflict (code 18)`."
+                "  replacement ...` or `txn-mempool-conflict (code 18)`.",
+                "* `exempt` without `protect=true`: `exempt needs protect=true`.",
+                "* Too many to look up under `protect=true`: `exempt exceeded: 501 > 500`,",
+                "  or the inputs or addresses past the server's limit of full items,",
+                "  such as `inputs exceeded: 5001 > 5000`.",
+                "* With `protect=true`, a rule refused it: the error is `key-exposure`",
+                "  rather than `user-error`, and `message` starts `Not sent: ` and names",
+                "  the address to exempt, if the wallet means it."
               ],
             "{\"error\":\"user-error\",\"message\":\"Failed to parse request body\"}"
           ),
@@ -2104,6 +2141,30 @@ addressesParamDoc =
           [ "Addresses, separated by commas. Every address must be valid: one that is not",
             "fails the whole request with 400, rather than giving an answer that silently",
             "leaves it out."
+          ]
+    }
+
+-- | The parameter @protect@ (query) of @POST \/transactions@.
+protectParamDoc :: ParamText
+protectParamDoc =
+  ParamText
+    { about =
+        prose
+          [ "`true` to refuse a transaction that would make or leave a coin on an address",
+            "whose key is shown; exactly `true` or `false`. Without it, the transaction",
+            "is sent as it is."
+          ]
+    }
+
+-- | The parameter @exempt@ (query) of @POST \/transactions@.
+exemptParamDoc :: ParamText
+exemptParamDoc =
+  ParamText
+    { about =
+        prose
+          [ "Addresses, separated by commas, that no rule of `protect=true` looks at:",
+            "those that are not the wallet's own, such as its payees. At most 500, and",
+            "only with `protect=true`. Listing one's own address turns its protection off."
           ]
     }
 

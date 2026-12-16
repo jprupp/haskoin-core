@@ -3866,6 +3866,11 @@ data Except
     -- tip; a store is behind when its node has not reached that block. The
     -- code of the error in the JSON is @behind-fleet@.
     BehindFleet
+  | -- | a transaction posted with @protect=true@ that would make or leave a
+    -- coin on an address whose key is shown, and was not sent (400), with
+    -- the message that names the rule and the address. The code of the
+    -- error in the JSON is @key-exposure@.
+    KeyExposure !String
   deriving (Show, Eq, Ord, Generic, NFData)
 
 instance Exception Except
@@ -3911,6 +3916,10 @@ instance ToJSON Except where
           [ "error" .= String "behind-fleet",
             "message" .= String "This server is not synchronized with the network"
           ]
+        KeyExposure msg' ->
+          [ "error" .= String "key-exposure",
+            "message" .= String (cs msg')
+          ]
 
 instance FromJSON Except where
   parseJSON =
@@ -3943,6 +3952,8 @@ instance FromJSON Except where
           return RequestTooLarge
         String "behind-fleet" ->
           return BehindFleet
+        String "key-exposure" ->
+          return $ KeyExposure msg'
         -- an error from a newer server: its name and message are kept,
         -- instead of failing to read the answer at all
         String other ->

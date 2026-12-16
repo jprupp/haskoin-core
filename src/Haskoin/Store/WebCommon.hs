@@ -2,6 +2,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -43,7 +44,7 @@ module Haskoin.Store.WebCommon
     GetTxsBlock (..),
     GetTxsBlockRaw (..),
     GetTxAfter (..),
-    PostTx (..),
+    PostTx (.., PostTx),
     GetMempool (..),
     GetAddrTxs (..),
     GetAddrsTxs (..),
@@ -187,9 +188,20 @@ newtype GetTxsBlockRaw = GetTxsBlockRaw BlockHash
 data GetTxAfter = GetTxAfter !TxHash !HeightParam
   deriving (Eq, Show)
 
--- | Request to broadcast a transaction: @POST \/transactions@.
-newtype PostTx = PostTx Tx
+-- | Request to broadcast a transaction: @POST \/transactions@. The second
+-- field asks for protection against key exposure: 'Nothing' sends the
+-- transaction as it is; @'Just' exempt@ (@protect=true@, @exempt=...@) asks
+-- the store to refuse a transaction that would make or leave a coin on an
+-- address whose key is shown, but for the addresses of @exempt@, which no
+-- rule looks at (the payees, typically). A list without protection cannot
+-- be written.
+data PostTx = PostTxWith !Tx !(Maybe [Address])
   deriving (Eq, Show)
+
+-- | A request to broadcast a transaction without protection:
+-- @'PostTxWith' tx 'Nothing'@.
+pattern PostTx :: Tx -> PostTx
+pattern PostTx tx = PostTxWith tx Nothing
 
 -- | Request for hashes of mempool transactions, newest first: @GET \/mempool@.
 data GetMempool = GetMempool !(Maybe LimitParam) !OffsetParam

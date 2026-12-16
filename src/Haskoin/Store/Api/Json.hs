@@ -1038,7 +1038,8 @@ exceptJson =
                 "string-error",
                 "server-timeout",
                 "request-too-large",
-                "behind-fleet"
+                "behind-fleet",
+                "key-exposure"
               ],
             field "message" string
           ],

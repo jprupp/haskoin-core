@@ -186,6 +186,16 @@ as the store writes it only on a network with SegWit, and so do `rbf` of a
   and the big-number helpers (`bsToInteger`, `integerToBS`) are faster too.
 - `decodeLegacyTx`, which reads a transaction with no inputs; `xPubKeyHash`,
   `pubKeyHash` and `indicesFrom` are exported.
+- **Protection against key exposure on `POST /transactions`**, opt-in:
+  `protect=true` asks the store to refuse a transaction that would make or
+  leave a coin on an address whose key is shown, and `exempt` lists the
+  addresses that no rule looks at (the payees). `PostTx` is now
+  `PostTxWith tx exempt`, with `Nothing` for no protection; the pattern
+  `PostTx tx` still builds and matches a request without it. `exempt`
+  without `protect=true` is refused (`exempt needs protect=true`). The new
+  error `KeyExposure` (`key-exposure`, 400) is the store's refusal by a rule.
+  `Published` has a field `checked`, written as `"checked": true` only when
+  the rules ran: no field means no check.
 
 ### Migrating from haskoin-store-data 4.0.0
 

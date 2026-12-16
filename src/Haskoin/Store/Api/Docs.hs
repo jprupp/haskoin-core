@@ -399,6 +399,8 @@ storeInfo =
               "| --- | --- | --- |",
               "| 400 | `user-error`, `bad-request` | A parameter or the body is wrong; the message says wh\
               \ich. |",
+              "| 400 | `key-exposure` | `POST /transactions` with `protect=true` refused the transaction\
+              \ and did not send it; the message names the rule and the address. |",
               "| 404 | `not-found-or-invalid-arg` | The thing does not exist, or a value in the path is no\
               \t valid. |",
               "| 405 | `method-not-allowed` | The path does not have this method; the `Allow` header lists those\
