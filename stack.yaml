@@ -1,24 +1,9 @@
 resolver: nightly-2026-10-28
 extra-deps:
-  # secp256k1-haskell 3.1.2 has no dependency on base16 and is not on
-  # Hackage yet: taken by commit until its release, which must replace this
-  # entry by the Hackage version (secp256k1-haskell-3.1.2)
-  - git: https://github.com/jprupp/secp256k1-haskell.git
-    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-  # testbed (the programs of the tests) is not on Hackage yet: this commit,
-  # which flake.nix pins too, stands in for it, and its Hackage release must
-  # replace it before this package is released.
-  - git: https://github.com/jprupp/testbed.git
-    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
-  # warpy is not on Hackage yet: taken by commit until its first release,
-  # which must replace this entry by the Hackage version (warpy-0.1.0)
-  - git: https://github.com/jprupp/warpy.git
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
-  # warpy-server, for the test suite only: it serves the endpoints of
-  # Haskoin.Store.Api to the clients under test. Taken by commit until its
-  # first release, which must replace this entry by warpy-server-0.1.0.
-  - git: https://github.com/jprupp/warpy-server.git
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
+  - secp256k1-haskell-3.2.0
+  - testbed-0.3.0
+  - warpy-0.1.0
+  - warpy-server-0.1.0
 nix:
   packages:
     - secp256k1
