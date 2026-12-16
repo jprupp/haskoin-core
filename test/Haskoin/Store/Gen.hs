@@ -433,7 +433,8 @@ instance Arbitrary Except where
         TxIndexConflict <$> listOf1 arbitraryTxHash,
         return ServerTimeout,
         return RequestTooLarge,
-        return BehindFleet
+        return BehindFleet,
+        KeyExposure <$> arbitrary
       ]
 
 ---------------------------------------

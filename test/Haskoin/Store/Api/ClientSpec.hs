@@ -49,7 +49,7 @@ import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
-import Test.QuickCheck (Gen, arbitrary, generate, listOf, suchThat)
+import Test.QuickCheck (Gen, arbitrary, generate, listOf, oneof, suchThat)
 import Warpy.Client (TransportSettings (..))
 import Warpy.Endpoint (Endpoint)
 import Warpy.Error (Failure (..))
@@ -324,8 +324,8 @@ allCases bals =
         <$> (GetTxAfter <$> arbitraryTxHash <*> height)
         <*> (GenericResult <$> arbitrary),
       fresh "PostTx" (postTx net)
-        <$> (PostTx <$> arbitraryTx net `suchThat` (null . (.witness)))
-        <*> (Published <$> arbitraryTxHash <*> (Just . T.pack <$> listOf (pure 'a'))),
+        <$> (PostTxWith <$> arbitraryTx net `suchThat` (null . (.witness)) <*> exempts)
+        <*> (Published <$> arbitraryTxHash <*> (Just . T.pack <$> listOf (pure 'a')) <*> arbitrary),
       freshList "GetMempool" getMempool
         <$> (GetMempool <$> pure Nothing <*> pure (OffsetParam 0))
         <*> small arbitraryTxHash,
@@ -448,6 +448,7 @@ allCases bals =
     limits = LimitsParam <$> pure (Just (LimitParam 10)) <*> pure (OffsetParam 2) <*> pure Nothing
     derive = arbitraryDeriveType net
     address = arbitraryAddress net `suchThat` (isJust . addrToText net)
+    exempts = oneof [pure Nothing, Just <$> small address]
     addrText a = maybe (error "an address that cannot be written") id (addrToText net a)
     blockData = arbitraryBlockData net
     transaction = arbitraryTransaction net

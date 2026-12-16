@@ -13,6 +13,7 @@ module Haskoin.Store.ApiSpec (spec) where
 
 import Chains
 import Data.Aeson (Value (..))
+import Data.Aeson qualified as A
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
@@ -53,7 +54,7 @@ import Haskoin.Store.Data
 import Haskoin.Store.Gen ()
 import Haskoin.Store.WebCommon
 import Haskoin.Util.Arbitrary
-import Network.HTTP.Types (Method, hContentType)
+import Network.HTTP.Types (Method, hContentType, status400)
 import Numeric.Natural (Natural)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -65,11 +66,11 @@ import TestFlake (flakeFolder, packageAttribute)
 import Testbed (chooseRunner)
 import Testbed.Container (flakeProgram)
 import Testbed.Tool (Tool, runTool, tool)
-import Warpy.Endpoint (Endpoint (..), requestRoundTrips)
+import Warpy.Endpoint (Endpoint (..), incomingOf, requestRoundTrips)
 import Warpy.Error (Errors (..), ParamError (..))
 import Warpy.OpenApi (Described (..), Operation (..), examplesConform, openApiJson)
 import Warpy.Request (Incoming (..), Refusal (..), Rendered (..), Request, parseRequest, renderRequest)
-import Warpy.Response (Outgoing (..), Response (..))
+import Warpy.Response (Outgoing (..), Payload (..), Response (..))
 import Warpy.Stream (streamOf)
 import Warpy.Tree (toValue)
 
@@ -95,7 +96,7 @@ spec = do
     trips "GetBlocks" getBlocks (const (GetBlocks <$> listOf1 arbitraryBlockHash <*> noTx))
     trips "GetBlockHeights" getBlockHeights (const (GetBlockHeights <$> heights <*> noTx))
     trips "GetTxAfter" getTxAfter (const (GetTxAfter <$> arbitraryTxHash <*> height))
-    trips "PostTx" postTx (\net -> PostTx <$> sendable net)
+    trips "PostTx" postTx (\net -> PostTxWith <$> sendable net <*> maybeOf (listOf (arbitraryAddress net)))
     trips "GetAddrTxs" (paged getAddrTxs) (\net -> GetAddrTxs <$> arbitraryAddress net <*> limits)
     trips
       "GetAddrsUnspent"
@@ -148,6 +149,55 @@ spec = do
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
       refused (getBinfoMultiAddr btc).request [("onlyShow", "nope")]
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
+
+  describe "protect and exempt of POST /transactions" $ do
+    let addr = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+        other = "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"
+        cash = "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy"
+        reading tx q x = postedWith tx q `shouldBe` x
+        invalid n v = Left (ApiExcept (UserError (T.unpack ("Invalid value for parameter " <> n <> ": " <> v))))
+        needs = Left (ApiExcept (UserError "exempt needs protect=true"))
+        address t = fromMaybe (error ("not an address: " <> T.unpack t)) (textToAddr btc t)
+        queryOf = fmap (\(_, _, q) -> q)
+    it "reads protect and exempt" $
+      forAll (sendable btc) $ \tx -> do
+        reading tx [] (Right Nothing)
+        reading tx [("protect", "false")] (Right Nothing)
+        reading tx [("protect", "true")] (Right (Just []))
+        reading tx [("protect", "true"), ("exempt", addr <> "," <> other)] (Right (Just [address addr, address other]))
+    it "writes nothing without protection, and no exempt for an empty list" $
+      forAll (sendable btc) $ \tx -> do
+        queryOf (new (postTx btc) (PostTxWith tx Nothing)) `shouldBe` Right []
+        queryOf (new (postTx btc) (PostTxWith tx (Just []))) `shouldBe` Right [("protect", "true")]
+        queryOf (new (postTx btc) (PostTxWith tx (Just [address addr])))
+          `shouldBe` Right [("protect", "true"), ("exempt", addr)]
+    it "reads protect as notx does: exactly true or false" $
+      forAll (sendable btc) $ \tx -> do
+        reading tx [("protect", "TRUE")] (invalid "protect" "TRUE")
+        reading tx [("protect", "1")] (invalid "protect" "1")
+    it "refuses exempt without protect=true" $
+      forAll (sendable btc) $ \tx -> do
+        reading tx [("exempt", addr)] needs
+        reading tx [("protect", "false"), ("exempt", addr)] needs
+    it "refuses an empty list and an address of another network, before the cross-check" $
+      forAll (sendable btc) $ \tx -> do
+        reading tx [("protect", "true"), ("exempt", "")] (invalid "exempt" "")
+        reading tx [("protect", "false"), ("exempt", "")] (invalid "exempt" "")
+        reading tx [("exempt", "")] (invalid "exempt" "")
+        reading tx [("protect", "true"), ("exempt", cash)] (invalid "exempt" cash)
+        reading tx [("exempt", cash)] (invalid "exempt" cash)
+        reading tx [("protect", "maybe"), ("exempt", addr)] (invalid "protect" "maybe")
+    it "answers checked only when the rules ran, and reads it back" $
+      forAll arbitraryTxHash $ \h ->
+        forM_' [Published h Nothing False, Published h (Just "took") False, Published h (Just "took") True] $ \p ->
+          answered p `shouldBe` (Just (Right p), p.checked)
+    it "the error key-exposure goes to JSON and back, with status 400" $ do
+      let words' = "Not sent: the transaction pays 1Abc, which has spent before" :: Text
+          e = KeyExposure (T.unpack words')
+      A.toJSON e `shouldBe` A.object ["error" A..= ("key-exposure" :: Text), "message" A..= words']
+      A.fromJSON (A.toJSON e) `shouldBe` A.Success e
+      (\(st, _, _) -> st) (storeErrors.encode (ApiExcept e)) `shouldBe` status400
+      storeErrors.decode status400 (A.toJSON e) `shouldBe` Just (ApiExcept e)
 
   describe "A height of Blockchain.info is read as digits, never as a number" $ do
     let atHeight t =
@@ -260,6 +310,27 @@ spec = do
 refused :: Request i a -> [(Text, Text)] -> Maybe ApiError
 refused r q = either (Just . storeErrors.param) (const Nothing) (parseRequest r (Incoming [] q [] Nothing))
 
+-- | What the store reads of a post of a transaction on Bitcoin with a
+-- query string: the protection asked, or the error that it answers.
+postedWith :: Tx -> [(Text, Text)] -> Either ApiError (Maybe [Address])
+postedWith tx q = case incomingOf (postTx btc).request (PostTx tx) of
+  Left r -> error ("postedWith: the client refuses to write " <> show r)
+  Right inc ->
+    either
+      (Left . storeErrors.param)
+      (\(PostTxWith _ p) -> Right p)
+      (parseRequest (postTx btc).request (Incoming inc.captures q inc.headers inc.bodyBytes))
+
+-- | What the client reads back of the answer that the store writes for a
+-- publication, and whether its body has @"checked":true@.
+answered :: Published -> (Maybe (Either Text Published), Bool)
+answered p = case out.body of
+  Bytes b -> (r.receive out.status (lookup hContentType out.headers) b, "\"checked\":true" `B.isInfixOf` L.toStrict b)
+  _ -> (Nothing, False)
+  where
+    r = (postTx btc).response
+    out = r.send p
+
 -- | The operations of the generated file that @swagger.yaml@ does not
 -- have: the native endpoints that the store also answers under @POST@,
 -- with their lists in a form ('Warpy.Endpoint.alsoPost'), which the
@@ -277,10 +348,12 @@ onlyHere =
 
 -- | The parameters that differ, by operation: those the generated file has
 -- and @swagger.yaml@ does not, then the reverse. @no_compact@ of @multiaddr@,
--- the older name of @noCompact@, which the store still reads.
+-- the older name of @noCompact@, which the store still reads; @protect@ and
+-- @exempt@ of @POST /transactions@, newer than the file.
 paramDifferences :: [((Text, Text), [(Text, Bool)], [(Text, Bool)])]
 paramDifferences =
-  [ (("get", "/blockchain/multiaddr"), [("no_compact", False)], [])
+  [ (("get", "/blockchain/multiaddr"), [("no_compact", False)], []),
+    (("post", "/transactions"), [("exempt", False), ("protect", False)], [])
   ]
 
 -- | What the generated file of a network leaves unsaid: an operation without

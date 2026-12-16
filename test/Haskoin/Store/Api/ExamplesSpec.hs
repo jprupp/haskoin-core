@@ -112,11 +112,13 @@ spec = describe "The examples of the reference" $ do
       [(net, binfo) | net <- chains, binfo <- [False, True]]
   it "are given to the same parameters on each chain" $
     mapM_ (\net -> (net.name, exampled net) `shouldBe` (net.name, exampled btc)) chains
-  it "are given to no optional parameter but the wallet of Blockchain.info" $
+  it "are given to no optional parameter but the wallet of Blockchain.info and the protection of a publication" $
     [(op, name) | (op, name, False) <- exampled btc]
       `shouldBe` sort
         [ (("GET", "/blockchain/balance"), "active"),
           (("GET", "/blockchain/export-history"), "active"),
           (("GET", "/blockchain/multiaddr"), "active"),
-          (("GET", "/blockchain/unspent"), "active")
+          (("GET", "/blockchain/unspent"), "active"),
+          (("POST", "/transactions"), "exempt"),
+          (("POST", "/transactions"), "protect")
         ]

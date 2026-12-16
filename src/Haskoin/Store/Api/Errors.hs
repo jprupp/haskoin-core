@@ -108,6 +108,7 @@ exceptStatus = \case
   ServerTimeout -> status500
   RequestTooLarge -> status413
   BehindFleet -> status503
+  KeyExposure {} -> status400
 
 -- | Seconds, as @Retry-After@ writes them.
 retrySchema :: Schema
@@ -126,7 +127,10 @@ storeErrors =
       methodNotAllowed = MethodNotAllowed . map TE.decodeLatin1,
       internal = internalError,
       documented =
-        [ (status400, "The request is invalid: a parameter, its value, or the body", exceptJson.schema),
+        [ ( status400,
+            "The request is invalid: a parameter, its value, or the body; or protect=true refused the transaction",
+            exceptJson.schema
+          ),
           (status404, "Not found, or an argument in the path that is not valid", exceptJson.schema),
           (status405, "The path does not have this method; Allow lists those it has", methodSchema),
           (status409, "A short transaction number matches several transactions", exceptJson.schema),
