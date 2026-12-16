@@ -14,24 +14,24 @@
   inputs = {
     # the nixpkgs of haskoin-store's flake, so that both share their builds
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-    # The owner's libraries at the commits that stack.yaml pins.
+    # The owner's libraries at the release tags that stack.yaml names (not in
+    # nixpkgs' Haskell set).
     secp256k1-haskell = {
-      url = "github:jprupp/secp256k1-haskell/86f03dbf5494f6be22ba083a9ee38788076dace3";
+      url = "github:jprupp/secp256k1-haskell/v3.2.0";
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/ecf9999aa5687b0750b343c04104128814e901d2";
+      url = "github:jprupp/warpy/v0.1.0";
       flake = false;
     };
-    # testbed is not on Hackage yet: this commit, which stack.yaml pins
-    # too, stands in for it (the test suite only)
+    # the test suite only
     testbed = {
-      url = "github:jprupp/testbed/972bdf57ac959c61ed60fdf07fcb6f3e12a8846f";
+      url = "github:jprupp/testbed/v0.3.0";
       flake = false;
     };
     # for the test suite only
     warpy-server = {
-      url = "github:jprupp/warpy-server/4eb6fc9b570a7d900afddfa8bd51842a5dec18ff";
+      url = "github:jprupp/warpy-server/v0.1.0";
       flake = false;
     };
   };
@@ -53,13 +53,13 @@
               # Haskell binding of that name: name the C library
               c = { secp256k1 = pkgs.secp256k1; };
             in {
-              # nixpkgs has 1.5.0; needs >= 3.1.2; from git until released
+              # nixpkgs has 1.5.0; needs >= 3.2.0; from its release tag
               secp256k1-haskell = final.callCabal2nix "secp256k1-haskell" secp256k1-haskell c;
-              # not in nixpkgs; from git until released
+              # not in nixpkgs; from its release tag
               warpy = final.callCabal2nix "warpy" warpy { };
-              # not in nixpkgs; from git until released (the test suite only)
+              # not in nixpkgs; from its release tag (the test suite only)
               warpy-server = final.callCabal2nix "warpy-server" warpy-server { };
-              # not on Hackage yet (the test suite only)
+              # not in nixpkgs; from its release tag (the test suite only)
               testbed = final.callCabal2nix "testbed" testbed { };
               # Nix runs the tests of the package in its build (doCheck, the
               # default of nixpkgs). The source is only what the build and the

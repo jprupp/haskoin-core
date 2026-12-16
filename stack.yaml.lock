@@ -5,49 +5,33 @@
 
 packages:
 - completed:
-    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-    git: https://github.com/jprupp/secp256k1-haskell.git
-    name: secp256k1-haskell
+    hackage: secp256k1-haskell-3.2.0@sha256:987d686ed427133182b7f79a1612af8f71d5a440f5126a8b2618c494100ed00f,3431
     pantry-tree:
-      sha256: 8a0ec0340029a7c98633a7866b2a4839c8fb9ac900f15d5eb809a3bad1c12813
-      size: 2527
-    version: 3.1.2
+      sha256: 6548257c1cb5ad89e5a0ada627aed452079d3e8716c48904addf1e07b7d815cc
+      size: 2052
   original:
-    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-    git: https://github.com/jprupp/secp256k1-haskell.git
+    hackage: secp256k1-haskell-3.2.0
 - completed:
-    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
-    git: https://github.com/jprupp/testbed.git
-    name: testbed
+    hackage: testbed-0.3.0@sha256:59c1b8a7736352414bf25c4f94247062344ff4522ba28630634ed1e8f5cacb07,3291
     pantry-tree:
-      sha256: 9e45898af41e7f06e076282c34177076f88e8b5da045d246c5660f4ffae32ea5
-      size: 1859
-    version: 0.2.0
+      sha256: 3fae96a1e73bd4bb66e24c868283dacdd170ced7644b07c06acc7006f93e90b7
+      size: 1384
   original:
-    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
-    git: https://github.com/jprupp/testbed.git
+    hackage: testbed-0.3.0
 - completed:
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
-    git: https://github.com/jprupp/warpy.git
-    name: warpy
+    hackage: warpy-0.1.0@sha256:0e234a496e132aa82bda385287ec06a5886a62f238748236fd4f2f84a43830e3,4181
     pantry-tree:
-      sha256: 01a3d0d46eba05e08a7395f4bc50371d3617ad2192fa29ee232017aa689faa3b
-      size: 3152
-    version: 0.1.0
+      sha256: d922700904b166f3d8edb362a577fae90fa9c231b7a09b8579adea0d7017189f
+      size: 2658
   original:
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
-    git: https://github.com/jprupp/warpy.git
+    hackage: warpy-0.1.0
 - completed:
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
-    git: https://github.com/jprupp/warpy-server.git
-    name: warpy-server
+    hackage: warpy-server-0.1.0@sha256:127f70ac11870f25b2db9f9849df6b7063a051482f801506ad51329794d7bb19,4658
     pantry-tree:
-      sha256: 86a98d89650bf545e194595071115952e9f146115195d93dd66d416c3066d0e1
-      size: 2308
-    version: 0.1.0
+      sha256: 4a16f3330a1c4deaeeab71eb75f3f02cb80536b1154a34844fd8b654adfb310c
+      size: 1880
   original:
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
-    git: https://github.com/jprupp/warpy-server.git
+    hackage: warpy-server-0.1.0
 snapshots:
 - completed:
     sha256: 5a365a790387c6fee9c1158c97f3701fdb34e523ba85730c8f0e45e1c4c30a7b
