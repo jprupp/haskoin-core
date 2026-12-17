@@ -60,8 +60,7 @@ module Haskoin.Transaction.Taproot
     decodeControlBlock,
 
     -- * Signatures
-    TaprootSignature,
-    pattern TaprootSignature,
+    TaprootSignature (TaprootSignature),
     taprootSignature,
     isTaprootSigHash,
     taprootSigHash,

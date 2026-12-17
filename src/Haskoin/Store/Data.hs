@@ -1446,7 +1446,8 @@ toTransactionWithId net txid t =
   where
     (full, witless) = txSizes t.tx
     ins = zipWith3 f [0 ..] t.tx.inputs (t.tx.witness <> repeat [])
-    inv = sum (map (.value) ins)
+    -- read only without a coinbase input, which spends no value
+    inv = sum [v | StoreInput {value = v} <- ins]
     outs = zipWith g [0 ..] t.tx.outputs
     outv = sum $ map (.value) outs
     f n i w = toInput net i (IntMap.lookup n t.prevs) w

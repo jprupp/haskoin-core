@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## [4.0.0] - Unreleased (haskoin-lite)
+## [4.0.0] - 2026-12-17
 
 Haskoin Core is the shared library of a wallet, a block explorer and
 haskoin-store: keys, addresses, scripts, transactions and blocks as data,
@@ -251,6 +251,9 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
 
 ### Fixed
 
+- Builds without warnings on GHC 9.14 too: the pattern synonyms of `ScriptOp` and
+  `TaprootSignature` are exported with their types (imports stay the same), and five reads of a
+  record field that only some constructors have are now pattern matches.
 - **`judgeInputs` refuses a Bitcoin Cash input whose coin starts with the
   token prefix byte 0xef but holds no valid token prefix**
   (`InputBadTokenPrefix`), as Bitcoin Cash Node does. It called it

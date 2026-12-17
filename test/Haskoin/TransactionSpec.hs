@@ -1126,7 +1126,9 @@ verificationSpec =
           single coin = SigInput coin 100000 Nothing (coinOf 1) sigHashSingle Nothing
       makeSignature btc tx 1 (single (PayPKHash h)) k
         `shouldBe` Left "makeSignature: SIGHASH_SINGLE without an output at the input index"
-      ((.hash) <$> makeSignature btc tx 1 (single (PayWitnessPKHash h)) k) `shouldBe` Right sigHashSingle
+      let hashOf (TxSignature _ sh) = Just sh
+          hashOf TxSignatureEmpty = Nothing
+      (hashOf <$> makeSignature btc tx 1 (single (PayWitnessPKHash h)) k) `shouldBe` Right (Just sigHashSingle)
 
     -- A node accepts the signature over the constant digest 1 that a
     -- legacy SIGHASH_SINGLE input without an output has, so the verifier
