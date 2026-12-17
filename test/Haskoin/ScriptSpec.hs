@@ -727,8 +727,11 @@ outputSpec = do
       sortMulSig (PayPKHash gHash) `shouldBe` PayPKHash gHash
     prop "sorts the keys by their serialized bytes" $
       forAll arbitraryMSOutput $ \out ->
-        let keyList = map encodeSerial (sortMulSig out).keys
-         in keyList `shouldBe` sort keyList
+        case sortMulSig out of
+          PayMulSig ks _ ->
+            let keyList = map encodeSerial ks
+             in keyList `shouldBe` sort keyList
+          other -> expectationFailure ("not a multisig output: " <> show other)
   it "classifies every output type with exactly its own predicate" $ do
     let samples =
           [ PayPK g,

@@ -539,20 +539,18 @@ spendInput net hashes i so val tokens rdmM sig pub spend = do
     (PayWitnessPKHash _, Nothing) ->
       return . RegularInput $ SpendPKHash sig pub
     (_, Nothing) ->
-      buildRegularInput so
+      RegularInput <$> buildRegularInput so
     _ -> Left "buildInput: Invalid output/redeem script combination"
   where
     buildRegularInput = \case
-      PayPK _ -> return $ RegularInput $ SpendPK sig
-      PayPKHash _ -> return $ RegularInput $ SpendPKHash sig pub
+      PayPK _ -> return $ SpendPK sig
+      PayPKHash _ -> return $ SpendPKHash sig pub
       PayMulSig msPubs r -> do
         let mSigs = take r $ catMaybes $ matchTemplate allSigs msPubs f
             allSigs = nub $ sig : existingSigs net so spend
-        return $ RegularInput $ SpendMulSig mSigs
+        return $ SpendMulSig mSigs
       _ -> Left "buildInput: Invalid output/redeem script combination"
-    buildScriptHashInput rdm = do
-      inp <- buildRegularInput rdm
-      return $ ScriptHashInput inp.get rdm
+    buildScriptHashInput rdm = (`ScriptHashInput` rdm) <$> buildRegularInput rdm
     f (TxSignature x sh) p =
       either (const False) (\m -> verifyHashSig m x p.point) $
         makeSigHashWith net hashes i so val tokens sh rdmM

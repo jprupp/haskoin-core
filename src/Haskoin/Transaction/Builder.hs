@@ -767,19 +767,22 @@ mergeScripts net sigHashes so val tokens i scripts = do
   where
     go allSigs out rdmM =
       case out of
+        PayMulSig {} -> RegularInput <$> simple allSigs out
+        PayScriptHash _ ->
+          case rdmM of
+            Just rdm -> (`ScriptHashInput` rdm) <$> simple allSigs rdm
+            _ -> Left "Invalid output script type"
+        _ -> Left "Invalid output script type"
+    -- the input of a multisig output, alone or under a redeem script
+    simple allSigs out =
+      case out of
         PayMulSig msPubs r ->
           let sigs =
                 take r $
                   catMaybes $
                     matchTemplate allSigs msPubs $
                       f out
-           in return $ RegularInput $ SpendMulSig sigs
-        PayScriptHash _ ->
-          case rdmM of
-            Just rdm -> do
-              si <- go allSigs rdm Nothing
-              return $ ScriptHashInput si.get rdm
-            _ -> Left "Invalid output script type"
+           in return $ SpendMulSig sigs
         _ -> Left "Invalid output script type"
     extractSigs si =
       case unmarshal net si of

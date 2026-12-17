@@ -251,6 +251,9 @@ The modules keep their names: drop haskoin-store-data and keep the imports.
 
 ### Fixed
 
+- Builds without warnings on GHC 9.14 too: the pattern synonyms of `ScriptOp` and
+  `TaprootSignature` are exported with their types (imports stay the same), and five reads of a
+  record field that only some constructors have are now pattern matches.
 - **`judgeInputs` refuses a Bitcoin Cash input whose coin starts with the
   token prefix byte 0xef but holds no valid token prefix**
   (`InputBadTokenPrefix`), as Bitcoin Cash Node does. It called it
