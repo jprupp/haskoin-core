@@ -209,40 +209,40 @@ library
   c-sources:
       cbits/haskoin_sha256.c
   build-depends:
-      QuickCheck >=2.13.2
-    , aeson >=1.4.6.0
-    , array >=0.5.4.0
+      QuickCheck >=2.13.2 && <2.18
+    , aeson >=1.4.6.0 && <2.3
+    , array >=0.5.4.0 && <0.6
     , base >=4.20 && <5
-    , base64 >=1.0
-    , binary >=0.8.8
-    , bytes >=0.17
-    , bytestring >=0.11
-    , cereal >=0.5.8
-    , conduit >=1.3.1.2
-    , containers >=0.6.2.1
-    , crypton >=1.0.0
-    , data-default >=0.7.1.1
-    , deepseq >=1.4.4.0
-    , directory >=1.3
-    , entropy >=0.4.1.5
-    , filepath >=1.4
-    , hashable >=1.3.0.0
-    , hspec >=2.7.1
-    , http-types >=0.12
-    , murmur3 >=1.0.3
-    , network >=3.1.1.1
-    , ram >=0.22.0
-    , scientific >=0.3.6.2
+    , base64 >=1.0 && <2.2
+    , binary >=0.8.8 && <0.9
+    , bytes ==0.17.*
+    , bytestring >=0.11 && <0.13
+    , cereal >=0.5.8 && <0.6
+    , conduit >=1.3.1.2 && <1.4
+    , containers >=0.6.2.1 && <0.8
+    , crypton >=1.0.0 && <2.2
+    , data-default >=0.7.1.1 && <0.9
+    , deepseq >=1.4.4.0 && <1.6
+    , directory ==1.3.*
+    , entropy >=0.4.1.5 && <0.5
+    , filepath >=1.4 && <1.6
+    , hashable >=1.3.0.0 && <1.6
+    , hspec >=2.7.1 && <2.12
+    , http-types ==0.12.*
+    , murmur3 >=1.0.3 && <1.1
+    , network >=3.1.1.1 && <3.3
+    , ram >=0.22.0 && <0.23
+    , scientific >=0.3.6.2 && <0.4
     , secp256k1-haskell >=3.2.0 && <3.3
-    , split >=0.2.3.3
-    , string-conversions >=0.4.0.1
-    , text >=2.0
-    , time >=1.9.3
-    , unicode-data >=0.2
-    , unicode-transforms >=0.4
-    , unordered-containers >=0.2.10.0
-    , vector >=0.12.1.2
-    , warpy >=0.1.0
+    , split >=0.2.3.3 && <0.3
+    , string-conversions >=0.4.0.1 && <0.5
+    , text >=2.0 && <2.2
+    , time >=1.9.3 && <1.15
+    , unicode-data >=0.2 && <0.10
+    , unicode-transforms ==0.4.*
+    , unordered-containers >=0.2.10.0 && <0.3
+    , vector >=0.12.1.2 && <0.14
+    , warpy >=0.1.0 && <0.2
   default-language: Haskell2010
 
 test-suite spec
@@ -305,45 +305,45 @@ test-suite spec
       test
   ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded
   build-depends:
-      HUnit >=1.6.0.0
-    , QuickCheck >=2.13.2
-    , aeson >=1.4.6.0
+      HUnit >=1.6.0.0 && <1.7
+    , QuickCheck >=2.13.2 && <2.18
+    , aeson >=1.4.6.0 && <2.3
     , base >=4.20 && <5
-    , base64 >=1.0
-    , binary >=0.8.8
-    , bytes >=0.17
-    , bytestring >=0.11
-    , cereal >=0.5.8
-    , containers >=0.6.2.1
-    , crypton >=1.0.0
-    , data-default >=0.7.1.1
-    , deepseq >=1.4.4.0
-    , directory >=1.3
-    , filepath >=1.4
-    , hashable >=1.3.0.0
+    , base64 >=1.0 && <2.2
+    , binary >=0.8.8 && <0.9
+    , bytes ==0.17.*
+    , bytestring >=0.11 && <0.13
+    , cereal >=0.5.8 && <0.6
+    , containers >=0.6.2.1 && <0.8
+    , crypton >=1.0.0 && <2.2
+    , data-default >=0.7.1.1 && <0.9
+    , deepseq >=1.4.4.0 && <1.6
+    , directory ==1.3.*
+    , filepath >=1.4 && <1.6
+    , hashable >=1.3.0.0 && <1.6
     , haskoin-core
-    , hspec >=2.10.0
-    , hspec-core >=2.10.0
-    , http-types >=0.12
-    , lens >=4.18.1
-    , lens-aeson >=1.1
-    , network >=3.1.1.1
-    , process >=1.6
-    , ram >=0.22.0
+    , hspec >=2.10.0 && <2.12
+    , hspec-core >=2.10.0 && <2.12
+    , http-types ==0.12.*
+    , lens >=4.18.1 && <5.4
+    , lens-aeson >=1.1 && <1.3
+    , network >=3.1.1.1 && <3.3
+    , process ==1.6.*
+    , ram >=0.22.0 && <0.23
     , secp256k1-haskell >=3.2.0 && <3.3
-    , string-conversions >=0.4.0.1
-    , temporary >=1.3
-    , testbed >=0.1.0
-    , text >=2.0
-    , time >=1.9.3
-    , unix >=2.8
-    , unordered-containers >=0.2.10.0
-    , vector >=0.12.1.2
-    , wai >=3.2
-    , warp >=3.4
-    , warpy >=0.1.0
-    , warpy-server >=0.1.0
-    , yaml >=0.11
+    , string-conversions >=0.4.0.1 && <0.5
+    , temporary ==1.3.*
+    , testbed >=0.1.0 && <0.4
+    , text >=2.0 && <2.2
+    , time >=1.9.3 && <1.15
+    , unix ==2.8.*
+    , unordered-containers >=0.2.10.0 && <0.3
+    , vector >=0.12.1.2 && <0.14
+    , wai ==3.2.*
+    , warp ==3.4.*
+    , warpy >=0.1.0 && <0.2
+    , warpy-server >=0.1.0 && <0.2
+    , yaml ==0.11.*
   default-language: Haskell2010
   build-tool-depends: hspec-discover:hspec-discover
 
@@ -354,16 +354,16 @@ benchmark bench
       bench
   ghc-options: -Wall -Wcompat -Wredundant-constraints "-with-rtsopts=-A32m -T"
   build-depends:
-      aeson >=1.4.6.0
+      aeson >=1.4.6.0 && <2.3
     , base >=4.20 && <5
-    , binary >=0.8.8
-    , bytes >=0.17
-    , bytestring >=0.11
-    , cereal >=0.5.8
-    , crypton >=1.0.0
-    , deepseq >=1.4.4.0
+    , binary >=0.8.8 && <0.9
+    , bytes ==0.17.*
+    , bytestring >=0.11 && <0.13
+    , cereal >=0.5.8 && <0.6
+    , crypton >=1.0.0 && <2.2
+    , deepseq >=1.4.4.0 && <1.6
     , haskoin-core
-    , ram >=0.22.0
-    , tasty-bench >=0.3
-    , text >=2.0
+    , ram >=0.22.0 && <0.23
+    , tasty-bench >=0.3 && <0.6
+    , text >=2.0 && <2.2
   default-language: Haskell2010
