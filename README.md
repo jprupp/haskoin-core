@@ -887,7 +887,7 @@ own, `cbits/check/run.sh`, which runs it under the sanitizers of the C compiler.
 
 ### Before a release
 
-`nix build` and `nix flake check` run the whole test suite, and so do Stack and Cabal; they are for the
+`nix build` and `nix flake check` run the whole test suite, and so does Stack; they are for the
 code freeze before a release, with `haskell-dev` kept for the daily loop. Nix sees only the files that git
 knows: `git add -N` a new file before a build.
 
@@ -896,7 +896,6 @@ stack build                                         # build the library as relea
 stack test                                          # run all the tests
 stack test --test-arguments='--match "Slip39"'      # run the tests of one module
 stack haddock --no-haddock-deps                     # build the API documentation
-cabal build && cabal test                           # the same with Cabal
 ```
 
 On NixOS, or with `stack --nix`, the `nix` section of `stack.yaml` provides libsecp256k1. Do not mix the two kinds of
