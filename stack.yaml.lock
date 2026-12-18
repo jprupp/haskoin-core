@@ -5,9 +5,9 @@
 
 packages:
 - completed:
-    hackage: secp256k1-haskell-3.2.0@sha256:987d686ed427133182b7f79a1612af8f71d5a440f5126a8b2618c494100ed00f,3431
+    hackage: secp256k1-haskell-3.2.0@sha256:aa1fc0c5e3b8c9a7c7f74df135d4c7e0e037fc1daea2f946d930b12523d981c4,3462
     pantry-tree:
-      sha256: 6548257c1cb5ad89e5a0ada627aed452079d3e8716c48904addf1e07b7d815cc
+      sha256: 6e8bbf25f86c5ae6411c149da69c0a8270dcf6a2c8df7d74363059159d815f78
       size: 2052
   original:
     hackage: secp256k1-haskell-3.2.0
@@ -19,9 +19,9 @@ packages:
   original:
     hackage: testbed-0.3.1
 - completed:
-    hackage: warpy-0.1.0@sha256:0e234a496e132aa82bda385287ec06a5886a62f238748236fd4f2f84a43830e3,4181
+    hackage: warpy-0.1.0@sha256:22747b27be7c0c96b1f634064a57617fb15dace452dda7a6ee8c22d08aa65886,4199
     pantry-tree:
-      sha256: d922700904b166f3d8edb362a577fae90fa9c231b7a09b8579adea0d7017189f
+      sha256: 02d84680654774903e6ec9839e9cca89a83c2fe28806021de5c1048d8b8f2065
       size: 2658
   original:
     hackage: warpy-0.1.0
@@ -34,7 +34,7 @@ packages:
     hackage: warpy-server-0.1.0
 snapshots:
 - completed:
-    sha256: 5a365a790387c6fee9c1158c97f3701fdb34e523ba85730c8f0e45e1c4c30a7b
-    size: 780550
-    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/10/28.yaml
-  original: nightly-2026-10-28
+    sha256: cf86d5a01ea6dca9f1d2350e5cfa944ab23a94e0b84fd02e6368861b24c42172
+    size: 850117
+    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/12/18.yaml
+  original: nightly-2026-12-18
