@@ -12,12 +12,12 @@ packages:
   original:
     hackage: secp256k1-haskell-3.2.0
 - completed:
-    hackage: testbed-0.3.0@sha256:59c1b8a7736352414bf25c4f94247062344ff4522ba28630634ed1e8f5cacb07,3291
+    hackage: testbed-0.3.1@sha256:e75af991ee39423924f6528d8747587fd47967b81ee21688264787bbfffe466a,3327
     pantry-tree:
-      sha256: 3fae96a1e73bd4bb66e24c868283dacdd170ced7644b07c06acc7006f93e90b7
-      size: 1384
+      sha256: b6c283b5f9d039a4417fb4f416d1a1b58f168db28104d6eb7230bdc27b8182a8
+      size: 1462
   original:
-    hackage: testbed-0.3.0
+    hackage: testbed-0.3.1
 - completed:
     hackage: warpy-0.1.0@sha256:0e234a496e132aa82bda385287ec06a5886a62f238748236fd4f2f84a43830e3,4181
     pantry-tree:
