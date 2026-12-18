@@ -26,7 +26,7 @@
     };
     # the test suite only
     testbed = {
-      url = "github:jprupp/testbed/v0.3.0";
+      url = "github:jprupp/testbed/v0.3.1";
       flake = false;
     };
     # for the test suite only
