@@ -34,7 +34,7 @@ packages:
     hackage: warpy-server-0.1.0
 snapshots:
 - completed:
-    sha256: 5a365a790387c6fee9c1158c97f3701fdb34e523ba85730c8f0e45e1c4c30a7b
-    size: 780550
-    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/10/28.yaml
-  original: nightly-2026-10-28
+    sha256: cf86d5a01ea6dca9f1d2350e5cfa944ab23a94e0b84fd02e6368861b24c42172
+    size: 850117
+    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/12/18.yaml
+  original: nightly-2026-12-18

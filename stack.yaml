@@ -1,4 +1,4 @@
-resolver: nightly-2026-10-28
+resolver: nightly-2026-12-18
 extra-deps:
   - secp256k1-haskell-3.2.0
   - testbed-0.3.1
