@@ -62,11 +62,11 @@
     },
     "tools": {
       "locked": {
-        "lastModified": 1797630728,
-        "narHash": "sha256-/nBcjmr4mxuUdJ9uM/xKYdZdB5jDOLxNVHj8lpp2d3o=",
+        "lastModified": 1797630992,
+        "narHash": "sha256-CvPvCYi9mPLJWdR7FMXdvbJNXPw2VB86orv/jo8IymA=",
         "owner": "jprupp",
         "repo": "tools",
-        "rev": "07697cb2db957214e21068fe755550ca1f6207ae",
+        "rev": "53d17dd3843102fcbb2ea0b8c88c5ccc11933060",
         "type": "github"
       },
       "original": {
