@@ -21,6 +21,7 @@
         "nixpkgs": "nixpkgs",
         "secp256k1-haskell": "secp256k1-haskell",
         "testbed": "testbed",
+        "tools": "tools",
         "warpy": "warpy",
         "warpy-server": "warpy-server"
       }
@@ -56,6 +57,21 @@
         "owner": "jprupp",
         "ref": "v0.3.1",
         "repo": "testbed",
+        "type": "github"
+      }
+    },
+    "tools": {
+      "locked": {
+        "lastModified": 1797630992,
+        "narHash": "sha256-CvPvCYi9mPLJWdR7FMXdvbJNXPw2VB86orv/jo8IymA=",
+        "owner": "jprupp",
+        "repo": "tools",
+        "rev": "53d17dd3843102fcbb2ea0b8c88c5ccc11933060",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jprupp",
+        "repo": "tools",
         "type": "github"
       }
     },
