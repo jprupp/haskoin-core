@@ -68,7 +68,7 @@ import Haskoin.Transaction.Genesis
 -- argument, and the instances of a class (JSON) can have it too. Only the
 -- functions that read @fasterBlocksTime@, which a program may change
 -- ('setFasterBlocksTime'), take the record.
-class KnownNetwork (n :: Net) where
+class (KnownChain n) => KnownNetwork (n :: Net) where
   -- | The record of the network, with the @fasterBlocksTime@ of its node
   -- by default.
   network :: Network n
@@ -198,7 +198,11 @@ onChain _ onBitcoin onBitcoinCash = case (network :: Network n).params of
 -- without witness only: Bitcoin Cash Node has no witness format, so it reads
 -- the marker byte as an input count of zero, and so does this function.
 -- Reading only that format there also means that bytes from elsewhere cannot
--- make a program build witness stacks for Bitcoin Cash.
+-- make a program build witness stacks for Bitcoin Cash. It differs from
+-- 'deserialize' on one input only: on Bitcoin Cash a zero and a one after
+-- the version read here as a transaction with no inputs and one output, as
+-- the node reads them, where 'deserialize' refuses them as the marker and
+-- flags of a witness.
 getNetworkTx :: forall n m. (KnownNetwork n, MonadGet m) => m (Tx n)
 getNetworkTx
   | (network :: Network n).segWit = deserialize

@@ -110,7 +110,7 @@ fingerprintOf :: Text -> Fingerprint
 fingerprintOf = forceRight . textToFingerprint
 
 -- | The PSBT of a vector, which must decode
-psbtOfVector :: Vector -> IO (Psbt n)
+psbtOfVector :: (KnownNetwork n) => Vector -> IO (Psbt n)
 psbtOfVector v = expectRight (decodePsbt (bytesOf v))
 
 -- | The secret keys 1, 2 and 3 of the signer tests. Their public keys are
@@ -225,12 +225,12 @@ vectors370Spec :: Vectors370 -> Spec
 vectors370Spec vectors = do
   describe "The invalid PSBTs of BIP 370 are refused, each for its reason" $
     forM_ (zip vectors.refused refusals370) $ \(v, reason) ->
-      it v.vecCase $ decodePsbt (bytesOf v) `shouldBe` Left reason
+      it v.vecCase $ decodePsbt @'Btc (bytesOf v) `shouldBe` Left reason
 
   describe "The valid PSBTs of BIP 370 are read as version 2, and written back byte for byte" $
     forM_ vectors.accepted $ \v ->
       it v.vecCase $ do
-        psbt <- psbtOfVector v
+        psbt <- psbtOfVector @'Btc v
         psbt.version `shouldBe` Version2
         encodePsbt psbt `shouldBe` bytesOf v
 
@@ -240,7 +240,7 @@ vectors370Spec vectors = do
     -- and no input requires a lock time, nor is a fallback given: lock
     -- time 0.
     it "for the first valid PSBT of the BIP, with a sequence and a lock time that no field gives" $ do
-      psbt <- psbtOfVector (vectors.accepted !! 0)
+      psbt <- psbtOfVector @'Btc (vectors.accepted !! 0)
       psbt.unsignedTx
         `shouldBe` Tx
           2
@@ -254,7 +254,7 @@ vectors370Spec vectors = do
   describe "The lock time of a PSBT of version 2 is the one BIP 370 determines" $
     forM_ vectors.lockTimes $ \v ->
       it v.ltCase $
-        ((.unsignedTx.locktime) <$> decodePsbt (hexBytes v.ltHex))
+        ((.unsignedTx.locktime) <$> decodePsbt @'Btc (hexBytes v.ltHex))
           `shouldBe` maybe (Left "No lock time fits every input: some require a height, others a time") Right v.ltLockTime
 
 {- The vectors -}
@@ -293,44 +293,44 @@ vectorsSpec :: Vectors -> Spec
 vectorsSpec vectors = do
   describe "The invalid PSBTs of BIP 174 are refused, each for its reason" $
     forM_ (zip vectors.invalid refusals174) $ \(v, reason) ->
-      it v.vecCase $ decodePsbt (bytesOf v) `shouldSatisfy` either (reason `isPrefixOf`) (const False)
+      it v.vecCase $ decodePsbt @'Btc (bytesOf v) `shouldSatisfy` either (reason `isPrefixOf`) (const False)
 
   describe "The valid PSBTs of BIP 174 are read, and written back byte for byte" $
     forM_ vectors.valid $ \v ->
-      it v.vecCase $ (encodePsbt <$> decodePsbt (bytesOf v)) `shouldBe` Right (bytesOf v)
+      it v.vecCase $ (encodePsbt <$> decodePsbt @'Btc (bytesOf v)) `shouldBe` Right (bytesOf v)
 
   describe "The valid PSBTs of BIP 174 read the same from their base64 text" $
     forM_ [(v, txt) | v <- vectors.valid, Just txt <- [v.vecBase64]] $ \(v, txt) ->
-      it v.vecCase $ (encodePsbt <$> decodePsbtBase64 (encodeUtf8 txt)) `shouldBe` Right (bytesOf v)
+      it v.vecCase $ (encodePsbt <$> decodePsbtBase64 @'Btc (encodeUtf8 txt)) `shouldBe` Right (bytesOf v)
 
   -- The combiner's PSBT of the two signed ones lists the signatures of
   -- its second input out of order: see 'rolesSpec'
   describe "The PSBTs of the roles of BIP 174 are read, and written back byte for byte" $
     forM_ [v | v <- vectors.roles, v.vecCase /= (combiner vectors).vecCase] $ \v ->
-      it v.vecCase $ (encodePsbt <$> decodePsbt (bytesOf v)) `shouldBe` Right (bytesOf v)
+      it v.vecCase $ (encodePsbt <$> decodePsbt @'Btc (bytesOf v)) `shouldBe` Right (bytesOf v)
 
 rolesSpec :: Vectors -> Spec
 rolesSpec vectors =
   describe "The roles of BIP 174" $ do
     it "the creator's PSBT is the unsigned transaction with empty maps" $ do
-      psbt <- psbtOfVector (creator vectors)
+      psbt <- psbtOfVector @'Btc (creator vectors)
       psbtOf psbt.unsignedTx `shouldBe` psbt
 
     it "the transaction extractor gives the transaction of the finalizer's PSBT" $ do
       psbt <- psbtOfVector (finalizer vectors)
-      (S.encode <$> psbtTransaction psbt) `shouldBe` Right (bytesOf (extracted vectors))
+      (S.encode @(Tx 'Btc) <$> psbtTransaction psbt) `shouldBe` Right (bytesOf (extracted vectors))
 
     -- BIP 174: the extractor "checks whether all inputs have complete
     -- scriptSigs and scriptWitnesses", and otherwise "must not modify the
     -- PSBT". Bitcoin Core gives no transaction then (FinalizeAndExtractPSBT).
     it "the transaction extractor refuses a PSBT with an input that is not final" $ do
-      psbt <- psbtOfVector (creator vectors)
+      psbt <- psbtOfVector @'Btc (creator vectors)
       psbtTransaction psbt `shouldBe` Left "Input 0 is not final"
 
     it "the transaction of a PSBT that is still being signed has the final scripts of the inputs that have them" $ do
-      unsigned <- psbtOfVector (creator vectors)
+      unsigned <- psbtOfVector @'Btc (creator vectors)
       psbtPartialTransaction unsigned `shouldBe` Right unsigned.unsignedTx
-      final <- psbtOfVector (finalizer vectors)
+      final <- psbtOfVector @'Btc (finalizer vectors)
       -- The second input loses its final script and witness
       let halfFinal = withInputs [inputAt 0 final, Map.delete (Key 0x07 "") (Map.delete (Key 0x08 "") (inputAt 1 final))] final
       psbtTransaction halfFinal `shouldBe` Left "Input 1 is not final"
@@ -407,25 +407,25 @@ rolesSpec vectors =
       combinePsbt a b `shouldBe` Right both
       combinePsbt b a `shouldBe` Right both
       encodePsbt both `shouldNotBe` bytesOf (combiner vectors)
-      decodePsbt (encodePsbt both) `shouldBe` Right both
+      decodePsbt @'Btc (encodePsbt both) `shouldBe` Right both
 
     it "the two PSBTs with unknown keys combine as the combiner of the BIP that orders keys lexicographically does" $ do
-      a <- psbtOfVector (unknownA vectors)
+      a <- psbtOfVector @'Btc (unknownA vectors)
       b <- psbtOfVector (unknownB vectors)
       (encodePsbt <$> combinePsbt a b) `shouldBe` Right (bytesOf (unknownCombined vectors))
       (encodePsbt <$> combinePsbt b a) `shouldBe` Right (bytesOf (unknownCombined vectors))
 
     it "the two PSBTs to combine give the combiner's PSBT" $ do
-      a <- psbtOfVector (toCombineA vectors)
+      a <- psbtOfVector @'Btc (toCombineA vectors)
       b <- psbtOfVector (toCombineB vectors)
       (encodePsbt <$> combinePsbt a b) `shouldBe` Right (bytesOf (combined vectors))
 
     it "PSBTs of different transactions are not combined" $ do
-      a <- psbtOfVector (creator vectors)
+      a <- psbtOfVector @'Btc (creator vectors)
       combinePsbt a (psbtOf emptyTx) `shouldBe` Left "The PSBTs are not of the same transaction"
 
     it "the updater's PSBT with SIGHASH_ALL is the updater's PSBT with the sighash type on every input" $ do
-      psbt <- psbtOfVector (updater vectors)
+      psbt <- psbtOfVector @'Btc (updater vectors)
       encodePsbt (withInputs (insertSigHashType sigHashAll <$> psbt.inputs) psbt) `shouldBe` bytesOf (updaterWithSigHash vectors)
 
     it "the finalizer's PSBT is the combiner's PSBT finalized" $ do
@@ -456,7 +456,7 @@ version2Spec =
     -- added, and with the input and the output added.
     let created = withVersion Version2 (psbtOf (Tx 2 [] [] [] 0))
         modifiable = withFlags (Modifiable True True False 0) created
-        built = forceRight (addOutput paidOutput Map.empty =<< addInput coinInput Map.empty modifiable)
+        built = forceRight (addOutput paidOutput Map.empty =<< addInput @'Btc coinInput Map.empty modifiable)
         -- The same without its flags, as a constructor leaves it once
         -- nothing is to be added
         unflagged = Psbt Version2 built.unsignedTx (deleteTxModifiable built.globals) built.inputs built.outputs
@@ -468,7 +468,7 @@ version2Spec =
       encodeHex (encodePsbt created) `shouldBe` "70736274ff0102040200000001030400000000010401000105010001fb040200000000"
 
     it "takes no input or output unless its flags allow it" $ do
-      addInput coinInput Map.empty created `shouldBe` Left "The inputs of the PSBT may not be modified"
+      addInput @'Btc coinInput Map.empty created `shouldBe` Left "The inputs of the PSBT may not be modified"
       addOutput paidOutput Map.empty created `shouldBe` Left "The outputs of the PSBT may not be modified"
 
     -- The input is described by the id of the transaction it spends from,
@@ -487,13 +487,14 @@ version2Spec =
       outputAt 0 built `shouldBe` Map.fromList [(Key 0x03 "", hexBytes "0008af2f00000000"), (Key 0x04 "", hexBytes "0014c430f64c4756da310dbd1a085572ef299926272c")]
 
     it "refuses an input that spends an output it spends already" $
-      addInput coinInput Map.empty built `shouldBe` Left "An input of the PSBT spends that output already"
+      addInput @'Btc coinInput Map.empty built `shouldBe` Left "An input of the PSBT spends that output already"
 
     it "is not of version 0, which takes no input or output" $
-      addInput coinInput Map.empty (psbtOf emptyTx) `shouldBe` Left "A PSBT of version 0 takes no input or output: its transaction is fixed"
+      addInput @'Btc coinInput Map.empty (psbtOf emptyTx)
+        `shouldBe` Left "A PSBT of version 0 takes no input or output: its transaction is fixed"
 
     it "takes the lock time its inputs require: the greatest height when every one that requires a lock time takes a height" $ do
-      withHeight <- expectRight (addInput coinInput (insertRequiredHeightLockTime 10000 Map.empty) modifiable)
+      withHeight <- expectRight (addInput @'Btc coinInput (insertRequiredHeightLockTime 10000 Map.empty) modifiable)
       withHeight.unsignedTx.locktime `shouldBe` 10000
       ((.unsignedTx.locktime) <$> requiring insertRequiredHeightLockTime 9000 withHeight) `shouldBe` Right 10000
       requiring insertRequiredTimeLockTime 1657048460 withHeight `shouldBe` Left "No lock time fits every input: some require a height, others a time"
@@ -581,7 +582,7 @@ bytesSpec vectors =
         `shouldBe` hexBytes ("70736274ff" <> emptyTxEntry <> "02100101aa" <> "012001bb" <> "00")
 
     it "write the unsigned transaction without the input scripts and the witness of a signed one" $ do
-      signed <- expectRight $ S.decode (bytesOf (extracted vectors))
+      signed <- expectRight $ S.decode @(Tx 'Btc) (bytesOf (extracted vectors))
       psbt <- psbtOfVector (finalizer vectors)
       (psbtOf signed).unsignedTx `shouldBe` psbt.unsignedTx
 
@@ -590,52 +591,57 @@ bytesSpec vectors =
       isPsbt "{\"tx\": \"0200\"}" `shouldBe` False
 
     it "accept the unsigned transaction after another key of the global map" $
-      decodePsbt (hexBytes ("70736274ff" <> "012001bb" <> emptyTxEntry <> "00"))
+      decodePsbt @'Btc (hexBytes ("70736274ff" <> "012001bb" <> emptyTxEntry <> "00"))
         `shouldBe` Right (Psbt Version0 emptyTx (Map.fromList [(Key 0x20 "", hexBytes "bb")]) [] [])
 
     it "refuse what is not a PSBT" $
-      decodePsbt "{\"tx\": \"0200\"}" `shouldBe` Left "Not a PSBT: the bytes do not start with the magic bytes of BIP 174"
+      decodePsbt @'Btc "{\"tx\": \"0200\"}"
+        `shouldBe` Left "Not a PSBT: the bytes do not start with the magic bytes of BIP 174"
 
     it "refuse a key twice in a map, naming it" $
-      decodePsbt (hexBytes ("70736274ff" <> emptyTxEntry <> "012001aa" <> "012001bb" <> "00"))
+      decodePsbt @'Btc (hexBytes ("70736274ff" <> emptyTxEntry <> "012001aa" <> "012001bb" <> "00"))
         `shouldBe` Left "The global map has the key 0x20 twice"
 
     it "refuse bytes after the last map" $
-      decodePsbt (bytesOf (creator vectors) <> "\0") `shouldBe` Left "Bytes follow the last map"
+      decodePsbt @'Btc (bytesOf (creator vectors) <> "\0") `shouldBe` Left "Bytes follow the last map"
 
     -- Version 1 was never defined
     it "refuse a PSBT of a version other than 0 and 2" $
-      decodePsbt (hexBytes ("70736274ff" <> emptyTxEntry <> "01fb0401000000" <> "00"))
+      decodePsbt @'Btc (hexBytes ("70736274ff" <> emptyTxEntry <> "01fb0401000000" <> "00"))
         `shouldBe` Left "The PSBT is of version 1: only versions 0 and 2 are supported"
 
     -- The length of the first key, 1, written over three bytes
     it "refuse a length that is not in its shortest form" $
-      decodePsbt (hexBytes ("70736274ff" <> "fd0100" <> "000a00000000000000000000" <> "00"))
+      decodePsbt @'Btc (hexBytes ("70736274ff" <> "fd0100" <> "000a00000000000000000000" <> "00"))
         `shouldBe` Left "A length in the global map is not in its shortest form"
 
     -- The PSBT with 0 inputs and 2 outputs of the BIP, without the two
     -- bytes that end its output maps
     it "refuse bytes that end inside a map" $ do
       let withoutOutputs = bytesOf (vectors.valid !! 9)
-      decodePsbt (B.take (B.length withoutOutputs - 2) withoutOutputs) `shouldBe` Left "The PSBT ends inside output 0"
+      decodePsbt @'Btc (B.take (B.length withoutOutputs - 2) withoutOutputs)
+        `shouldBe` Left "The PSBT ends inside output 0"
 
     it "refuse a key of the spec that carries data it should not, naming it" $
-      decodePsbt (bytesOf (vectors.invalid !! 15)) `shouldBe` Left "Input 0: the key 0x03 with the data 00 carries data"
+      decodePsbt @'Btc (bytesOf (vectors.invalid !! 15))
+        `shouldBe` Left "Input 0: the key 0x03 with the data 00 carries data"
 
     it "refuse a derivation key that is not a public key" $
-      decodePsbt (bytesOf (vectors.invalid !! 10)) `shouldSatisfy` either ("is not a public key" `isSuffixOf`) (const False)
+      decodePsbt @'Btc (bytesOf (vectors.invalid !! 10))
+        `shouldSatisfy` either ("is not a public key" `isSuffixOf`) (const False)
 
     it "read the base64 text of a PSBT, with spaces and line breaks around it" $ do
       let v = vectors.valid !! 0
-      (encodePsbt <$> decodePsbtBase64 (" " <> encodeUtf8 (fromMaybe "" v.vecBase64) <> "\n")) `shouldBe` Right (bytesOf v)
+      (encodePsbt <$> decodePsbtBase64 @'Btc (" " <> encodeUtf8 (fromMaybe "" v.vecBase64) <> "\n"))
+        `shouldBe` Right (bytesOf v)
 
     it "write the base64 text the BIP gives" $ do
       let v = vectors.valid !! 0
-      psbt <- psbtOfVector v
+      psbt <- psbtOfVector @'Btc v
       Just (encodePsbtBase64 psbt) `shouldBe` (encodeUtf8 <$> v.vecBase64)
 
     it "refuse text that is not base64" $
-      decodePsbtBase64 "not base64!" `shouldBe` Left "Not the base64 text of a PSBT"
+      decodePsbtBase64 @'Btc "not base64!" `shouldBe` Left "Not the base64 text of a PSBT"
 
 {- Fields -}
 
@@ -659,7 +665,7 @@ fieldsSpec vectors =
         shown records = [(encodeHex (encodeSerial key), derivation) | (key, derivation) <- records]
 
     it "read the derivation records of an input: the public key, the fingerprint of the master key and the path" $ do
-      psbt <- psbtOfVector (updater vectors)
+      psbt <- psbtOfVector @'Btc (updater vectors)
       records <- expectRight $ inputDerivations (inputAt 0 psbt)
       shown records
         `shouldBe` [ (firstKey, Derivation (fingerprintOf "d90c6a4f") "m/0'/0'/0'"),
@@ -667,7 +673,7 @@ fieldsSpec vectors =
                    ]
 
     it "read the derivation records of an output" $ do
-      psbt <- psbtOfVector (updater vectors)
+      psbt <- psbtOfVector @'Btc (updater vectors)
       records <- expectRight $ outputDerivations (outputAt 0 psbt)
       shown records `shouldBe` [("03a9a4c37f5996d3aa25dbac6b570af0650394492942460b354753ed9eeca58771", Derivation (fingerprintOf "d90c6a4f") "m/0'/0'/4'")]
 
@@ -681,8 +687,8 @@ fieldsSpec vectors =
         `shouldBe` [Key 0x02 (hexBytes firstKey)]
 
     it "read the sighash type of an input, when it has one" $ do
-      with <- psbtOfVector (updaterWithSigHash vectors)
-      without <- psbtOfVector (updater vectors)
+      with <- psbtOfVector @'Btc (updaterWithSigHash vectors)
+      without <- psbtOfVector @'Btc (updater vectors)
       mapM sigHashType with.inputs `shouldBe` Right [Just sigHashAll, Just sigHashAll]
       mapM sigHashType without.inputs `shouldBe` Right [Nothing, Nothing]
 
@@ -692,33 +698,33 @@ fieldsSpec vectors =
       Map.keys (deleteSigHashType (insertSigHashType sigHashAll (insertNonWitnessUtxo emptyTx Map.empty))) `shouldBe` [Key 0x00 ""]
 
     it "read the whole previous transaction of an input" $ do
-      psbt <- psbtOfVector (vectors.valid !! 0)
-      parent <- expectRight $ nonWitnessUtxo (inputAt 0 psbt)
+      psbt <- psbtOfVector @'Btc (vectors.valid !! 0)
+      parent <- expectRight $ nonWitnessUtxo @'Btc (inputAt 0 psbt)
       (txHashToHex . txHash <$> parent) `shouldBe` Just "f61b1742ca13176464adb3cb66050c00787bb3a4eead37e985f2df1e37718126"
 
     it "write a previous transaction under the type 0x00" $ do
-      psbt <- psbtOfVector (vectors.valid !! 0)
-      parent <- expectRight $ nonWitnessUtxo (inputAt 0 psbt)
+      psbt <- psbtOfVector @'Btc (vectors.valid !! 0)
+      parent <- expectRight $ nonWitnessUtxo @'Btc (inputAt 0 psbt)
       Map.toList (insertNonWitnessUtxo emptyTx Map.empty) `shouldBe` [(Key 0x00 "", hexBytes "00000000000000000000")]
       nonWitnessUtxo (maybe Map.empty (`insertNonWitnessUtxo` Map.empty) parent) `shouldBe` Right parent
 
     -- The second input of the vector spends 1 BTC at a P2SH address
     it "read the output an input spends when the PSBT has it alone, and write it under the type 0x01" $ do
-      psbt <- psbtOfVector (vectors.valid !! 1)
+      psbt <- psbtOfVector @'Btc (vectors.valid !! 1)
       let coin = TxOut 100000000 (hexBytes "a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")
       mapM witnessUtxo psbt.inputs `shouldBe` Right [Nothing, Just coin]
       Map.toList (insertWitnessUtxo coin Map.empty) `shouldBe` [(Key 0x01 "", hexBytes "00e1f5050000000017a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")]
 
     it "tell an input with partial signatures from one without" $ do
-      partial <- psbtOfVector (vectors.valid !! 4)
-      unsigned <- psbtOfVector (vectors.valid !! 0)
+      partial <- psbtOfVector @'Btc (vectors.valid !! 4)
+      unsigned <- psbtOfVector @'Btc (vectors.valid !! 0)
       hasPartialSignatures (inputAt 0 partial) `shouldBe` True
       hasPartialSignatures (inputAt 0 unsigned) `shouldBe` False
 
     -- The first signer of the BIP signs the first input with SIGHASH_ALL,
     -- the last byte 01 of the signature
     it "read the partial signatures of an input: the public key, and the signature with its sighash byte" $ do
-      psbt <- psbtOfVector (firstSigner vectors)
+      psbt <- psbtOfVector @'Btc (firstSigner vectors)
       records <- expectRight (partialSignatures (inputAt 0 psbt))
       [(encodeHex (encodeSerial key), encodeHex signature) | (key, signature) <- records] `shouldBe` [(firstKey, firstSignature)]
 
@@ -730,7 +736,7 @@ fieldsSpec vectors =
     -- The second input of the updater's PSBT spends a P2SH-P2WSH coin: a
     -- 2-of-2 multisig behind a witness program
     it "read the redeem script and the witness script of an input, and write them under the types 0x04 and 0x05" $ do
-      psbt <- psbtOfVector (updater vectors)
+      psbt <- psbtOfVector @'Btc (updater vectors)
       let redeem = Script [OP_0, opPushData (hexBytes "8c2353173743b595dfb4a07b72ba8e42e3797da74e87fe7d9d7497e3b2028903")]
           witness = Script [OP_2, opPushData (hexBytes "03089dc10c7ac6db54f91329af617333db388cead0c231f723379d1b99030b02dc"), opPushData (hexBytes "023add904f3d6dcf59ddb906b0dee23529b7ffb9ed50e5e86151926860221f0e73"), OP_2, OP_CHECKMULTISIG]
       inputRedeemScript (inputAt 1 psbt) `shouldBe` Right (Just redeem)
@@ -751,7 +757,7 @@ fieldsSpec vectors =
       outputWitnessScript Map.empty `shouldBe` Right Nothing
 
     it "read the final script and witness of a signed input" $ do
-      psbt <- psbtOfVector (finalizer vectors)
+      psbt <- psbtOfVector @'Btc (finalizer vectors)
       let first' = inputAt 0 psbt
           second = inputAt 1 psbt
       finalScriptSig first'
@@ -773,7 +779,7 @@ fieldsSpec vectors =
       Map.toList (insertFinalScriptWitness [hexBytes "aabb", ""] Map.empty) `shouldBe` [(Key 0x08 "", hexBytes "0202aabb00")]
 
     it "read the extended public keys of the global map, with their derivations, and write them under the type 0x01" $ do
-      psbt <- psbtOfVector (vectors.valid !! 7)
+      psbt <- psbtOfVector @'Btc (vectors.valid !! 7)
       let xpub = fromJust $ xPubImport btc "xpub6CpGH79LXVkeiux2ZPWMpEubBrRfgcGCgy2HiagyN6NW3qdioJaqFYyD1fG6LDfxWEhMXJqcDuU5VneKt5UQYUGPa5Mfxdw2D2NArwX5TBm"
           record = (xpub, Derivation (fingerprintOf "27569c50") "m/49'/0'/0'")
       xpubRecords btc psbt.globals `shouldBe` Right [record]
@@ -783,7 +789,7 @@ fieldsSpec vectors =
 
     -- The two keys of the vector are of the test network
     it "leave aside the extended public keys of another network" $ do
-      psbt <- psbtOfVector (vectors.valid !! 5)
+      psbt <- psbtOfVector @'Btc (vectors.valid !! 5)
       let tpub txt = fromJust $ xPubImport btcTest txt
       xpubRecords btc psbt.globals `shouldBe` Right []
       xpubRecords btcTest psbt.globals
@@ -980,7 +986,7 @@ data Complex n = Complex
     finalTx :: Tx n
   }
 
-instance Json.FromJSON (Complex n) where
+instance (KnownNetwork n) => Json.FromJSON (Complex n) where
   parseJSON = Json.withObject "complex" $ \o ->
     Complex
       <$> psbtAt o "initial_psbt"
@@ -1211,7 +1217,7 @@ coreComplexSpec =
 -- signs it without finalizing, and Bitcoin Core combines, finalizes and
 -- extracts. The transaction pays almost all of the change in fees, which
 -- does not matter, since it is never sent.
-complexOfNode :: Node -> IO (Complex n)
+complexOfNode :: (KnownNetwork n) => Node -> IO (Complex n)
 complexOfNode node = do
   _ <- rpc node "createwallet" [Json.String "miner"]
   miner <- text =<< walletRpc node "miner" "getnewaddress" []
@@ -1332,7 +1338,7 @@ firstText v =
     first' : _ -> text first'
     [] -> fail "An empty list"
 
-fromBase64 :: Text -> IO (Psbt n)
+fromBase64 :: (KnownNetwork n) => Text -> IO (Psbt n)
 fromBase64 = either fail return . decodePsbtBase64 . encodeUtf8
 
 toBase64 :: Psbt n -> Text
@@ -1352,7 +1358,7 @@ data Core32 n = Core32
     extractedTx :: Tx n
   }
 
-instance Json.FromJSON (Core32 n) where
+instance (KnownNetwork n) => Json.FromJSON (Core32 n) where
   parseJSON = Json.withObject "core32" $ \o ->
     Core32
       <$> psbtAt o "prepared_v0"
@@ -1402,7 +1408,7 @@ signerChecksSpec =
         public = derivePublicKey secret
         otherPublic = compressedKey secretTwo
         (psbt, _) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
-        parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
+        parent = fromJust (either (const Nothing) id (nonWitnessUtxo @'Btc (inputAt 0 psbt)))
         coin = firstOf "the outputs of the parent" parent.outputs
         withInput m = withInputs [m] psbt
         signer = keySigner secret.key
@@ -1427,7 +1433,7 @@ signerChecksSpec =
       let claiming = insertWitnessUtxo (TxOut 1 coin.script) (insertNonWitnessUtxo parent Map.empty)
       (signatureCount =<< signed (insertWitnessUtxo coin (insertNonWitnessUtxo parent Map.empty))) `shouldBe` Right 1
       (signatureCount =<< signed claiming) `shouldBe` Right 1
-      inputCoins (withInput claiming) `shouldBe` Right [Just (InputCoin (TxOut 200000000 coin.script) True)]
+      inputCoins @'Btc (withInput claiming) `shouldBe` Right [Just (InputCoin (TxOut 200000000 coin.script) True)]
 
     it "refuses a sighash type no node accepts, and one whose fork id flag does not fit the network" $ do
       signed (insertSigHashType 0 (insertNonWitnessUtxo parent Map.empty)) `shouldBe` Left "Input 0: the sighash type 0 is not one a node accepts"
@@ -1500,7 +1506,7 @@ signerChecksSpec =
             msScript = either error id (encodeOutput ms)
             wrongScript = either error id (encodeOutput (PayMulSig [otherPublic, public] 1))
             (p2sh, _) = spendingPsbt (either error id (toP2SH msScript))
-            p2shParent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 p2sh)))
+            p2shParent = fromJust (either (const Nothing) id (nonWitnessUtxo @'Btc (inputAt 0 p2sh)))
             p2shInput m = withInputs [recordOf public (insertNonWitnessUtxo p2shParent m)] p2sh
         (signatureCount =<< signPsbt @'Btc signer (p2shInput (insertInputRedeemScript msScript Map.empty)))
           `shouldBe` Right 1
@@ -1545,7 +1551,7 @@ signerChecksSpec =
       let ms = PayMulSig [public, otherPublic] 1
           msScript = either error id (encodeOutput ms)
           (p2sh, p2shCoins) = spendingPsbt (either error id (toP2SH msScript))
-          p2shParent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 p2sh)))
+          p2shParent = fromJust (either (const Nothing) id (nonWitnessUtxo @'Btc (inputAt 0 p2sh)))
           p2shFields = withInputs [insertInputRedeemScript msScript (insertNonWitnessUtxo p2shParent Map.empty)] p2sh
       s <- expectRight (signPsbt @'Btc signer p2shFields)
       signatureCount s `shouldBe` Right 1
@@ -1627,11 +1633,11 @@ musig2Spec vectors =
   describe "The MuSig2 fields of BIP 373" $ do
     describe "the invalid PSBTs are refused, each for its reason" $
       forM_ (zip vectors.refused371 refusals373) $ \(v, reason) ->
-        it v.vecCase $ decodePsbt (bytesOf v) `shouldSatisfy` either (reason `isSuffixOf`) (const False)
+        it v.vecCase $ decodePsbt @'Btc (bytesOf v) `shouldSatisfy` either (reason `isSuffixOf`) (const False)
 
     describe "the valid PSBTs are read, and written back byte for byte" $
       forM_ vectors.accepted371 $ \v ->
-        it v.vecCase $ (encodePsbt <$> decodePsbt (bytesOf v)) `shouldBe` Right (bytesOf v)
+        it v.vecCase $ (encodePsbt <$> decodePsbt @'Btc (bytesOf v)) `shouldBe` Right (bytesOf v)
 
     it "there are 10 invalid PSBTs and 14 valid ones" $
       (length vectors.refused371, length vectors.accepted371) `shouldBe` (10, 14)
@@ -1641,9 +1647,9 @@ musig2Spec vectors =
     -- is no point of the curve.
     it "reads participant keys that are compressed public keys, as many as there are, on an input and on an output" $
       forM_ ["00", "21" <> aPoint, "42" <> aPoint <> aPoint] $ \value -> do
-        (encodePsbt <$> decodePsbt (tinyPsbt "" ("221a" <> aPoint <> value) ""))
+        (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" ("221a" <> aPoint <> value) ""))
           `shouldBe` Right (tinyPsbt "" ("221a" <> aPoint <> value) "")
-        (encodePsbt <$> decodePsbt (tinyPsbt "" "" ("2208" <> aPoint <> value)))
+        (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" "" ("2208" <> aPoint <> value)))
           `shouldBe` Right (tinyPsbt "" "" ("2208" <> aPoint <> value))
 
     it "refuses participant keys that are not whole compressed public keys on the curve" $ do
@@ -1652,9 +1658,9 @@ musig2Spec vectors =
               [ what <> ": the value of the key 0x1a with the data " <> T.unpack aPoint,
                 " is not a list of compressed public keys"
               ]
-      decodePsbt (tinyPsbt "" ("221a" <> aPoint <> "22" <> aPoint <> "00") "") `shouldBe` refusal "Input 0"
-      decodePsbt (tinyPsbt "" ("221a" <> aPoint <> "21" <> notAPoint) "") `shouldBe` refusal "Input 0"
-      decodePsbt (tinyPsbt "" ("221a" <> notAPoint <> "00") "")
+      decodePsbt @'Btc (tinyPsbt "" ("221a" <> aPoint <> "22" <> aPoint <> "00") "") `shouldBe` refusal "Input 0"
+      decodePsbt @'Btc (tinyPsbt "" ("221a" <> aPoint <> "21" <> notAPoint) "") `shouldBe` refusal "Input 0"
+      decodePsbt @'Btc (tinyPsbt "" ("221a" <> notAPoint <> "00") "")
         `shouldBe` Left
           ("Input 0: the key 0x1a with the data " <> T.unpack notAPoint <> " is not a compressed public key")
 
@@ -1664,7 +1670,7 @@ musig2Spec vectors =
       let generator =
             "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798\
             \483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
-      decodePsbt (tinyPsbt "" ("421a" <> generator <> "00") "")
+      decodePsbt @'Btc (tinyPsbt "" ("421a" <> generator <> "00") "")
         `shouldSatisfy` either ("is not a compressed public key" `isSuffixOf`) (const False)
 
     -- The key is the type, a participant key and an aggregate key, 67 bytes
@@ -1681,7 +1687,7 @@ musig2Spec vectors =
               "631c" <> aPoint <> aPoint <> leafHash' <> partial
             ]
       forM_ entries $ \entry ->
-        (encodePsbt <$> decodePsbt (tinyPsbt "" entry "")) `shouldBe` Right (tinyPsbt "" entry "")
+        (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" entry "")) `shouldBe` Right (tinyPsbt "" entry "")
 
     it
       "refuses a public nonce or a partial signature under a \
@@ -1689,7 +1695,7 @@ musig2Spec vectors =
       $ do
         let nonce = "42" <> T.replicate 66 "ab"
             refusedWith entry =
-              decodePsbt (tinyPsbt "" entry "")
+              decodePsbt @'Btc (tinyPsbt "" entry "")
                 `shouldSatisfy` either (noSignerKey `isSuffixOf`) (const False)
             noSignerKey = "is not a participant key and an aggregate key, with a leaf hash or none"
         refusedWith ("431b" <> notAPoint <> aPoint <> nonce)
@@ -1698,9 +1704,9 @@ musig2Spec vectors =
         refusedWith ("431c" <> aPoint <> notAPoint <> "20" <> T.replicate 32 "ab")
 
     it "refuses a public nonce that has not 66 bytes, and a partial signature that has not 32" $ do
-      decodePsbt (tinyPsbt "" ("431b" <> aPoint <> aPoint <> "41" <> T.replicate 65 "ab") "")
+      decodePsbt @'Btc (tinyPsbt "" ("431b" <> aPoint <> aPoint <> "41" <> T.replicate 65 "ab") "")
         `shouldSatisfy` either ("is not a public nonce of 66 bytes" `isSuffixOf`) (const False)
-      decodePsbt (tinyPsbt "" ("431c" <> aPoint <> aPoint <> "21" <> T.replicate 33 "ab") "")
+      decodePsbt @'Btc (tinyPsbt "" ("431c" <> aPoint <> aPoint <> "21" <> T.replicate 33 "ab") "")
         `shouldSatisfy` either ("is not a partial signature of 32 bytes" `isSuffixOf`) (const False)
 
 taprootSpec :: Vectors371 -> Spec
@@ -1708,13 +1714,13 @@ taprootSpec vectors =
   describe "The Taproot fields of BIP 371" $ do
     describe "the invalid PSBTs are refused, each for its reason" $
       forM_ (zip vectors.refused371 refusals371) $ \(v, reason) ->
-        it v.vecCase $ decodePsbt (bytesOf v) `shouldSatisfy` either (reason `isSuffixOf`) (const False)
+        it v.vecCase $ decodePsbt @'Btc (bytesOf v) `shouldSatisfy` either (reason `isSuffixOf`) (const False)
 
     describe "the valid PSBTs are read, and written back byte for byte" $
       forM_ vectors.accepted371 $ \v ->
-        it v.vecCase $ (encodePsbt <$> decodePsbt (bytesOf v)) `shouldBe` Right (bytesOf v)
+        it v.vecCase $ (encodePsbt <$> decodePsbt @'Btc (bytesOf v)) `shouldBe` Right (bytesOf v)
 
-    let vectorAt i = psbtOfVector (vectors.accepted371 !! i)
+    let vectorAt i = psbtOfVector @'Btc (vectors.accepted371 !! i)
         xOnly txt = fromJust (importXOnlyPubKey (hexBytes txt))
         digest txt = fromJust (digestFromByteString (hexBytes txt)) :: Digest SHA256
         keyScript txt = Script [opPushData (hexBytes txt), OP_CHECKSIG]
@@ -1978,49 +1984,56 @@ decoderChecksSpec :: Spec
 decoderChecksSpec =
   describe "What the decoder refuses, as Bitcoin Core 32.1 does" $ do
     it "reads the small PSBT that the cases below add one entry to, in both versions" $ do
-      (encodePsbt <$> decodePsbt (tinyPsbt "" "" "")) `shouldBe` Right (tinyPsbt "" "" "")
-      (encodePsbt <$> decodePsbt (tinyPsbt2 "")) `shouldBe` Right (tinyPsbt2 "")
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" "" "")) `shouldBe` Right (tinyPsbt "" "" "")
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt2 "")) `shouldBe` Right (tinyPsbt2 "")
 
     -- The type of a key is a compact size integer. fd0000 is 0, and fd0200
     -- is 2, over three bytes where one is enough.
     it "refuses a key whose type is not in its shortest form" $ do
-      decodePsbt (tinyPsbt "03fd000001aa" "" "") `shouldBe` Left "The global map has a key whose type is not in its shortest form"
-      decodePsbt (tinyPsbt "" "03fd020001aa" "") `shouldBe` Left "Input 0 has a key whose type is not in its shortest form"
-      decodePsbt (tinyPsbt "" "" "09ff010000000000000001aa") `shouldBe` Left "Output 0 has a key whose type is not in its shortest form"
+      decodePsbt @'Btc (tinyPsbt "03fd000001aa" "" "")
+        `shouldBe` Left "The global map has a key whose type is not in its shortest form"
+      decodePsbt @'Btc (tinyPsbt "" "03fd020001aa" "")
+        `shouldBe` Left "Input 0 has a key whose type is not in its shortest form"
+      decodePsbt @'Btc (tinyPsbt "" "" "09ff010000000000000001aa")
+        `shouldBe` Left "Output 0 has a key whose type is not in its shortest form"
 
     -- fe announces a type of four more bytes, and the key has one more
     it "refuses a key that ends inside its type" $
-      decodePsbt (tinyPsbt "" "02fe0101aa" "") `shouldBe` Left "Input 0 has a key that ends inside its type"
+      decodePsbt @'Btc (tinyPsbt "" "02fe0101aa" "") `shouldBe` Left "Input 0 has a key that ends inside its type"
 
     -- Bitcoin Core reads no compact size above 0x02000000. fe00000003 is
     -- 0x03000000, and ff0000000001000000 is 2^32.
     it "refuses a key whose type is above the largest compact size Bitcoin Core reads" $ do
-      decodePsbt (tinyPsbt "" "05fe0000000301aa" "") `shouldBe` Left "Input 0 has a key whose type is beyond any type"
-      decodePsbt (tinyPsbt "" "09ff000000000100000001aa" "") `shouldBe` Left "Input 0 has a key whose type is beyond any type"
+      decodePsbt @'Btc (tinyPsbt "" "05fe0000000301aa" "")
+        `shouldBe` Left "Input 0 has a key whose type is beyond any type"
+      decodePsbt @'Btc (tinyPsbt "" "09ff000000000100000001aa" "")
+        `shouldBe` Left "Input 0 has a key whose type is beyond any type"
 
     -- fdfd00 is the type 253 and fe00000002 the type 0x02000000, both in
     -- their shortest form
     it "reads a key whose type takes three or five bytes, and writes it back" $ do
-      (encodePsbt <$> decodePsbt (tinyPsbt "" "03fdfd0001aa" "")) `shouldBe` Right (tinyPsbt "" "03fdfd0001aa" "")
-      (encodePsbt <$> decodePsbt (tinyPsbt "" "05fe0000000201aa" "")) `shouldBe` Right (tinyPsbt "" "05fe0000000201aa" "")
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" "03fdfd0001aa" ""))
+        `shouldBe` Right (tinyPsbt "" "03fdfd0001aa" "")
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" "05fe0000000201aa" ""))
+        `shouldBe` Right (tinyPsbt "" "05fe0000000201aa" "")
 
     -- The key is the type 0x02 and 33 bytes, 34 in all (0x22). The value is
     -- a signature of nine bytes, the smallest BIP 66 allows, with SIGHASH_ALL.
     it "refuses a partial signature under a key that is not a point of the curve" $
-      decodePsbt (tinyPsbt "" ("2202" <> notAPoint <> "09300602010102010101") "")
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> notAPoint <> "09300602010102010101") "")
         `shouldBe` Left ("Input 0: the key 0x02 with the data " <> T.unpack notAPoint <> " is not a public key")
 
     it "reads a partial signature that is in the encoding of BIP 66 with a defined sighash byte" $
-      (encodePsbt <$> decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "09300602010102010101") ""))
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "09300602010102010101") ""))
         `shouldBe` Right (tinyPsbt "" ("2202" <> aPoint <> "09300602010102010101") "")
 
     -- "garbage" in ASCII, then no value at all, then the signature above
     -- with the sighash byte 0x04, which no node accepts
     it "refuses a partial signature that is not in the encoding of BIP 66, or whose sighash byte is not defined" $ do
       let refusal = Left ("Input 0: the value of the key 0x02 with the data " <> T.unpack aPoint <> " is not a signature in the encoding of BIP 66 with a defined sighash byte")
-      decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "0767617262616765") "") `shouldBe` refusal
-      decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "00") "") `shouldBe` refusal
-      decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "09300602010102010104") "") `shouldBe` refusal
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "0767617262616765") "") `shouldBe` refusal
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "00") "") `shouldBe` refusal
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "09300602010102010104") "") `shouldBe` refusal
 
     -- Each value ends with the sighash byte 0x01, which is defined, and
     -- breaks one rule of BIP 66: bytes that are no DER at all, a length
@@ -2028,16 +2041,16 @@ decoderChecksSpec =
     -- is negative (0x80), and an R with a zero byte it does not need (0001)
     it "refuses a partial signature with a defined sighash byte that breaks a rule of BIP 66" $ do
       let refusal = Left ("Input 0: the value of the key 0x02 with the data " <> T.unpack aPoint <> " is not a signature in the encoding of BIP 66 with a defined sighash byte")
-      decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "0aaabbccddeeff00112201") "") `shouldBe` refusal
-      decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "09300702010102010101") "") `shouldBe` refusal
-      decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "09300602018002010101") "") `shouldBe` refusal
-      decodePsbt (tinyPsbt "" ("2202" <> aPoint <> "0a30070202000102010101") "") `shouldBe` refusal
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "0aaabbccddeeff00112201") "") `shouldBe` refusal
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "09300702010102010101") "") `shouldBe` refusal
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "09300602018002010101") "") `shouldBe` refusal
+      decodePsbt @'Btc (tinyPsbt "" ("2202" <> aPoint <> "0a30070202000102010101") "") `shouldBe` refusal
 
     -- The value is the fingerprint d90c6a4f and the path m/0'
     it "refuses a derivation record under a key that is not a point of the curve, on an input and on an output" $ do
-      decodePsbt (tinyPsbt "" ("2206" <> notAPoint <> "08d90c6a4f00000080") "")
+      decodePsbt @'Btc (tinyPsbt "" ("2206" <> notAPoint <> "08d90c6a4f00000080") "")
         `shouldBe` Left ("Input 0: the key 0x06 with the data " <> T.unpack notAPoint <> " is not a public key")
-      decodePsbt (tinyPsbt "" "" ("2202" <> notAPoint <> "08d90c6a4f00000080"))
+      decodePsbt @'Btc (tinyPsbt "" "" ("2202" <> notAPoint <> "08d90c6a4f00000080"))
         `shouldBe` Left ("Output 0: the key 0x02 with the data " <> T.unpack notAPoint <> " is not a public key")
 
     -- BIP 32: a master key has depth 0, no parent fingerprint and the child
@@ -2046,9 +2059,9 @@ decoderChecksSpec =
     it "refuses an extended public key of depth 0 that has a child number or a parent fingerprint" $ do
       let xpubWith parent child =
             "4f01" <> "0488b21e" <> "00" <> parent <> child <> T.replicate 32 "00" <> aPoint <> "04d90c6a4f"
-      decodePsbt (tinyPsbt (xpubWith "00000000" "00000001") "" "")
+      decodePsbt @'Btc (tinyPsbt (xpubWith "00000000" "00000001") "" "")
         `shouldSatisfy` either ("is not an extended public key" `isSuffixOf`) (const False)
-      decodePsbt (tinyPsbt (xpubWith "00000001" "00000000") "" "")
+      decodePsbt @'Btc (tinyPsbt (xpubWith "00000001" "00000000") "" "")
         `shouldSatisfy` either ("is not an extended public key" `isSuffixOf`) (const False)
 
     -- BIP 174 gives a redeem script and a witness script as bytes, and
@@ -2061,15 +2074,16 @@ decoderChecksSpec =
               tinyPsbt "" "" "0101014c"
             ]
       forM_ withScript $ \bytes ->
-        (encodePsbt <$> decodePsbt bytes) `shouldBe` Right bytes
-      (inputRedeemScript . inputAt 0 <$> decodePsbt (tinyPsbt "" "0104014c" ""))
+        (encodePsbt <$> decodePsbt @'Btc bytes) `shouldBe` Right bytes
+      (inputRedeemScript . inputAt 0 <$> decodePsbt @'Btc (tinyPsbt "" "0104014c" ""))
         `shouldBe` Right (Left "The redeem script is not a script: it does not decode")
 
     -- One leaf at depth 0 of the leaf version 0xc0, whose script of one
     -- byte is 4c: four bytes in all
     it "reads a script tree whose leaf script is no list of opcodes" $ do
-      (encodePsbt <$> decodePsbt (tinyPsbt "" "" "01060400c0014c")) `shouldBe` Right (tinyPsbt "" "" "01060400c0014c")
-      (outputTapTree . outputAt 0 <$> decodePsbt (tinyPsbt "" "" "01060400c0014c"))
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" "" "01060400c0014c"))
+        `shouldBe` Right (tinyPsbt "" "" "01060400c0014c")
+      (outputTapTree . outputAt 0 <$> decodePsbt @'Btc (tinyPsbt "" "" "01060400c0014c"))
         `shouldBe` Right (Left "The script tree has a leaf whose script is not a script: it does not decode")
 
     -- The key is the type and the hash of the empty string by the
@@ -2084,7 +2098,7 @@ decoderChecksSpec =
 
     it "reads a hash preimage under its hash, for RIPEMD160, SHA256, HASH160 and HASH256" $
       forM_ preimageKeys $ \(start, hash) ->
-        (encodePsbt <$> decodePsbt (tinyPsbt "" (start <> hash <> "00") ""))
+        (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" (start <> hash <> "00") ""))
           `shouldBe` Right (tinyPsbt "" (start <> hash <> "00") "")
 
     -- BIP 174: the preimage "must equal the key when run through" the
@@ -2096,21 +2110,21 @@ decoderChecksSpec =
               [ "Input 0: the value of the key 0x" <> t <> " with the data " <> T.unpack hash,
                 " is not the preimage of the hash in its key"
               ]
-      decodePsbt (tinyPsbt "" ("150a" <> ripemd160OfEmpty <> "0100") "") `shouldBe` refusal "0a" ripemd160OfEmpty
-      decodePsbt (tinyPsbt "" ("210b" <> sha256OfEmpty <> "0100") "") `shouldBe` refusal "0b" sha256OfEmpty
-      decodePsbt (tinyPsbt "" ("150c" <> hash160OfEmpty <> "0100") "") `shouldBe` refusal "0c" hash160OfEmpty
-      decodePsbt (tinyPsbt "" ("210d" <> hash256OfEmpty <> "0100") "") `shouldBe` refusal "0d" hash256OfEmpty
+      decodePsbt @'Btc (tinyPsbt "" ("150a" <> ripemd160OfEmpty <> "0100") "") `shouldBe` refusal "0a" ripemd160OfEmpty
+      decodePsbt @'Btc (tinyPsbt "" ("210b" <> sha256OfEmpty <> "0100") "") `shouldBe` refusal "0b" sha256OfEmpty
+      decodePsbt @'Btc (tinyPsbt "" ("150c" <> hash160OfEmpty <> "0100") "") `shouldBe` refusal "0c" hash160OfEmpty
+      decodePsbt @'Btc (tinyPsbt "" ("210d" <> hash256OfEmpty <> "0100") "") `shouldBe` refusal "0d" hash256OfEmpty
 
     -- RIPEMD160 and HASH160 give 20 bytes, SHA256 and HASH256 give 32. Each
     -- key here has 5 bytes of data.
     it "refuses a hash preimage whose key is not a hash of the size of its algorithm" $ do
-      decodePsbt (tinyPsbt "" "060a11111111110100" "")
+      decodePsbt @'Btc (tinyPsbt "" "060a11111111110100" "")
         `shouldBe` Left "Input 0: the key 0x0a with the data 1111111111 is not a hash of 20 bytes"
-      decodePsbt (tinyPsbt "" "060b11111111110100" "")
+      decodePsbt @'Btc (tinyPsbt "" "060b11111111110100" "")
         `shouldBe` Left "Input 0: the key 0x0b with the data 1111111111 is not a hash of 32 bytes"
-      decodePsbt (tinyPsbt "" "060c11111111110100" "")
+      decodePsbt @'Btc (tinyPsbt "" "060c11111111110100" "")
         `shouldBe` Left "Input 0: the key 0x0c with the data 1111111111 is not a hash of 20 bytes"
-      decodePsbt (tinyPsbt "" "060d11111111110100" "")
+      decodePsbt @'Btc (tinyPsbt "" "060d11111111110100" "")
         `shouldBe` Left "Input 0: the key 0x0d with the data 1111111111 is not a hash of 32 bytes"
 
     -- BIP 371 gives a signature as 64 or 65 bytes, and Bitcoin Core reads
@@ -2122,25 +2136,29 @@ decoderChecksSpec =
       forM_ ["00", "04"] $ \lastByte -> do
         let keyPath = "0113" <> "41" <> T.replicate 64 "ab" <> lastByte
             scriptPath = "4114" <> T.replicate 64 "22" <> "41" <> T.replicate 64 "ab" <> lastByte
-        (encodePsbt <$> decodePsbt (tinyPsbt "" keyPath "")) `shouldBe` Right (tinyPsbt "" keyPath "")
-        (encodePsbt <$> decodePsbt (tinyPsbt "" scriptPath "")) `shouldBe` Right (tinyPsbt "" scriptPath "")
+        (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" keyPath "")) `shouldBe` Right (tinyPsbt "" keyPath "")
+        (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" scriptPath "")) `shouldBe` Right (tinyPsbt "" scriptPath "")
 
     -- The key is the type 0x01 and the 78 bytes of an extended key, 79 in
     -- all (0x4f): the version 0488b21e, depth 0, no parent, index 0, a chain
     -- code of zeros, and the public key
     it "refuses an extended public key whose key is not a point of the curve" $ do
       let xpubWith key = "4f01" <> "0488b21e" <> "00" <> "00000000" <> "00000000" <> T.replicate 32 "00" <> key <> "04d90c6a4f"
-      (encodePsbt <$> decodePsbt (tinyPsbt (xpubWith aPoint) "" "")) `shouldBe` Right (tinyPsbt (xpubWith aPoint) "" "")
-      decodePsbt (tinyPsbt (xpubWith notAPoint) "" "") `shouldSatisfy` either ("is not an extended public key" `isSuffixOf`) (const False)
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt (xpubWith aPoint) "" ""))
+        `shouldBe` Right (tinyPsbt (xpubWith aPoint) "" "")
+      decodePsbt @'Btc (tinyPsbt (xpubWith notAPoint) "" "")
+        `shouldSatisfy` either ("is not an extended public key" `isSuffixOf`) (const False)
 
     -- 0x3d is the 61 bytes of the transaction
     it "refuses a previous transaction that is not the one the input spends, in both versions" $ do
-      decodePsbt (tinyPsbt "" ("01003d" <> anotherTx) "") `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
-      decodePsbt (tinyPsbt2 ("01003d" <> anotherTx)) `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
+      decodePsbt @'Btc (tinyPsbt "" ("01003d" <> anotherTx) "")
+        `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
+      decodePsbt @'Btc (tinyPsbt2 ("01003d" <> anotherTx))
+        `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
 
     -- Three bytes, where the key 0x00 of an input takes a transaction
     it "refuses a previous transaction that is no transaction" $
-      decodePsbt (tinyPsbt "" "010003aabbcc" "")
+      decodePsbt @'Btc (tinyPsbt "" "010003aabbcc" "")
         `shouldBe` Left "Input 0: the value of the key 0x00 is not a transaction: it does not decode"
 
     -- The 61 bytes of this previous transaction also read as an output: an
@@ -2156,12 +2174,12 @@ decoderChecksSpec =
             ("0200000001" <> "5e6b619005c24d872baa2295cf2a10dacabe8bc7dd196e10f51adb62fe1f2056" <> "00000000")
               <> ("00" <> "ffffffff" <> "01" <> "e803000000000000" <> "160014" <> T.replicate 20 "11" <> "00000000")
           psbt = hexBytes ("70736274ff" <> "010052" <> spending <> "00" <> "01003d" <> previous <> "00" <> "00")
-      (encodePsbt <$> decodePsbt psbt) `shouldBe` Right psbt
+      (encodePsbt <$> decodePsbt @'Btc psbt) `shouldBe` Right psbt
 
     -- Bitcoin Cash Node writes the coin of an input under the key 0x00, as
     -- an output, and has no previous transaction in a PSBT
     it "refuses a PSBT to which Bitcoin Cash Node gave a coin, and says that the coin is in the form of that node" $
-      decodePsbt cashNodePsbt
+      decodePsbt @'Btc cashNodePsbt
         `shouldBe` Left
           "Input 0: the value of the key 0x00 is an output, the form of Bitcoin Cash Node, \
           \and not the previous transaction of BIP 174"
@@ -2170,40 +2188,52 @@ decoderChecksSpec =
     -- 129 (0x81), one leaf alone at depth 1, and three leaves at depth 1.
     -- 0x25 is the 37 bytes of a leaf, 0x6f the 111 bytes of three.
     it "refuses a script tree that is empty, has an odd leaf version, a leaf deeper than 128, or leaves that make no tree" $ do
-      decodePsbt (tinyPsbt "" "" "010600") `shouldBe` Left "Output 0: the value of the key 0x06 is an empty script tree"
-      decodePsbt (tinyPsbt "" "" ("010625" <> treeLeaf "00" "c1")) `shouldBe` Left "Output 0: the value of the key 0x06 has a leaf with an odd leaf version"
-      decodePsbt (tinyPsbt "" "" ("010625" <> treeLeaf "81" "c0")) `shouldBe` Left "Output 0: the value of the key 0x06 has a leaf deeper than 128"
-      decodePsbt (tinyPsbt "" "" ("010625" <> treeLeaf "01" "c0")) `shouldBe` Left "Output 0: the value of the key 0x06 is not a whole script tree"
-      decodePsbt (tinyPsbt "" "" ("01066f" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0")) `shouldBe` Left "Output 0: the value of the key 0x06 is not a whole script tree"
+      decodePsbt @'Btc (tinyPsbt "" "" "010600")
+        `shouldBe` Left "Output 0: the value of the key 0x06 is an empty script tree"
+      decodePsbt @'Btc (tinyPsbt "" "" ("010625" <> treeLeaf "00" "c1"))
+        `shouldBe` Left "Output 0: the value of the key 0x06 has a leaf with an odd leaf version"
+      decodePsbt @'Btc (tinyPsbt "" "" ("010625" <> treeLeaf "81" "c0"))
+        `shouldBe` Left "Output 0: the value of the key 0x06 has a leaf deeper than 128"
+      decodePsbt @'Btc (tinyPsbt "" "" ("010625" <> treeLeaf "01" "c0"))
+        `shouldBe` Left "Output 0: the value of the key 0x06 is not a whole script tree"
+      decodePsbt @'Btc (tinyPsbt "" "" ("01066f" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0"))
+        `shouldBe` Left "Output 0: the value of the key 0x06 is not a whole script tree"
 
     it "reads a script tree of one leaf at depth 0, and one of two leaves at depth 1" $ do
-      (encodePsbt <$> decodePsbt (tinyPsbt "" "" ("010625" <> treeLeaf "00" "c0"))) `shouldBe` Right (tinyPsbt "" "" ("010625" <> treeLeaf "00" "c0"))
-      (encodePsbt <$> decodePsbt (tinyPsbt "" "" ("01064a" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0"))) `shouldBe` Right (tinyPsbt "" "" ("01064a" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0"))
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" "" ("010625" <> treeLeaf "00" "c0")))
+        `shouldBe` Right (tinyPsbt "" "" ("010625" <> treeLeaf "00" "c0"))
+      (encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" "" ("01064a" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0")))
+        `shouldBe` Right (tinyPsbt "" "" ("01064a" <> treeLeaf "01" "c0" <> treeLeaf "01" "c0"))
 
     -- The length 1 of the value "aa", over five bytes and over nine
     it "refuses a length written over five or nine bytes that is not in its shortest form" $ do
-      decodePsbt (hexBytes ("70736274ff" <> emptyTxEntry <> "0120" <> "fe01000000" <> "aa" <> "00")) `shouldBe` Left "A length in the global map is not in its shortest form"
-      decodePsbt (hexBytes ("70736274ff" <> emptyTxEntry <> "0120" <> "ff0100000000000000" <> "aa" <> "00")) `shouldBe` Left "A length in the global map is not in its shortest form"
+      decodePsbt @'Btc (hexBytes ("70736274ff" <> emptyTxEntry <> "0120" <> "fe01000000" <> "aa" <> "00"))
+        `shouldBe` Left "A length in the global map is not in its shortest form"
+      decodePsbt @'Btc (hexBytes ("70736274ff" <> emptyTxEntry <> "0120" <> "ff0100000000000000" <> "aa" <> "00"))
+        `shouldBe` Left "A length in the global map is not in its shortest form"
 
     -- The key is the type 0x15 and a control block of 33 bytes plus 32 per
     -- node. 128 nodes make 4,130 bytes with the type (fd2210), and 129 make
     -- 4,162 (fd4210). The value is a script of 34 bytes and the leaf version.
     it "refuses a control block of 129 nodes, and reads one of 128" $ do
       let leafEntry nodes len = len <> "15" <> "c0" <> T.replicate 32 "22" <> T.replicate (32 * nodes) "33" <> "23" <> "20" <> T.replicate 32 "22" <> "ac" <> "c0"
-      (B.length . encodePsbt <$> decodePsbt (tinyPsbt "" (leafEntry 128 "fd2210") "")) `shouldBe` Right (B.length (tinyPsbt "" (leafEntry 128 "fd2210") ""))
-      decodePsbt (tinyPsbt "" (leafEntry 129 "fd4210") "") `shouldSatisfy` either ("is not a control block" `isSuffixOf`) (const False)
+      (B.length . encodePsbt <$> decodePsbt @'Btc (tinyPsbt "" (leafEntry 128 "fd2210") ""))
+        `shouldBe` Right (B.length (tinyPsbt "" (leafEntry 128 "fd2210") ""))
+      decodePsbt @'Btc (tinyPsbt "" (leafEntry 129 "fd4210") "")
+        `shouldSatisfy` either ("is not a control block" `isSuffixOf`) (const False)
 
     -- An extended key of depth 0 has no path. The value is the fingerprint
     -- and the one index 0'.
     it "refuses an extended public key of depth 0 with a path of one index" $ do
       let xpub = "4f01" <> "0488b21e" <> "00" <> "00000000" <> "00000000" <> T.replicate 32 "00" <> aPoint <> "08d90c6a4f00000080"
-      decodePsbt (tinyPsbt xpub "" "") `shouldSatisfy` either ("has a path that is not as deep as the key" `isSuffixOf`) (const False)
+      decodePsbt @'Btc (tinyPsbt xpub "" "")
+        `shouldSatisfy` either ("has a path that is not as deep as the key" `isSuffixOf`) (const False)
 
     -- Two entries with the same key: the type 0x20 and 1,000 bytes of 0xab,
     -- 1,001 in all (fde903)
     it "names at most 40 bytes of the data of a key in a refusal, then its length" $ do
       let entry = "fde903" <> "20" <> T.replicate 1000 "ab" <> "00"
-      decodePsbt (tinyPsbt (entry <> entry) "" "")
+      decodePsbt @'Btc (tinyPsbt (entry <> entry) "" "")
         `shouldBe` Left ("The global map has the key 0x20 with the data " <> concat (replicate 40 "ab") <> "… (1000 bytes) twice")
 
 {- What the signer and the finalizer sign, and what they leave alone -}
@@ -2238,7 +2268,7 @@ signerScopeSpec =
         ownScript = encodeSerial (PayPKHash (addressHash (encodeSerial public)))
         otherScript = encodeSerial (PayPKHash (addressHash (encodeSerial otherPublic)))
         (psbt, _) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
-        parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
+        parent = fromJust (either (const Nothing) id (nonWitnessUtxo @'Btc (inputAt 0 psbt)))
         coin = firstOf "the outputs of the parent" parent.outputs
         signatureCounts = mapM (fmap length . partialSignatures) . (.inputs)
 
@@ -2394,7 +2424,7 @@ signerScopeSpec =
         let both = spendingTwo ownScript theirTaproot
             entry = Map.insert (Key keyType (hexBytes keyData)) (hexBytes value)
             withEntry = withInputs [inputAt 0 both, entry (inputAt 1 both)] both
-        decodePsbt (encodePsbt withEntry) `shouldBe` Right withEntry
+        decodePsbt @'Btc (encodePsbt withEntry) `shouldBe` Right withEntry
         signed <- expectRight (signPsbt @'Btc signer withEntry)
         signatureCounts signed `shouldBe` Right [1, 0]
         inputAt 1 signed `shouldBe` inputAt 1 withEntry
@@ -2521,22 +2551,29 @@ signerScopeSpec =
     -- The time lock 100 is below 500,000,000, so it would be read as a height
     it "a constructor refuses an input whose map breaks the spec, such as a required time lock below 500000000" $ do
       let modifiable = withFlags (Modifiable True True False 0) (withVersion Version2 (psbtOf (Tx 2 [] [] [] 0)))
-      addInput coinInput (Map.singleton (Key 0x11 "") (hexBytes "64000000")) modifiable
+      addInput @'Btc coinInput (Map.singleton (Key 0x11 "") (hexBytes "64000000")) modifiable
         `shouldBe` Left "Input 0: the value of the key 0x11 is a time lock below 500000000"
       addOutput paidOutput (Map.singleton (Key 0x06 "") "") modifiable
         `shouldBe` Left "Output 0: the value of the key 0x06 is an empty script tree"
       -- The previous transaction has one output, and the input spends its second
       let previous = Tx 1 [coinInput] [paidOutput] [] 0
-      addInput (TxIn (OutPoint (txHash previous) 1) "" 0xffffffff) (insertNonWitnessUtxo previous Map.empty) modifiable
+      addInput @'Btc
+        (TxIn (OutPoint (txHash previous) 1) "" 0xffffffff)
+        (insertNonWitnessUtxo previous Map.empty)
+        modifiable
         `shouldBe` Left "Input 0: the input spends an output its previous transaction does not have"
-      addInput (TxIn (OutPoint (txHash previous) 0) "" 0xffffffff) (insertNonWitnessUtxo emptyTx Map.empty) modifiable
+      addInput @'Btc
+        (TxIn (OutPoint (txHash previous) 0) "" 0xffffffff)
+        (insertNonWitnessUtxo emptyTx Map.empty)
+        modifiable
         `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
 
     -- 0065cd1d is 500,000,000, the first lock time that is a time, and
     -- ff64cd1d is 499,999,999
     it "a required time lock of 500000000 is the lock time of the transaction, and one of 499999999 is refused" $ do
-      ((.unsignedTx.locktime) <$> decodePsbt (tinyPsbt2 "0111040065cd1d")) `shouldBe` Right 500000000
-      decodePsbt (tinyPsbt2 "011104ff64cd1d") `shouldBe` Left "Input 0: the value of the key 0x11 is a time lock below 500000000"
+      ((.unsignedTx.locktime) <$> decodePsbt @'Btc (tinyPsbt2 "0111040065cd1d")) `shouldBe` Right 500000000
+      decodePsbt @'Btc (tinyPsbt2 "011104ff64cd1d")
+        `shouldBe` Left "Input 0: the value of the key 0x11 is a time lock below 500000000"
 
 {- One input at a time -}
 
@@ -2984,7 +3021,7 @@ flipKeyData key value = (Key key.keyType (flipLastBit key.keyData), value)
 taprootChecksSpec :: Vectors371 -> Spec
 taprootChecksSpec vectors =
   describe "The checks on Taproot signatures" $ do
-    let vectorAt i = psbtOfVector (vectors.accepted371 !! i)
+    let vectorAt i = psbtOfVector @'Btc (vectors.accepted371 !! i)
         internal = derivePubKey secretOne
         leafKey = derivePubKey secretTwo
         leaf = Script [opPushData (exportXOnlyPubKey leafKey), OP_CHECKSIG]
@@ -3245,7 +3282,7 @@ coinsSpec =
         signer = keySigner secretOne
         program = PayWitnessPKHash (addressHash (encodeSerial public))
         (psbt, _) = spendingPsbt program
-        parent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 psbt)))
+        parent = fromJust (either (const Nothing) id (nonWitnessUtxo @'Btc (inputAt 0 psbt)))
         output = firstOf "the outputs of the parent" parent.outputs
         witnessOnly = withInputs [insertWitnessUtxo output Map.empty] psbt
         signatureCounts = mapM (fmap length . partialSignatures) . (.inputs)
@@ -3257,9 +3294,9 @@ coinsSpec =
            in Psbt Version0 paying Map.empty psbt.inputs (psbt.outputs <> [Map.empty])
 
     it "tells the coin of each input, and whether it comes from the previous transaction of the input" $ do
-      inputCoins psbt `shouldBe` Right [Just (InputCoin output True)]
-      inputCoins witnessOnly `shouldBe` Right [Just (InputCoin output False)]
-      inputCoins (withInputs [Map.empty] psbt) `shouldBe` Right [Nothing]
+      inputCoins @'Btc psbt `shouldBe` Right [Just (InputCoin output True)]
+      inputCoins @'Btc witnessOnly `shouldBe` Right [Just (InputCoin output False)]
+      inputCoins @'Btc (withInputs [Map.empty] psbt) `shouldBe` Right [Nothing]
 
     -- The coin holds 200,000,000 satoshi and the outputs pay 99,999,699 and
     -- 100,000,000: 200,000,000 − 199,999,699 = 301
@@ -3373,9 +3410,10 @@ version2FieldsSpec =
     -- transaction version 2, the two counts of 0, and the PSBT version 2
     it "build a PSBT from its maps, and refuse maps that are not as many as the global map counts" $ do
       let globals = Map.fromList [(Key 0x02 "", hexBytes "02000000"), (Key 0x04 "", hexBytes "00"), (Key 0x05 "", hexBytes "00"), (Key 0xfb "", hexBytes "02000000")]
-      (encodeHex . encodePsbt <$> psbtOfMaps globals [] []) `shouldBe` Right "70736274ff01020402000000010401000105010001fb040200000000"
-      psbtOfMaps globals [Map.empty] [] `shouldBe` Left "The PSBT has 1 inputs, and its global map counts 0"
-      psbtOfMaps globals [] [Map.empty] `shouldBe` Left "The PSBT has 1 outputs, and its global map counts 0"
+      (encodeHex . encodePsbt <$> psbtOfMaps @'Btc globals [] [])
+        `shouldBe` Right "70736274ff01020402000000010401000105010001fb040200000000"
+      psbtOfMaps @'Btc globals [Map.empty] [] `shouldBe` Left "The PSBT has 1 inputs, and its global map counts 0"
+      psbtOfMaps @'Btc globals [] [Map.empty] `shouldBe` Left "The PSBT has 1 outputs, and its global map counts 0"
 
 -- | The first element of a fixture that must have one. An empty fixture
 -- raises an error that names it, so that each example that uses it fails

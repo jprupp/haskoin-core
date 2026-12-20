@@ -38,6 +38,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Address
+import Haskoin.Block (Block (..))
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -70,6 +71,7 @@ identityTests =
           JsonBox $ arbitraryTx @'Btc,
           JsonBox $ arbitraryWitnessTx @'Btc,
           JsonBox $ arbitraryLegacyTx @'Btc,
+          JsonBox $ arbitraryLegacyTx @'Bch,
           JsonBox $ arbitraryTxIn btc,
           JsonBox $ arbitraryTxOut btc,
           JsonBox arbitraryOutPoint
@@ -80,6 +82,7 @@ identityTests =
           SerialBox $ arbitraryTx @'Btc,
           SerialBox $ arbitraryWitnessTx @'Btc,
           SerialBox $ arbitraryLegacyTx @'Btc,
+          SerialBox $ arbitraryLegacyTx @'Bch,
           SerialBox $ arbitraryTxIn btc,
           SerialBox $ arbitraryTxOut btc,
           SerialBox arbitraryOutPoint
@@ -184,6 +187,7 @@ spec = do
       mapM_ testPKHashVector pkHashVectors
   idsSpec
   bytesSpec
+  cashWitnessSpec
   equalitySpec
   sizeSpec
   coinSelectionSpec
@@ -206,7 +210,7 @@ testTxidVector :: (Text, Text) -> Assertion
 testTxidVector (tid, tx) =
   assertEqual "txid" (Just tid) (txHashToHex . txHash <$> txM)
   where
-    txM = eitherToMaybe . runGetS deserialize =<< decodeHex tx
+    txM = eitherToMaybe . runGetS (deserialize @(Tx 'Btc)) =<< decodeHex tx
 
 txidVectors :: [(Text, Text)]
 txidVectors =
@@ -552,8 +556,13 @@ oneInputTx =
 hexBytes :: Text -> ByteString
 hexBytes = fromJust . decodeHex
 
-parseTx :: Text -> Either String (Tx n)
-parseTx = runGetS deserialize . hexBytes
+-- | A transaction of Bitcoin, from its bytes in hex.
+parseTx :: Text -> Either String (Tx 'Btc)
+parseTx = parseTxOn
+
+-- | A transaction of the network asked for, from its bytes in hex.
+parseTxOn :: (KnownNetwork n) => Text -> Either String (Tx n)
+parseTxOn = runGetS deserialize . hexBytes
 
 -- | The key pair whose secret key is the number given, in compressed form.
 -- Tests use these fixed keys, so that a failure can be run again.
@@ -627,6 +636,67 @@ idsSpec =
       nosigTxHash tx `shouldBe` nosigTxHash unsigned
       nosigTxHash unsigned `shouldBe` txHash unsigned
 
+{- Witness on Bitcoin Cash -}
+
+-- | Bitcoin Cash has no SegWit: every reader of a transaction of that
+-- network refuses a witness, which Bitcoin reads.
+cashWitnessSpec :: Spec
+cashWitnessSpec =
+  describe "A witness on Bitcoin Cash" $ do
+    let refused = either ("Witness marker and flags after the version" `isInfixOf`) (const False)
+        cashOf :: Tx n -> Tx 'Bch
+        cashOf tx = Tx tx.version tx.inputs tx.outputs tx.witness tx.locktime
+
+    it "is refused in the bytes of BIP 144, which Bitcoin reads" $ do
+      parseTxOn @'Bch bip143SignedTx `shouldSatisfy` refused
+      decodeTx @'Bch (hexBytes bip143SignedTx) `shouldSatisfy` refused
+      fmap hasWitness (parseTx bip143SignedTx) `shouldBe` Right True
+      fmap hasWitness (decodeTx @'Btc (hexBytes bip143SignedTx)) `shouldBe` Right True
+
+    prop "is refused in the bytes of any transaction with a witness, which Bitcoin reads back" $
+      forAll (arbitraryWitnessTx @'Btc) $ \tx -> do
+        decodeTx @'Bch (encodeTx tx) `shouldSatisfy` refused
+        decodeTx @'Btc (encodeTx tx) `shouldBe` Right tx
+        encodeTx (cashOf tx) `shouldBe` encodeTx tx
+
+    it "is refused in a hex literal" $ do
+      evaluate (fromString (cs bip143SignedTx) :: Tx 'Bch)
+        `shouldThrow` errorCall "Could not read transaction from hex string"
+      hasWitness (fromString (cs bip143SignedTx) :: Tx 'Btc) `shouldBe` True
+
+    it "is refused in JSON, which Bitcoin reads" $ do
+      tx <- either fail return (parseTx bip143SignedTx)
+      (eitherDecode (encode tx) :: Either String (Tx 'Bch))
+        `shouldSatisfy` either ("Witness data on a network without SegWit" `isInfixOf`) (const False)
+      eitherDecode (encode tx) `shouldBe` Right tx
+      -- Empty stacks are no witness
+      let unsigned = cashOf tx {witness = [[], []]}
+      eitherDecode (encode unsigned) `shouldBe` Right unsigned
+
+    it "is refused in a block, which Bitcoin reads" $ do
+      header <- generate arbitraryBlockHeader
+      tx <- either fail return (parseTx bip143SignedTx)
+      let bytes = runPutS (serialize (Block header [cashOf tx]))
+      fmap (.txs) (runGetS (deserialize @(Block 'Btc)) bytes) `shouldBe` Right [tx]
+      runGetS (deserialize @(Block 'Bch)) bytes `shouldSatisfy` refused
+
+    -- A zero after the version is an input count of zero: Bitcoin Cash
+    -- Node reads the rest in the old format, and so does this reader,
+    -- unless the next byte is the witness flag
+    it "is not read from a zero after the version that is not followed by the witness flag" $ do
+      let out = "e803000000000000" <> "00"
+          twoOutputs = "01000000" <> "00" <> "02" <> out <> out <> "00000000"
+      parseTxOn @'Bch ("01000000" <> "00" <> "00" <> "00000000") `shouldBe` Right (Tx 1 [] [] [] 0)
+      parseTxOn @'Bch twoOutputs `shouldBe` Right (Tx 1 [] [TxOut 1000 "", TxOut 1000 ""] [] 0)
+      parseTx twoOutputs `shouldSatisfy` either ("Unknown transaction optional data" `isInfixOf`) (const False)
+
+    it "decodeTx refuses a transaction with no inputs and one output, and names the function that reads it" $ do
+      let noInput = Tx 2 [] [TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")] [] 0 :: Tx 'Bch
+          bytes = encodeTx noInput
+      decodeTx @'Bch bytes `shouldSatisfy` either ("decodeLegacyTx" `isInfixOf`) (const False)
+      decodeTx @'Bch bytes `shouldSatisfy` either (not . isPrefixOf "Read in the extended format") (const False)
+      decodeLegacyTx bytes `shouldBe` Right noInput
+
 {- Bytes -}
 
 bytesSpec :: Spec
@@ -667,8 +737,8 @@ bytesSpec =
     it "decodeTx does not read a transaction with no inputs and one output, and names the function that does" $ do
       let noInput = Tx 2 [] [TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")] [] 0
           bytes = hexBytes "020000000001e8030000000000001600145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c00000000"
-      runPutS (serialize noInput) `shouldBe` bytes
-      decodeTx bytes
+      runPutS (serialize @(Tx 'Btc) noInput) `shouldBe` bytes
+      decodeTx @'Btc bytes
         `shouldSatisfy` either
           ( isPrefixOf
               "Read in the extended format of BIP 144, since the byte after the version is zero \
@@ -678,12 +748,12 @@ bytesSpec =
 
     it "decodeTx does not name decodeLegacyTx when the input count is not zero, or for bytes after a transaction" $ do
       let unnamed = either (not . isInfixOf "decodeLegacyTx") (const False)
-      decodeTx (hexBytes (oneInputTx <> "00")) `shouldSatisfy` unnamed
-      decodeTx (B.take 60 (hexBytes oneInputTx)) `shouldSatisfy` unnamed
-      decodeTx (hexBytes bip143SignedTx <> "\x00") `shouldSatisfy` unnamed
+      decodeTx @'Btc (hexBytes (oneInputTx <> "00")) `shouldSatisfy` unnamed
+      decodeTx @'Btc (B.take 60 (hexBytes oneInputTx)) `shouldSatisfy` unnamed
+      decodeTx @'Btc (hexBytes bip143SignedTx <> "\x00") `shouldSatisfy` unnamed
 
     it "decodeTx says that it read the extended format when a transaction with the marker is cut short" $
-      decodeTx (B.take 200 (hexBytes bip143SignedTx))
+      decodeTx @'Btc (B.take 200 (hexBytes bip143SignedTx))
         `shouldSatisfy` either (isPrefixOf "Read in the extended format of BIP 144") (const False)
 
     it "decodeLegacyTx reads a transaction with no inputs" $ do
@@ -696,7 +766,7 @@ bytesSpec =
       decodeLegacyTx (bytes "00") `shouldBe` Right (noInput [])
 
     it "decodeLegacyTx reads a transaction with inputs in the old format, and refuses bytes after it" $ do
-      decodeLegacyTx (hexBytes oneInputTx) `shouldBe` decodeTx (hexBytes oneInputTx)
+      decodeLegacyTx (hexBytes oneInputTx) `shouldBe` decodeTx @'Btc (hexBytes oneInputTx)
       fmap (length . (.inputs)) (decodeLegacyTx (hexBytes oneInputTx)) `shouldBe` Right 1
       decodeLegacyTx (hexBytes (oneInputTx <> "00"))
         `shouldSatisfy` either ("Trailing bytes after transaction" `isInfixOf`) (const False)
@@ -708,11 +778,13 @@ bytesSpec =
 
     it "decodeTx reads a transaction on its own, and refuses bytes after it" $ do
       let legacy = oneInputTx
-      fmap txHash (decodeTx (hexBytes legacy)) `shouldBe` fmap txHash (parseTx legacy)
-      fmap (length . (.inputs)) (decodeTx (hexBytes legacy)) `shouldBe` Right 1
-      decodeTx (hexBytes (legacy <> "00")) `shouldSatisfy` either ("Trailing bytes after transaction" `isInfixOf`) (const False)
-      decodeTx (hexBytes bip143SignedTx <> "\x00") `shouldSatisfy` either ("Trailing bytes after transaction" `isInfixOf`) (const False)
-      fmap txWeight (decodeTx (hexBytes bip143SignedTx)) `shouldBe` Right 1042
+      fmap txHash (decodeTx @'Btc (hexBytes legacy)) `shouldBe` fmap txHash (parseTx legacy)
+      fmap (length . (.inputs)) (decodeTx @'Btc (hexBytes legacy)) `shouldBe` Right 1
+      decodeTx @'Btc (hexBytes (legacy <> "00"))
+        `shouldSatisfy` either ("Trailing bytes after transaction" `isInfixOf`) (const False)
+      decodeTx @'Btc (hexBytes bip143SignedTx <> "\x00")
+        `shouldSatisfy` either ("Trailing bytes after transaction" `isInfixOf`) (const False)
+      fmap txWeight (decodeTx @'Btc (hexBytes bip143SignedTx)) `shouldBe` Right 1042
 
     it "refuse a literal with bytes after the transaction" $ do
       let legacy = oneInputTx
@@ -726,15 +798,16 @@ bytesSpec =
       hasWitness tx `shouldBe` False
       hasWitness tx {witness = [[]]} `shouldBe` False
       hasWitness tx {witness = [["x"]]} `shouldBe` True
-      encodeHex (runPutS (serialize tx {witness = [[]]})) `shouldBe` legacy
-      runGetS deserialize (runPutS (serialize tx {witness = [[]]})) `shouldBe` Right tx
+      encodeHex (runPutS (serialize @(Tx 'Btc) tx {witness = [[]]})) `shouldBe` legacy
+      runGetS (deserialize @(Tx 'Btc)) (runPutS (serialize @(Tx 'Btc) tx {witness = [[]]})) `shouldBe` Right tx
       (txWitnessHash tx {witness = [[]]}).get `shouldBe` (txHash tx).get
 
     it "write one witness stack per input" $ do
       let legacy = oneInputTx
       tx <- either fail return (parseTx legacy)
       -- A second stack has no input to go with, so its bytes are not written
-      fmap (.witness) (decodeTx (runPutS (serialize tx {witness = [["ab"], ["cd"]]}))) `shouldBe` Right [["ab"]]
+      fmap (.witness) (decodeTx @'Btc (runPutS (serialize @(Tx 'Btc) tx {witness = [["ab"], ["cd"]]})))
+        `shouldBe` Right [["ab"]]
 
     -- Only an input has a witness. A stack beyond the inputs is not part of
     -- the transaction, so it must not turn the witness format on.
@@ -743,7 +816,7 @@ bytesSpec =
       tx <- either fail return (parseTx legacy)
       let beyond = withWitness tx [[], ["ab"]]
       hasWitness beyond `shouldBe` False
-      encodeHex (runPutS (serialize beyond)) `shouldBe` legacy
+      encodeHex (runPutS (serialize @(Tx 'Btc) beyond)) `shouldBe` legacy
       (txWitnessHash beyond).get `shouldBe` (txHash tx).get
       -- 85 bytes, four weight units each
       txWeight beyond `shouldBe` 340
@@ -753,7 +826,7 @@ bytesSpec =
           input n = "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" <> n <> "00" <> "ffffffff"
       -- version, marker and flag, two inputs, one output of 1 satoshi to
       -- OP_1, the stack of one item "ab", the empty stack, lock time
-      encodeHex (runPutS (serialize tx))
+      encodeHex (runPutS (serialize @(Tx 'Btc) tx))
         `shouldBe` "01000000" <> "0001" <> "02" <> input "00000000" <> input "01000000" <> "01" <> "0100000000000000" <> "0151" <> "0102" <> "6162" <> "00" <> "00000000"
 
     it "the JSON form of a transaction has one witness stack per input, or none" $ do
@@ -785,7 +858,7 @@ bytesSpec =
     -- empty script 9: 4 + 3 + 253 × 41 + 1 + 9 + 4 = 10394 bytes.
     it "write and read a count of 253 inputs in three bytes" $ do
       let tx = Tx 1 [TxIn (coinAt i) "" 0xffffffff | i <- [0 .. 252]] [TxOut 1 ""] [] 0
-          bytes = runPutS (serialize tx)
+          bytes = runPutS (serialize @(Tx 'Btc) tx)
       B.length bytes `shouldBe` 10394
       encodeHex (B.take 3 (B.drop 4 bytes)) `shouldBe` "fdfd00"
       fmap (length . (.inputs)) (runGetS deserialize bytes :: Either String (Tx 'Btc)) `shouldBe` Right 253
@@ -1579,7 +1652,7 @@ sharedHashesCostSpec =
             _ <- evaluate built
             timeout limit (evaluate (work == answer))
           sizeOf :: Tx n -> Int
-          sizeOf = B.length . encodeSerial
+          sizeOf = B.length . encodeTx
 
       it "txSigHashForkIdWith gives a digest of its own to each input, from the hashes that they share" $ do
         let hashes = txSigHashes unsigned

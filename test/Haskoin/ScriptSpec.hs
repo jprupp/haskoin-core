@@ -165,7 +165,7 @@ sigAllPushHex :: Text
 sigAllPushHex = "47" <> sigDerHex <> "01"
 
 -- | The unsigned transaction of the native P2WPKH example of BIP 143.
-bip143Tx :: Tx n
+bip143Tx :: (KnownNetwork n) => Tx n
 bip143Tx =
   "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541db4e4ad969f\
   \0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b1b309fe287d9b2b55d57\
@@ -175,7 +175,7 @@ bip143Tx =
 
 -- | That transaction without its second output, so that its second input
 -- has no output at its index.
-bip143OneOutputTx :: Tx n
+bip143OneOutputTx :: (KnownNetwork n) => Tx n
 bip143OneOutputTx =
   "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541db4e4ad969f\
   \0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b1b309fe287d9b2b55d57\
@@ -950,7 +950,8 @@ sigHashTypeSpec = do
 -- one digest states.
 sharedHashesSpec :: Spec
 sharedHashesSpec = do
-  let hashes = txSigHashes bip143Tx
+  let hashes :: (KnownNetwork n) => TxSigHashes n
+      hashes = txSigHashes bip143Tx
   it "computes the BIP 143 digests of the P2WPKH example from the hashes that its inputs share" $ do
     txSigHashForkIdWith @'Btc hashes bip143ScriptCode bip143Value 1 sigHashAll
       `shouldBe` Right bip143Digest
@@ -980,11 +981,11 @@ sharedHashesSpec = do
     txSigHashWith @'Bch hashes bip143ScriptCode bip143Value 1 sigHashAll
       `shouldBe` Left "txSigHash: SIGHASH_FORKID is required on this network"
   it "gives back the transaction that the hashes were made from" $
-    sigHashesTx hashes `shouldBe` bip143Tx
+    sigHashesTx hashes `shouldBe` bip143Tx @'Btc
   -- The signature that BIP 143 gives for the second input of its example
   it "makeSignatureWith signs the P2WPKH example of BIP 143 with the signature of the BIP, from those hashes" $ do
     let coin = PayWitnessPKHash "1d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
-        outpoint = (bip143Tx.inputs !! 1).outpoint
+        outpoint = ((bip143Tx @'Btc).inputs !! 1).outpoint
         sigInput = SigInput coin bip143Value Nothing outpoint sigHashAll Nothing
     fmap (encodeHex . encodeTxSig btc) (makeSignatureWith @'Btc hashes 1 sigInput bip143Key)
       `shouldBe` Right
@@ -993,7 +994,7 @@ sharedHashesSpec = do
   -- The digest of that case is the constant 1, which commits to nothing
   it "makeSignatureWith refuses SIGHASH_SINGLE on a legacy input without an output at its index" $ do
     let coin = PayPKHash "1d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
-        outpoint = (bip143OneOutputTx.inputs !! 1).outpoint
+        outpoint = ((bip143OneOutputTx @'Btc).inputs !! 1).outpoint
         sigInput = SigInput coin bip143Value Nothing outpoint sigHashSingle Nothing
     makeSignatureWith @'Btc (txSigHashes bip143OneOutputTx) 1 sigInput bip143Key
       `shouldBe` Left "makeSignature: SIGHASH_SINGLE without an output at the input index"

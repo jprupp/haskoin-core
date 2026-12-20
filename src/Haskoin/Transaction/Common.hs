@@ -12,6 +12,7 @@
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -46,13 +47,14 @@ module Haskoin.Transaction.Common
     hasWitness,
     decodeTx,
     decodeLegacyTx,
+    encodeTx,
     parseLegacyTx,
     nullOutPoint,
   )
 where
 
 import Control.DeepSeq
-import Control.Monad (guard, liftM2, mzero, replicateM, unless, (<=<))
+import Control.Monad (guard, liftM2, mzero, replicateM, unless, when, (<=<))
 import Data.Aeson as A
 import Data.Aeson.Encoding qualified as E
 import Data.Bifunctor (first)
@@ -66,6 +68,7 @@ import Data.Bytes.Serial
 import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)
+import Data.Proxy (Proxy (..))
 import Data.Serialize (Serialize (..))
 import Data.String (IsString, fromString)
 import Data.String.Conversions (cs)
@@ -74,7 +77,7 @@ import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
 import Haskoin.Network.Common
-import Haskoin.Network.Kind (Net)
+import Haskoin.Network.Kind (KnownChain, Net, chainSegWit)
 import Haskoin.Util.Direct (decodeDirect, encodeDirect, getDirect, putDirect, sizeDirect)
 import Haskoin.Util.Helpers
 import Text.Read as R
@@ -187,7 +190,7 @@ hexToWTxHash hex = (\(TxHash h) -> WTxHash h) <$> hexToTxHash hex
 -- signatures go in the input scripts or in the witness.
 nosigTxHash :: Tx n -> TxHash
 nosigTxHash Tx {..} =
-  TxHash (doubleSHA256 (encodeDirect (serialize tx)))
+  TxHash (doubleSHA256 (encodeDirect (putTx tx)))
   where
     tx = Tx {inputs = map clr inputs, witness = [], ..}
     clr (TxIn o _ s) = TxIn o B.empty s
@@ -230,16 +233,25 @@ type WitnessStackItem = ByteString
 -- 'witness' still give the list as it was built.
 --
 -- __Network.__ The index @n@ is the network of the transaction
--- (@Net@): its bytes are the same on every network,
--- but what it spends and pays, and how it is signed, are not. It is
--- nominal, so 'Data.Coerce.coerce' cannot move a transaction to another
--- network. It is also a phantom: no field holds the network, and nothing
--- checks it. A record update keeps whatever index its result is given, and
--- the decoders ('Serial', 'Serialize', 'decodeTx', 'FromJSON', 'IsString',
+-- (@Net@): what it spends and pays, and how it is signed, depend on it.
+-- It is nominal, so 'Data.Coerce.coerce' cannot move a transaction to
+-- another network. It is also a phantom: no field holds the network. A
+-- record update keeps whatever index its result is given, and the decoders
+-- ('Serial', 'Serialize', 'decodeTx', 'FromJSON', 'IsString',
 -- 'Haskoin.Transaction.Psbt.decodePsbt',
 -- 'Haskoin.Transaction.Builder.buildTx') give the network that the caller's
 -- type asks for. So a program fixes the network with a type signature where
 -- it reads the bytes.
+--
+-- __Witness.__ Only a network with SegWit has a witness. On a Bitcoin Cash
+-- network every decoder refuses one: the bytes of the extended format of
+-- BIP 144 and a JSON object whose @witnessdata@ holds an item fail to read,
+-- and the bytes of a transaction without a witness read as before, the same
+-- as on Bitcoin. A transaction with a witness can still be built by hand
+-- for Bitcoin Cash: 'serialize' then writes the extended format, which no
+-- decoder of that network reads back, and Bitcoin Cash Node does not either.
+-- The signers of the library never put a witness on a Bitcoin Cash
+-- transaction.
 type role Tx nominal
 
 data Tx (n :: Net) = Tx
@@ -293,13 +305,13 @@ txHash tx = TxHash (doubleSHA256 (encodeDirect (putLegacyTx tx)))
 -- its witness, as @GetWitnessHash@ gives it in Bitcoin Core. When the
 -- transaction has no witness, its field @get@ is that of 'txHash'.
 txWitnessHash :: Tx n -> WTxHash
-txWitnessHash tx = WTxHash (doubleSHA256 (encodeDirect (serialize tx)))
+txWitnessHash tx = WTxHash (doubleSHA256 (encodeDirect (putTx tx)))
 
 -- | The weight of the transaction in weight units, as BIP 141 defines it:
 -- three times the size without the witness, plus the size with it. The
 -- sizes are counted, and the transaction is not written to get them.
 txWeight :: Tx n -> Int
-txWeight tx = 3 * sizeDirect (putLegacyTx tx) + sizeDirect (serialize tx)
+txWeight tx = 3 * sizeDirect (putLegacyTx tx) + sizeDirect (putTx tx)
 
 -- | The virtual size of the transaction in virtual bytes, as BIP 141
 -- defines it: the weight divided by four, rounded up. Fees are charged by
@@ -340,14 +352,17 @@ hasWitness tx = any (not . null) (take (length tx.inputs) tx.witness)
 -- with that zero are not a transaction, the error says that they were
 -- read in the extended format.
 --
--- On a network without SegWit, read a transaction with
--- 'Haskoin.Network.Constants.getNetworkTx': Bitcoin Cash Node has the format
--- without the marker only.
-decodeTx :: forall n. ByteString -> Either String (Tx n)
+-- On a network without SegWit the bytes are read in the format without
+-- the marker, as Bitcoin Cash Node reads them, but a zero and a one after
+-- the version, the marker and flags of a witness, fail the read. They are
+-- also a transaction with no inputs and one output, which Bitcoin Cash Node
+-- reads: read that with 'decodeLegacyTx', as on Bitcoin. A zero followed by
+-- any other byte is a transaction with no inputs, and reads as one.
+decodeTx :: forall n. (KnownChain n) => ByteString -> Either String (Tx n)
 decodeTx bytes = first extended (wholeTx deserialize bytes)
   where
     extended reason
-      | zeroAfterVersion && notRead =
+      | chainSegWit (Proxy @n) && zeroAfterVersion && notRead =
           "Read in the extended format of BIP 144, since the byte after the version is zero \
           \(decodeLegacyTx reads a transaction with no inputs): "
             <> reason
@@ -367,6 +382,15 @@ decodeTx bytes = first extended (wholeTx deserialize bytes)
 decodeLegacyTx :: ByteString -> Either String (Tx n)
 decodeLegacyTx bytes = wholeTx parseLegacyTx bytes
 
+-- | The bytes of a transaction, as 'serialize' writes them: the extended
+-- format of BIP 144 when an input has a witness, the format without it
+-- otherwise. The bytes are the same on every network, so this function
+-- does not ask for the network, as 'serialize' does through its instance:
+-- use it where a program writes a transaction whose network it does not
+-- know.
+encodeTx :: Tx n -> ByteString
+encodeTx tx = encodeDirect (putTx tx)
+
 -- | Run a reader of a transaction on bytes that must hold the transaction
 -- and nothing else. It is inlined with both arguments, as 'decodeDirect'
 -- is, so that the reader is compiled for the monad that reads the bytes
@@ -384,27 +408,23 @@ wholeTx reader bytes = decodeDirect whole bytes
 
 -- | A transaction from its hex. The hex must hold the transaction and
 -- nothing else, as @DecodeHexTx@ requires in Bitcoin Core.
-instance IsString (Tx n) where
+instance (KnownChain n) => IsString (Tx n) where
   fromString =
     fromMaybe e . (eitherToMaybe . decodeTx <=< decodeHex) . cs
     where
       e = error "Could not read transaction from hex string"
 
-instance Serial (Tx n) where
-  deserialize = do
-    flags <- lookAhead witnessFlags
-    case flags of
-      Nothing -> parseLegacyTx
-      Just 0x00 -> parseLegacyTx
-      Just 0x01 -> parseWitnessTx
-      Just other -> fail $ "Unknown transaction optional data: flags " ++ show other
+-- | The bytes of the network: the extended format of BIP 144 on a network
+-- with SegWit, the format without it elsewhere ('decodeTx').
+instance (KnownChain n) => Serial (Tx n) where
+  deserialize
+    | chainSegWit (Proxy @n) = parseSegWitTx
+    | otherwise = parseCashTx
   {-# INLINEABLE deserialize #-}
-  serialize tx
-    | hasWitness tx = putWitnessTx tx
-    | otherwise = putLegacyTx tx
+  serialize = putTx
   {-# INLINEABLE serialize #-}
 
-instance Binary (Tx n) where
+instance (KnownChain n) => Binary (Tx n) where
   put = serialize
   get = deserialize
 
@@ -412,9 +432,44 @@ instance Binary (Tx n) where
 -- with the functions of "Haskoin.Util.Direct", and not through the builder
 -- and the continuations of cereal. The bytes and the errors are those of
 -- the 'Serial' instance.
-instance Serialize (Tx n) where
+instance (KnownChain n) => Serialize (Tx n) where
   put tx = putDirect (serialize tx)
   get = getDirect deserialize
+
+-- | A transaction as Bitcoin Core reads it: in the extended format of
+-- BIP 144 when the byte after the version is zero.
+parseSegWitTx :: (MonadGet m) => m (Tx n)
+parseSegWitTx = do
+  flags <- lookAhead witnessFlags
+  case flags of
+    Nothing -> parseLegacyTx
+    Just 0x00 -> parseLegacyTx
+    Just 0x01 -> parseWitnessTx
+    Just other -> fail $ "Unknown transaction optional data: flags " ++ show other
+{-# INLINEABLE parseSegWitTx #-}
+
+-- | A transaction of a network without SegWit: the format without the
+-- marker, as Bitcoin Cash Node reads it, except that the marker and flags
+-- of a witness fail the read instead of reading as a transaction with no
+-- inputs and one output.
+parseCashTx :: (MonadGet m) => m (Tx n)
+parseCashTx = do
+  flags <- lookAhead witnessFlags
+  when (flags == Just 0x01) $
+    fail
+      "Witness marker and flags after the version, on a network without SegWit \
+      \(decodeLegacyTx reads a transaction with no inputs and one output)"
+  parseLegacyTx
+{-# INLINEABLE parseCashTx #-}
+
+-- | The bytes of 'serialize', which are the same on every network: the
+-- extended format of BIP 144 when an input has a witness, the format
+-- without it otherwise.
+putTx :: (MonadPut m) => Tx n -> m ()
+putTx tx
+  | hasWitness tx = putWitnessTx tx
+  | otherwise = putLegacyTx tx
+{-# INLINEABLE putTx #-}
 
 putInOut :: (MonadPut m) => Tx n -> m ()
 putInOut tx = do
@@ -507,8 +562,9 @@ putWitnessData = mapM_ (putVarIntList putVarIntBytes)
 {-# INLINEABLE putWitnessData #-}
 
 -- | The witness of the JSON form has one stack per input, or none at all:
--- a stack without an input would not be part of the transaction.
-instance FromJSON (Tx n) where
+-- a stack without an input would not be part of the transaction. On a
+-- network without SegWit no stack may hold an item.
+instance (KnownChain n) => FromJSON (Tx n) where
   parseJSON = withObject "Tx" $ \o -> do
     version <- o .: "version"
     inputs <- o .: "inputs"
@@ -517,6 +573,8 @@ instance FromJSON (Tx n) where
     locktime <- o .: "locktime"
     unless (null witness || length witness == length inputs) $
       fail "The witness data must have one stack per input, or none"
+    unless (chainSegWit (Proxy @n) || all null witness) $
+      fail "Witness data on a network without SegWit"
     return Tx {..}
     where
       f = maybe mzero return . decodeHex

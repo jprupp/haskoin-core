@@ -86,7 +86,7 @@ spec = do
 
   describe "Endpoints refuse what the store would refuse, before sending it" $ do
     it "a transaction with witnesses on a network without SegWit" $
-      forAll (arbitraryTx @'Bch `suchThat` (not . null . (.witness))) $ \tx ->
+      forAll (arbitraryWitnessTx @'Bch) $ \tx ->
         new (postTx @'Bch) (PostTx tx) `shouldSatisfy` isLeft
     it "of addresses, transactions, blocks and heights" $ do
       new (getAddrsBalance @'Btc) (GetAddrsBalance []) `shouldSatisfy` isLeft

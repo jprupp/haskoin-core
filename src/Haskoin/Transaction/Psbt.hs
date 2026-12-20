@@ -11,6 +11,7 @@
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -223,6 +224,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (comparing)
+import Data.Proxy (Proxy (..))
 import Data.Serialize qualified as S
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
@@ -324,29 +326,29 @@ psbtOf tx =
 -- map names the version, and holds the unsigned transaction in version 0.
 -- The maps are checked against the spec of the version, and in version 2
 -- the transaction is read from their fields.
-psbtOfMaps :: PsbtMap -> [PsbtMap] -> [PsbtMap] -> Either String (Psbt n)
+psbtOfMaps :: forall n. (KnownNetwork n) => PsbtMap -> [PsbtMap] -> [PsbtMap] -> Either String (Psbt n)
 psbtOfMaps globals inputs outputs = do
   (version, inputCount, outputCount) <- countsOf globals
   unless (length inputs == inputCount) $
     Left ("The PSBT has " <> show (length inputs) <> " inputs, and its global map counts " <> show inputCount)
   unless (length outputs == outputCount) $
     Left ("The PSBT has " <> show (length outputs) <> " outputs, and its global map counts " <> show outputCount)
-  forM_ (zip [0 :: Int ..] inputs) $ \(i, m) -> checkMap ("input " <> show i) version inputFields m
+  forM_ (zip [0 :: Int ..] inputs) $ \(i, m) -> checkMap ("input " <> show i) version (inputFields (Proxy @n)) m
   forM_ (zip [0 :: Int ..] outputs) $ \(i, m) -> checkMap ("output " <> show i) version outputFields m
   tx <- case version of
     Version0 -> unsignedTxOf globals
     Version2 -> transactionOf globals inputs outputs
   forM_ (zip3 [0 :: Int ..] tx.inputs inputs) $ \(i, input, m) ->
-    first (("Input " <> show i <> ": ") <>) (checkPreviousTx input m)
+    first (("Input " <> show i <> ": ") <>) (checkPreviousTx (Proxy @n) input m)
   return $ Psbt version tx (Map.delete unsignedTxKey globals) inputs outputs
 
 -- | The previous transaction of an input, when its map has one, must be
 -- the transaction the input spends from and have the output it spends, as
 -- Bitcoin Core requires when it reads a PSBT ("Non-witness UTXO does not
 -- match outpoint hash", psbt.h)
-checkPreviousTx :: TxIn -> PsbtMap -> Either String ()
-checkPreviousTx input m = do
-  parentM <- nonWitnessUtxo m
+checkPreviousTx :: forall n proxy. (KnownNetwork n) => proxy n -> TxIn -> PsbtMap -> Either String ()
+checkPreviousTx _ input m = do
+  parentM <- nonWitnessUtxo m :: Either String (Maybe (Tx n))
   forM_ parentM (previousOutput input)
 
 -- | The output an input spends, from its previous transaction: the
@@ -471,7 +473,7 @@ psbtPartialTransaction psbt = do
 -- its output. The map is checked against the spec as a map read from
 -- bytes is: a field out of shape, or a previous transaction that is not
 -- the one the input spends, is refused.
-addInput :: TxIn -> PsbtMap -> Psbt n -> Either String (Psbt n)
+addInput :: forall n. (KnownNetwork n) => TxIn -> PsbtMap -> Psbt n -> Either String (Psbt n)
 addInput input m psbt = do
   flags <- modifiableOf psbt
   unless flags.inputsModifiable $ Left "The inputs of the PSBT may not be modified"
@@ -483,8 +485,8 @@ addInput input m psbt = do
       place = "input " <> show (length psbt.inputs)
   -- The same checks as when a PSBT is read, so that the bytes written are
   -- bytes 'decodePsbt' reads
-  checkMap place Version2 inputFields added
-  first ((capital place <> ": ") <>) (checkPreviousTx input added)
+  checkMap place Version2 (inputFields (Proxy @n)) added
+  first ((capital place <> ": ") <>) (checkPreviousTx (Proxy @n) input added)
   tx <- transactionOf globals inputs psbt.outputs
   when (any hasSignatures psbt.inputs && tx.locktime /= psbt.unsignedTx.locktime) $
     Left "An input is signed already: the lock time may not change"
@@ -658,7 +660,7 @@ encodePsbt psbt =
   B.concat $ psbtMagic : encodeMap globals : (encodeMap <$> psbt.inputs) <> (encodeMap <$> psbt.outputs)
   where
     globals = case psbt.version of
-      Version0 -> Map.insert unsignedTxKey (S.encode psbt.unsignedTx) psbt.globals
+      Version0 -> Map.insert unsignedTxKey (encodeTx psbt.unsignedTx) psbt.globals
       Version2 -> psbt.globals
 
 -- | A map: each key and value after its length, the keys in order, then a
@@ -746,7 +748,7 @@ word64le = S.runPut . S.putWord64le
 -- To work with the wallet of the node, take its unsigned transaction, make
 -- the PSBT with 'psbtOf' and 'insertNonWitnessUtxo', and hand the node the
 -- transaction that 'psbtTransaction' gives.
-decodePsbt :: ByteString -> Either String (Psbt n)
+decodePsbt :: (KnownNetwork n) => ByteString -> Either String (Psbt n)
 decodePsbt = parseAll psbtParser "the last map"
 
 -- | The text of a PSBT, in base64, as the spec gives it for text
@@ -755,7 +757,7 @@ encodePsbtBase64 = extractBase64 . encodeBase64' . encodePsbt
 
 -- | The PSBT of a base64 text, around which spaces and line breaks are
 -- left aside
-decodePsbtBase64 :: ByteString -> Either String (Psbt n)
+decodePsbtBase64 :: (KnownNetwork n) => ByteString -> Either String (Psbt n)
 decodePsbtBase64 text = do
   bytes <- first (const "Not the base64 text of a PSBT") $ decodeBase64Untyped (B.filter (`notElem` spaces) text)
   decodePsbt bytes
@@ -884,7 +886,7 @@ checkKeyType what keyBytes = case B.unpack (B.take 1 keyBytes) of
 maxCompactSize :: Word64
 maxCompactSize = 0x02000000
 
-psbtParser :: BytesParser (Psbt n)
+psbtParser :: (KnownNetwork n) => BytesParser (Psbt n)
 psbtParser = do
   magic <- bytesOf 5 "the magic bytes"
   unless (magic == psbtMagic) $ refuse "Not a PSBT: the bytes do not start with the magic bytes of BIP 174"
@@ -933,7 +935,7 @@ unsignedTxOf :: PsbtMap -> Either String (Tx n)
 unsignedTxOf globals = do
   bytes <- maybe (Left "The global map has no unsigned transaction") Right (Map.lookup unsignedTxKey globals)
   tx <- first (const "The unsigned transaction does not decode") (decodeLegacyTx bytes)
-  unless (null tx.witness && S.encode tx == bytes) $
+  unless (null tx.witness && encodeTx tx == bytes) $
     Left "The unsigned transaction is not in the serialization without witness"
   unless (all (B.null . (.script)) tx.inputs) $
     Left "The unsigned transaction has an input with a script"
@@ -1194,8 +1196,8 @@ globalFields =
     countValue value = () <$ decodeCount value
     flagsValue value = unless (B.length value == 1) $ Left "is not a byte of flags"
 
-inputFields :: Fields
-inputFields =
+inputFields :: forall n. (KnownNetwork n) => Proxy n -> Fields
+inputFields _ =
   Map.fromList
     [ (nonWitnessUtxoType, plain txValue),
       (witnessUtxoType, plain txOutValue),
@@ -1238,7 +1240,7 @@ inputFields =
     -- has no previous transaction in a PSBT. The refusal names that form.
     -- The transaction is read first: the bytes of a short transaction are
     -- also those of an output when the ninth is the count of those after it.
-    txValue value = case (decodeTx value, decodeTxOut value) of
+    txValue value = case (decodeTx value :: Either String (Tx n), decodeTxOut value) of
       (Right _, _) -> Right ()
       (Left _, Right _) ->
         Left "is an output, the form of Bitcoin Cash Node, and not the previous transaction of BIP 174"
@@ -1329,7 +1331,7 @@ anyValue _ = Right ()
 derivationValue :: ByteString -> Either String ()
 derivationValue value = () <$ decodeDerivation value
 
-decodeTx :: ByteString -> Either String (Tx n)
+decodeTx :: (KnownNetwork n) => ByteString -> Either String (Tx n)
 decodeTx = decodeFully "is not a transaction: it"
 
 decodeTxOut :: ByteString -> Either String TxOut
@@ -1468,7 +1470,7 @@ deletePlainField :: Word8 -> PsbtMap -> PsbtMap
 deletePlainField t = Map.delete (Key t B.empty)
 
 -- | The whole transaction the input spends from: PSBT_IN_NON_WITNESS_UTXO
-nonWitnessUtxo :: PsbtMap -> Either String (Maybe (Tx n))
+nonWitnessUtxo :: (KnownNetwork n) => PsbtMap -> Either String (Maybe (Tx n))
 nonWitnessUtxo = traverse (first ("The previous transaction " <>) . decodeTx) . plainField nonWitnessUtxoType
 
 -- | Sets PSBT_IN_NON_WITNESS_UTXO (0x00): the whole transaction the input spends from (BIP 174). An updater
@@ -1476,7 +1478,7 @@ nonWitnessUtxo = traverse (first ("The previous transaction " <>) . decodeTx) . 
 -- SegWit version 0 coin too, and the signers of this module want it there ('requirePreviousTx'); a Taproot
 -- coin needs only 'insertWitnessUtxo'. Replaces the transaction already there.
 insertNonWitnessUtxo :: Tx n -> PsbtMap -> PsbtMap
-insertNonWitnessUtxo = insertPlainField nonWitnessUtxoType . S.encode
+insertNonWitnessUtxo = insertPlainField nonWitnessUtxoType . encodeTx
 
 -- | The output the input spends, alone: PSBT_IN_WITNESS_UTXO
 witnessUtxo :: PsbtMap -> Either String (Maybe TxOut)
@@ -2505,7 +2507,7 @@ data InputCoin = InputCoin
 -- amount makes such a signature one that no node accepts. Show a user
 -- amounts and a fee from checked coins only ('psbtFee'), or from a PSBT in
 -- which the user signs a Taproot input without ANYONECANPAY.
-inputCoins :: Psbt n -> Either String [Maybe InputCoin]
+inputCoins :: (KnownNetwork n) => Psbt n -> Either String [Maybe InputCoin]
 inputCoins psbt = map (fmap (\(output, witnessOnly) -> InputCoin output (not witnessOnly))) <$> spentOutputs psbt
 
 -- | The fee of the transaction of a PSBT: what its coins hold above what
@@ -2577,10 +2579,10 @@ sameCoin = go Map.empty . zip [0 ..]
 
 -- | The output every input spends, from the fields of each input, and
 -- whether it is known from the witness output alone
-spentOutputs :: Psbt n -> Either String [Maybe (TxOut, Bool)]
+spentOutputs :: (KnownNetwork n) => Psbt n -> Either String [Maybe (TxOut, Bool)]
 spentOutputs psbt =
   forM (zip3 [0 :: Int ..] psbt.unsignedTx.inputs psbt.inputs) $ \(i, input, m) ->
-    first (("Input " <> show i <> ": ") <>) (spentOutput input m)
+    first (("Input " <> show i <> ": ") <>) (spentOutput psbt input m)
 
 -- | The hashes that the BIP 341 digests of the Taproot inputs share, once
 -- every input has its coin: the digest commits to the output that every
@@ -2597,9 +2599,9 @@ taprootHashes tx coins = mapM (fmap fst) coins >>= eitherToMaybe . taprootTxHash
 -- on. With both, the previous transaction gives the coin and the witness
 -- output is not read, as in Bitcoin Core (@PSBTInput::GetUTXO@): the id of
 -- the previous transaction is checked, and a witness output is a claim.
-spentOutput :: TxIn -> PsbtMap -> Either String (Maybe (TxOut, Bool))
-spentOutput input m = do
-  parentM <- nonWitnessUtxo m
+spentOutput :: forall n proxy. (KnownNetwork n) => proxy n -> TxIn -> PsbtMap -> Either String (Maybe (TxOut, Bool))
+spentOutput _ input m = do
+  parentM <- nonWitnessUtxo m :: Either String (Maybe (Tx n))
   case parentM of
     Just parent -> (\output -> Just (output, False)) <$> previousOutput input parent
     Nothing -> fmap (,True) <$> witnessUtxo m

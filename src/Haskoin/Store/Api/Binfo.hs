@@ -390,7 +390,7 @@ getBinfoBlock =
       )
       ( choice
           (withContentType utf8Json (jsonStream (binfoBlockJson @n) (binfoBlockForm)))
-          (hexText "text/plain; charset=utf-8" blockHexCodec.schema)
+          (hexText "text/plain; charset=utf-8" (blockHexCodec @n).schema)
       )
 
 -- | A block of Blockchain.info written in parts: its fields, then its

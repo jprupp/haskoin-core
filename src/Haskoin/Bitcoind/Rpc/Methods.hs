@@ -68,8 +68,6 @@ import Data.Aeson (Value (..))
 import Data.Aeson qualified as A
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (serialize)
 import Data.Scientific (Scientific, toBoundedInteger)
 import Data.Serialize (decode)
 import Data.Text (Text)
@@ -80,7 +78,7 @@ import Haskoin.Bitcoind.Rpc.Protocol (Method, method)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight, blockHashToHex)
 import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Network)
-import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx, txHashToHex)
+import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx, encodeTx, txHashToHex)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
 
 -- | @getblockchaininfo@: the state of the chain of the node.
@@ -240,4 +238,4 @@ txArg :: TxHash -> Value
 txArg = String . txHashToHex
 
 txHexArg :: Tx n -> Value
-txHexArg tx = String (encodeHex (runPutS (serialize tx)))
+txHexArg tx = String (encodeHex (encodeTx tx))

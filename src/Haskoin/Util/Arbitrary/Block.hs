@@ -15,8 +15,7 @@
 module Haskoin.Util.Arbitrary.Block where
 
 import Haskoin.Block
-import Haskoin.Network.Constants (KnownNetwork (..))
-import Haskoin.Network.Data
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Transaction.Common (Tx, txHash)
 import Haskoin.Util.Arbitrary.Crypto
 import Haskoin.Util.Arbitrary.Transaction
@@ -35,12 +34,10 @@ arbitraryBlock = do
         Left _ -> h
   return $ Block header txs
 
--- | Arbitrary transaction of the kind a block of the network holds: with or
--- without a witness where the network has SegWit, without one elsewhere.
+-- | Arbitrary transaction of the kind a block of the network holds: the
+-- same as 'arbitraryTx'.
 arbitraryNetworkTx :: forall n. (KnownNetwork n) => Gen (Tx n)
-arbitraryNetworkTx
-  | (network :: Network n).segWit = arbitraryTx
-  | otherwise = arbitraryLegacyTx
+arbitraryNetworkTx = arbitraryTx
 
 -- | Block header with random hash.
 arbitraryBlockHeader :: Gen BlockHeader

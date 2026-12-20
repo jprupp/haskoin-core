@@ -865,7 +865,7 @@ oneCoin tx script = case tx.inputs of
   input : _ -> [(either error id (decodeSerial (hexBytes script)), 100000, Nothing, input.outpoint)]
   [] -> error "oneCoin: the transaction has no input"
 
-txOf :: Text -> Tx n
+txOf :: Text -> Tx 'Btc
 txOf = either error id . S.decode . hexBytes
 
 -- | multi_a(2,A,B,C,D) of BIP 387: <A> OP_CHECKSIG <B> OP_CHECKSIGADD <C>

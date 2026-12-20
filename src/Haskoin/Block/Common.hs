@@ -52,7 +52,7 @@ import Data.Word
 import GHC.Generics
 import Haskoin.Crypto.Hash
 import Haskoin.Network.Common
-import Haskoin.Network.Kind (Net)
+import Haskoin.Network.Kind (KnownChain, Net)
 import Haskoin.Transaction.Common
 import Haskoin.Util.Direct (encodeDirect, getDirect, putDirect)
 import Haskoin.Util.Helpers
@@ -73,7 +73,7 @@ data Block (n :: Net) = Block
   }
   deriving (Eq, Show, Read, Generic, Hashable, NFData)
 
-instance Serial (Block n) where
+instance (KnownChain n) => Serial (Block n) where
   deserialize = do
     header <- deserialize
     txs <- getVarIntList deserialize
@@ -86,11 +86,11 @@ instance Serial (Block n) where
 
 -- | Through cereal a block is written and read on a buffer directly, like
 -- its transactions: see the instance of t'Tx'.
-instance Serialize (Block n) where
+instance (KnownChain n) => Serialize (Block n) where
   get = getDirect deserialize
   put b = putDirect (serialize b)
 
-instance Binary (Block n) where
+instance (KnownChain n) => Binary (Block n) where
   get = deserialize
   put = serialize
 
@@ -104,7 +104,7 @@ instance ToJSON (Block n) where
           "transactions" `pair` list toEncoding t
         ]
 
-instance FromJSON (Block n) where
+instance (KnownChain n) => FromJSON (Block n) where
   parseJSON =
     withObject "Block" $ \o ->
       Block <$> o .: "header" <*> o .: "transactions"

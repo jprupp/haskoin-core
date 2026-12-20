@@ -110,6 +110,8 @@ transactionSpec = do
   describe "arbitraryTx" $ do
     prop "makes transactions with a witness and transactions without one" $
       makesEach 30 (witnessKind <$> arbitraryTx @'Btc) ["with a witness", "without a witness"]
+    prop "makes no transaction with a witness on a network without SegWit" $
+      forAll (arbitraryTx @'Bch) (not . hasWitness)
     prop "writes the witness list of some transactions another way than a read gives it" $
       checkCoverage . forAll (arbitraryTx @'Btc) $ \tx ->
         cover 3 (otherSpelling tx) "another spelling" True

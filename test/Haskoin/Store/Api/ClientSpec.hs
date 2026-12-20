@@ -122,7 +122,7 @@ spec = do
       mapM_ (\(c, ref) -> it c.name (newCall c ref)) (zip cases recorded)
     describe "Failures" $ do
       it "a value that cannot be written is Unwritable, and nothing is sent" $ \sc -> do
-        tx <- generate (arbitraryTx @'Bch `suchThat` (not . null . (.witness)))
+        tx <- generate (arbitraryWitnessTx @'Bch)
         storeCall sc (postTx) (PostTx tx) >>= (`shouldSatisfy` \case Left (Unwritable _ _) -> True; _ -> False)
       it "a server that cannot be reached is Unreachable" $ \_ -> do
         down <- newStoreClient (storeConfig @'Bch "http://localhost/") {socket = Just "/nonexistent/socket"}

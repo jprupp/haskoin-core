@@ -36,7 +36,7 @@ hex :: Text -> ByteString
 hex = fromJust . decodeHex
 
 -- | The transaction of these bytes.
-txOf :: Text -> Tx n
+txOf :: (KnownNetwork n) => Text -> Tx n
 txOf = either error id . runGetS deserialize . hex
 
 -- | The answer of 'judgeInputs' for a transaction whose one input spends a

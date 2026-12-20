@@ -267,7 +267,7 @@ anyNodeError = \case
   _ -> False
 
 -- | A transaction that the wallet of the node signs and does not send.
-walletTx :: NodeUnderTest n -> IO (Tx n)
+walletTx :: (KnownNetwork n) => NodeUnderTest n -> IO (Tx n)
 walletTx n = do
   address <- n.helper "getnewaddress" []
   addressText <- asText address
