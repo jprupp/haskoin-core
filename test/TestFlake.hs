@@ -3,8 +3,7 @@
 
 -- | The flake of this package as the tests that run in Podman see it: the
 -- programs that the tests need and that its @flake.nix@ builds, the nodes
--- ("Nodes") and the validator of the OpenAPI file ("Haskoin.Store.ApiSpec"),
--- which Nix fetches into a volume from the binary caches, as testbed's
+-- ("Nodes"), which Nix fetches into a volume from the binary caches, as testbed's
 -- "Testbed.Container.Flake" does. This module is part of the test suite only.
 module TestFlake
   ( flakeFolder,
@@ -46,20 +45,13 @@ flakeFolder = do
       renameFile partial target
   return dir
 
--- | The files of the flake that its programs need: the nodes, and the
--- validator of the OpenAPI file with its script and the schemas that it
--- reads, which @flake.nix@ takes from the same paths.
+-- | The files of the flake that its programs need: the nodes.
 flakeFiles :: [FilePath]
 flakeFiles =
   [ "flake.nix",
     "flake.lock",
     "nix/bitcoind.nix",
-    "nix/bitcoin-cash-node.nix",
-    "scripts/validate-openapi.py",
-    "test/data/oas-3.1-dialect-base.json",
-    "test/data/oas-3.1-meta-base.json",
-    "test/data/oas-3.1-schema-base.json",
-    "test/data/oas-3.1-schema.json"
+    "nix/bitcoin-cash-node.nix"
   ]
 
 -- | The attribute of a package of the flake on this machine, such as

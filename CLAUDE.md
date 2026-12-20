@@ -110,11 +110,9 @@ Read a file before any work on what its line names.
 - `claude-notes/sha256.md`: the SHA-256 kernel in C, its benchmarks and checks.
 - `claude-notes/signing.md`: `signTx`, `signInput`, `verifyStdTx`, `judgeInputs`, shared digests.
 - `claude-notes/slip39.md`: SLIP-39 shares and the sources of their test values.
-- `claude-notes/store-data.md`: Haskoin Store data formats and client (`Haskoin.Store.*`).
 - `claude-notes/ticks.md`: Bitcoin Cash one-minute blocks, ticks and subsidy.
 - `claude-notes/test-helpers.md`: `testIdentity` and the identity tests, a test of a `Spec` helper.
-- `claude-notes/warpy.md`: the warpy codecs and clients (`Haskoin.Store.Api.*`), the pin of warpy.
-- `claude-notes/api-endpoints.md`: the OpenAPI documents of the endpoints, their examples and checks.
+- `claude-notes/warpy.md`: the dependency on warpy and the JSON-RPC client built on it.
 - `claude-notes/performance.md`: speed, allocation, benchmarks, a test of a cost.
 - `claude-notes/tests.md`: writing or running a spec, Bitcoin Core in tests, memory caps.
 

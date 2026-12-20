@@ -5,12 +5,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jprupp/haskoin-core/blob/master/LICENSE)
 
 Haskoin Core is a Bitcoin and Bitcoin Cash library for Haskell. It covers keys,
-addresses, scripts, transactions, signing, PSBTs and blocks as data, the
-data formats and the client of [Haskoin Store](https://github.com/jprupp/haskoin-store)
-(a server that indexes the chain of a node and serves it over a REST API, called
-"the store" below), and the JSON-RPC and ZeroMQ clients of a full node.
+addresses, scripts, transactions, signing, PSBTs and blocks as data, and the
+JSON-RPC and ZeroMQ clients of a full node.
 
-Apart from its two clients, of the store and of the node, it does no I/O of
+Apart from its clients of the node, it does no I/O of
 its own: it never opens a socket or writes a file. You can use it in a wallet or
 a block explorer, and bring your own storage. It does not speak to peers,
 keep a chain or validate blocks: a node (bitcoind) does that, and a program
@@ -31,7 +29,7 @@ asks it, with the clients here or others.
   - [Transactions](#building-and-signing-a-transaction) and [coin selection](#coin-selection-and-fees)
   - [PSBT](#psbt) and [Taproot](#taproot)
   - [Bitcoin Cash](#bitcoin-cash) and [CashTokens](#cashtokens)
-  - [A full node](#talking-to-a-full-node) and [Haskoin Store](#haskoin-store)
+  - [A full node](#talking-to-a-full-node)
 - [Module overview](#module-overview)
 - [Security notes](#security-notes)
 - [Development](#development)
@@ -59,8 +57,6 @@ asks it, with the clients here or others.
   signature hashes (BIP-341, BIP-342).
 - **Blocks and Bloom filters.** Blocks and headers as data: serialization, hashes, the compact
   target, the Merkle root and the subsidy, in ticks too for the one-minute blocks of Bitcoin Cash. BIP-37 Bloom filters.
-- **Haskoin Store.** The types of its REST API, with their JSON and binary
-  forms, its requests, and a client for it.
 - **Full node.** A JSON-RPC client and a ZeroMQ subscriber of Bitcoin Core
   and Bitcoin Cash Node.
 - **Testing.** QuickCheck generators for the library's types.
@@ -71,7 +67,8 @@ asks it, with the clients here or others.
   transactions.** A node does that: run bitcoind (Bitcoin Core or Bitcoin Cash Node) and ask it, with the clients
   of [Talking to a full node](#talking-to-a-full-node).
 - **Address and transaction indexing.** Run [haskoin-store](https://github.com/jprupp/haskoin-store), and talk to it
-  with the client here.
+  with [haskoin-client](https://github.com/jprupp/haskoin-client), which holds the data formats, the endpoints and
+  the client of its REST API.
 - **Signet, output descriptors, Miniscript and MuSig2.**
 - **Schnorr signing and `SIGHASH_UTXOS` on Bitcoin Cash.** `judgeInputs` verifies a Schnorr signature; nothing here
   signs one, and `verifyStdTx` does not read one. ECDSA signs and verifies the spends of coins that hold tokens.
@@ -776,47 +773,6 @@ method is called by its name with arguments of JSON (`rawMethod`). The module he
 `Haskoin.Bitcoind.Local` finds the node of the user from its files, as the node's own `bitcoin-cli` would, and
 `Haskoin.Bitcoind.Zmq.Discover` asks that node where it publishes its topics.
 
-### Haskoin Store
-
-[Haskoin Store](https://github.com/jprupp/haskoin-store) indexes the chain of
-a node and serves it over a REST API. These modules hold what a program needs to talk to it. They are
-separate imports: `import Haskoin` does not bring them in.
-
-- `Haskoin.Store.Data`: the types that the server answers with (blocks, transactions, balances, unspent
-  outputs, extended public keys, health checks, events and the Blockchain.info compatible formats), with their
-  JSON. The types that the server keeps in its database also have a binary encoding, for the server's own use.
-- `Haskoin.Store.WebCommon`: the requests of the API, one type per endpoint, with their parameters.
-- `Haskoin.Store.Api` and its submodules: the endpoints of the API as values of
-  [warpy](https://github.com/jprupp/warpy), an HTTP API framework by the same maintainer in which an endpoint is
-  a plain value that the server routes, the client calls and the OpenAPI file documents.
-- `Haskoin.Store.Api.Client`: the client.
-
-```haskell
-import Haskoin.Store.Api.Addresses (getAddrBalance)
-import Haskoin.Store.Api.Client
-import Haskoin.Store.WebCommon (GetAddrBalance (..))
-
--- the requests go to https://api.haskoin.com/btc/...
-Right store <- newStoreClient (storeConfig @'Btc "https://api.haskoin.com/")
-addr <- maybe (fail "not an address") pure (textToAddr @'Btc "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
-balance <- storeCall store getAddrBalance (GetAddrBalance addr)
-```
-
-The client appends the name of the network to the host, as in the layout of api.haskoin.com. `storeBatch` splits a
-long list of addresses or transactions into several requests, `storeEach` and `storeStrict` read an answer that
-comes in parts, and `storeEvents` calls a function with each new block and each transaction that enters or
-leaves the mempool. A client may be set to recover from a busy store (`recovery`). The module header of
-`Haskoin.Store.Api.Client` has the details, including a store on a Unix socket.
-
-`GetHealth` reads `/health`, a `Health`: `h.ok`, whether the store is fit to serve, `h.degraded`, whether it is
-fit but a check is degraded, `h.text` for people, and `h.checks`. The header of `Haskoin.Store.Data` has the
-rules for clients. The JSON of every type, for a client in another language, is in
-[`swagger.yaml`](https://github.com/jprupp/haskoin-store/blob/master/swagger.yaml) in the haskoin-store repository.
-
-On Bitcoin Cash an output can hold tokens: `scriptTokens btc script` reads them from the script of a
-`StoreOutput`, a `StoreInput` or an `Unspent`, and the token requests are `GetAddrTokens`, `GetTokenHolders`,
-`GetTokenUnspent` and `GetTokenTxs`.
-
 ## Module overview
 
 `import Haskoin` brings in everything below except the modules marked as
@@ -842,19 +798,6 @@ modules you need, or to import it qualified.
 | `Haskoin.Bitcoind.Config`       | `bitcoin.conf` read by the rules of either node (separate)            |
 | `Haskoin.Bitcoind.Local`        | The user's own node, found from its files and probed (separate)       |
 | `Haskoin.Bitcoind.Zmq.Discover` | The ZeroMQ sockets of a node, or the lines to add (separate)          |
-| `Haskoin.Store.Data`            | The types of Haskoin Store and their JSON (separate)                  |
-| `Haskoin.Store.WebCommon`       | The requests of the API of Haskoin Store (separate)                   |
-| `Haskoin.Store.Api`             | The endpoints of the store's API as values of warpy (separate)        |
-| `Haskoin.Store.Api.Client`      | The client of the store's API over warpy (separate)                   |
-| `Haskoin.Store.Api.Errors`      | The one error type of the store's API (separate)                      |
-| `Haskoin.Store.Api.Params`      | The parameters of the API as codecs (separate)                        |
-| `Haskoin.Store.Api.Json`        | The JSON of the API as codecs with their schemas (separate)           |
-| `Haskoin.Store.Api.Json.Binfo`  | The same for the Blockchain.info API (separate)                       |
-| `Haskoin.Store.Api.Docs`        | The words of the API's documentation, as values (separate)            |
-
-The endpoints themselves are in `Haskoin.Store.Api.Addresses`, `.Blocks`, `.Transactions`, `.XPubs`, `.Mempool`,
-`.Health` and `.Events`, one group each, and in `Haskoin.Store.Api.Binfo` for the Blockchain.info form. The header of
-`Haskoin.Store.Api` lists them.
 
 ## Security notes
 
@@ -988,6 +931,8 @@ Pull requests are welcome.
 
 - [haskoin-store](https://github.com/jprupp/haskoin-store) indexes the block chain
   and serves it over a REST API.
+- [haskoin-client](https://github.com/jprupp/haskoin-client) holds the data formats, the endpoints and the HTTP
+  client of that API. It was part of this package up to version 4.0.0.
 - [secp256k1-haskell](https://github.com/jprupp/secp256k1-haskell) is the binding
   to libsecp256k1 that this library uses.
 

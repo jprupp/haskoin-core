@@ -3,8 +3,8 @@ version: 4.0.0
 synopsis: Bitcoin and Bitcoin Cash library for Haskell
 description: |
   Keys, addresses, scripts, transactions, blocks, signing and PSBTs of
-  Bitcoin and Bitcoin Cash, as pure code, and the data formats and the HTTP
-  client of Haskoin Store. The validation of transactions and blocks, the
+  Bitcoin and Bitcoin Cash, as pure code, and the JSON-RPC and ZeroMQ
+  clients of a node. The validation of transactions and blocks, the
   chain and the peer-to-peer network are left to a node (bitcoind). Needs
   libsecp256k1 0.4.0 or later. Please see the README on GitHub at
   <https://github.com/jprupp/haskoin-core#readme>.
@@ -29,11 +29,7 @@ extra-source-files:
   - cbits/*.h
   - cbits/check/*.c
   - cbits/check/run.sh
-  # the files that the tests read: the schemas of OpenAPI 3.1 and the file
-  # that they check, and the scripts that the tests run
-  - test/data/*.json
-  - test/data/*.yaml
-  - scripts/validate-openapi.py
+  # the script that the tests run
   - test/Haskoin/Crypto/Keys/slip39_verify.py
 # -Wall holds -Wincomplete-uni-patterns and -Wincomplete-record-updates
 # (base >= 4.20 means GHC 9.10 or later).
@@ -75,13 +71,10 @@ library:
     - string-conversions >= 0.4.0.1 && < 0.5
     # 2.0 keeps text in UTF-8, which decodeHex reads in place
     - text >= 2.0 && < 2.2
-    - time >= 1.9.3 && < 1.15
     - unicode-data >= 0.2 && < 0.10
     - unicode-transforms >= 0.4 && < 0.5
-    - unordered-containers >= 0.2.10.0 && < 0.3
     - vector >= 0.12.1.2 && < 0.14
-    # the codecs of parameters and of JSON of the API of the store
-    # (Haskoin.Store.Api.*), its endpoints and its client
+    # the HTTP client of the JSON-RPC of a node (Haskoin.Bitcoind.Rpc)
     - warpy >= 0.1.0 && < 0.2
   # The SHA-256 kernel (Haskoin.Crypto.Hash.Kernel): plain C, with the SHA
   # instructions of x86-64 behind a function attribute and a test of the
@@ -104,9 +97,6 @@ tests:
   spec:
     main: Spec.hs
     source-dirs: test
-    # Warp, which serves the endpoints to the specs of the clients, needs the
-    # threaded runtime for its timers
-    ghc-options: -threaded
     when:
       - condition: false
         other-modules: Paths_haskoin_core
@@ -131,8 +121,6 @@ tests:
       - secp256k1-haskell >= 3.2.0 && < 3.3
       - string-conversions >= 0.4.0.1 && < 0.5
       - text >= 2.0 && < 2.2
-      - time >= 1.9.3 && < 1.15
-      - unordered-containers >= 0.2.10.0 && < 0.3
       - vector >= 0.12.1.2 && < 0.14
       # the Unix sockets of the fake nodes of the specs of Haskoin.Bitcoind
       - directory >= 1.3 && < 1.4
@@ -154,18 +142,8 @@ tests:
       # the private file of a node's password (test/Nodes.hs)
       - unix >= 2.8 && < 2.9
       - temporary >= 1.3 && < 1.4
-      # the validator of the schemas of the JSON codecs (Warpy.Schema)
-      - warpy >= 0.1.0 && < 0.2
-      # the store's swagger.yaml, which ApiSpec compares the endpoints with,
-      # and the validator of the OpenAPI file that it runs
-      - yaml >= 0.11 && < 0.12
+      # the programs of the tests run as plain processes (test/Nodes.hs)
       - process >= 1.6 && < 1.7
-      - http-types >= 0.12 && < 0.13
-      # a server of the endpoints with canned answers, on a Unix socket, for
-      # the specs of the client (Haskoin.Store.Api.Client)
-      - warpy-server >= 0.1.0 && < 0.2
-      - warp >= 3.4 && < 3.5
-      - wai >= 3.2 && < 3.3
 benchmarks:
   bench:
     main: Bench.hs
