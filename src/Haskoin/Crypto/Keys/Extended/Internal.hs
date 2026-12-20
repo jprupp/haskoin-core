@@ -28,7 +28,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Word (Word32)
 import GHC.Generics (Generic)
-import Haskoin.Util.Helpers (decodeHex, encodeHex)
+import Haskoin.Util.Helpers (decodeHex, encodeHex, encodingToValue)
 import Haskoin.Util.Marshal (decodeSerial, encodeSerial)
 import Text.Read (readPrec)
 
@@ -69,5 +69,6 @@ instance FromJSON Fingerprint where
   parseJSON = withText "Fingerprint" $ either fail pure . textToFingerprint
 
 instance ToJSON Fingerprint where
-  toJSON = toJSON . fingerprintToText
   toEncoding = text . fingerprintToText
+
+  toJSON = encodingToValue . toEncoding

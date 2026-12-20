@@ -151,8 +151,9 @@ instance FromJSON SigHash where
       maybe mzero (return . SigHash) . toBoundedInteger
 
 instance ToJSON SigHash where
-  toJSON = Number . fromIntegral
   toEncoding (SigHash n) = toEncoding n
+
+  toJSON = encodingToValue . toEncoding
 
 -- | SIGHASH_DEFAULT of BIP 341: the hash type 0, which a Taproot key path
 -- signature leaves out and which signs like 'sigHashAll'. It is only valid
@@ -728,7 +729,6 @@ instance Marshal (Network n) TxSignature where
         return $ TxSignature sig sh
 
 instance MarshalJSON (Network n) TxSignature where
-  marshalValue net = String . encodeHex . encodeTxSig net
   marshalEncoding s = hexEncoding . runPutLazy . marshalPut s
   unmarshalValue net =
     withText "TxSignature" $ \t ->

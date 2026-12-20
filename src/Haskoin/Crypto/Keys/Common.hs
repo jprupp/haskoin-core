@@ -51,7 +51,6 @@ import Crypto.Secp256k1
 import Data.Aeson
   ( FromJSON,
     ToJSON (..),
-    Value (String),
     parseJSON,
     withText,
   )
@@ -76,9 +75,9 @@ data PublicKey = PublicKey
   deriving (Generic, Show, Read, Hashable, Eq, NFData)
 
 instance ToJSON PublicKey where
-  toJSON = String . encodeHex . runPut . put
-
   toEncoding = hexEncoding . runPutLazy . put
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON PublicKey where
   parseJSON =
@@ -222,7 +221,6 @@ instance Persist PrivateKey where
       Just k -> return PrivateKey {key = k, compress = c}
 
 instance MarshalJSON (Network n) PrivateKey where
-  marshalValue net = String . toWif net
   marshalEncoding net = text . toWif net
   unmarshalValue net =
     withText "PrivateKey" $

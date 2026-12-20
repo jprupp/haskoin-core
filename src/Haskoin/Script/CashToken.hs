@@ -88,7 +88,6 @@ import Data.Aeson
   ( FromJSON (parseJSON),
     ToJSON (toEncoding, toJSON),
     Value (Number, String),
-    object,
     pairs,
     withObject,
     withText,
@@ -96,6 +95,7 @@ import Data.Aeson
     (.:?),
     (.=),
   )
+import Data.Aeson.Encoding (text)
 import Data.Aeson.Types (Parser)
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
@@ -111,7 +111,7 @@ import Data.Word (Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Network.Common (VarInt (VarInt), putVarInt)
 import Haskoin.Transaction.Common (TxHash, txHashToHex)
-import Haskoin.Util.Helpers (decodeHex, encodeHex)
+import Haskoin.Util.Helpers (decodeHex, encodeHex, encodingToValue)
 import Text.Read (readPrec)
 
 -- | What a non-fungible token allows its holder to do, besides spending it.
@@ -292,7 +292,9 @@ instance Persist TokenData where
 -- | The names of the CashTokens specification and of the RPC of Bitcoin Cash
 -- Node: @none@, @mutable@, @minting@.
 instance ToJSON TokenCapability where
-  toJSON = String . capabilityName
+  toEncoding = text . capabilityName
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON TokenCapability where
   parseJSON = withText "capability" $ \case
@@ -309,10 +311,10 @@ capabilityName = \case
 
 -- | @{"capability": "none", "commitment": "<hex>"}@.
 instance ToJSON NFToken where
-  toJSON n =
-    object ["capability" .= n.capability, "commitment" .= encodeHex n.commitment]
   toEncoding n =
     pairs ("capability" .= n.capability <> "commitment" .= encodeHex n.commitment)
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON NFToken where
   parseJSON = withObject "nft" $ \o -> do
@@ -340,17 +342,13 @@ instance FromJSON NFToken where
 -- built, so a short text such as @1e100000000@ is refused at once, where
 -- building it would take seconds and hundreds of megabytes.
 instance ToJSON TokenData where
-  toJSON t =
-    object $
-      [ "category" .= txHashToHex t.category,
-        "amount" .= show t.amount.get
-      ]
-        <> maybe [] (\n -> ["nft" .= n]) t.nft
   toEncoding t =
     pairs $
       "category" .= txHashToHex t.category
         <> "amount" .= show t.amount.get
         <> maybe mempty ("nft" .=) t.nft
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON TokenData where
   parseJSON = withObject "token data" $ \o -> do

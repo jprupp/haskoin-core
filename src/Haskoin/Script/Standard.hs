@@ -59,7 +59,7 @@ where
 import Control.Applicative ((<|>))
 import Control.DeepSeq
 import Control.Monad (guard, unless)
-import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), withText)
+import Data.Aeson (FromJSON (..), ToJSON (..), withText)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Function (on)
@@ -113,9 +113,9 @@ instance FromJSON ScriptOutput where
         Just bs -> either fail return $ decodeSerial bs
 
 instance ToJSON ScriptOutput where
-  toJSON = String . encodeHex . encodeSerial
-
   toEncoding = hexEncoding . runPutLazy . put
+
+  toJSON = encodingToValue . toEncoding
 
 -- | Is script a pay-to-public-key output?
 isPayPK :: ScriptOutput -> Bool

@@ -82,7 +82,6 @@ import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
   ( FromJSON (parseJSON),
     ToJSON (toEncoding, toJSON),
-    Value (String),
     withText,
   )
 import Data.Bits ((.&.), (.|.))
@@ -139,11 +138,10 @@ instance FromJSON XOnlyPubKey where
       hex = maybe (Left "Unable to decode hex") Right . decodeHex
 
 instance ToJSON XOnlyPubKey where
-  toJSON =
-    String . encodeHex . encodeSerial
-
   toEncoding =
     hexEncoding . runPutLazy . put
+
+  toJSON = encodingToValue . toEncoding
 
 -- | The parity of the y coordinate of a key: 0 when it is even, 1 when it
 -- is odd. It is the parity bit of a control block.

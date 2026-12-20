@@ -185,6 +185,18 @@ bytes.
 - `customCerealID` of the test helpers is `customPersistID`; `SerialBox`
   asks for a `Persist` instance only.
 
+**JSON is written once.**
+
+- The JSON of a type is written in its `toEncoding` only: `toJSON` of every instance of the
+  library is `encodingToValue . toEncoding`, and the new `encodingToValue` of
+  `Haskoin.Util` gives the `Value` of an encoding (it is an `error`, never a
+  silent value, if the encoding is not valid JSON). The JSON text and its
+  meaning do not change. `TokenCapability` had no `toEncoding` and has one.
+- The class `MarshalJSON` has no `marshalValue`: define `marshalEncoding` and
+  `unmarshalValue`. `marshalEncoding` has no default any more. The test
+  helpers no longer compare `toJSON` with `toEncoding`, or `marshalValue` with
+  `marshalEncoding`: each is a round trip of the one encoder.
+
 ### Removed
 
 - `Haskoin.Store.*` moved to haskoin-client

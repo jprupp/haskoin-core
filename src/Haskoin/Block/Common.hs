@@ -81,14 +81,14 @@ instance (KnownChain n) => Persist (Block n) where
   {-# INLINEABLE put #-}
 
 instance ToJSON (Block n) where
-  toJSON (Block h t) =
-    object ["header" .= h, "transactions" .= t]
   toEncoding (Block h t) =
     pairs $
       mconcat
         [ "header" `pair` toEncoding h,
           "transactions" `pair` list toEncoding t
         ]
+
+  toJSON = encodingToValue . toEncoding
 
 instance (KnownChain n) => FromJSON (Block n) where
   parseJSON =
@@ -128,8 +128,9 @@ instance FromJSON BlockHash where
       maybe mzero return . hexToBlockHash
 
 instance ToJSON BlockHash where
-  toJSON = String . blockHashToHex
   toEncoding (BlockHash h) = reversedHexEncoding h
+
+  toJSON = encodingToValue . toEncoding
 
 -- | Block hashes are reversed with respect to the in-memory byte order in a
 -- block hash when displayed.
@@ -186,15 +187,6 @@ data BlockHeader = BlockHeader
 -- 80 bytes
 
 instance ToJSON BlockHeader where
-  toJSON (BlockHeader v p m t b n) =
-    object
-      [ "version" .= v,
-        "prevblock" .= p,
-        "merkleroot" .= reversedHex m,
-        "timestamp" .= t,
-        "bits" .= b,
-        "nonce" .= n
-      ]
   toEncoding (BlockHeader v p m t b n) =
     pairs $
       mconcat
@@ -205,6 +197,8 @@ instance ToJSON BlockHeader where
           "bits" `pair` toEncoding b,
           "nonce" `pair` toEncoding n
         ]
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON BlockHeader where
   parseJSON =

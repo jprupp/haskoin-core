@@ -18,10 +18,9 @@ which every spec calls with its boxes, and the spec that defends them
   cases at the sizes 0 to 99, in order; `test/SpecHook.hs` does not reach
   it. A generator made with `sized` gives the same values on each run:
   `largeOnly` of the spec uses this to show a fault at the sizes above 49.
-- A rule between two forms of a type (the two JSON encoders, an instance
-  against `Persist`) needs a type whose forms are each right and differ:
-  `ExtraMember`, `WrongRead` and the like. `WrongEncoding` writes
-  another value, which an identity sees already.
+- JSON is written once, in `toEncoding` (`toJSON = encodingToValue . toEncoding`; `MarshalJSON` has no
+  `Value` writer), so the helpers compare no two encoders. `ExtraMember` (an encoding with a member that no
+  parser reads) passes, as it must; `WrongEncoding` fails both identities.
 - A `SerialBox` needs the `Persist` class only.
 
 ## What a changed helper can show
@@ -34,8 +33,5 @@ which every spec calls with its boxes, and the spec that defends them
   byte).
 - A type whose `==` leaves fields out gets a test of its fields in its own
   spec.
-- No parser of a text value passes over a difference: a mutant of a
-  `marshalEncoding` that writes text fails the identity, not the comparison
-  of the encoders. Only an object with a member more shows that rule.
 - To see that a test of the spec can fail, change one line of a helper and
   run `haskell-dev test Arbitrary`: it runs this spec alone.

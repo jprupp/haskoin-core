@@ -155,7 +155,6 @@ import Crypto.Secp256k1
 import Data.Aeson as Aeson
   ( FromJSON,
     ToJSON (..),
-    Value (String),
     parseJSON,
     toJSON,
     withText,
@@ -254,8 +253,6 @@ instance Marshal (Network n) XPrvKey where
     putPadPrvKey k.key
 
 instance MarshalJSON (Network n) XPrvKey where
-  marshalValue net = Aeson.String . xPrvExport net
-
   marshalEncoding net = text . xPrvExport net
 
   unmarshalValue net =
@@ -305,8 +302,6 @@ instance MarshalJSON (Network n) XPubKey where
       case xPubImport net t of
         Nothing -> fail "could not read xpub"
         Just x -> return x
-
-  marshalValue net = Aeson.String . xPubExport net
 
   marshalEncoding net = text . xPubExport net
 
@@ -1108,16 +1103,16 @@ instance FromJSON SoftPath where
     _ -> mzero
 
 instance ToJSON (DerivPathI t) where
-  toJSON = Aeson.String . cs . pathToStr
   toEncoding = string . pathToStr
 
+  toJSON = encodingToValue . toEncoding
+
 instance ToJSON ParsedPath where
-  toJSON (ParsedPrv p) = Aeson.String . cs . ("m" ++) . pathToStr $ p
-  toJSON (ParsedPub p) = Aeson.String . cs . ("M" ++) . pathToStr $ p
-  toJSON (ParsedEmpty p) = Aeson.String . cs . ("" ++) . pathToStr $ p
   toEncoding (ParsedPrv p) = text . cs . ("m" ++) . pathToStr $ p
   toEncoding (ParsedPub p) = text . cs . ("M" ++) . pathToStr $ p
   toEncoding (ParsedEmpty p) = text . cs . ("" ++) . pathToStr $ p
+
+  toJSON = encodingToValue . toEncoding
 
 {- Parsing derivation paths of the form m/1/2'/3 or M/1/2'/3 -}
 

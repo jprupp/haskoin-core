@@ -62,7 +62,7 @@ import Data.Word (Word16, Word32, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Network.Constants (KnownNetwork, networkOf)
 import Haskoin.Network.Data (ChainFamily (..))
-import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding, isEmpty)
+import Haskoin.Util.Helpers (decodeHex, encodingToValue, hexEncoding, isEmpty)
 
 -- | Data type representing a transaction script. Scripts are defined as lists
 -- of script operators 'ScriptOp'. Scripts are used to:
@@ -86,8 +86,9 @@ instance FromJSON Script where
     either fail return (runGet get bs)
 
 instance ToJSON Script where
-  toJSON = String . encodeHex . runPut . put
   toEncoding = hexEncoding . runPutLazy . put
+
+  toJSON = encodingToValue . toEncoding
 
 instance Persist Script where
   {-# INLINEABLE put #-}

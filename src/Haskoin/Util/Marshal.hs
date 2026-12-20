@@ -34,7 +34,6 @@ where
 
 import Control.Monad
 import Data.Aeson
-import Data.Aeson.Encoding
 import Data.Aeson.Types
 import Data.ByteString
 import Data.ByteString.Builder
@@ -117,17 +116,13 @@ decodeSerial = runGet $ do
 -- added; the ordinary classes cannot be given these types, as an instance
 -- has nowhere to take the network from.
 --
--- 'marshalValue' cannot fail, so a type that has no JSON form on some
+-- 'marshalEncoding' cannot fail, so a type that has no JSON form on some
 -- network does not belong here. An address has no instance: its type holds
 -- its network, so it has plain 'ToJSON' and 'FromJSON' instances.
 class MarshalJSON s a where
-  -- | The JSON value of a value for the parameter given.
-  marshalValue :: s -> a -> Value
-
-  -- | The JSON encoding of a value, written directly. The default goes
-  -- through 'marshalValue'; an instance overrides it only to be faster.
+  -- | The JSON encoding of a value for the parameter given. The JSON is
+  -- written once, here; there is no separate 'Value' writer.
   marshalEncoding :: s -> a -> Encoding
-  marshalEncoding x = value . marshalValue x
 
   -- | Read a value for the parameter given from its JSON value.
   unmarshalValue :: s -> Value -> Parser a

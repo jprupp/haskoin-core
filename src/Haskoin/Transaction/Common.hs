@@ -133,8 +133,9 @@ instance FromJSON TxHash where
       maybe mzero return . hexToTxHash
 
 instance ToJSON TxHash where
-  toJSON = A.String . txHashToHex
   toEncoding (TxHash h) = hexEncodingReversed h.get
+
+  toJSON = encodingToValue . toEncoding
 
 -- | The witness transaction id of BIP 141, from 'txWitnessHash': the hash of
 -- a transaction with its witness. It has its own type because it names the
@@ -173,8 +174,9 @@ instance FromJSON WTxHash where
       maybe mzero return . hexToWTxHash
 
 instance ToJSON WTxHash where
-  toJSON = A.String . wtxHashToHex
   toEncoding (WTxHash h) = hexEncodingReversed h.get
+
+  toJSON = encodingToValue . toEncoding
 
 -- | Convert a witness transaction id to hex, reversing bytes, as
 -- 'txHashToHex' does.
@@ -740,14 +742,6 @@ instance (KnownChain n) => FromJSON (Tx n) where
 -- none when no input has a witness. So 'FromJSON' reads back what this
 -- writes, for any witness list.
 instance ToJSON (Tx n) where
-  toJSON tx =
-    object
-      [ "version" .= tx.version,
-        "inputs" .= tx.inputs,
-        "outputs" .= tx.outputs,
-        "witnessdata" .= fmap (fmap encodeHex) (witnessStacks tx),
-        "locktime" .= tx.locktime
-      ]
   toEncoding tx =
     pairs $
       mconcat
@@ -759,6 +753,8 @@ instance ToJSON (Tx n) where
         ]
     where
       f = hexEncoding . BL.fromStrict
+
+  toJSON = encodingToValue . toEncoding
 
 -- | Data type representing a transaction input.
 data TxIn = TxIn
@@ -796,12 +792,6 @@ instance FromJSON TxIn where
         <*> o .: "sequence"
 
 instance ToJSON TxIn where
-  toJSON (TxIn o s q) =
-    object
-      [ "prevoutput" .= o,
-        "inputscript" .= encodeHex s,
-        "sequence" .= q
-      ]
   toEncoding (TxIn o s q) =
     pairs $
       mconcat
@@ -809,6 +799,8 @@ instance ToJSON TxIn where
           "inputscript" `E.pair` hexEncoding (BL.fromStrict s),
           "sequence" `E.pair` E.word32 q.get
         ]
+
+  toJSON = encodingToValue . toEncoding
 
 -- | Data type representing a transaction output.
 data TxOut = TxOut
@@ -837,14 +829,14 @@ instance FromJSON TxOut where
       return TxOut {..}
 
 instance ToJSON TxOut where
-  toJSON (TxOut o s) =
-    object ["value" .= o, "outputscript" .= encodeHex s]
   toEncoding (TxOut o s) =
     pairs $
       mconcat
         [ "value" `E.pair` E.word64 o.get,
           "outputscript" `E.pair` hexEncoding (BL.fromStrict s)
         ]
+
+  toJSON = encodingToValue . toEncoding
 
 -- | The t'OutPoint' refers to a transaction output being spent.
 data OutPoint = OutPoint
@@ -870,13 +862,14 @@ instance FromJSON OutPoint where
       OutPoint <$> o .: "txid" <*> o .: "index"
 
 instance ToJSON OutPoint where
-  toJSON (OutPoint h i) = object ["txid" .= h, "index" .= i]
   toEncoding (OutPoint h i) =
     pairs $
       mconcat
         [ "txid" `E.pair` toEncoding h,
           "index" `E.pair` E.word32 i
         ]
+
+  toJSON = encodingToValue . toEncoding
 
 -- | Outpoint used in coinbase transactions.
 nullOutPoint :: OutPoint

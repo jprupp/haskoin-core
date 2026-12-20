@@ -91,8 +91,9 @@ instance Persist Sig where
   put s = putByteString $ exportSig s
 
 instance ToJSON Sig where
-  toJSON = String . encodeHex . exportSig
   toEncoding = hexEncoding . L.fromStrict . exportSig
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON Sig where
   -- Decoding applies the same rules as the binary form, 'decodeStrictSig'.

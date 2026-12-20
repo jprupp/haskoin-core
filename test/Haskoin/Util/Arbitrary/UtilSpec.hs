@@ -23,7 +23,7 @@
 -- JSON encoders.
 module Haskoin.Util.Arbitrary.UtilSpec (spec) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), object, pairs, withObject, (.:), (.=))
+import Data.Aeson (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
 import Data.Default (def)
 import Data.List (intercalate)
 import Data.Persist (Persist (..))
@@ -48,10 +48,7 @@ spec = do
         `gives` [ Passed "Read/Show Encoding" "read/show identity for Sound",
                   Passed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for Sound",
                   Passed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for Sound",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding agrees with toJSON for Sound",
-                  Passed "MarshalJSON Encoding" "MarshalJSON marshalValue/unmarshalValue identity for Sound",
                   Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for Sound",
-                  Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding agrees with marshalValue for Sound",
                   Passed "Binary Encoding" "Binary encoding/decoding identity for Sound",
                   Passed "Marshal Encoding" "Marshal marshalPut/marshalGet identity for Sound"
                 ]
@@ -66,24 +63,9 @@ spec = do
         `gives` [ Failed "Read/Show Encoding" "read/show identity for WrongText",
                   Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongParse",
                   Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongParse",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding agrees with toJSON for WrongParse",
-                  Failed "MarshalJSON Encoding" "MarshalJSON marshalValue/unmarshalValue identity for WrongParse",
                   Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for WrongParse",
-                  Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding agrees with marshalValue for WrongParse",
                   Failed "Binary Encoding" "Binary encoding/decoding identity for WrongRead",
                   Failed "Marshal Encoding" "Marshal marshalPut/marshalGet identity for WrongRead"
-                ]
-    it "sees between two JSON forms of a type a fault that only the larger half of the sizes shows" $
-      def
-        { jsonTests = [JsonBox (ExtraMember <$> largeOnly)],
-          marshalJsonTests = [MarshalJsonBox ((,) () . ExtraMember <$> largeOnly)]
-        }
-        `gives` [ Passed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for ExtraMember",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for ExtraMember",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding agrees with toJSON for ExtraMember",
-                  Passed "MarshalJSON Encoding" "MarshalJSON marshalValue/unmarshalValue identity for ExtraMember",
-                  Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for ExtraMember",
-                  Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding agrees with marshalValue for ExtraMember"
                 ]
 
   describe "a ReadBox" $ do
@@ -112,20 +94,17 @@ spec = do
     it "fails both identities for a type whose parser gives another value" $
       def {jsonTests = [JsonBox (pure (WrongParse 3))]}
         `gives` [ Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongParse",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongParse",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding agrees with toJSON for WrongParse"
+                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongParse"
                 ]
-    it "passes the toJSON identity alone for a type whose toEncoding writes another value" $
+    it "fails both identities for a type whose toEncoding writes another value" $
       def {jsonTests = [JsonBox (pure (WrongEncoding 3))]}
-        `gives` [ Passed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongEncoding",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongEncoding",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding agrees with toJSON for WrongEncoding"
+        `gives` [ Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongEncoding",
+                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongEncoding"
                 ]
-    it "fails the comparison of the encoders alone for a type whose toEncoding adds a member that no parser reads" $
+    it "passes for a type whose toEncoding adds a member that no parser reads" $
       def {jsonTests = [JsonBox (pure (ExtraMember 3))]}
         `gives` [ Passed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for ExtraMember",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for ExtraMember",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding agrees with toJSON for ExtraMember"
+                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for ExtraMember"
                 ]
 
   describe "a MarshalBox" $ do
@@ -139,27 +118,15 @@ spec = do
   describe "a MarshalJsonBox" $ do
     it "fails both identities for a type whose parser gives another value" $
       def {marshalJsonTests = [MarshalJsonBox (pure ((), WrongParse 3))]}
-        `gives` [ Failed "MarshalJSON Encoding" "MarshalJSON marshalValue/unmarshalValue identity for WrongParse",
-                  Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for WrongParse",
-                  Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding agrees with marshalValue for WrongParse"
+        `gives` [ Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for WrongParse"
                 ]
-    it "passes the marshalValue identity alone for a type whose marshalEncoding writes another value" $
+    it "fails the identity for a type whose marshalEncoding writes another value" $
       def {marshalJsonTests = [MarshalJsonBox (pure ((), WrongEncoding 3))]}
-        `gives` [ Passed "MarshalJSON Encoding" "MarshalJSON marshalValue/unmarshalValue identity for WrongEncoding",
-                  Failed
-                    "MarshalJSON Encoding"
-                    "MarshalJSON marshalEncoding/unmarshalValue identity for WrongEncoding",
-                  Failed
-                    "MarshalJSON Encoding"
-                    "MarshalJSON marshalEncoding agrees with marshalValue for WrongEncoding"
+        `gives` [ Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for WrongEncoding"
                 ]
-    it
-      "fails the comparison of the encoders alone for a type whose marshalEncoding adds a member that \
-      \no parser reads"
-      $ def {marshalJsonTests = [MarshalJsonBox (pure ((), ExtraMember 3))]}
-        `gives` [ Passed "MarshalJSON Encoding" "MarshalJSON marshalValue/unmarshalValue identity for ExtraMember",
-                  Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for ExtraMember",
-                  Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding agrees with marshalValue for ExtraMember"
+    it "passes for a type whose marshalEncoding adds a member that no parser reads" $
+      def {marshalJsonTests = [MarshalJsonBox (pure ((), ExtraMember 3))]}
+        `gives` [ Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for ExtraMember"
                 ]
 
 -- | What one example of the identity tests did: its group, its name, and
@@ -209,7 +176,7 @@ instance Marshal () Sound where
   marshalGet () = get
 
 instance MarshalJSON () Sound where
-  marshalValue () = toJSON
+  marshalEncoding () = toEncoding
   unmarshalValue () = parseJSON
 
 -- | The fault of a form that gives another value: 4 where the byte is 3
@@ -281,41 +248,36 @@ instance FromJSON WrongParse where
   parseJSON = fmap (WrongParse . threeAsFour) . parseJSON
 
 instance MarshalJSON () WrongParse where
-  marshalValue () = toJSON
+  marshalEncoding () = toEncoding
   unmarshalValue () = parseJSON
 
--- | Its JSON encodings write 4 for the byte 3. The JSON values that
--- 'toJSON' and 'marshalValue' make are right.
+-- | Its JSON encodings write 4 for the byte 3.
 newtype WrongEncoding = WrongEncoding Word8
   deriving stock (Eq, Show)
   deriving newtype (FromJSON)
 
 instance ToJSON WrongEncoding where
-  toJSON (WrongEncoding byte) = toJSON byte
   toEncoding (WrongEncoding byte) = toEncoding (threeAsFour byte)
+  toJSON = encodingToValue . toEncoding
 
 instance MarshalJSON () WrongEncoding where
-  marshalValue () = toJSON
   marshalEncoding () = toEncoding
   unmarshalValue () = parseJSON
 
 -- | Its JSON encodings give the object of the byte 3 a member @size@ more,
--- which its parsers do not read: the byte comes back from them. The JSON
--- values that 'toJSON' and 'marshalValue' make hold the member @byte@
--- alone.
+-- which its parsers do not read: the byte comes back from them.
 newtype ExtraMember = ExtraMember Word8
   deriving stock (Eq, Show)
 
 instance ToJSON ExtraMember where
-  toJSON (ExtraMember byte) = object ["byte" .= byte]
   toEncoding (ExtraMember byte) = pairs ("byte" .= byte <> extra)
     where
       extra = if byte == 3 then "size" .= (0 :: Word8) else mempty
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON ExtraMember where
   parseJSON = withObject "ExtraMember" $ \members -> ExtraMember <$> members .: "byte"
 
 instance MarshalJSON () ExtraMember where
-  marshalValue () = toJSON
   marshalEncoding () = toEncoding
   unmarshalValue () = parseJSON

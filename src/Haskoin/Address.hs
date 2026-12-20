@@ -96,7 +96,7 @@ import Control.Applicative (Alternative ((<|>)))
 import Control.DeepSeq (NFData (..))
 import Control.Monad (guard, mfilter, when, (<=<))
 import Crypto.Secp256k1 (PubKey, exportXOnlyPubKey)
-import Data.Aeson (FromJSON (..), ToJSON (..), Value (String), withText)
+import Data.Aeson (FromJSON (..), ToJSON (..), withText)
 import Data.Aeson.Encoding (text)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -393,8 +393,9 @@ getSized maxLen = do
 
 -- | The text of the address as a JSON string.
 instance (KnownNetwork n) => ToJSON (Address n) where
-  toJSON = String . addrToText
   toEncoding = text . addrToText
+
+  toJSON = encodingToValue . toEncoding
 
 -- | A string that 'textToAddr' reads on the network.
 instance (KnownNetwork n) => FromJSON (Address n) where

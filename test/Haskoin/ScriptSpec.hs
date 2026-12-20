@@ -1121,7 +1121,7 @@ txSignatureSpec = do
   it "rejects a signature that is not strict DER" $
     decodeTxSig btc (hex ("3045022100" <> T.drop 8 sigDerHex <> "01")) `shouldSatisfy` isLeft
   it "marshals a signature to JSON as its hex" $ do
-    marshalValue btc (TxSignature sig sigHashAll) `shouldBe` A.String (sigDerHex <> "01")
+    encodingToValue (marshalEncoding btc (TxSignature sig sigHashAll)) `shouldBe` A.String (sigDerHex <> "01")
     A.parseMaybe (unmarshalValue btc) (A.String (sigDerHex <> "01")) `shouldBe` Just (TxSignature sig sigHashAll)
     A.parseMaybe (unmarshalValue btc) (A.String (sigDerHex <> "41")) `shouldBe` (Nothing :: Maybe TxSignature)
 

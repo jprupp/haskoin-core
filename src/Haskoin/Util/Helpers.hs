@@ -61,6 +61,7 @@ module Haskoin.Util.Helpers
     getIntMap,
     putIntMap,
     isEmpty,
+    encodingToValue,
     lookAhead,
     tryGet,
     getShortBytes,
@@ -70,6 +71,7 @@ where
 
 import Control.Exception (catch)
 import Control.Monad
+import Data.Aeson (Value, eitherDecode)
 import Data.Aeson.Encoding
 import Data.Bits
 import Data.ByteString (ByteString)
@@ -732,3 +734,13 @@ putShortBytes bytes = do
 {-# INLINE putShortBytes #-}
 
 --
+
+-- | The JSON value of an encoding, read back from the text it writes. A
+-- 'Data.Aeson.ToJSON' instance writes its JSON once, in 'Data.Aeson.toEncoding',
+-- and defines @toJSON = encodingToValue . toEncoding@. The encoding of a
+-- library type is always valid JSON, so a failure to read it back is a bug
+-- in the instance, and it is an 'error' that says so.
+encodingToValue :: Encoding -> Value
+encodingToValue enc = case eitherDecode (encodingToLazyByteString enc) of
+  Left e -> error ("encodingToValue: the encoding is not valid JSON: " ++ e)
+  Right v -> v
