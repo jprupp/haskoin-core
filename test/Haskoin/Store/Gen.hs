@@ -94,12 +94,12 @@ arbitraryStoreInput net = do
     oneof
       [ StoreCoinbase
           <$> arbitraryOutPoint
-          <*> arbitrary
+          <*> (Sequence <$> arbitrary)
           <*> arbitraryBS1
           <*> listOf arbitraryBS1,
         StoreInput
           <$> arbitraryOutPoint
-          <*> arbitrary
+          <*> (Sequence <$> arbitrary)
           <*> arbitraryBS1
           <*> arbitraryBS1
           <*> arbitrary
@@ -130,7 +130,7 @@ arbitraryTransaction net =
   Transaction
     <$> arbitrary
     <*> arbitrary
-    <*> arbitrary
+    <*> (LockTime <$> arbitrary)
     <*> small1 (arbitraryStoreInput net)
     <*> small1 (arbitraryStoreOutput net)
     <*> arbitrary
@@ -544,7 +544,7 @@ binfoTxOf addrs = do
   weight <- arbitrary
   fee <- arbitrary
   relayed <- cs <$> listOf arbitraryUnicodeChar
-  locktime <- arbitrary
+  locktime <- LockTime <$> arbitrary
   index <- arbitrary
   doubleSpend <- arbitrary
   rbf <- arbitrary
@@ -560,7 +560,7 @@ arbitraryBinfoTxInput _ = binfoTxInputOf arbitraryAddress
 -- | 'arbitraryBinfoTxInput' with addresses of the generator given.
 binfoTxInputOf :: Gen (Address n) -> Gen (BinfoTxInput n)
 binfoTxInputOf addrs = do
-  sequence <- arbitrary
+  sequence <- Sequence <$> arbitrary
   witness <- B.pack <$> listOf arbitrary
   script <- B.pack <$> listOf arbitrary
   index <- arbitrary

@@ -50,6 +50,21 @@ module Haskoin.Transaction.Common
     encodeTx,
     parseLegacyTx,
     nullOutPoint,
+
+    -- * Lock times and sequences
+    LockTime (..),
+    LockTimeView (..),
+    lockTimeView,
+    lockTimeThreshold,
+    noLockTime,
+    lockAtHeight,
+    lockAtTime,
+    Sequence (..),
+    RelativeLockView (..),
+    relativeLockView,
+    finalSequence,
+    relativeBlocks,
+    relativeTime,
   )
 where
 
@@ -59,6 +74,7 @@ import Data.Aeson as A
 import Data.Aeson.Encoding qualified as E
 import Data.Bifunctor (first)
 import Data.Binary (Binary (..))
+import Data.Bits (setBit, testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
@@ -73,7 +89,7 @@ import Data.Serialize (Serialize (..))
 import Data.String (IsString, fromString)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word16, Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
 import Haskoin.Network.Common
@@ -217,6 +233,135 @@ type WitnessStack = [WitnessStackItem]
 -- | Witness stack item for SegWit transactions.
 type WitnessStackItem = ByteString
 
+-- | The lock time of a transaction (@nLockTime@): the four bytes that hold
+-- either a block height or a Unix time, told apart by their value. A value
+-- below 'lockTimeThreshold' is a height, any other is a time, and 0 is no
+-- lock at all. Bitcoin Core takes a transaction locked to a height for the
+-- blocks above that height, and one locked to a time for the blocks whose
+-- median time past is later than that time. The lock holds only while some
+-- input has a sequence other than 'finalSequence'.
+--
+-- The raw number is the field @get@, which the serializers and the
+-- signature hashes write as it is. Read what it means with 'lockTimeView',
+-- and build one with 'lockAtHeight' or 'lockAtTime'. There is no 'Ord': a
+-- height and a time are not comparable, so a comparison goes through the
+-- view, which tells them apart. 'Show', 'Read' and the JSON forms are the
+-- bare number.
+newtype LockTime = LockTime {get :: Word32}
+  deriving (Eq, Generic)
+  deriving newtype (Hashable, NFData, ToJSON, FromJSON)
+
+instance Show LockTime where
+  showsPrec d l = showsPrec d l.get
+
+instance Read LockTime where
+  readPrec = LockTime <$> readPrec
+
+-- | What a t'LockTime' means, from 'lockTimeView'
+data LockTimeView
+  = -- | 0: the transaction is not locked
+    LockNone
+  | -- | a block height, from 1 to 499 999 999: the transaction may be in
+    -- a block above it
+    LockHeight !Word32
+  | -- | a Unix time, from 500 000 000 on: the transaction may be in a
+    -- block whose median time past is later
+    LockUnixTime !Word32
+  deriving (Eq, Show, Read, Generic, NFData)
+
+-- | The least lock time that is a Unix time, 500 000 000; a lock time
+-- below it is a block height (@LOCKTIME_THRESHOLD@ in Bitcoin Core)
+lockTimeThreshold :: Word32
+lockTimeThreshold = 500000000
+
+-- | What a lock time means: none, a height or a time. Every value of the
+-- four bytes is one of them.
+lockTimeView :: LockTime -> LockTimeView
+lockTimeView (LockTime w)
+  | w == 0 = LockNone
+  | w < lockTimeThreshold = LockHeight w
+  | otherwise = LockUnixTime w
+
+-- | The lock time 0: the transaction is not locked
+noLockTime :: LockTime
+noLockTime = LockTime 0
+
+-- | The lock time of a block height, from 1 to 499 999 999. Nothing for 0,
+-- which is 'noLockTime', and for a value that would be a time.
+lockAtHeight :: Word32 -> Maybe LockTime
+lockAtHeight h
+  | h > 0 && h < lockTimeThreshold = Just (LockTime h)
+  | otherwise = Nothing
+
+-- | The lock time of a Unix time, from 500 000 000 on. Nothing for an
+-- earlier time, which would be a height.
+lockAtTime :: Word32 -> Maybe LockTime
+lockAtTime t
+  | t >= lockTimeThreshold = Just (LockTime t)
+  | otherwise = Nothing
+
+-- | The sequence of a transaction input (@nSequence@). Its four bytes mean
+-- several things at once:
+--
+-- * 'finalSequence', @0xffffffff@, makes the input final: when every input
+--   is final, the lock time of the transaction does not hold.
+-- * a sequence below @0xfffffffe@ signals that the transaction may be
+--   replaced in the mempool (BIP 125).
+-- * in a transaction of version 2 or more, a sequence whose bit 31 is clear
+--   is a relative lock (BIP 68): the input may be mined only that many
+--   blocks, or that many units of 512 seconds (bit 22 set), after the
+--   output it spends. 'relativeLockView' reads it.
+--
+-- The raw number is the field @get@, which the serializers and the
+-- signature hashes write as it is. There is no 'Ord', since the relative
+-- locks in blocks and in time are not comparable: compare them through
+-- 'relativeLockView'. 'Show', 'Read' and the JSON forms are the bare number.
+newtype Sequence = Sequence {get :: Word32}
+  deriving (Eq, Generic)
+  deriving newtype (Hashable, NFData, ToJSON, FromJSON)
+
+instance Show Sequence where
+  showsPrec d s = showsPrec d s.get
+
+instance Read Sequence where
+  readPrec = Sequence <$> readPrec
+
+-- | The relative lock of a sequence (BIP 68), from 'relativeLockView'
+data RelativeLockView
+  = -- | bit 31 set: no relative lock
+    NoRelativeLock
+  | -- | the input may be mined this many blocks after the output it spends
+    RelativeBlocks !Word16
+  | -- | the input may be mined this many units of 512 seconds after the
+    -- output it spends, counted in median time past
+    RelativeTime !Word16
+  deriving (Eq, Show, Read, Generic, NFData)
+
+-- | The sequence @0xffffffff@: the input is final, has no relative lock
+-- and does not signal replacement
+finalSequence :: Sequence
+finalSequence = Sequence 0xffffffff
+
+-- | The relative lock that a sequence asks for, as BIP 68 reads it: none
+-- when bit 31 is set; otherwise the low 16 bits, as a time when bit 22 is
+-- set and as blocks when it is clear. The other bits mean nothing here.
+-- Only a transaction of version 2 or more has relative locks, which this
+-- does not check, since it reads the input alone.
+relativeLockView :: Sequence -> RelativeLockView
+relativeLockView (Sequence w)
+  | testBit w 31 = NoRelativeLock
+  | testBit w 22 = RelativeTime (fromIntegral w)
+  | otherwise = RelativeBlocks (fromIntegral w)
+
+-- | The sequence of a relative lock of this many blocks (BIP 68)
+relativeBlocks :: Word16 -> Sequence
+relativeBlocks n = Sequence (fromIntegral n)
+
+-- | The sequence of a relative lock of this many units of 512 seconds
+-- (BIP 68)
+relativeTime :: Word16 -> Sequence
+relativeTime n = Sequence (setBit (fromIntegral n) 22)
+
 -- | Data type representing a transaction.
 --
 -- __Equality.__ The witness is a list beside the inputs, so one transaction
@@ -269,7 +414,7 @@ data Tx (n :: Net) = Tx
     -- beyond the inputs is not part of the transaction.
     witness :: !WitnessData,
     -- | earliest mining height or time
-    locktime :: !Word32
+    locktime :: !LockTime
   }
   deriving (Show, Read, Generic, NFData)
 
@@ -286,7 +431,7 @@ instance Hashable (Tx n) where
 -- | What makes a transaction, whatever the way its witness list is
 -- written: the fields in their order, with the witness of 'witnessStacks'
 txContent :: Tx n -> (Word32, [TxIn], [TxOut], WitnessData, Word32)
-txContent tx = (tx.version, tx.inputs, tx.outputs, witnessStacks tx, tx.locktime)
+txContent tx = (tx.version, tx.inputs, tx.outputs, witnessStacks tx, tx.locktime.get)
 
 -- | The witness as it is written: one stack for each input, or no stack
 -- when no input has a witness. Every way to write the witness list of one
@@ -482,7 +627,7 @@ putLegacyTx :: (MonadPut m) => Tx n -> m ()
 putLegacyTx tx = do
   putWord32le tx.version
   putInOut tx
-  putWord32le tx.locktime
+  putWord32le tx.locktime.get
 {-# INLINEABLE putLegacyTx #-}
 
 -- | Witness transaction serializer. One stack is written per input: an
@@ -495,7 +640,7 @@ putWitnessTx tx = do
   putWord8 0x01
   putInOut tx
   putWitnessData $ take n (tx.witness ++ repeat [])
-  putWord32le tx.locktime
+  putWord32le tx.locktime.get
   where
     n = length tx.inputs
 {-# INLINEABLE putWitnessTx #-}
@@ -529,7 +674,7 @@ parseLegacyTx = do
   version <- getWord32le
   inputs <- getVarIntList deserialize
   outputs <- getVarIntList deserialize
-  locktime <- getWord32le
+  locktime <- LockTime <$> getWord32le
   return Tx {witness = [], ..}
 {-# INLINEABLE parseLegacyTx #-}
 
@@ -547,7 +692,7 @@ parseWitnessTx = do
   witness <- parseWitnessData $ length inputs
   unless (any (not . null) witness) $
     fail "Superfluous witness record"
-  locktime <- getWord32le
+  locktime <- LockTime <$> getWord32le
   return Tx {..}
 {-# INLINEABLE parseWitnessTx #-}
 
@@ -598,7 +743,7 @@ instance ToJSON (Tx n) where
           "inputs" `E.pair` E.list toEncoding tx.inputs,
           "outputs" `E.pair` E.list toEncoding tx.outputs,
           "witnessdata" `E.pair` E.list (E.list f) (witnessStacks tx),
-          "locktime" `E.pair` E.word32 tx.locktime
+          "locktime" `E.pair` E.word32 tx.locktime.get
         ]
     where
       f = hexEncoding . BL.fromStrict
@@ -609,20 +754,25 @@ data TxIn = TxIn
     outpoint :: !OutPoint,
     -- | signatures and redeem script
     script :: !ByteString,
-    -- | lock-time using sequence numbers (BIP-68)
-    sequence :: !Word32
+    -- | the sequence: finality, replacement and relative lock (BIP 68)
+    sequence :: !Sequence
   }
-  deriving (Eq, Show, Read, Ord, Generic, Hashable, NFData)
+  deriving (Eq, Show, Read, Generic, Hashable, NFData)
+
+-- | The order of the fields: outpoint, script, then the raw sequence. It
+-- is an order for containers, not one of the relative locks.
+instance Ord TxIn where
+  compare a b = compare (a.outpoint, a.script, a.sequence.get) (b.outpoint, b.script, b.sequence.get)
 
 instance Serial TxIn where
   deserialize =
-    TxIn <$> deserialize <*> getVarIntBytes <*> getWord32le
+    TxIn <$> deserialize <*> getVarIntBytes <*> (Sequence <$> getWord32le)
   {-# INLINEABLE deserialize #-}
 
   serialize (TxIn o s q) = do
     serialize o
     putVarIntBytes s
-    putWord32le q
+    putWord32le q.get
   {-# INLINEABLE serialize #-}
 
 instance Binary TxIn where
@@ -653,7 +803,7 @@ instance ToJSON TxIn where
       mconcat
         [ "prevoutput" `E.pair` toEncoding o,
           "inputscript" `E.pair` hexEncoding (BL.fromStrict s),
-          "sequence" `E.pair` E.word32 q
+          "sequence" `E.pair` E.word32 q.get
         ]
 
 -- | Data type representing a transaction output.

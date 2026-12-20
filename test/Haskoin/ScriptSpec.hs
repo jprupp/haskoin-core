@@ -1251,26 +1251,26 @@ forkIdScriptSpec net =
 
 creditTx :: ByteString -> Word64 -> Tx n
 creditTx scriptPubKey val =
-  Tx 1 [txI] [txO] [] 0
+  Tx 1 [txI] [txO] [] noLockTime
   where
     txO = TxOut {value = val, script = scriptPubKey}
     txI =
       TxIn
         { outpoint = nullOutPoint,
           script = runPutS $ serialize $ Script [OP_0, OP_0],
-          sequence = maxBound
+          sequence = finalSequence
         }
 
 spendTx :: forall n. ByteString -> Word64 -> ByteString -> Tx n
 spendTx scriptPubKey val scriptSig =
-  Tx 1 [txI] [txO] [] 0
+  Tx 1 [txI] [txO] [] noLockTime
   where
     txO = TxOut {value = val, script = B.empty}
     txI =
       TxIn
         { outpoint = OutPoint (txHash (creditTx scriptPubKey val :: Tx n)) 0,
           script = scriptSig,
-          sequence = maxBound
+          sequence = finalSequence
         }
 
 parseScript :: String -> ByteString

@@ -347,7 +347,7 @@ buildInputs txins signed out i sh
     emptyIn (TxIn o _ s) = TxIn o B.empty s
     emptyIns = map emptyIn txins
     single = updateIndex i emptyIns serialOut
-    noSeq (TxIn o c s) j = TxIn o c (if i == j then s else 0)
+    noSeq (TxIn o c s) j = TxIn o c (if i == j then s else Sequence 0)
 
 -- | Build transaction outputs for computing sighashes. 'SIGHASH_NONE' signs
 -- no output. 'SIGHASH_SINGLE' signs the output at the input index, with the
@@ -559,9 +559,9 @@ txSigHashCashTokenWith hashes prefix out v i sh = do
     putByteString prefix
     putScript out
     putWord64le v
-    putWord32le input.sequence
+    putWord32le input.sequence.get
     serialize hashOutputs
-    putWord32le hashes.tx.locktime
+    putWord32le hashes.tx.locktime.get
     putWord32le $ fromIntegral hashType
   where
     net = network :: Network n
@@ -626,7 +626,7 @@ txSigHashes tx =
       inputs = V.fromList tx.inputs,
       outputs = V.fromList tx.outputs,
       hashPrevouts = doubleSHA256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
-      hashSequence = doubleSHA256 (encodeDirect (mapM_ (putWord32le . (.sequence)) tx.inputs)),
+      hashSequence = doubleSHA256 (encodeDirect (mapM_ (putWord32le . (.sequence.get)) tx.inputs)),
       hashOutputs = doubleSHA256 (encodeDirect (mapM_ serialize tx.outputs))
     }
 

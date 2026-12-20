@@ -244,17 +244,17 @@ vectors370Spec vectors = do
       psbt.unsignedTx
         `shouldBe` Tx
           2
-          [TxIn (OutPoint "c85f81844094f9f0eec1e41f8d63e0a99e9f73dc725d7319871c9c4121d90a0b" 0) "" 0xffffffff]
+          [TxIn (OutPoint "c85f81844094f9f0eec1e41f8d63e0a99e9f73dc725d7319871c9c4121d90a0b" 0) "" finalSequence]
           [ TxOut 800000000 (hexBytes "0014c430f64c4756da310dbd1a085572ef299926272c"),
             TxOut 199998859 (hexBytes "00144dd193ac964a56ac1b9e1cca8454fe2f474f8513")
           ]
           []
-          0
+          noLockTime
 
   describe "The lock time of a PSBT of version 2 is the one BIP 370 determines" $
     forM_ vectors.lockTimes $ \v ->
       it v.ltCase $
-        ((.unsignedTx.locktime) <$> decodePsbt @'Btc (hexBytes v.ltHex))
+        ((.unsignedTx.locktime.get) <$> decodePsbt @'Btc (hexBytes v.ltHex))
           `shouldBe` maybe (Left "No lock time fits every input: some require a height, others a time") Right v.ltLockTime
 
 {- The vectors -}
@@ -442,8 +442,12 @@ rolesSpec vectors =
 -- of the first valid PSBT of BIP 370, and another output of the same
 -- transaction as the coin
 coinInput, otherInput :: TxIn
-coinInput = TxIn (OutPoint "c85f81844094f9f0eec1e41f8d63e0a99e9f73dc725d7319871c9c4121d90a0b" 0) "" 0xfffffffd
-otherInput = TxIn (OutPoint "c85f81844094f9f0eec1e41f8d63e0a99e9f73dc725d7319871c9c4121d90a0b" 1) "" 0xfffffffd
+coinInput = TxIn (OutPoint "c85f81844094f9f0eec1e41f8d63e0a99e9f73dc725d7319871c9c4121d90a0b" 0) "" replaceable
+otherInput = TxIn (OutPoint "c85f81844094f9f0eec1e41f8d63e0a99e9f73dc725d7319871c9c4121d90a0b" 1) "" replaceable
+
+-- | A sequence that signals replacement (BIP 125).
+replaceable :: Sequence
+replaceable = Sequence 0xfffffffd
 
 paidOutput :: TxOut
 paidOutput = TxOut 800000000 (hexBytes "0014c430f64c4756da310dbd1a085572ef299926272c")
@@ -454,7 +458,7 @@ version2Spec =
     -- A creator of BIP 370 starts with no input and no output. The
     -- created one, with its flags set so that inputs and outputs can be
     -- added, and with the input and the output added.
-    let created = withVersion Version2 (psbtOf (Tx 2 [] [] [] 0))
+    let created = withVersion Version2 (psbtOf (Tx 2 [] [] [] noLockTime))
         modifiable = withFlags (Modifiable True True False 0) created
         built = forceRight (addOutput paidOutput Map.empty =<< addInput @'Btc coinInput Map.empty modifiable)
         -- The same without its flags, as a constructor leaves it once
@@ -475,7 +479,7 @@ version2Spec =
     -- in the byte order of a transaction, the index of the output and its
     -- sequence; the output by its amount and its script
     it "takes an input and an output at the end, counted, described in their maps, and in its transaction" $ do
-      built.unsignedTx `shouldBe` Tx 2 [coinInput] [paidOutput] [] 0
+      built.unsignedTx `shouldBe` Tx 2 [coinInput] [paidOutput] [] noLockTime
       Map.lookup (Key 0x04 "") built.globals `shouldBe` Just "\x01"
       Map.lookup (Key 0x05 "") built.globals `shouldBe` Just "\x01"
       inputAt 0 built
@@ -495,37 +499,41 @@ version2Spec =
 
     it "takes the lock time its inputs require: the greatest height when every one that requires a lock time takes a height" $ do
       withHeight <- expectRight (addInput @'Btc coinInput (insertRequiredHeightLockTime 10000 Map.empty) modifiable)
-      withHeight.unsignedTx.locktime `shouldBe` 10000
-      ((.unsignedTx.locktime) <$> requiring insertRequiredHeightLockTime 9000 withHeight) `shouldBe` Right 10000
+      lockTimeView withHeight.unsignedTx.locktime `shouldBe` LockHeight 10000
+      (lockTimeView . (.unsignedTx.locktime) <$> requiring insertRequiredHeightLockTime 9000 withHeight)
+        `shouldBe` Right (LockHeight 10000)
       requiring insertRequiredTimeLockTime 1657048460 withHeight `shouldBe` Left "No lock time fits every input: some require a height, others a time"
 
     -- The input of the PSBT has its final script
     it "refuses an input that changes the lock time once an input is signed, and takes one that keeps it" $ do
       let signed = withInputs [insertFinalScriptSig "\x00" (inputAt 0 built)] built
       requiring insertRequiredHeightLockTime 10000 signed `shouldBe` Left "An input is signed already: the lock time may not change"
-      ((.unsignedTx.locktime) <$> addInput otherInput Map.empty signed) `shouldBe` Right 0
+      ((.unsignedTx.locktime) <$> addInput otherInput Map.empty signed) `shouldBe` Right noLockTime
 
     it "takes a sequence for an input, in its transaction and in its map, as an updater sets one" $ do
-      updated <- expectRight (setInputSequence 0 1 built)
-      map (.sequence) updated.unsignedTx.inputs `shouldBe` [1]
+      updated <- expectRight (setInputSequence 0 (Sequence 1) built)
+      map (.sequence) updated.unsignedTx.inputs `shouldBe` [Sequence 1]
       Map.lookup (Key 0x10 "") (inputAt 0 updated) `shouldBe` Just (hexBytes "01000000")
-      setInputSequence 1 1 built `shouldBe` Left "The PSBT has no input 1"
-      setInputSequence 0 1 (psbtOf emptyTx) `shouldBe` Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
+      setInputSequence 1 (Sequence 1) built `shouldBe` Left "The PSBT has no input 1"
+      setInputSequence 0 (Sequence 1) (psbtOf emptyTx)
+        `shouldBe` Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
       -- A signature commits to the sequence of its input
-      setInputSequence 0 1 (withInputs [insertFinalScriptSig "\x00" (inputAt 0 built)] built) `shouldBe` Left "Input 0 is signed already: its sequence may not change"
+      setInputSequence 0 (Sequence 1) (withInputs [insertFinalScriptSig "\x00" (inputAt 0 built)] built)
+        `shouldBe` Left "Input 0 is signed already: its sequence may not change"
 
     -- The id of its transaction with the sequence of its input at 0: the
     -- same whatever the sequence. A PSBT of version 0 is identified by
     -- its transaction as it is, with the sequence 0xfffffffd here.
     it "is identified by its transaction with every sequence at 0" $ do
       psbtId built `shouldBe` "79dd9a151a6cfc0dc3b7779a697817a80544e2c9dc0cfb399ecc7fa3b4da8f2c"
-      (psbtId <$> setInputSequence 0 1 built) `shouldBe` Right "79dd9a151a6cfc0dc3b7779a697817a80544e2c9dc0cfb399ecc7fa3b4da8f2c"
+      (psbtId <$> setInputSequence 0 (Sequence 1) built)
+        `shouldBe` Right "79dd9a151a6cfc0dc3b7779a697817a80544e2c9dc0cfb399ecc7fa3b4da8f2c"
       psbtId (withVersion Version0 built) `shouldBe` "7ca9f2c2ff60a7a3f7efdaa703bfb23b9415639e07b71e194bafb4d592e2c405"
 
     it "combines with the same PSBT whose sequence an updater changed, and keeps the sequence of the first" $ do
-      updated <- expectRight (setInputSequence 0 1 built)
-      (map (.sequence) . (.unsignedTx.inputs) <$> combinePsbt built updated) `shouldBe` Right [0xfffffffd]
-      (map (.sequence) . (.unsignedTx.inputs) <$> combinePsbt updated built) `shouldBe` Right [1]
+      updated <- expectRight (setInputSequence 0 (Sequence 1) built)
+      (map (.sequence) . (.unsignedTx.inputs) <$> combinePsbt built updated) `shouldBe` Right [Sequence 0xfffffffd]
+      (map (.sequence) . (.unsignedTx.inputs) <$> combinePsbt updated built) `shouldBe` Right [Sequence 1]
 
     it "does not combine with a PSBT of version 0" $
       combinePsbt built (withVersion Version0 built) `shouldBe` Left "The PSBTs are not of the same version"
@@ -549,14 +557,14 @@ version2Spec =
       flagsAfter sigHashSingle unflagged `shouldBe` Right (Just (Modifiable False False True 0))
 
     it "converted to version 0 is the PSBT of its transaction" $
-      withVersion Version0 built `shouldBe` psbtOf (Tx 2 [coinInput] [paidOutput] [] 0)
+      withVersion Version0 built `shouldBe` psbtOf (Tx 2 [coinInput] [paidOutput] [] noLockTime)
 
 {- Bytes -}
 
 -- | A transaction with nothing in it: version 0, no input, no output, lock
 -- time 0, which is "0000000000000000000000" over ten bytes
 emptyTx :: Tx n
-emptyTx = Tx 0 [] [] [] 0
+emptyTx = Tx 0 [] [] [] noLockTime
 
 -- | The global map of the PSBT of 'emptyTx': the key of the unsigned
 -- transaction, one byte of type 0x00, and the ten bytes of the transaction
@@ -820,17 +828,23 @@ spendingPsbt :: ScriptOutput -> (Psbt n, [(ScriptOutput, Word64, Maybe TokenData
 spendingPsbt coinScript =
   (Psbt Version0 tx Map.empty [input] [Map.empty, Map.empty], [(coinScript, 200000000, Nothing, outpoint)])
   where
-    parent = Tx 1 [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff] [TxOut 200000000 (encodeSerial coinScript)] [] 0
+    parent =
+      Tx
+        1
+        [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence]
+        [TxOut 200000000 (encodeSerial coinScript)]
+        []
+        noLockTime
     outpoint = OutPoint (txHash parent) 0
     tx =
       Tx
         2
-        [TxIn outpoint "" 0xfffffffe]
+        [TxIn outpoint "" (Sequence 0xfffffffe)]
         [ TxOut 99999699 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac"),
           TxOut 100000000 (hexBytes "a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")
         ]
         []
-        1257139
+        (LockTime 1257139)
     input = case coinScript of
       PayWitness 1 _ -> insertWitnessUtxo (TxOut 200000000 (encodeSerial coinScript)) Map.empty
       _ -> insertNonWitnessUtxo parent Map.empty
@@ -1456,7 +1470,12 @@ signerChecksSpec =
           tokenParent = Tx parent.version parent.inputs [TxOut coin.value (prefix <> coin.script)] [] parent.locktime
           unsigned = psbt.unsignedTx
           spendOf p =
-            Tx unsigned.version [TxIn (OutPoint (txHash p) 0) "" 0xfffffffe] unsigned.outputs [] unsigned.locktime
+            Tx
+              unsigned.version
+              [TxIn (OutPoint (txHash p) 0) "" (Sequence 0xfffffffe)]
+              unsigned.outputs
+              []
+              unsigned.locktime
           inputOf p = recordOf public (insertSigHashType (setForkIdFlag sigHashAll) (insertNonWitnessUtxo p Map.empty))
           psbtOf' p = Psbt psbt.version (spendOf p) psbt.globals [inputOf p] psbt.outputs
           tokenPsbt = psbtOf' tokenParent
@@ -1484,8 +1503,22 @@ signerChecksSpec =
       \its index, signs the input that has one, and signs both on SegWit coins"
       $ do
         let witnessCoin = TxOut 200000000 (encodeSerial (PayWitnessPKHash (addressHash (encodeSerial public))))
-            parentOf c = Tx 1 [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff] [c, c] [] 0
-            spendingBoth p = Tx 2 [TxIn (OutPoint (txHash p) 0) "" 0xfffffffe, TxIn (OutPoint (txHash p) 1) "" 0xfffffffe] [TxOut 399999000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")] [] 0
+            parentOf c =
+              Tx
+                1
+                [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence]
+                [c, c]
+                []
+                noLockTime
+            spendingBoth p =
+              Tx
+                2
+                [ TxIn (OutPoint (txHash p) 0) "" (Sequence 0xfffffffe),
+                  TxIn (OutPoint (txHash p) 1) "" (Sequence 0xfffffffe)
+                ]
+                [TxOut 399999000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")]
+                []
+                noLockTime
             askingSingle p = recordOf public (insertSigHashType sigHashSingle (insertNonWitnessUtxo p Map.empty))
             spendPsbt p = Psbt Version0 (spendingBoth p) Map.empty [askingSingle p, askingSingle p] [Map.empty]
             acceptingSingle = signer {acceptedSigHashes = [sigHashSingle]}
@@ -1535,10 +1568,16 @@ signerChecksSpec =
 
     it "leaves an input whose coin script is not standard as it is, and signs the others" $ do
       let weird = TxOut 1000 (runPutS (serialize (Script [OP_1])))
-          parent2 = Tx 1 parent.inputs [coin, weird] [] 0
+          parent2 = Tx 1 parent.inputs [coin, weird] [] noLockTime
           op0 = OutPoint (txHash parent2) 0
           op1 = OutPoint (txHash parent2) 1
-          tx = Tx 2 [TxIn op0 "" 0xfffffffe, TxIn op1 "" 0xfffffffe] psbt.unsignedTx.outputs [] 0
+          tx =
+            Tx
+              2
+              [TxIn op0 "" (Sequence 0xfffffffe), TxIn op1 "" (Sequence 0xfffffffe)]
+              psbt.unsignedTx.outputs
+              []
+              noLockTime
           both = Psbt Version0 tx Map.empty [recordOf public (insertNonWitnessUtxo parent2 Map.empty), insertNonWitnessUtxo parent2 Map.empty] [Map.empty, Map.empty]
       s <- expectRight (signPsbt @'Btc signer both)
       map hasPartialSignatures s.inputs `shouldBe` [True, False]
@@ -1574,7 +1613,10 @@ signerChecksSpec =
         leftAlone (withSig "\x30\x45\xaa\x01" (insertNonWitnessUtxo parent Map.empty))
         leftAlone (withSig signature (insertSigHashType sigHashNone (insertNonWitnessUtxo parent Map.empty)))
         -- The signature of the same key on another transaction
-        let sameKeyOther = withInputs [recordOf public (insertNonWitnessUtxo parent Map.empty)] (Psbt Version0 (Tx 2 psbt.unsignedTx.inputs [] [] 0) Map.empty psbt.inputs [])
+        let sameKeyOther =
+              withInputs
+                [recordOf public (insertNonWitnessUtxo parent Map.empty)]
+                (Psbt Version0 (Tx 2 psbt.unsignedTx.inputs [] [] noLockTime) Map.empty psbt.inputs [])
         elsewhere <- expectRight (signPsbt @'Btc signer sameKeyOther)
         foreignSig <- case either error id (partialSignatures (inputAt 0 elsewhere)) of
           [(_, sig)] -> return sig
@@ -2253,9 +2295,15 @@ spendingTwo scriptA scriptB =
 spendingCoins :: [TxOut] -> [TxOut] -> Psbt n
 spendingCoins coins outputs = Psbt Version0 tx Map.empty (input <$ coins) (Map.empty <$ outputs)
   where
-    funding = TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff
-    parent = Tx 1 [funding] coins [] 0
-    tx = Tx 2 [TxIn (OutPoint (txHash parent) i) "" 0xfffffffe | (i, _) <- zip [0 ..] coins] outputs [] 0
+    funding = TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence
+    parent = Tx 1 [funding] coins [] noLockTime
+    tx =
+      Tx
+        2
+        [TxIn (OutPoint (txHash parent) i) "" (Sequence 0xfffffffe) | (i, _) <- zip [0 ..] coins]
+        outputs
+        []
+        noLockTime
     input = insertNonWitnessUtxo parent Map.empty
 
 signerScopeSpec :: Spec
@@ -2465,8 +2513,12 @@ signerScopeSpec =
     it "signs its legacy coin, and leaves its Taproot coin unsigned while another input has no coin yet" $ do
       let keyPathCoin = forceRight (taprootScriptOutput (TaprootOutput public.point Nothing))
           both = spendingTwo ownScript (encodeSerial keyPathCoin)
-          third = TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 0) "" 0xfffffffe
-          tx = Tx 2 (both.unsignedTx.inputs <> [third]) both.unsignedTx.outputs [] 0
+          third =
+            TxIn
+              (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 0)
+              ""
+              (Sequence 0xfffffffe)
+          tx = Tx 2 (both.unsignedTx.inputs <> [third]) both.unsignedTx.outputs [] noLockTime
           ownTaproot = insertInputTapInternalKey public.point (inputAt 1 both)
           waiting = Psbt Version0 tx Map.empty [inputAt 0 both, ownTaproot, Map.empty] both.outputs
       signed <- expectRight (signPsbt @'Btc signer waiting)
@@ -2550,20 +2602,21 @@ signerScopeSpec =
 
     -- The time lock 100 is below 500,000,000, so it would be read as a height
     it "a constructor refuses an input whose map breaks the spec, such as a required time lock below 500000000" $ do
-      let modifiable = withFlags (Modifiable True True False 0) (withVersion Version2 (psbtOf (Tx 2 [] [] [] 0)))
+      let modifiable =
+            withFlags (Modifiable True True False 0) (withVersion Version2 (psbtOf (Tx 2 [] [] [] noLockTime)))
       addInput @'Btc coinInput (Map.singleton (Key 0x11 "") (hexBytes "64000000")) modifiable
         `shouldBe` Left "Input 0: the value of the key 0x11 is a time lock below 500000000"
       addOutput paidOutput (Map.singleton (Key 0x06 "") "") modifiable
         `shouldBe` Left "Output 0: the value of the key 0x06 is an empty script tree"
       -- The previous transaction has one output, and the input spends its second
-      let previous = Tx 1 [coinInput] [paidOutput] [] 0
+      let previous = Tx 1 [coinInput] [paidOutput] [] noLockTime
       addInput @'Btc
-        (TxIn (OutPoint (txHash previous) 1) "" 0xffffffff)
+        (TxIn (OutPoint (txHash previous) 1) "" finalSequence)
         (insertNonWitnessUtxo previous Map.empty)
         modifiable
         `shouldBe` Left "Input 0: the input spends an output its previous transaction does not have"
       addInput @'Btc
-        (TxIn (OutPoint (txHash previous) 0) "" 0xffffffff)
+        (TxIn (OutPoint (txHash previous) 0) "" finalSequence)
         (insertNonWitnessUtxo emptyTx Map.empty)
         modifiable
         `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
@@ -2571,7 +2624,8 @@ signerScopeSpec =
     -- 0065cd1d is 500,000,000, the first lock time that is a time, and
     -- ff64cd1d is 499,999,999
     it "a required time lock of 500000000 is the lock time of the transaction, and one of 499999999 is refused" $ do
-      ((.unsignedTx.locktime) <$> decodePsbt @'Btc (tinyPsbt2 "0111040065cd1d")) `shouldBe` Right 500000000
+      (lockTimeView . (.unsignedTx.locktime) <$> decodePsbt @'Btc (tinyPsbt2 "0111040065cd1d"))
+        `shouldBe` Right (LockUnixTime 500000000)
       decodePsbt @'Btc (tinyPsbt2 "011104ff64cd1d")
         `shouldBe` Left "Input 0: the value of the key 0x11 is a time lock below 500000000"
 
@@ -3396,7 +3450,7 @@ version2FieldsSpec =
     -- 0x03 is the fallback lock time of the global map, 0x11 and 0x12 the
     -- lock times an input requires as a time and as a height
     it "read the fallback lock time of the global map, when it has one" $ do
-      fallbackLockTime (Map.singleton (Key 0x03 "") (hexBytes "10270000")) `shouldBe` Right (Just 10000)
+      fallbackLockTime (Map.singleton (Key 0x03 "") (hexBytes "10270000")) `shouldBe` Right (Just (LockTime 10000))
       fallbackLockTime Map.empty `shouldBe` Right Nothing
       fallbackLockTime (Map.singleton (Key 0x03 "") (hexBytes "1027")) `shouldSatisfy` either ("is not a 32-bit integer" `isSuffixOf`) (const False)
 

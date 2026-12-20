@@ -310,20 +310,20 @@ unmarshalPlain = runGetS $ do
 transactions :: [(String, Tx 'Btc)]
 transactions =
   [ ( "legacy transaction, 2 inputs and 2 outputs",
-      Tx 1 [input 30 (bytes 31 107), input 32 (bytes 33 107)] outputs [] 0
+      Tx 1 [input 30 (bytes 31 107), input 32 (bytes 33 107)] outputs [] noLockTime
     ),
     ( "SegWit transaction, 2 inputs and 2 outputs",
-      Tx 2 [input 34 B.empty, input 35 B.empty] outputs [witness 36, witness 37] 0
+      Tx 2 [input 34 B.empty, input 35 B.empty] outputs [witness 36, witness 37] noLockTime
     ),
     ( "transaction with 2 multisig inputs of 254 and 296 bytes",
-      Tx 1 [input 38 (bytes 39 254), input 40 (bytes 41 296)] outputs [] 0
+      Tx 1 [input 38 (bytes 39 254), input 40 (bytes 41 296)] outputs [] noLockTime
     ),
     ( "transaction with 100 inputs and 100 outputs",
-      Tx 1 [input k (bytes (k + 1000) 107) | k <- [100 .. 199]] (concat (replicate 50 outputs)) [] 0
+      Tx 1 [input k (bytes (k + 1000) 107) | k <- [100 .. 199]] (concat (replicate 50 outputs)) [] noLockTime
     )
   ]
   where
-    input seed script = TxIn (OutPoint (TxHash (doubleSHA256 (bytes seed 32))) 1) script 0xffffffff
+    input seed script = TxIn (OutPoint (TxHash (doubleSHA256 (bytes seed 32))) 1) script finalSequence
     outputs =
       [ TxOut 5000000000 (hex "76a914" <> bytes 42 20 <> hex "88ac"),
         TxOut 123456 (hex "0020" <> bytes 43 32)
@@ -410,7 +410,7 @@ serialBenchmarks =
     codec "VarInt of 3 bytes" (VarInt 3000),
     codec "OutPoint" outpoint,
     codec "TxOut" (TxOut 123456 (hex "0020" <> bytes 43 32)),
-    codec "TxIn" (TxIn outpoint (bytes 72 107) 0xffffffff),
+    codec "TxIn" (TxIn outpoint (bytes 72 107) finalSequence),
     codec "BlockHeader" blockHeader,
     codec "Address, P2PKH" (PubKeyAddress (addressHash (bytes 73 33)) :: Address 'Btc),
     codec "Address, P2WSH" (WitnessScriptAddress (sha256 (bytes 74 33)) :: Address 'Btc),
@@ -492,12 +492,15 @@ blockTransactions = map transaction [1 .. fromIntegral blockSize]
   where
     transaction :: Word64 -> Tx 'Btc
     transaction k
-      | k `mod` 3 == 0 = Tx 1 (map (input 107) (seeds k)) (outputs k) [] 0
-      | otherwise = Tx 2 (map (input 0) (seeds k)) (outputs k) (map witness (seeds k)) (fromIntegral k)
+      | k `mod` 3 == 0 = Tx 1 (map (input 107) (seeds k)) (outputs k) [] noLockTime
+      | otherwise = Tx 2 (map (input 0) (seeds k)) (outputs k) (map witness (seeds k)) (LockTime (fromIntegral k))
     -- one to three seeds, all different from those of every other transaction
     seeds k = [1000 * k + i | i <- [1 .. 1 + k `mod` 3]]
     input size seed =
-      TxIn (OutPoint (TxHash (doubleSHA256 (bytes seed 32))) (index seed)) (bytes (seed + 500) size) 0xfffffffd
+      TxIn
+        (OutPoint (TxHash (doubleSHA256 (bytes seed 32))) (index seed))
+        (bytes (seed + 500) size)
+        (Sequence 0xfffffffd)
     index :: Word64 -> Word32
     index seed = fromIntegral (seed `mod` 4)
     outputs k = concat (replicate (fromIntegral (1 + k `mod` 2)) (pair k))

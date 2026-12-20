@@ -519,9 +519,9 @@ buildAddrTx ops rcps = do
 -- 'buildAddrTx' refuses an amount above the maximum of its network.
 buildTx :: [OutPoint] -> [(ScriptOutput, Word64)] -> Tx n
 buildTx ops rcpts =
-  Tx 1 (toIn <$> ops) (toOut <$> rcpts) [] 0
+  Tx 1 (toIn <$> ops) (toOut <$> rcpts) [] noLockTime
   where
-    toIn op = TxIn op B.empty maxBound
+    toIn op = TxIn op B.empty finalSequence
     toOut (o, v) = TxOut v $ encodeSerial o
 
 -- | 'buildTx' for a transaction of Bitcoin Cash whose outputs may hold
@@ -553,10 +553,10 @@ buildTokenTx ::
   Either String (Tx n)
 buildTokenTx ops rcpts = do
   outs <- mapM toOut rcpts
-  return (Tx 1 (toIn <$> ops) outs [] 0)
+  return (Tx 1 (toIn <$> ops) outs [] noLockTime)
   where
     net = network :: Network n
-    toIn op = TxIn op B.empty maxBound
+    toIn op = TxIn op B.empty finalSequence
     toOut (o, v, Nothing) = Right (TxOut v (encodeSerial o))
     toOut (o, v, Just t)
       | isNothing net.sigHashForkId =

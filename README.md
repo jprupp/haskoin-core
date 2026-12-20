@@ -482,8 +482,9 @@ let address = xPubWitnessAddr @'Btc (deriveXPubKey key)
 -- The coin holds 100,000 satoshi.
 coinScript <- maybe (fail "no output script") pure (addressToOutput address)
 let amount = 100000
-    fundingInput = TxIn (OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0) "" 0xffffffff
-    funding = Tx 2 [fundingInput] [TxOut amount (encodeSerial coinScript)] [] 0
+    fundingInput =
+      TxIn (OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0) "" finalSequence
+    funding = Tx 2 [fundingInput] [TxOut amount (encodeSerial coinScript)] [] noLockTime
     coin = OutPoint (txHash funding) 0
 
 -- Pay 99,000 satoshi. The 1,000 satoshi left over are the fee.

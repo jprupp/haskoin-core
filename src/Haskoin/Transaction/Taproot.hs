@@ -710,7 +710,7 @@ indexOutOfRange = "taprootSigHash: input index out of range"
 -- again.
 data TaprootTxHashes = TaprootTxHashes
   { version :: !Word32,
-    locktime :: !Word32,
+    locktime :: !LockTime,
     -- | each input with the output it spends
     inputs :: !(Vector (TxIn, TxOut)),
     outputs :: !(Vector TxOut),
@@ -737,7 +737,7 @@ taprootTxHashes tx spent = do
         shaPrevouts = sha256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
         shaAmounts = sha256 (encodeDirect (mapM_ (putWord64le . (.value)) spent)),
         shaScriptPubKeys = sha256 (encodeDirect (mapM_ (putVarIntBytes . (.script)) spent)),
-        shaSequences = sha256 (encodeDirect (mapM_ (putWord32le . (.sequence)) tx.inputs)),
+        shaSequences = sha256 (encodeDirect (mapM_ (putWord32le . (.sequence.get)) tx.inputs)),
         shaOutputs = sha256 (encodeDirect (mapM_ serialize tx.outputs))
       }
 
@@ -772,7 +772,7 @@ taprootSigHashWith hashes i sh annexM leafM = do
     putWord8 0x00 -- the epoch
     putWord8 (fromIntegral sh)
     putWord32le hashes.version
-    putWord32le hashes.locktime
+    putWord32le hashes.locktime.get
     unless (anyoneCanPay sh) $
       mapM_ serialize [hashes.shaPrevouts, hashes.shaAmounts, hashes.shaScriptPubKeys, hashes.shaSequences]
     unless (isSigHashNone sh || isSigHashSingle sh) $
@@ -783,7 +783,7 @@ taprootSigHashWith hashes i sh annexM leafM = do
         serialize input.outpoint
         putWord64le coin.value
         putVarIntBytes coin.script
-        putWord32le input.sequence
+        putWord32le input.sequence.get
       else putWord32le (fromIntegral i)
     forM_ annexM $ \annex ->
       serialize $ sha256 (encodeDirect (putVarIntBytes annex))
