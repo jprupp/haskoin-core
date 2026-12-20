@@ -22,8 +22,7 @@
         "secp256k1-haskell": "secp256k1-haskell",
         "testbed": "testbed",
         "tools": "tools",
-        "warpy": "warpy",
-        "warpy-server": "warpy-server"
+        "warpy": "warpy"
       }
     },
     "secp256k1-haskell": {
@@ -89,23 +88,6 @@
         "owner": "jprupp",
         "ref": "v0.1.0",
         "repo": "warpy",
-        "type": "github"
-      }
-    },
-    "warpy-server": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797378550,
-        "narHash": "sha256-hl7GHPwcVPeEOp8/oZU7wBr04eCwOBpqcivVbhP+2wE=",
-        "owner": "jprupp",
-        "repo": "warpy-server",
-        "rev": "50f203a5851dd71a32ff0cca93725b2ea29d036f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "jprupp",
-        "ref": "v0.1.0",
-        "repo": "warpy-server",
         "type": "github"
       }
     }

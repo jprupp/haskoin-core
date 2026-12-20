@@ -3,7 +3,6 @@ extra-deps:
   - secp256k1-haskell-3.2.0
   - testbed-0.3.1
   - warpy-0.1.0
-  - warpy-server-0.1.0
 nix:
   packages:
     - secp256k1

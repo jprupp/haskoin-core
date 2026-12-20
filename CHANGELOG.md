@@ -83,40 +83,12 @@ that network takes back (the signers never put a witness on one).
   `arbitraryNetworkTx` did (now the same generator); `arbitraryWitnessTx`
   still makes one on any network, for tests of the refusal.
 
-**Store types take their network as a type.** Every type of
-`Haskoin.Store.Data` that holds an address, a transaction or a block takes
-the network as a type parameter (`Balance n`, `Transaction n`,
-`BinfoMultiAddr n`, ...), and its `ToJSON` and `FromJSON` instances need
-`KnownNetwork n`. They replace the `MarshalJSON Network` instances, and the
-list instances (`[BinfoBalance]`, `[BinfoTx]`, `[BinfoBlock]`) are gone:
-aeson's list encoding writes the same JSON. `BinfoBalance`, `BinfoTx`,
-`BinfoTxInput` and `BinfoTxOutput` keep a `MarshalJSON BinfoAddrForm`
-instance: `binfoAddrForm` and `binfoAddressText` choose the CashAddr text or
-the legacy one, as `cashaddr` of `/blockchain/multiaddr` does on Bitcoin
-Cash. `toTransaction`, `toInput`, `toOutput` and `parseBinfoAddr` take no
-network argument. The `Param` class of `Haskoin.Store.WebCommon` takes the
-network as its first parameter, and the request types that hold addresses
-(`GetAddrTxs n`, `PostTx n`, ...) take it too. The client is `StoreClient n`,
-from `storeConfig @n url`: `StoreConfig` and `StoreClient` hold no network.
-
 **These functions lost their `Network n` argument.** `KnownNetwork n` gives
 the network, and a `proxy n` stands for it where `n` appears nowhere else in
 the type, so a `Network n` or a `Proxy n` both do. Only the functions that
 read the time of faster blocks still take a `Network n`.
 
-- The endpoints of `Haskoin.Store.Api.*`, the Blockchain.info and query
-  endpoints included, take no argument (`getBlock @'Btc`): `getAddrTxs`,
-  `getAddrBalance`, `getBlock`, `getBlocks`, `getTx`, `getTxs`, `postTx`,
-  `getEvents`, `getBinfoMultiAddr`, `getBinfoBalance`, `Q.getAddressHash` and
-  the rest. `getTxAfter`, `getXPub`, `getXPubTxs`, `getBlockRaw`,
-  `getBinfoBlocksDay`, `binfoApi`, `queryApi`, `storeApi`, `storeOpenApi` and
-  the codecs of a parameter whose type holds no network (`xPubCodec`,
-  `deriveCodec`, `blockHashWithExample` and the like) take a `proxy n`.
-- The JSON codecs of `Haskoin.Store.Api.Json` and `.Json.Binfo`
-  (`blockDataJson`, `transactionJson`, ...) take no argument; so do
-  `addressCodec`, `addressesCodec` and `binfoAddrsCodec`.
-- The methods of `Param` take a `proxy n`: `encodeParam` and `parseParam`.
-- `scriptTokens`, `tokenPairs`, `tokenSeries` and `opName` take a `proxy n`.
+- `opName` takes a `proxy n`.
 - `decodeNotice`, `zmqConnect`, `zmqFollow` and `getRawTransaction` take
   none: `zmqConnect @'Bch`.
 - The generators of `Haskoin.Util.Arbitrary` that make a value of the
@@ -147,11 +119,10 @@ verifier behave as before. The addresses do not change.
 can no longer be compared with one that is a Unix time by mistake.
 
 - `Tx.locktime` is a `LockTime` and `TxIn.sequence` a `Sequence`, newtypes of
-  the `Word32` they held, which stays in `.get`; so are the same fields of
-  `Transaction`, `StoreInput`, `BinfoTx` and `BinfoTxInput`, and the
+  the `Word32` they held, which stays in `.get`; so is the
   `locktime` of `TaprootTxHashes`. Their bytes, JSON, `Show` and `Read` forms are
   the number, as before. Neither type is `Ord` or `Num`: the order of `TxIn`
-  and the store types is the one they had.
+  is the one it had.
 - `lockTimeView` reads a lock time as `LockNone`, `LockHeight` (below
   `lockTimeThreshold`, 500,000,000) or `LockUnixTime`; `lockAtHeight` and
   `lockAtTime` build one, and give `Nothing` for a number of the other kind.
@@ -180,16 +151,23 @@ no longer be added to each other, or passed one for the other, by mistake.
   spent output in the signature hashes, the target and change of
   `chooseCoins`, the amounts of `buildTx`, `buildAddrTx`, `signTx` and
   `verifyStdTx`, `guessTxFee`, `dustThreshold`, `psbtFee`, `maxSatoshi` of a
-  network, and the amounts of the store types (`Balance`, `Unspent`,
-  `StoreInput`, `StoreOutput`, `Prev`, `BlockData`, `Transaction`,
-  `XPubSummary` and the unsigned amounts of the Blockchain.info types).
-  `txDataFee` and `binfoHexValue` take or give one. A fee rate stays a
-  `Word64` of satoshi per virtual byte, and the signed amounts of the
-  Blockchain.info types stay `Int64`.
+  network. A fee rate stays a `Word64` of satoshi per virtual byte.
 - `TokenAmount`: `TokenData.amount`, `maxTokenAmount`, and the token amounts
   of `TokenBalance` (`confirmedTokens`, `unconfirmedTokens`,
   `receivedTokens`). `getTestCoin`, `arbitraryOutputsWithin` and
   `arbitraryPartialTxs` use `Satoshi`.
+
+### Removed
+
+- `Haskoin.Store.*` moved to haskoin-client
+  (<https://github.com/jprupp/haskoin-client>): the data formats of Haskoin
+  Store, its endpoints as warpy values, their JSON and OpenAPI documents, the
+  requests and the HTTP client. The package no longer holds them or their
+  specs, `test/data/store-swagger.yaml` and `scripts/validate-openapi.py`.
+  It keeps `warpy` for the JSON-RPC client of a node, and no longer depends
+  on `time` and `unordered-containers`; its tests no longer depend on
+  `warpy`, `warpy-server`, `warp`, `wai`, `yaml`, `http-types`, `time` and
+  `unordered-containers`.
 
 ## [4.0.0] - 2026-12-17
 

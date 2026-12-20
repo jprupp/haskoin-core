@@ -8,8 +8,8 @@ name:           haskoin-core
 version:        4.0.0
 synopsis:       Bitcoin and Bitcoin Cash library for Haskell
 description:    Keys, addresses, scripts, transactions, blocks, signing and PSBTs of
-                Bitcoin and Bitcoin Cash, as pure code, and the data formats and the HTTP
-                client of Haskoin Store. The validation of transactions and blocks, the
+                Bitcoin and Bitcoin Cash, as pure code, and the JSON-RPC and ZeroMQ
+                clients of a node. The validation of transactions and blocks, the
                 chain and the peer-to-peer network are left to a node (bitcoind). Needs
                 libsecp256k1 0.4.0 or later. Please see the README on GitHub at
                 <https://github.com/jprupp/haskoin-core#readme>.
@@ -99,12 +99,6 @@ extra-source-files:
     cbits/haskoin_sha256.h
     cbits/check/sha256_check.c
     cbits/check/run.sh
-    test/data/oas-3.1-dialect-base.json
-    test/data/oas-3.1-meta-base.json
-    test/data/oas-3.1-schema-base.json
-    test/data/oas-3.1-schema.json
-    test/data/store-swagger.yaml
-    scripts/validate-openapi.py
     test/Haskoin/Crypto/Keys/slip39_verify.py
 
 source-repository head
@@ -152,28 +146,6 @@ library
       Haskoin.Script.Common
       Haskoin.Script.SigHash
       Haskoin.Script.Standard
-      Haskoin.Store.Api
-      Haskoin.Store.Api.Addresses
-      Haskoin.Store.Api.Binfo
-      Haskoin.Store.Api.Binfo.Params
-      Haskoin.Store.Api.Binfo.Query
-      Haskoin.Store.Api.Blocks
-      Haskoin.Store.Api.Client
-      Haskoin.Store.Api.Common
-      Haskoin.Store.Api.Docs
-      Haskoin.Store.Api.Docs.Binfo
-      Haskoin.Store.Api.Docs.Native
-      Haskoin.Store.Api.Errors
-      Haskoin.Store.Api.Events
-      Haskoin.Store.Api.Health
-      Haskoin.Store.Api.Json
-      Haskoin.Store.Api.Json.Binfo
-      Haskoin.Store.Api.Mempool
-      Haskoin.Store.Api.Params
-      Haskoin.Store.Api.Transactions
-      Haskoin.Store.Api.XPubs
-      Haskoin.Store.Data
-      Haskoin.Store.WebCommon
       Haskoin.Transaction
       Haskoin.Transaction.Builder
       Haskoin.Transaction.Builder.Sign
@@ -239,10 +211,8 @@ library
     , split >=0.2.3.3 && <0.3
     , string-conversions >=0.4.0.1 && <0.5
     , text >=2.0 && <2.2
-    , time >=1.9.3 && <1.15
     , unicode-data >=0.2 && <0.10
     , unicode-transforms ==0.4.*
-    , unordered-containers >=0.2.10.0 && <0.3
     , vector >=0.12.1.2 && <0.14
     , warpy >=0.1.0 && <0.2
   default-language: Haskell2010
@@ -279,17 +249,6 @@ test-suite spec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec
-      Haskoin.Store.Api.ClientSpec
-      Haskoin.Store.Api.DescriptionsSpec
-      Haskoin.Store.Api.ExamplesSpec
-      Haskoin.Store.Api.JsonSpec
-      Haskoin.Store.Api.ParamsSpec
-      Haskoin.Store.ApiSpec
-      Haskoin.Store.DataSpec
-      Haskoin.Store.Gen
-      Haskoin.Store.Laws
-      Haskoin.Store.RobustSpec
-      Haskoin.Store.WebCommonSpec
       Haskoin.Transaction.BchnTokensSpec
       Haskoin.Transaction.PsbtSpec
       Haskoin.Transaction.TaprootSpec
@@ -326,7 +285,6 @@ test-suite spec
     , haskoin-core
     , hspec >=2.10.0 && <2.12
     , hspec-core >=2.10.0 && <2.12
-    , http-types ==0.12.*
     , lens >=4.18.1 && <5.4
     , lens-aeson >=1.1 && <1.3
     , network >=3.1.1.1 && <3.3
@@ -337,15 +295,8 @@ test-suite spec
     , temporary ==1.3.*
     , testbed >=0.1.0 && <0.4
     , text >=2.0 && <2.2
-    , time >=1.9.3 && <1.15
     , unix ==2.8.*
-    , unordered-containers >=0.2.10.0 && <0.3
     , vector >=0.12.1.2 && <0.14
-    , wai ==3.2.*
-    , warp ==3.4.*
-    , warpy >=0.1.0 && <0.2
-    , warpy-server >=0.1.0 && <0.2
-    , yaml ==0.11.*
   default-language: Haskell2010
   build-tool-depends: hspec-discover:hspec-discover
 

@@ -25,13 +25,6 @@ packages:
       size: 2658
   original:
     hackage: warpy-0.1.0
-- completed:
-    hackage: warpy-server-0.1.0@sha256:127f70ac11870f25b2db9f9849df6b7063a051482f801506ad51329794d7bb19,4658
-    pantry-tree:
-      sha256: 4a16f3330a1c4deaeeab71eb75f3f02cb80536b1154a34844fd8b654adfb310c
-      size: 1880
-  original:
-    hackage: warpy-server-0.1.0
 snapshots:
 - completed:
     sha256: cf86d5a01ea6dca9f1d2350e5cfa944ab23a94e0b84fd02e6368861b24c42172
