@@ -78,8 +78,9 @@ spec :: Spec
 spec = do
   describe "Events" $ do
     it "the events endpoint, as a request for every event" $
-      forM_' chains $ \net ->
-        new (getEvents net) noEvents `shouldBe` Right ("GET", "/events", [])
+      sequence_ $
+        chains $ \net ->
+          new (getEvents net) noEvents `shouldBe` Right ("GET", "/events", [])
 
   describe "Endpoints refuse what the store would refuse, before sending it" $ do
     it "a transaction with witnesses on a network without SegWit" $
@@ -92,39 +93,38 @@ spec = do
       new (getBlockHeights btc) (GetBlockHeights (HeightsParam []) (NoTx False)) `shouldSatisfy` isLeft
 
   describe "The server parses what the client renders" $ do
-    trips "GetBlock" getBlock (const (GetBlock <$> arbitraryBlockHash <*> noTx))
-    trips "GetBlocks" getBlocks (const (GetBlocks <$> listOf1 arbitraryBlockHash <*> noTx))
-    trips "GetBlockHeights" getBlockHeights (const (GetBlockHeights <$> heights <*> noTx))
-    trips "GetTxAfter" getTxAfter (const (GetTxAfter <$> arbitraryTxHash <*> height))
-    trips "PostTx" postTx (\net -> PostTxWith <$> sendable net <*> maybeOf (listOf (arbitraryAddress net)))
-    trips "GetAddrTxs" (paged getAddrTxs) (\net -> GetAddrTxs <$> arbitraryAddress net <*> limits)
+    trips "GetBlock" (trip getBlock (const (GetBlock <$> arbitraryBlockHash <*> noTx)))
+    trips "GetBlocks" (trip getBlocks (const (GetBlocks <$> listOf1 arbitraryBlockHash <*> noTx)))
+    trips "GetBlockHeights" (trip getBlockHeights (const (GetBlockHeights <$> heights <*> noTx)))
+    trips "GetTxAfter" (trip getTxAfter (const (GetTxAfter <$> arbitraryTxHash <*> height)))
+    trips "PostTx" (trip postTx (\net -> PostTxWith <$> sendable net <*> maybeOf (listOf (arbitraryAddress net))))
+    trips "GetAddrTxs" (trip (paged getAddrTxs) (\net -> GetAddrTxs <$> arbitraryAddress net <*> limits))
     trips
       "GetAddrsUnspent"
-      (paged getAddrsUnspent)
-      (\net -> GetAddrsUnspent <$> listOf1 (arbitraryAddress net) <*> limits)
-    trips "GetTokenHolders" getTokenHolders (const (GetTokenHolders <$> arbitraryTxHash <*> maybeOf limit <*> offset))
-    trips "GetXPubTxs" (paged getXPubTxs) (const (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits))
-    trips "GetMempool" (const getMempool) (const (GetMempool <$> maybeOf limit <*> offset))
-    trips "GetDsProof" (const getDsProof) (const (T.pack <$> listOf1 (elements "0123456789abcdef")))
-    trips "Events" getEvents events
-    trips "BinfoMultiAddr" getBinfoMultiAddr binfoMultiAddr
-    trips "BinfoBalance" getBinfoBalance (\net -> BinfoBalanceRequest <$> active net <*> arbitrary)
-    trips "BinfoRawAddr" getBinfoRawAddr binfoRawAddr
-    trips "BinfoUnspent" getBinfoUnspent (\net -> BinfoUnspentRequest <$> active net <*> nat <*> nat <*> arbitrary)
-    trips "BinfoHistory" getBinfoHistory binfoHistory
-    trips "BinfoRawTx" getBinfoRawTx (const (BinfoTxRequest <$> binfoTxId <*> arbitrary <*> arbitrary))
-    trips "BinfoBlock" getBinfoBlock (const (BinfoBlockRequest <$> binfoBlockId <*> arbitrary <*> arbitrary))
-    trips "BinfoLatest" (const getBinfoLatest) (const (BinfoLatestRequest <$> arbitrary))
-    trips "BinfoMempool" getBinfoMempool (const (BinfoMempoolRequest <$> maybeOf nat <*> nat <*> arbitrary))
-    trips "BinfoBlockHeight" getBinfoBlockHeight (const (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary))
-    trips "BinfoBlocksDay" getBinfoBlocksDay (const (BinfoBlocksDayRequest <$> arbitrary))
-    trips "Q addresstohash" Q.getAddressHash arbitraryAddress
-    trips "Q hashtoaddress" Q.getHashAddress (const arbitraryHash160)
-    trips "Q addrpubkey" Q.getPubKeyAddress (const (snd <$> arbitraryKeyPair))
-    trips "Q hashpubkey" (const Q.getPubKeyHash) (const (T.pack <$> listOf (elements "0123456789abcdef")))
-    trips "Q txresult" Q.getTxResult (\net -> (,) <$> binfoTxId <*> arbitraryAddress net)
-    trips "Q txfee" Q.getTxFee (const binfoTxId)
-    trips "Q addressfirstseen" Q.getAddressFirstSeen arbitraryAddress
+      (trip (paged getAddrsUnspent) (\net -> GetAddrsUnspent <$> listOf1 (arbitraryAddress net) <*> limits))
+    trips "GetTokenHolders" (trip getTokenHolders (const (GetTokenHolders <$> arbitraryTxHash <*> maybeOf limit <*> offset)))
+    trips "GetXPubTxs" (trip (paged getXPubTxs) (const (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits)))
+    trips "GetMempool" (trip (const getMempool) (const (GetMempool <$> maybeOf limit <*> offset)))
+    trips "GetDsProof" (trip (const getDsProof) (const (T.pack <$> listOf1 (elements "0123456789abcdef"))))
+    trips "Events" (trip getEvents events)
+    trips "BinfoMultiAddr" (trip getBinfoMultiAddr binfoMultiAddr)
+    trips "BinfoBalance" (trip getBinfoBalance (\net -> BinfoBalanceRequest <$> active net <*> arbitrary))
+    trips "BinfoRawAddr" (trip getBinfoRawAddr binfoRawAddr)
+    trips "BinfoUnspent" (trip getBinfoUnspent (\net -> BinfoUnspentRequest <$> active net <*> nat <*> nat <*> arbitrary))
+    trips "BinfoHistory" (trip getBinfoHistory binfoHistory)
+    trips "BinfoRawTx" (trip getBinfoRawTx (const (BinfoTxRequest <$> binfoTxId <*> arbitrary <*> arbitrary)))
+    trips "BinfoBlock" (trip getBinfoBlock (const (BinfoBlockRequest <$> binfoBlockId <*> arbitrary <*> arbitrary)))
+    trips "BinfoLatest" (trip (const getBinfoLatest) (const (BinfoLatestRequest <$> arbitrary)))
+    trips "BinfoMempool" (trip getBinfoMempool (const (BinfoMempoolRequest <$> maybeOf nat <*> nat <*> arbitrary)))
+    trips "BinfoBlockHeight" (trip getBinfoBlockHeight (const (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary)))
+    trips "BinfoBlocksDay" (trip getBinfoBlocksDay (const (BinfoBlocksDayRequest <$> arbitrary)))
+    trips "Q addresstohash" (trip Q.getAddressHash arbitraryAddress)
+    trips "Q hashtoaddress" (trip Q.getHashAddress (const arbitraryHash160))
+    trips "Q addrpubkey" (trip Q.getPubKeyAddress (const (snd <$> arbitraryKeyPair)))
+    trips "Q hashpubkey" (trip (const Q.getPubKeyHash) (const (T.pack <$> listOf (elements "0123456789abcdef"))))
+    trips "Q txresult" (trip Q.getTxResult (\net -> (,) <$> binfoTxId <*> arbitraryAddress net))
+    trips "Q txfee" (trip Q.getTxFee (const binfoTxId))
+    trips "Q addressfirstseen" (trip Q.getAddressFirstSeen arbitraryAddress)
 
   describe "A parameter that does not read is answered in the store's words" $ do
     it "Invalid value for parameter, on the native API" $
@@ -157,7 +157,7 @@ spec = do
         reading tx q x = postedWith tx q `shouldBe` x
         invalid n v = Left (ApiExcept (UserError (T.unpack ("Invalid value for parameter " <> n <> ": " <> v))))
         needs = Left (ApiExcept (UserError "exempt needs protect=true"))
-        address t = fromMaybe (error ("not an address: " <> T.unpack t)) (textToAddr btc t)
+        address t = fromMaybe (error ("not an address: " <> T.unpack t)) (textToAddr t) :: Address 'Btc
         queryOf = fmap (\(_, _, q) -> q)
     it "reads protect and exempt" $
       forAll (sendable btc) $ \tx -> do
@@ -247,12 +247,14 @@ spec = do
 
   describe "The OpenAPI file" $ do
     it "is made for each chain, with and without Blockchain.info" $
-      forM_' chains $ \net ->
-        forM_' [False, True] $ \binfo ->
-          storeOpenApi net unknownLimits binfo `shouldSatisfy` either (const False) (const True)
+      sequence_ $
+        chains $ \net ->
+          forM_' [False, True] $ \binfo ->
+            storeOpenApi net unknownLimits binfo `shouldSatisfy` either (const False) (const True)
     it "has examples that conform to their schemas" $
-      forM_' [btc, bch] $ \net ->
-        examplesConform storeErrors (storeApi net unknownLimits True) `shouldBe` []
+      sequence_ $
+        chains $ \net ->
+          examplesConform storeErrors (storeApi net unknownLimits True) `shouldBe` []
     it "shows each example of an answer of swagger.yaml on a network at least" $
       -- the operations under POST of Blockchain.info show the examples of
       -- those under GET, which are the same
@@ -261,23 +263,26 @@ spec = do
       let shown =
             Map.fromListWith
               (+)
-              [ (i, length o.answerSamples)
-              | net <- chains,
-                DescribedHttp o <- storeApi net unknownLimits True,
-                Just i <- [o.operationId]
-              ]
+              . concat
+              $ chains
+              $ \net ->
+                [ (i, length o.answerSamples)
+                | DescribedHttp o <- storeApi net unknownLimits True,
+                  Just i <- [o.operationId]
+                ]
        in forM_' (NativeDocs.operations <> filter (not . posted) BinfoDocs.operations) $ \d ->
             (d.operationId, Map.findWithDefault 0 d.operationId shown >= length d.answers)
               `shouldBe` (d.operationId, True)
     it "says what every operation, parameter and answer is, and shows each answer" $
-      forM_' [btc, bch] $
-        \net -> undocumented net `shouldBe` []
+      sequence_ $
+        chains $
+          \net -> undocumented net `shouldBe` []
     -- the validator runs from its variable as a plain process, or from the
     -- flake in Podman: the test fails, and says why, when it can do neither
     it "validates against the official schemas of OpenAPI 3.1" $ do
       backend <- chooseRunner [validatorVariable]
       withSystemTempDirectory "openapi" $ \dir ->
-        forM_' [btc, bch] $ \net -> case storeOpenApi net unknownLimits True of
+        sequence_ $ chains $ \net -> case storeOpenApi net unknownLimits True of
           Left problems -> expectationFailure (show problems)
           Right tree -> do
             let file = dir </> ("store-" <> net.name <> ".json")
@@ -312,7 +317,7 @@ refused r q = either (Just . storeErrors.param) (const Nothing) (parseRequest r 
 
 -- | What the store reads of a post of a transaction on Bitcoin with a
 -- query string: the protection asked, or the error that it answers.
-postedWith :: Tx -> [(Text, Text)] -> Either ApiError (Maybe [Address])
+postedWith :: Tx 'Btc -> [(Text, Text)] -> Either ApiError (Maybe [Address 'Btc])
 postedWith tx q = case incomingOf (postTx btc).request (PostTx tx) of
   Left r -> error ("postedWith: the client refuses to write " <> show r)
   Right inc ->
@@ -359,7 +364,7 @@ paramDifferences =
 -- | What the generated file of a network leaves unsaid: an operation without
 -- a summary, a parameter without a description, a successful answer without
 -- an example, but for those that 'noExample' lists.
-undocumented :: Network -> [Text]
+undocumented :: (KnownNetwork n) => Network n -> [Text]
 undocumented net = case storeOpenApi net unknownLimits True of
   Left problems -> problems
   Right tree -> concatMap operation (operationList (toValue tree))
@@ -436,7 +441,7 @@ swaggerOperations = do
   return (operationsOf doc)
 
 -- | The operations of the generated file of a network.
-generatedOperations :: Network -> Map.Map (Text, Text) [(Text, Bool)]
+generatedOperations :: (KnownNetwork n) => Network n -> Map.Map (Text, Text) [(Text, Bool)]
 generatedOperations net = case storeOpenApi net unknownLimits True of
   Left problems -> error (show problems)
   Right tree -> operationsOf (toValue tree)
@@ -482,15 +487,23 @@ new e i = case renderRequest e.request i of
   Right r -> Right (e.method, "/" <> T.intercalate "/" r.segments, r.query)
 
 -- | The law of an endpoint on generated inputs that the client writes.
-trips :: (Eq i, Show i) => String -> (Network -> Endpoint i o) -> (Network -> Gen i) -> Spec
-trips name endpoint gen =
-  prop name $ eachChain $ \net -> forAll (gen net) $ \i ->
-    case renderRequest (endpoint net).request i of
-      Left _ -> property True
-      Right _ -> requestRoundTrips (endpoint net) i === Right ()
+trips :: String -> (forall n. (KnownNetwork n) => Network n -> Trip) -> Spec
+trips name t =
+  prop name $ eachChain $ \net -> case t net of
+    Trip endpoint gen -> forAll gen $ \i ->
+      case renderRequest endpoint.request i of
+        Left _ -> property True
+        Right _ -> requestRoundTrips endpoint i === Right ()
+
+-- | An endpoint of a network and a generator of its inputs.
+data Trip = forall i o. (Eq i, Show i) => Trip (Endpoint i o) (Gen i)
+
+-- | The endpoint and the generator of a network, as 'trips' takes them.
+trip :: (Eq i, Show i) => (Network n -> Endpoint i o) -> (Network n -> Gen i) -> Network n -> Trip
+trip endpoint gen net = Trip (endpoint net) (gen net)
 
 -- | An endpoint that takes the limits of the server, with none known.
-paged :: (Network -> ApiLimits -> e) -> Network -> e
+paged :: (Network n -> ApiLimits -> e) -> Network n -> e
 paged f net = f net unknownLimits
 
 -- | Each of a list, in order.
@@ -532,7 +545,7 @@ limits = LimitsParam <$> maybeOf limit <*> offset <*> maybeOf start
 
 -- | A transaction that the network reads: on a network without SegWit, one
 -- without witnesses, which the store refuses.
-sendable :: Network -> Gen Tx
+sendable :: Network n -> Gen (Tx n)
 sendable net
   | net.segWit = arbitraryTx net
   | otherwise = arbitraryTx net `suchThat` (null . (.witness))
@@ -544,13 +557,13 @@ nat :: Gen Natural
 nat = natural
 
 -- | Addresses and extended keys of a network.
-binfoAddrs :: Network -> Gen [BinfoAddr]
+binfoAddrs :: Network n -> Gen [BinfoAddr n]
 binfoAddrs net = listOf (binfoAddr net)
 
-binfoAddr :: Network -> Gen BinfoAddr
+binfoAddr :: Network n -> Gen (BinfoAddr n)
 binfoAddr net = oneof [BinfoAddr <$> arbitraryAddress net, BinfoXpub <$> arbitraryXPubKey]
 
-active :: Network -> Gen BinfoActive
+active :: Network n -> Gen (BinfoActive n)
 active net = BinfoActive <$> binfoAddrs net <*> binfoAddrs net <*> binfoAddrs net
 
 binfoTxId :: Gen BinfoTxId
@@ -563,7 +576,7 @@ binfoBlockId = oneof [BinfoBlockHash <$> arbitraryBlockHash, atHeight <$> arbitr
       BinfoHeightAt h -> BinfoBlockIndex h
       BinfoHeightPast d -> BinfoBlockPast d
 
-binfoMultiAddr :: Network -> Gen BinfoMultiAddrRequest
+binfoMultiAddr :: Network n -> Gen (BinfoMultiAddrRequest n)
 binfoMultiAddr net =
   BinfoMultiAddrRequest
     <$> active net
@@ -584,7 +597,7 @@ binfoMultiAddr net =
         BinfoFilterMempool
       ]
 
-binfoRawAddr :: Network -> Gen BinfoRawAddrRequest
+binfoRawAddr :: Network n -> Gen (BinfoRawAddrRequest n)
 binfoRawAddr net =
   BinfoRawAddrRequest
     <$> binfoAddr net
@@ -594,13 +607,13 @@ binfoRawAddr net =
     <*> arbitrary
 
 -- | Days from 1970 to 9999, which the store reads, and some it does not.
-binfoHistory :: Network -> Gen BinfoHistoryRequest
+binfoHistory :: Network n -> Gen (BinfoHistoryRequest n)
 binfoHistory net = BinfoHistoryRequest <$> active net <*> day <*> day <*> maybeOf (pure "USD")
   where
     day = ModifiedJulianDay <$> oneof [choose (40587, 2973483), arbitrary]
 
 -- | What a client of @\/events@ may ask for.
-events :: Network -> Gen EventsRequest
+events :: Network n -> Gen (EventsRequest n)
 events net =
   EventsRequest
     <$> maybeOf (txHashToHex <$> arbitraryTxHash)

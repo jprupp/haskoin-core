@@ -21,7 +21,6 @@ import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (serialize)
 import Data.HashMap.Strict qualified as HashMap
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
-import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Word (Word32)
@@ -58,7 +57,7 @@ import Warpy.Socket (Channel (..))
 import Warpy.Stream (Part (..), Stream, Whole, streamOf)
 
 -- | The network of the server.
-net :: Network
+net :: Network 'Bch
 net = bch
 
 -- | An endpoint, its input and the answer of the server, how the client
@@ -68,7 +67,7 @@ data Case = forall i o x. (Eq i, Show i, Eq x, Show x) => Case
     endpoint :: Endpoint i o,
     input :: i,
     output :: o,
-    reading :: StoreClient -> Endpoint i o -> i -> IO (Either StoreFailure x),
+    reading :: StoreClient 'Bch -> Endpoint i o -> i -> IO (Either StoreFailure x),
     expected :: x
   }
 
@@ -83,7 +82,7 @@ freshList n e i xs = Case n e i (streamOf xs) storeStrict xs
 
 -- | 'fresh' for a raw block, sent as parts of its bytes: the client must
 -- read the bytes of its serialization.
-freshRaw :: (Eq i, Show i) => String -> Endpoint i (Stream ByteString) -> i -> Block -> Case
+freshRaw :: (Eq i, Show i) => String -> Endpoint i (Stream ByteString) -> i -> Block 'Bch -> Case
 freshRaw n e i b =
   Case n e i (streamOf (inParts bytes)) (\sc e' -> fmap (fmap B.concat) . storeStrict sc e') bytes
   where
@@ -93,13 +92,13 @@ freshRaw n e i b =
 -- parts, read back whole. One route serves an endpoint, so the answer in
 -- hexadecimal, the other side of its choice, is warpy's to test
 -- (@hexText@, @callStrictChoice@).
-binfoBlockCase :: [Part BinfoBlock BinfoTx] -> Case
+binfoBlockCase :: [Part (BinfoBlock 'Bch) (BinfoTx 'Bch)] -> Case
 binfoBlockCase parts =
   Case
     "BinfoBlock"
     (getBinfoBlock net)
     (BinfoBlockRequest (BinfoBlockIndex 7) False False)
-    (Left (streamOf parts) :: Either (Stream (Part BinfoBlock BinfoTx)) (Stream ByteString))
+    (Left (streamOf parts) :: Either (Stream (Part (BinfoBlock 'Bch) (BinfoTx 'Bch))) (Stream ByteString))
     storeStrictChoice
     (Left parts)
 
@@ -178,7 +177,7 @@ spec = do
           >>= (`shouldSatisfy` \case Left (AnswerTooLarge _) -> True; _ -> False)
   describe "Calls that recover" $ do
     block <- runIO (generate (runPutS . serialize <$> arbitraryBlock net))
-    let best = [serve getBlockBestRaw (\_ -> return (streamOf (inParts block)))]
+    let best = [serve (getBlockBestRaw net) (\_ -> return (streamOf (inParts block)))]
     it "wait the Retry-After of a 429 and ask again, with a recovery set" $ do
       asked <- newIORef 0
       waits <- newIORef []
@@ -189,14 +188,14 @@ spec = do
                 onStep = \s -> modifyIORef' steps (s :)
               }
       withServerOf (Just recovery) (busyFirst asked) best $ \sc -> do
-        fmap B.concat <$> storeStrict sc getBlockBestRaw GetBlockBestRaw `shouldReturn` Right block
+        fmap B.concat <$> storeStrict sc (getBlockBestRaw net) GetBlockBestRaw `shouldReturn` Right block
         readIORef asked `shouldReturn` 2
         readIORef waits `shouldReturn` [2000000]
         readIORef steps `shouldReturn` [Waiting status429 2000000]
     it "give the 429 at once without one, after one request" $ do
       asked <- newIORef 0
       withServerOf Nothing (busyFirst asked) best $ \sc -> do
-        storeStrict sc getBlockBestRaw GetBlockBestRaw
+        storeStrict sc (getBlockBestRaw net) GetBlockBestRaw
           >>= ( `shouldSatisfy`
                   \case
                     Left (Refused st (ServerBusy _)) -> st == status429
@@ -221,7 +220,7 @@ eventRoutes evs =
 
 -- | Run the server of routes on a Unix socket under @\/bch@, as a store
 -- of the network serves its API, and give the clients of it.
-withServer :: [Route () ()] -> (StoreClient -> IO ()) -> IO ()
+withServer :: [Route () ()] -> (StoreClient 'Bch -> IO ()) -> IO ()
 withServer = withServerOf Nothing id
 
 -- | 'withServer' with a client that recovers or not, and the application
@@ -230,7 +229,7 @@ withServerOf ::
   Maybe Recovery ->
   (Wai.Application -> Wai.Application) ->
   [Route () ()] ->
-  (StoreClient -> IO ()) ->
+  (StoreClient 'Bch -> IO ()) ->
   IO ()
 withServerOf = withServerSettings id
 
@@ -240,7 +239,7 @@ withServerSettings ::
   Maybe Recovery ->
   (Wai.Application -> Wai.Application) ->
   [Route () ()] ->
-  (StoreClient -> IO ()) ->
+  (StoreClient 'Bch -> IO ()) ->
   IO ()
 withServerSettings change recovery wrap routes test =
   withSystemTempDirectory "haskoin-api" $ \dir -> do
@@ -282,11 +281,11 @@ busyFirst asked app req respond = do
     busy = [("Retry-After", "2"), ("Content-Type", "application/json")]
 
 -- | Every endpoint, with a generated input and answer.
-allCases :: [Balance] -> Gen [Case]
+allCases :: [Balance 'Bch] -> Gen [Case]
 allCases bals =
   sequence
     [ fresh "GetBlockBest" (getBlockBest net) <$> (GetBlockBest <$> noTx) <*> blockData,
-      freshRaw "GetBlockBestRaw" getBlockBestRaw GetBlockBestRaw <$> arbitraryBlock net,
+      freshRaw "GetBlockBestRaw" (getBlockBestRaw net) GetBlockBestRaw <$> arbitraryBlock net,
       freshList "GetBlockLatest" (getBlockLatest net) <$> (GetBlockLatest <$> noTx) <*> small (blockData),
       fresh "GetBlock" (getBlock net) <$> (GetBlock <$> arbitraryBlockHash <*> noTx) <*> blockData,
       freshRaw "GetBlockRaw" (getBlockRaw net)
@@ -447,9 +446,9 @@ allCases bals =
     time = TimeParam <$> arbitrary
     limits = LimitsParam <$> pure (Just (LimitParam 10)) <*> pure (OffsetParam 2) <*> pure Nothing
     derive = arbitraryDeriveType net
-    address = arbitraryAddress net `suchThat` (isJust . addrToText net)
+    address = arbitraryAddress net
     exempts = oneof [pure Nothing, Just <$> small address]
-    addrText a = maybe (error "an address that cannot be written") id (addrToText net a)
+    addrText = addrToText
     blockData = arbitraryBlockData net
     transaction = arbitraryTransaction net
     rawBlocks = small (arbitraryBlock net)

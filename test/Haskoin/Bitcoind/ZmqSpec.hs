@@ -217,14 +217,14 @@ connectionSpec = describe "Haskoin.Bitcoind.Zmq connections" $ do
           encodeFrame (Frame False True b),
           encodeFrame (Frame False False (B.pack [n, 0, 0, 0]))
         ]
-    kind :: ZmqEvent -> String
+    kind :: ZmqEvent n -> String
     kind = \case
       Subscribed -> "subscribed"
       Received _ -> "received"
       Ended _ -> "ended"
 
 -- | The events that an action gives, in order, and what it returns.
-collectEvents :: ((ZmqEvent -> IO ()) -> IO a) -> IO ([ZmqEvent], a)
+collectEvents :: ((ZmqEvent n -> IO ()) -> IO a) -> IO ([ZmqEvent n], a)
 collectEvents run = do
   v <- newMVar []
   a <- run (\e -> modifyMVar_ v (return . (e :)))

@@ -15,13 +15,12 @@ import Chains
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
 import Data.ByteString.Builder qualified as B
-import Haskoin
 import Haskoin.Store.Api.Binfo (binfoBlockForm, binfoBlockParts, binfoBlocksOfParts)
 import Haskoin.Store.Api.Json
 import Haskoin.Store.Api.Json.Binfo
 import Haskoin.Store.Data
 import Haskoin.Store.Gen
-import Haskoin.Store.Laws (anyNet, codecLaws, codecMarshalLaws)
+import Haskoin.Store.Laws (Codec (..), codecLaws, netCodecLaws, netCodecWith)
 import Haskoin.Util.Arbitrary
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
@@ -41,10 +40,10 @@ spec = do
       (genericResultJson "NullableBooleanResult" (nullableJson booleanJson))
       A.toEncoding
       (GenericResult <$> arbitrary)
-    codecLaws (rawResultJson "RawBlock") A.toEncoding (RawResult <$> anyNet arbitraryBlock)
-    codecLaws (rawResultJson "RawTx") A.toEncoding (RawResult <$> anyNet arbitraryTx)
-    codecLaws (rawResultListJson "RawBlocks") A.toEncoding (RawResultList <$> small (anyNet arbitraryBlock))
-    codecLaws (rawResultListJson "RawTxs") A.toEncoding (RawResultList <$> small (anyNet arbitraryTx))
+    netCodecWith $ \net -> Codec (rawResultJson "RawBlock") A.toEncoding (RawResult <$> arbitraryBlock net)
+    netCodecWith $ \net -> Codec (rawResultJson "RawTx") A.toEncoding (RawResult <$> arbitraryTx net)
+    netCodecWith $ \net -> Codec (rawResultListJson "RawBlocks") A.toEncoding (RawResultList <$> small (arbitraryBlock net))
+    netCodecWith $ \net -> Codec (rawResultListJson "RawTxs") A.toEncoding (RawResultList <$> small (arbitraryTx net))
     codecLaws blockRefJson A.toEncoding arbitrary
     codecLaws txRefJson A.toEncoding arbitrary
     codecLaws spenderJson A.toEncoding arbitrary
@@ -76,20 +75,21 @@ spec = do
         conforms blockRefJson {schema = blockHashSchema} (x :: BlockRef) `shouldNotBe` []
 
   describe "Codecs of JSON with schemas, of a network" $ do
-    codecMarshalLaws blockDataJson marshalEncoding arbitraryBlockData
-    codecMarshalLaws storeInputJson marshalEncoding arbitraryStoreInput
-    codecMarshalLaws storeOutputJson marshalEncoding arbitraryStoreOutput
-    codecMarshalLaws transactionJson marshalEncoding arbitraryTransaction
-    codecMarshalLaws balanceJson marshalEncoding arbitraryBalance
-    codecMarshalLaws tokenBalanceJson marshalEncoding arbitraryTokenBalance
-    codecMarshalLaws unspentJson marshalEncoding arbitraryUnspent
-    codecMarshalLaws xPubBalJson marshalEncoding arbitraryXPubBal
-    codecMarshalLaws xPubUnspentJson marshalEncoding arbitraryXPubUnspent
-    codecMarshalLaws eventCommandJson marshalEncoding arbitraryEventCommand
-    codecMarshalLaws
-      (serialListJson . transactionJson)
-      (\net -> E.list (marshalEncoding net) . (.get))
-      (fmap SerialList . small . arbitraryTransaction)
+    netCodecLaws blockDataJson arbitraryBlockData
+    netCodecLaws storeInputJson arbitraryStoreInput
+    netCodecLaws storeOutputJson arbitraryStoreOutput
+    netCodecLaws transactionJson arbitraryTransaction
+    netCodecLaws balanceJson arbitraryBalance
+    netCodecLaws tokenBalanceJson arbitraryTokenBalance
+    netCodecLaws unspentJson arbitraryUnspent
+    netCodecLaws xPubBalJson arbitraryXPubBal
+    netCodecLaws xPubUnspentJson arbitraryXPubUnspent
+    netCodecLaws eventCommandJson arbitraryEventCommand
+    netCodecWith $ \net ->
+      Codec
+        (serialListJson (transactionJson net))
+        (E.list A.toEncoding . (.get))
+        (SerialList <$> small (arbitraryTransaction net))
 
   describe "Codecs of JSON with schemas, of Blockchain.info" $ do
     codecLaws binfoTxIdJson A.toEncoding arbitrary
@@ -101,32 +101,36 @@ spec = do
     codecLaws binfoHistoryJson A.toEncoding arbitrary
     codecLaws binfoSymbolJson A.toEncoding arbitrary
     codecLaws binfoHeaderJson A.toEncoding arbitrary
-    codecMarshalLaws binfoMultiAddrJson marshalEncoding arbitraryBinfoMultiAddr
-    codecMarshalLaws binfoRawAddrJson marshalEncoding arbitraryBinfoRawAddr
-    codecMarshalLaws binfoBalanceJson marshalEncoding arbitraryBinfoBalance
-    codecMarshalLaws binfoUnspentJson marshalEncoding arbitraryBinfoUnspent
-    codecMarshalLaws binfoUnspentsJson marshalEncoding arbitraryBinfoUnspents
-    codecMarshalLaws binfoBlockJson marshalEncoding arbitraryBinfoBlock
-    codecMarshalLaws binfoBlocksJson marshalEncoding (small . arbitraryBinfoBlock)
+    netCodecLaws binfoMultiAddrJson arbitraryBinfoMultiAddr
+    netCodecLaws binfoRawAddrJson arbitraryBinfoRawAddr
+    netCodecLaws binfoBalanceJson arbitraryBinfoBalance
+    netCodecLaws binfoUnspentJson arbitraryBinfoUnspent
+    netCodecLaws binfoUnspentsJson arbitraryBinfoUnspents
+    netCodecLaws binfoBlockJson arbitraryBinfoBlock
+    -- the blocks in the field blocks, as the instance of a list of them
+    -- wrote them before the networks were types
+    netCodecWith $ \net ->
+      Codec (binfoBlocksJson net) (\bs -> E.pairs (E.pair "blocks" (E.list A.toEncoding bs))) (small (arbitraryBinfoBlock net))
     -- the head of a block has no transactions: they are streamed after it
-    codecMarshalLaws binfoBlockHeadJson (const (E.pairs . binfoBlockHead)) (fmap (binfoBlockWithTxs []) . arbitraryBinfoBlock)
+    netCodecWith $ \net ->
+      Codec (binfoBlockHeadJson net) (E.pairs . binfoBlockHead) (binfoBlockWithTxs [] <$> arbitraryBinfoBlock net)
     describe "a block of Blockchain.info streamed in parts" $ do
-      prop "has the bytes of the block written whole" . eachChain $ \net ->
+      prop "has the bytes of the block written whole" $ eachChain $ \net ->
         forAll (arbitraryBinfoBlock net) $ \b ->
           (B.toLazyByteString <$> written (binfoBlockForm net) (binfoBlockParts b))
-            === Right (E.encodingToLazyByteString (marshalEncoding net b))
-      prop "and blocks in a field, those of the list written whole" . eachChain $ \net ->
+            === Right (E.encodingToLazyByteString (A.toEncoding b))
+      prop "and blocks in a field, those of the list written whole" $ eachChain $ \net ->
         forAll (small (arbitraryBinfoBlock net)) $ \bs ->
           ( B.toLazyByteString
               <$> written (InField "blocks" (ArrayOfParts (binfoBlockForm net))) (concatMap binfoBlockParts bs)
           )
             === Right (encodeJson (binfoBlocksJson net) bs)
-      prop "is read back to the same blocks" . eachChain $ \net ->
+      prop "is read back to the same blocks" $ eachChain $ \net ->
         forAll (small (arbitraryBinfoBlock net)) $ \bs ->
           let form = FormJson (InField "blocks" (ArrayOfParts (binfoBlockForm net)))
            in (wholeItems form (encodeJson (binfoBlocksJson net) bs) >>= binfoBlocksOfParts) === Right bs
-    codecMarshalLaws binfoTxJson marshalEncoding arbitraryBinfoTx
-    codecMarshalLaws binfoTxInputJson marshalEncoding arbitraryBinfoTxInput
-    codecMarshalLaws binfoTxOutputJson marshalEncoding arbitraryBinfoTxOutput
-    codecMarshalLaws binfoXPubPathJson marshalEncoding arbitraryBinfoXPubPath
-    codecMarshalLaws binfoMempoolJson marshalEncoding arbitraryBinfoMempool
+    netCodecLaws binfoTxJson arbitraryBinfoTx
+    netCodecLaws binfoTxInputJson arbitraryBinfoTxInput
+    netCodecLaws binfoTxOutputJson arbitraryBinfoTxOutput
+    netCodecLaws binfoXPubPathJson arbitraryBinfoXPubPath
+    netCodecLaws binfoMempoolJson arbitraryBinfoMempool

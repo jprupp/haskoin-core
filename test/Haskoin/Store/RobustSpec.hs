@@ -56,7 +56,7 @@ failed = either (const True) (const False)
 -- | A server on a Unix socket of a folder of its own that answers one
 -- request with these pieces, a moment apart, and closes. The action is given
 -- a client of it, for a network.
-serving :: [B.ByteString] -> ((Network -> IO StoreClient) -> IO a) -> IO a
+serving :: [B.ByteString] -> ((forall n. Network n -> IO (StoreClient n)) -> IO a) -> IO a
 serving pieces go =
   withSystemTempDirectory "haskoin-store-" $ \dir -> do
     let path = dir <> "/server.sock"
@@ -76,13 +76,13 @@ serving pieces go =
 
 -- | A client of a server that is not there: a Unix socket in a folder of
 -- its own, that nothing listens on.
-nowhere :: ((Network -> IO StoreClient) -> IO a) -> IO a
+nowhere :: ((forall n. Network n -> IO (StoreClient n)) -> IO a) -> IO a
 nowhere go =
   withSystemTempDirectory "haskoin-store-" $ \dir ->
     go (clientAt (dir <> "/nothing.sock"))
 
 -- | A client of the store on a network that talks through a Unix socket.
-clientAt :: FilePath -> Network -> IO StoreClient
+clientAt :: FilePath -> Network n -> IO (StoreClient n)
 clientAt path net =
   newStoreClient (storeConfig net "http://localhost/") {socket = Just path}
     >>= either (fail . show) return
@@ -102,8 +102,8 @@ spec = do
   describe "Parsers" $ do
     it "refuse a path of an xpub that is not one, instead of failing later" $ do
       key <- generate (arbitraryXPubKey)
-      let good = marshalValue btc BinfoXPubPath {key = key, deriv = Deriv :/ idx 0 :/ idx 1}
-          parse v = A.parseEither (unmarshalValue btc) v :: Either String BinfoXPubPath
+      let good = A.toJSON (BinfoXPubPath {key = key, deriv = Deriv :/ idx 0 :/ idx 1} :: BinfoXPubPath 'Btc)
+          parse v = A.parseEither A.parseJSON v :: Either String (BinfoXPubPath 'Btc)
       parse good `shouldSatisfy` (not . failed)
       forM_ ["M/0'/1", "0/1", "nonsense"] $ \path ->
         evaluate (failed (parse (with "path" (A.String path) good))) `shouldReturn` True
@@ -119,17 +119,17 @@ spec = do
           hex = case good of
             A.Object o | Just (A.String t) <- KeyMap.lookup "result" o -> t
             _ -> error "No result"
-          parse v = A.parseEither A.parseJSON v :: Either String (RawResult Tx)
+          parse v = A.parseEither A.parseJSON v :: Either String (RawResult (Tx 'Btc))
       parse good `shouldBe` Right (RawResult tx)
       parse (with "result" (A.String (hex <> "deadbeef")) good) `shouldSatisfy` failed
-      (A.parseEither A.parseJSON (A.toJSON [hex <> "00"]) :: Either String (RawResultList Tx))
+      (A.parseEither A.parseJSON (A.toJSON [hex <> "00"]) :: Either String (RawResultList (Tx 'Btc)))
         `shouldSatisfy` failed
     it "refuse an address that is not text, instead of reading none" $ do
       unspent <- generate (arbitraryUnspent btc)
-      let parse v = A.parseEither (unmarshalValue btc) v :: Either String Unspent
-      parse (marshalValue btc unspent) `shouldBe` Right unspent
-      parse (with "address" (A.Number 12345) (marshalValue btc unspent)) `shouldSatisfy` failed
-      parse (with "address" A.Null (marshalValue btc unspent)) `shouldSatisfy` (not . failed)
+      let parse v = A.parseEither A.parseJSON v :: Either String (Unspent 'Btc)
+      parse (A.toJSON unspent) `shouldBe` Right unspent
+      parse (with "address" (A.Number 12345) (A.toJSON unspent)) `shouldSatisfy` failed
+      parse (with "address" A.Null (A.toJSON unspent)) `shouldSatisfy` (not . failed)
     it "refuse a derivation type that they do not know" $ do
       (runGetS deserialize (B.singleton 9) :: Either String DeriveType) `shouldSatisfy` failed
       -- the first tag after the last kind, taproot (3)
@@ -159,7 +159,7 @@ spec = do
       parseBinfoDate "01-01-1960" `shouldBe` Nothing
       parseBinfoDate "01-01-2020" `shouldBe` Just (BinfoDate 1577836800)
     it "do not wrap around when one is taken from a smaller one" $ do
-      td <- generate (arbitraryTxData)
+      td <- generate (arbitraryTxData btc)
       txDataFee td {prevs = IntMap.empty} `shouldBe` 0
       let far = BlocksHealth {headers = Just 3000000000, blocks = 10, maxLag = 2, age = 0, maxAge = Just 60}
       blocksLag far `shouldBe` Just 2999999990
@@ -168,21 +168,16 @@ spec = do
   describe "Order" $
     it "of xpub paths has no two different ones equal" $ do
       k <- generate (arbitraryXPubKey)
-      let a = BinfoXPubPath {key = k, deriv = Deriv :/ idx 0}
+      let a = BinfoXPubPath {key = k, deriv = Deriv :/ idx 0} :: BinfoXPubPath 'Btc
           next = case k of XPubKey {index = i, ..} -> XPubKey {index = i + 1, ..}
           b = BinfoXPubPath {key = next, deriv = Deriv :/ idx 0}
       (a == b, compare a b == EQ) `shouldBe` (False, False)
 
   describe "Client" $ do
-    let segwit = fromJust (textToAddr btc "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
+    let segwit = fromJust (textToAddr "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4") :: Address 'Btc
         balance sc = storeCall sc (getAddrBalance sc.network) (GetAddrBalance segwit)
         unreached (Left (Unreachable _)) = True
         unreached _ = False
-    it "fails an address that the network cannot write, before it sends anything" $
-      nowhere $ \conf -> do
-        sc <- conf bch
-        r <- balance sc
-        r `shouldSatisfy` \case Left (Unwritable _ _) -> True; _ -> False
     it "answers a failure, and throws nothing, when there is no server" $ nowhere $ \conf -> do
       sc <- conf btc
       r <- balance sc

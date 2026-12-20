@@ -53,7 +53,7 @@ handMade :: Text -> Bool
 handMade t = "\n" `T.isSuffixOf` t || prose (T.lines t) /= t
 
 -- | The texts of the document of a network that have a hand-made break.
-offenders :: Network -> Bool -> ApiLimits -> [(Text, Text)]
+offenders :: (KnownNetwork n) => Network n -> Bool -> ApiLimits -> [(Text, Text)]
 offenders net binfo lims = case storeOpenApi net lims binfo of
   Left problems -> error (show problems)
   Right tree -> filter (handMade . snd) (humanTexts (toValue tree))
@@ -86,9 +86,13 @@ spec = describe "The words of the reference" $ do
         `shouldBe` [False, True, True, False, False]
   describe "the document of each chain" $ do
     it "has no break inside a paragraph and no newline at the end of a description, a summary or a title" $
-      mapM_
-        (\(net, binfo, lims) -> (net.name, binfo, offenders net binfo lims) `shouldBe` (net.name, binfo, []))
-        [(net, binfo, lims) | net <- chains, binfo <- [False, True], lims <- [unknownLimits, someLimits]]
+      sequence_ $
+        concat $
+          chains $ \net ->
+            [ (net.name, binfo, offenders net binfo lims) `shouldBe` (net.name, binfo, [])
+            | binfo <- [False, True],
+              lims <- [unknownLimits, someLimits]
+            ]
     it "has texts to check" $
       case storeOpenApi bch unknownLimits True of
         Left problems -> expectationFailure (show problems)

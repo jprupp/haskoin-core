@@ -88,9 +88,9 @@ import Testbed.Container.Image (flakeBase)
 import Testbed.Process (Listen (..), Process (..), ProcessError (..), Ready (..), VersionCheck (..), process, withProcess)
 
 -- | What differs between the nodes for these examples.
-data Flavor = Flavor
+data Flavor n = Flavor
   { kind :: !NodeKind,
-    net :: !Network,
+    net :: !(Network n),
     -- | the short name of the pod
     groupName :: !String
   }
@@ -282,10 +282,10 @@ zmqSocket root = root </> "zmq.sock"
 -- | What the examples are given: the temporary folder, the resolution of
 -- each home, the flavor, the ports of the homes, and how the examples
 -- reach the nodes, wherever they run.
-data World = World
+data World n = World
   { root :: !FilePath,
     found :: !(Map.Map String (Either ConfigError LocalNode)),
-    flavor :: !Flavor,
+    flavor :: !(Flavor n),
     ports :: !Ports,
     -- | where the examples reach a port of the RPC that a resolution
     -- names: the port of the pod in Podman, another port for the default
@@ -303,14 +303,14 @@ envOf :: FilePath -> String -> Environment
 envOf root n = Environment {home = Just (root </> n), workingDirectory = root, platform = Unix}
 
 -- | The examples of a node.
-localNodesSpec :: Flavor -> Spec
+localNodesSpec :: Flavor n -> Spec
 localNodesSpec flavor =
   aroundAll (withWorld flavor) $ case flavor.kind of
     BitcoinCore -> everyNodeExamples >> sameOnEveryNodeExamples
     BitcoinCashNode -> everyNodeExamples
 
 -- | Make the homes, resolve them, and run their nodes for the examples.
-withWorld :: Flavor -> (World -> IO ()) -> IO ()
+withWorld :: Flavor n -> (World n -> IO ()) -> IO ()
 withWorld flavor test = withSystemTempDirectory "haskoin-local" $ \root -> do
   ports <- freePorts
   let hs = homes flavor.kind root ports
@@ -486,20 +486,20 @@ logOf :: FilePath -> String -> FilePath
 logOf root n = root </> "logs" </> (n <> ".log")
 
 -- | The resolution of a home, which must have succeeded.
-nodeOf :: World -> String -> IO LocalNode
+nodeOf :: World n -> String -> IO LocalNode
 nodeOf w n = case Map.lookup n w.found of
   Just (Right l) -> return l
   other -> fail ("the home " <> n <> " was not resolved: " <> show other)
 
 -- | A node as the tests reach it: its RPC where 'reach' says.
-reached :: World -> LocalNode -> LocalNode
+reached :: World n -> LocalNode -> LocalNode
 reached w n = case n.rpc.endpoint of
   TcpEndpoint _ p -> n {rpc = n.rpc {endpoint = w.reach p}}
   UnixEndpoint _ -> n
 
 -- | Whether the node's own @bitcoin-cli@ succeeds for each home, with that
 -- @HOME@ and the arguments of the resolution.
-cliResults :: World -> IO (Map.Map String Bool)
+cliResults :: World n -> IO (Map.Map String Bool)
 cliResults w =
   w.cli [(h.name, argumentsOf w.found (NodeNetwork w.flavor.kind Regtest) h) | h <- homes w.flavor.kind w.root w.ports]
 
@@ -516,7 +516,7 @@ instance Exception Stop
 
 -- | The examples of every node: each checks a rule of the files, or a
 -- topic of ZeroMQ, that differs between the nodes.
-everyNodeExamples :: SpecWith World
+everyNodeExamples :: SpecWith (World n)
 everyNodeExamples = do
   it "resolves each home as the node reads it" $ \w -> do
     let k = w.flavor.kind
@@ -628,7 +628,7 @@ everyNodeExamples = do
 
 -- | The examples that are the same code on every node, run on Bitcoin Core
 -- alone, which has every home.
-sameOnEveryNodeExamples :: SpecWith World
+sameOnEveryNodeExamples :: SpecWith (World n)
 sameOnEveryNodeExamples = do
   it "resolves a datadir, and fails on rpcport outside its section" $ \w -> do
     let credsOf n = either (const Nothing) (Just . (.rpc.credentials)) <$> Map.lookup n w.found
