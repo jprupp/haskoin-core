@@ -16,8 +16,7 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- Code to simplify transaction creation, signing, fee calculation and coin
--- selection.
+-- Code to simplify transaction creation, signing and fee calculation.
 module Haskoin.Transaction.Builder
   ( -- * Transaction Builder
     buildAddrTx,
@@ -40,14 +39,10 @@ module Haskoin.Transaction.Builder
     InputVerdict (..),
     judgeInputs,
 
-    -- * Coin Selection
-    Coin (..),
-    chooseCoins,
+    -- * Size and fee estimation
     countMulSig,
     maxStandardTxWeight,
     maxTxSize,
-
-    -- * Size and fee estimation
     InputKind (..),
     OutputKind (..),
     guessTxWeight,
@@ -65,10 +60,7 @@ import Data.Bits (popCount, testBit)
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
 import Data.Bytes.Serial (deserialize)
-import Data.Conduit (ConduitT, Void, await, runConduit, (.|))
-import Data.Conduit.List (sourceList)
 import Data.Either (fromRight, isLeft, rights)
-import Data.Functor.Identity (runIdentity)
 import Data.List (nub, transpose, zip4)
 import Data.List qualified as L
 import Data.Map.Strict qualified as Map
@@ -100,13 +92,6 @@ import Haskoin.Transaction.Segwit
 import Haskoin.Transaction.Taproot
 import Haskoin.Util
 
--- | Any type can be used as a Coin if it can provide a value in Satoshi and
--- say how it is spent. The value and the kind of input are used in coin
--- selection algorithms, to reach the amount and to estimate the fee.
-class Coin c where
-  coinValue :: c -> Satoshi
-  coinInputKind :: c -> InputKind
-
 -- | The weight above which nodes do not relay a transaction: the
 -- @MAX_STANDARD_TX_WEIGHT@ of Bitcoin Core (@policy\/policy.h@). A Bitcoin
 -- Cash transaction has no witness, so its weight is four times its size,
@@ -132,133 +117,6 @@ maxTxSize _
   | (network :: Network n).segWit = 4000000
   | otherwise = 1000000
 
--- | Coin selection algorithm. This function returns the selected coins
--- together with the amount of change to send back to yourself, taking the
--- fee into account. The fee is estimated from the kind of input each coin
--- is spent with and the kinds of the outputs, as 'guessTxFee' estimates it.
---
--- The coins are taken in the order of the list until they cover the target
--- and the fee. The selection fails when the coins do not suffice, when a
--- kind of input or output is not valid, and when the transaction would
--- weigh more than 'maxStandardTxWeight', which nodes do not relay.
---
--- The change can be any amount, including one below 'dustThreshold'. Nodes
--- do not relay a transaction with an output below that threshold, so leave
--- such a change to the fee instead of making an output for it.
-chooseCoins ::
-  (Coin c) =>
-  -- | value to send
-  Satoshi ->
-  -- | fee per virtual byte
-  Word64 ->
-  -- | outputs of the transaction, including the change
-  [OutputKind] ->
-  -- | try to find better solutions
-  Bool ->
-  -- | list of ordered coins to choose from
-  [c] ->
-  -- | coin selection and change
-  Either String ([c], Satoshi)
-chooseCoins target fee outputs continue coins =
-  runIdentity . runConduit $
-    sourceList coins .| chooseCoinsSink target fee outputs continue
-
--- | Coin selection algorithm. This function returns the selected coins
--- together with the amount of change to send back to yourself, taking the
--- fee into account. This version uses a Sink for conduit-based coin
--- selection. See 'chooseCoins'.
-chooseCoinsSink ::
-  (Monad m, Coin c) =>
-  -- | value to send
-  Satoshi ->
-  -- | fee per virtual byte
-  Word64 ->
-  -- | outputs of the transaction, including the change
-  [OutputKind] ->
-  -- | try to find better solution
-  Bool ->
-  -- | coin selection and change
-  ConduitT c Void m (Either String ([c], Satoshi))
-chooseCoinsSink target fee outputs continue
-  | target.get == 0 = return $ Left "chooseCoins: Target must be > 0"
-  | Left e <- mapM_ checkOutputKind outputs = return $ Left ("chooseCoins: " <> e)
-  | otherwise = go emptySelection Nothing
-  where
-    outputBytes = varIntSize (length outputs) + sum (map outputSize outputs)
-    -- What the coins of a selection must reach: the target and the fee of
-    -- the transaction they make. Amounts are added as unbounded integers,
-    -- so that no sum wraps around.
-    goal sel = toInteger target.get + toInteger fee * toInteger ((selectionWeight outputBytes sel + 3) `div` 4)
-    go sel previous =
-      await >>= \case
-        Nothing -> return $ maybe (Left "chooseCoins: No solution found") solution previous
-        Just coin -> case addCoin coin sel of
-          Left e -> return $ Left ("chooseCoins: " <> e)
-          Right sel'
-            -- A heavier transaction is not relayed. Coins only add weight,
-            -- so nothing further in the stream can complete this selection.
-            | selectionWeight outputBytes sel' > maxStandardTxWeight ->
-                return $ maybe (Left tooHeavy) solution previous
-            | sel'.total < goal sel' -> go sel' previous
-            | not continue -> return (solution sel')
-            -- This solution is the first one, or it takes less than the
-            -- previous one: look for a better one in the rest of the stream
-            | maybe True (\p -> sel'.total < p.total) previous -> go emptySelection (Just sel')
-            | otherwise -> return $ maybe (Left "chooseCoins: No solution found") solution previous
-    solution sel
-      | change > toInteger (maxBound :: Word64) = Left "chooseCoins: The change does not fit in 64 bits"
-      | otherwise = Right (sel.coins, Satoshi (fromInteger change))
-      where
-        change = sel.total - goal sel
-    tooHeavy =
-      "chooseCoins: The selection exceeds the standard transaction weight of " <> show maxStandardTxWeight
-
--- | The coins selected so far, with the sums that give the weight of the
--- transaction they make. The sums are kept as coins are added, so that
--- adding a coin does not walk over the coins before it.
-data Selection c = Selection
-  { -- | the coins, the last one added first
-    coins :: [c],
-    count :: !Int,
-    -- | the sum of the values
-    total :: !Integer,
-    -- | the bytes of the inputs outside the witness
-    baseBytes :: !Int,
-    -- | the bytes of the witness stacks, an input without a witness
-    -- counting the one byte of its empty stack
-    stackBytes :: !Int,
-    -- | whether an input has a witness
-    hasStack :: !Bool
-  }
-
-emptySelection :: Selection c
-emptySelection = Selection [] 0 0 0 0 False
-
-addCoin :: (Coin c) => c -> Selection c -> Either String (Selection c)
-addCoin coin sel = do
-  let kind = coinInputKind coin
-  checkInputKind kind
-  let (base, stack) = inputWeight kind
-  return
-    Selection
-      { coins = coin : sel.coins,
-        count = sel.count + 1,
-        total = sel.total + toInteger (coinValue coin).get,
-        baseBytes = sel.baseBytes + base,
-        stackBytes = sel.stackBytes + max 1 stack,
-        hasStack = sel.hasStack || stack > 0
-      }
-
--- | The weight of the transaction that spends the coins of a selection to
--- outputs of the size given, counted as 'guessTxWeight' counts it
-selectionWeight :: Int -> Selection c -> Int
-selectionWeight outputBytes sel = 4 * base + witness
-  where
-    base = 8 + varIntSize sel.count + sel.baseBytes + outputBytes
-    witness
-      | sel.hasStack = 2 + sel.stackBytes
-      | otherwise = 0
-
 {- Size and fee estimation -}
 
 -- | The kind of input a coin is spent with, which decides the bytes it
@@ -268,7 +126,7 @@ selectionWeight outputBytes sel = 4 * base + witness
 -- pay-to-script-hash multisig has up to 15: its redeem script is at most
 -- 'maxRedeemScriptSize' bytes, and 15 compressed keys make 513.
 --
--- 'guessTxFee' and 'chooseCoins' refuse a kind outside these ranges.
+-- 'guessTxFee' refuses a kind outside these ranges.
 -- 'inputWeight', 'guessTxWeight' and 'guessTxSize' do not check: on such a
 -- kind their result means nothing.
 --

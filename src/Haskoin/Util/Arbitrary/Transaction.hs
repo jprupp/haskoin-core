@@ -46,10 +46,6 @@ data TestCoin = TestCoin
   }
   deriving (Eq, Show)
 
-instance Coin TestCoin where
-  coinValue = (.getTestCoin)
-  coinInputKind = (.getTestCoinKind)
-
 -- | Arbitrary transaction hash (for non-existent transaction).
 arbitraryTxHash :: Gen TxHash
 arbitraryTxHash = TxHash <$> arbitraryHash256

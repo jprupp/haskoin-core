@@ -9,7 +9,7 @@
 {-# LANGUAGE TypeApplications #-}
 
 -- | Transactions: their ids, their bytes and sizes, building, signing and
--- verifying them, merging partial signatures, coin selection and fee
+-- verifying them, merging partial signatures and fee
 -- estimation, the SegWit witness helpers and the genesis coinbases.
 module Haskoin.TransactionSpec (spec) where
 
@@ -27,7 +27,7 @@ import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either
 import Data.Hashable (hash)
-import Data.List (find, inits, isInfixOf, isPrefixOf, nub, sort)
+import Data.List (find, isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
 import Data.Serialize qualified as S
@@ -133,36 +133,6 @@ spec = do
     prop "the weight guess is at least the weight of a signed transaction with its SegWit inputs nested" $
       eachChain $
         \net -> testGuessWeight net True
-    prop "choose coins" $
-      -- the coins differ by network only in the most that an amount can be,
-      -- which is the same on every network
-      forAll (listOf (arbitrarySatoshi btc)) $ \coins ->
-        forAll (listOf arbitraryOutputKind) (testChooseCoins coins)
-    it "choose coins charges the fee of the virtual size rounded up, for inputs and outputs of each kind" $ do
-      -- one or two coins of each kind and an output of each kind: their
-      -- weights fall on each remainder modulo four, where a fee rounded
-      -- another way shows. Two coins of 60,000,000 are both needed for a
-      -- target of 100,000,000.
-      let selections = [[i] | i <- inputKinds] <> [[i, j] | i <- inputKinds, j <- inputKinds]
-          cases = [(kinds, o) | kinds <- selections, o <- outputKinds]
-      forM_ cases $ \(kinds, o) -> do
-        let coins = map (TestCoin (Satoshi 60000000)) kinds
-            target = if length kinds == 1 then Satoshi 1000 else Satoshi 100000000
-            fee = 7 * fromIntegral ((guessTxWeight kinds [o] + 3) `div` 4) :: Word64
-        -- the coins chosen, in any order, and the change
-        (kinds, o, fmap (\(chosen, change) -> (length chosen, change)) (chooseCoins target 7 [o] True coins))
-          `shouldBe` ( kinds,
-                       o,
-                       Right
-                         ( length coins,
-                           Satoshi
-                             ( 60000000 * fromIntegral (length kinds)
-                                 - target.get
-                                 - fee
-                             )
-                         )
-                     )
-      sort (nub [guessTxWeight kinds [o] `mod` 4 | (kinds, o) <- cases]) `shouldBe` [0, 1, 2, 3]
     it "the weight guess counts one byte for the empty witness of an input without one, beside a SegWit input" $ do
       let outs = [OutputPKHash]
           legacy = guessTxWeight [InputPKHash] outs - guessTxWeight [] outs
@@ -246,7 +216,6 @@ spec = do
   cashWitnessSpec
   equalitySpec
   sizeSpec
-  coinSelectionSpec
   buildSpec
   verificationSpec
   coreSignedSpec
@@ -483,53 +452,6 @@ txOutKind out = case decodeSerial out.script of
   Right (PayWitnessScriptHash _) -> OutputWitnessScriptHash
   Right (PayWitness 1 program) | B.length program == 32 -> OutputTaproot
   _ -> OutputScript (B.length out.script)
-
--- A selection covers the target, the fee of the coins chosen, and the
--- change, and weighs no more than nodes relay. The sums are made as
--- unbounded integers, so that a sum that wraps around cannot pass. When
--- there is no selection, no prefix of the coins both fits that weight and
--- covers the target and its own fee, since the coins are taken in order.
-
--- | An input of each kind, multisig as 2 of 3.
-inputKinds :: [InputKind]
-inputKinds =
-  [ InputPK,
-    InputPKHash,
-    InputUncompressedPKHash,
-    InputMulSig 2 3,
-    InputWitnessPKHash,
-    InputWitnessMulSig 2 3,
-    InputNestedWitnessPKHash,
-    InputNestedWitnessMulSig 2 3,
-    InputTaproot
-  ]
-
--- | An output of each kind, a script of 40 bytes for the others.
-outputKinds :: [OutputKind]
-outputKinds =
-  [ OutputPKHash,
-    OutputScriptHash,
-    OutputScript32Hash,
-    OutputWitnessPKHash,
-    OutputWitnessScriptHash,
-    OutputTaproot,
-    OutputScript 40
-  ]
-
-testChooseCoins :: [TestCoin] -> [OutputKind] -> Word64 -> Word64 -> Property
-testChooseCoins coins outs target byteFee =
-  case chooseCoins (Satoshi target) byteFee outs True coins of
-    Right (chosen, change) ->
-      (value chosen, weight chosen <= maxStandardTxWeight)
-        === (toInteger target + toInteger change.get + fee chosen, True)
-    Left _ ->
-      property $ target == 0 || not (any covers (takeWhile ((<= maxStandardTxWeight) . weight) (drop 1 (inits coins))))
-  where
-    value = sum . map (toInteger . (.get) . coinValue)
-    weight cns = guessTxWeight (map coinInputKind cns) outs
-    -- The fee rate times the virtual size, which is the weight over four, rounded up
-    fee cns = toInteger byteFee * toInteger ((weight cns + 3) `div` 4)
-    covers prefix = value prefix >= toInteger target + fee prefix
 
 {- Signing Transactions -}
 
@@ -1131,8 +1053,6 @@ sizeSpec =
       guessTxFee 1 [InputWitnessMulSig 0 2] [OutputPKHash] `shouldBe` Left "guessTxFee: The input kind InputWitnessMulSig 0 2 is not valid: m of n needs 1 <= m <= n <= 20"
       guessTxFee 1 [InputNestedWitnessMulSig 1 21] [OutputPKHash] `shouldBe` Left "guessTxFee: The input kind InputNestedWitnessMulSig 1 21 is not valid: m of n needs 1 <= m <= n <= 20"
       guessTxFee 1 [InputPKHash] [OutputScript (-1)] `shouldBe` Left "guessTxFee: The output kind OutputScript (-1) is not valid: a script has from 0 to 10000 bytes"
-      chooseCoins (Satoshi 1000) 1 [OutputPKHash] False [TestCoin (Satoshi 100000) (InputMulSig (-30) 2)]
-        `shouldBe` Left "chooseCoins: The input kind InputMulSig (-30) 2 is not valid: m of n needs 1 <= m <= n <= 15"
 
     -- GetDustThreshold of Bitcoin Core at 3 satoshi per byte: the output
     -- and the smallest input that spends it, 148 bytes without a witness
@@ -1171,126 +1091,6 @@ sizeSpec =
       -- 94 bytes without witness. The witness: 2, count 1, a 64-byte
       -- signature after its length 65: 444 units, one less than the guess
       txVirtualSize signedTaproot `shouldBe` 111
-
-{- Coin selection -}
-
-coinSelectionSpec :: Spec
-coinSelectionSpec =
-  describe "Coin selection" $ do
-    -- One P2PKH input and two P2PKH outputs: 8 + 1 + 148 + 1 + 68 = 226
-    -- virtual bytes, 2260 satoshi at 10 satoshi per virtual byte. The first
-    -- coin covers 60000 + 2260, with 37740 of change.
-    it "selects the first coins that cover the target and the fee of the transaction they make" $ do
-      let coins = [TestCoin (Satoshi 100000) InputPKHash, TestCoin (Satoshi 50000) InputPKHash]
-      chooseCoins (Satoshi 60000) 10 [OutputPKHash, OutputPKHash] False coins
-        `shouldBe` Right ([TestCoin (Satoshi 100000) InputPKHash], Satoshi 37740)
-      chooseCoins (Satoshi 60000) 10 [OutputPKHash, OutputPKHash] True coins
-        `shouldBe` Right ([TestCoin (Satoshi 100000) InputPKHash], Satoshi 37740)
-
-    -- Two P2WPKH inputs and one P2WPKH output: 8 + 1 + 82 + 1 + 31 = 123
-    -- bytes without witness, 2 + 216 with it: 710 units, 178 virtual
-    -- bytes, 1780 satoshi. Neither coin alone covers 60000 and the fee of
-    -- one input (8 + 1 + 41 + 1 + 31 = 82, 2 + 108: 438 units, 110 bytes,
-    -- 1100 satoshi), both together do, with 90000 - 60000 - 1780 of change.
-    it "adds coins until they cover the target and the fee, which grows with them" $ do
-      let coins = [TestCoin (Satoshi 50000) InputWitnessPKHash, TestCoin (Satoshi 40000) InputWitnessPKHash]
-      chooseCoins (Satoshi 60000) 10 [OutputWitnessPKHash] False coins
-        `shouldBe` Right
-          ([TestCoin (Satoshi 40000) InputWitnessPKHash, TestCoin (Satoshi 50000) InputWitnessPKHash], Satoshi 28220)
-
-    it "looks for a smaller solution after the first when asked to continue" $ do
-      let coins =
-            [ TestCoin (Satoshi 30000) InputPKHash,
-              TestCoin (Satoshi 40000) InputPKHash,
-              TestCoin
-                ( Satoshi
-                    65000
-                )
-                InputPKHash
-            ]
-      -- 30000 + 40000 covers 60000 + 10 × (8 + 1 + 296 + 1 + 34) = 60000 + 3400; then 65000 alone covers 60000 + 1920, and is smaller
-      chooseCoins (Satoshi 60000) 10 [OutputPKHash] False coins
-        `shouldBe` Right ([TestCoin (Satoshi 40000) InputPKHash, TestCoin (Satoshi 30000) InputPKHash], Satoshi 6600)
-      chooseCoins (Satoshi 60000) 10 [OutputPKHash] True coins
-        `shouldBe` Right ([TestCoin (Satoshi 65000) InputPKHash], Satoshi 3080)
-
-    -- One P2PKH input and one P2PKH output are 192 bytes: 1920 satoshi
-    it "selects a coin that covers the target and the fee exactly, with no change" $
-      chooseCoins (Satoshi 98080) 10 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
-        `shouldBe` Right ([TestCoin (Satoshi 100000) InputPKHash], Satoshi 0)
-
-    -- With no fee, each coin alone covers the target, and the second is no
-    -- smaller than the first
-    it "keeps the first solution when a later one is not smaller" $
-      chooseCoins
-        (Satoshi 60000)
-        0
-        [OutputPKHash]
-        True
-        [ TestCoin (Satoshi 70000) InputPKHash,
-          TestCoin
-            ( Satoshi
-                70000
-            )
-            InputWitnessPKHash
-        ]
-        `shouldBe` Right ([TestCoin (Satoshi 70000) InputPKHash], Satoshi 10000)
-
-    -- 2^64 - 101 plus the fee of 192 is above 2^64, and must not wrap
-    -- around to 91
-    it "refuses a target that the coins cannot cover, even when target and fee add up to more than 2^64" $ do
-      chooseCoins (Satoshi 18446744073709551515) 1 [OutputPKHash] False [TestCoin (Satoshi 1000) InputPKHash]
-        `shouldBe` Left "chooseCoins: No solution found"
-      -- 192 bytes at 2^58 satoshi per byte is three times 2^64
-      chooseCoins (Satoshi 60000) 288230376151711744 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
-        `shouldBe` Left "chooseCoins: No solution found"
-
-    -- 1 + (2^64 - 1) = 2^64 covers 5 with 2^64 - 5 of change
-    it "adds coin values without wrapping around" $
-      chooseCoins
-        (Satoshi 5)
-        0
-        [OutputPKHash]
-        False
-        [ TestCoin (Satoshi 1) InputPKHash,
-          TestCoin
-            ( Satoshi
-                18446744073709551615
-            )
-            InputPKHash
-        ]
-        `shouldBe` Right
-          ( [TestCoin (Satoshi 18446744073709551615) InputPKHash, TestCoin (Satoshi 1) InputPKHash],
-            Satoshi 18446744073709551611
-          )
-
-    -- k P2WPKH inputs and one P2WPKH output, for k from 253: 4 × (8 + 3 +
-    -- 41 k + 1 + 31) + 2 + 108 k = 174 + 272 k weight units. 1469 inputs
-    -- are 399742 units, 99936 virtual bytes, and 1470 are 400014, above the
-    -- 400000 that nodes relay.
-    it "selects up to the standard transaction weight and no further" $ do
-      let coins = replicate 2000 (TestCoin (Satoshi 10000) InputWitnessPKHash)
-      -- 1469 coins hold 14690000, less 99936 of fee at 1 satoshi per byte
-      fmap
-        (\(chosen, change) -> (length chosen, change))
-        ( chooseCoins
-            (Satoshi 14590064)
-            1
-            [OutputWitnessPKHash]
-            False
-            coins
-        )
-        `shouldBe` Right (1469, Satoshi 0)
-      chooseCoins (Satoshi 14590065) 1 [OutputWitnessPKHash] False coins
-        `shouldBe` Left "chooseCoins: The selection exceeds the standard transaction weight of 400000"
-
-    it "refuses a target of zero and reports when the coins do not suffice" $ do
-      chooseCoins (Satoshi 0) 10 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
-        `shouldBe` Left "chooseCoins: Target must be > 0"
-      chooseCoins (Satoshi 100000) 10 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
-        `shouldBe` Left "chooseCoins: No solution found"
-      chooseCoins (Satoshi 1) 10 [OutputPKHash] False ([] :: [TestCoin])
-        `shouldBe` Left "chooseCoins: No solution found"
 
 {- Building -}
 
