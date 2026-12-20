@@ -52,7 +52,7 @@ import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
 import Haskoin.Store.Api.Json (eventCommandJson, eventJson)
 import Haskoin.Store.Api.Params (addressCodec, xPubCodec)
-import Haskoin.Store.Data (DeriveType, Event, EventCommand)
+import Haskoin.Store.Data (DeriveType, Event, EventCommand, StoreNet)
 import Haskoin.Transaction (hexToTxHash)
 import Network.HTTP.Types (status404)
 import Warpy.Codec (Codec (..), separatedOrEmpty)
@@ -71,7 +71,7 @@ data EventsRequest = EventsRequest
     -- | no transactions until something is watched
     quiet :: !Bool,
     -- | addresses to watch
-    addresses :: ![Address],
+    addresses :: ![Address StoreNet],
     -- | an extended public key to watch
     xpub :: !(Maybe XPubKey),
     -- | the types of the addresses of the key; legacy when none
@@ -98,7 +98,7 @@ noEvents = EventsRequest Nothing False [] Nothing [] Nothing Nothing Nothing Not
 -- reads @functions@, @tweak@ and @flags@ only with a @filter@; these read
 -- them always, and refuse one that is wrong without a filter, which the
 -- store ignores.
-eventsRequest :: Network -> Request EventsRequest EventsRequest
+eventsRequest :: Network StoreNet -> Request EventsRequest EventsRequest
 eventsRequest net =
   segment "events"
     *> ( inOrder
@@ -135,14 +135,14 @@ eventsRequest net =
 -- line, for as long as the client reads ('Warpy.Client.callEach' reads
 -- them as they come). The store writes them as @application\/json@, not as
 -- the @application\/x-ndjson@ of 'jsonLines'.
-getEvents :: Network -> Endpoint EventsRequest (Stream Event)
+getEvents :: Network StoreNet -> Endpoint EventsRequest (Stream Event)
 getEvents net =
   errorsAt [status404] . documented getEventStreamDoc $
     get "The events, as lines of JSON" (eventsRequest net) (withContentType "application/json" (jsonLines eventJson))
 
 -- | @\/events@ as a WebSocket: the same parameters, the commands of the
 -- client up ('EventCommand'), and the events down.
-eventsSocket :: Network -> SocketEndpoint EventsRequest EventCommand Event
+eventsSocket :: Network StoreNet -> SocketEndpoint EventsRequest EventCommand Event
 eventsSocket net =
   describedSocket
     "The events of the store, one a message. The client may send commands that choose \

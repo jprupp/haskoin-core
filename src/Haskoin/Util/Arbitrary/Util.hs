@@ -58,7 +58,6 @@ import Data.Proxy
 import qualified Data.Serialize as Cereal
 import qualified Data.Typeable as T
 import Haskoin.Network.Constants
-import Haskoin.Network.Data
 import Haskoin.Util
 import Test.Hspec (Spec, describe, shouldBe, shouldSatisfy)
 import Test.Hspec.QuickCheck (prop)
@@ -88,8 +87,8 @@ arbitraryMaybe g =
       (5, Just <$> g)
     ]
 
--- | Arbitrary t'Network'.
-arbitraryNetwork :: Gen Network
+-- | Arbitrary network, chosen at run time: open it with 'withNetwork'.
+arbitraryNetwork :: Gen SomeNetwork
 arbitraryNetwork = elements allNets
 
 -- Helpers for creating Serial and JSON Identity tests

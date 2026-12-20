@@ -1,11 +1,14 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -289,9 +292,12 @@ versionNumber Version2 = 2
 -- transaction than the one that is signed. Change the transaction of such a
 -- PSBT with 'addInput', 'addOutput' and 'psbtOfMaps', which keep the two in
 -- step.
-data Psbt = Psbt
+type role Psbt nominal
+
+-- | A PSBT of a transaction of network @n@.
+data Psbt (n :: Net) = Psbt
   { version :: !PsbtVersion,
-    unsignedTx :: !Tx,
+    unsignedTx :: !(Tx n),
     globals :: !PsbtMap,
     inputs :: ![PsbtMap],
     outputs :: ![PsbtMap]
@@ -303,7 +309,7 @@ data Psbt = Psbt
 -- spec makes it, in version 0: the transaction without its input scripts
 -- and witness, and an empty map per input and per output. 'withVersion'
 -- makes it one of version 2.
-psbtOf :: Tx -> Psbt
+psbtOf :: Tx n -> Psbt n
 psbtOf tx =
   Psbt
     { version = Version0,
@@ -317,7 +323,7 @@ psbtOf tx =
 -- map names the version, and holds the unsigned transaction in version 0.
 -- The maps are checked against the spec of the version, and in version 2
 -- the transaction is read from their fields.
-psbtOfMaps :: PsbtMap -> [PsbtMap] -> [PsbtMap] -> Either String Psbt
+psbtOfMaps :: PsbtMap -> [PsbtMap] -> [PsbtMap] -> Either String (Psbt n)
 psbtOfMaps globals inputs outputs = do
   (version, inputCount, outputCount) <- countsOf globals
   unless (length inputs == inputCount) $
@@ -344,7 +350,7 @@ checkPreviousTx input m = do
 
 -- | The output an input spends, from its previous transaction: the
 -- transaction must be the one the input names, and have that output
-previousOutput :: TxIn -> Tx -> Either String TxOut
+previousOutput :: TxIn -> Tx n -> Either String TxOut
 previousOutput input parent = do
   unless (txHash parent == input.outpoint.hash) $
     Left "the previous transaction is not the one the input spends"
@@ -355,7 +361,7 @@ previousOutput input parent = do
 -- the transaction goes in the fields of the maps, its lock time as the
 -- fallback. To version 0: the fields of version 2 leave the maps, and the
 -- transaction keeps the lock time they determined.
-withVersion :: PsbtVersion -> Psbt -> Psbt
+withVersion :: PsbtVersion -> Psbt n -> Psbt n
 withVersion v psbt
   | v == psbt.version = psbt
   | v == Version2 =
@@ -380,7 +386,7 @@ withVersion v psbt
 -- | What identifies a PSBT: the id of its unsigned transaction. In version
 -- 2 the sequence of every input is taken as 0 for it, as BIP 370 says,
 -- since an updater may change the sequences.
-psbtId :: Psbt -> TxHash
+psbtId :: Psbt n -> TxHash
 psbtId psbt = txHash $ case psbt.version of
   Version0 -> tx
   Version2 -> Tx tx.version [TxIn input.outpoint input.script 0 | input <- tx.inputs] tx.outputs tx.witness tx.locktime
@@ -397,7 +403,7 @@ psbtId psbt = txHash $ case psbt.version of
 -- The flags of version 2 are combined as Bitcoin Core combines them:
 -- inputs and outputs stay modifiable only when both say so, and a
 -- SIGHASH_SINGLE signature of either is kept.
-combinePsbt :: Psbt -> Psbt -> Either String Psbt
+combinePsbt :: Psbt n -> Psbt n -> Either String (Psbt n)
 combinePsbt a b = do
   unless (a.version == b.version) $ Left "The PSBTs are not of the same version"
   unless (psbtId a == psbtId b) $ Left "The PSBTs are not of the same transaction"
@@ -416,7 +422,7 @@ combinePsbt a b = do
          in insertTxModifiable
               (Modifiable (fx.inputsModifiable && fy.inputsModifiable) (fx.outputsModifiable && fy.outputsModifiable) (fx.hasSigHashSingle || fy.hasSigHashSingle) (fx.undefinedBits .&. fy.undefinedBits))
               globals
-    flagsOf :: Psbt -> Maybe Modifiable
+    flagsOf :: Psbt n -> Maybe Modifiable
     flagsOf psbt = either (const Nothing) id (txModifiable psbt.globals)
 
 -- | The transaction of a PSBT whose inputs are all final, with their final
@@ -432,7 +438,7 @@ combinePsbt a b = do
 -- The final scripts are taken as they are: nothing runs them. Finalize
 -- with 'finalizePsbt', which verifies the signatures it uses, or verify
 -- the transaction before it is sent.
-psbtTransaction :: Psbt -> Either String Tx
+psbtTransaction :: Psbt n -> Either String (Tx n)
 psbtTransaction psbt = do
   forM_ (zip [0 :: Int ..] psbt.inputs) $ \(i, m) ->
     unless (isFinal m) $ Left ("Input " <> show i <> " is not final")
@@ -442,7 +448,7 @@ psbtTransaction psbt = do
 -- input that has them. An input without them stays unsigned, so the
 -- transaction may not be valid yet: this is for looking at a PSBT that is
 -- still being signed, not for sending. 'psbtTransaction' is the extractor.
-psbtPartialTransaction :: Psbt -> Either String Tx
+psbtPartialTransaction :: Psbt n -> Either String (Tx n)
 psbtPartialTransaction psbt = do
   finals <- forM (zip psbt.unsignedTx.inputs psbt.inputs) $ \(input, m) -> do
     stack <- fromMaybe [] <$> finalScriptWitness m
@@ -464,7 +470,7 @@ psbtPartialTransaction psbt = do
 -- its output. The map is checked against the spec as a map read from
 -- bytes is: a field out of shape, or a previous transaction that is not
 -- the one the input spends, is refused.
-addInput :: TxIn -> PsbtMap -> Psbt -> Either String Psbt
+addInput :: TxIn -> PsbtMap -> Psbt n -> Either String (Psbt n)
 addInput input m psbt = do
   flags <- modifiableOf psbt
   unless flags.inputsModifiable $ Left "The inputs of the PSBT may not be modified"
@@ -487,7 +493,7 @@ addInput input m psbt = do
 -- 370 adds one: its amount and script from the output given, and the
 -- fields of the map given. A PSBT of version 0 takes none, nor one whose
 -- outputs are not modifiable.
-addOutput :: TxOut -> PsbtMap -> Psbt -> Either String Psbt
+addOutput :: TxOut -> PsbtMap -> Psbt n -> Either String (Psbt n)
 addOutput output m psbt = do
   flags <- modifiableOf psbt
   unless flags.outputsModifiable $ Left "The outputs of the PSBT may not be modified"
@@ -500,7 +506,7 @@ addOutput output m psbt = do
 
 -- | The flags of a PSBT of version 2, none set when it has no field of
 -- them. A PSBT of version 0 takes no input or output.
-modifiableOf :: Psbt -> Either String Modifiable
+modifiableOf :: Psbt n -> Either String Modifiable
 modifiableOf psbt = do
   unless (psbt.version == Version2) $ Left "A PSBT of version 0 takes no input or output: its transaction is fixed"
   fromMaybe noFlags <$> txModifiable psbt.globals
@@ -514,7 +520,7 @@ hasSignatures m = hasPartialSignatures m || isFinal m || any ((`elem` [tapKeySig
 -- updater of BIP 370 may set one. The sequences of a PSBT of version 0
 -- are in its unsigned transaction, which is fixed. An input that is
 -- signed keeps its sequence, since every signature commits to it.
-setInputSequence :: Int -> Word32 -> Psbt -> Either String Psbt
+setInputSequence :: Int -> Word32 -> Psbt n -> Either String (Psbt n)
 setInputSequence i sequence' psbt = do
   unless (psbt.version == Version2) $ Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
   input <- case drop i psbt.inputs of
@@ -529,7 +535,7 @@ setInputSequence i sequence' psbt = do
 -- | The global map with the fields of version 2 that describe the
 -- transaction: its version, its lock time as the fallback, and the number
 -- of its inputs and outputs
-withTxFields :: Tx -> PsbtMap -> PsbtMap
+withTxFields :: Tx n -> PsbtMap -> PsbtMap
 withTxFields tx =
   insertPlainField txVersionType (word32le tx.version)
     . insertPlainField fallbackLockTimeType (word32le tx.locktime)
@@ -646,7 +652,7 @@ isPsbt = B.isPrefixOf psbtMagic
 
 -- | The bytes of a PSBT: the magic, the global map, with the unsigned
 -- transaction in version 0, then the maps of the inputs and of the outputs
-encodePsbt :: Psbt -> ByteString
+encodePsbt :: Psbt n -> ByteString
 encodePsbt psbt =
   B.concat $ psbtMagic : encodeMap globals : (encodeMap <$> psbt.inputs) <> (encodeMap <$> psbt.outputs)
   where
@@ -739,16 +745,16 @@ word64le = S.runPut . S.putWord64le
 -- To work with the wallet of the node, take its unsigned transaction, make
 -- the PSBT with 'psbtOf' and 'insertNonWitnessUtxo', and hand the node the
 -- transaction that 'psbtTransaction' gives.
-decodePsbt :: ByteString -> Either String Psbt
+decodePsbt :: ByteString -> Either String (Psbt n)
 decodePsbt = parseAll psbtParser "the last map"
 
 -- | The text of a PSBT, in base64, as the spec gives it for text
-encodePsbtBase64 :: Psbt -> ByteString
+encodePsbtBase64 :: Psbt n -> ByteString
 encodePsbtBase64 = extractBase64 . encodeBase64' . encodePsbt
 
 -- | The PSBT of a base64 text, around which spaces and line breaks are
 -- left aside
-decodePsbtBase64 :: ByteString -> Either String Psbt
+decodePsbtBase64 :: ByteString -> Either String (Psbt n)
 decodePsbtBase64 text = do
   bytes <- first (const "Not the base64 text of a PSBT") $ decodeBase64Untyped (B.filter (`notElem` spaces) text)
   decodePsbt bytes
@@ -877,7 +883,7 @@ checkKeyType what keyBytes = case B.unpack (B.take 1 keyBytes) of
 maxCompactSize :: Word64
 maxCompactSize = 0x02000000
 
-psbtParser :: BytesParser Psbt
+psbtParser :: BytesParser (Psbt n)
 psbtParser = do
   magic <- bytesOf 5 "the magic bytes"
   unless (magic == psbtMagic) $ refuse "Not a PSBT: the bytes do not start with the magic bytes of BIP 174"
@@ -922,7 +928,7 @@ versionOf globals = case plainField versionType globals of
 -- is read with 'decodeLegacyTx', as Bitcoin Core reads it without allowing
 -- a witness, so that a transaction with no inputs, which the spec allows,
 -- is not taken for the extended format of BIP 144.
-unsignedTxOf :: PsbtMap -> Either String Tx
+unsignedTxOf :: PsbtMap -> Either String (Tx n)
 unsignedTxOf globals = do
   bytes <- maybe (Left "The global map has no unsigned transaction") Right (Map.lookup unsignedTxKey globals)
   tx <- first (const "The unsigned transaction does not decode") (decodeLegacyTx bytes)
@@ -937,7 +943,7 @@ unsignedTxOf globals = do
 -- input per input map from the id of the transaction it spends from, the
 -- index of the output and the sequence, final when the map has none, and
 -- an output per output map from its amount and script
-transactionOf :: PsbtMap -> [PsbtMap] -> [PsbtMap] -> Either String Tx
+transactionOf :: PsbtMap -> [PsbtMap] -> [PsbtMap] -> Either String (Tx n)
 transactionOf globals inputs outputs = do
   version <- requiredField "The global map" "transaction version" txVersionType decodeWord32le globals
   locktime <- lockTimeOf globals inputs
@@ -1322,7 +1328,7 @@ anyValue _ = Right ()
 derivationValue :: ByteString -> Either String ()
 derivationValue value = () <$ decodeDerivation value
 
-decodeTx :: ByteString -> Either String Tx
+decodeTx :: ByteString -> Either String (Tx n)
 decodeTx = decodeFully "is not a transaction: it"
 
 decodeTxOut :: ByteString -> Either String TxOut
@@ -1435,7 +1441,7 @@ insertOutputDerivation = insertDerivation outDerivationType
 -- | The extended public keys of the global map, with their derivations:
 -- PSBT_GLOBAL_XPUB. Those of another network, by their version bytes, are
 -- left aside.
-xpubRecords :: Network -> PsbtMap -> Either String [(XPubKey, Derivation)]
+xpubRecords :: Network n -> PsbtMap -> Either String [(XPubKey, Derivation)]
 xpubRecords net m =
   fmap catMaybes . forM [(key, value) | (key, value) <- Map.toAscList m, key.keyType == xpubType] $ \(key, value) -> do
     derivation <- first (("The value of the key " <> showKey key <> " ") <>) (decodeDerivation value)
@@ -1445,7 +1451,7 @@ xpubRecords net m =
 -- given, with the fingerprint and path of its derivation (BIP 174). An updater adds one for each account key
 -- that signers need to recognise their inputs and change; the field is optional. Replaces the record of the
 -- same key.
-insertXpubRecord :: Network -> XPubKey -> Derivation -> PsbtMap -> PsbtMap
+insertXpubRecord :: Network n -> XPubKey -> Derivation -> PsbtMap -> PsbtMap
 insertXpubRecord net xpub derivation = Map.insert (Key xpubType (marshal net xpub)) (encodeDerivation derivation)
 
 {- The fields of an input and of an output -}
@@ -1461,14 +1467,14 @@ deletePlainField :: Word8 -> PsbtMap -> PsbtMap
 deletePlainField t = Map.delete (Key t B.empty)
 
 -- | The whole transaction the input spends from: PSBT_IN_NON_WITNESS_UTXO
-nonWitnessUtxo :: PsbtMap -> Either String (Maybe Tx)
+nonWitnessUtxo :: PsbtMap -> Either String (Maybe (Tx n))
 nonWitnessUtxo = traverse (first ("The previous transaction " <>) . decodeTx) . plainField nonWitnessUtxoType
 
 -- | Sets PSBT_IN_NON_WITNESS_UTXO (0x00): the whole transaction the input spends from (BIP 174). An updater
 -- adds it for a coin that is not SegWit, where it is the only proof of the amount. Bitcoin Core adds it for a
 -- SegWit version 0 coin too, and the signers of this module want it there ('requirePreviousTx'); a Taproot
 -- coin needs only 'insertWitnessUtxo'. Replaces the transaction already there.
-insertNonWitnessUtxo :: Tx -> PsbtMap -> PsbtMap
+insertNonWitnessUtxo :: Tx n -> PsbtMap -> PsbtMap
 insertNonWitnessUtxo = insertPlainField nonWitnessUtxoType . S.encode
 
 -- | The output the input spends, alone: PSBT_IN_WITNESS_UTXO
@@ -2124,7 +2130,7 @@ xPrvSigner xprv originM =
 -- the size of the PSBT, and not with the number of its signatures times
 -- the size of its transaction. A legacy input is the exception: its
 -- digest hashes a copy of the whole transaction, in Bitcoin Core too.
-signPsbt :: Network -> Signer -> Psbt -> Either String Psbt
+signPsbt :: Network n -> Signer -> Psbt n -> Either String (Psbt n)
 signPsbt net signer psbt = do
   coins <- spentOutputs psbt
   let hashes = taprootHashes tx coins
@@ -2152,7 +2158,16 @@ signPsbt net signer psbt = do
 -- type used. 'Nothing' when no signature is added: the input is left as it
 -- is, for each reason that 'signPsbt' lists.
 signEcdsa ::
-  Network -> Signer -> TxSigHashes -> Int -> TxIn -> PsbtMap -> TxOut -> Bool -> SigHash -> Maybe (PsbtMap, [SigHash])
+  Network n ->
+  Signer ->
+  TxSigHashes n ->
+  Int ->
+  TxIn ->
+  PsbtMap ->
+  TxOut ->
+  Bool ->
+  SigHash ->
+  Maybe (PsbtMap, [SigHash])
 signEcdsa net signer sigHashes i input m coin witnessOnly sighash = do
   spend <- inputSpend net coin m
   let witnessCoin = isSegwit spend.program
@@ -2311,7 +2326,7 @@ heldTaprootKeys signer program m =
 
 -- | The sighash type of an ECDSA signature for an input that asks for
 -- none: SIGHASH_ALL, with the fork id flag on a network that has one
-defaultEcdsaSigHash :: Network -> SigHash
+defaultEcdsaSigHash :: Network n -> SigHash
 defaultEcdsaSigHash net
   | isJust net.sigHashForkId = setForkIdFlag sigHashAll
   | otherwise = sigHashAll
@@ -2397,7 +2412,7 @@ notAcceptedSigHash sighash =
 -- | A sighash type an ECDSA signature may carry on the network: one of
 -- ALL, NONE and SINGLE, with ANYONECANPAY or not, and the fork id flag
 -- exactly on the networks with a fork id
-checkEcdsaSigHash :: Network -> SigHash -> Either String ()
+checkEcdsaSigHash :: Network n -> SigHash -> Either String ()
 checkEcdsaSigHash net sighash = do
   when (isSigHashUnknown sighash) $
     Left ("the sighash type " <> show (fromIntegral sighash :: Word32) <> " is not one a node accepts")
@@ -2408,13 +2423,13 @@ checkEcdsaSigHash net sighash = do
 
 -- | The sighash type of an input that asks for none: SIGHASH_DEFAULT for a
 -- Taproot coin, and that of 'defaultEcdsaSigHash' for any other
-defaultSigHash :: Network -> TxOut -> SigHash
+defaultSigHash :: Network n -> TxOut -> SigHash
 defaultSigHash net coin
   | isTaprootCoin net coin = sigHashDefault
   | otherwise = defaultEcdsaSigHash net
 
 -- | A sighash type a signature of the coin may carry on the network
-checkSigHash :: Network -> TxOut -> SigHash -> Either String ()
+checkSigHash :: Network n -> TxOut -> SigHash -> Either String ()
 checkSigHash net coin sighash
   | isTaprootCoin net coin =
       unless (isTaprootSigHash sighash) $
@@ -2425,7 +2440,7 @@ checkSigHash net coin sighash
 -- 32 bytes, on a network that has SegWit. The bytes of the script tell, as
 -- in Bitcoin Core (@IsPayToTaproot@). On a network without SegWit the same
 -- bytes are a script that anyone can spend, and no Taproot rule applies.
-isTaprootCoin :: Network -> TxOut -> Bool
+isTaprootCoin :: Network n -> TxOut -> Bool
 isTaprootCoin net coin = net.segWit && B.length coin.script == 34 && B.take 2 coin.script == "\x51\x20"
 
 -- | The witness program of a Taproot coin: the 32 bytes of its output key
@@ -2437,7 +2452,7 @@ taprootProgram coin = B.drop 2 coin.script
 -- unless the sighash has ANYONECANPAY, outputs no longer unless it is
 -- NONE, and the PSBT has a SIGHASH_SINGLE signature when it is SINGLE. A
 -- PSBT of version 0 has no flags.
-afterSignature :: SigHash -> Psbt -> Psbt
+afterSignature :: SigHash -> Psbt n -> Psbt n
 afterSignature sighash psbt = case psbt.version of
   Version0 -> psbt
   Version2
@@ -2485,7 +2500,7 @@ data InputCoin = InputCoin
 -- amount makes such a signature one that no node accepts. Show a user
 -- amounts and a fee from checked coins only ('psbtFee'), or from a PSBT in
 -- which the user signs a Taproot input without ANYONECANPAY.
-inputCoins :: Psbt -> Either String [Maybe InputCoin]
+inputCoins :: Psbt n -> Either String [Maybe InputCoin]
 inputCoins psbt = map (fmap (\(output, witnessOnly) -> InputCoin output (not witnessOnly))) <$> spentOutputs psbt
 
 -- | The fee of the transaction of a PSBT: what its coins hold above what
@@ -2518,7 +2533,7 @@ inputCoins psbt = map (fmap (\(output, witnessOnly) -> InputCoin output (not wit
 -- signs, and with which type, is not in the PSBT. A caller that knows it
 -- adds up the amounts of 'inputCoins'. A caller that does not attaches the
 -- previous transactions ('insertNonWitnessUtxo') and asks again.
-psbtFee :: Network -> Psbt -> Either String Word64
+psbtFee :: Network n -> Psbt n -> Either String Word64
 psbtFee net psbt = do
   forM_ (sameCoin (map (.outpoint) tx.inputs)) $ \(i, j) ->
     Left ("Inputs " <> show i <> " and " <> show j <> " spend the same coin")
@@ -2556,7 +2571,7 @@ sameCoin = go Map.empty . zip [0 ..]
 
 -- | The output every input spends, from the fields of each input, and
 -- whether it is known from the witness output alone
-spentOutputs :: Psbt -> Either String [Maybe (TxOut, Bool)]
+spentOutputs :: Psbt n -> Either String [Maybe (TxOut, Bool)]
 spentOutputs psbt =
   forM (zip3 [0 :: Int ..] psbt.unsignedTx.inputs psbt.inputs) $ \(i, input, m) ->
     first (("Input " <> show i <> ": ") <>) (spentOutput input m)
@@ -2566,7 +2581,7 @@ spentOutputs psbt =
 -- input spends. The signer and the finalizer take them once for a PSBT, as
 -- Bitcoin Core does (@PrecomputePSBTData@), so that a digest takes time by
 -- the size of its own input, and not by the size of the transaction.
-taprootHashes :: Tx -> [Maybe (TxOut, Bool)] -> Maybe TaprootTxHashes
+taprootHashes :: Tx n -> [Maybe (TxOut, Bool)] -> Maybe TaprootTxHashes
 taprootHashes tx coins = mapM (fmap fst) coins >>= eitherToMaybe . taprootTxHashes tx
 
 -- | The output an input spends, from the fields of the input: the output
@@ -2628,7 +2643,7 @@ data Spend = Spend
 --
 -- The tokens of a coin of Bitcoin Cash are taken off the front of its
 -- script field and kept, so that a digest of the coin covers them.
-inputSpend :: Network -> TxOut -> PsbtMap -> Maybe Spend
+inputSpend :: Network n -> TxOut -> PsbtMap -> Maybe Spend
 inputSpend net coin m = do
   -- On Bitcoin the byte 0xef is no prefix: such a script is no template
   (tokens, scriptBytes) <-
@@ -2753,7 +2768,7 @@ signingInput input output sighash spend =
 -- inputs grows with the size of the PSBT, and not with its square. A
 -- legacy input is the exception: its digest hashes a copy of the whole
 -- transaction, in Bitcoin Core too.
-finalizePsbt :: Network -> Psbt -> Either String Psbt
+finalizePsbt :: Network n -> Psbt n -> Either String (Psbt n)
 finalizePsbt net psbt = do
   coins <- spentOutputs psbt
   let hashes = taprootHashes tx coins
@@ -2805,7 +2820,7 @@ finalizePsbt net psbt = do
 -- partial signatures that its script takes, when they suffice and each of
 -- them verifies. 'Nothing' leaves the input as it is.
 finalEcdsa ::
-  Network -> TxSigHashes -> Int -> TxIn -> PsbtMap -> TxOut -> Bool -> SigHash -> Maybe (ByteString, WitnessStack)
+  Network n -> TxSigHashes n -> Int -> TxIn -> PsbtMap -> TxOut -> Bool -> SigHash -> Maybe (ByteString, WitnessStack)
 finalEcdsa net sigHashes i input m coin witnessOnly sighash = do
   spend <- inputSpend net coin m
   -- A PSBT of this library carries no tokens, as in 'signEcdsa'

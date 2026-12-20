@@ -5,6 +5,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -81,6 +82,7 @@ import Haskoin.Address
 import Haskoin.Crypto.Hash (Hash256, addressHash)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Signature
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction.Builder.Sign
@@ -125,7 +127,7 @@ maxStandardTxWeight = 400000
 -- which its one-minute blocks of May 2027 do not change. Nodes relay far
 -- smaller ones only, a hundred thousand bytes or so; that rule is theirs to
 -- change.
-maxTxSize :: Network -> Int
+maxTxSize :: Network n -> Int
 maxTxSize net
   | net.segWit = 4000000
   | otherwise = 1000000
@@ -497,7 +499,7 @@ varIntSize n
 -- transaction with either, and so does 'verifyStdTx' for the second.
 --
 -- Nothing is added for change: what the outputs do not spend is the fee.
-buildAddrTx :: Network -> [OutPoint] -> [(Text, Word64)] -> Either String Tx
+buildAddrTx :: forall n. (KnownNetwork n) => Network n -> [OutPoint] -> [(Text, Word64)] -> Either String (Tx n)
 buildAddrTx net ops rcps = do
   when (any ((> net.maxSatoshi) . snd) rcps) $
     Left $
@@ -506,7 +508,7 @@ buildAddrTx net ops rcps = do
   where
     f (aTxt, v) =
       maybeToEither ("buildAddrTx: Invalid address " <> cs aTxt) $ do
-        a <- textToAddr net aTxt
+        a <- textToAddr aTxt :: Maybe (Address n)
         o <- addressToOutput a
         return (o, v)
 
@@ -514,7 +516,7 @@ buildAddrTx net ops rcps = do
 -- and a list of 'ScriptOutput' and amounts as outputs. It has no network
 -- to check against, so it builds what it is given, whatever the amounts.
 -- 'buildAddrTx' refuses an amount above the maximum of its network.
-buildTx :: [OutPoint] -> [(ScriptOutput, Word64)] -> Tx
+buildTx :: [OutPoint] -> [(ScriptOutput, Word64)] -> Tx n
 buildTx ops rcpts =
   Tx 1 (toIn <$> ops) (toOut <$> rcpts) [] 0
   where
@@ -542,11 +544,11 @@ buildTx ops rcpts =
 -- that an input holds and no output takes are burnt: signing them in
 -- 'signTx' does not keep them.
 buildTokenTx ::
-  Network ->
+  Network n ->
   [OutPoint] ->
   -- | each output: its locking script, its value and its tokens
   [(ScriptOutput, Word64, Maybe TokenData)] ->
-  Either String Tx
+  Either String (Tx n)
 buildTokenTx net ops rcpts = do
   outs <- mapM toOut rcpts
   return (Tx 1 (toIn <$> ops) outs [] 0)
@@ -592,39 +594,39 @@ buildTokenTx net ops rcpts = do
 -- Example: P2WPKH
 --
 -- > sigIn = SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing
--- > signedTx = signTx btc unsignedTx [sigIn] [key]
+-- > signedTx = signTx (unsignedTx :: Tx 'Btc) [sigIn] [key]
 --
 -- Example: P2SH-P2WSH multisig
 --
 -- > sigIn = SigInput (PayWitnessScriptHash h) 100000 Nothing op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
--- > signedTx = signNestedWitnessTx btc unsignedTx [sigIn] [k1,k3]
+-- > signedTx = signNestedWitnessTx (unsignedTx :: Tx 'Btc) [sigIn] [k1,k3]
 signTx ::
-  Network ->
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | signing parameters
   [SigInput] ->
   -- | private keys to sign with
   [SecKey] ->
   -- | signed transaction
-  Either String Tx
-signTx net tx si = Sign.signTx net tx $ notNested <$> si
+  Either String (Tx n)
+signTx tx si = Sign.signTx tx $ notNested <$> si
   where
     notNested s = (s, False)
 
 -- | This function differs from 'signTx' by assuming all segwit inputs are
 -- P2SH-nested.  Use the same signing parameters for segwit inputs as in 'signTx'.
 signNestedWitnessTx ::
-  Network ->
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | signing parameters
   [SigInput] ->
   -- | private keys to sign with
   [SecKey] ->
   -- | signed transaction
-  Either String Tx
-signNestedWitnessTx net tx si = Sign.signTx net tx $ nested <$> si
+  Either String (Tx n)
+signNestedWitnessTx tx si = Sign.signTx tx $ nested <$> si
   where
     -- NOTE: the nesting flag is ignored for non-segwit inputs
     nested s = (s, True)
@@ -633,13 +635,13 @@ signNestedWitnessTx net tx si = Sign.signTx net tx $ nested <$> si
 -- Taproot input is signed with 'signTaprootInput' instead, since its
 -- digest needs the output every input spends.
 signInput ::
-  Network -> Tx -> Int -> SigInput -> PrivateKey -> Either String Tx
+  Network n -> Tx n -> Int -> SigInput -> PrivateKey -> Either String (Tx n)
 signInput net tx i si =
   Sign.signInput net tx i (si, False)
 
 -- | Like 'signInput' but treat segwit inputs as nested
 signNestedInput ::
-  Network -> Tx -> Int -> SigInput -> PrivateKey -> Either String Tx
+  Network n -> Tx n -> Int -> SigInput -> PrivateKey -> Either String (Tx n)
 signNestedInput net tx i si =
   Sign.signInput net tx i (si, True)
 
@@ -668,11 +670,11 @@ signNestedInput net tx i si =
 -- the number of inputs. The coins are best given in the order of the
 -- inputs: each input looks for its coin from the start of the list.
 mergeTxs ::
-  Network ->
-  [Tx] ->
+  Network n ->
+  [Tx n] ->
   -- | the coins: script without the token prefix, value, tokens, outpoint
   [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] ->
-  Either String Tx
+  Either String (Tx n)
 mergeTxs net txs os = case txs of
   [] -> Left "Transaction list is empty"
   _
@@ -715,13 +717,13 @@ mergeTxs net txs os = case txs of
 -- This is the function for one input. 'mergeTxs' merges every input of a
 -- transaction and does the work that the inputs share once.
 mergeTxInput ::
-  Network ->
-  [Tx] ->
-  Tx ->
+  Network n ->
+  [Tx n] ->
+  Tx n ->
   -- | the coin (script without the token prefix, value, tokens) and the
   -- index of its input
   ((ScriptOutput, Word64, Maybe TokenData), Int) ->
-  Either String Tx
+  Either String (Tx n)
 mergeTxInput net txs tx ((so, val, tokens), i) = do
   when (isNothing net.sigHashForkId && isJust tokens) $
     Left "mergeTxInput: a coin with tokens on a network without a fork id"
@@ -746,8 +748,8 @@ withScript newScript (TxIn o _ s) = TxIn o newScript s
 -- when all of them are empty. The hashes are those of the transaction
 -- that the signatures sign: see t'TxSigHashes'.
 mergeScripts ::
-  Network ->
-  TxSigHashes ->
+  Network n ->
+  TxSigHashes n ->
   ScriptOutput ->
   Word64 ->
   Maybe TokenData ->
@@ -838,7 +840,7 @@ mergeScripts net sigHashes so val tokens i scripts = do
 -- legacy input of Bitcoin is the exception: its digest hashes a copy of
 -- the whole transaction, in Bitcoin Core too.
 verifyStdTx ::
-  Network -> Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Bool
+  Network n -> Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Bool
 verifyStdTx net tx coins =
   not (null tx.inputs)
     && Map.size (Map.fromList [(i.outpoint, ()) | i <- tx.inputs]) == length tx.inputs
@@ -856,7 +858,7 @@ verifyStdTx net tx coins =
 -- outputs of the transaction once, and not once for each input. The legacy
 -- digest of Bitcoin shares nothing. An input is read by its index in
 -- constant time, where a list is walked up to it.
-data SpentCoins = SpentCoins
+data SpentCoins n = SpentCoins
   { -- | the coin of each input, in order, when it is among those given:
     -- its script without the token prefix, its value and its tokens
     coins :: Vector (Maybe (ScriptOutput, Word64, Maybe TokenData)),
@@ -864,13 +866,13 @@ data SpentCoins = SpentCoins
     spends :: Vector (B.ByteString, WitnessStack),
     -- | the hashes of the BIP 143 digests: SegWit version 0, and every
     -- input on a network with a fork id
-    sigHashes :: TxSigHashes,
+    sigHashes :: TxSigHashes n,
     -- | the hashes of the Taproot digests, when every coin is given: the
     -- digest commits to the output that every input spends
     taproot :: Maybe TaprootTxHashes
   }
 
-spentCoins :: Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> SpentCoins
+spentCoins :: Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> SpentCoins n
 spentCoins tx given =
   SpentCoins
     { coins = V.fromList found,
@@ -889,7 +891,7 @@ spentCoins tx given =
 
 -- | The hashes that the Taproot digests of a transaction share, from the
 -- output that each of its inputs spends
-sharedHashes :: Tx -> [TxOut] -> Maybe TaprootTxHashes
+sharedHashes :: Tx n -> [TxOut] -> Maybe TaprootTxHashes
 sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 
 -- | Verify that an input spends one of the coins given with a standard
@@ -980,11 +982,11 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 --
 -- 'True' is still no promise that nodes relay the transaction: see
 -- 'verifyStdTx'.
-verifyStdInput :: Network -> Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Int -> Bool
+verifyStdInput :: Network n -> Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Int -> Bool
 verifyStdInput net tx coins = verifyInput net (spentCoins tx coins)
 
 -- | 'verifyStdInput' on coins that are looked up already
-verifyInput :: Network -> SpentCoins -> Int -> Bool
+verifyInput :: Network n -> SpentCoins n -> Int -> Bool
 verifyInput net spent i = case coin of
   Nothing -> False
   Just (so0, val, tokens)
@@ -1068,7 +1070,7 @@ verifyInput net spent i = case coin of
         Just rdm'@(PayPK pub),
         SpendPK (TxSignature sig sh)
         ) ->
-          let keytest = pub.compress && payToWitnessScriptAddress rdm' == Right (p2wshAddr h)
+          let keytest = pub.compress && (p2wshScriptHash =<< encodeOutput rdm') == Right h
               sighash = theTxSigHash so val sh $ Just rdm'
               pkpoint = pub.point
               verify = checkSig sighash sig pkpoint
@@ -1077,7 +1079,7 @@ verifyInput net spent i = case coin of
         Just rdm'@(PayPKHash kh),
         SpendPKHash (TxSignature sig sh) pub
         ) ->
-          let keytest = payToWitnessScriptAddress rdm' == Right (p2wshAddr h)
+          let keytest = (p2wshScriptHash =<< encodeOutput rdm') == Right h
               addrtest = pub.compress && addressHash (encodeSerial pub) == kh
               pkpoint = pub.point
               sighash = theTxSigHash so val sh $ Just rdm'
@@ -1087,7 +1089,7 @@ verifyInput net spent i = case coin of
         Just rdm'@(PayMulSig pubs r),
         SpendMulSig sigs
         ) ->
-          let keytest = payToWitnessScriptAddress rdm' == Right (p2wshAddr h)
+          let keytest = (p2wshScriptHash =<< encodeOutput rdm') == Right h
               -- OP_CHECKMULTISIG tries the keys from the last one, until
               -- every signature has its key. The relay policy fails the
               -- script at an uncompressed key that is tried. So the
@@ -1270,7 +1272,7 @@ data InputVerdict
 -- such a coin.
 --
 -- For the cost, see 'verifyStdTx'.
-judgeInputs :: Network -> Tx -> [Maybe TxOut] -> [InputVerdict]
+judgeInputs :: Network n -> Tx n -> [Maybe TxOut] -> [InputVerdict]
 judgeInputs net tx given = zipWith judge [0 ..] decoded
   where
     prevs = take (length tx.inputs) (given <> repeat Nothing)
@@ -1441,7 +1443,7 @@ minimalPushes script = case runGetS deserialize script of
 -- as this one does? On Bitcoin any script passes. On Bitcoin Cash the
 -- script must keep the rules of 'minimalPushes'. A network of Bitcoin
 -- Cash is one whose signatures commit to a fork id.
-blockHoldsPushes :: Network -> B.ByteString -> Bool
+blockHoldsPushes :: Network n -> B.ByteString -> Bool
 blockHoldsPushes net script = isNothing net.sigHashForkId || minimalPushes script
 
 -- | The most keys that a Taproot multisig script can have and still be
@@ -1486,8 +1488,8 @@ multiA _ = Nothing
 -- 'verifyStdInput' checks. An input with an item more, or with an empty
 -- item, can count enough signatures and still fail @OP_CHECKMULTISIG@.
 countMulSig ::
-  Network ->
-  Tx ->
+  Network n ->
+  Tx n ->
   Script ->
   Word64 ->
   -- | tokens of the coin, on Bitcoin Cash

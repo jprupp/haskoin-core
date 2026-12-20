@@ -94,6 +94,7 @@ import Haskoin.Store.Data
     BinfoUnspents,
     BinfoWallet,
     BinfoXPubPath,
+    StoreNet,
     binfoBlockHead,
   )
 import Haskoin.Util (MarshalJSON (..))
@@ -119,7 +120,7 @@ import Warpy.Schema
   )
 
 -- | A codec of the 'MarshalJSON' functions of a type, for a network.
-marshalled :: (MarshalJSON Network a) => Text -> Schema -> Network -> Json a
+marshalled :: (MarshalJSON (Network StoreNet) a) => Text -> Schema -> Network StoreNet -> Json a
 marshalled n s net = jsonOf n s (marshalEncoding net) (unmarshalValue net)
 
 -- | A transaction as Blockchain.info names it: by its hash, or by a short
@@ -133,7 +134,7 @@ binfoTxIdJson =
 -- true, only when the addresses are in CashAddr; without it, on every
 -- network of Bitcoin Cash, they are in the legacy form of Base58. Both are
 -- strings to the schema.
-binfoMultiAddrJson :: Network -> Json BinfoMultiAddr
+binfoMultiAddrJson :: Network StoreNet -> Json BinfoMultiAddr
 binfoMultiAddrJson net =
   marshalled "BinfoMultiAddr" schema net
   where
@@ -150,7 +151,7 @@ binfoMultiAddrJson net =
 -- | The answer of @\/blockchain\/rawaddr\/:addr@: @hash160@ is @null@ for
 -- an extended public key, and for an address that pays to no hash of 160
 -- bits.
-binfoRawAddrJson :: Network -> Json BinfoRawAddr
+binfoRawAddrJson :: Network StoreNet -> Json BinfoRawAddr
 binfoRawAddrJson net =
   marshalled "BinfoRawAddr" schema net
   where
@@ -178,7 +179,7 @@ binfoShortBalJson =
 
 -- | The balance of an address, or of an extended public key with its last
 -- indices, in @\/blockchain\/multiaddr@.
-binfoBalanceJson :: Network -> Json BinfoBalance
+binfoBalanceJson :: Network StoreNet -> Json BinfoBalance
 binfoBalanceJson =
   marshalled "BinfoBalance" $
     anyOf
@@ -213,7 +214,7 @@ binfoWalletJson =
 -- | An unspent output of @\/blockchain\/unspent@; @value_hex@ is the amount
 -- in big-endian hexadecimal without leading zeros, as Blockchain.info writes
 -- it, and @tx_hash@ the transaction id in its byte order.
-binfoUnspentJson :: Network -> Json BinfoUnspent
+binfoUnspentJson :: Network StoreNet -> Json BinfoUnspent
 binfoUnspentJson net =
   marshalled "BinfoUnspent" schema net
   where
@@ -231,7 +232,7 @@ binfoUnspentJson net =
         ]
 
 -- | The answer of @\/blockchain\/unspent@; @notice@ is always empty.
-binfoUnspentsJson :: Network -> Json BinfoUnspents
+binfoUnspentsJson :: Network StoreNet -> Json BinfoUnspents
 binfoUnspentsJson net =
   marshalled
     "BinfoUnspents"
@@ -239,7 +240,7 @@ binfoUnspentsJson net =
     net
 
 -- | A block in the format of Blockchain.info.
-binfoBlockJson :: Network -> Json BinfoBlock
+binfoBlockJson :: Network StoreNet -> Json BinfoBlock
 binfoBlockJson net =
   marshalled "BinfoBlock" (object (binfoBlockFields <> [field "tx" (array (binfoTxJson net).schema)])) net
 
@@ -247,7 +248,7 @@ binfoBlockJson net =
 -- the head of a block whose transactions are streamed after it (warpy's
 -- @Headed@), so that the two write the bytes of 'binfoBlockJson'. Read,
 -- the block has no transaction.
-binfoBlockHeadJson :: Network -> Json BinfoBlock
+binfoBlockHeadJson :: Network StoreNet -> Json BinfoBlock
 binfoBlockHeadJson net =
   jsonOf "BinfoBlockHead" (object binfoBlockFields) (E.pairs . binfoBlockHead) (unmarshalValue net . noTx)
   where
@@ -276,14 +277,14 @@ binfoBlockFields =
   ]
 
 -- | Blocks under @blocks@, as a list of blocks is written.
-binfoBlocksJson :: Network -> Json [BinfoBlock]
+binfoBlocksJson :: Network StoreNet -> Json [BinfoBlock]
 binfoBlocksJson net = marshalled "BinfoBlocks" (object [field "blocks" (array (binfoBlockJson net).schema)]) net
 
 -- | A transaction in the format of Blockchain.info. @result@ and
 -- @balance@, the change of the balance of the addresses asked about and the
 -- balance after it, are written together or not at all; @rbf@ is written,
 -- and true, only for a transaction that can be replaced.
-binfoTxJson :: Network -> Json BinfoTx
+binfoTxJson :: Network StoreNet -> Json BinfoTx
 binfoTxJson net =
   marshalled "BinfoTx" schema net
   where
@@ -316,7 +317,7 @@ binfoTxJson net =
 
 -- | An input, with the output that it spends; @witness@ is the serialized
 -- witness stack.
-binfoTxInputJson :: Network -> Json BinfoTxInput
+binfoTxInputJson :: Network StoreNet -> Json BinfoTxInput
 binfoTxInputJson net =
   marshalled "BinfoTxInput" schema net
   where
@@ -331,7 +332,7 @@ binfoTxInputJson net =
 
 -- | An output; @addr@ is left out for an output without an address, and
 -- @xpub@ for one whose address belongs to no key asked about.
-binfoTxOutputJson :: Network -> Json BinfoTxOutput
+binfoTxOutputJson :: Network StoreNet -> Json BinfoTxOutput
 binfoTxOutputJson net =
   marshalled "BinfoTxOutput" schema net
   where
@@ -355,7 +356,7 @@ binfoSpenderJson =
 
 -- | The extended public key that an address belongs to, and its path, such
 -- as @M\/0\/3@.
-binfoXPubPathJson :: Network -> Json BinfoXPubPath
+binfoXPubPathJson :: Network StoreNet -> Json BinfoXPubPath
 binfoXPubPathJson =
   marshalled "BinfoXPubPath" $
     object
@@ -430,5 +431,5 @@ binfoHeaderJson =
       ]
 
 -- | The answer of @\/blockchain\/unconfirmed-transactions@.
-binfoMempoolJson :: Network -> Json BinfoMempool
+binfoMempoolJson :: Network StoreNet -> Json BinfoMempool
 binfoMempoolJson net = marshalled "BinfoMempool" (object [field "txs" (array (binfoTxJson net).schema)]) net

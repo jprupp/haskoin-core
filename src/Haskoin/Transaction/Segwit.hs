@@ -58,7 +58,7 @@ data WitnessProgram
   deriving (Eq, Show)
 
 -- | Encode a witness program
-toWitnessStack :: Network -> WitnessProgram -> WitnessStack
+toWitnessStack :: Network n -> WitnessProgram -> WitnessStack
 toWitnessStack net = \case
   P2WPKH (WitnessProgramPKH sig key) ->
     [encodeTxSig net sig, encodeSerial key]
@@ -83,7 +83,7 @@ data WitnessProgramSH = WitnessProgramSH
 
 -- | Calculate the witness program from the transaction data
 viewWitnessProgram ::
-  Network ->
+  Network n ->
   ScriptOutput ->
   WitnessStack ->
   Either String WitnessProgram
@@ -126,7 +126,7 @@ viewWitnessProgram net so witness = case so of
 -- spend (the @MINIMALDATA@ rule of the relay policy), and the signer of
 -- this library cannot make it.
 decodeWitnessInput ::
-  Network ->
+  Network n ->
   WitnessProgram ->
   Either String (Maybe ScriptOutput, SimpleInput)
 decodeWitnessInput net = \case
@@ -152,7 +152,7 @@ decodeWitnessInput net = \case
 
 -- | Create the witness program for a standard input
 calcWitnessProgram ::
-  Network ->
+  Network n ->
   ScriptOutput ->
   ScriptInput ->
   Either String WitnessProgram
@@ -173,7 +173,7 @@ calcWitnessProgram net so si = case (so, si) of
       P2WSH . WitnessProgramSH (simpleInputStack net i) <$> encodeOutput o
 
 -- | Create the witness stack required to spend a standard P2WSH input
-simpleInputStack :: Network -> SimpleInput -> [ByteString]
+simpleInputStack :: Network n -> SimpleInput -> [ByteString]
 simpleInputStack net = \case
   SpendPK sig -> [f sig]
   SpendPKHash sig k -> [f sig, encodeSerial k]

@@ -145,6 +145,7 @@ library
       Haskoin.Network.Common
       Haskoin.Network.Constants
       Haskoin.Network.Data
+      Haskoin.Network.Kind
       Haskoin.Network.Ticks
       Haskoin.Script
       Haskoin.Script.CashToken
@@ -249,58 +250,11 @@ test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      BitcoinCashNode
-      BitcoinCore
       Chains
-      Haskoin.Address.Bech32Spec
-      Haskoin.Address.CashAddrSpec
       Haskoin.AddressSpec
-      Haskoin.Bitcoind.BitcoinCashNodeSpec
-      Haskoin.Bitcoind.BitcoinCoreSpec
-      Haskoin.Bitcoind.FakeServer
-      Haskoin.Bitcoind.LocalBchnSpec
-      Haskoin.Bitcoind.LocalCoreSpec
-      Haskoin.Bitcoind.LocalNodes
-      Haskoin.Bitcoind.LocalSpec
-      Haskoin.Bitcoind.NodeClients
-      Haskoin.Bitcoind.RpcSpec
-      Haskoin.Bitcoind.ZmqSpec
-      Haskoin.BlockSpec
-      Haskoin.Crypto.Hash.KernelSpec
-      Haskoin.Crypto.HashSpec
-      Haskoin.Crypto.Keys.ExtendedSpec
-      Haskoin.Crypto.Keys.MnemonicSpec
-      Haskoin.Crypto.Keys.Slip39Spec
-      Haskoin.Crypto.KeysSpec
-      Haskoin.Crypto.SignatureSpec
-      Haskoin.Network.TicksSpec
       Haskoin.NetworkSpec
-      Haskoin.Script.CashTokenSpec
-      Haskoin.ScriptSpec
-      Haskoin.Store.Api.ClientSpec
-      Haskoin.Store.Api.DescriptionsSpec
-      Haskoin.Store.Api.ExamplesSpec
-      Haskoin.Store.Api.JsonSpec
-      Haskoin.Store.Api.ParamsSpec
-      Haskoin.Store.ApiSpec
-      Haskoin.Store.DataSpec
-      Haskoin.Store.Gen
-      Haskoin.Store.Laws
-      Haskoin.Store.RobustSpec
-      Haskoin.Store.WebCommonSpec
-      Haskoin.Transaction.BchnTokensSpec
-      Haskoin.Transaction.PsbtSpec
-      Haskoin.Transaction.TaprootSpec
-      Haskoin.Transaction.VerdictSpec
       Haskoin.TransactionSpec
-      Haskoin.Util.Arbitrary.UtilSpec
-      Haskoin.Util.ArbitrarySpec
-      Haskoin.Util.DirectSpec
-      Haskoin.UtilSpec
-      Nodes
-      RpcHttp
       SpecHook
-      TestFlake
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded

@@ -23,7 +23,7 @@ import Test.QuickCheck
 -- | Block of arbitrary transactions. The header has the Merkle root of the
 -- transactions when there are some. On a network without SegWit the
 -- transactions have no witness, as a block of that network has none.
-arbitraryBlock :: Network -> Gen Block
+arbitraryBlock :: Network n -> Gen (Block n)
 arbitraryBlock net = do
   h <- arbitraryBlockHeader
   c <- choose (0, 10)
@@ -35,7 +35,7 @@ arbitraryBlock net = do
 
 -- | Arbitrary transaction of the kind a block of the network holds: with or
 -- without a witness where the network has SegWit, without one elsewhere.
-arbitraryNetworkTx :: Network -> Gen Tx
+arbitraryNetworkTx :: Network n -> Gen (Tx n)
 arbitraryNetworkTx net
   | net.segWit = arbitraryTx net
   | otherwise = arbitraryLegacyTx net

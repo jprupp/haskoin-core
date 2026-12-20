@@ -264,9 +264,9 @@ sigHashAddForkId sh w = (fromIntegral w `shiftL` 8) .|. (sh .&. 0x000000ff)
 -- of one transaction, 'txSigHashWith' does not hash the transaction again
 -- for each of them on a network with a fork id.
 txSigHash ::
-  Network ->
+  Network n ->
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -287,8 +287,8 @@ txSigHash net = txSigHashWith net . txSigHashes
 -- is shared: the legacy digest hashes a copy of the whole transaction for
 -- each input by its design, in Bitcoin Core too.
 txSigHashWith ::
-  Network ->
-  TxSigHashes ->
+  Network n ->
+  TxSigHashes n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -408,9 +408,9 @@ buildOutputs txos i sh
 -- by the square of its size: 'txSigHashForkIdWith' is the function for
 -- them.
 txSigHashForkId ::
-  Network ->
+  Network n ->
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -428,8 +428,8 @@ txSigHashForkId net = txSigHashForkIdWith net . txSigHashes
 -- gives, and fails as it does. Its time does not depend on the size of the
 -- transaction.
 txSigHashForkIdWith ::
-  Network ->
-  TxSigHashes ->
+  Network n ->
+  TxSigHashes n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -496,9 +496,9 @@ txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 -- On a network without a fork id there are no tokens, and a prefix that is
 -- not empty fails.
 txSigHashCashToken ::
-  Network ->
+  Network n ->
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | token prefix of the output being spent, or empty
   ByteString ->
   -- | script from output being spent, without the prefix
@@ -517,8 +517,8 @@ txSigHashCashToken net = txSigHashCashTokenWith net . txSigHashes
 -- the hashes that the inputs share. It gives the digest that
 -- 'txSigHashCashToken' gives, and fails as it does.
 txSigHashCashTokenWith ::
-  Network ->
-  TxSigHashes ->
+  Network n ->
+  TxSigHashes n ->
   -- | token prefix of the output being spent, or empty
   ByteString ->
   -- | script from output being spent, without the prefix
@@ -599,8 +599,8 @@ txSigHashCashTokenWith net hashes prefix out v i sh = do
 -- digest empties them. So the value stays right while the inputs of the
 -- transaction are signed. After any other change of the transaction, make
 -- it again.
-data TxSigHashes = TxSigHashes
-  { tx :: !Tx,
+data TxSigHashes n = TxSigHashes
+  { tx :: !(Tx n),
     inputs :: !(Vector TxIn),
     outputs :: !(Vector TxOut),
     hashPrevouts :: Hash256,
@@ -609,7 +609,7 @@ data TxSigHashes = TxSigHashes
   }
 
 -- | The transaction with the hashes that the digests of its inputs share
-txSigHashes :: Tx -> TxSigHashes
+txSigHashes :: Tx n -> TxSigHashes n
 txSigHashes tx =
   TxSigHashes
     { tx = tx,
@@ -621,7 +621,7 @@ txSigHashes tx =
     }
 
 -- | The transaction that the hashes were made from
-sigHashesTx :: TxSigHashes -> Tx
+sigHashesTx :: TxSigHashes n -> Tx n
 sigHashesTx hashes = hashes.tx
 
 -- | Split the script field of an output of Bitcoin Cash into its token
@@ -694,7 +694,7 @@ data TxSignature
   | TxSignatureEmpty
   deriving (Eq, Show, Read, Generic, NFData)
 
-instance Marshal Network TxSignature where
+instance Marshal (Network n) TxSignature where
   marshalPut _ TxSignatureEmpty = return ()
   marshalPut _ (TxSignature sig (SigHash n)) = do
     serialize sig
@@ -719,7 +719,7 @@ instance Marshal Network TxSignature where
           fail "Non-canonical signature: SIGHASH_FORKID is required on this network"
         return $ TxSignature sig sh
 
-instance MarshalJSON Network TxSignature where
+instance MarshalJSON (Network n) TxSignature where
   marshalValue net = String . encodeHex . encodeTxSig net
   marshalEncoding s = hexEncoding . runPutL . marshalPut s
   unmarshalValue net =
@@ -732,7 +732,7 @@ instance MarshalJSON Network TxSignature where
 
 -- | Serialize a signature with its hash type byte. 'TxSignatureEmpty' is the
 -- empty string.
-encodeTxSig :: Network -> TxSignature -> ByteString
+encodeTxSig :: Network n -> TxSignature -> ByteString
 encodeTxSig net = runPutS . marshalPut net
 
 -- | Parse a signature with its hash type byte, under the rules listed at
@@ -741,7 +741,7 @@ encodeTxSig net = runPutS . marshalPut net
 -- other than 64 bytes, which is a Schnorr signature there. The empty string
 -- is 'TxSignatureEmpty'. A signature that is valid by consensus alone does
 -- not decode.
-decodeTxSig :: Network -> ByteString -> Either String TxSignature
+decodeTxSig :: Network n -> ByteString -> Either String TxSignature
 decodeTxSig net =
   runGetS $ do
     sig <- marshalGet net

@@ -59,7 +59,6 @@ import Data.Text qualified as T
 import Data.Time (Day, defaultTimeLocale, formatTime, utctDay)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Word (Word64)
-import Haskoin.Address (addrToText, textToAddr)
 import Haskoin.Block (blockHashToHex)
 import Haskoin.Crypto (Hash160)
 import Haskoin.Crypto.Keys (PublicKey, xPubExport, xPubImport)
@@ -74,12 +73,15 @@ import Haskoin.Store.Data
     BinfoFilter (..),
     BinfoHeight (..),
     BinfoTxId (..),
+    StoreNet,
     parseBinfoAddr,
     parseBinfoBlockId,
     parseBinfoDate,
     parseBinfoFilter,
     parseBinfoHeight,
     parseBinfoTxId,
+    storeAddrToText,
+    storeTextToAddr,
   )
 import Haskoin.Transaction (txHashToHex)
 import Haskoin.Util (decodeHex, decodeSerial, encodeHex)
@@ -103,14 +105,14 @@ natCodec =
 
 -- | An address or an extended public key, as @\/blockchain\/rawaddr@ reads
 -- it in its path: an address of the network, else an extended key.
-binfoAddrCodec :: Network -> Codec BinfoAddr
+binfoAddrCodec :: Network StoreNet -> Codec BinfoAddr
 binfoAddrCodec net =
   Codec
     { name = "BinfoAddr",
       schema = described "An address, or an extended public key" (anyOf [addressSchema, xPubSchema]),
       parse = \t ->
         maybe (Left "neither an address nor an extended public key") Right $
-          (BinfoAddr <$> textToAddr net t) <|> (BinfoXpub <$> xPubImport net t),
+          (BinfoAddr <$> storeTextToAddr net t) <|> (BinfoXpub <$> xPubImport net t),
       render = either (const "") id . binfoAddrText net,
       refuse = either Just (const Nothing) . binfoAddrText net,
       examples = []
@@ -120,7 +122,7 @@ binfoAddrCodec net =
 -- store reads @active@, @activeP2SH@, @activeBech32@ and @onlyShow@
 -- ('parseBinfoAddr'): empty items are skipped, and an empty text is no
 -- address at all. Written separated by @|@.
-binfoAddrsCodec :: Network -> Codec [BinfoAddr]
+binfoAddrsCodec :: Network StoreNet -> Codec [BinfoAddr]
 binfoAddrsCodec net =
   Codec
     { name = "BinfoAddrs",
@@ -135,9 +137,9 @@ binfoAddrsCodec net =
 
 -- | The text of an address or of an extended key on a network, or why it
 -- has none.
-binfoAddrText :: Network -> BinfoAddr -> Either Text Text
+binfoAddrText :: Network StoreNet -> BinfoAddr -> Either Text Text
 binfoAddrText net (BinfoAddr a) =
-  maybe (Left ("the address has no text form on " <> T.pack net.name)) Right (addrToText net a)
+  maybe (Left ("the address has no text form on " <> T.pack net.name)) Right (storeAddrToText net a)
 binfoAddrText net (BinfoXpub x) = Right (xPubExport net x)
 
 -- | A hash of 160 bits in hexadecimal, as @\/blockchain\/q\/hashtoaddress@
@@ -308,23 +310,23 @@ hexFormatCodec =
 -- | An address or an extended key, with the address of the key that the
 -- genesis block of Bitcoin pays for an example
 -- ('Haskoin.Store.Api.Params.exampleAddress').
-binfoAddrWithExample :: Network -> Codec BinfoAddr
+binfoAddrWithExample :: Network StoreNet -> Codec BinfoAddr
 binfoAddrWithExample net = withCodecExamples [BinfoAddr exampleAddress] (binfoAddrCodec net)
 
 -- | Addresses and extended keys, with that address for an example.
-binfoAddrsWithExample :: Network -> Codec [BinfoAddr]
+binfoAddrsWithExample :: Network StoreNet -> Codec [BinfoAddr]
 binfoAddrsWithExample net = withCodecExamples [[BinfoAddr exampleAddress]] (binfoAddrsCodec net)
 
 -- | A transaction, with the transaction of the genesis block of the network
 -- for an example.
-binfoTxIdWithExample :: Network -> Codec BinfoTxId
+binfoTxIdWithExample :: Network StoreNet -> Codec BinfoTxId
 binfoTxIdWithExample net = withCodecExamples [BinfoTxIdHash (exampleTxHash net)] binfoTxIdCodec
 
 -- | A block, with the genesis block of the network for an example.
-binfoBlockIdWithExample :: Network -> Codec BinfoBlockId
+binfoBlockIdWithExample :: Network StoreNet -> Codec BinfoBlockId
 binfoBlockIdWithExample net = withCodecExamples [BinfoBlockHash (exampleBlockHash net)] binfoBlockIdCodec
 
 -- | A day, with the day of the genesis block of the network for an example.
-binfoDayWithExample :: Network -> Codec Day
+binfoDayWithExample :: Network StoreNet -> Codec Day
 binfoDayWithExample net =
   withCodecExamples [utctDay (posixSecondsToUTCTime (fromIntegral (exampleTime net)))] binfoDateCodec

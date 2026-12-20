@@ -69,7 +69,7 @@ import Haskoin.Store.Api.Common (addressWithExample)
 import Haskoin.Store.Api.Docs (OpDoc, documented, explained)
 import Haskoin.Store.Api.Docs.Binfo qualified as D
 import Haskoin.Store.Api.Params (addressCodec, blockHashCodec, examplePublicKey)
-import Haskoin.Store.Data (BinfoTxId)
+import Haskoin.Store.Data (BinfoTxId, StoreNet)
 import Haskoin.Transaction (Tx)
 import Haskoin.Util (decodeHex, decodeSerial, encodeHex)
 import Network.HTTP.Types (status400, status404, status409)
@@ -83,7 +83,7 @@ import Warpy.Schema (Schema, anyOf, constant, decimalString, described, hexStrin
 
 -- | Every endpoint @\/blockchain\/q\/...@, in the order of the store's
 -- documentation.
-queryApi :: Network -> [Described]
+queryApi :: Network StoreNet -> [Described]
 queryApi net =
   [ document (getAddressHash net),
     document (getHashAddress net),
@@ -106,14 +106,14 @@ queryApi net =
 -- | @GET \/blockchain\/q\/addresstohash\/:address@: the hash of an
 -- address, of 160 or 256 bits, in hexadecimal; empty for an address that
 -- has none.
-getAddressHash :: Network -> Endpoint Address Text
+getAddressHash :: Network StoreNet -> Endpoint (Address StoreNet) Text
 getAddressHash net =
   errorsAt [status404] . documented D.getAddressHashDoc $
     get "The hash of an address" (path "blockchain/q/addresstohash" *> address net) (text hashText)
 
 -- | @GET \/blockchain\/q\/hashtoaddress\/:hash@: the address that pays to
 -- the hash of a public key.
-getHashAddress :: Network -> Endpoint Hash160 Address
+getHashAddress :: Network StoreNet -> Endpoint Hash160 (Address StoreNet)
 getHashAddress net =
   errorsAt [status404] . documented D.getHashAddressDoc $
     get
@@ -128,7 +128,7 @@ getHashAddress net =
 
 -- | @GET \/blockchain\/q\/addrpubkey\/:pubkey@: the address that pays to
 -- the hash of a public key.
-getPubKeyAddress :: Network -> Endpoint PublicKey Address
+getPubKeyAddress :: Network StoreNet -> Endpoint PublicKey (Address StoreNet)
 getPubKeyAddress net =
   errorsAt [status404] . documented D.getPubKeyAddressDoc $
     get
@@ -146,7 +146,7 @@ getPubKeyAddress net =
 -- store answers 400 when the input does not show it. Its address has no
 -- example: no address has a key shown on every network, and the reader types
 -- one.
-getAddressPubKey :: Network -> Endpoint Address Text
+getAddressPubKey :: Network StoreNet -> Endpoint (Address StoreNet) Text
 getAddressPubKey net =
   errorsAt [status400, status404] . documented D.getAddressPubKeyDoc $
     get
@@ -196,23 +196,23 @@ getBlockSubsidy =
 
 -- | @GET \/blockchain\/q\/txtotalbtcoutput\/:txid@: the value of the
 -- outputs of a transaction, in satoshis.
-getTotalOutput :: Network -> Endpoint BinfoTxId Word64
+getTotalOutput :: Network StoreNet -> Endpoint BinfoTxId Word64
 getTotalOutput net = txValue net D.getTotalOutputDoc "The value of the outputs of a transaction" "txtotalbtcoutput"
 
 -- | @GET \/blockchain\/q\/txtotalbtcinput\/:txid@: the value of the inputs
 -- of a transaction, in satoshis.
-getTotalInput :: Network -> Endpoint BinfoTxId Word64
+getTotalInput :: Network StoreNet -> Endpoint BinfoTxId Word64
 getTotalInput net = txValue net D.getTotalInputDoc "The value of the inputs of a transaction" "txtotalbtcinput"
 
 -- | @GET \/blockchain\/q\/txfee\/:txid@: the fee of a transaction, in
 -- satoshis.
-getTxFee :: Network -> Endpoint BinfoTxId Word64
+getTxFee :: Network StoreNet -> Endpoint BinfoTxId Word64
 getTxFee net = txValue net D.getTxFeeDoc "The fee of a transaction" "txfee"
 
 -- | @GET \/blockchain\/q\/txresult\/:txid\/:address@: what a transaction
 -- adds to the balance of an address, in satoshis, negative when it takes
 -- from it.
-getTxResult :: Network -> Endpoint (BinfoTxId, Address) Integer
+getTxResult :: Network StoreNet -> Endpoint (BinfoTxId, Address StoreNet) Integer
 getTxResult net =
   errorsAt [status404, status409] . documented D.getTxResultDoc $
     get
@@ -227,23 +227,23 @@ getTxResult net =
 
 -- | @GET \/blockchain\/q\/getreceivedbyaddress\/:address@: what an address
 -- has received, in satoshis.
-getReceivedByAddress :: Network -> Endpoint Address Word64
+getReceivedByAddress :: Network StoreNet -> Endpoint (Address StoreNet) Word64
 getReceivedByAddress net =
   addressValue net D.getReceivedByAddressDoc "What an address has received" "getreceivedbyaddress"
 
 -- | @GET \/blockchain\/q\/getsentbyaddress\/:address@: what an address has
 -- sent, in satoshis.
-getSentByAddress :: Network -> Endpoint Address Word64
+getSentByAddress :: Network StoreNet -> Endpoint (Address StoreNet) Word64
 getSentByAddress net = addressValue net D.getSentByAddressDoc "What an address has sent" "getsentbyaddress"
 
 -- | @GET \/blockchain\/q\/addressbalance\/:address@: the balance of an
 -- address, the mempool included, in satoshis.
-getAddressBalance :: Network -> Endpoint Address Word64
+getAddressBalance :: Network StoreNet -> Endpoint (Address StoreNet) Word64
 getAddressBalance net = addressValue net D.getAddressBalanceDoc "The balance of an address" "addressbalance"
 
 -- | @GET \/blockchain\/q\/addressfirstseen\/:address@: the time of the
 -- first block with a transaction of an address, @0@ if there is none.
-getAddressFirstSeen :: Network -> Endpoint Address Word32
+getAddressFirstSeen :: Network StoreNet -> Endpoint (Address StoreNet) Word32
 getAddressFirstSeen net =
   errorsAt [status404] . documented D.getAddressFirstSeenDoc $
     get
@@ -253,12 +253,12 @@ getAddressFirstSeen net =
 
 -- | A transaction serialized in hexadecimal, as @\/blockchain\/rawtx@
 -- answers it with @format=hex@.
-txHexCodec :: Codec Tx
+txHexCodec :: Codec (Tx StoreNet)
 txHexCodec = serialHex "TxHex" "A transaction, serialized in hexadecimal"
 
 -- | A block serialized in hexadecimal, as @\/blockchain\/rawblock@ answers
 -- it with @format=hex@.
-blockHexCodec :: Codec Block
+blockHexCodec :: Codec (Block StoreNet)
 blockHexCodec = serialHex "BlockHex" "A block, serialized in hexadecimal"
 
 -- | A serialized value in hexadecimal, read whole.
@@ -275,7 +275,7 @@ serialHex n d =
     }
 
 -- | An endpoint of a value of a transaction, in satoshis.
-txValue :: Network -> OpDoc -> Text -> Text -> Endpoint BinfoTxId Word64
+txValue :: Network StoreNet -> OpDoc -> Text -> Text -> Endpoint BinfoTxId Word64
 txValue net d summary name =
   errorsAt [status404, status409] . documented d $
     get
@@ -287,14 +287,14 @@ txValue net d summary name =
       (text (shownCodec "Satoshis" decimalString))
 
 -- | An endpoint of a value of an address, in satoshis.
-addressValue :: Network -> OpDoc -> Text -> Text -> Endpoint Address Word64
+addressValue :: Network StoreNet -> OpDoc -> Text -> Text -> Endpoint (Address StoreNet) Word64
 addressValue net d summary name =
   errorsAt [status404] . documented d $
     get summary (path "blockchain/q" *> segment name *> address net) (text (shownCodec "Satoshis" decimalString))
 
 -- | An address in the path, with its example; one that does not read is
 -- answered 404.
-address :: Network -> Request Address Address
+address :: Network StoreNet -> Request (Address StoreNet) (Address StoreNet)
 address net = explained D.addressParamDoc (\c -> capture "address" c id) (addressWithExample net)
 
 -- | A hash in hexadecimal that may be empty, as the store writes the hash

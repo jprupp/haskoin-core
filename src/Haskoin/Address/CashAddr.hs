@@ -50,7 +50,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word64, Word8)
-import Haskoin.Network.Data (Network (cashAddrPrefix))
+import Haskoin.Network.Data (Network)
 import Haskoin.Util.Helpers (convertBits)
 
 -- | 'CashAddr' prefix, usually shown before the colon in addresses, but sometimes
@@ -115,7 +115,7 @@ singleCase t = T.all isAscii t && (T.toUpper t == t || T.toLower t == t)
 -- A string longer than the prefix of the network, the colon and 112
 -- characters is refused before any other work. No
 -- valid address is longer, since the largest hash the format has is 64 bytes.
-cashAddrDecode :: Network -> CashAddr -> Maybe (CashVersion, ByteString)
+cashAddrDecode :: Network n -> CashAddr -> Maybe (CashVersion, ByteString)
 cashAddrDecode net ca = do
   epfx <- net.cashAddrPrefix
   guard (T.length ca <= T.length epfx + 1 + maxCashAddrDataLength)
@@ -128,7 +128,7 @@ cashAddrDecode net ca = do
 
 -- | High-Level: encode 'CashAddr' string for the provided network and hash.
 -- Fails if the 'CashVersion' or length of hash 'ByteString' is invalid.
-cashAddrEncode :: Network -> CashVersion -> ByteString -> Maybe CashAddr
+cashAddrEncode :: Network n -> CashVersion -> ByteString -> Maybe CashAddr
 cashAddrEncode net cv bs = do
   pfx <- net.cashAddrPrefix
   cash32encodeType pfx cv bs

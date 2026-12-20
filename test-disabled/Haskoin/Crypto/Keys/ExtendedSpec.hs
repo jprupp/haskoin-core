@@ -936,7 +936,7 @@ xprv1 :: XPrvKey
 xprv1 = fromJust (xPrvImport btc xprv1Text)
 
 -- | The text of a key of either kind, on its network.
-exportedKey :: XKey -> Text
+exportedKey :: XKey n -> Text
 exportedKey (XPrv k net) = xPrvExport net k
 exportedKey (XPub k net) = xPubExport net k
 
@@ -1092,7 +1092,7 @@ derivePrvPathVectors =
           "xprv9s21ZrQH143K46iDVRSyFfGfMgQjzC4BV3ZUfNbG7PHQrJjE53ofAn5gYkp6KQ\
           \WzGmb8oageSRxBY8s4rjr9VXPVp2HQDbwPt4H31Gg4LpB"
 
-applyPathVectors :: [(XKey, String, Either String XKey)]
+applyPathVectors :: [(XKey n, String, Either String (XKey n))]
 applyPathVectors =
   [ (XPrv xprv btc, "m", Right (XPrv xprv btc)),
     (XPrv xprv btc, "M", Right (XPub xpub btc)),
@@ -1136,7 +1136,7 @@ applyPathVectors =
 -- gives. A path that starts with @m@ asks for a private key, which a public
 -- key cannot give, with or without steps. A hardened step has no public
 -- derivation, whatever the path starts with.
-badApplyPathVectors :: [(XKey, String, String)]
+badApplyPathVectors :: [(XKey n, String, String)]
 badApplyPathVectors =
   [ (XPub xpub btc, "m", "applyPath: Invalid public key"),
     (XPub xpub btc, "m/8", "applyPath: Invalid public key"),

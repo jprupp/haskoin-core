@@ -96,7 +96,7 @@ import Haskoin.Store.Api.Params
     txHashesCodec,
     xPubCodec,
   )
-import Haskoin.Store.Data (DeriveType (..), textToDeriveType)
+import Haskoin.Store.Data (DeriveType (..), StoreNet, textToDeriveType)
 import Haskoin.Store.WebCommon
   ( HeightParam (..),
     HeightsParam (..),
@@ -163,7 +163,7 @@ noTxRequest sel = explained notxParamDoc (\c -> defaulted "notx" (NoTx False) c 
 -- | The type of the addresses of an extended public key, as the routes of
 -- extended keys read it: as 'deriveCodec' writes it and refuses, but read on
 -- a network without SegWit as legacy whatever the text names.
-xPubDeriveCodec :: Network -> Codec DeriveType
+xPubDeriveCodec :: Network StoreNet -> Codec DeriveType
 xPubDeriveCodec net = c {parse = parseIt}
   where
     c = deriveCodec net
@@ -262,21 +262,21 @@ boundedCodec n =
 
 -- | A block hash, with the genesis block of the network for an example: a
 -- block of every store of the network.
-blockHashWithExample :: Network -> Codec BlockHash
+blockHashWithExample :: Network StoreNet -> Codec BlockHash
 blockHashWithExample net = withCodecExamples [exampleBlockHash net] blockHashCodec
 
 -- | Block hashes, with the genesis block of the network for an example.
-blockHashesWithExample :: Network -> Codec [BlockHash]
+blockHashesWithExample :: Network StoreNet -> Codec [BlockHash]
 blockHashesWithExample net = withCodecExamples [[exampleBlockHash net]] blockHashesCodec
 
 -- | A transaction id, with that of the transaction of the genesis block of
 -- the network for an example.
-txHashWithExample :: Network -> Codec TxHash
+txHashWithExample :: Network StoreNet -> Codec TxHash
 txHashWithExample net = withCodecExamples [exampleTxHash net] txHashCodec
 
 -- | Transaction ids, with that of the transaction of the genesis block of
 -- the network for an example.
-txHashesWithExample :: Network -> Codec [TxHash]
+txHashesWithExample :: Network StoreNet -> Codec [TxHash]
 txHashesWithExample net = withCodecExamples [[exampleTxHash net]] txHashesCodec
 
 -- | A block height, with that of the genesis block for an example.
@@ -288,20 +288,20 @@ heightsWithExample :: Codec HeightsParam
 heightsWithExample = withCodecExamples [HeightsParam [0]] heightsCodec
 
 -- | A time, with that of the genesis block of the network for an example.
-timeWithExample :: Network -> Codec TimeParam
+timeWithExample :: Network StoreNet -> Codec TimeParam
 timeWithExample net = withCodecExamples [TimeParam (exampleTime net)] timeCodec
 
 -- | An address of the network, with the address of the key that the genesis
 -- block of Bitcoin pays for an example.
-addressWithExample :: Network -> Codec Address
+addressWithExample :: Network StoreNet -> Codec (Address StoreNet)
 addressWithExample net = withCodecExamples [exampleAddress] (addressCodec net)
 
 -- | Addresses of the network, with the address of the key that the genesis
 -- block of Bitcoin pays for an example.
-addressesWithExample :: Network -> Codec [Address]
+addressesWithExample :: Network StoreNet -> Codec [Address StoreNet]
 addressesWithExample net = withCodecExamples [[exampleAddress]] (addressesCodec net)
 
 -- | An extended public key of the network, with the master key of the first
 -- test vector of BIP 32 for an example.
-xPubWithExample :: Network -> Codec XPubKey
+xPubWithExample :: Network StoreNet -> Codec XPubKey
 xPubWithExample net = withCodecExamples [exampleXPub] (xPubCodec net)

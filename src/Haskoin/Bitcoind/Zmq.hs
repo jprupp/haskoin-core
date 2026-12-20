@@ -232,19 +232,19 @@ allTopics = \case
   BitcoinCashNode -> [HashBlock, HashTx, RawBlock, RawTx, HashDs, RawDs]
 
 -- | What a subscriber hears.
-data ZmqEvent
+data ZmqEvent n
   = -- | the connection is made and the subscriptions sent: what the node
     -- published before was not heard, and the state of the node is to be
     -- read whole
     Subscribed
   | -- | a message of the node
-    Received !Message
+    Received !(Message n)
   | -- | the connection ended ('zmqFollow' only)
     Ended !ZmqEnd
   deriving (Eq, Show)
 
 -- | A message of the node, read.
-data Message = Message
+data Message n = Message
   { -- | its topic, as the node sent it
     topic :: !ByteString,
     -- | the number of messages of the topic before it
@@ -253,7 +253,7 @@ data Message = Message
     continuity :: !Continuity,
     -- | what it says, or why that cannot be read; a message that cannot be
     -- read is still counted
-    notice :: !(Either Text Notice)
+    notice :: !(Either Text (Notice n))
   }
   deriving (Eq, Show)
 
@@ -281,7 +281,7 @@ continuity before n = case before of
     | otherwise -> Skipped (n - p - 1)
 
 -- | What a message says.
-data Notice
+data Notice n
   = -- | @hashblock@
     BlockHashNotice !BlockHash
   | -- | @hashtx@
@@ -289,14 +289,14 @@ data Notice
   | -- | @rawblock@: the bytes of the block, as the node keeps them
     RawBlockNotice !ByteString
   | -- | @rawtx@
-    RawTxNotice !Tx
+    RawTxNotice !(Tx n)
   | -- | @sequence@ (Bitcoin Core)
     SequenceNotice !SequenceChange
   | -- | @hashds@ (Bitcoin Cash Node): the transaction of the mempool that
     -- is double-spent
     DoubleSpendHashNotice !TxHash
   | -- | @rawds@ (Bitcoin Cash Node)
-    DoubleSpendTxNotice !Tx
+    DoubleSpendTxNotice !(Tx n)
   deriving (Eq, Show)
 
 -- | A change of the topic @sequence@ of Bitcoin Core: a hash of 32 bytes in
@@ -332,7 +332,7 @@ decodeSequence body = case (B.length body, B.unpack (B.take 1 (B.drop 32 body)))
 
 -- | What a message of a topic says, read by the rules of a network (a
 -- transaction with its witness on Bitcoin, without one on Bitcoin Cash).
-decodeNotice :: Network -> ByteString -> ByteString -> Either Text Notice
+decodeNotice :: Network n -> ByteString -> ByteString -> Either Text (Notice n)
 decodeNotice net t body = case t of
   "hashblock" -> BlockHashNotice <$> written body
   "hashtx" -> TxHashNotice <$> written body
@@ -383,7 +383,7 @@ describeZmqEnd = \case
 -- nothing is read, and the node keeps up to its high-water mark of
 -- messages before it drops them, which the counter then shows. An action
 -- that takes long hands the event to another thread.
-zmqConnect :: Network -> Endpoint -> [Topic] -> (ZmqEvent -> IO ()) -> IO ZmqEnd
+zmqConnect :: Network n -> Endpoint -> [Topic] -> (ZmqEvent n -> IO ()) -> IO ZmqEnd
 zmqConnect net address topics deliver =
   bracket (try (connectEndpoint address)) (either (const (return ())) close) $ \case
     Left e -> return (CouldNotConnect (T.pack (describeEndpoint address) <> ": " <> ioText e))
@@ -492,7 +492,7 @@ readMessage sock = go []
 -- on an event of its own: the node answering its RPC again, or a stop
 -- asked by the operator. It is not given a delay here; one that says
 -- 'True' at once makes the next connection at once.
-zmqFollow :: Network -> Endpoint -> [Topic] -> (ZmqEnd -> IO Bool) -> (ZmqEvent -> IO ()) -> IO ZmqEnd
+zmqFollow :: Network n -> Endpoint -> [Topic] -> (ZmqEnd -> IO Bool) -> (ZmqEvent n -> IO ()) -> IO ZmqEnd
 zmqFollow net address topics again deliver = loop
   where
     loop = do

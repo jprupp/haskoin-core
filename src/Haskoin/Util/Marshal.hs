@@ -1,5 +1,5 @@
-{-# LANGUAGE FunctionalDependencies #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE MultiParamTypeClasses #-}
 
 -- |
 -- Module      : Haskoin.Util.Marshal
@@ -49,10 +49,12 @@ import Haskoin.Util.Direct (decodeDirect, encodeDirect)
 -- added, and nothing else: an instance writes and reads the bytes an
 -- ordinary serializer would, given the network.
 --
--- The functional dependency fixes the parameter by the type, so that a call
--- needs no annotation. Use 'Serial' for a type whose bytes are the same on
--- every network, and this class only when they are not.
-class Marshal s a | a -> s where
+-- Every method takes the parameter, so a call fixes it without a
+-- functional dependency; there is none, so that one type can have an
+-- instance for the network of each index, @Network n@. Use 'Serial' for a
+-- type whose bytes are the same on every network, and this class only when
+-- they are not.
+class Marshal s a where
   -- | Write the value for the parameter given.
   marshalPut :: (MonadPut m) => s -> a -> m ()
 
@@ -134,9 +136,9 @@ decodeSerial = decodeDirect $ do
 -- has nowhere to take the network from.
 --
 -- 'marshalValue' cannot fail, so a type that has no JSON form on some
--- network does not belong here: an address uses
--- 'Haskoin.Address.addrToJSON', which gives a 'Maybe', instead.
-class MarshalJSON s a | a -> s where
+-- network does not belong here. An address has no instance: its type holds
+-- its network, so it has plain 'ToJSON' and 'FromJSON' instances.
+class MarshalJSON s a where
   -- | The JSON value of a value for the parameter given.
   marshalValue :: s -> a -> Value
 

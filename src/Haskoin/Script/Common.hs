@@ -400,7 +400,7 @@ pattern OP_RSHIFTBIN = OP_RSHIFT
 -- 'Show' cannot depend on the network, so it prints the name of the
 -- constructor, which is the Bitcoin name for the twelve bytes but 0xba. Use
 -- this function to show an opcode to a user.
-opName :: Network -> ScriptOp -> Text
+opName :: Network n -> ScriptOp -> Text
 opName net op = case op of
   OP_PUSHDATA _ OPCODE -> "OP_UNKNOWN"
   OP_PUSHDATA _ OPDATA1 -> "OP_PUSHDATA1"

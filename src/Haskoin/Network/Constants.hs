@@ -1,6 +1,14 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExistentialQuantification #-}
+{-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE KindSignatures #-}
+{-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -14,7 +22,14 @@
 -- Network constants for various networks, including Bitcoin SegWit (BTC), Bitcoin
 -- Cash (BCH), and corresponding public test and private regression test networks.
 module Haskoin.Network.Constants
-  ( -- * Constants
+  ( -- * Networks in the types
+    KnownNetwork (..),
+    SomeNetwork (..),
+    withNetwork,
+    someNetwork,
+    networkOf,
+
+    -- * Constants
     btc,
     btcTest,
     btcTest4,
@@ -29,21 +44,128 @@ module Haskoin.Network.Constants
   )
 where
 
-import Data.List
+import Data.List (find)
+import Data.Proxy (Proxy (..))
+import Data.Text (Text)
+import Data.Word (Word32, Word64, Word8)
+import GHC.Records (HasField (..))
 import Haskoin.Block.Common
 import Haskoin.Network.Data
-import Haskoin.Transaction
+import Haskoin.Transaction.Genesis
+
+-- | A network known in the types: its t'Network' record, found from the
+-- index alone. One instance for each network of 'Net'. A function that
+-- needs what sets a network apart (prefixes, fork id) takes the constraint
+-- instead of a t'Network' argument, and the instances of a class (JSON) can
+-- have it too.
+class KnownNetwork (n :: Net) where
+  -- | The record of the network.
+  network :: Network n
+
+instance KnownNetwork 'Btc where network = btc
+
+instance KnownNetwork 'BtcTest where network = btcTest
+
+instance KnownNetwork 'BtcTest4 where network = btcTest4
+
+instance KnownNetwork 'BtcRegTest where network = btcRegTest
+
+instance KnownNetwork 'Bch where network = bch
+
+instance KnownNetwork 'BchTest4 where network = bchTest4
+
+instance KnownNetwork 'BchChip where network = bchChip
+
+instance KnownNetwork 'BchTest3 where network = bchTest3
+
+instance KnownNetwork 'BchRegTest where network = bchRegTest
+
+-- | The record of the network of a proxy.
+networkOf :: forall n proxy. (KnownNetwork n) => proxy n -> Network n
+networkOf _ = network
+
+-- | A network chosen at run time, from a flag or a configuration: open it
+-- with 'withNetwork', once, at the top of the program.
+data SomeNetwork = forall n. (KnownNetwork n) => SomeNetwork (Proxy n)
+
+instance Show SomeNetwork where
+  show (SomeNetwork p) = "SomeNetwork " <> (networkOf p).name
+
+-- | Two networks are the same when they have the same name.
+instance Eq SomeNetwork where
+  SomeNetwork a == SomeNetwork b = (networkOf a).name == (networkOf b).name
+
+-- | The fields of the record of the network that do not hold its type, read
+-- from a network chosen at run time: @net.name@ works on a t'SomeNetwork' as
+-- on a t'Network'.
+instance HasField "name" SomeNetwork (String) where
+  getField (SomeNetwork p) = (networkOf p).name
+
+instance HasField "chain" SomeNetwork (ChainFamily) where
+  getField (SomeNetwork p) = (networkOf p).chain
+
+instance HasField "magic" SomeNetwork (Word32) where
+  getField (SomeNetwork p) = (networkOf p).magic
+
+instance HasField "addrPrefix" SomeNetwork (Word8) where
+  getField (SomeNetwork p) = (networkOf p).addrPrefix
+
+instance HasField "scriptPrefix" SomeNetwork (Word8) where
+  getField (SomeNetwork p) = (networkOf p).scriptPrefix
+
+instance HasField "secretPrefix" SomeNetwork (Word8) where
+  getField (SomeNetwork p) = (networkOf p).secretPrefix
+
+instance HasField "xPubPrefix" SomeNetwork (Word32) where
+  getField (SomeNetwork p) = (networkOf p).xPubPrefix
+
+instance HasField "xPrvPrefix" SomeNetwork (Word32) where
+  getField (SomeNetwork p) = (networkOf p).xPrvPrefix
+
+instance HasField "maxSatoshi" SomeNetwork (Word64) where
+  getField (SomeNetwork p) = (networkOf p).maxSatoshi
+
+instance HasField "bip44Coin" SomeNetwork (Word32) where
+  getField (SomeNetwork p) = (networkOf p).bip44Coin
+
+instance HasField "halvingInterval" SomeNetwork (Word32) where
+  getField (SomeNetwork p) = (networkOf p).halvingInterval
+
+instance HasField "genesisHeader" SomeNetwork (BlockHeader) where
+  getField (SomeNetwork p) = (networkOf p).genesisHeader
+
+instance HasField "segWit" SomeNetwork (Bool) where
+  getField (SomeNetwork p) = (networkOf p).segWit
+
+instance HasField "sigHashForkId" SomeNetwork (Maybe Word32) where
+  getField (SomeNetwork p) = (networkOf p).sigHashForkId
+
+instance HasField "cashAddrPrefix" SomeNetwork (Maybe Text) where
+  getField (SomeNetwork p) = (networkOf p).cashAddrPrefix
+
+instance HasField "bech32Prefix" SomeNetwork (Maybe Text) where
+  getField (SomeNetwork p) = (networkOf p).bech32Prefix
+
+instance HasField "fasterBlocksTime" SomeNetwork (Maybe Word32) where
+  getField (SomeNetwork p) = (networkOf p).fasterBlocksTime
+
+-- | Forget the network in the type of a network.
+someNetwork :: forall n. (KnownNetwork n) => Network n -> SomeNetwork
+someNetwork _ = SomeNetwork (Proxy :: Proxy n)
+
+-- | Run code polymorphic in the network on a network chosen at run time.
+withNetwork :: SomeNetwork -> (forall n. (KnownNetwork n) => Proxy n -> r) -> r
+withNetwork (SomeNetwork p) f = f p
 
 -- | Query known networks by name.
-netByName :: String -> Maybe Network
-netByName str = find ((== str) . (.name)) allNets
+netByName :: String -> Maybe SomeNetwork
+netByName str = find (\(SomeNetwork p) -> (networkOf p).name == str) allNets
 
 -- | Bitcoin SegWit network. Symbol: BTC.
-btc :: Network
+btc :: Network 'Btc
 btc =
   Network
     { name = "btc",
-      chain = Bitcoin,
       addrPrefix = 0,
       scriptPrefix = 5,
       secretPrefix = 128,
@@ -62,22 +184,17 @@ btc =
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 0,
-      sigHashForkId = Nothing,
-      segWit = True,
-      cashAddrPrefix = Nothing,
-      bech32Prefix = Just "bc",
-      halvingInterval = 210000,
-      fasterBlocksTime = Nothing
+      params = BitcoinParams "bc",
+      halvingInterval = 210000
     }
 
 -- | Testnet3 for Bitcoin SegWit network. Deprecated: use 'btcTest4'.
 --
 -- It stays in 'allNets' and is found by 'netByName'.
-btcTest :: Network
+btcTest :: Network 'BtcTest
 btcTest =
   Network
     { name = "btctest",
-      chain = Bitcoin,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -96,20 +213,15 @@ btcTest =
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 1,
-      sigHashForkId = Nothing,
-      segWit = True,
-      cashAddrPrefix = Nothing,
-      bech32Prefix = Just "tb",
-      halvingInterval = 210000,
-      fasterBlocksTime = Nothing
+      params = BitcoinParams "tb",
+      halvingInterval = 210000
     }
 
 -- | Testnet4 for Bitcoin SegWit network (BIP94).
-btcTest4 :: Network
+btcTest4 :: Network 'BtcTest4
 btcTest4 =
   Network
     { name = "btctest4",
-      chain = Bitcoin,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -128,20 +240,15 @@ btcTest4 =
       genesisTx = testnet4GenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 1,
-      sigHashForkId = Nothing,
-      segWit = True,
-      cashAddrPrefix = Nothing,
-      bech32Prefix = Just "tb",
-      halvingInterval = 210000,
-      fasterBlocksTime = Nothing
+      params = BitcoinParams "tb",
+      halvingInterval = 210000
     }
 
 -- | RegTest for Bitcoin SegWit network.
-btcRegTest :: Network
+btcRegTest :: Network 'BtcRegTest
 btcRegTest =
   Network
     { name = "btcreg",
-      chain = Bitcoin,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -160,20 +267,15 @@ btcRegTest =
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 1,
-      sigHashForkId = Nothing,
-      segWit = True,
-      cashAddrPrefix = Nothing,
-      bech32Prefix = Just "bcrt",
-      halvingInterval = 150,
-      fasterBlocksTime = Nothing
+      params = BitcoinParams "bcrt",
+      halvingInterval = 150
     }
 
 -- | Bitcoin Cash network. Symbol: BCH.
-bch :: Network
+bch :: Network 'Bch
 bch =
   Network
     { name = "bch",
-      chain = BitcoinCash,
       addrPrefix = 0,
       scriptPrefix = 5,
       secretPrefix = 128,
@@ -192,20 +294,15 @@ bch =
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 145,
-      sigHashForkId = Just 0,
-      segWit = False,
-      cashAddrPrefix = Just "bitcoincash",
-      bech32Prefix = Nothing,
-      halvingInterval = 210000,
-      fasterBlocksTime = Just 1810382400
+      params = BitcoinCashParams "bitcoincash" 0 1810382400,
+      halvingInterval = 210000
     }
 
 -- | Testnet4 for Bitcoin Cash network.
-bchTest4 :: Network
+bchTest4 :: Network 'BchTest4
 bchTest4 =
   Network
     { name = "bchtest4",
-      chain = BitcoinCash,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -224,12 +321,8 @@ bchTest4 =
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 1,
-      sigHashForkId = Just 0,
-      segWit = False,
-      cashAddrPrefix = Just "bchtest",
-      bech32Prefix = Nothing,
-      halvingInterval = 210000,
-      fasterBlocksTime = Just 1810382400
+      params = BitcoinCashParams "bchtest" 0 1810382400,
+      halvingInterval = 210000
     }
 
 -- | Chipnet for Bitcoin Cash network: the test network on which Bitcoin Cash
@@ -239,14 +332,15 @@ bchTest4 =
 -- It began as a fork of testnet4 and shares its genesis block, its network
 -- magic and its disk magic, so none of these tells the two apart: the name
 -- of the chain that a node gives does. The ports are its own, 48333 for peers
--- and 48332 for RPC. Its 'fasterBlocksTime' is the activation time of Bitcoin
+-- and 48332 for RPC. Its @fasterBlocksTime@ is the activation time of Bitcoin
 -- Cash Node for chipnet (@upgrade2027ActivationTime@ of
 -- @chainparams.cpp@), six months before that of the other networks.
-bchChip :: Network
+bchChip :: Network 'BchChip
 bchChip =
   bchTest4
     { name = "bchchip",
-      fasterBlocksTime = Just 1794744000
+      genesisTx = mainnetGenesisTx,
+      params = BitcoinCashParams "bchtest" 0 1794744000
     }
 
 -- | Testnet3 for Bitcoin Cash network.
@@ -259,11 +353,10 @@ bchChip =
 -- those of 'bchTest4' do, so that neither looks like the default test network
 -- of Bitcoin Cash. The CashAddr prefix is @bchtest@ all the same: Bitcoin
 -- Cash Node gives it to every test network.
-bchTest3 :: Network
+bchTest3 :: Network 'BchTest3
 bchTest3 =
   Network
     { name = "bchtest3",
-      chain = BitcoinCash,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -282,20 +375,15 @@ bchTest3 =
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 1,
-      sigHashForkId = Just 0,
-      segWit = False,
-      cashAddrPrefix = Just "bchtest",
-      bech32Prefix = Nothing,
-      halvingInterval = 210000,
-      fasterBlocksTime = Just 1810382400
+      params = BitcoinCashParams "bchtest" 0 1810382400,
+      halvingInterval = 210000
     }
 
 -- | RegTest for Bitcoin Cash network.
-bchRegTest :: Network
+bchRegTest :: Network 'BchRegTest
 bchRegTest =
   Network
     { name = "bchreg",
-      chain = BitcoinCash,
       addrPrefix = 111,
       scriptPrefix = 196,
       secretPrefix = 239,
@@ -314,17 +402,23 @@ bchRegTest =
       genesisTx = mainnetGenesisTx,
       maxSatoshi = 2100000000000000,
       bip44Coin = 1,
-      sigHashForkId = Just 0,
-      segWit = False,
-      cashAddrPrefix = Just "bchreg",
-      bech32Prefix = Nothing,
-      halvingInterval = 150,
-      fasterBlocksTime = Just 1810382400
+      params = BitcoinCashParams "bchreg" 0 1810382400,
+      halvingInterval = 150
     }
 
 {-# DEPRECATED btcTest "Testnet3 is deprecated: use btcTest4" #-}
 
 -- | List of all networks supported by this library, the deprecated 'btcTest'
 -- included.
-allNets :: [Network]
-allNets = [btc, bch, btcTest, btcTest4, bchTest4, bchChip, bchTest3, btcRegTest, bchRegTest]
+allNets :: [SomeNetwork]
+allNets =
+  [ SomeNetwork (Proxy @'Btc),
+    SomeNetwork (Proxy @'Bch),
+    SomeNetwork (Proxy @'BtcTest),
+    SomeNetwork (Proxy @'BtcTest4),
+    SomeNetwork (Proxy @'BchTest4),
+    SomeNetwork (Proxy @'BchChip),
+    SomeNetwork (Proxy @'BchTest3),
+    SomeNetwork (Proxy @'BtcRegTest),
+    SomeNetwork (Proxy @'BchRegTest)
+  ]

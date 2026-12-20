@@ -32,7 +32,7 @@
 --   keys on Bitcoin Cash, each a direct push. On Bitcoin it has at most 20,
 --   pushed in any way.
 --
--- A network is one of Bitcoin Cash when its 'chain' is 'BitcoinCash'.
+-- A network is one of Bitcoin Cash when its @chain@ is 'BitcoinCash'.
 --
 -- The wire messages that carry a filter (@filterload@, @filteradd@,
 -- @filterclear@) and the match of a whole block for a @merkleblock@ are not
@@ -301,7 +301,7 @@ scriptPushData = either (const []) id . runGetS pushes
 
 -- | Tells whether a transaction is relevant to a filter, and updates the
 -- filter, as @CBloomFilter::IsRelevantAndUpdate@ does in the node of the
--- network (Bitcoin Core, or Bitcoin Cash Node on a network whose 'chain' is
+-- network (Bitcoin Core, or Bitcoin Cash Node on a network whose @chain@ is
 -- 'BitcoinCash') and as BIP 37 specifies. A transaction is relevant when the filter
 -- contains:
 --
@@ -337,11 +337,11 @@ scriptPushData = either (const []) id . runGetS pushes
 -- transaction may stand before the one it spends there.
 bloomRelevantUpdate ::
   -- | the network, which selects the rules of its reference node
-  Network ->
+  Network n ->
   -- | Bloom filter
   BloomFilter ->
   -- | transaction to test
-  Tx ->
+  Tx n ->
   -- | the filter, updated, when the transaction is relevant
   Maybe BloomFilter
 bloomRelevantUpdate net b tx
@@ -352,15 +352,15 @@ bloomRelevantUpdate net b tx
     (found, updated) = matchOutputs net b tx
 
 -- | Does the network follow the rules of Bitcoin Cash Node? It does when its
--- 'chain' is 'BitcoinCash'.
-cashRules :: Network -> Bool
+-- @chain@ is 'BitcoinCash'.
+cashRules :: Network n -> Bool
 cashRules net = net.chain == BitcoinCash
 
 -- | The first half of the match, @MatchAndInsertOutputs@ in Bitcoin Cash
 -- Node: does the filter contain the hash of the transaction, or a data
 -- element of one of its output scripts? The filter comes back with the
 -- outpoints that the flags ask for.
-matchOutputs :: Network -> BloomFilter -> Tx -> (Bool, BloomFilter)
+matchOutputs :: Network n -> BloomFilter -> Tx n -> (Bool, BloomFilter)
 matchOutputs net b tx
   -- a shortcut: a filter of no bytes contains every hash and takes no insert
   | S.null b.array = (True, b)
@@ -388,7 +388,7 @@ matchOutputs net b tx
 -- | The second half of the match, @MatchInputs@ in Bitcoin Cash Node: does
 -- the filter contain an outpoint that the transaction spends, or a data
 -- element of one of its input scripts? The filter does not change.
-matchInputs :: BloomFilter -> Tx -> Bool
+matchInputs :: BloomFilter -> Tx n -> Bool
 matchInputs b tx = any inputMatches tx.inputs
   where
     inputMatches :: TxIn -> Bool
@@ -400,7 +400,7 @@ matchInputs b tx = any inputMatches tx.inputs
 -- against. On Bitcoin it is the script field. On Bitcoin Cash the token
 -- prefix is taken off, and a field whose prefix is not well formed is all
 -- locking script, as @UnwrapScriptPubKey@ leaves it in Bitcoin Cash Node.
-lockingScript :: Network -> TxOut -> ByteString
+lockingScript :: Network n -> TxOut -> ByteString
 lockingScript net out
   | cashRules net = either (const out.script) snd (splitTokenData out.script)
   | otherwise = out.script
@@ -414,7 +414,7 @@ lockingScript net out
 -- number above 16 written as a push of one byte, and a key pushed in any
 -- way. Bitcoin Cash Node takes the numbers 'OP_1' to 'OP_16' only, and a key
 -- as a direct push only.
-paysToKeys :: Network -> ByteString -> Bool
+paysToKeys :: Network n -> ByteString -> Bool
 paysToKeys net script = payToPubkey || multisig
   where
     opCheckSig = 0xac

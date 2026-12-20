@@ -1,6 +1,10 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeOperators #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
 
 module Haskoin.AddressSpec (spec) where
@@ -8,9 +12,8 @@ module Haskoin.AddressSpec (spec) where
 import Chains
 import Control.Exception (evaluate)
 import Control.Monad
-import Data.Aeson (Value (Null, String))
-import Data.Aeson.Encoding (encodingToLazyByteString)
-import Data.Aeson.Types (parseMaybe)
+import Data.Aeson (Value (Null, String), encode, toJSON)
+import Data.Aeson.Types (parseJSON, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get (runGetS)
@@ -37,23 +40,72 @@ import Test.Hspec.QuickCheck
 import Test.QuickCheck
 import Text.Read (readMaybe)
 
+-- The network of an address is in its type. These give the functions of
+-- addresses the network as a value, so that a table can name it.
+
+toText :: (KnownNetwork n) => Network n -> Address n -> Maybe Text
+toText _ = Just . addrToText
+
+fromText :: (KnownNetwork n) => Network n -> Text -> Maybe (Address n)
+fromText _ = textToAddr
+
+scriptAddrOn :: (KnownNetwork n) => Network n -> ByteString -> Either String (Address n)
+scriptAddrOn _ = scriptToAddressBS
+
+scriptASTAddrOn :: (KnownNetwork n) => Network n -> Script -> Either String (Address n)
+scriptASTAddrOn _ = scriptToAddress
+
+outputAddrOn :: (KnownNetwork n) => Network n -> ScriptOutput -> Maybe (Address n)
+outputAddrOn _ = outputAddress
+
+base58On :: (KnownNetwork n) => Network n -> Address n -> Maybe Text
+base58On _ = addrToBase58
+
+-- | An address of some network.
+data AnyAddress = forall n. AnyAddress (Address n)
+
+-- | A network, an address of it and a text.
+data Row = forall n. (KnownNetwork n) => Row (Network n) (Address n) Text
+
+-- | A network and a text.
+data NetText = forall n. (KnownNetwork n) => NetText (Network n) Text
+
+-- | A network of Bitcoin Cash.
+data CashNet = forall n. (KnownNetwork n, ChainOf n ~ 'BitcoinCash) => CashNet (Network n)
+
+-- | The test and regression networks of Bitcoin Cash.
+cashTestNets :: [CashNet]
+cashTestNets = [CashNet bchTest3, CashNet bchTest4, CashNet bchChip, CashNet bchRegTest]
+
 -- | The forms of an address do not depend on the network: one box for each
 -- kind of address of either chain, so that each run reaches every kind
 -- with the few cases of a property.
 identityTests :: IdentityTests
 identityTests =
   def
-    { readTests = map ReadBox addressKinds,
-      serialTests = map SerialBox addressKinds
+    { readTests = addressKinds,
+      serialTests = serialKinds
     }
   where
+    -- The kinds of Bitcoin, then those of Bitcoin Cash, each on its main
+    -- network: a box holds one type.
     addressKinds =
+      map ReadBox bitcoinKinds <> map ReadBox cashKinds
+    serialKinds =
+      map SerialBox bitcoinKinds <> map SerialBox cashKinds
+    bitcoinKinds :: [Gen (Address 'Btc)]
+    bitcoinKinds =
       [ arbitraryPubKeyAddress,
         arbitraryScriptAddress,
         arbitraryWitnessPubKeyAddress,
         arbitraryWitnessScriptAddress,
         arbitraryTaprootAddress,
-        arbitraryWitnessAddress,
+        arbitraryWitnessAddress
+      ]
+    cashKinds :: [Gen (Address 'Bch)]
+    cashKinds =
+      [ arbitraryPubKeyAddress,
+        arbitraryScriptAddress,
         arbitraryScript32Address,
         arbitraryTokenAddress,
         arbitraryCashAddress
@@ -70,21 +122,21 @@ spec = do
       forAll arbitraryBS $ \bs ->
         decodeBase58Check (encodeBase58Check bs) `shouldBe` Just bs
     prop "textToAddr . addrToText identity" $
-      onEachChain arbitraryAddress $ \net a ->
-        (textToAddr net =<< addrToText net a) `shouldBe` Just a
+      onEachChain $ \net -> forAll (arbitraryAddress net) $ \a ->
+        (fromText net =<< toText net a) `shouldBe` Just a
     prop "an address of a network is the address of its own output script on that network" $
       -- A generic CashAddr is left out. A token-aware one pays the script of
       -- its plain form, and the others have no script. Both have a test below.
-      onEachChain arbitraryAddress $ \net a ->
+      onEachChain $ \net -> forAll (arbitraryAddress net) $ \a ->
         not (isCashAddress a) ==>
-          (scriptToAddressBS net =<< maybeToEither "no script" (addressToScriptBS a))
+          (scriptAddrOn net =<< maybeToEither "no script" (addressToScriptBS a))
             `shouldBe` Right a
     prop "an address that outputAddress gives always has a text form on that network" $
       -- The output is of a kind of any network, not only of the one asked
-      onEachChain (\_ -> elements chains >>= arbitraryScriptOutput) $ \net out ->
-        case outputAddress net out of
+      onEachChain $ \net -> forAll (oneof (chains arbitraryScriptOutput)) $ \out ->
+        case outputAddrOn net out of
           Nothing -> property True
-          Just a -> property (isJust (addrToText net a))
+          Just a -> property (isJust (toText net a))
   describe "Address vectors" $ do
     it "Passes Base58 vectors 1" $
       mapM_ testVector vectors
@@ -129,268 +181,251 @@ spec = do
         assertEqual (show n) (slowBase58 bs) (encodeBase58 bs)
   describe "Smart constructors" $ do
     it "witnessAddress builds a P2WPKH address from version 0 and 20 bytes" $
-      witnessAddress 0 hash20Bytes `shouldBe` Just (WitnessPubKeyAddress hash20)
+      witnessAddress @'Btc 0 hash20Bytes `shouldBe` Just (WitnessPubKeyAddress hash20)
     it "witnessAddress builds a P2WSH address from version 0 and 32 bytes" $
-      witnessAddress 0 hash32Bytes `shouldBe` Just (WitnessScriptAddress hash32)
+      witnessAddress @'Btc 0 hash32Bytes `shouldBe` Just (WitnessScriptAddress hash32)
     it "witnessAddress rejects version 0 with another program length" $
-      witnessAddress 0 (B.replicate 21 1) `shouldBe` Nothing
+      witnessAddress @'Btc 0 (B.replicate 21 1) `shouldBe` Nothing
     it "witnessAddress keeps version 1 with 32 bytes as a Taproot address" $ do
-      Just a <- pure (witnessAddress 1 hash32Bytes)
+      Just a <- pure (witnessAddress @'Btc 1 hash32Bytes)
       isWitnessAddress a `shouldBe` True
       addressVersion a `shouldBe` 1
       addressBytes a `shouldBe` hash32Bytes
     it "witnessAddress rejects a version above 16" $
-      witnessAddress 17 hash32Bytes `shouldBe` Nothing
+      witnessAddress @'Btc 17 hash32Bytes `shouldBe` Nothing
     it "witnessAddress rejects a program shorter than 2 bytes" $
-      witnessAddress 1 (B.pack [1]) `shouldBe` Nothing
+      witnessAddress @'Btc 1 (B.pack [1]) `shouldBe` Nothing
     it "witnessAddress rejects a program longer than 40 bytes" $
-      witnessAddress 1 (B.replicate 41 1) `shouldBe` Nothing
+      witnessAddress @'Btc 1 (B.replicate 41 1) `shouldBe` Nothing
     it "cashAddress builds a P2PKH address from type 0 and 20 bytes" $
-      cashAddress 0 hash20Bytes `shouldBe` Just (PubKeyAddress hash20)
+      cashAddress @'Bch 0 hash20Bytes `shouldBe` Just (PubKeyAddress hash20)
     it "cashAddress builds a P2SH address from type 1 and 20 bytes" $
-      cashAddress 1 hash20Bytes `shouldBe` Just (ScriptAddress hash20)
+      cashAddress @'Bch 1 hash20Bytes `shouldBe` Just (ScriptAddress hash20)
     it "cashAddress builds a P2SH32 address from type 1 and 32 bytes" $
-      cashAddress 1 hash32Bytes `shouldBe` Just (Script32Address hash32)
+      cashAddress @'Bch 1 hash32Bytes `shouldBe` Just (Script32Address hash32)
     it "cashAddress keeps a token-aware address as a generic CashAddr" $ do
-      Just a <- pure (cashAddress 2 hash20Bytes)
+      Just a <- pure (cashAddress @'Bch 2 hash20Bytes)
       isCashAddress a `shouldBe` True
       addressVersion a `shouldBe` 2
       addressBytes a `shouldBe` hash20Bytes
     it "cashAddress rejects a type above 15" $
-      cashAddress 16 hash20Bytes `shouldBe` Nothing
+      cashAddress @'Bch 16 hash20Bytes `shouldBe` Nothing
     it "cashAddress rejects a hash length the standard does not allow" $
-      cashAddress 0 (B.replicate 21 1) `shouldBe` Nothing
+      cashAddress @'Bch 0 (B.replicate 21 1) `shouldBe` Nothing
   describe "Address predicates" $
     it "each predicate is true only for its own kind of address" $
-      forM_ predicateTable $ \(name, a, kind) ->
+      forM_ predicateTable $ \(name, AnyAddress a, kind) ->
         assertEqual name [k == kind | k <- [0 .. 6]] (map ($ a) predicates)
   describe "Address accessors" $ do
     it "addressHash160 gives the hash of every address paying to a 160-bit hash" $ do
       addressHash160 p2pkh `shouldBe` Just hash20
       addressHash160 p2sh `shouldBe` Just hash20
-      addressHash160 p2wpkh `shouldBe` Just hash20
-      addressHash160 tokenP2pkh `shouldBe` Just hash20
-      addressHash160 tokenP2sh `shouldBe` Just hash20
+      addressHash160 (p2wpkh @'Btc) `shouldBe` Just hash20
+      addressHash160 (tokenP2pkh @'Bch) `shouldBe` Just hash20
+      addressHash160 (tokenP2sh @'Bch) `shouldBe` Just hash20
     it "addressHash160 gives nothing for other kinds" $ do
-      addressHash160 p2wsh `shouldBe` Nothing
-      addressHash160 p2tr `shouldBe` Nothing
-      addressHash160 cash15 `shouldBe` Nothing
+      addressHash160 (p2wsh @'Btc) `shouldBe` Nothing
+      addressHash160 (p2tr @'Btc) `shouldBe` Nothing
+      addressHash160 (cash15 @'Bch) `shouldBe` Nothing
     it "addressHash256 gives the hash of every address paying to a 256-bit hash" $ do
-      addressHash256 p2wsh `shouldBe` Just hash32
-      addressHash256 p2sh32 `shouldBe` Just hash32
-      addressHash256 tokenP2sh32 `shouldBe` Just hash32
+      addressHash256 (p2wsh @'Btc) `shouldBe` Just hash32
+      addressHash256 (p2sh32 @'Bch) `shouldBe` Just hash32
+      addressHash256 (tokenP2sh32 @'Bch) `shouldBe` Just hash32
     it "addressHash256 gives nothing for other kinds" $ do
       addressHash256 p2pkh `shouldBe` Nothing
-      addressHash256 p2tr `shouldBe` Nothing
+      addressHash256 (p2tr @'Btc) `shouldBe` Nothing
     it "addressVersion is the witness version of SegWit kinds" $ do
-      addressVersion p2wpkh `shouldBe` 0
-      addressVersion p2wsh `shouldBe` 0
-      addressVersion p2tr `shouldBe` 1
-      addressVersion witness16 `shouldBe` 16
+      addressVersion (p2wpkh @'Btc) `shouldBe` 0
+      addressVersion (p2wsh @'Btc) `shouldBe` 0
+      addressVersion (p2tr @'Btc) `shouldBe` 1
+      addressVersion (witness16 @'Btc) `shouldBe` 16
     it "addressVersion is the CashAddr type of other kinds" $ do
       addressVersion p2pkh `shouldBe` 0
       addressVersion p2sh `shouldBe` 1
-      addressVersion p2sh32 `shouldBe` 1
-      addressVersion tokenP2pkh `shouldBe` 2
-      addressVersion tokenP2sh `shouldBe` 3
-      addressVersion cash15 `shouldBe` 15
+      addressVersion (p2sh32 @'Bch) `shouldBe` 1
+      addressVersion (tokenP2pkh @'Bch) `shouldBe` 2
+      addressVersion (tokenP2sh @'Bch) `shouldBe` 3
+      addressVersion (cash15 @'Bch) `shouldBe` 15
     it "addressBytes is the raw hash or program without any prefix" $ do
       addressBytes p2pkh `shouldBe` hash20Bytes
       addressBytes p2sh `shouldBe` hash20Bytes
-      addressBytes p2wpkh `shouldBe` hash20Bytes
-      addressBytes p2wsh `shouldBe` hash32Bytes
-      addressBytes p2sh32 `shouldBe` hash32Bytes
-      addressBytes p2tr `shouldBe` hash32Bytes
-      addressBytes witness16 `shouldBe` B.pack [1 .. 40]
-      addressBytes tokenP2pkh `shouldBe` hash20Bytes
-      addressBytes cash15 `shouldBe` B.pack [1 .. 24]
+      addressBytes (p2wpkh @'Btc) `shouldBe` hash20Bytes
+      addressBytes (p2wsh @'Btc) `shouldBe` hash32Bytes
+      addressBytes (p2sh32 @'Bch) `shouldBe` hash32Bytes
+      addressBytes (p2tr @'Btc) `shouldBe` hash32Bytes
+      addressBytes (witness16 @'Btc) `shouldBe` B.pack [1 .. 40]
+      addressBytes (tokenP2pkh @'Bch) `shouldBe` hash20Bytes
+      addressBytes (cash15 @'Bch) `shouldBe` B.pack [1 .. 24]
   describe "addrToText" $ do
     it "encodes every address kind on every network" $
-      forM_ textTable $ \(net, a, txt) ->
-        assertEqual (net.name <> " " <> T.unpack txt) (Just txt) (addrToText net a)
+      forM_ textTable $ \(Row net a txt) ->
+        assertEqual (net.name <> " " <> T.unpack txt) (Just txt) (toText net a)
     it "uses the testnet prefixes on every test and regression network" $ do
-      addrToText btcTest4 p2pkh `shouldBe` Just "mrLC19Je2BuWQDkWSTriGYPyQJXKkkBmCx"
-      addrToText btcRegTest p2sh `shouldBe` Just "2N44ThNe8NXHyv4bsX8AoVCXquBRW94Ls7W"
-      addrToText btcTest4 p2wpkh `shouldBe` Just "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg"
-      addrToText btcRegTest p2wpkh `shouldBe` Just "bcrt1qw6syq5aa5z5ghkj3w7ux59wrk204txrndehahp"
-      addrToText bchTest4 p2pkh `shouldBe` Just "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
-      addrToText bchChip p2pkh `shouldBe` Just "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
-      addrToText bchRegTest p2pkh `shouldBe` Just "bchreg:qpm2qsznhks23z7629mms6s4cwef74vcwv6ycwvz78"
-    it "has no text for a SegWit address on a Bitcoin Cash network" $ do
-      addrToText bch p2wpkh `shouldBe` Nothing
-      addrToText bch p2wsh `shouldBe` Nothing
-      addrToText bch p2tr `shouldBe` Nothing
-    it "has no text for P2SH32 or a CashAddr kind on a Bitcoin network" $ do
-      addrToText btc p2sh32 `shouldBe` Nothing
-      addrToText btc tokenP2pkh `shouldBe` Nothing
-      addrToText btc cash15 `shouldBe` Nothing
+      toText btcTest4 p2pkh `shouldBe` Just "mrLC19Je2BuWQDkWSTriGYPyQJXKkkBmCx"
+      toText btcRegTest p2sh `shouldBe` Just "2N44ThNe8NXHyv4bsX8AoVCXquBRW94Ls7W"
+      toText btcTest4 p2wpkh `shouldBe` Just "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg"
+      toText btcRegTest p2wpkh `shouldBe` Just "bcrt1qw6syq5aa5z5ghkj3w7ux59wrk204txrndehahp"
+      toText bchTest4 p2pkh `shouldBe` Just "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
+      toText bchChip p2pkh `shouldBe` Just "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
+      toText bchRegTest p2pkh `shouldBe` Just "bchreg:qpm2qsznhks23z7629mms6s4cwef74vcwv6ycwvz78"
+  -- A SegWit address on a Bitcoin Cash network, and a P2SH32 or CashAddr
+  -- kind on a Bitcoin network, are type errors: no test can hold them.
   describe "addrToBase58, addrToBech32 and addrToCash" $ do
     it "addrToBase58 gives the legacy form of a Bitcoin Cash address" $ do
-      addrToBase58 bch p2pkh `shouldBe` Just "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
-      addrToBase58 bch p2sh `shouldBe` Just "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
-      addrToBase58 bchTest3 p2sh `shouldBe` Just "2N44ThNe8NXHyv4bsX8AoVCXquBRW94Ls7W"
+      base58On bch p2pkh `shouldBe` Just "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
+      base58On bch p2sh `shouldBe` Just "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
+      base58On bchTest3 p2sh `shouldBe` Just "2N44ThNe8NXHyv4bsX8AoVCXquBRW94Ls7W"
     it "addrToBase58 gives the legacy form of a P2SH32 address on the Bitcoin Cash networks" $ do
       -- What Bitcoin Cash Node 29.2.0 writes with -usecashaddr=0 for the
       -- script OP_HASH256, the push of hash32, OP_EQUAL
-      addrToBase58 bch p2sh32 `shouldBe` Just "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a"
-      forM_ [bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        addrToBase58 net p2sh32 `shouldBe` Just "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h"
-    it "addrToBase58 has no form for a P2SH32 address on a Bitcoin network" $
-      addrToBase58 btc p2sh32 `shouldBe` Nothing
+      base58On bch p2sh32 `shouldBe` Just "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a"
+      forM_ cashTestNets $ \(CashNet net) ->
+        base58On net p2sh32 `shouldBe` Just "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h"
     it "addrToBase58 has no form for other kinds" $ do
-      addrToBase58 btc p2wpkh `shouldBe` Nothing
-      addrToBase58 bch tokenP2pkh `shouldBe` Nothing
-      addrToBase58 bch tokenP2sh32 `shouldBe` Nothing
+      base58On btc p2wpkh `shouldBe` Nothing
+      base58On bch tokenP2pkh `shouldBe` Nothing
+      base58On bch tokenP2sh32 `shouldBe` Nothing
     it "addrToBech32 encodes SegWit kinds on SegWit networks only" $ do
-      addrToBech32 btc p2wpkh `shouldBe` Just "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"
-      addrToBech32 btc p2pkh `shouldBe` Nothing
-      addrToBech32 bch p2wpkh `shouldBe` Nothing
+      addrToBech32 (p2wpkh :: Address 'Btc) `shouldBe` Just "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"
+      addrToBech32 (p2pkh :: Address 'Btc) `shouldBe` Nothing
     it "addrToCash encodes on Bitcoin Cash networks only" $ do
-      addrToCash bch p2pkh `shouldBe` Just "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
-      addrToCash btc p2pkh `shouldBe` Nothing
-      addrToCash bch p2wpkh `shouldBe` Nothing
+      Just (addrToCash (p2pkh :: Address 'Bch)) `shouldBe` Just "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
   describe "textToAddr" $ do
     it "decodes every form that addrToText encodes" $
-      forM_ textTable $ \(net, a, txt) ->
-        assertEqual (net.name <> " " <> T.unpack txt) (Just a) (textToAddr net txt)
+      forM_ textTable $ \(Row net a txt) ->
+        assertEqual (net.name <> " " <> T.unpack txt) (Just a) (fromText net txt)
     it "accepts a CashAddr without prefix" $
-      textToAddr bch "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a" `shouldBe` Just p2pkh
+      fromText bch "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a" `shouldBe` Just p2pkh
     it "accepts a CashAddr in all uppercase" $
-      textToAddr bch "BITCOINCASH:QPM2QSZNHKS23Z7629MMS6S4CWEF74VCWVY22GDX6A" `shouldBe` Just p2pkh
+      fromText bch "BITCOINCASH:QPM2QSZNHKS23Z7629MMS6S4CWEF74VCWVY22GDX6A" `shouldBe` Just p2pkh
     it "accepts a Bech32 address in all uppercase" $
-      textToAddr btc "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"
+      fromText btc "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"
         `shouldBe` Just (WitnessPubKeyAddress "751e76e8199196d454941c45d1b3a323f1433bd6")
     it "accepts a legacy Base58 address on a Bitcoin Cash network" $
-      textToAddr bch "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu" `shouldBe` Just p2pkh
+      fromText bch "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu" `shouldBe` Just p2pkh
     it "reads the legacy Base58 form of a P2SH32 address on the Bitcoin Cash networks" $ do
       -- The texts that Bitcoin Cash Node 29.2.0 writes and reads back
-      textToAddr bch "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Just p2sh32
-      forM_ [bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        textToAddr net "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Just p2sh32
+      fromText bch "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Just p2sh32
+      forM_ cashTestNets $ \(CashNet net) ->
+        fromText net "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Just p2sh32
     it "rejects the legacy form of a P2SH32 address of another Bitcoin Cash network" $ do
-      textToAddr bchTest3 "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Nothing
-      textToAddr bch "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Nothing
+      fromText bchTest3 "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Nothing
+      fromText bch "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Nothing
     it "rejects the legacy form of a P2SH32 address on a Bitcoin network" $ do
       -- Bitcoin has no such address, and Bitcoin Core refuses the text
-      textToAddr btc "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Nothing
-      textToAddr btcTest "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Nothing
+      fromText btc "AuTpKqgd4jFk1bvGSPahaJT9xdug41sAds2jJeBxWdfoeGMM7a" `shouldBe` Nothing
+      fromText btcTest "7aBeWcZnPKuWVhbdR9wRsppN4kG4qYy7TiPbKv2Qpfuk4TJzq1h" `shouldBe` Nothing
     it "rejects a 32-byte hash under the version byte of a key hash" $
       -- version byte 0 and hash32: a key hash has 20 bytes only
-      textToAddr bch "1BjwAbXMwM84uhPjYHavyJaaPZKRXoVESWVWZChzEbjLc2A4oD" `shouldBe` Nothing
+      fromText bch "1BjwAbXMwM84uhPjYHavyJaaPZKRXoVESWVWZChzEbjLc2A4oD" `shouldBe` Nothing
     it "rejects a legacy script hash that is neither 20 nor 32 bytes long" $ do
       -- version byte 5 and the first 31 bytes of hash32
-      textToAddr bch "3F9o4pHEA14LiNWHe23CTaQbeyr6DvDGn4BMuwC6KwyoH22Y1" `shouldBe` Nothing
+      fromText bch "3F9o4pHEA14LiNWHe23CTaQbeyr6DvDGn4BMuwC6KwyoH22Y1" `shouldBe` Nothing
       -- version byte 5, hash32 and one byte more
-      textToAddr bch "kiZMt9stBTW4qf8794fk5z2SYZuVNJpRXhpdis9N1nrGwrx1XM1" `shouldBe` Nothing
+      fromText bch "kiZMt9stBTW4qf8794fk5z2SYZuVNJpRXhpdis9N1nrGwrx1XM1" `shouldBe` Nothing
     it "rejects a CashAddr with a mixed case prefix" $
-      textToAddr bch "BitcoinCash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a" `shouldBe` Nothing
+      fromText bch "BitcoinCash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a" `shouldBe` Nothing
     it "rejects a CashAddr with mixed case data" $
-      textToAddr bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdX6A" `shouldBe` Nothing
+      fromText bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdX6A" `shouldBe` Nothing
     it "rejects a Bech32 address with mixed case" $
-      textToAddr btcTest "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sL5k7" `shouldBe` Nothing
+      fromText btcTest "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sL5k7" `shouldBe` Nothing
     it "rejects a CashAddr whose padding bits are not zero" $
-      textToAddr bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcw0c0g40rx7" `shouldBe` Nothing
+      fromText bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcw0c0g40rx7" `shouldBe` Nothing
     it "rejects a CashAddr with an extra zero group" $
-      textToAddr bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvq5xhgekz9" `shouldBe` Nothing
+      fromText bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvq5xhgekz9" `shouldBe` Nothing
     it "rejects a Bech32 address whose padding bits are not zero" $
-      textToAddr btc "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf308468nf" `shouldBe` Nothing
+      fromText btc "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf308468nf" `shouldBe` Nothing
     it "rejects a Bech32 address with an extra zero group" $
-      textToAddr btc "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qqnuhcm0" `shouldBe` Nothing
+      fromText btc "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qqnuhcm0" `shouldBe` Nothing
     it "rejects a Base58 address with a non-ASCII look-alike character" $
       -- U+0141 in place of A
-      textToAddr btc "1BpEi6DfD\x0141UFd7GtittLSdBeYJvcoaVggu" `shouldBe` Nothing
+      fromText btc "1BpEi6DfD\x0141UFd7GtittLSdBeYJvcoaVggu" `shouldBe` Nothing
     it "rejects a Bech32 address with a non-ASCII look-alike character" $
       -- U+017F in place of s
-      textToAddr btcTest "tb1qrp33g0q5c5tx\x017Fp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7" `shouldBe` Nothing
+      fromText btcTest "tb1qrp33g0q5c5tx\x017Fp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7" `shouldBe` Nothing
     it "rejects a CashAddr with a non-ASCII look-alike character" $
       -- U+212A in place of K
-      textToAddr bch "BITCOINCASH:QPM2QSZNH\x212AS23Z7629MMS6S4CWEF74VCWVY22GDX6A" `shouldBe` Nothing
+      fromText bch "BITCOINCASH:QPM2QSZNH\x212AS23Z7629MMS6S4CWEF74VCWVY22GDX6A" `shouldBe` Nothing
     it "rejects an address of another network" $
-      forM_ otherNetworkTable $ \(net, txt) ->
-        assertEqual (net.name <> " " <> T.unpack txt) Nothing (textToAddr net txt)
+      forM_ otherNetworkTable $ \(NetText net txt) ->
+        assertEqual (net.name <> " " <> T.unpack txt) Nothing (fromText net txt)
     it "rejects a Base58 address with a bad checksum" $
-      textToAddr btc "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggv" `shouldBe` Nothing
+      fromText btc "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggv" `shouldBe` Nothing
     it "rejects a Base58 payload that is not 21 bytes" $ do
       -- version byte, the hash and one extra byte
-      textToAddr btc "1pjVWN2segoHYNh9Hv1ap6hzhC7eqEpz8oy" `shouldBe` Nothing
+      fromText btc "1pjVWN2segoHYNh9Hv1ap6hzhC7eqEpz8oy" `shouldBe` Nothing
       -- version byte and 19 bytes of hash
-      textToAddr btc "13T7H7AfZfPwWvz51tBGjWVhDz5TJEMr9" `shouldBe` Nothing
+      fromText btc "13T7H7AfZfPwWvz51tBGjWVhDz5TJEMr9" `shouldBe` Nothing
     it "rejects a Base58 version byte that is neither P2PKH nor P2SH" $
       -- version byte 1 and the hash
-      textToAddr btc "b9qhCWwvLw8SYQykKDevkTSApBZZqXzeV" `shouldBe` Nothing
+      fromText btc "b9qhCWwvLw8SYQykKDevkTSApBZZqXzeV" `shouldBe` Nothing
     it "rejects surrounding whitespace" $
-      textToAddr btc " 1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\n" `shouldBe` Nothing
+      fromText btc " 1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\n" `shouldBe` Nothing
     it "reads a CashAddr kind that has no output script, which is not payable" $ do
       -- type 4 with the 20-byte hash 01 … 01: Bitcoin Cash Node gives it no
       -- destination. Encoded with a Python transcription of its encoder.
-      let unknownKind = textToAddr bch "bitcoincash:yqqszqgpqyqszqgpqyqszqgpqyqszqgpqyds8d3dsw"
+      let unknownKind = fromText bch "bitcoincash:yqqszqgpqyqszqgpqyqszqgpqyqszqgpqyds8d3dsw"
       (isCashAddress <$> unknownKind) `shouldBe` Just True
       (addressToOutput =<< unknownKind) `shouldBe` Nothing
     it "reads the longest CashAddr, with a 64-byte hash" $
       -- 11 characters of prefix, the colon, and 112 of data and checksum
-      (addressBytes <$> textToAddr bch longestCashAddr) `shouldBe` Just (B.pack [0 .. 63])
+      (addressBytes <$> fromText bch longestCashAddr) `shouldBe` Just (B.pack [0 .. 63])
     it "refuses a string longer than any CashAddr without decoding it" $ do
       -- One character more than the longest address: 125
-      textToAddr bch (longestCashAddr <> "q") `shouldBe` Nothing
-      timeout 2000000 (evaluate (textToAddr bch ("bitcoincash:" <> T.replicate 20000000 "q")))
+      fromText bch (longestCashAddr <> "q") `shouldBe` Nothing
+      timeout 2000000 (evaluate (fromText bch ("bitcoincash:" <> T.replicate 20000000 "q")))
         `shouldReturn` Just Nothing
     it "rejects a long string of Base58 characters without decoding it" $
-      timeout 2000000 (evaluate (textToAddr btc (T.replicate 500000 "z")))
+      timeout 2000000 (evaluate (fromText btc (T.replicate 500000 "z")))
         `shouldReturn` Just Nothing
     it "rejects a long string of Base58 characters without decoding it on Bitcoin Cash" $
-      timeout 2000000 (evaluate (textToAddr bch (T.replicate 500000 "z")))
+      timeout 2000000 (evaluate (fromText bch (T.replicate 500000 "z")))
         `shouldReturn` Just Nothing
   describe "Addresses from public keys" $ do
     it "pubKeyAddr hashes a compressed key" $
-      addrToText btc (pubKeyAddr compressedKey)
+      toText btc (pubKeyAddr compressedKey)
         `shouldBe` Just "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
     it "pubKeyAddr hashes an uncompressed key in its uncompressed form" $
-      addrToText btc (pubKeyAddr uncompressedKey)
+      toText btc (pubKeyAddr uncompressedKey)
         `shouldBe` Just "1EHNa6Q4Jz2uvNExL497mE43ikXhwF6kZm"
     it "pubKeyWitnessAddr gives the P2WPKH address of a compressed key" $
-      (addrToText btc =<< pubKeyWitnessAddr compressedKey)
+      (toText btc =<< pubKeyWitnessAddr compressedKey)
         `shouldBe` Just "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
     it "pubKeyWitnessAddr refuses an uncompressed key" $
-      pubKeyWitnessAddr uncompressedKey `shouldBe` Nothing
+      (pubKeyWitnessAddr uncompressedKey :: Maybe (Address 'Btc)) `shouldBe` Nothing
     it "pubKeyCompatWitnessAddr gives the P2SH-P2WPKH address of a compressed key" $
-      (addrToText btc =<< pubKeyCompatWitnessAddr btc compressedKey)
+      (toText btc =<< pubKeyCompatWitnessAddr compressedKey)
         `shouldBe` Just "3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN"
     it "pubKeyCompatWitnessAddr refuses an uncompressed key" $
-      pubKeyCompatWitnessAddr btc uncompressedKey `shouldBe` Nothing
-    it "pubKeyCompatWitnessAddr gives no address on a network without SegWit" $
-      -- Bitcoin Cash has no witness: any miner can take coins sent there
-      pubKeyCompatWitnessAddr bch compressedKey `shouldBe` Nothing
+      (pubKeyCompatWitnessAddr uncompressedKey :: Maybe (Address 'Btc)) `shouldBe` Nothing
+    -- A P2SH-P2WPKH address on a network without SegWit is a type error.
     it "p2pkhAddr, p2shAddr, p2wpkhAddr and p2wshAddr wrap a hash" $ do
-      addrToText btc (p2pkhAddr hash20) `shouldBe` Just "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
-      addrToText btc (p2shAddr hash20) `shouldBe` Just "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
-      addrToText btc (p2wpkhAddr hash20) `shouldBe` Just "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"
-      addrToText btc (p2wshAddr hash32) `shouldBe` Just "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"
+      toText btc (p2pkhAddr hash20) `shouldBe` Just "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
+      toText btc (p2shAddr hash20) `shouldBe` Just "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
+      toText btc (p2wpkhAddr hash20) `shouldBe` Just "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"
+      toText btc (p2wshAddr hash32) `shouldBe` Just "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"
   describe "Addresses from scripts" $ do
     it "payToScriptAddress hashes the output script with HASH160" $
-      (addrToText btc <$> payToScriptAddress multisig)
+      (toText btc <$> payToScriptAddress multisig)
         `shouldBe` Right (Just "38fEX6RbBBMmpu3nbbuULku1xyrrzqqqnE")
     it "payToWitnessScriptAddress hashes the output script with SHA256" $
-      (addrToText btc <$> payToWitnessScriptAddress multisig)
+      (toText btc <$> payToWitnessScriptAddress multisig)
         `shouldBe` Right (Just "bc1qd6e6c86xp56gw8pty8suuqhscpttea2c5m2fggzjkxzk5nl9faks5pehxu")
     it "payToNestedScriptAddress wraps the P2WSH script in P2SH" $
-      (addrToText btc <$> payToNestedScriptAddress btc multisig)
+      (toText btc <$> payToNestedScriptAddress multisig)
         `shouldBe` Right (Just "3JSuZ22mPR2aD5bf77KsGi36V5ar3p87LX")
-    it "payToNestedScriptAddress gives no address on a network without SegWit" $ do
-      payToNestedScriptAddress bch multisig
-        `shouldBe` Left "The network bch has no SegWit, so any miner can take coins sent to a nested SegWit address"
+    -- A nested SegWit address on a network without SegWit is a type error.
     it "p2shP2wpkhAddr is the P2SH address of the witness program of a key hash" $
       -- The P2SH-P2WPKH example of BIP 143: redeem script 0014 79091972…,
       -- script hash 4733f37cf4db86fbc2efed2500b4f4e49f312023.
-      (addrToText btc =<< p2shP2wpkhAddr btc "79091972186c449eb1ded22b78e40d009bdf0089")
+      (toText btc =<< Just (p2shP2wpkhAddr "79091972186c449eb1ded22b78e40d009bdf0089"))
         `shouldBe` Just "38BW8nqpHSWpkf5sXrQd2xYwvnPJwP59ic"
-    it "p2shP2wpkhAddr gives no address on a network without SegWit" $
-      p2shP2wpkhAddr bch "79091972186c449eb1ded22b78e40d009bdf0089" `shouldBe` Nothing
   describe "Script size limits of script hash addresses" $ do
     -- The expected addresses were computed with Python (hashlib, embit,
     -- base58) from the script bytes, not with this library.
     it "gives the P2SH address of a 1-of-15 multisig of compressed keys" $
       -- 3 + 15 × 34 = 513 bytes, which fits the 520 bytes of a push
-      (addrToText btc <$> payToScriptAddress (multisigOf 15))
+      (toText btc <$> payToScriptAddress (multisigOf 15))
         `shouldBe` Right (Just "32vPTRtH3XPKgBxBtEoiQdGzVEZydYKduQ")
     it "has no P2SH address for a 1-of-16 multisig of compressed keys" $
       -- 3 + 16 × 34 = 547 bytes: on Bitcoin no input can push that redeem
@@ -404,82 +439,82 @@ spec = do
         `shouldBe` Left "The redeem script is 684 bytes long, and a pay-to-script-hash redeem script can have at most 520"
     it "gives the P2SH address of a redeem script of exactly 520 bytes" $
       -- OP_RETURN, the three bytes of OP_PUSHDATA2 and its length, 516 bytes
-      (addrToText btc <$> payToScriptAddress (DataCarrier [B.replicate 516 0xab]))
+      (toText btc <$> payToScriptAddress (DataCarrier [B.replicate 516 0xab]))
         `shouldBe` Right (Just "35xAkh7KgcziTpgBWPAoXGzGDgLujKCnLL")
     it "has no P2SH address for a redeem script of 521 bytes" $
       payToScriptAddress (DataCarrier [B.replicate 517 0xab])
         `shouldBe` Left "The redeem script is 521 bytes long, and a pay-to-script-hash redeem script can have at most 520"
     it "gives the P2WSH and the P2SH-P2WSH address of a 1-of-20 multisig" $ do
-      (addrToText btc <$> payToWitnessScriptAddress (multisigOf 20))
+      (toText btc <$> payToWitnessScriptAddress (multisigOf 20))
         `shouldBe` Right (Just "bc1q5yfkferfc5w4t3chd0ghw6ume447rey75v8df4z6sjrhnegv50ysg5v7a5")
-      (addrToText btc <$> payToNestedScriptAddress btc (multisigOf 20))
+      (toText btc <$> payToNestedScriptAddress (multisigOf 20))
         `shouldBe` Right (Just "3KHeFzKKQySyJSVTdqkkxxaMGRUCNdPfay")
     it "gives the P2WSH and the P2SH-P2WSH address of a witness script of exactly 10,000 bytes" $ do
       -- OP_RETURN, the three bytes of OP_PUSHDATA2 and its length, 9996 bytes
-      (addrToText btc <$> payToWitnessScriptAddress (DataCarrier [B.replicate 9996 0xab]))
+      (toText btc <$> payToWitnessScriptAddress (DataCarrier [B.replicate 9996 0xab]))
         `shouldBe` Right (Just "bc1q5w9futq5wnymeh5wfrak2388u0cmup9nhkwxsq56rraaxvfy22pqrzp44n")
-      (addrToText btc <$> payToNestedScriptAddress btc (DataCarrier [B.replicate 9996 0xab]))
+      (toText btc <$> payToNestedScriptAddress (DataCarrier [B.replicate 9996 0xab]))
         `shouldBe` Right (Just "34v1ZTik6F9PmGBTcXnmbHF1NfTjufPgvv")
     it "has no P2WSH and no P2SH-P2WSH address for a witness script of 10,001 bytes" $ do
-      payToWitnessScriptAddress (DataCarrier [B.replicate 9997 0xab])
+      (payToWitnessScriptAddress (DataCarrier [B.replicate 9997 0xab]) :: Either String (Address 'Btc))
         `shouldBe` Left "The witness script is 10001 bytes long, and a pay-to-witness-script-hash witness script can have at most 10000"
-      payToNestedScriptAddress btc (DataCarrier [B.replicate 9997 0xab])
+      (payToNestedScriptAddress (DataCarrier [B.replicate 9997 0xab]) :: Either String (Address 'Btc))
         `shouldBe` Left "The witness script is 10001 bytes long, and a pay-to-witness-script-hash witness script can have at most 10000"
     it "gives an error value, not an exception, for a multisig that no script can express" $ do
       payToScriptAddress (PayMulSig [compressedKey, secondKey] 3)
         `shouldBe` Left "encodeOutput: multisig requires more signatures than it has keys"
       payToScriptAddress (PayMulSig [compressedKey] 0)
         `shouldBe` Left "encodeOutput: multisig must require at least one signature"
-      payToWitnessScriptAddress (PayMulSig [] 1)
+      (payToWitnessScriptAddress (PayMulSig [] 1) :: Either String (Address 'Btc))
         `shouldBe` Left "encodeOutput: multisig requires more signatures than it has keys"
-      payToNestedScriptAddress btc (PayMulSig (replicate 21 compressedKey) 1)
+      (payToNestedScriptAddress (PayMulSig (replicate 21 compressedKey) 1) :: Either String (Address 'Btc))
         `shouldBe` Left "encodeOutput: multisig has more than 20 keys"
   describe "addressToOutput, addressToScript and addressToScriptBS" $ do
     it "builds the locking script of every address kind" $
-      forM_ scriptTable $ \(_, a, hex) ->
+      forM_ scriptTable $ \(Row _ a hex) ->
         assertEqual (T.unpack hex) (Just hex) (encodeHex <$> addressToScriptBS a)
     it "pays a token-aware address and its plain form with the same script" $ do
       let script = Just "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac"
-      (encodeHex <$> (addressToScriptBS =<< textToAddr bch "bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w"))
+      (encodeHex <$> (addressToScriptBS =<< fromText bch "bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w"))
         `shouldBe` script
-      (encodeHex <$> (addressToScriptBS =<< textToAddr bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"))
+      (encodeHex <$> (addressToScriptBS =<< fromText bch "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"))
         `shouldBe` script
     it "the script of a token-aware address has the plain address, which is another value" $ do
       -- An index keyed by address must look a token-aware address up by its
       -- script, or by its plain form
-      (scriptToAddressBS bch =<< maybeToEither "no script" (addressToScriptBS tokenP2pkh))
+      (scriptAddrOn bch =<< maybeToEither "no script" (addressToScriptBS (tokenP2pkh @'Bch)))
         `shouldBe` Right p2pkh
-      tokenP2pkh `shouldNotBe` p2pkh
+      (tokenP2pkh @'Bch) `shouldNotBe` p2pkh
     it "pays a token-aware P2PKH address with the plain P2PKH script" $
-      (encodeHex <$> addressToScriptBS tokenP2pkh)
+      (encodeHex <$> addressToScriptBS (tokenP2pkh @'Bch))
         `shouldBe` Just "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac"
     it "pays a token-aware P2SH address with the plain P2SH script" $
-      (encodeHex <$> addressToScriptBS tokenP2sh)
+      (encodeHex <$> addressToScriptBS (tokenP2sh @'Bch))
         `shouldBe` Just "a91476a04053bda0a88bda5177b86a15c3b29f55987387"
     it "pays a token-aware P2SH32 address with the plain P2SH32 script" $
-      (encodeHex <$> addressToScriptBS tokenP2sh32)
+      (encodeHex <$> addressToScriptBS (tokenP2sh32 @'Bch))
         `shouldBe` Just "aa201863143c14c5166804bd19203356da136c985678cd4d27a1b8c632960490326287"
     it "has no script for a CashAddr type with no known script" $ do
-      addressToOutput cash15 `shouldBe` Nothing
-      addressToOutput (fromJust (cashAddress 0 hash32Bytes)) `shouldBe` Nothing
-      addressToOutput (fromJust (cashAddress 2 hash32Bytes)) `shouldBe` Nothing
+      addressToOutput (cash15 @'Bch) `shouldBe` Nothing
+      addressToOutput (fromJust (cashAddress 0 hash32Bytes) :: Address 'Bch) `shouldBe` Nothing
+      addressToOutput (fromJust (cashAddress 2 hash32Bytes) :: Address 'Bch) `shouldBe` Nothing
     it "addressToOutput gives the matching ScriptOutput" $ do
       addressToOutput p2pkh `shouldBe` Just (PayPKHash hash20)
-      addressToOutput p2wsh `shouldBe` Just (PayWitnessScriptHash hash32)
-      addressToOutput p2tr `shouldBe` Just (PayWitness 1 hash32Bytes)
-      addressToOutput tokenP2sh32 `shouldBe` Just (PayScript32Hash hash32)
+      addressToOutput (p2wsh @'Btc) `shouldBe` Just (PayWitnessScriptHash hash32)
+      addressToOutput (p2tr @'Btc) `shouldBe` Just (PayWitness 1 hash32Bytes)
+      addressToOutput (tokenP2sh32 @'Bch) `shouldBe` Just (PayScript32Hash hash32)
     it "addressToScript gives the script AST" $
       ((.ops) <$> addressToScript p2sh)
         `shouldBe` Just [OP_HASH160, OP_PUSHDATA hash20Bytes OPCODE, OP_EQUAL]
   describe "outputAddress, scriptToAddress and scriptToAddressBS" $ do
     prop "reads the standard kinds by their bytes as the parser reads them" $
       -- outputs of every kind, of any network, read on any network
-      onEachChain (\_ -> elements chains >>= arbitraryScriptOutput) $ \net out ->
+      onEachChain $ \net -> forAll (oneof (chains arbitraryScriptOutput)) $ \out ->
         let bytes = encodeSerial out
-         in scriptToAddressBS net bytes `shouldBe` parsed net bytes
+         in scriptAddrOn net bytes `shouldBe` parsed net bytes
     prop "reads bytes that are nearly of a standard kind as the parser reads them" $
       -- a standard script with one byte changed, or one too many or too few
-      onEachChain (\_ -> (,) <$> elements standardShapes <*> arbitrary) $ \net (hex, (i, w, cut)) -> do
+      onEachChain $ \net -> forAll ((,) <$> elements standardShapes <*> arbitrary) $ \(hex, (i, w, cut)) -> do
         let good = fromJust (decodeHex hex)
             changed = withByte (i `mod` B.length good) w good
             bytes = case cut `mod` (3 :: Int) of
@@ -489,25 +524,25 @@ spec = do
         if isJust net.cashAddrPrefix && B.take 1 bytes == "\xef"
           then -- A token prefix takes at least 34 bytes, and these have at
           -- most 35, which leaves no room for a script that has an address.
-            scriptToAddressBS net bytes `shouldSatisfy` isLeft
-          else scriptToAddressBS net bytes `shouldBe` parsed net bytes
+            scriptAddrOn net bytes `shouldSatisfy` isLeft
+          else scriptAddrOn net bytes `shouldBe` parsed net bytes
     it "recovers the address of every standard locking script on a network that has its kind" $
-      forM_ scriptTable $ \(net, a, hex) ->
-        assertEqual (T.unpack hex) (Right a) (scriptToAddressBS net (fromJust (decodeHex hex)))
+      forM_ scriptTable $ \(Row net a hex) ->
+        assertEqual (T.unpack hex) (Right a) (scriptAddrOn net (fromJust (decodeHex hex)))
     it "scriptToAddress works on the script AST" $
-      (scriptToAddress btc =<< runGetS deserialize (fromJust (decodeHex "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac")))
+      (scriptASTAddrOn btc =<< runGetS deserialize (fromJust (decodeHex "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac")))
         `shouldBe` Right p2pkh
     it "has no address for a pay-to-public-key script" $
-      scriptToAddressBS btc (fromJust (decodeHex p2pkScript))
+      scriptAddrOn btc (fromJust (decodeHex p2pkScript))
         `shouldBe` Left "Could not decode address"
     it "has no address for a bare multisig script" $
-      scriptToAddressBS btc (fromJust (decodeHex multisigScript))
+      scriptAddrOn btc (fromJust (decodeHex multisigScript))
         `shouldBe` Left "Could not decode address"
     it "has no address for a data carrier script" $
-      scriptToAddressBS btc (fromJust (decodeHex "6a04deadbeef"))
+      scriptAddrOn btc (fromJust (decodeHex "6a04deadbeef"))
         `shouldBe` Left "Could not decode address"
     it "fails on a script that is not standard" $
-      scriptToAddressBS btc (fromJust (decodeHex "51")) `shouldSatisfy` isLeft
+      scriptAddrOn btc (fromJust (decodeHex "51")) `shouldSatisfy` isLeft
     it "has no address for a standard script with one byte of its template changed" $
       -- Each byte of the four templates in turn, but the hash: an opcode
       -- becomes OP_NOP (61), and the length of the push one less (13 for
@@ -516,24 +551,24 @@ spec = do
       forM_ (zip standardShapes templateBytes) $ \(hex, changes) ->
         forM_ changes $ \(i, w) ->
           assertEqual (T.unpack hex <> ", byte " <> show i) Nothing $
-            eitherToMaybe (scriptToAddressBS btc (withByte i w (fromJust (decodeHex hex))))
+            eitherToMaybe (scriptAddrOn btc (withByte i w (fromJust (decodeHex hex))))
     it "has no address for a standard script with a byte more at its end, or without its last byte" $
       forM_ standardShapes $ \hex -> do
         let bytes = fromJust (decodeHex hex)
         -- 61 is OP_NOP
         assertEqual (T.unpack hex <> " and 61") Nothing $
-          eitherToMaybe (scriptToAddressBS btc (bytes <> "\x61"))
+          eitherToMaybe (scriptAddrOn btc (bytes <> "\x61"))
         assertEqual (T.unpack hex <> " less a byte") Nothing $
-          eitherToMaybe (scriptToAddressBS btc (B.take (B.length bytes - 1) bytes))
+          eitherToMaybe (scriptAddrOn btc (B.take (B.length bytes - 1) bytes))
     it "outputAddress has no address for a pay-to-public-key output" $
-      outputAddress btc (PayPK compressedKey) `shouldBe` Nothing
+      outputAddrOn btc (PayPK compressedKey) `shouldBe` Nothing
     it "a script of the 256-bit script hash shape has no address on Bitcoin" $ do
       -- Output 0 of mainnet transaction a4bfa8ab…bc31b, in block 211997.
       -- Bitcoin Core reports it as non-standard, with no address.
       let puzzle = fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087")
-      scriptToAddressBS btc puzzle `shouldBe` Left "Could not decode address"
+      scriptAddrOn btc puzzle `shouldBe` Left "Could not decode address"
       -- On Bitcoin Cash the same bytes are pay-to-script-hash with a 32-byte hash
-      (addrToText bch =<< eitherToMaybe (scriptToAddressBS bch puzzle))
+      (toText bch =<< eitherToMaybe (scriptAddrOn bch puzzle))
         `shouldBe` Just "bitcoincash:pdh79rq2kmcmxukp563ydtnr7a8ex85rvhs45zyudrtpjqqqqqqqqgss5hn0j"
     it "a witness program has no address on Bitcoin Cash"
       $
@@ -545,31 +580,31 @@ spec = do
         ]
       $ \script ->
         assertEqual (T.unpack script) (Left "Could not decode address") $
-          scriptToAddressBS bch (fromJust (decodeHex script))
+          scriptAddrOn bch (fromJust (decodeHex script))
     it "outputAddress gives an output kind an address only where the network has that kind" $ do
-      outputAddress btc (PayScript32Hash hash32) `shouldBe` Nothing
-      outputAddress bch (PayScript32Hash hash32) `shouldBe` Just p2sh32
-      outputAddress bch (PayWitnessPKHash hash20) `shouldBe` Nothing
-      outputAddress bch (PayWitnessScriptHash hash32) `shouldBe` Nothing
-      outputAddress bch (PayWitness 1 hash32Bytes) `shouldBe` Nothing
-      outputAddress btc (PayWitnessPKHash hash20) `shouldBe` Just p2wpkh
-      outputAddress btc (PayWitness 1 hash32Bytes) `shouldBe` Just p2tr
+      outputAddrOn btc (PayScript32Hash hash32) `shouldBe` Nothing
+      outputAddrOn bch (PayScript32Hash hash32) `shouldBe` Just p2sh32
+      outputAddrOn bch (PayWitnessPKHash hash20) `shouldBe` Nothing
+      outputAddrOn bch (PayWitnessScriptHash hash32) `shouldBe` Nothing
+      outputAddrOn bch (PayWitness 1 hash32Bytes) `shouldBe` Nothing
+      outputAddrOn btc (PayWitnessPKHash hash20) `shouldBe` Just p2wpkh
+      outputAddrOn btc (PayWitness 1 hash32Bytes) `shouldBe` Just p2tr
     it "the address of the mainnet 256-bit hash lock script is not written as JSON, because it has none" $
       -- This is the value an indexer encodes for that output
       let script = fromJust (decodeHex "aa206fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d619000000000087")
-       in (addrToJSON btc =<< eitherToMaybe (scriptToAddressBS btc script))
+       in (toJSON <$> eitherToMaybe (scriptAddrOn btc script))
             `shouldBe` Nothing
   describe "Outputs that hold CashTokens" $ do
     it "have the plain address of their locking script on Bitcoin Cash" $
       forM_ tokenOutputs $ \(field, plain, _) ->
-        (addrToText bch =<< eitherToMaybe (scriptToAddressBS bch (fromJust (decodeHex field))))
+        (toText bch =<< eitherToMaybe (scriptAddrOn bch (fromJust (decodeHex field))))
           `shouldBe` Just plain
     it "have the token-aware address of the independent vectors" $
       forM_ tokenOutputs $ \(field, plain, aware) -> do
-        let a = fromJust (eitherToMaybe (scriptToAddressBS bch (fromJust (decodeHex field))))
-        (addrToText bch =<< tokenAwareAddress a) `shouldBe` Just aware
-        (plainAddress <$> textToAddr bch aware) `shouldBe` Just a
-        textToAddr bch plain `shouldBe` Just a
+        let a = fromJust (eitherToMaybe (scriptAddrOn bch (fromJust (decodeHex field))))
+        (toText bch =<< tokenAwareAddress a) `shouldBe` Just aware
+        (plainAddress <$> fromText bch aware) `shouldBe` Just a
+        fromText bch plain `shouldBe` Just a
     it "have the same address through scriptToAddress when the field parses as a script" $ do
       -- Most fields do not parse: a byte of the prefix reads as a push longer
       -- than the rest. This one does: OP_1 for each byte of the category,
@@ -582,48 +617,46 @@ spec = do
                 <> "600151\
                    \76a9146e0810ceea13412b73feb41566a3d2d0ce54e10188ac"
       script <- either fail return (decodeSerial bytes)
-      (addrToText bch =<< eitherToMaybe (scriptToAddress bch script))
+      (toText bch =<< eitherToMaybe (scriptASTAddrOn bch script))
         `shouldBe` Just "bitcoincash:qphqsyxwagf5z2mnl66p2e4r6tgvu48pqyhmvay0uy"
-      scriptToAddress btc script `shouldSatisfy` isLeft
+      scriptASTAddrOn btc script `shouldSatisfy` isLeft
     it "have no address on Bitcoin, where 0xef is no prefix" $
       forM_ tokenOutputs $ \(field, _, _) ->
-        scriptToAddressBS btc (fromJust (decodeHex field)) `shouldSatisfy` isLeft
+        scriptAddrOn btc (fromJust (decodeHex field)) `shouldSatisfy` isLeft
     it "have no address with a prefix that is not valid" $ do
       -- the prefix byte and the category, no token flag set, then a P2PKH script
       let field = T.take 66 tokenField4 <> "00" <> T.drop 78 tokenField4
       T.drop 66 field `shouldBe` "0076a9146e0810ceea13412b73feb41566a3d2d0ce54e10188ac"
-      scriptToAddressBS bch (fromJust (decodeHex field))
+      scriptAddrOn bch (fromJust (decodeHex field))
         `shouldSatisfy` either ("must encode at least one token" `isInfixOf`) (const False)
     prop "have the address of the script after any valid prefix" $
       forAll ((,) <$> arbitraryTokenData <*> arbitraryScriptOutput bch) $
         \(t, out) -> do
           let bytes = encodeSerial out
               field = fromJust (encodeTokenPrefix t) <> bytes
-          scriptToAddressBS bch field `shouldBe` scriptToAddressBS bch bytes
+          scriptAddrOn bch field `shouldBe` scriptAddrOn bch bytes
     it "token-aware forms exist for P2PKH, P2SH and P2SH32 only" $ do
-      (addressVersion <$> tokenAwareAddress p2pkh) `shouldBe` Just 2
-      (addressVersion <$> tokenAwareAddress p2sh) `shouldBe` Just 3
-      (addressVersion <$> tokenAwareAddress p2sh32) `shouldBe` Just 3
-      (tokenAwareAddress =<< tokenAwareAddress p2sh32) `shouldBe` tokenAwareAddress p2sh32
-      tokenAwareAddress p2wpkh `shouldBe` Nothing
-      tokenAwareAddress p2tr `shouldBe` Nothing
-      (addrToText btc =<< tokenAwareAddress p2pkh) `shouldBe` Nothing
+      (addressVersion <$> tokenAwareAddress @'Bch p2pkh) `shouldBe` Just 2
+      (addressVersion <$> tokenAwareAddress @'Bch p2sh) `shouldBe` Just 3
+      (addressVersion <$> tokenAwareAddress @'Bch (p2sh32 @'Bch)) `shouldBe` Just 3
+      (tokenAwareAddress =<< tokenAwareAddress (p2sh32 @'Bch))
+        `shouldBe` tokenAwareAddress (p2sh32 @'Bch)
     prop "plainAddress undoes tokenAwareAddress" $
       forAll (arbitraryAddress bch) $ \a ->
         (plainAddress <$> tokenAwareAddress a) `shouldSatisfy` maybe True (== plainAddress a)
   describe "inputAddress" $ do
     it "gives the P2PKH address of the key in a public key hash input" $
-      (addrToText btc =<< inputAddress (RegularInput (SpendPKHash TxSignatureEmpty compressedKey)))
+      (toText btc =<< inputAddress (RegularInput (SpendPKHash TxSignatureEmpty compressedKey)))
         `shouldBe` Just "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
     it "gives the P2SH address of the redeem script in a script hash input" $
-      (addrToText btc =<< inputAddress (ScriptHashInput (SpendMulSig [TxSignatureEmpty]) multisig))
+      (toText btc =<< inputAddress (ScriptHashInput (SpendMulSig [TxSignatureEmpty]) multisig))
         `shouldBe` Just "38fEX6RbBBMmpu3nbbuULku1xyrrzqqqnE"
     it "gives the hash of the redeem script bytes of a decoded P2SH input" $ do
       -- OP_0, an empty signature, and the push of the 37-byte redeem script
       -- 51 21 <key of private key 1> 51 ae. Its HASH160 is
       -- 83eebb7d79aa1d388e3b0ac65b98ac580c4da01a (Python, hashlib).
       let script = fromJust (decodeHex "00002551210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179851ae")
-      (addrToText btc =<< inputAddress =<< eitherToMaybe (decodeInput btc =<< runGetS deserialize script))
+      (toText btc =<< inputAddress =<< eitherToMaybe (decodeInput btc =<< runGetS deserialize script))
         `shouldBe` Just "3DicS6C8JZm59RsrgXr56iVHzYdQngiehV"
     it "gives no address for a P2SH input whose redeem script pushes its key with OP_PUSHDATA1" $ do
       -- The redeem script 51 4c 21 <key> 51 ae hashes to
@@ -639,7 +672,7 @@ spec = do
     it "gives the P2SH address of the wrapped program in a nested witness input" $
       -- The P2SH-P2WPKH example of BIP 143: redeem script 0014 79091972…,
       -- script hash 4733f37cf4db86fbc2efed2500b4f4e49f312023.
-      (addrToText btc =<< inputAddress (NestedWitnessInput (PayWitnessPKHash "79091972186c449eb1ded22b78e40d009bdf0089")))
+      (toText btc =<< inputAddress (NestedWitnessInput (PayWitnessPKHash "79091972186c449eb1ded22b78e40d009bdf0089")))
         `shouldBe` Just "38BW8nqpHSWpkf5sXrQd2xYwvnPJwP59ic"
     it "has no address for a pay-to-public-key input" $
       inputAddress (RegularInput (SpendPK TxSignatureEmpty)) `shouldBe` Nothing
@@ -647,77 +680,74 @@ spec = do
       inputAddress (RegularInput (SpendMulSig [TxSignatureEmpty])) `shouldBe` Nothing
   describe "Binary serialization" $ do
     it "writes a P2PKH address as a type byte and the hash" $
-      encodeHex (runPutS (serialize p2pkh))
+      encodeHex (runPutS (serialize (p2pkh @'Btc)))
         `shouldBe` "0076a04053bda0a88bda5177b86a15c3b29f559873"
     it "writes a Taproot address as a type byte, the version and the sized program" $
-      encodeHex (runPutS (serialize p2tr))
+      encodeHex (runPutS (serialize (p2tr @'Btc)))
         `shouldBe` "0401" <> "0000000000000020" <> "1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
     it "writes a token-aware address as a type byte, the CashAddr type and the sized hash" $
-      encodeHex (runPutS (serialize tokenP2pkh))
+      encodeHex (runPutS (serialize (tokenP2pkh @'Bch)))
         `shouldBe` "0602" <> "0000000000000014" <> "76a04053bda0a88bda5177b86a15c3b29f559873"
     it "rejects an unknown type byte" $
-      deserializeAddress "0776a04053bda0a88bda5177b86a15c3b29f559873" `shouldSatisfy` isLeft
+      deserializeAddress @'Btc "0776a04053bda0a88bda5177b86a15c3b29f559873" `shouldSatisfy` isLeft
     it "rejects a witness version above 16" $
-      deserializeAddress ("0411" <> "0000000000000002" <> "0102") `shouldSatisfy` isLeft
+      deserializeAddress @'Btc ("0411" <> "0000000000000002" <> "0102") `shouldSatisfy` isLeft
     it "rejects a witness program longer than 40 bytes" $
-      deserializeAddress ("0401" <> "0000000000000029" <> T.replicate 41 "01") `shouldSatisfy` isLeft
+      deserializeAddress @'Btc ("0401" <> "0000000000000029" <> T.replicate 41 "01") `shouldSatisfy` isLeft
     it "rejects a declared length above the longest payload before reading the payload" $ do
       -- 41 for a witness program, whose longest is 40
-      deserializeAddress ("0401" <> "0000000000000029" <> T.replicate 41 "01")
+      deserializeAddress @'Btc ("0401" <> "0000000000000029" <> T.replicate 41 "01")
         `shouldBe` Left "Failed reading: Address payload too long\nEmpty call stack\n"
       -- 65 for a CashAddr hash, whose longest is 64
-      deserializeAddress ("0600" <> "0000000000000041" <> T.replicate 65 "01")
+      deserializeAddress @'Bch ("0600" <> "0000000000000041" <> T.replicate 65 "01")
         `shouldBe` Left "Failed reading: Address payload too long\nEmpty call stack\n"
     it "rejects a sized payload whose length does not fit in memory" $
-      deserializeAddress ("0401" <> "ffffffffffffffff" <> "0102") `shouldSatisfy` isLeft
+      deserializeAddress @'Btc ("0401" <> "ffffffffffffffff" <> "0102") `shouldSatisfy` isLeft
     it "reads a version 0 witness program as the P2WPKH constructor" $
-      deserializeAddress ("0400" <> "0000000000000014" <> "76a04053bda0a88bda5177b86a15c3b29f559873")
+      deserializeAddress @'Btc ("0400" <> "0000000000000014" <> "76a04053bda0a88bda5177b86a15c3b29f559873")
         `shouldBe` Right (WitnessPubKeyAddress hash20)
     it "reads a CashAddr of type 0 with 20 bytes as the P2PKH constructor" $
-      deserializeAddress ("0600" <> "0000000000000014" <> "76a04053bda0a88bda5177b86a15c3b29f559873")
+      deserializeAddress @'Bch ("0600" <> "0000000000000014" <> "76a04053bda0a88bda5177b86a15c3b29f559873")
         `shouldBe` Right (PubKeyAddress hash20)
     it "rejects a CashAddr with a hash size the standard does not allow" $
-      deserializeAddress ("0602" <> "0000000000000015" <> T.replicate 21 "01") `shouldSatisfy` isLeft
+      deserializeAddress @'Bch ("0602" <> "0000000000000015" <> T.replicate 21 "01") `shouldSatisfy` isLeft
   describe "JSON" $ do
     it "encodes an address as its text form" $ do
-      addrToJSON btc p2pkh `shouldBe` Just (String "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu")
-      encodingToLazyByteString <$> addrToEncoding btc p2pkh
-        `shouldBe` Just "\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\""
-      encodingToLazyByteString <$> addrToEncoding bch tokenP2pkh
-        `shouldBe` Just "\"bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w\""
+      toJSON (p2pkh :: Address 'Btc) `shouldBe` String "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
+      encode (p2pkh :: Address 'Btc) `shouldBe` "\"1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu\""
+      encode (tokenP2pkh :: Address 'Bch) `shouldBe` "\"bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w\""
     it "decodes the text form" $
-      parseMaybe (addrFromJSON btc) (String "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu") `shouldBe` Just p2pkh
+      parseMaybe parseJSON (String "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu") `shouldBe` Just (p2pkh :: Address 'Btc)
     it "rejects text that is not an address" $ do
-      parseMaybe (addrFromJSON btc) (String "hello") `shouldBe` Nothing
-      parseMaybe (addrFromJSON btc) Null `shouldBe` Nothing
-    it "gives Nothing instead of writing null when the address has no text form" $ do
-      addrToJSON bch p2wpkh `shouldBe` Nothing
-      encodingToLazyByteString <$> addrToEncoding btc p2sh32 `shouldBe` Nothing
+      (parseMaybe parseJSON (String "hello") :: Maybe (Address 'Btc)) `shouldBe` Nothing
+      (parseMaybe parseJSON Null :: Maybe (Address 'Btc)) `shouldBe` Nothing
+    -- Every address has a text form on its own network, so none writes
+    -- null: an address of the wrong chain is a type error.
     prop "decodes what it encodes" $
-      onEachChain arbitraryAddress $ \net a ->
-        (parseMaybe (addrFromJSON net) =<< addrToJSON net a) `shouldBe` Just a
+      onEachChain $ \net -> forAll (arbitraryAddress net) $ \a ->
+        parseMaybe parseJSON (toJSON a) `shouldBe` Just a
   describe "Read" $ do
     it "reads what Show writes for the generic kinds" $ do
-      read (show p2tr) `shouldBe` p2tr
-      read (show tokenP2pkh) `shouldBe` tokenP2pkh
+      read (show (p2tr :: Address 'Btc)) `shouldBe` (p2tr :: Address 'Btc)
+      read (show (tokenP2pkh :: Address 'Bch)) `shouldBe` (tokenP2pkh :: Address 'Bch)
     it "does not read a witness version above 16" $
-      (readMaybe "OtherWitnessAddress {version = 99, bytes = \"ab\"}" :: Maybe Address)
+      (readMaybe "OtherWitnessAddress {version = 99, bytes = \"ab\"}" :: Maybe (Address 'Btc))
         `shouldBe` Nothing
     it "does not read a witness program shorter than two bytes" $
-      (readMaybe "OtherWitnessAddress {version = 1, bytes = \"\"}" :: Maybe Address)
+      (readMaybe "OtherWitnessAddress {version = 1, bytes = \"\"}" :: Maybe (Address 'Btc))
         `shouldBe` Nothing
     it "does not read a CashAddr type above 15" $
-      (readMaybe "OtherCashAddress {version = 200, bytes = \"abcdefghijklmnopqrst\"}" :: Maybe Address)
+      (readMaybe "OtherCashAddress {version = 200, bytes = \"abcdefghijklmnopqrst\"}" :: Maybe (Address 'Bch))
         `shouldBe` Nothing
     it "does not read a CashAddr hash of a length the standard does not allow" $
-      (readMaybe "OtherCashAddress {version = 2, bytes = \"abc\"}" :: Maybe Address)
+      (readMaybe "OtherCashAddress {version = 2, bytes = \"abc\"}" :: Maybe (Address 'Bch))
         `shouldBe` Nothing
     it "does not read a generic kind that has a dedicated constructor" $ do
       -- version 0 with 20 bytes is a WitnessPubKeyAddress
-      (readMaybe "OtherWitnessAddress {version = 0, bytes = \"abcdefghijklmnopqrst\"}" :: Maybe Address)
+      (readMaybe "OtherWitnessAddress {version = 0, bytes = \"abcdefghijklmnopqrst\"}" :: Maybe (Address 'Btc))
         `shouldBe` Nothing
       -- CashAddr type 0 with 20 bytes is a PubKeyAddress
-      (readMaybe "OtherCashAddress {version = 0, bytes = \"abcdefghijklmnopqrst\"}" :: Maybe Address)
+      (readMaybe "OtherCashAddress {version = 0, bytes = \"abcdefghijklmnopqrst\"}" :: Maybe (Address 'Bch))
         `shouldBe` Nothing
 
 {- Fixtures -}
@@ -736,22 +766,29 @@ hash32 = "1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
 hash32Bytes :: ByteString
 hash32Bytes = fromJust $ decodeHex "1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
 
-p2pkh, p2sh, p2wpkh, p2wsh, p2sh32, p2tr, witness16 :: Address
+p2pkh, p2sh :: Address n
+p2wpkh, p2wsh, p2tr, witness16 :: (ChainOf n ~ 'Bitcoin) => Address n
+p2sh32 :: (ChainOf n ~ 'BitcoinCash) => Address n
 p2pkh = pubKeyAddress hash20
 p2sh = scriptAddress hash20
+
 p2wpkh = witnessPubKeyAddress hash20
+
 p2wsh = witnessScriptAddress hash32
+
 p2sh32 = script32Address hash32
+
 p2tr = fromJust $ witnessAddress 1 hash32Bytes
+
 witness16 = fromJust $ witnessAddress 16 (B.pack [1 .. 40])
 
-tokenP2pkh, tokenP2sh, tokenP2sh32, cash15 :: Address
+tokenP2pkh, tokenP2sh, tokenP2sh32, cash15 :: (ChainOf n ~ 'BitcoinCash) => Address n
 tokenP2pkh = fromJust $ cashAddress 2 hash20Bytes
 tokenP2sh = fromJust $ cashAddress 3 hash20Bytes
 tokenP2sh32 = fromJust $ cashAddress 3 hash32Bytes
 cash15 = fromJust $ cashAddress 15 (B.pack [1 .. 24])
 
-predicates :: [Address -> Bool]
+predicates :: [Address n -> Bool]
 predicates =
   [ isPubKeyAddress,
     isScriptAddress,
@@ -763,71 +800,71 @@ predicates =
   ]
 
 -- | Each address with the index of the only predicate that holds for it.
-predicateTable :: [(String, Address, Int)]
+predicateTable :: [(String, AnyAddress, Int)]
 predicateTable =
-  [ ("P2PKH", p2pkh, 0),
-    ("P2SH", p2sh, 1),
-    ("P2WPKH", p2wpkh, 2),
-    ("P2WSH", p2wsh, 3),
-    ("P2TR", p2tr, 4),
-    ("P2SH32", p2sh32, 5),
-    ("token-aware P2PKH", tokenP2pkh, 6)
+  [ ("P2PKH", AnyAddress (p2pkh :: Address 'Btc), 0),
+    ("P2SH", AnyAddress (p2sh :: Address 'Btc), 1),
+    ("P2WPKH", AnyAddress (p2wpkh :: Address 'Btc), 2),
+    ("P2WSH", AnyAddress (p2wsh :: Address 'Btc), 3),
+    ("P2TR", AnyAddress (p2tr :: Address 'Btc), 4),
+    ("P2SH32", AnyAddress (p2sh32 :: Address 'Bch), 5),
+    ("token-aware P2PKH", AnyAddress (tokenP2pkh :: Address 'Bch), 6)
   ]
 
 -- | Text form of every address kind on the main networks.
-textTable :: [(Network, Address, Text)]
+textTable :: [Row]
 textTable =
-  [ (btc, p2pkh, "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"),
-    (btc, p2sh, "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"),
-    (btc, p2wpkh, "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"),
-    (btc, p2wsh, "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"),
-    (btc, p2tr, "bc1prp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qj0fj5d"),
-    (btc, witness16, "bc1sqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5z5tpwxqergd3c8g7ruszzg3rysjjvfeg7dt0md"),
-    (btcTest, p2pkh, "mrLC19Je2BuWQDkWSTriGYPyQJXKkkBmCx"),
-    (btcTest, p2sh, "2N44ThNe8NXHyv4bsX8AoVCXquBRW94Ls7W"),
-    (btcTest, p2wpkh, "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg"),
-    (btcTest, p2wsh, "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7"),
-    (btcTest, p2tr, "tb1prp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q98lawz"),
-    (bch, p2pkh, "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"),
-    (bch, p2sh, "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq"),
-    (bch, p2sh32, "bitcoincash:pvvxx9puznz3v6qyh5vjqv6kmgfkexzk0rx56faphrrr99syjqexyrusee847"),
-    (bch, tokenP2pkh, "bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w"),
-    (bch, tokenP2sh, "bitcoincash:rpm2qsznhks23z7629mms6s4cwef74vcwv59yeyr7n"),
-    (bch, tokenP2sh32, "bitcoincash:rvvxx9puznz3v6qyh5vjqv6kmgfkexzk0rx56faphrrr99syjqexy30vcqxv4"),
-    (bch, cash15, "bitcoincash:0yqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9cc7akt68km"),
-    (bchTest3, p2pkh, "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"),
-    (bchTest3, p2sh, "bchtest:ppm2qsznhks23z7629mms6s4cwef74vcwvhanqgjxu")
+  [ Row btc p2pkh "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu",
+    Row btc p2sh "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC",
+    Row btc p2wpkh "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm",
+    Row btc p2wsh "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3",
+    Row btc p2tr "bc1prp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qj0fj5d",
+    Row btc witness16 "bc1sqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5z5tpwxqergd3c8g7ruszzg3rysjjvfeg7dt0md",
+    Row btcTest p2pkh "mrLC19Je2BuWQDkWSTriGYPyQJXKkkBmCx",
+    Row btcTest p2sh "2N44ThNe8NXHyv4bsX8AoVCXquBRW94Ls7W",
+    Row btcTest p2wpkh "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg",
+    Row btcTest p2wsh "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
+    Row btcTest p2tr "tb1prp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q98lawz",
+    Row bch p2pkh "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+    Row bch p2sh "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq",
+    Row bch p2sh32 "bitcoincash:pvvxx9puznz3v6qyh5vjqv6kmgfkexzk0rx56faphrrr99syjqexyrusee847",
+    Row bch tokenP2pkh "bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w",
+    Row bch tokenP2sh "bitcoincash:rpm2qsznhks23z7629mms6s4cwef74vcwv59yeyr7n",
+    Row bch tokenP2sh32 "bitcoincash:rvvxx9puznz3v6qyh5vjqv6kmgfkexzk0rx56faphrrr99syjqexy30vcqxv4",
+    Row bch cash15 "bitcoincash:0yqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9cc7akt68km",
+    Row bchTest3 p2pkh "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+    Row bchTest3 p2sh "bchtest:ppm2qsznhks23z7629mms6s4cwef74vcwvhanqgjxu"
   ]
 
 -- | Valid addresses of one network that another network must reject.
-otherNetworkTable :: [(Network, Text)]
+otherNetworkTable :: [NetText]
 otherNetworkTable =
-  [ (btc, "mrLC19Je2BuWQDkWSTriGYPyQJXKkkBmCx"),
-    (btc, "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg"),
-    (btc, "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"),
-    (btc, "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"),
-    (btcTest, "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"),
-    (btcTest, "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"),
-    (btcRegTest, "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg"),
-    (bch, "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"),
-    (bch, "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"),
-    (bch, "qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"),
-    (bchTest3, "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a")
+  [ NetText btc "mrLC19Je2BuWQDkWSTriGYPyQJXKkkBmCx",
+    NetText btc "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg",
+    NetText btc "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+    NetText btc "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a",
+    NetText btcTest "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu",
+    NetText btcTest "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm",
+    NetText btcRegTest "tb1qw6syq5aa5z5ghkj3w7ux59wrk204txrn0swsqg",
+    NetText bch "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm",
+    NetText bch "bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+    NetText bch "qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap",
+    NetText bchTest3 "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
   ]
 
 -- | Locking script of every address kind that has one, with a network that
 -- has that kind of output.
-scriptTable :: [(Network, Address, Text)]
+scriptTable :: [Row]
 scriptTable =
-  [ (btc, p2pkh, "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac"),
-    (bch, p2pkh, "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac"),
-    (btc, p2sh, "a91476a04053bda0a88bda5177b86a15c3b29f55987387"),
-    (bch, p2sh, "a91476a04053bda0a88bda5177b86a15c3b29f55987387"),
-    (bch, p2sh32, "aa201863143c14c5166804bd19203356da136c985678cd4d27a1b8c632960490326287"),
-    (btc, p2wpkh, "001476a04053bda0a88bda5177b86a15c3b29f559873"),
-    (btc, p2wsh, "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"),
-    (btc, p2tr, "51201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"),
-    (btc, witness16, "6028" <> "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728")
+  [ Row btc p2pkh "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+    Row bch p2pkh "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac",
+    Row btc p2sh "a91476a04053bda0a88bda5177b86a15c3b29f55987387",
+    Row bch p2sh "a91476a04053bda0a88bda5177b86a15c3b29f55987387",
+    Row bch p2sh32 "aa201863143c14c5166804bd19203356da136c985678cd4d27a1b8c632960490326287",
+    Row btc p2wpkh "001476a04053bda0a88bda5177b86a15c3b29f559873",
+    Row btc p2wsh "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
+    Row btc p2tr "51201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
+    Row btc witness16 ("6028" <> "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728")
   ]
 
 -- | The longest CashAddr: type 0 with the 64-byte hash 00 01 … 3f. Encoded
@@ -870,7 +907,7 @@ multisigScript =
 p2pkScript :: Text
 p2pkScript = "210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ac"
 
-deserializeAddress :: Text -> Either String Address
+deserializeAddress :: (KnownNetwork n) => Text -> Either String (Address n)
 deserializeAddress = runGetS deserialize . fromJust . decodeHex
 
 {- Vectors -}
@@ -1013,16 +1050,16 @@ base58ChkInvalidVectors =
     ("3vQB7B6MrGQZaxCuFg4oh\00IOl", Nothing)
   ]
 
-testCompatWitnessVector :: (Network, Text, Text) -> Assertion
+testCompatWitnessVector :: (Network 'BtcTest, Text, Text) -> Assertion
 testCompatWitnessVector (net, seckey, addr) = do
   let seckeyM = fromWif net seckey
   assertBool "decode seckey" (isJust seckeyM)
   let pubkey = derivePublicKey (fromJust seckeyM)
-  let addrM = addrToText net =<< pubKeyCompatWitnessAddr net pubkey
+  let addrM = toText net =<< pubKeyCompatWitnessAddr pubkey
   assertBool "address can be encoded" (isJust addrM)
   assertEqual "witness address matches" addr (fromJust addrM)
 
-compatWitnessVectors :: [(Network, Text, Text)]
+compatWitnessVectors :: [(Network 'BtcTest, Text, Text)]
 compatWitnessVectors =
   [ ( btcTest,
       "cNUnpYpMsJXYCERYBciJnsWBpcYEFjdcbq6dxj4SskGhs7uHuJ7Q",
@@ -1044,8 +1081,8 @@ slowBase58 bs = T.replicate (B.length zeros) "1" <> T.pack (map (T.index alphabe
 -- | The address of a script as the parser reads it, which 'scriptToAddressBS'
 -- must give for every script too, though it reads the standard kinds by
 -- their bytes.
-parsed :: Network -> ByteString -> Either String Address
-parsed net bytes = maybeToEither "Could not decode address" . outputAddress net =<< decodeSerial bytes
+parsed :: (KnownNetwork n) => Network n -> ByteString -> Either String (Address n)
+parsed net bytes = maybeToEither "Could not decode address" . outputAddrOn net =<< decodeSerial bytes
 
 -- | Outputs of BCH transaction
 -- e3abdbdc093c08cab3d6c23c320ca61f23c6e2cf4d8b3058398dcf0e78f5a809, in block

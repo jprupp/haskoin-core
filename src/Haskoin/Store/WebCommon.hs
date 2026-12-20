@@ -93,6 +93,7 @@ import Haskoin.Block
 import Haskoin.Crypto (Hash256)
 import Haskoin.Crypto.Keys
 import Haskoin.Network.Data
+import Haskoin.Store.Data (StoreNet)
 import Haskoin.Store.Data qualified as Store
 import Haskoin.Transaction
 import Numeric.Natural (Natural)
@@ -195,12 +196,12 @@ data GetTxAfter = GetTxAfter !TxHash !HeightParam
 -- address whose key is shown, but for the addresses of @exempt@, which no
 -- rule looks at (the payees, typically). A list without protection cannot
 -- be written.
-data PostTx = PostTxWith !Tx !(Maybe [Address])
+data PostTx = PostTxWith !(Tx StoreNet) !(Maybe [Address StoreNet])
   deriving (Eq, Show)
 
 -- | A request to broadcast a transaction without protection:
 -- @'PostTxWith' tx 'Nothing'@.
-pattern PostTx :: Tx -> PostTx
+pattern PostTx :: Tx StoreNet -> PostTx
 pattern PostTx tx = PostTxWith tx Nothing
 
 -- | Request for hashes of mempool transactions, newest first: @GET \/mempool@.
@@ -210,40 +211,40 @@ data GetMempool = GetMempool !(Maybe LimitParam) !OffsetParam
 -- Address
 
 -- | Request for transactions of an address: @GET \/address\/:address\/transactions@.
-data GetAddrTxs = GetAddrTxs !Address !LimitsParam
+data GetAddrTxs = GetAddrTxs !(Address StoreNet) !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for transactions of several addresses: @GET \/address\/transactions?addresses=…@.
-data GetAddrsTxs = GetAddrsTxs ![Address] !LimitsParam
+data GetAddrsTxs = GetAddrsTxs ![Address StoreNet] !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for full transactions of an address: @GET \/address\/:address\/transactions\/full@.
-data GetAddrTxsFull = GetAddrTxsFull !Address !LimitsParam
+data GetAddrTxsFull = GetAddrTxsFull !(Address StoreNet) !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for full transactions of several addresses: @GET \/address\/transactions\/full?addresses=…@.
-data GetAddrsTxsFull = GetAddrsTxsFull ![Address] !LimitsParam
+data GetAddrsTxsFull = GetAddrsTxsFull ![Address StoreNet] !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for balance of an address: @GET \/address\/:address\/balance@.
-newtype GetAddrBalance = GetAddrBalance Address
+newtype GetAddrBalance = GetAddrBalance (Address StoreNet)
   deriving (Eq, Show)
 
 -- | Request for balances of several addresses: @GET \/address\/balances?addresses=…@.
-newtype GetAddrsBalance = GetAddrsBalance [Address]
+newtype GetAddrsBalance = GetAddrsBalance [Address StoreNet]
   deriving (Eq, Show)
 
 -- | Request for unspent outputs of an address: @GET \/address\/:address\/unspent@.
-data GetAddrUnspent = GetAddrUnspent !Address !LimitsParam
+data GetAddrUnspent = GetAddrUnspent !(Address StoreNet) !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for unspent outputs of several addresses: @GET \/address\/unspent?addresses=…@.
-data GetAddrsUnspent = GetAddrsUnspent ![Address] !LimitsParam
+data GetAddrsUnspent = GetAddrsUnspent ![Address StoreNet] !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for the token balances of an address, one per category
 -- (CashTokens): @GET \/address\/:address\/tokens@.
-newtype GetAddrTokens = GetAddrTokens Address
+newtype GetAddrTokens = GetAddrTokens (Address StoreNet)
   deriving (Eq, Show)
 
 -- Tokens
@@ -311,21 +312,21 @@ class Param a where
 
   -- | Encode a value as one or more strings. A list parameter is sent as
   -- comma-separated values.
-  encodeParam :: Network -> a -> Maybe [Text]
+  encodeParam :: Network StoreNet -> a -> Maybe [Text]
 
   -- | Parse a value from one or more strings.
-  parseParam :: Network -> [Text] -> Maybe a
+  parseParam :: Network StoreNet -> [Text] -> Maybe a
 
-instance Param Address where
+instance Param (Address StoreNet) where
   proxyLabel = const "address"
-  encodeParam net a = (: []) <$> addrToText net a
-  parseParam net [a] = textToAddr net a
+  encodeParam net a = (: []) <$> Store.storeAddrToText net a
+  parseParam net [a] = Store.storeTextToAddr net a
   parseParam _net _ = Nothing
 
-instance Param [Address] where
+instance Param [Address StoreNet] where
   proxyLabel = const "addresses"
-  encodeParam net = mapM (addrToText net)
-  parseParam net = mapM (textToAddr net)
+  encodeParam net = mapM (Store.storeAddrToText net)
+  parseParam net = mapM (Store.storeTextToAddr net)
 
 -- | Numbers up to this are heights, and larger numbers times, in a start.
 startLimit :: Integer

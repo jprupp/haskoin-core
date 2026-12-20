@@ -1,4 +1,5 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -53,7 +54,16 @@
 -- sort before confirmed ones. That is the order in which wallets and explorers
 -- want history, so database scans return it directly.
 module Haskoin.Store.Data
-  ( -- * Address Balances
+  ( -- * Network of the store
+    StoreNet,
+    addrToJSON,
+    addrToEncoding,
+    addrFromJSON,
+    storeAddrToText,
+    storeTextToAddr,
+    storeScriptToAddressBS,
+
+    -- * Address Balances
     Balance (..),
     zeroBalance,
     nullBalance,
@@ -523,7 +533,7 @@ instance FromJSON TxRef where
 -- | Address balance information.
 data Balance = Balance
   { -- | address balance
-    address :: !Address,
+    address :: !(Address StoreNet),
     -- | confirmed balance
     confirmed :: !Word64,
     -- | unconfirmed balance
@@ -567,7 +577,7 @@ instance Serialize Balance where
   get = getDirect deserialize
 
 -- | Balance of an address that was never used.
-zeroBalance :: Address -> Balance
+zeroBalance :: Address StoreNet -> Balance
 zeroBalance a =
   Balance
     { address = a,
@@ -619,7 +629,7 @@ nullBalance _ = False
 -- that wrapped around.
 data TokenBalance = TokenBalance
   { -- | address that holds the tokens
-    address :: !Address,
+    address :: !(Address StoreNet),
     -- | category of the tokens
     category :: !TxHash,
     -- | fungible tokens in outputs in blocks that are not being spent
@@ -672,7 +682,7 @@ instance Serialize TokenBalance where
   put x = putDirect (serialize x)
   get = getDirect deserialize
 
-instance MarshalJSON Network TokenBalance where
+instance MarshalJSON (Network StoreNet) TokenBalance where
   marshalValue net b =
     A.object
       [ "address" .= addressValue net b.address,
@@ -728,7 +738,7 @@ instance MarshalJSON Network TokenBalance where
 -- 'Nothing' on the other networks, where the byte 0xef that starts a token
 -- prefix is only an undefined opcode, and for a script field whose prefix is
 -- not valid, which consensus keeps out of the chain.
-scriptTokens :: Network -> ByteString -> Maybe TokenData
+scriptTokens :: Network StoreNet -> ByteString -> Maybe TokenData
 scriptTokens net script
   | isJust net.cashAddrPrefix = either (const Nothing) fst (splitTokenData script)
   | otherwise = Nothing
@@ -736,18 +746,18 @@ scriptTokens net script
 -- | The @token@ field of the JSON of an output: on the Bitcoin Cash networks
 -- only, so that the JSON of the other networks has no such field, and @null@
 -- for an output without tokens.
-tokenPairs :: Network -> ByteString -> [Pair]
+tokenPairs :: Network StoreNet -> ByteString -> [Pair]
 tokenPairs net script
   | isJust net.cashAddrPrefix = ["token" .= scriptTokens net script]
   | otherwise = []
 
 -- | 'tokenPairs' as an encoding.
-tokenSeries :: Network -> ByteString -> A.Series
+tokenSeries :: Network StoreNet -> ByteString -> A.Series
 tokenSeries net script
   | isJust net.cashAddrPrefix = "token" `A.pair` toEncoding (scriptTokens net script)
   | otherwise = mempty
 
-instance MarshalJSON Network Balance where
+instance MarshalJSON (Network StoreNet) Balance where
   marshalValue net b =
     A.object
       [ "address" .= addressValue net b.address,
@@ -790,7 +800,7 @@ data Unspent = Unspent
     -- | output script
     script :: !ByteString,
     -- | address of the output script, if it has one
-    address :: !(Maybe Address)
+    address :: !(Maybe (Address StoreNet))
   }
   deriving (Show, Eq, Ord, Generic, Hashable, NFData)
 
@@ -872,7 +882,7 @@ scriptInputKind s
       Just k -> B.length k == 33 || B.length k == 65
       Nothing -> False
 
-instance MarshalJSON Network Unspent where
+instance MarshalJSON (Network StoreNet) Unspent where
   marshalValue net u =
     A.object $
       [ "address" .= fmap (addressValue net) u.address,
@@ -991,7 +1001,7 @@ instance FromJSON BlockData where
       weight <- o .:? "weight" .!= 0
       return BlockData {header = BlockHeader {..}, ..}
 
-instance MarshalJSON Network BlockData where
+instance MarshalJSON (Network StoreNet) BlockData where
   marshalValue net b =
     A.object $
       [ "hash" .= headerHash b.header,
@@ -1063,12 +1073,12 @@ data StoreInput
         -- | witness stack
         witness :: !WitnessStack,
         -- | address of the output spent, if it has one
-        address :: !(Maybe Address)
+        address :: !(Maybe (Address StoreNet))
       }
   deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
 
 -- | Whether a transaction is a coinbase: it has one input, which spends the null outpoint.
-isCoinbaseTx :: Tx -> Bool
+isCoinbaseTx :: Tx StoreNet -> Bool
 isCoinbaseTx = all ((== nullOutPoint) . (.outpoint)) . (.inputs)
 
 -- | Whether an input is that of a coinbase transaction.
@@ -1076,7 +1086,7 @@ isCoinbase :: StoreInput -> Bool
 isCoinbase StoreCoinbase {} = True
 isCoinbase StoreInput {} = False
 
-instance MarshalJSON Network StoreInput where
+instance MarshalJSON (Network StoreNet) StoreInput where
   marshalValue net StoreInput {..} =
     A.object $
       [ "coinbase" .= False,
@@ -1209,11 +1219,11 @@ data StoreOutput = StoreOutput
     -- | input that spends it, if spent
     spender :: !(Maybe Spender),
     -- | address of the output script, if it has one
-    address :: !(Maybe Address)
+    address :: !(Maybe (Address StoreNet))
   }
   deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
 
-instance MarshalJSON Network StoreOutput where
+instance MarshalJSON (Network StoreNet) StoreOutput where
   marshalValue net o =
     A.object $
       [ "address" .= (addressValue net <$> o.address),
@@ -1274,7 +1284,7 @@ instance Serialize Prev where
   get = getDirect deserialize
 
 -- | Input with information about the output it spends, which is missing for a coinbase.
-toInput :: Network -> TxIn -> Maybe Prev -> WitnessStack -> StoreInput
+toInput :: Network StoreNet -> TxIn -> Maybe Prev -> WitnessStack -> StoreInput
 toInput _ i Nothing w =
   StoreCoinbase
     { outpoint = i.outpoint,
@@ -1290,17 +1300,17 @@ toInput net i (Just p) w =
       pkscript = p.script,
       value = p.value,
       witness = w,
-      address = eitherToMaybe (scriptToAddressBS net p.script)
+      address = eitherToMaybe (storeScriptToAddressBS net p.script)
     }
 
 -- | Output with its address and spender.
-toOutput :: Network -> TxOut -> Maybe Spender -> StoreOutput
+toOutput :: Network StoreNet -> TxOut -> Maybe Spender -> StoreOutput
 toOutput net o s =
   StoreOutput
     { value = o.value,
       script = o.script,
       spender = s,
-      address = eitherToMaybe (scriptToAddressBS net o.script)
+      address = eitherToMaybe (storeScriptToAddressBS net o.script)
     }
 
 -- | Transaction as stored in the database.
@@ -1308,7 +1318,7 @@ data TxData = TxData
   { -- | position in the chain or mempool
     block :: !BlockRef,
     -- | the transaction
-    tx :: !Tx,
+    tx :: !(Tx StoreNet),
     -- | outputs spent by each input, by input index
     prevs :: !(IntMap Prev),
     -- | the transaction was removed, for example by a double spend
@@ -1417,14 +1427,14 @@ txDataFee t =
 -- Cash, for example. The id is the hash of the transaction without its
 -- witness; where it is known, as it is for a transaction read by its id,
 -- 'toTransactionWithId' saves serializing and hashing the transaction.
-toTransaction :: Network -> TxData -> Transaction
+toTransaction :: Network StoreNet -> TxData -> Transaction
 toTransaction net t = toTransactionWithId net (txHash t.tx) t
 
 -- | 'toTransaction' for a transaction whose id is known, given here. It
 -- serializes nothing: the size and the weight are counted from the lengths
 -- of the parts of the transaction (@txSizes@). The id is taken as given, so
 -- it has to be the id of the transaction.
-toTransactionWithId :: Network -> TxHash -> TxData -> Transaction
+toTransactionWithId :: Network StoreNet -> TxHash -> TxData -> Transaction
 toTransactionWithId net txid t =
   Transaction
     { version = t.tx.version,
@@ -1457,7 +1467,7 @@ toTransactionWithId net txid t =
 -- witness, counted from the lengths of its parts as 'serialize' writes
 -- them: the witness, with its marker and flag, only if 'hasWitness', and
 -- one stack for each input.
-txSizes :: Tx -> (Int, Int)
+txSizes :: Tx StoreNet -> (Int, Int)
 txSizes tx = (if hasWitness tx then witless + 2 + witnesses else witless, witless)
   where
     witless =
@@ -1507,7 +1517,7 @@ data Transaction = Transaction
   deriving (Show, Eq, Ord, Generic, Hashable, NFData)
 
 -- | The transaction without the information added by the store.
-transactionData :: Transaction -> Tx
+transactionData :: Transaction -> Tx StoreNet
 transactionData t =
   Tx
     { inputs = map i t.inputs,
@@ -1524,7 +1534,7 @@ transactionData t =
       | all null xs = []
       | otherwise = xs
 
-instance MarshalJSON Network Transaction where
+instance MarshalJSON (Network StoreNet) Transaction where
   marshalValue net t =
     A.object
       [ "txid" .= t.txid,
@@ -1602,7 +1612,7 @@ instance Binary XPubBal where
   put = serialize
   get = deserialize
 
-instance MarshalJSON Network XPubBal where
+instance MarshalJSON (Network StoreNet) XPubBal where
   marshalValue net b =
     A.object
       [ "path" .= b.path,
@@ -1631,7 +1641,7 @@ data XPubUnspent = XPubUnspent
   }
   deriving (Show, Eq, Ord, Generic, NFData)
 
-instance MarshalJSON Network XPubUnspent where
+instance MarshalJSON (Network StoreNet) XPubUnspent where
   marshalValue net u =
     A.object
       [ "unspent" .= marshalValue net u.unspent,
@@ -3651,10 +3661,10 @@ instance FromJSON Event where
 data EventCommand
   = -- | @{"type":"watch","addresses":[...]}@: watch these addresses as
     -- well
-    EventWatch ![Address]
+    EventWatch ![Address StoreNet]
   | -- | @{"type":"unwatch","addresses":[...]}@: stop watching
     -- these addresses
-    EventUnwatch ![Address]
+    EventUnwatch ![Address StoreNet]
   | -- | @{"type":"watch","xpub":"...","derive":"segwit"}@: watch the
     -- addresses of this key as well, those in use and the gap after them,
     -- which moves on as they get used; @derive@ may be left out for legacy
@@ -3689,7 +3699,7 @@ filterElement d
 
 -- | The text of an address and that of an extended public key depend on the
 -- network.
-instance MarshalJSON Network EventCommand where
+instance MarshalJSON (Network StoreNet) EventCommand where
   marshalValue net = \case
     EventWatch as -> addresses "watch" as
     EventUnwatch as -> addresses "unwatch" as
@@ -4101,7 +4111,7 @@ data BinfoMultiAddr = BinfoMultiAddr
   }
   deriving (Eq, Show, Generic, NFData)
 
-instance MarshalJSON Network BinfoMultiAddr where
+instance MarshalJSON (Network StoreNet) BinfoMultiAddr where
   marshalValue net' m =
     A.object $
       [ "addresses" .= map (marshalValue net) m.addresses,
@@ -4146,10 +4156,8 @@ instance MarshalJSON Network BinfoMultiAddr where
 -- The chain decides, so that the test networks and regtest of Bitcoin Cash
 -- write the legacy form as mainnet does. An address with no Base58 form (a
 -- P2SH32 or a token-aware address) is @null@.
-binfoAddressNetwork :: Bool -> Network -> Network
-binfoAddressNetwork cashAddr net
-  | net.chain == BitcoinCash && not cashAddr = net {cashAddrPrefix = Nothing}
-  | otherwise = net
+binfoAddressNetwork :: Bool -> Network StoreNet -> Network StoreNet
+binfoAddressNetwork _ net = net
 
 -- | Response of @\/blockchain\/rawaddr\/:addr@.
 data BinfoRawAddr = BinfoRawAddr
@@ -4170,7 +4178,7 @@ data BinfoRawAddr = BinfoRawAddr
   }
   deriving (Eq, Show, Generic, NFData)
 
-instance MarshalJSON Network BinfoRawAddr where
+instance MarshalJSON (Network StoreNet) BinfoRawAddr where
   marshalValue net r =
     A.object
       [ "hash160" .= h160,
@@ -4267,7 +4275,7 @@ data BinfoBalance
   = -- | balance of an address
     BinfoAddrBalance
       { -- | the address
-        address :: !Address,
+        address :: !(Address StoreNet),
         -- | number of transactions
         txs :: !Word64,
         -- | total received in satoshi
@@ -4296,7 +4304,7 @@ data BinfoBalance
       }
   deriving (Eq, Show, Generic, NFData)
 
-instance MarshalJSON Network BinfoBalance where
+instance MarshalJSON (Network StoreNet) BinfoBalance where
   marshalValue net b@BinfoAddrBalance {} =
     A.object
       [ "address" .= addressValue net b.address,
@@ -4357,7 +4365,7 @@ instance MarshalJSON Network BinfoBalance where
           "total_sent" `A.pair` A.word64 b.sent
         ]
 
-instance MarshalJSON Network [BinfoBalance] where
+instance MarshalJSON (Network StoreNet) [BinfoBalance] where
   marshalValue net addrs =
     toJSON $ map (marshalValue net) addrs
   marshalEncoding net =
@@ -4442,7 +4450,7 @@ data BinfoUnspent = BinfoUnspent
   }
   deriving (Eq, Show, Generic, NFData)
 
-instance MarshalJSON Network BinfoUnspent where
+instance MarshalJSON (Network StoreNet) BinfoUnspent where
   marshalValue net u =
     A.object $
       [ "tx_hash_big_endian" .= u.txid,
@@ -4488,7 +4496,7 @@ newtype BinfoUnspents = BinfoUnspents [BinfoUnspent]
   deriving stock (Eq, Show, Generic)
   deriving anyclass (NFData)
 
-instance MarshalJSON Network BinfoUnspents where
+instance MarshalJSON (Network StoreNet) BinfoUnspents where
   marshalValue net (BinfoUnspents us) =
     A.object
       [ "notice" .= T.empty,
@@ -4571,7 +4579,7 @@ binfoBlockHead b =
 binfoBlockWithTxs :: [BinfoTx] -> BinfoBlock -> BinfoBlock
 binfoBlockWithTxs t BinfoBlock {txs = _, ..} = BinfoBlock {txs = t, ..}
 
-instance MarshalJSON Network BinfoBlock where
+instance MarshalJSON (Network StoreNet) BinfoBlock where
   marshalValue net b =
     A.object
       [ "hash" .= b.hash,
@@ -4615,7 +4623,7 @@ instance MarshalJSON Network BinfoBlock where
       txs <- o .: "tx" >>= mapM (unmarshalValue net)
       return BinfoBlock {..}
 
-instance MarshalJSON Network [BinfoBlock] where
+instance MarshalJSON (Network StoreNet) [BinfoBlock] where
   marshalValue net blocks =
     A.object ["blocks" .= map (marshalValue net) blocks]
 
@@ -4672,7 +4680,7 @@ data BinfoTx = BinfoTx
   }
   deriving (Eq, Show, Generic, NFData)
 
-instance MarshalJSON Network BinfoTx where
+instance MarshalJSON (Network StoreNet) BinfoTx where
   marshalValue net t =
     A.object $
       [ "hash" .= t.txid,
@@ -4755,7 +4763,7 @@ instance MarshalJSON Network BinfoTx where
     let balance = (,) <$> res <*> bal
     return BinfoTx {..}
 
-instance MarshalJSON Network [BinfoTx] where
+instance MarshalJSON (Network StoreNet) [BinfoTx] where
   marshalValue net txs =
     toJSON $ map (marshalValue net) txs
   marshalEncoding net =
@@ -4779,7 +4787,7 @@ data BinfoTxInput = BinfoTxInput
   }
   deriving (Eq, Show, Generic, NFData)
 
-instance MarshalJSON Network BinfoTxInput where
+instance MarshalJSON (Network StoreNet) BinfoTxInput where
   marshalValue net i =
     A.object
       [ "sequence" .= i.sequence,
@@ -4831,13 +4839,13 @@ data BinfoTxOutput = BinfoTxOutput
     -- | inputs that spend it
     spenders :: ![BinfoSpender],
     -- | address of the output script, if it has one
-    address :: !(Maybe Address),
+    address :: !(Maybe (Address StoreNet)),
     -- | xpub and path of its address, if it belongs to an xpub requested
     xpub :: !(Maybe BinfoXPubPath)
   }
   deriving (Eq, Show, Generic, NFData)
 
-instance MarshalJSON Network BinfoTxOutput where
+instance MarshalJSON (Network StoreNet) BinfoTxOutput where
   marshalValue net o =
     A.object $
       [ "type" .= o.typ,
@@ -4940,7 +4948,7 @@ instance Ord BinfoXPubPath where
           b.key.key.get
         )
 
-instance MarshalJSON Network BinfoXPubPath where
+instance MarshalJSON (Network StoreNet) BinfoXPubPath where
   marshalValue net p =
     A.object
       [ "m" .= marshalValue net p.key,
@@ -5315,7 +5323,7 @@ instance FromJSON BinfoSymbol where
 
 -- | Balances of addresses and xpubs in the Blockchain.info format.
 toBinfoAddrs ::
-  HashMap Address Balance ->
+  HashMap (Address StoreNet) Balance ->
   HashMap XPubSpec [XPubBal] ->
   HashMap XPubSpec Word64 ->
   [BinfoBalance]
@@ -5366,7 +5374,7 @@ toBinfoTxSimple numtxid =
 -- | Inputs of a transaction in the Blockchain.info format.
 toBinfoTxInputs ::
   Bool ->
-  HashMap Address (Maybe BinfoXPubPath) ->
+  HashMap (Address StoreNet) (Maybe BinfoXPubPath) ->
   Transaction ->
   [BinfoTxInput]
 toBinfoTxInputs numtxid abook t =
@@ -5404,7 +5412,7 @@ transactionHeight Transaction {block = BlockRef h _} = Just h
 -- balance after the transaction.
 toBinfoTx ::
   Bool ->
-  HashMap Address (Maybe BinfoXPubPath) ->
+  HashMap (Address StoreNet) (Maybe BinfoXPubPath) ->
   Bool ->
   Int64 ->
   Transaction ->
@@ -5442,7 +5450,7 @@ toBinfoTx numtxid abook prune bal t =
     simple = HashMap.null abook && bal == 0
 
 -- | Net change that a transaction makes to the balance of a set of addresses.
-getTxResult :: HashSet Address -> Transaction -> Int64
+getTxResult :: HashSet (Address StoreNet) -> Transaction -> Int64
 getTxResult aset t =
   inputSum + outputSum
   where
@@ -5468,7 +5476,7 @@ getTxResult aset t =
 -- | Output in the Blockchain.info format, or 'Nothing' if it is pruned.
 toBinfoTxOutput ::
   Bool ->
-  HashMap Address (Maybe BinfoXPubPath) ->
+  HashMap (Address StoreNet) (Maybe BinfoXPubPath) ->
   Bool ->
   Transaction ->
   Word32 ->
@@ -5504,7 +5512,7 @@ toBinfoSpender numtxid s =
 -- | Output spent by an input, in the Blockchain.info format.
 inputToBinfoTxOutput ::
   Bool ->
-  HashMap Address (Maybe BinfoXPubPath) ->
+  HashMap (Address StoreNet) (Maybe BinfoXPubPath) ->
   Transaction ->
   Word32 ->
   StoreInput ->
@@ -5541,20 +5549,20 @@ inputToBinfoTxOutput numtxid abook t n i =
 -- | Address or xpub in a Blockchain.info request.
 data BinfoAddr
   = -- | an address
-    BinfoAddr !Address
+    BinfoAddr !(Address StoreNet)
   | -- | an xpub
     BinfoXpub !XPubKey
   deriving (Eq, Show, Generic, Hashable, NFData)
 
 -- | Parse addresses and xpubs separated by pipes or commas. Returns 'Nothing' if any is invalid.
-parseBinfoAddr :: Network -> Text -> Maybe [BinfoAddr]
+parseBinfoAddr :: Network StoreNet -> Text -> Maybe [BinfoAddr]
 parseBinfoAddr _net "" = Just []
 parseBinfoAddr net s =
   mapM f $
     concatMap (filter (not . T.null) . T.splitOn ",") (T.splitOn "|" s)
   where
     f x =
-      BinfoAddr <$> textToAddr net x
+      BinfoAddr <$> storeTextToAddr net x
         <|> BinfoXpub <$> xPubImport net x
 
 -- | Block header with its transactions in the Blockchain.info format.
@@ -5606,7 +5614,7 @@ newtype BinfoMempool = BinfoMempool {get :: [BinfoTx]}
   deriving stock (Eq, Show, Generic)
   deriving anyclass (NFData)
 
-instance MarshalJSON Network BinfoMempool where
+instance MarshalJSON (Network StoreNet) BinfoMempool where
   marshalValue net (BinfoMempool txs) =
     A.object ["txs" .= map (marshalValue net) txs]
 
@@ -5617,6 +5625,38 @@ instance MarshalJSON Network BinfoMempool where
     A.withObject "BinfoMempool" $ \o ->
       BinfoMempool <$> (mapM (unmarshalValue net) =<< o .: "txs")
 
+-- | The network that the types of the store are of. Pinned for the
+-- prototype of the networks in the types: the store serves one network at
+-- a time and should take it as a type parameter of its types.
+type StoreNet = 'Btc
+
+-- | The JSON of an address, as before the networks went into the types.
+addrToJSON :: Network StoreNet -> Address StoreNet -> Maybe Value
+addrToJSON _ = Just . toJSON
+
+-- | The JSON encoding of an address, as before the networks went into the
+-- types.
+addrToEncoding :: Network StoreNet -> Address StoreNet -> Maybe A.Encoding
+addrToEncoding _ = Just . toEncoding
+
+-- | Read an address from JSON, as before the networks went into the types.
+addrFromJSON :: Network StoreNet -> Value -> Parser (Address StoreNet)
+addrFromJSON _ = parseJSON
+
+-- | The text of an address, as before the networks went into the types.
+storeAddrToText :: Network StoreNet -> Address StoreNet -> Maybe Text
+storeAddrToText _ = Just . addrToText
+
+-- | Read an address from its text, as before the networks went into the
+-- types.
+storeTextToAddr :: Network StoreNet -> Text -> Maybe (Address StoreNet)
+storeTextToAddr _ = textToAddr
+
+-- | The address of an output script, as before the networks went into the
+-- types.
+storeScriptToAddressBS :: Network StoreNet -> ByteString -> Either String (Address StoreNet)
+storeScriptToAddressBS _ = scriptToAddressBS
+
 -- | The JSON of an address that the API writes in a field that must have
 -- one: its text on the network, or @null@ for an address that has none there.
 --
@@ -5626,10 +5666,10 @@ instance MarshalJSON Network BinfoMempool where
 -- thing the optional fields write for an output without an address, and it
 -- does not read back as an address, so the mistake shows where the JSON is
 -- read, and no wrong text goes out.
-addressValue :: Network -> Address -> Value
+addressValue :: Network StoreNet -> Address StoreNet -> Value
 addressValue net = fromMaybe Null . addrToJSON net
 
 -- | 'addressValue' as an aeson 'A.Encoding', which writes the same bytes as
 -- the 'Value' does.
-addressEncoding :: Network -> Address -> A.Encoding
+addressEncoding :: Network StoreNet -> Address StoreNet -> A.Encoding
 addressEncoding net = fromMaybe A.null_ . addrToEncoding net

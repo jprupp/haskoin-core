@@ -110,14 +110,21 @@ import Data.List.NonEmpty qualified as NE
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
-import Haskoin.Address (Address, addrToText, pubKeyAddr, textToAddr)
+import Haskoin.Address (Address, pubKeyAddr)
 import Haskoin.Block (BlockHash, BlockHeader (..), blockHashToHex, headerHash, hexToBlockHash)
 import Haskoin.Crypto.Keys (PublicKey, XPubKey, deriveXPubKey, makeXPrvKey, xPubExport, xPubImport)
 import Haskoin.Network.Constants (btc)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Script (ScriptOutput (..), decodeOutput)
 import Haskoin.Store.Api.Json (base58Pattern)
-import Haskoin.Store.Data (DeriveType (..), deriveTypeToText, textToDeriveType)
+import Haskoin.Store.Data
+  ( DeriveType (..),
+    StoreNet,
+    deriveTypeToText,
+    storeAddrToText,
+    storeTextToAddr,
+    textToDeriveType,
+  )
 import Haskoin.Store.WebCommon
   ( HeightParam (..),
     HeightsParam (..),
@@ -210,16 +217,16 @@ txHashesCodec :: Codec [TxHash]
 txHashesCodec = commaList txHashCodec
 
 -- | An address of the network (@address@), in its text form there:
--- CashAddr on Bitcoin Cash, Base58 or Bech32 on Bitcoin, as 'textToAddr'
--- reads and 'addrToText' writes. An address that has no text form on the
--- network is refused. Its schema has no pattern: 'textToAddr' also reads
+-- CashAddr on Bitcoin Cash, Base58 or Bech32 on Bitcoin, as 'Haskoin.Address.textToAddr'
+-- reads and 'Haskoin.Address.addrToText' writes. An address that has no text form on the
+-- network is refused. Its schema has no pattern: 'Haskoin.Address.textToAddr' also reads
 -- forms that the store never writes, such as CashAddr in capitals.
-addressCodec :: Network -> Codec Address
+addressCodec :: Network StoreNet -> Codec (Address StoreNet)
 addressCodec net =
   Codec
     { name = "Address",
       schema = described ("An address of " <> T.pack net.name <> ", in its text form there") string,
-      parse = \t -> single t (maybe (Left "not an address of the network") Right (textToAddr net t)),
+      parse = \t -> single t (maybe (Left "not an address of the network") Right (storeTextToAddr net t)),
       render = either id id . text,
       refuse = either Just (const Nothing) . text,
       examples = []
@@ -228,16 +235,16 @@ addressCodec net =
     -- the text of an address, or why there is none; the render of a refused
     -- address writes the reason, which no client sends, since it asks
     -- 'refuse' first
-    text a = maybe (Left ("the address has no text form on " <> T.pack net.name)) Right (addrToText net a)
+    text a = maybe (Left ("the address has no text form on " <> T.pack net.name)) Right (storeAddrToText net a)
 
 -- | Addresses of the network separated by commas (@addresses@).
-addressesCodec :: Network -> Codec [Address]
+addressesCodec :: Network StoreNet -> Codec [Address StoreNet]
 addressesCodec = commaList . addressCodec
 
 -- | An extended public key (@xpub@), exported for the network as BIP 32
 -- says ('xPubExport'), and read back with 'xPubImport', which refuses white
 -- space around it.
-xPubCodec :: Network -> Codec XPubKey
+xPubCodec :: Network StoreNet -> Codec XPubKey
 xPubCodec net =
   Codec
     { name = "XPubKey",
@@ -254,7 +261,7 @@ xPubCodec net =
 -- @taproot@. On a network without SegWit only the legacy type is read, and
 -- another is refused, as 'Haskoin.Store.WebCommon.encodeParam' refuses it:
 -- Taproot is a version of SegWit, and such a network has neither.
-deriveCodec :: Network -> Codec DeriveType
+deriveCodec :: Network StoreNet -> Codec DeriveType
 deriveCodec net =
   Codec
     { name = "DeriveType",
@@ -364,17 +371,17 @@ timeCodec =
 
 -- | The hash of the genesis block of a network (@block@), which every store
 -- of the network has.
-exampleBlockHash :: Network -> BlockHash
+exampleBlockHash :: Network StoreNet -> BlockHash
 exampleBlockHash net = headerHash net.genesisHeader
 
 -- | The id of the only transaction of the genesis block of a network (@txid@),
 -- the Merkle root of the block.
-exampleTxHash :: Network -> TxHash
+exampleTxHash :: Network StoreNet -> TxHash
 exampleTxHash net = txHash net.genesisTx
 
 -- | The time of the genesis block of a network (@time@): the block at or
 -- before it is the genesis block.
-exampleTime :: Network -> Word64
+exampleTime :: Network StoreNet -> Word64
 exampleTime net = fromIntegral net.genesisHeader.timestamp
 
 -- | The public key that the genesis block of Bitcoin pays (@04678afd...@),
@@ -389,7 +396,7 @@ examplePublicKey =
 -- | The address that pays to the hash of 'examplePublicKey' (@address@),
 -- which every network writes: in Base58 on Bitcoin, in CashAddr on Bitcoin
 -- Cash.
-exampleAddress :: Address
+exampleAddress :: Address StoreNet
 exampleAddress = pubKeyAddr examplePublicKey
 
 -- | The master public key of the first test vector of BIP 32 (@xpub@), made

@@ -184,6 +184,7 @@ import Haskoin.Store.Data
     ServiceHealth,
     Spender,
     StoreInput,
+    StoreNet,
     StoreOutput,
     TokenBalance,
     Transaction,
@@ -355,7 +356,7 @@ tokenDataSchema =
 
 -- | The field @token@ of an output on the networks of Bitcoin Cash, of the
 -- schema given; nothing on the others, where it is not written.
-tokenField :: Network -> Schema -> [Field]
+tokenField :: Network StoreNet -> Schema -> [Field]
 tokenField net s = [field "token" s | isJust net.cashAddrPrefix]
 
 ------------------
@@ -368,7 +369,7 @@ instances :: (A.ToJSON a, A.FromJSON a) => Text -> Schema -> Json a
 instances = aeson
 
 -- | A codec of the 'MarshalJSON' functions of a type, for a network.
-marshalled :: (MarshalJSON Network a) => Text -> Schema -> Network -> Json a
+marshalled :: (MarshalJSON (Network StoreNet) a) => Text -> Schema -> Network StoreNet -> Json a
 marshalled n s net = jsonOf n s (marshalEncoding net) (unmarshalValue net)
 
 -- | A transaction id alone, as in the list of @\/mempool@.
@@ -441,7 +442,7 @@ txRefJson = instances "TxRef" (object [field "txid" txHashSchema, field "block" 
 
 -- | A block, with its header and what the store adds; @weight@ only on a
 -- network with SegWit.
-blockDataJson :: Network -> Json BlockData
+blockDataJson :: Network StoreNet -> Json BlockData
 blockDataJson net =
   marshalled "BlockData" schema net
   where
@@ -467,7 +468,7 @@ blockDataJson net =
 
 -- | An input, with the output it spends; that of a coinbase has @null@ for
 -- what it does not spend.
-storeInputJson :: Network -> Json StoreInput
+storeInputJson :: Network StoreNet -> Json StoreInput
 storeInputJson net =
   marshalled "StoreInput" schema net
   where
@@ -505,7 +506,7 @@ spenderJson = instances "Spender" (object [field "txid" txHashSchema, field "inp
 
 -- | An output, with its address and its spender: @spender@ is @null@
 -- exactly when @spent@ is false.
-storeOutputJson :: Network -> Json StoreOutput
+storeOutputJson :: Network StoreNet -> Json StoreOutput
 storeOutputJson net =
   marshalled "StoreOutput" schema net
   where
@@ -525,7 +526,7 @@ storeOutputJson net =
           <> tokenField net (nullable tokenDataSchema)
 
 -- | A transaction, with its inputs, outputs, place and fee.
-transactionJson :: Network -> Json Transaction
+transactionJson :: Network StoreNet -> Json Transaction
 transactionJson net =
   marshalled "Transaction" schema net
   where
@@ -550,7 +551,7 @@ transactionJson net =
 -----------------------------------
 
 -- | The balance of an address.
-balanceJson :: Network -> Json Balance
+balanceJson :: Network StoreNet -> Json Balance
 balanceJson =
   marshalled "Balance" $
     object
@@ -564,7 +565,7 @@ balanceJson =
 
 -- | The tokens of a category that an address holds; amounts of fungible
 -- tokens are strings of digits.
-tokenBalanceJson :: Network -> Json TokenBalance
+tokenBalanceJson :: Network StoreNet -> Json TokenBalance
 tokenBalanceJson =
   marshalled "TokenBalance" $
     object
@@ -579,7 +580,7 @@ tokenBalanceJson =
       ]
 
 -- | An unspent output.
-unspentJson :: Network -> Json Unspent
+unspentJson :: Network StoreNet -> Json Unspent
 unspentJson net =
   marshalled "Unspent" schema net
   where
@@ -603,12 +604,12 @@ pathSchema :: Schema
 pathSchema = described "The path below the key: the chain (0 external, 1 change), then the index" (array word32Schema)
 
 -- | The balance of an address of an extended public key.
-xPubBalJson :: Network -> Json XPubBal
+xPubBalJson :: Network StoreNet -> Json XPubBal
 xPubBalJson net =
   marshalled "XPubBal" (object [field "path" pathSchema, field "balance" (balanceJson net).schema]) net
 
 -- | An unspent output of an address of an extended public key.
-xPubUnspentJson :: Network -> Json XPubUnspent
+xPubUnspentJson :: Network StoreNet -> Json XPubUnspent
 xPubUnspentJson net =
   marshalled "XPubUnspent" (object [field "unspent" (unspentJson net).schema, field "path" pathSchema]) net
 
@@ -988,7 +989,7 @@ eventJson =
   instances "Event" (object [field "type" (enum ["tx", "block"]), field "id" hashSchema])
 
 -- | A command that a client sends over the WebSocket at @\/events@.
-eventCommandJson :: Network -> Json EventCommand
+eventCommandJson :: Network StoreNet -> Json EventCommand
 eventCommandJson =
   marshalled "EventCommand" $
     anyOf

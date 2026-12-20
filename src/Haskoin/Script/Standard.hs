@@ -564,7 +564,7 @@ data ScriptInput
 
 -- | The signature that a script element stands for: an empty push is
 -- 'TxSignatureEmpty', any other push must decode as a signature.
-sigOp :: Network -> ScriptOp -> Maybe TxSignature
+sigOp :: Network n -> ScriptOp -> Maybe TxSignature
 sigOp net op = do
   bs <- pushOpData op
   if B.null bs
@@ -575,7 +575,7 @@ sigOp net op = do
 -- the output it spends is not known. A single empty push is read as a
 -- 'SpendPK' with an empty signature, although it is also the form of a
 -- 'SpendMulSig' without signatures.
-decodeSimpleInput :: Network -> Script -> Either String SimpleInput
+decodeSimpleInput :: Network n -> Script -> Either String SimpleInput
 decodeSimpleInput net (Script ops) =
   maybeToEither errMsg $ matchPK ops <|> matchPKHash ops <|> matchMulSig ops
   where
@@ -594,7 +594,7 @@ decodeSimpleInput net (Script ops) =
 -- 'PayPKHash', and @OP_0@ followed by the signatures, possibly none, for
 -- 'PayMulSig'. Other redeem scripts have no standard input.
 decodeSimpleInputFor ::
-  Network -> RedeemScript -> [ScriptOp] -> Maybe SimpleInput
+  Network n -> RedeemScript -> [ScriptOp] -> Maybe SimpleInput
 decodeSimpleInputFor net rdm ops = case (rdm, ops) of
   (PayPK _, [op]) -> SpendPK <$> f op
   (PayPKHash _, [op, OP_PUSHDATA pub _]) ->
@@ -633,7 +633,7 @@ decodeSimpleInputFor net rdm ops = case (rdm, ops) of
 --   the only element of the script. BIP 141 makes any other form invalid by
 --   consensus: "the scriptSig must be exactly a push of the BIP16
 --   redeemScript".
-decodeInput :: Network -> Script -> Either String ScriptInput
+decodeInput :: Network n -> Script -> Either String ScriptInput
 decodeInput net s@(Script ops) =
   maybeToEither errMsg $ matchSimpleInput <|> matchPayScriptHash
   where
@@ -661,7 +661,7 @@ decodeInput net s@(Script ops) =
       return (NestedWitnessInput rdm)
     errMsg = "decodeInput: Could not decode script input"
 
-instance Marshal Network ScriptInput where
+instance Marshal (Network n) ScriptInput where
   marshalGet net =
     deserialize >>= either fail return . decodeInput net
 
@@ -669,7 +669,7 @@ instance Marshal Network ScriptInput where
     serialize . encodeInput net
 
 -- | Encode a standard input into a script.
-encodeInput :: Network -> ScriptInput -> Script
+encodeInput :: Network n -> ScriptInput -> Script
 encodeInput net s = case s of
   RegularInput ri -> encodeSimpleInput net ri
   ScriptHashInput i o ->
@@ -678,7 +678,7 @@ encodeInput net s = case s of
     Script [opPushData $ encodeSerial o]
 
 -- | Encode a standard 'SimpleInput' into opcodes as an input t'Script'.
-encodeSimpleInput :: Network -> SimpleInput -> Script
+encodeSimpleInput :: Network n -> SimpleInput -> Script
 encodeSimpleInput net s =
   Script $
     case s of

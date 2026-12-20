@@ -2,6 +2,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -69,14 +70,15 @@ import Data.Aeson qualified as A
 import Data.ByteString.Lazy qualified as L
 import Data.Char (isDigit)
 import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Proxy (Proxy)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Haskoin.Address (addrToText, textToAddr)
-import Haskoin.Network.Constants (allNets)
+import Haskoin.Address (Address (..), textToAddr)
+import Haskoin.Network.Constants (KnownNetwork (..), allNets, withNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Errors (ApiError (..), storeErrors)
-import Haskoin.Store.Data (Except (..))
+import Haskoin.Store.Data (Except (..), StoreNet, storeAddrToText)
 import Network.HTTP.Types (mkStatus, status200)
 import Warpy.Codec (Codec)
 import Warpy.Endpoint (Endpoint (..), ErrorSample (..), documentError, exampleAnswers)
@@ -194,8 +196,9 @@ answerOf e (st, body) = case (readIt text, [x | Right x <- map readIt others]) o
   where
     (contentType, text) = either ("text/plain; charset=utf-8",) ("application/json",) body
     others = case body of
-      Right _ -> [t | n <- allNets, Just t <- [translated n text]]
-      Left _ -> [t | n <- allNets, let t = translateAddress n text, t /= text]
+      -- The store's network is pinned ('StoreNet'): one network to translate to.
+      Right _ -> [t | n <- [network], Just t <- [translated n text]]
+      Left _ -> [t | n <- [network], let t = translateAddress n text, t /= text]
     readIt t =
       case e.response.receive (mkStatus st "") (Just contentType) (L.fromStrict (TE.encodeUtf8 t)) of
         Nothing -> Left (T.pack (show st) <> ": not an answer of the endpoint")
@@ -205,7 +208,7 @@ answerOf e (st, body) = case (readIt text, [x | Right x <- map readIt others]) o
 -- | A JSON text with its addresses written for a network, or 'Nothing' if
 -- it holds none to change. The examples of the store's documentation have
 -- the addresses of Bitcoin Cash, and of its test networks.
-translated :: Network -> Text -> Maybe Text
+translated :: Network StoreNet -> Text -> Maybe Text
 translated n t = do
   v <- A.decode (L.fromStrict (TE.encodeUtf8 t))
   let w = strings (translateAddress n) v
@@ -220,10 +223,20 @@ translated n t = do
 -- | A string that is an address of a network, written as another network
 -- writes it; any other string as it is. The pieces of a list separated by commas
 -- are each tried, as the store's parameters of lists are.
-translateAddress :: Network -> Text -> Text
+translateAddress :: Network StoreNet -> Text -> Text
 translateAddress n = T.intercalate "," . map one . T.splitOn ","
   where
-    one s = fromMaybe s (listToMaybe [a | m <- allNets, Just a <- [textToAddr m s]] >>= addrToText n)
+    one s = fromMaybe s (listToMaybe [a | m <- allNets, Just a <- [withNetwork m (\p -> moved p s)]])
+    -- An address of network m, written for the store's network. Only the
+    -- kinds that every network has move: the others are of one chain.
+    moved :: forall m. (KnownNetwork m) => Proxy m -> Text -> Maybe Text
+    moved _ s = do
+      a <- textToAddr s :: Maybe (Address m)
+      b <- case a of
+        PubKeyAddress h -> Just (PubKeyAddress h)
+        ScriptAddress h -> Just (ScriptAddress h)
+        _ -> Nothing
+      storeAddrToText n b
 
 -- | A text of the documentation, from the lines of its source. The source is
 -- wrapped to stay under 120 columns, but the text goes to the reader's

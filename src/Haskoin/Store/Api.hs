@@ -58,13 +58,14 @@ import Haskoin.Store.Api.Health (getDbStats, getHealth)
 import Haskoin.Store.Api.Mempool (getDsProof, getDsProofs, getMempool)
 import Haskoin.Store.Api.Transactions
 import Haskoin.Store.Api.XPubs
+import Haskoin.Store.Data (StoreNet)
 import Warpy.OpenApi (Described, document, documentSocket, openApi)
 import Warpy.Tree (Tree)
 
 -- | Every endpoint of the API, for the documentation, in the order of the
 -- store's documentation: the native API, then, unless it is turned off,
 -- that of Blockchain.info.
-storeApi :: Network -> ApiLimits -> Bool -> [Described]
+storeApi :: Network StoreNet -> ApiLimits -> Bool -> [Described]
 storeApi net lims binfo =
   [ document getHealth,
     document (getAddrTxs net lims),
@@ -115,5 +116,5 @@ storeApi net lims binfo =
     <> [document getDbStats]
 
 -- | The OpenAPI file of the API, or what is wrong with it.
-storeOpenApi :: Network -> ApiLimits -> Bool -> Either [Text] Tree
+storeOpenApi :: Network StoreNet -> ApiLimits -> Bool -> Either [Text] Tree
 storeOpenApi net lims binfo = openApi storeInfo storeErrors (storeApi net lims binfo)

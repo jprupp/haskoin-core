@@ -33,7 +33,7 @@
 --
 -- The switch is not at a height that is known in advance. The block that
 -- activates it, called @H_a@ here and in the specification, is the first
--- whose median time past is at or after 'fasterBlocksTime': that block
+-- whose median time past is at or after @fasterBlocksTime@: that block
 -- is still one of ten minutes, and the blocks after it are of one minute.
 -- So its height depends on the times of the blocks, and may differ from
 -- one branch of the chain to another until the chain is buried deep
@@ -94,7 +94,7 @@ medianTimePast times = NE.sort times NE.!! (length times `div` 2)
 
 -- | The height of the block that activated the one-minute blocks of the
 -- chain that ends at a block, @H_a@: the first whose median time past is at
--- or after 'fasterBlocksTime'. 'Nothing' if no block of that chain has
+-- or after @fasterBlocksTime@. 'Nothing' if no block of that chain has
 -- reached it yet, and on a network without the upgrade, without a read.
 --
 -- The function given reads the time of the block of the chain at a height,
@@ -107,7 +107,7 @@ medianTimePast times = NE.sort times NE.!! (length times `div` 2)
 --
 -- The answer is that of the chain given, and only of it: a branch that
 -- left the chain before @H_a@ may have switched at another height.
-fasterBlocksHeight :: (Monad m) => Network -> (BlockHeight -> m Word32) -> BlockHeight -> m (Maybe BlockHeight)
+fasterBlocksHeight :: (Monad m) => Network n -> (BlockHeight -> m Word32) -> BlockHeight -> m (Maybe BlockHeight)
 fasterBlocksHeight net timeAt tip = case net.fasterBlocksTime of
   Nothing -> pure Nothing
   Just time -> do
@@ -128,17 +128,17 @@ fasterBlocksHeight net timeAt tip = case net.fasterBlocksTime of
 -- The one rule of the module, which the network decides: a height given on a
 -- network without the upgrade is ignored, for that network has no other
 -- answer.
-switchOf :: Network -> Maybe BlockHeight -> Maybe BlockHeight
+switchOf :: Network n -> Maybe BlockHeight -> Maybe BlockHeight
 switchOf net activation = net.fasterBlocksTime >> activation
 
 -- | The target time of the block at a height, in seconds, on a chain that
 -- switched at the height given ('fasterBlocksHeight'): 600 up to that block,
 -- and 60 after it. 600 for the genesis block, for every block when the
 -- chain has not switched, and on a network without the upgrade
--- ('fasterBlocksTime' is 'Nothing'), where the height given is ignored.
+-- (@fasterBlocksTime@ is 'Nothing'), where the height given is ignored.
 -- @GetBlockIntervalTime@ of the specification; the interval of the block
 -- after a tip, which a node mines next, is that of the height after it.
-blockInterval :: Network -> Maybe BlockHeight -> BlockHeight -> Word32
+blockInterval :: Network n -> Maybe BlockHeight -> BlockHeight -> Word32
 blockInterval net activation height = case switchOf net activation of
   Just a | height > a -> 60
   _ -> 600
@@ -149,7 +149,7 @@ blockInterval net activation height = case switchOf net activation of
 -- genesis block, @600 * height@ on a chain that has not switched and on a
 -- network without the upgrade, where the height given is ignored.
 -- @HeightToTick@ of the specification.
-blockTicks :: Network -> Maybe BlockHeight -> BlockHeight -> Word64
+blockTicks :: Network n -> Maybe BlockHeight -> BlockHeight -> Word64
 blockTicks net activation height = case switchOf net activation of
   Just a | height > a -> 600 * fromIntegral a + 60 * fromIntegral (height - a)
   _ -> 600 * fromIntegral height
@@ -162,7 +162,7 @@ blockTicks net activation height = case switchOf net activation of
 -- halving. Fifty coins are halved, then scaled to the target time, in that
 -- order, as the specification fixes it: a block of one minute is worth a
 -- tenth of a block of ten minutes, rounded down. Nothing after 64 halvings.
-tickSubsidy :: Network -> Word64 -> Word32 -> Word64
+tickSubsidy :: Network n -> Word64 -> Word32 -> Word64
 tickSubsidy net tick interval
   | halvings >= 64 = 0
   | otherwise = (5000000000 `shiftR` fromIntegral halvings) * fromIntegral interval `div` 600
@@ -175,8 +175,8 @@ tickSubsidy net tick interval
 -- not switched, and on Bitcoin, it is 50 coins halved every 'halvingInterval'
 -- blocks, and nothing after 64 halvings, as @GetBlockSubsidy@ of Bitcoin Core
 -- computes it. The network decides: on one without the upgrade
--- ('fasterBlocksTime' is 'Nothing') the activation height given is ignored,
+-- (@fasterBlocksTime@ is 'Nothing') the activation height given is ignored,
 -- for that network has no other subsidy.
-blockSubsidy :: Network -> Maybe BlockHeight -> BlockHeight -> Word64
+blockSubsidy :: Network n -> Maybe BlockHeight -> BlockHeight -> Word64
 blockSubsidy net activation height =
   tickSubsidy net (blockTicks net activation height) (blockInterval net activation height)

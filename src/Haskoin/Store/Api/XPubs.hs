@@ -43,7 +43,7 @@ import Haskoin.Store.Api.Json
     xPubSummaryJson,
     xPubUnspentJson,
   )
-import Haskoin.Store.Data (DeriveType (..), Transaction, TxRef, XPubBal, XPubSummary, XPubUnspent)
+import Haskoin.Store.Data (DeriveType (..), StoreNet, Transaction, TxRef, XPubBal, XPubSummary, XPubUnspent)
 import Haskoin.Store.WebCommon
 import Warpy.Endpoint (Endpoint, get)
 import Warpy.Request (Request, capture, defaulted, segment, within)
@@ -51,7 +51,7 @@ import Warpy.Stream (Stream)
 
 -- | @GET \/xpub\/:xpub@: what the addresses of an extended public key have
 -- received, sent and hold, and how far they are used.
-getXPub :: Network -> Endpoint GetXPub XPubSummary
+getXPub :: Network StoreNet -> Endpoint GetXPub XPubSummary
 getXPub net =
   documented getXPubSummaryDoc $
     get
@@ -66,7 +66,7 @@ getXPub net =
 
 -- | @GET \/xpub\/:xpub\/transactions@: the transactions of the addresses
 -- of an extended public key.
-getXPubTxs :: Network -> ApiLimits -> Endpoint GetXPubTxs (Stream TxRef)
+getXPubTxs :: Network StoreNet -> ApiLimits -> Endpoint GetXPubTxs (Stream TxRef)
 getXPubTxs net lims =
   documented getXPubTransactionsDoc $
     get
@@ -83,7 +83,7 @@ getXPubTxs net lims =
 
 -- | @GET \/xpub\/:xpub\/transactions\/full@: the transactions of an
 -- extended public key, whole.
-getXPubTxsFull :: Network -> ApiLimits -> Endpoint GetXPubTxsFull (Stream Transaction)
+getXPubTxsFull :: Network StoreNet -> ApiLimits -> Endpoint GetXPubTxsFull (Stream Transaction)
 getXPubTxsFull net lims =
   documented getXPubTransactionsFullDoc $
     get
@@ -101,7 +101,7 @@ getXPubTxsFull net lims =
 
 -- | @GET \/xpub\/:xpub\/balances@: the balance of each used address of an
 -- extended public key.
-getXPubBalances :: Network -> Endpoint GetXPubBalances (Stream XPubBal)
+getXPubBalances :: Network StoreNet -> Endpoint GetXPubBalances (Stream XPubBal)
 getXPubBalances net =
   documented getXPubBalancesDoc $
     get
@@ -117,7 +117,7 @@ getXPubBalances net =
 
 -- | @GET \/xpub\/:xpub\/unspent@: the unspent outputs of an extended public
 -- key.
-getXPubUnspent :: Network -> ApiLimits -> Endpoint GetXPubUnspent (Stream XPubUnspent)
+getXPubUnspent :: Network StoreNet -> ApiLimits -> Endpoint GetXPubUnspent (Stream XPubUnspent)
 getXPubUnspent net lims =
   documented getXPubUnspentDoc $
     get
@@ -133,9 +133,9 @@ getXPubUnspent net lims =
       (listAnswer (xPubUnspentJson net))
 
 -- | An extended public key in the path, with its words and its example.
-key :: Network -> (i -> XPubKey) -> Request i XPubKey
+key :: Network StoreNet -> (i -> XPubKey) -> Request i XPubKey
 key net sel = explained xpubParamDoc (\c -> capture "xpub" c sel) (xPubWithExample net)
 
 -- | @derive@, legacy when left out, with its words.
-derive :: Network -> (i -> DeriveType) -> Request i DeriveType
+derive :: Network StoreNet -> (i -> DeriveType) -> Request i DeriveType
 derive net sel = explained xpubDeriveDoc (\c -> defaulted "derive" DeriveNormal c sel) (xPubDeriveCodec net)

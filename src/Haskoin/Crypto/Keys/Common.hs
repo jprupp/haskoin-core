@@ -184,7 +184,7 @@ instance Serial PrivateKey where
       Nothing -> fail "Secret key is zero or not below the curve order"
       Just k -> return PrivateKey {key = k, compress = c}
 
-instance MarshalJSON Network PrivateKey where
+instance MarshalJSON (Network n) PrivateKey where
   marshalValue net = String . toWif net
   marshalEncoding net = text . toWif net
   unmarshalValue net =
@@ -249,7 +249,7 @@ maxWifLength = 52
 -- refused, where Bitcoin Core skips it, so trim text that comes from a user,
 -- such as a line of a file. A refusal cannot give a wrong key, and every
 -- reader of Base58 text in this library refuses white space the same way.
-fromWif :: Network -> Base58 -> Maybe PrivateKey
+fromWif :: Network n -> Base58 -> Maybe PrivateKey
 fromWif net wif = do
   guard (T.length wif <= maxWifLength)
   bs <- decodeBase58Check wif
@@ -267,7 +267,7 @@ fromWif net wif = do
     _ -> Nothing
 
 -- | Encode private key into a WIF string.
-toWif :: Network -> PrivateKey -> Base58
+toWif :: Network n -> PrivateKey -> Base58
 toWif net (PrivateKey k c) =
   encodeBase58Check . BS.cons net.secretPrefix $
     if c then k.get `BS.snoc` 0x01 else k.get

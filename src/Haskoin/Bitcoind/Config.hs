@@ -174,7 +174,7 @@ data NodeNetwork = NodeNetwork
   deriving (Eq, Ord, Show)
 
 -- | The node and network of a network of this library.
-nodeNetworkOf :: Network -> NodeNetwork
+nodeNetworkOf :: Network n -> NodeNetwork
 nodeNetworkOf net = case net.name of
   "btc" -> NodeNetwork BitcoinCore Main
   "btctest" -> NodeNetwork BitcoinCore Testnet3

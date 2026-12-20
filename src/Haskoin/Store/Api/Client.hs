@@ -101,7 +101,7 @@ import Haskoin.Store.Api.Common (ApiLimits, unknownLimits)
 import Haskoin.Store.Api.Errors (ApiError, storeErrors)
 import Haskoin.Store.Api.Events (EventsRequest, eventsRequest, eventsSocket)
 import Haskoin.Store.Api.Json (eventJson)
-import Haskoin.Store.Data (Event)
+import Haskoin.Store.Data (Event, StoreNet)
 import Haskoin.Store.WebCommon
 import Numeric.Natural (Natural)
 import Warpy.Client
@@ -138,7 +138,7 @@ type StoreFailure = Failure ApiError
 -- | Where a store is, and how to reach it.
 data StoreConfig = StoreConfig
   { -- | the network of the store
-    network :: !Network,
+    network :: !(Network StoreNet),
     -- | the base URL of the API of the network, its name included:
     -- @https:\/\/api.haskoin.com\/bch@ ('storeConfig' makes it)
     url :: !Text,
@@ -163,7 +163,7 @@ data StoreConfig = StoreConfig
 -- @storeConfig bch \"https:\/\/api.haskoin.com\/\"@ is the API at
 -- @https:\/\/api.haskoin.com\/bch@. Default settings, no socket, limits
 -- not known, no recovery.
-storeConfig :: Network -> Text -> StoreConfig
+storeConfig :: Network StoreNet -> Text -> StoreConfig
 storeConfig net base =
   StoreConfig
     { network = net,
@@ -176,7 +176,7 @@ storeConfig net base =
 
 -- | A client of a store, with the context that its endpoints take.
 data StoreClient = StoreClient
-  { network :: !Network,
+  { network :: !(Network StoreNet),
     limits :: !ApiLimits,
     -- | warpy's client, which 'Warpy.Client.call' takes; a call made with
     -- it directly sends one request whatever 'recovering' says

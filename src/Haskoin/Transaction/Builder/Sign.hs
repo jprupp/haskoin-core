@@ -7,6 +7,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -50,6 +51,7 @@ import GHC.Generics
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Signature
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction.Common
@@ -171,17 +173,21 @@ instance FromJSON SigInput where
 -- fork id, 'TaprootTxHashes' for Taproot), and not once for each input. A
 -- legacy input of Bitcoin shares nothing: its digest hashes a copy of the
 -- whole transaction, in Bitcoin Core too.
+--
+-- The network, and so the fork id and whether there is SegWit, come from
+-- the type of the transaction.
 signTx ::
-  Network ->
+  forall n.
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | signing parameters, with nesting flag
   [(SigInput, Bool)] ->
   -- | private keys to sign with
   [SecKey] ->
   -- | signed transaction
-  Either String Tx
-signTx net otx sigis allKeys
+  Either String (Tx n)
+signTx otx sigis allKeys
   | null ti = Left "signTx: Transaction has no inputs"
   -- Also those of inputs that no key signs: the Taproot digest commits to
   -- the coin of every input
@@ -196,6 +202,7 @@ signTx net otx sigis allKeys
             witness = if any snd signed then map snd spends else otx.witness
           }
   where
+    net = network :: Network n
     ti = otx.inputs
     -- The signing parameters of each input, by its index
     found = Map.fromList [(i, sigi) | (sigi, i) <- findInputIndex ((.outpoint) . fst) sigis ti]
@@ -254,12 +261,12 @@ signTx net otx sigis allKeys
 -- | The input script and the witness stack of each input of a transaction,
 -- in order: what signing an input changes. The stack is empty when the
 -- transaction has no stack for the input.
-inputSpends :: Tx -> [(B.ByteString, WitnessStack)]
+inputSpends :: Tx n -> [(B.ByteString, WitnessStack)]
 inputSpends tx = zip (map (.script) tx.inputs) (tx.witness <> repeat [])
 
 -- | The input script and the witness stack of one input. An index that the
 -- transaction does not have gives empty ones: the digest refuses it.
-inputSpend :: Tx -> Int -> (B.ByteString, WitnessStack)
+inputSpend :: Tx n -> Int -> (B.ByteString, WitnessStack)
 inputSpend tx i
   | i < 0 = (B.empty, [])
   | otherwise = fromMaybe (B.empty, []) (listToMaybe (drop i (inputSpends tx)))
@@ -267,7 +274,7 @@ inputSpend tx i
 -- | The witness of a transaction with the stack of one input replaced. A
 -- transaction without witness gets an empty stack for every other input.
 -- Fails with the message when it has stacks, and not one for each input.
-withStack :: String -> Tx -> Int -> WitnessStack -> Either String WitnessData
+withStack :: String -> Tx n -> Int -> WitnessStack -> Either String WitnessData
 withStack wrongCount tx i stack
   | null tx.witness = Right (updateIndex i (replicate n []) (const stack))
   | length tx.witness /= n = Left wrongCount
@@ -298,7 +305,7 @@ isTaprootOutput = \case
 -- ('taprootSigHash'). 'signTx' signs every input of a transaction with the
 -- hashes that their digests share computed once.
 signTaprootInput ::
-  Tx ->
+  Tx n ->
   -- | outputs spent, one per input
   [TxOut] ->
   -- | input index
@@ -306,7 +313,7 @@ signTaprootInput ::
   SigHash ->
   -- | the secret key of the output key
   SecKey ->
-  Either String Tx
+  Either String (Tx n)
 signTaprootInput tx spent i sh secret = do
   -- The digest checks the index and the number of spent outputs
   h <- taprootSigHash tx spent i sh Nothing Nothing
@@ -350,13 +357,13 @@ taprootKeyWitness sh secret coin h = do
 -- the signature of a SegWit coin and of a coin of Bitcoin Cash to a caller
 -- that wants it.
 signInput ::
-  Network ->
-  Tx ->
+  Network n ->
+  Tx n ->
   Int ->
   -- | boolean flag: nest input
   (SigInput, Bool) ->
   PrivateKey ->
-  Either String Tx
+  Either String (Tx n)
 signInput net tx i sigi@(SigInput so _ _ _ _ _, _) key = do
   (signedScript, stack) <- signSpend net (txSigHashes tx) i sigi key (inputSpend tx i)
   stacks <- if isSegwit so then withStack "Invalid number of witness stacks" tx i stack else Right tx.witness
@@ -367,8 +374,8 @@ signInput net tx i sigi@(SigInput so _ _ _ _ _, _) key = do
 -- signature leaves them. The hashes are those of the transaction before
 -- any input was signed, which hold for it afterwards: see 'TxSigHashes'.
 signSpend ::
-  Network ->
-  TxSigHashes ->
+  Network n ->
+  TxSigHashes n ->
   Int ->
   (SigInput, Bool) ->
   PrivateKey ->
@@ -493,9 +500,9 @@ indexedSigKeys index = go False
 -- | Construct an input for a transaction given a signature, public key and data
 -- about the previous output.
 buildInput ::
-  Network ->
+  Network n ->
   -- | transaction where input will be added
-  Tx ->
+  Tx n ->
   -- | input index where signature will go
   Int ->
   -- | output script being spent
@@ -518,8 +525,8 @@ buildInput net tx i so val tokens rdmM sig pub = do
 -- which hold the signatures that a multisig input has already, with what
 -- the digests of the inputs share: see 'signSpend'
 spendInput ::
-  Network ->
-  TxSigHashes ->
+  Network n ->
+  TxSigHashes n ->
   Int ->
   ScriptOutput ->
   Word64 ->
@@ -558,7 +565,7 @@ spendInput net hashes i so val tokens rdmM sig pub spend = do
 
 -- | Apply heuristics to extract the signatures that an input holds, in its
 -- input script and in its witness stack.
-existingSigs :: Network -> ScriptOutput -> (B.ByteString, WitnessStack) -> [TxSignature]
+existingSigs :: Network n -> ScriptOutput -> (B.ByteString, WitnessStack) -> [TxSignature]
 existingSigs net so (script, stack) = insSigs <> witSigs
   where
     insSigs = case unmarshal net script of
@@ -616,13 +623,13 @@ existingSigs net so (script, stack) = insSigs <> witSigs
 -- This is the function for one signature. For the signatures of several
 -- inputs of one transaction, 'makeSignatureWith' does not hash the
 -- transaction again for each of them.
-makeSignature :: Network -> Tx -> Int -> SigInput -> PrivateKey -> Either String TxSignature
+makeSignature :: Network n -> Tx n -> Int -> SigInput -> PrivateKey -> Either String TxSignature
 makeSignature net = makeSignatureWith net . txSigHashes
 
 -- | 'makeSignature' for the transaction of the 'TxSigHashes', from the
 -- hashes that the digests of its inputs share. It gives the signature that
 -- 'makeSignature' gives, and fails as it does.
-makeSignatureWith :: Network -> TxSigHashes -> Int -> SigInput -> PrivateKey -> Either String TxSignature
+makeSignatureWith :: Network n -> TxSigHashes n -> Int -> SigInput -> PrivateKey -> Either String TxSignature
 makeSignatureWith net hashes i (SigInput so val tokens _ sh rdmM) key = do
   when (isSegwit so && not net.segWit) $
     Left "makeSignature: this network has no SegWit"
@@ -681,8 +688,8 @@ makeSignatureWith net hashes i (SigInput so val tokens _ sh rdmM) key = do
 -- for tokens that 'validTokenData' refuses: they have no prefix
 -- ('encodeTokenPrefix'), and no coin holds them.
 makeSigHash ::
-  Network ->
-  Tx ->
+  Network n ->
+  Tx n ->
   Int ->
   ScriptOutput ->
   Word64 ->
@@ -697,8 +704,8 @@ makeSigHash net = makeSigHashWith net . txSigHashes
 -- hashes that the digests of its inputs share. It gives the digest that
 -- 'makeSigHash' gives, and fails as it does.
 makeSigHashWith ::
-  Network ->
-  TxSigHashes ->
+  Network n ->
+  TxSigHashes n ->
   Int ->
   ScriptOutput ->
   Word64 ->

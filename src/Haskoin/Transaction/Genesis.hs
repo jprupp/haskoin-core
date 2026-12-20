@@ -30,7 +30,7 @@ genesisCoinbase ::
   ByteString ->
   -- | output script
   ByteString ->
-  Tx
+  Tx n
 genesisCoinbase inputScript outputScript =
   Tx 1 [TxIn (OutPoint nullHash maxBound) inputScript maxBound] [TxOut 5000000000 outputScript] [] 0
   where
@@ -39,7 +39,7 @@ genesisCoinbase inputScript outputScript =
 -- | Coinbase of the Bitcoin genesis block. Every network except Bitcoin
 -- testnet4 reuses it. Its hash is
 -- @4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b@.
-mainnetGenesisTx :: Tx
+mainnetGenesisTx :: Tx n
 mainnetGenesisTx =
   genesisCoinbase
     ( hex
@@ -57,7 +57,7 @@ mainnetGenesisTx =
 -- @03\/May\/2024 000000000000000000001ebd58c244970b3aa9d783bb001011fbe8ea8e98e00e@
 -- and the output pays to a public key of 33 zero bytes. Its hash is
 -- @7aa0a7ae1e223414cb807e40cd57e667b718e42aaf9306db9102fe28912b7b4e@.
-testnet4GenesisTx :: Tx
+testnet4GenesisTx :: Tx n
 testnet4GenesisTx =
   genesisCoinbase
     ( hex
