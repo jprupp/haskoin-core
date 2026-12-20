@@ -172,6 +172,19 @@ no longer be added to each other, or passed one for the other, by mistake.
   on `time` and `unordered-containers`; its tests no longer depend on
   `warpy`, `warpy-server`, `warp`, `wai`, `yaml`, `http-types`, `time` and
   `unordered-containers`.
+- The package no longer depends on `base64`, `entropy` and `split`, and its
+  tests no longer depend on `base64`: `generateShares` draws its bytes with
+  `getRandomBytes` of crypton (the same operating-system source), and the
+  PSBT text is written and read with the base64 of `ram`, which the package
+  already used. The text and the paths are the same, and `decodePsbtBase64`
+  still refuses a text that is not in the canonical form of the encoder.
+- Coin selection: the class `Coin` (`coinValue`, `coinInputKind`),
+  `chooseCoins` and `chooseCoinsSink`, with the instance of `TestCoin`
+  of the generators. The estimates of size and fee stay (`InputKind`,
+  `OutputKind`, `guessTxWeight`, `guessTxSize`, `guessTxFee`,
+  `inputWeight`, `outputSize`, `dustThreshold`), with `countMulSig`,
+  `maxStandardTxWeight` and `maxTxSize`. The package no longer depends on
+  `conduit`.
 
 ## [4.0.0] - 2026-12-17
 

@@ -187,18 +187,15 @@ library
     , aeson >=1.4.6.0 && <2.3
     , array >=0.5.4.0 && <0.6
     , base >=4.20 && <5
-    , base64 >=1.0 && <2.2
     , binary >=0.8.8 && <0.9
     , bytes ==0.17.*
     , bytestring >=0.11 && <0.13
     , cereal >=0.5.8 && <0.6
-    , conduit >=1.3.1.2 && <1.4
     , containers >=0.6.2.1 && <0.8
     , crypton >=1.0.0 && <2.4
     , data-default >=0.7.1.1 && <0.9
     , deepseq >=1.4.4.0 && <1.6
     , directory ==1.3.*
-    , entropy >=0.4.1.5 && <0.5
     , filepath >=1.4 && <1.6
     , hashable >=1.3.0.0 && <1.6
     , hspec >=2.7.1 && <2.12
@@ -208,7 +205,6 @@ library
     , ram >=0.22.0 && <0.23
     , scientific >=0.3.6.2 && <0.4
     , secp256k1-haskell >=3.2.0 && <3.3
-    , split >=0.2.3.3 && <0.3
     , string-conversions >=0.4.0.1 && <0.5
     , text >=2.0 && <2.2
     , unicode-data >=0.2 && <0.10
@@ -270,7 +266,6 @@ test-suite spec
     , QuickCheck >=2.13.2 && <2.18
     , aeson >=1.4.6.0 && <2.3
     , base >=4.20 && <5
-    , base64 >=1.0 && <2.2
     , binary >=0.8.8 && <0.9
     , bytes ==0.17.*
     , bytestring >=0.11 && <0.13

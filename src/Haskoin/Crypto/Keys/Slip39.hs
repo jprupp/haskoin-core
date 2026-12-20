@@ -96,6 +96,7 @@ import Control.Monad (foldM, forM, forM_, unless, when)
 import Crypto.Hash (SHA256)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac)
+import Crypto.Random (getRandomBytes)
 import Data.Array.Unboxed (UArray, array, listArray, (!))
 import Data.Bits (shiftL, shiftR, testBit, xor, (.&.), (.|.))
 import Data.ByteArray qualified as BA
@@ -113,7 +114,6 @@ import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word (Word8)
 import Haskoin.Util.Helpers (bsToInteger)
-import System.Entropy (getEntropy)
 
 {- Shares -}
 
@@ -749,15 +749,15 @@ schemeThresholds :: Scheme -> [Int]
 schemeThresholds scheme = scheme.groupThreshold : map fst scheme.groups
 
 -- | The shares of a master secret under a scheme, with a random identifier
--- and random values from the operating system: 'getEntropy' of the entropy
--- package, which reads the @getrandom@ system call or @\/dev\/urandom@ on
--- Unix and the system's generator on Windows. The specification asks for a
+-- and random values from the operating system: 'getRandomBytes' of crypton
+-- in 'IO', which reads the entropy that the system gives (the @getrandom@
+-- system call or @\/dev\/urandom@ on Unix, the system's generator on Windows). The specification asks for a
 -- source "suitable for generating cryptographic keys".
 --
 -- Everything is checked before anything is drawn. A secret of more than
 -- 1270 bytes can be split, but its shares are too long for 'encodeShare'.
 generateShares :: Scheme -> Bool -> Int -> Text -> ByteString -> IO (Either String [[Share]])
-generateShares = generateSharesFrom getEntropy
+generateShares = generateSharesFrom getRandomBytes
 
 -- | 'generateShares' with the source of random bytes as its first
 -- argument: a function from a number of bytes to that many random bytes.

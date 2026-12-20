@@ -209,13 +209,12 @@ import Control.DeepSeq (NFData)
 import Control.Monad (ap, forM, forM_, guard, mfilter, replicateM, unless, when, zipWithM)
 import Crypto.Hash (Digest, SHA256, digestFromByteString)
 import Crypto.Secp256k1 (PubKey, SecKey, derivePubKey, exportXOnlyPubKey, importPubKey, importXOnlyPubKey, signSchnorr, verifySchnorr)
-import Data.Base64.Types (extractBase64)
 import Data.Bifunctor (first)
 import Data.Bits (complement, shiftL, testBit, (.&.), (.|.))
 import Data.ByteArray qualified as BA
+import Data.ByteArray.Encoding (Base (Base64), convertFromBase, convertToBase)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Base64 (decodeBase64Untyped, encodeBase64')
 import Data.Char (toUpper)
 import Data.List (find, nubBy, stripPrefix)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -754,16 +753,20 @@ decodePsbt = parseAll psbtParser "the last map"
 
 -- | The text of a PSBT, in base64, as the spec gives it for text
 encodePsbtBase64 :: Psbt n -> ByteString
-encodePsbtBase64 = extractBase64 . encodeBase64' . encodePsbt
+encodePsbtBase64 = convertToBase Base64 . encodePsbt
 
 -- | The PSBT of a base64 text, around which spaces and line breaks are
 -- left aside
 decodePsbtBase64 :: (KnownNetwork n) => ByteString -> Either String (Psbt n)
 decodePsbtBase64 text = do
-  bytes <- first (const "Not the base64 text of a PSBT") $ decodeBase64Untyped (B.filter (`notElem` spaces) text)
+  let clean = B.filter (`notElem` spaces) text
+  bytes <- first (const notBase64) $ convertFromBase Base64 clean
+  -- The decoder lets stray bits in the last character through; the encoder never writes them
+  when (convertToBase Base64 bytes /= clean) $ Left notBase64
   decodePsbt bytes
   where
     spaces = [0x20, 0x09, 0x0a, 0x0d]
+    notBase64 = "Not the base64 text of a PSBT"
 
 {- Reading bytes -}
 

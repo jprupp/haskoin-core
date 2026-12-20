@@ -26,7 +26,7 @@ asks it, with the clients here or others.
 - [Concepts](#concepts)
 - [Usage guide](#usage-guide)
   - [Keys](#keys-and-signatures), [extended keys](#extended-keys) and [addresses](#addresses)
-  - [Transactions](#building-and-signing-a-transaction) and [coin selection](#coin-selection-and-fees)
+  - [Transactions](#building-and-signing-a-transaction) and [fees](#size-and-fee-estimation)
   - [PSBT](#psbt) and [Taproot](#taproot)
   - [Bitcoin Cash](#bitcoin-cash) and [CashTokens](#cashtokens)
   - [A full node](#talking-to-a-full-node)
@@ -50,8 +50,8 @@ asks it, with the clients here or others.
   token-aware CashAddr types.
 - **Scripts and transactions.** Script parsing and serialization, standard templates, BIP-67 sorted multisig;
   building, signing and verifying P2PK, P2PKH, P2SH, multisig, P2WPKH, P2WSH, nested SegWit and Taproot key path
-  spends, and on Bitcoin Cash the spends of coins that hold CashTokens (tokens carried by an output). Coin selection and
-  fee estimates.
+  spends, and on Bitcoin Cash the spends of coins that hold CashTokens (tokens carried by an output). Size and fee
+  estimates.
 - **PSBT.** Versions 0 and 2, with the Taproot fields (BIP-174, BIP-370, BIP-371).
 - **Taproot.** Script trees, output keys, witnesses, control blocks and
   signature hashes (BIP-341, BIP-342).
@@ -531,15 +531,13 @@ no caller forgets it.
 For multisig, each signer can call `signTx` with their own keys. `mergeTxs`
 combines the results for legacy inputs. For SegWit multisig, use a [PSBT](#psbt).
 
-### Coin selection and fees
+### Size and fee estimation
 
-Make your coin type an instance of `Coin` (`coinValue` and `coinInputKind`). The library then picks coins and
-estimates the fee from the kinds of the inputs and outputs: `chooseCoins target feeRate outputs True coins` gives
-the chosen coins and the change to send back to yourself, `guessTxSize` and `guessTxFee` the size in virtual bytes
-and the fee in satoshi for a feeRate in satoshi per virtual byte. `chooseCoins` takes the coins in the order of the
-list, so sort them the way you prefer first, and the output list must include the change output. A change below the
-`dustThreshold` of its output kind is not relayed by nodes: leave it to the fee. The estimates are upper bounds, since
-they count 72 bytes per signature. See `InputKind` and `OutputKind` in `Haskoin.Transaction.Builder`.
+`guessTxSize` and `guessTxFee` give the size in virtual bytes and the fee in satoshi of a transaction from the kinds
+of its inputs and outputs, for a feeRate in satoshi per virtual byte. A change below the `dustThreshold` of its
+output kind is not relayed by nodes: leave it to the fee. The estimates are upper bounds, since they count 72 bytes
+per signature. See `InputKind` and `OutputKind` in `Haskoin.Transaction.Builder`. The library does not choose
+coins: that is the job of the wallet.
 
 ### PSBT
 
@@ -805,7 +803,7 @@ Bugs in code that handles keys can lose money. Try your program on regtest or a
 test network before you use it on mainnet.
 
 - **Randomness.** Create keys and mnemonics with a cryptographic source, such as
-  `getEntropy` from the entropy package. Never use `System.Random`.
+  `getRandomBytes` of `Crypto.Random` in crypton. Never use `System.Random`.
 - **Secrets in logs.** `PrivateKey` and `XPrvKey` show as `<redacted>` and have no
   `Read` instance. `toWif` and `xPrvExport` write a key out on purpose. A bare
   `SecKey`, such as the `key` field of a `PrivateKey`, shows as `SecKey <redacted>` too. The

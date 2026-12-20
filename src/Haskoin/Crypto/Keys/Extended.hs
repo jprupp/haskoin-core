@@ -183,7 +183,6 @@ import Data.Bytes.Put
 import Data.Bytes.Serial (Serial (..))
 import Data.Char (isDigit)
 import Data.Hashable (Hashable)
-import Data.List.Split (splitOn)
 import Data.Maybe (fromMaybe)
 import Data.Serialize (Serialize (..))
 import Data.String (IsString, fromString)
@@ -1189,13 +1188,18 @@ instance Read ParsedPath where
 -- Forms: @m\/0'\/2@, @M\/2\/3\/4@.
 parsePath :: String -> Maybe ParsedPath
 parsePath str = do
-  x : xs <- Just (splitOn "/" str)
+  x : xs <- Just (splitOn str)
   res <- concatBip32Segments <$> mapM parseBip32PathIndex xs
   case x of
     "m" -> Just $ ParsedPrv res
     "M" -> Just $ ParsedPub res
     "" -> Just $ ParsedEmpty res
     _ -> Nothing
+  where
+    -- The pieces between the slashes: the empty string and a trailing slash give an empty piece.
+    splitOn s = case break (== '/') s of
+      (a, []) -> [a]
+      (a, _ : rest) -> a : splitOn rest
 
 -- | Concatenate derivation path indices into a derivation path.
 concatBip32Segments :: [Bip32PathIndex] -> DerivPath
