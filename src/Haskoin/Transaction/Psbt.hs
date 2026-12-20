@@ -392,7 +392,9 @@ withVersion v psbt
 psbtId :: Psbt n -> TxHash
 psbtId psbt = txHash $ case psbt.version of
   Version0 -> tx
-  Version2 -> Tx tx.version [TxIn input.outpoint input.script 0 | input <- tx.inputs] tx.outputs tx.witness tx.locktime
+  Version2 ->
+    let zeroed = [TxIn input.outpoint input.script (Sequence 0) | input <- tx.inputs]
+     in Tx tx.version zeroed tx.outputs tx.witness tx.locktime
   where
     tx = psbt.unsignedTx
 
@@ -523,7 +525,7 @@ hasSignatures m = hasPartialSignatures m || isFinal m || any ((`elem` [tapKeySig
 -- updater of BIP 370 may set one. The sequences of a PSBT of version 0
 -- are in its unsigned transaction, which is fixed. An input that is
 -- signed keeps its sequence, since every signature commits to it.
-setInputSequence :: Int -> Word32 -> Psbt n -> Either String (Psbt n)
+setInputSequence :: Int -> Sequence -> Psbt n -> Either String (Psbt n)
 setInputSequence i sequence' psbt = do
   unless (psbt.version == Version2) $ Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
   input <- case drop i psbt.inputs of
@@ -531,7 +533,7 @@ setInputSequence i sequence' psbt = do
     _ -> Left ("The PSBT has no input " <> show i)
   when (hasSignatures input) $
     Left ("Input " <> show i <> " is signed already: its sequence may not change")
-  let inputs = [if j == i then insertPlainField sequenceType (word32le sequence') m else m | (j, m) <- zip [0 ..] psbt.inputs]
+  let inputs = [if j == i then insertPlainField sequenceType (word32le sequence'.get) m else m | (j, m) <- zip [0 ..] psbt.inputs]
   tx <- transactionOf psbt.globals inputs psbt.outputs
   return $ Psbt Version2 tx psbt.globals inputs psbt.outputs
 
@@ -541,7 +543,7 @@ setInputSequence i sequence' psbt = do
 withTxFields :: Tx n -> PsbtMap -> PsbtMap
 withTxFields tx =
   insertPlainField txVersionType (word32le tx.version)
-    . insertPlainField fallbackLockTimeType (word32le tx.locktime)
+    . insertPlainField fallbackLockTimeType (word32le tx.locktime.get)
     . withCounts (length tx.inputs) (length tx.outputs)
 
 withCounts :: Int -> Int -> PsbtMap -> PsbtMap
@@ -556,7 +558,7 @@ withInputFields :: TxIn -> PsbtMap -> PsbtMap
 withInputFields input =
   insertPlainField prevTxidType (S.encode input.outpoint.hash)
     . insertPlainField outputIndexType (word32le input.outpoint.index)
-    . insertPlainField sequenceType (word32le input.sequence)
+    . insertPlainField sequenceType (word32le input.sequence.get)
 
 -- | The map of an output with the fields of version 2 that describe it:
 -- its amount and its script
@@ -631,10 +633,6 @@ globalV2Types, inputV2Types, outputV2Types :: [Word8]
 globalV2Types = [txVersionType, fallbackLockTimeType, inputCountType, outputCountType, txModifiableType]
 inputV2Types = [prevTxidType, outputIndexType, sequenceType, requiredTimeType, requiredHeightType]
 outputV2Types = [amountType, outScriptType]
-
--- | The lock times from this value are times, below it heights
-lockTimeThreshold :: Word32
-lockTimeThreshold = 500000000
 
 proprietaryType :: Word8
 proprietaryType = 0xfc
@@ -954,7 +952,7 @@ transactionOf globals inputs outputs = do
     let place = "Input " <> show i
     hash <- requiredField place "previous transaction id" prevTxidType decodeTxHash m
     index <- requiredField place "output index" outputIndexType decodeWord32le m
-    sequence' <- fromMaybe 0xffffffff <$> optionalField "The sequence" sequenceType decodeWord32le m
+    sequence' <- maybe finalSequence Sequence <$> optionalField "The sequence" sequenceType decodeWord32le m
     return (TxIn (OutPoint hash index) B.empty sequence')
   txOutputs <- forM (zip [0 :: Int ..] outputs) $ \(i, m) -> do
     let place = "Output " <> show i
@@ -970,9 +968,9 @@ transactionOf globals inputs outputs = do
 -- input that requires one takes, a height when every one takes a height.
 -- When some inputs take a height only and others a time only, no lock time
 -- fits them.
-lockTimeOf :: PsbtMap -> [PsbtMap] -> Either String Word32
+lockTimeOf :: PsbtMap -> [PsbtMap] -> Either String LockTime
 lockTimeOf globals inputs = do
-  fallback <- fromMaybe 0 <$> fallbackLockTime globals
+  fallback <- fromMaybe noLockTime <$> fallbackLockTime globals
   required <- forM inputs $ \m -> (,) <$> requiredTimeLockTime m <*> requiredHeightLockTime m
   let asking = [r | r@(time, height) <- required, isJust time || isJust height]
       heights = [height | (_, Just height) <- asking]
@@ -980,9 +978,12 @@ lockTimeOf globals inputs = do
   case () of
     _
       | null asking -> Right fallback
-      | length heights == length asking, h : hs <- heights -> Right (foldl' max h hs)
-      | length times == length asking, t : ts <- times -> Right (foldl' max t ts)
+      | length heights == length asking, h : hs <- heights -> lock "height" lockAtHeight (foldl' max h hs)
+      | length times == length asking, t : ts <- times -> lock "time" lockAtTime (foldl' max t ts)
       | otherwise -> Left "No lock time fits every input: some require a height, others a time"
+  where
+    lock kind make w =
+      maybe (Left ("The required " <> kind <> " lock time " <> show w <> " is out of range")) Right (make w)
 
 -- | A field a map must have, decoded. Its absence, or a value out of shape,
 -- names the map and the field.
@@ -1259,10 +1260,11 @@ inputFields _ =
     txHashValue value = () <$ decodeTxHash value
     timeLockValue value = do
       time <- decodeWord32le value
-      unless (time >= lockTimeThreshold) $ Left ("is a time lock below " <> show lockTimeThreshold)
+      unless (isJust (lockAtTime time)) $ Left ("is a time lock below " <> show lockTimeThreshold)
     heightLockValue value = do
       height <- decodeWord32le value
-      unless (height > 0 && height < lockTimeThreshold) $ Left ("is not a height between 1 and " <> show (lockTimeThreshold - 1))
+      unless (isJust (lockAtHeight height)) $
+        Left ("is not a height between 1 and " <> show (lockTimeThreshold - 1))
 
 outputFields :: Fields
 outputFields =
@@ -1844,8 +1846,8 @@ deleteTxModifiable = deletePlainField txModifiableType
 
 -- | The lock time of the transaction when no input requires one:
 -- PSBT_GLOBAL_FALLBACK_LOCKTIME
-fallbackLockTime :: PsbtMap -> Either String (Maybe Word32)
-fallbackLockTime = optionalField "The fallback lock time" fallbackLockTimeType decodeWord32le
+fallbackLockTime :: PsbtMap -> Either String (Maybe LockTime)
+fallbackLockTime = optionalField "The fallback lock time" fallbackLockTimeType (fmap LockTime . decodeWord32le)
 
 -- | The least time, as a Unix timestamp, the input requires as the lock
 -- time of the transaction: PSBT_IN_REQUIRED_TIME_LOCKTIME

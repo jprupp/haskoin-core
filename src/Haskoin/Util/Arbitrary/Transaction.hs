@@ -58,6 +58,14 @@ arbitraryTxHash = TxHash <$> arbitraryHash256
 arbitraryWTxHash :: Gen WTxHash
 arbitraryWTxHash = WTxHash <$> arbitraryHash256
 
+-- | Arbitrary lock time: any four bytes, so a height, a time or none
+arbitraryLockTime :: Gen LockTime
+arbitraryLockTime = LockTime <$> arbitrary
+
+-- | Arbitrary sequence: any four bytes
+arbitrarySequence :: Gen Sequence
+arbitrarySequence = Sequence <$> arbitrary
+
 -- | Arbitrary amount of Satoshi as 'Word64' (Between 1 and 21e14), spent
 -- with an arbitrary kind of input. A third of the amounts are below 10,000
 -- satoshi, near the fees and the dust thresholds, a third below one coin,
@@ -120,7 +128,7 @@ arbitraryTxIn p =
   TxIn
     <$> arbitraryOutPoint
     <*> (marshal (networkOf p) <$> arbitraryScriptInput p)
-    <*> arbitrary
+    <*> arbitrarySequence
 
 -- | Arbitrary transaction that the network reads: with or without a
 -- witness on a network with SegWit, without one on another, whose readers
@@ -155,7 +163,7 @@ arbitraryWLTx wit = do
     if wit
       then (:) <$> listOf1 arbitraryBS <*> vectorOf (length uniqueInps - 1) laterStack
       else return []
-  tx <- Tx <$> arbitrary <*> pure uniqueInps <*> pure outs <*> pure w <*> arbitrary
+  tx <- Tx <$> arbitrary <*> pure uniqueInps <*> pure outs <*> pure w <*> arbitraryLockTime
   frequency [(9, return tx), (1, arbitraryWitnessSpelling tx)]
   where
     -- An input after the first has no witness one time in four
@@ -185,7 +193,7 @@ arbitraryNoInputTx :: forall n. (KnownNetwork n) => Gen (Tx n)
 arbitraryNoInputTx = do
   no <- choose (0, 5)
   outs <- vectorOf no (arbitraryTxOut (Proxy @n))
-  Tx <$> arbitrary <*> pure [] <*> pure outs <*> pure [] <*> arbitrary
+  Tx <$> arbitrary <*> pure [] <*> pure outs <*> pure [] <*> arbitraryLockTime
 
 -- | Arbitrary transaction containing only inputs of type 'SpendPKHash',
 -- 'ScriptHashInput' (multisig) and outputs of type 'PayPKHash' and
@@ -197,7 +205,7 @@ arbitraryAddrOnlyTxFull = do
   no <- choose (1, 5)
   inps <- vectorOf ni (arbitraryAddrOnlyTxInFull (Proxy @n))
   outs <- vectorOf no (arbitraryAddrOnlyTxOut (Proxy @n))
-  Tx <$> arbitrary <*> pure inps <*> pure outs <*> pure [] <*> arbitrary
+  Tx <$> arbitrary <*> pure inps <*> pure outs <*> pure [] <*> arbitraryLockTime
 
 -- | Arbitrary t'TxIn' that can only be of type 'SpendPKHash' or
 -- 'ScriptHashInput' (multisig). Only compressed public keys are used, and
@@ -206,7 +214,7 @@ arbitraryAddrOnlyTxInFull :: forall n proxy. (KnownNetwork n) => proxy n -> Gen 
 arbitraryAddrOnlyTxInFull p = do
   inp <-
     oneof [arbitraryPKHashInputFullC p, arbitraryMulSigSHInputFullC p]
-  TxIn <$> arbitraryOutPoint <*> pure (marshal (networkOf p) inp) <*> arbitrary
+  TxIn <$> arbitraryOutPoint <*> pure (marshal (networkOf p) inp) <*> arbitrarySequence
 
 -- | Arbitrary t'TxOut' that can only be of type 'PayPKHash' or 'PayScriptHash'.
 arbitraryAddrOnlyTxOut :: forall n proxy. (KnownNetwork n) => proxy n -> Gen TxOut
@@ -405,9 +413,9 @@ arbitrarySigningDataOf sigis = do
   -- The signer refuses SIGHASH_SINGLE on an input without an output at
   -- its index, so every input gets an output when one asks for it
   no <- choose (if any (isSigHashSingle . (.sighash) . fst) uSigis then length uSigis else 1, 5)
-  inps <- forM uSigis $ \(s, _) -> TxIn s.outpoint BS.empty <$> arbitrary
+  inps <- forM uSigis $ \(s, _) -> TxIn s.outpoint BS.empty <$> arbitrarySequence
   outs <- arbitraryOutputsWithin (Proxy @n) (sum (map ((.value) . fst) uSigis)) no
-  l <- arbitrary
+  l <- arbitraryLockTime
   perm <- choose (0, length inps - 1)
   let tx = Tx v (permutationAt "arbitrarySigningDataOf" perm inps) outs [] l
       keys = concatMap snd uSigis
@@ -429,8 +437,8 @@ arbitraryEmptyTx = do
   ni <- choose (1, 5)
   outs <- vectorOf no (arbitraryTxOut (Proxy @n))
   ops <- vectorOf ni arbitraryOutPoint
-  t <- arbitrary
-  s <- arbitrary
+  t <- arbitraryLockTime
+  s <- arbitrarySequence
   return $ Tx v (map (\op -> TxIn op BS.empty s) (nub ops)) outs [] t
 
 -- | Arbitrary partially-signed transactions. The outputs spend no more

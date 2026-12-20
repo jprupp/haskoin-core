@@ -110,10 +110,10 @@ spending :: ByteString -> [ByteString] -> Tx n
 spending inputScript witness =
   Tx
     { version = 2,
-      inputs = [TxIn coin inputScript maxBound],
+      inputs = [TxIn coin inputScript finalSequence],
       outputs = [TxOut 90000 (B.replicate 25 0x51)],
       witness = [witness | not (null witness)],
-      locktime = 0
+      locktime = noLockTime
     }
 
 -- | An input script that pushes these items.
@@ -199,7 +199,7 @@ spec = do
     it "says forged of a Taproot signature that the key of the coin made for another input" $ do
       let out = TxOut value (encodeSerial (PayWitness 1 (B.drop 1 pub)))
           one = spending "" []
-          two = one {C.inputs = one.inputs <> [TxIn (OutPoint coin.hash 1) "" maxBound]} :: Tx 'Btc
+          two = one {C.inputs = one.inputs <> [TxIn (OutPoint coin.hash 1) "" finalSequence]} :: Tx 'Btc
           signInput i s tx = signTaprootInput tx [out, out] i sigHashDefault s
           signBoth s = signInput 0 s two >>= signInput 1 s
           negated = fromJust (secKey . (.get) =<< tweakNegate =<< tweak k.get)
@@ -323,10 +323,10 @@ spec = do
         spend n inputScript sigs witnessScript =
           Tx
             { version = 2,
-              inputs = [TxIn (OutPoint funding n) inputScript maxBound],
+              inputs = [TxIn (OutPoint funding n) inputScript finalSequence],
               outputs = [TxOut 998000 (hex "001479b000887626b294a914501a4cd226b58b235983")],
               witness = [[""] <> sigs <> [witnessScript]],
-              locktime = 0
+              locktime = noLockTime
             }
         spendNative = spend 0 "" nativeSigs
         spendNested = spend 1 (pushing [native]) nestedSigs

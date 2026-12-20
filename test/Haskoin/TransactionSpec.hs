@@ -181,6 +181,45 @@ spec = do
     prop "getNetworkTx reads back a transaction with no inputs on a network without SegWit" $
       forAll (arbitraryNoInputTx @'Bch) $ \tx ->
         runGetS (getNetworkTx @'Bch) (runPutS (serialize tx)) === Right tx
+  describe "Lock times and sequences" $ do
+    it "a lock time of 0 is none, one below 500000000 a height, and one from 500000000 a time" $
+      map (lockTimeView . LockTime) [0, 1, 499999999, 500000000, maxBound]
+        `shouldBe` [LockNone, LockHeight 1, LockHeight 499999999, LockUnixTime 500000000, LockUnixTime maxBound]
+    it "lockAtHeight takes a height from 1 to 499999999, and lockAtTime a time from 500000000" $ do
+      map lockAtHeight [0, 1, 499999999, 500000000]
+        `shouldBe` [Nothing, Just (LockTime 1), Just (LockTime 499999999), Nothing]
+      map lockAtTime [0, 499999999, 500000000, maxBound]
+        `shouldBe` [Nothing, Nothing, Just (LockTime 500000000), Just (LockTime maxBound)]
+    prop "the view of a lock time gives back the number it was built from, and of its kind" $ \w ->
+      ( case lockTimeView (LockTime w) of
+          LockNone -> (w, Nothing)
+          LockHeight h -> (h, lockAtHeight h)
+          LockUnixTime t -> (t, lockAtTime t)
+      )
+        === (w, if w == 0 then Nothing else Just (LockTime w))
+    it "a sequence with bit 31 set has no relative lock, whatever its other bits" $
+      map (relativeLockView . Sequence) [0xffffffff, 0xfffffffe, 0x80000000, 0x8040ffff]
+        `shouldBe` replicate 4 NoRelativeLock
+    it "a relative lock counts in units of 512 seconds when bit 22 is set, else in blocks, in its low 16 bits" $
+      map (relativeLockView . Sequence) [0, 0x0000ffff, 0x003f0005, 0x00400000, 0x0040ffff, 0x7fff0005]
+        `shouldBe` [ RelativeBlocks 0,
+                     RelativeBlocks 0xffff,
+                     RelativeBlocks 5,
+                     RelativeTime 0,
+                     RelativeTime 0xffff,
+                     RelativeTime 5
+                   ]
+    prop "relativeBlocks and relativeTime build the relative lock they are given" $ \n ->
+      (relativeLockView (relativeBlocks n), relativeLockView (relativeTime n), (relativeTime n).get)
+        === (RelativeBlocks n, RelativeTime n, 0x00400000 + fromIntegral n)
+    it "a lock time and a sequence show, read and encode in JSON as their number" $ do
+      (show (LockTime 500000000), show finalSequence) `shouldBe` ("500000000", "4294967295")
+      (read "688792", read "4294967294") `shouldBe` (LockTime 688792, Sequence 0xfffffffe)
+      (encode (LockTime 688792), encode (Sequence 0)) `shouldBe` ("688792", "0")
+      (decode "688792", decode "4294967294") `shouldBe` (Just (LockTime 688792), Just (Sequence 0xfffffffe))
+    it "inputs sort by their sequence as a number, after their outpoint and script" $
+      sort [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 0) "" (Sequence 1)]
+        `shouldBe` [TxIn (coinAt 0) "" (Sequence 1), TxIn (coinAt 0) "" finalSequence]
   describe "Transaction vectors" $ do
     it "compute txid from tx" $ mapM_ testTxidVector txidVectors
     it "build pkhash transaction (generated from bitcoind)" $
@@ -727,7 +766,7 @@ bytesSpec =
         `shouldSatisfy` either ("Unknown transaction optional data" `isInfixOf`) (const False)
 
     it "read an empty input list with a zero flags byte as a transaction with no inputs and no outputs, as Bitcoin Core does" $
-      parseTx ("01000000" <> "00" <> "00" <> "00000000") `shouldBe` Right (Tx 1 [] [] [] 0)
+      parseTx ("01000000" <> "00" <> "00" <> "00000000") `shouldBe` Right (Tx 1 [] [] [] noLockTime)
 
     -- Version 2, an input count of zero, one output of 1000 satoshi to a
     -- witness program of twenty bytes 0x5c, lock time 0. The reader of
@@ -735,7 +774,7 @@ bytesSpec =
     -- the marker of BIP 144 and the output count for its flags, and so does
     -- decodeTx: it then looks for 0xe8 inputs.
     it "decodeTx does not read a transaction with no inputs and one output, and names the function that does" $ do
-      let noInput = Tx 2 [] [TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")] [] 0
+      let noInput = Tx 2 [] [TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")] [] noLockTime
           bytes = hexBytes "020000000001e8030000000000001600145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c00000000"
       runPutS (serialize @(Tx 'Btc) noInput) `shouldBe` bytes
       decodeTx @'Btc bytes
@@ -757,7 +796,7 @@ bytesSpec =
         `shouldSatisfy` either (isPrefixOf "Read in the extended format of BIP 144") (const False)
 
     it "decodeLegacyTx reads a transaction with no inputs" $ do
-      let noInput outputs = Tx 2 [] outputs [] 0
+      let noInput outputs = Tx 2 [] outputs [] noLockTime
           out = TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")
           outHex = "e8030000000000001600145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"
           bytes outputs = hexBytes ("02000000" <> "00" <> outputs <> "00000000")
@@ -822,7 +861,8 @@ bytesSpec =
       txWeight beyond `shouldBe` 340
 
     it "write an empty stack for an input that the witness list leaves out" $ do
-      let tx = Tx 1 [TxIn (coinAt 0) "" 0xffffffff, TxIn (coinAt 1) "" 0xffffffff] [TxOut 1 "\x51"] [["ab"]] 0
+      let tx =
+            Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut 1 "\x51"] [["ab"]] noLockTime
           input n = "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" <> n <> "00" <> "ffffffff"
       -- version, marker and flag, two inputs, one output of 1 satoshi to
       -- OP_1, the stack of one item "ab", the empty stack, lock time
@@ -842,22 +882,22 @@ bytesSpec =
     -- leaves out gets its empty stack, and a list of empty stacks is no
     -- witness. The form made as a value and the form written directly agree.
     it "the JSON form of a transaction writes one witness stack per input, or none" $ do
-      let one = Tx 1 [TxIn (coinAt 0) "" 0xffffffff] [TxOut 1 "\x51"]
-          two = Tx 1 [TxIn (coinAt 0) "" 0xffffffff, TxIn (coinAt 1) "" 0xffffffff] [TxOut 1 "\x51"]
+      let one = Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut 1 "\x51"]
+          two = Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut 1 "\x51"]
           written tx = (.witness) <$> (decode (encode tx) :: Maybe (Tx 'Btc))
           asValue tx = (.witness) <$> (decode (encode (toJSON tx)) :: Maybe (Tx 'Btc))
-      written (one [["ab"], ["cd"]] 0) `shouldBe` Just [["ab"]]
-      asValue (one [["ab"], ["cd"]] 0) `shouldBe` Just [["ab"]]
-      written (two [["ab"]] 0) `shouldBe` Just [["ab"], []]
-      asValue (two [["ab"]] 0) `shouldBe` Just [["ab"], []]
-      written (one [[]] 0) `shouldBe` Just []
-      asValue (one [[]] 0) `shouldBe` Just []
+      written (one [["ab"], ["cd"]] noLockTime) `shouldBe` Just [["ab"]]
+      asValue (one [["ab"], ["cd"]] noLockTime) `shouldBe` Just [["ab"]]
+      written (two [["ab"]] noLockTime) `shouldBe` Just [["ab"], []]
+      asValue (two [["ab"]] noLockTime) `shouldBe` Just [["ab"], []]
+      written (one [[]] noLockTime) `shouldBe` Just []
+      asValue (one [[]] noLockTime) `shouldBe` Just []
 
     -- 253 is the first count that takes three bytes: fd, then 253 as two
     -- bytes. Each input without a script is 41 bytes, and the output of an
     -- empty script 9: 4 + 3 + 253 × 41 + 1 + 9 + 4 = 10394 bytes.
     it "write and read a count of 253 inputs in three bytes" $ do
-      let tx = Tx 1 [TxIn (coinAt i) "" 0xffffffff | i <- [0 .. 252]] [TxOut 1 ""] [] 0
+      let tx = Tx 1 [TxIn (coinAt i) "" finalSequence | i <- [0 .. 252]] [TxOut 1 ""] [] noLockTime
           bytes = runPutS (serialize @(Tx 'Btc) tx)
       B.length bytes `shouldBe` 10394
       encodeHex (B.take 3 (B.drop 4 bytes)) `shouldBe` "fdfd00"
@@ -884,69 +924,70 @@ bytesSpec =
 equalitySpec :: Spec
 equalitySpec =
   describe "Transaction equality" $ do
-    let one = Tx 1 [TxIn (coinAt 0) "" 0xffffffff] [TxOut 1 "\x51"]
-        two = Tx 1 [TxIn (coinAt 0) "" 0xffffffff, TxIn (coinAt 1) "" 0xffffffff] [TxOut 1 "\x51"]
+    let one = Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut 1 "\x51"]
+        two = Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut 1 "\x51"]
 
     it "a transaction without witness is equal to itself with a list of empty stacks" $ do
-      one [[]] 0 `shouldBe` one [] 0
-      two [[], []] 0 `shouldBe` two [] 0
-      two [[]] 0 `shouldBe` two [] 0
+      one [[]] noLockTime `shouldBe` one [] noLockTime
+      two [[], []] noLockTime `shouldBe` two [] noLockTime
+      two [[]] noLockTime `shouldBe` two [] noLockTime
 
     it "a stack beyond the inputs does not make another transaction" $
-      one [["ab"], ["cd"]] 0 `shouldBe` one [["ab"]] 0
+      one [["ab"], ["cd"]] noLockTime `shouldBe` one [["ab"]] noLockTime
 
     it "an empty stack that the witness list leaves out does not make another transaction" $
-      two [["ab"]] 0 `shouldBe` two [["ab"], []] 0
+      two [["ab"]] noLockTime `shouldBe` two [["ab"], []] noLockTime
 
     it "transactions whose inputs do not have the same witness are not equal" $ do
-      one [["ab"]] 0 `shouldNotBe` one [["cd"]] 0
-      one [["ab"]] 0 `shouldNotBe` one [] 0
-      one [["ab"]] 0 `shouldNotBe` one [["ab", ""]] 0
-      two [["ab"], []] 0 `shouldNotBe` two [[], ["ab"]] 0
-      two [["ab"]] 0 `shouldNotBe` two [["ab"], ["cd"]] 0
+      one [["ab"]] noLockTime `shouldNotBe` one [["cd"]] noLockTime
+      one [["ab"]] noLockTime `shouldNotBe` one [] noLockTime
+      one [["ab"]] noLockTime `shouldNotBe` one [["ab", ""]] noLockTime
+      two [["ab"], []] noLockTime `shouldNotBe` two [[], ["ab"]] noLockTime
+      two [["ab"]] noLockTime `shouldNotBe` two [["ab"], ["cd"]] noLockTime
 
     it "transactions that differ in the version, an input, an output or the lock time are not equal" $ do
-      one [] 0 `shouldNotBe` Tx 2 [TxIn (coinAt 0) "" 0xffffffff] [TxOut 1 "\x51"] [] 0
-      one [] 0 `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" 0xfffffffe] [TxOut 1 "\x51"] [] 0
-      one [] 0 `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" 0xffffffff] [TxOut 2 "\x51"] [] 0
-      one [] 0 `shouldNotBe` one [] 1
-      one [] 0 `shouldNotBe` two [] 0
+      one [] noLockTime `shouldNotBe` Tx 2 [TxIn (coinAt 0) "" finalSequence] [TxOut 1 "\x51"] [] noLockTime
+      one [] noLockTime `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" (Sequence 0xfffffffe)] [TxOut 1 "\x51"] [] noLockTime
+      one [] noLockTime `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut 2 "\x51"] [] noLockTime
+      one [] noLockTime `shouldNotBe` one [] (LockTime 1)
+      one [] noLockTime `shouldNotBe` two [] noLockTime
 
     -- The order is stated with compare in both directions
     it "the order takes two ways to write one witness as the same transaction" $ do
-      compare (one [[]] 0) (one [] 0) `shouldBe` EQ
-      compare (one [] 0) (one [[]] 0) `shouldBe` EQ
-      compare (one [["ab"], ["cd"]] 0) (one [["ab"]] 0) `shouldBe` EQ
-      compare (one [["ab"]] 0) (one [["ab"], ["cd"]] 0) `shouldBe` EQ
-      compare (two [["ab"]] 0) (two [["ab"], []] 0) `shouldBe` EQ
-      compare (two [["ab"], []] 0) (two [["ab"]] 0) `shouldBe` EQ
+      compare (one [[]] noLockTime) (one [] noLockTime) `shouldBe` EQ
+      compare (one [] noLockTime) (one [[]] noLockTime) `shouldBe` EQ
+      compare (one [["ab"], ["cd"]] noLockTime) (one [["ab"]] noLockTime) `shouldBe` EQ
+      compare (one [["ab"]] noLockTime) (one [["ab"], ["cd"]] noLockTime) `shouldBe` EQ
+      compare (two [["ab"]] noLockTime) (two [["ab"], []] noLockTime) `shouldBe` EQ
+      compare (two [["ab"], []] noLockTime) (two [["ab"]] noLockTime) `shouldBe` EQ
 
     it "the order is by version, inputs, outputs, witness, then lock time" $ do
       -- no witness sorts before a witness, whatever the lock time
-      compare (one [[]] 9) (one [["ab"]] 0) `shouldBe` LT
-      compare (one [["ab"]] 0) (one [[]] 9) `shouldBe` GT
+      compare (one [[]] (LockTime 9)) (one [["ab"]] noLockTime) `shouldBe` LT
+      compare (one [["ab"]] noLockTime) (one [[]] (LockTime 9)) `shouldBe` GT
       -- the witness "ab" sorts before "cd", whatever the lock time
-      compare (one [["ab"], ["zz"]] 9) (one [["cd"]] 0) `shouldBe` LT
-      compare (one [["cd"]] 0) (one [["ab"], ["zz"]] 9) `shouldBe` GT
+      compare (one [["ab"], ["zz"]] (LockTime 9)) (one [["cd"]] noLockTime) `shouldBe` LT
+      compare (one [["cd"]] noLockTime) (one [["ab"], ["zz"]] (LockTime 9)) `shouldBe` GT
       -- the lock time decides between equal witnesses
-      compare (two [["ab"]] 0) (two [["ab"], []] 1) `shouldBe` LT
-      compare (two [["ab"], []] 1) (two [["ab"]] 0) `shouldBe` GT
+      compare (two [["ab"]] noLockTime) (two [["ab"], []] (LockTime 1)) `shouldBe` LT
+      compare (two [["ab"], []] (LockTime 1)) (two [["ab"]] noLockTime) `shouldBe` GT
       -- one input sorts before the same input and one more
-      compare (one [["ab"]] 0) (two [] 0) `shouldBe` LT
-      compare (two [] 0) (one [["ab"]] 0) `shouldBe` GT
+      compare (one [["ab"]] noLockTime) (two [] noLockTime) `shouldBe` LT
+      compare (two [] noLockTime) (one [["ab"]] noLockTime) `shouldBe` GT
       -- the version decides first
-      compare (one [["ab"]] 9) (Tx 2 [] [] [] 0) `shouldBe` LT
-      compare (Tx 2 [] [] [] 0) (one [["ab"]] 9) `shouldBe` GT
+      compare (one [["ab"]] (LockTime 9)) (Tx 2 [] [] [] noLockTime) `shouldBe` LT
+      compare (Tx 2 [] [] [] noLockTime) (one [["ab"]] (LockTime 9)) `shouldBe` GT
 
     it "a set holds one transaction for the ways to write its witness" $ do
-      Set.size (Set.fromList [one [] 0, one [[]] 0, one [[], []] 0]) `shouldBe` 1
-      Set.size (Set.fromList [two [["ab"]] 0, two [["ab"], []] 0, two [["ab"], [], ["cd"]] 0]) `shouldBe` 1
-      Set.size (Set.fromList [one [] 0, one [["ab"]] 0]) `shouldBe` 2
+      Set.size (Set.fromList [one [] noLockTime, one [[]] noLockTime, one [[], []] noLockTime]) `shouldBe` 1
+      Set.size (Set.fromList [two [["ab"]] noLockTime, two [["ab"], []] noLockTime, two [["ab"], [], ["cd"]] noLockTime])
+        `shouldBe` 1
+      Set.size (Set.fromList [one [] noLockTime, one [["ab"]] noLockTime]) `shouldBe` 2
 
     it "the ways to write one witness have one hash" $ do
-      hash (one [[]] 0) `shouldBe` hash (one [] 0)
-      hash (one [["ab"], ["cd"]] 0) `shouldBe` hash (one [["ab"]] 0)
-      hash (two [["ab"]] 0) `shouldBe` hash (two [["ab"], []] 0)
+      hash (one [[]] noLockTime) `shouldBe` hash (one [] noLockTime)
+      hash (one [["ab"], ["cd"]] noLockTime) `shouldBe` hash (one [["ab"]] noLockTime)
+      hash (two [["ab"]] noLockTime) `shouldBe` hash (two [["ab"], []] noLockTime)
 
 {- Sizes and fees -}
 
@@ -1261,8 +1302,8 @@ verificationSpec =
           tx = buildTx ops [(PayPKHash h, 150000)]
           one = "0100000000000000000000000000000000000000000000000000000000000000" :: Hash256
           overOne = marshal btc (RegularInput (SpendPKHash (TxSignature (signHash k.key one) sigHashSingle) p))
-          spent = Tx tx.version [TxIn (coinOf 0) "" 0xffffffff, TxIn (coinOf 1) overOne 0xffffffff] tx.outputs [] tx.locktime
-          spentFirst = Tx tx.version [TxIn (coinOf 0) overOne 0xffffffff, TxIn (coinOf 1) "" 0xffffffff] tx.outputs [] tx.locktime
+          spent = Tx tx.version [TxIn (coinOf 0) "" finalSequence, TxIn (coinOf 1) overOne finalSequence] tx.outputs [] tx.locktime
+          spentFirst = Tx tx.version [TxIn (coinOf 0) overOne finalSequence, TxIn (coinOf 1) "" finalSequence] tx.outputs [] tx.locktime
       verifyStdInput @'Btc spent [(PayPKHash h, 100000, Nothing, coinOf 1)] 1 `shouldBe` True
       -- The same signature on input 0, which has an output, does not verify
       verifyStdInput @'Btc spentFirst [(PayPKHash h, 100000, Nothing, coinOf 0)] 0 `shouldBe` False
@@ -1844,7 +1885,7 @@ genesisSpec =
   describe "Genesis coinbases" $ do
     it "genesisCoinbase builds a version 1 transaction with one null input and one output of 50 BTC" $ do
       let tx = genesisCoinbase "in" "out"
-      tx `shouldBe` Tx 1 [TxIn nullOutPoint "in" 0xffffffff] [TxOut 5000000000 "out"] [] 0
+      tx `shouldBe` Tx 1 [TxIn nullOutPoint "in" finalSequence] [TxOut 5000000000 "out"] [] noLockTime
       nullOutPoint `shouldBe` OutPoint "0000000000000000000000000000000000000000000000000000000000000000" 0xffffffff
     it "the mainnet coinbase has the id of the genesis block's only transaction" $
       txHashToHex (txHash mainnetGenesisTx) `shouldBe` "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
@@ -1979,7 +2020,7 @@ consensusSpec =
         `shouldBe` False
 
     it "refuses a transaction with no inputs and no outputs" $
-      verifyStdTx @'Btc (Tx 1 [] [] [] 0) [] `shouldBe` False
+      verifyStdTx @'Btc (Tx 1 [] [] [] noLockTime) [] `shouldBe` False
 
     it "accepts outputs that spend exactly what the coins hold, and refuses one satoshi more" $ do
       let h = keyHash p1

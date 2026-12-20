@@ -213,7 +213,7 @@ unparseableSpec =
         \(Env node coinbases) -> do
           let (coinbase, value) = coinbases !! 0
               unparseable = "\xef\x01" <> encodeSerial (payTo one)
-              unsigned = Tx 2 [TxIn coinbase "" maxBound] [TxOut (value - 10000) unparseable] [] 0
+              unsigned = Tx 2 [TxIn coinbase "" finalSequence] [TxOut (value - 10000) unparseable] [] noLockTime
           maker <-
             either fail return (signTx unsigned [fst (plainCoin one coinbase value sigHashAll)] [secretOne])
           accepted node maker `shouldReturn` Right ()

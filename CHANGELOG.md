@@ -143,6 +143,30 @@ for a private key, `toCompressed (derivePublicKey key)`. Keys read from
 scripts, witnesses and PSBTs stay a `PublicKey`, and the signer and the
 verifier behave as before. The addresses do not change.
 
+**Lock times and sequences have types.** A lock time that is a block height
+can no longer be compared with one that is a Unix time by mistake.
+
+- `Tx.locktime` is a `LockTime` and `TxIn.sequence` a `Sequence`, newtypes of
+  the `Word32` they held, which stays in `.get`; so are the same fields of
+  `Transaction`, `StoreInput`, `BinfoTx` and `BinfoTxInput`, and the
+  `locktime` of `TaprootTxHashes`. Their bytes, JSON, `Show` and `Read` forms are
+  the number, as before. Neither type is `Ord` or `Num`: the order of `TxIn`
+  and the store types is the one they had.
+- `lockTimeView` reads a lock time as `LockNone`, `LockHeight` (below
+  `lockTimeThreshold`, 500,000,000) or `LockUnixTime`; `lockAtHeight` and
+  `lockAtTime` build one, and give `Nothing` for a number of the other kind.
+  `noLockTime` is 0.
+- `relativeLockView` reads the relative lock of BIP 68 in a sequence:
+  `NoRelativeLock` (bit 31 set), `RelativeBlocks` or `RelativeTime` (in units
+  of 512 seconds, bit 22 set), with the value in the low 16 bits;
+  `relativeBlocks` and `relativeTime` build one. `finalSequence` is
+  0xffffffff.
+- `setInputSequence` takes a `Sequence`, and `fallbackLockTime` gives a
+  `LockTime`. A required lock time of a PSBT that is out of the range of its
+  kind is an error where it used to give a lock time of the other kind; the
+  decoder already refused such a value. `arbitraryLockTime` and
+  `arbitrarySequence` generate them.
+
 ## [4.0.0] - 2026-12-17
 
 Haskoin Core is the shared library of a wallet, a block explorer and

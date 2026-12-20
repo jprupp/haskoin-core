@@ -1052,7 +1052,7 @@ data StoreInput (n :: Net)
       { -- | null outpoint
         outpoint :: !OutPoint,
         -- | sequence number
-        sequence :: !Word32,
+        sequence :: !Sequence,
         -- | coinbase data
         script :: !ByteString,
         -- | witness stack
@@ -1063,7 +1063,7 @@ data StoreInput (n :: Net)
       { -- | output spent
         outpoint :: !OutPoint,
         -- | sequence number
-        sequence :: !Word32,
+        sequence :: !Sequence,
         -- | input script
         script :: !ByteString,
         -- | script of the output spent
@@ -1075,7 +1075,15 @@ data StoreInput (n :: Net)
         -- | address of the output spent, if it has one
         address :: !(Maybe (Address n))
       }
-  deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
+  deriving (Show, Read, Eq, Generic, Hashable, NFData)
+
+-- | The order of the derived instance, with the raw sequence: an order for
+-- containers, not one of the relative locks
+instance Ord (StoreInput n) where
+  compare = Ord.comparing key
+    where
+      key StoreCoinbase {..} = Left (outpoint, sequence.get, script, witness)
+      key StoreInput {..} = Right (outpoint, sequence.get, script, pkscript, value, witness, address)
 
 -- | Whether a transaction is a coinbase: it has one input, which spends the null outpoint.
 isCoinbaseTx :: Tx n -> Bool
@@ -1121,7 +1129,7 @@ instance (KnownNetwork n) => ToJSON (StoreInput n) where
           "txid" `A.pair` toEncoding outpoint.hash,
           "output" `A.pair` A.word32 outpoint.index,
           "sigscript" `A.pair` hexEncoding (B.fromStrict script),
-          "sequence" `A.pair` A.word32 sequence,
+          "sequence" `A.pair` A.word32 sequence.get,
           "pkscript" `A.pair` hexEncoding (B.fromStrict pkscript),
           "value" `A.pair` A.word64 value,
           "address" `A.pair` maybe A.null_ toEncoding address,
@@ -1135,7 +1143,7 @@ instance (KnownNetwork n) => ToJSON (StoreInput n) where
           "txid" `A.pair` toEncoding outpoint.hash,
           "output" `A.pair` A.word32 outpoint.index,
           "sigscript" `A.pair` hexEncoding (B.fromStrict script),
-          "sequence" `A.pair` A.word32 sequence,
+          "sequence" `A.pair` A.word32 sequence.get,
           "pkscript" `A.pair` A.null_,
           "value" `A.pair` A.null_,
           "address" `A.pair` A.null_,
@@ -1496,7 +1504,7 @@ data Transaction (n :: Net) = Transaction
     -- | transaction version
     version :: !Word32,
     -- | lock time
-    locktime :: !Word32,
+    locktime :: !LockTime,
     -- | transaction inputs
     inputs :: ![StoreInput n],
     -- | transaction outputs
@@ -1516,7 +1524,27 @@ data Transaction (n :: Net) = Transaction
     -- | fees that this transaction pays (0 for coinbase)
     fee :: !Word64
   }
-  deriving (Show, Eq, Ord, Generic, Hashable, NFData)
+  deriving (Show, Eq, Generic, Hashable, NFData)
+
+-- | The order of the fields, with the raw lock time: an order for
+-- containers, not one of the lock times
+instance Ord (Transaction n) where
+  compare = Ord.comparing key
+    where
+      key t =
+        ( t.block,
+          t.version,
+          t.locktime.get,
+          t.inputs,
+          t.outputs,
+          t.deleted,
+          t.rbf,
+          t.timestamp,
+          t.txid,
+          t.size,
+          t.weight,
+          t.fee
+        )
 
 -- | The transaction without the information added by the store.
 transactionData :: Transaction n -> Tx n
@@ -1559,7 +1587,7 @@ instance (KnownNetwork n) => ToJSON (Transaction n) where
         [ "txid" `A.pair` toEncoding t.txid,
           "size" `A.pair` A.word32 t.size,
           "version" `A.pair` A.word32 t.version,
-          "locktime" `A.pair` A.word32 t.locktime,
+          "locktime" `A.pair` A.word32 t.locktime.get,
           "fee" `A.pair` A.word64 t.fee,
           "inputs" `A.pair` A.list toEncoding t.inputs,
           "outputs" `A.pair` A.list toEncoding t.outputs,
@@ -4689,7 +4717,7 @@ data BinfoTx (n :: Net) = BinfoTx
     -- peer sent a transaction, and has no peers of its own.
     relayed :: !ByteString,
     -- | lock time
-    locktime :: !Word32,
+    locktime :: !LockTime,
     -- | identifier
     index :: !BinfoTxId,
     -- | whether it was removed by a double spend
@@ -4753,7 +4781,7 @@ instance (KnownNetwork n) => MarshalJSON BinfoAddrForm (BinfoTx n) where
           "weight" `A.pair` A.word32 t.weight,
           "fee" `A.pair` A.word64 t.fee,
           "relayed_by" `A.pair` A.text (T.decodeUtf8Lenient t.relayed),
-          "lock_time" `A.pair` A.word32 t.locktime,
+          "lock_time" `A.pair` A.word32 t.locktime.get,
           "tx_index" `A.pair` toEncoding t.index,
           "double_spend" `A.pair` A.bool t.doubleSpend,
           "time" `A.pair` A.word64 t.timestamp,
@@ -4806,7 +4834,7 @@ instance (KnownNetwork n) => FromJSON (BinfoTx n) where
 -- | Transaction input in the Blockchain.info format.
 data BinfoTxInput (n :: Net) = BinfoTxInput
   { -- | sequence number
-    sequence :: !Word32,
+    sequence :: !Sequence,
     -- | serialized witness stack
     witness :: !ByteString,
     -- | input script
@@ -4831,7 +4859,7 @@ instance (KnownNetwork n) => MarshalJSON BinfoAddrForm (BinfoTxInput n) where
   marshalEncoding form i =
     A.pairs $
       mconcat
-        [ "sequence" `A.pair` A.word32 i.sequence,
+        [ "sequence" `A.pair` A.word32 i.sequence.get,
           "witness" `A.pair` hexEncoding (B.fromStrict i.witness),
           "script" `A.pair` hexEncoding (B.fromStrict i.script),
           "index" `A.pair` A.word32 i.index,

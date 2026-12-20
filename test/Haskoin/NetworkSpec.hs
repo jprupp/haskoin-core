@@ -77,12 +77,12 @@ txPaying scripts =
         [ TxIn
             { outpoint = OutPoint "35fe9017b7e3af592920b56fa06ac02faf0c52cdb19dcb416129ac71c95d060e" 1,
               script = B.empty,
-              sequence = 0xffffffff
+              sequence = finalSequence
             }
         ],
       outputs = [TxOut {value = 1000, script = s} | s <- scripts],
       witness = [],
-      locktime = 0
+      locktime = noLockTime
     }
 
 -- | The bytes of the outpoint of an output of a transaction, as inserted in
@@ -401,7 +401,7 @@ relevantTx =
         [ TxIn
             { outpoint = OutPoint "35fe9017b7e3af592920b56fa06ac02faf0c52cdb19dcb416129ac71c95d060e" 1,
               script = fromJust $ decodeHex "473044022032fc8eef299b7e94b9a986a6aa2dcb9733ab804bef80df995e443b9c1f8c604202203335df7a2e2b4789451cdb4b2b05a786a81c51519eb6a567fd6fe8cd7b2d33fe014104272502dc63a512dad1473cb82a71be9baf4f4303abd1ff6028fc8a78e1f3aec1218907119dec14f07354850758ff0948e88a904fa411c4df7d5444414ec64ad6",
-              sequence = 4294967295
+              sequence = finalSequence
             }
         ],
       outputs =
@@ -409,7 +409,7 @@ relevantTx =
           TxOut {value = 107980000, script = fromJust $ decodeHex "76a91481cc186a2f4a69f633ed4bf10ef4a78be13effdd88ac"}
         ],
       witness = [],
-      locktime = 0
+      locktime = noLockTime
     }
 
 -- This random transaction is unrelated to the others
@@ -421,14 +421,14 @@ unrelatedTx =
         [ TxIn
             { outpoint = OutPoint "3ec3a71431c68e5d978a5fb4a0a1081d8bee8384d8aa4c06b1fbaf9413e2214f" 20,
               script = fromJust $ decodeHex "483045022100ec9c202c9d3140b973aca9d7f21a82138aa4cfa43fddc5419098ac5e26a6f152022010848fd688f290ae010fb5cb493410caa03145fc12445900ec1ad2bde33aecd9012102c7445e72d723f99a0064526c28269d07f47c8fd81531a94a8d3bf5ebd5e23ef1",
-              sequence = 4294967295
+              sequence = finalSequence
             }
         ],
       outputs =
         [ TxOut {value = 12600000, script = fromJust $ decodeHex "76a9148fef3b7051de8cc44e966159e7ea37f4520187e888ac"}
         ],
       witness = [],
-      locktime = 0
+      locktime = noLockTime
     }
 
 -- Constants -------------------------------------------------------------------

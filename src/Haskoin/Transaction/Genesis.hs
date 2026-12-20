@@ -32,7 +32,7 @@ genesisCoinbase ::
   ByteString ->
   Tx n
 genesisCoinbase inputScript outputScript =
-  Tx 1 [TxIn (OutPoint nullHash maxBound) inputScript maxBound] [TxOut 5000000000 outputScript] [] 0
+  Tx 1 [TxIn (OutPoint nullHash maxBound) inputScript finalSequence] [TxOut 5000000000 outputScript] [] noLockTime
   where
     nullHash = "0000000000000000000000000000000000000000000000000000000000000000"
 

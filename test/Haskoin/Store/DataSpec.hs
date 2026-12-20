@@ -1067,7 +1067,7 @@ spec = do
     let outputJson :: (KnownNetwork n) => Network n -> Text -> [Value]
         outputJson net scriptHex =
           let script = fromJust (decodeHex scriptHex)
-              tx = Tx 2 [TxIn (OutPoint (TxHash z) 0) "" maxBound] [TxOut 1000 script] [] 0
+              tx = Tx 2 [TxIn (OutPoint (TxHash z) 0) "" finalSequence] [TxOut 1000 script] [] noLockTime
               td =
                 TxData
                   { block = MemRef 0,
