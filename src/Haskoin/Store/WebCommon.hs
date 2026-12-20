@@ -92,8 +92,8 @@ import Haskoin.Block
   )
 import Haskoin.Crypto (Hash256)
 import Haskoin.Crypto.Keys
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data
-import Haskoin.Store.Data (StoreNet)
 import Haskoin.Store.Data qualified as Store
 import Haskoin.Transaction
 import Numeric.Natural (Natural)
@@ -196,12 +196,12 @@ data GetTxAfter = GetTxAfter !TxHash !HeightParam
 -- address whose key is shown, but for the addresses of @exempt@, which no
 -- rule looks at (the payees, typically). A list without protection cannot
 -- be written.
-data PostTx = PostTxWith !(Tx StoreNet) !(Maybe [Address StoreNet])
+data PostTx (n :: Net) = PostTxWith !(Tx n) !(Maybe [Address n])
   deriving (Eq, Show)
 
 -- | A request to broadcast a transaction without protection:
 -- @'PostTxWith' tx 'Nothing'@.
-pattern PostTx :: Tx StoreNet -> PostTx
+pattern PostTx :: Tx n -> PostTx n
 pattern PostTx tx = PostTxWith tx Nothing
 
 -- | Request for hashes of mempool transactions, newest first: @GET \/mempool@.
@@ -211,40 +211,40 @@ data GetMempool = GetMempool !(Maybe LimitParam) !OffsetParam
 -- Address
 
 -- | Request for transactions of an address: @GET \/address\/:address\/transactions@.
-data GetAddrTxs = GetAddrTxs !(Address StoreNet) !LimitsParam
+data GetAddrTxs (n :: Net) = GetAddrTxs !(Address n) !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for transactions of several addresses: @GET \/address\/transactions?addresses=…@.
-data GetAddrsTxs = GetAddrsTxs ![Address StoreNet] !LimitsParam
+data GetAddrsTxs (n :: Net) = GetAddrsTxs ![Address n] !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for full transactions of an address: @GET \/address\/:address\/transactions\/full@.
-data GetAddrTxsFull = GetAddrTxsFull !(Address StoreNet) !LimitsParam
+data GetAddrTxsFull (n :: Net) = GetAddrTxsFull !(Address n) !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for full transactions of several addresses: @GET \/address\/transactions\/full?addresses=…@.
-data GetAddrsTxsFull = GetAddrsTxsFull ![Address StoreNet] !LimitsParam
+data GetAddrsTxsFull (n :: Net) = GetAddrsTxsFull ![Address n] !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for balance of an address: @GET \/address\/:address\/balance@.
-newtype GetAddrBalance = GetAddrBalance (Address StoreNet)
+newtype GetAddrBalance (n :: Net) = GetAddrBalance (Address n)
   deriving (Eq, Show)
 
 -- | Request for balances of several addresses: @GET \/address\/balances?addresses=…@.
-newtype GetAddrsBalance = GetAddrsBalance [Address StoreNet]
+newtype GetAddrsBalance (n :: Net) = GetAddrsBalance [Address n]
   deriving (Eq, Show)
 
 -- | Request for unspent outputs of an address: @GET \/address\/:address\/unspent@.
-data GetAddrUnspent = GetAddrUnspent !(Address StoreNet) !LimitsParam
+data GetAddrUnspent (n :: Net) = GetAddrUnspent !(Address n) !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for unspent outputs of several addresses: @GET \/address\/unspent?addresses=…@.
-data GetAddrsUnspent = GetAddrsUnspent ![Address StoreNet] !LimitsParam
+data GetAddrsUnspent (n :: Net) = GetAddrsUnspent ![Address n] !LimitsParam
   deriving (Eq, Show)
 
 -- | Request for the token balances of an address, one per category
 -- (CashTokens): @GET \/address\/:address\/tokens@.
-newtype GetAddrTokens = GetAddrTokens (Address StoreNet)
+newtype GetAddrTokens (n :: Net) = GetAddrTokens (Address n)
   deriving (Eq, Show)
 
 -- Tokens
@@ -306,27 +306,28 @@ data GetDbStats = GetDbStats
 -- "Haskoin.Store.Api.Params" has a codec of warpy for each instance, which
 -- reads and writes the same texts: the endpoints use those codecs, and the
 -- specs hold them to this class.
-class Param a where
-  -- | Name of the parameter in URLs.
-  proxyLabel :: Proxy a -> Text
+class Param (n :: Net) a where
+  -- | Name of the parameter in URLs. The first argument names the network,
+  -- as t'Network' @n@ or @'Data.Proxy.Proxy' n@ does.
+  proxyLabel :: proxy n -> Proxy a -> Text
 
   -- | Encode a value as one or more strings. A list parameter is sent as
   -- comma-separated values.
-  encodeParam :: Network StoreNet -> a -> Maybe [Text]
+  encodeParam :: Network n -> a -> Maybe [Text]
 
   -- | Parse a value from one or more strings.
-  parseParam :: Network StoreNet -> [Text] -> Maybe a
+  parseParam :: Network n -> [Text] -> Maybe a
 
-instance Param (Address StoreNet) where
-  proxyLabel = const "address"
-  encodeParam net a = (: []) <$> Store.storeAddrToText net a
-  parseParam net [a] = Store.storeTextToAddr net a
+instance (KnownNetwork n) => Param n (Address n) where
+  proxyLabel _ _ = "address"
+  encodeParam _net a = Just [addrToText a]
+  parseParam _net [a] = textToAddr a
   parseParam _net _ = Nothing
 
-instance Param [Address StoreNet] where
-  proxyLabel = const "addresses"
-  encodeParam net = mapM (Store.storeAddrToText net)
-  parseParam net = mapM (Store.storeTextToAddr net)
+instance (KnownNetwork n) => Param n [Address n] where
+  proxyLabel _ _ = "addresses"
+  encodeParam _net = Just . map addrToText
+  parseParam _net = mapM textToAddr
 
 -- | Numbers up to this are heights, and larger numbers times, in a start.
 startLimit :: Integer
@@ -344,8 +345,8 @@ data StartParam
     StartParamTime {time :: Store.UnixTime}
   deriving (Eq, Show)
 
-instance Param StartParam where
-  proxyLabel = const "height"
+instance Param n StartParam where
+  proxyLabel _ = const "height"
   encodeParam _net p =
     case p of
       StartParamHash h -> return [txHashToHex (TxHash h)]
@@ -395,8 +396,8 @@ newtype OffsetParam = OffsetParam {get :: Natural}
 instance Default OffsetParam where
   def = OffsetParam 0
 
-instance Param OffsetParam where
-  proxyLabel = const "offset"
+instance Param n OffsetParam where
+  proxyLabel _ = const "offset"
   encodeParam _net (OffsetParam o) = Just [cs $ show o]
   parseParam _net [s] = OffsetParam <$> natural s
   parseParam _net _ = Nothing
@@ -405,8 +406,8 @@ instance Param OffsetParam where
 newtype LimitParam = LimitParam {get :: Natural}
   deriving (Eq, Show, Read, Enum, Ord, Num, Real, Integral)
 
-instance Param LimitParam where
-  proxyLabel = const "limit"
+instance Param n LimitParam where
+  proxyLabel _ = const "limit"
   encodeParam _net (LimitParam l) = Just [cs $ show l]
   parseParam _net [s] = LimitParam <$> natural s
   parseParam _net _ = Nothing
@@ -430,8 +431,8 @@ instance Default LimitsParam where
 newtype HeightParam = HeightParam {get :: Natural}
   deriving (Eq, Show, Read, Enum, Ord, Num, Real, Integral)
 
-instance Param HeightParam where
-  proxyLabel = const "height"
+instance Param n HeightParam where
+  proxyLabel _ = const "height"
   encodeParam _net (HeightParam h) = Just [cs $ show h]
   parseParam _net [s] = HeightParam <$> natural s
   parseParam _net _ = Nothing
@@ -440,8 +441,8 @@ instance Param HeightParam where
 newtype HeightsParam = HeightsParam {get :: [Natural]}
   deriving (Eq, Show, Read)
 
-instance Param HeightsParam where
-  proxyLabel = const "heights"
+instance Param n HeightsParam where
+  proxyLabel _ = const "heights"
   encodeParam _net (HeightsParam hs) = Just $ cs . show <$> hs
   parseParam _net xs = HeightsParam <$> mapM natural xs
 
@@ -449,20 +450,20 @@ instance Param HeightsParam where
 newtype TimeParam = TimeParam {get :: Store.UnixTime}
   deriving (Eq, Show, Read, Enum, Ord, Num, Real, Integral)
 
-instance Param TimeParam where
-  proxyLabel = const "time"
+instance Param n TimeParam where
+  proxyLabel _ = const "time"
   encodeParam _net (TimeParam t) = Just [cs $ show t]
   parseParam _net [s] = TimeParam <$> bounded s
   parseParam _net _ = Nothing
 
-instance Param XPubKey where
-  proxyLabel = const "xpub"
+instance Param n XPubKey where
+  proxyLabel _ = const "xpub"
   encodeParam net p = Just [xPubExport net p]
   parseParam net [s] = xPubImport net s
   parseParam _net _ = Nothing
 
-instance Param Store.DeriveType where
-  proxyLabel = const "derive"
+instance Param n Store.DeriveType where
+  proxyLabel _ = const "derive"
   encodeParam net p = do
     guard (net.segWit || p == Store.DeriveNormal)
     Just [Store.deriveTypeToText p]
@@ -481,8 +482,8 @@ newtype NoTx = NoTx {get :: Bool}
 instance Default NoTx where
   def = NoTx False
 
-instance Param NoTx where
-  proxyLabel = const "notx"
+instance Param n NoTx where
+  proxyLabel _ = const "notx"
   encodeParam _net (NoTx True) = Just ["true"]
   encodeParam _net (NoTx False) = Just ["false"]
   parseParam _net = \case
@@ -490,24 +491,24 @@ instance Param NoTx where
     ["false"] -> Just $ NoTx False
     _ -> Nothing
 
-instance Param BlockHash where
-  proxyLabel = const "block"
+instance Param n BlockHash where
+  proxyLabel _ = const "block"
   encodeParam _net b = Just [blockHashToHex b]
   parseParam _net [s] = hexToBlockHash s
   parseParam _net _ = Nothing
 
-instance Param [BlockHash] where
-  proxyLabel = const "blocks"
+instance Param n [BlockHash] where
+  proxyLabel _ = const "blocks"
   encodeParam _net bs = Just $ blockHashToHex <$> bs
   parseParam _net = mapM hexToBlockHash
 
-instance Param TxHash where
-  proxyLabel = const "txid"
+instance Param n TxHash where
+  proxyLabel _ = const "txid"
   encodeParam _net t = Just [txHashToHex t]
   parseParam _net [s] = hexToTxHash s
   parseParam _net _ = Nothing
 
-instance Param [TxHash] where
-  proxyLabel = const "txids"
+instance Param n [TxHash] where
+  proxyLabel _ = const "txids"
   encodeParam _net ts = Just $ txHashToHex <$> ts
   parseParam _net = mapM hexToTxHash

@@ -96,12 +96,13 @@ import Data.Aeson.Encoding qualified as E
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net, Network (..))
 import Haskoin.Store.Api.Common (ApiLimits, unknownLimits)
 import Haskoin.Store.Api.Errors (ApiError, storeErrors)
 import Haskoin.Store.Api.Events (EventsRequest, eventsRequest, eventsSocket)
 import Haskoin.Store.Api.Json (eventJson)
-import Haskoin.Store.Data (Event, StoreNet)
+import Haskoin.Store.Data (Event)
 import Haskoin.Store.WebCommon
 import Numeric.Natural (Natural)
 import Warpy.Client
@@ -136,9 +137,9 @@ import Warpy.Stream (Stream, Whole)
 type StoreFailure = Failure ApiError
 
 -- | Where a store is, and how to reach it.
-data StoreConfig = StoreConfig
+data StoreConfig (n :: Net) = StoreConfig
   { -- | the network of the store
-    network :: !(Network StoreNet),
+    network :: !(Network n),
     -- | the base URL of the API of the network, its name included:
     -- @https:\/\/api.haskoin.com\/bch@ ('storeConfig' makes it)
     url :: !Text,
@@ -163,7 +164,7 @@ data StoreConfig = StoreConfig
 -- @storeConfig bch \"https:\/\/api.haskoin.com\/\"@ is the API at
 -- @https:\/\/api.haskoin.com\/bch@. Default settings, no socket, limits
 -- not known, no recovery.
-storeConfig :: Network StoreNet -> Text -> StoreConfig
+storeConfig :: Network n -> Text -> StoreConfig n
 storeConfig net base =
   StoreConfig
     { network = net,
@@ -175,8 +176,8 @@ storeConfig net base =
     }
 
 -- | A client of a store, with the context that its endpoints take.
-data StoreClient = StoreClient
-  { network :: !(Network StoreNet),
+data StoreClient (n :: Net) = StoreClient
+  { network :: !(Network n),
     limits :: !ApiLimits,
     -- | warpy's client, which 'Warpy.Client.call' takes; a call made with
     -- it directly sends one request whatever 'recovering' says
@@ -187,7 +188,7 @@ data StoreClient = StoreClient
   }
 
 -- | A client of a store, or why its URL is none.
-newStoreClient :: StoreConfig -> IO (Either Text StoreClient)
+newStoreClient :: StoreConfig n -> IO (Either Text (StoreClient n))
 newStoreClient cfg = do
   t <- case cfg.socket of
     Nothing -> newTransport cfg.settings cfg.url
@@ -215,31 +216,31 @@ newStoreClient cfg = do
 -- The trade-off is warpy's: with a recovery the caller no longer learns
 -- what came of each request, only of the last one. 'onStep' tells each
 -- step taken, for a log.
-storeCall :: (Whole o) => StoreClient -> Endpoint i o -> i -> IO (Either StoreFailure o)
+storeCall :: (Whole o) => StoreClient n -> Endpoint i o -> i -> IO (Either StoreFailure o)
 storeCall sc = maybe call callWith sc.recovering sc.client
 
 -- | Hand the items of a stream to a function one at a time, as they come,
 -- until it says to stop: 'callEach', or 'callEachWith' with the client's
 -- recovery. A raw block comes as parts of its bytes.
-storeEach :: StoreClient -> Endpoint i (Stream a) -> i -> (a -> IO Bool) -> IO (Either StoreFailure ())
+storeEach :: StoreClient n -> Endpoint i (Stream a) -> i -> (a -> IO Bool) -> IO (Either StoreFailure ())
 storeEach sc = maybe callEach callEachWith sc.recovering sc.client
 
 -- | Read a stream whole, its items in memory: 'callStrict', or
 -- 'callStrictWith' with the client's recovery. For a list known to be
 -- short; the client's bound on an answer ('Warpy.Client.maxAnswer') bounds it.
-storeStrict :: StoreClient -> Endpoint i (Stream a) -> i -> IO (Either StoreFailure [a])
+storeStrict :: StoreClient n -> Endpoint i (Stream a) -> i -> IO (Either StoreFailure [a])
 storeStrict sc = maybe callStrict callStrictWith sc.recovering sc.client
 
 -- | 'storeStrict' of an answer that is one of two streams, as a parameter
 -- chooses (@\/blockchain\/rawblock@ in JSON or in hexadecimal):
 -- 'callStrictChoice', or 'callStrictChoiceWith' with the client's recovery.
 storeStrictChoice ::
-  StoreClient -> Endpoint i (Either (Stream a) (Stream b)) -> i -> IO (Either StoreFailure (Either [a] [b]))
+  StoreClient n -> Endpoint i (Either (Stream a) (Stream b)) -> i -> IO (Either StoreFailure (Either [a] [b]))
 storeStrictChoice sc = maybe callStrictChoice callStrictChoiceWith sc.recovering sc.client
 
 -- | 'connect', or 'connectWith' with the client's recovery.
 storeConnect ::
-  StoreClient -> SocketEndpoint i up down -> i -> (Channel up down -> IO a) -> IO (Either StoreFailure a)
+  StoreClient n -> SocketEndpoint i up down -> i -> (Channel up down -> IO a) -> IO (Either StoreFailure a)
 storeConnect sc = maybe connect connectWith sc.recovering sc.client
 
 -- | Requests that split into requests of fewer items, whose answers joined
@@ -264,16 +265,16 @@ instance Batched GetTxs where
 instance Batched GetTxsRaw where
   batchOf n (GetTxsRaw ts) = GetTxsRaw <$> chunksOf n ts
 
-instance Batched GetAddrsTxs where
+instance Batched (GetAddrsTxs n) where
   batchOf n (GetAddrsTxs as l) = (`GetAddrsTxs` l) <$> chunksOf n as
 
-instance Batched GetAddrsTxsFull where
+instance Batched (GetAddrsTxsFull n) where
   batchOf n (GetAddrsTxsFull as l) = (`GetAddrsTxsFull` l) <$> chunksOf n as
 
-instance Batched GetAddrsBalance where
+instance Batched (GetAddrsBalance n) where
   batchOf n (GetAddrsBalance as) = GetAddrsBalance <$> chunksOf n as
 
-instance Batched GetAddrsUnspent where
+instance Batched (GetAddrsUnspent n) where
   batchOf n (GetAddrsUnspent as l) = (`GetAddrsUnspent` l) <$> chunksOf n as
 
 -- | Call an endpoint that answers a list with a request split into parts
@@ -281,7 +282,7 @@ instance Batched GetAddrsUnspent where
 -- join their answers in order. The calls stop at the first failure. Each
 -- answer is read an item at a time ('callEach'), so the items are not
 -- held twice.
-storeBatch :: (Batched i) => StoreClient -> Natural -> Endpoint i (Stream a) -> i -> IO (Either StoreFailure [a])
+storeBatch :: (Batched i) => StoreClient n -> Natural -> Endpoint i (Stream a) -> i -> IO (Either StoreFailure [a])
 storeBatch sc n e i = go [] (batchOf n i)
   where
     go acc [] = return (Right (concat (reverse acc)))
@@ -310,7 +311,8 @@ chunksOf n xs
 -- The request says where to start ('Haskoin.Store.Api.Events.noEvents'
 -- for now) and what to hear about. A store at @https:\/\/@ is listened
 -- to over @wss:\/\/@.
-storeEvents :: StoreClient -> EventsRequest -> (Event -> IO Bool) -> IO (Either StoreFailure ())
+storeEvents ::
+  (KnownNetwork n) => StoreClient n -> EventsRequest n -> (Event -> IO Bool) -> IO (Either StoreFailure ())
 storeEvents sc req onEvent = storeConnect sc (eventsSocket sc.network) req loop
   where
     loop ch =
@@ -330,7 +332,8 @@ storeEvents sc req onEvent = storeConnect sc (eventsSocket sc.network) req loop
 -- that is not an event this client knows is left out, as a newer store
 -- may tell of more than blocks and transactions; to stop there would lose
 -- the events that follow without a word.
-storeEventLines :: StoreClient -> EventsRequest -> (Event -> IO Bool) -> IO (Either StoreFailure ())
+storeEventLines ::
+  (KnownNetwork n) => StoreClient n -> EventsRequest n -> (Event -> IO Bool) -> IO (Either StoreFailure ())
 storeEventLines sc req onEvent = storeEach sc lenient req (maybe (return True) onEvent)
   where
     -- 'getEvents', whose lines are read as events or as nothing

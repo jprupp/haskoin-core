@@ -71,6 +71,7 @@ import Data.Word (Word32)
 import Haskoin.Address (Address)
 import Haskoin.Block (BlockHash)
 import Haskoin.Crypto.Keys (XPubKey)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network (..))
 import Haskoin.Store.Api.Docs (ParamText (..), explained, prose)
 import Haskoin.Store.Api.Docs.Native (heightParamDoc, limitParamDoc, notxParamDoc, offsetParamDoc)
@@ -96,7 +97,7 @@ import Haskoin.Store.Api.Params
     txHashesCodec,
     xPubCodec,
   )
-import Haskoin.Store.Data (DeriveType (..), StoreNet, textToDeriveType)
+import Haskoin.Store.Data (DeriveType (..), textToDeriveType)
 import Haskoin.Store.WebCommon
   ( HeightParam (..),
     HeightsParam (..),
@@ -163,7 +164,7 @@ noTxRequest sel = explained notxParamDoc (\c -> defaulted "notx" (NoTx False) c 
 -- | The type of the addresses of an extended public key, as the routes of
 -- extended keys read it: as 'deriveCodec' writes it and refuses, but read on
 -- a network without SegWit as legacy whatever the text names.
-xPubDeriveCodec :: Network StoreNet -> Codec DeriveType
+xPubDeriveCodec :: Network n -> Codec DeriveType
 xPubDeriveCodec net = c {parse = parseIt}
   where
     c = deriveCodec net
@@ -262,21 +263,21 @@ boundedCodec n =
 
 -- | A block hash, with the genesis block of the network for an example: a
 -- block of every store of the network.
-blockHashWithExample :: Network StoreNet -> Codec BlockHash
+blockHashWithExample :: Network n -> Codec BlockHash
 blockHashWithExample net = withCodecExamples [exampleBlockHash net] blockHashCodec
 
 -- | Block hashes, with the genesis block of the network for an example.
-blockHashesWithExample :: Network StoreNet -> Codec [BlockHash]
+blockHashesWithExample :: Network n -> Codec [BlockHash]
 blockHashesWithExample net = withCodecExamples [[exampleBlockHash net]] blockHashesCodec
 
 -- | A transaction id, with that of the transaction of the genesis block of
 -- the network for an example.
-txHashWithExample :: Network StoreNet -> Codec TxHash
+txHashWithExample :: Network n -> Codec TxHash
 txHashWithExample net = withCodecExamples [exampleTxHash net] txHashCodec
 
 -- | Transaction ids, with that of the transaction of the genesis block of
 -- the network for an example.
-txHashesWithExample :: Network StoreNet -> Codec [TxHash]
+txHashesWithExample :: Network n -> Codec [TxHash]
 txHashesWithExample net = withCodecExamples [[exampleTxHash net]] txHashesCodec
 
 -- | A block height, with that of the genesis block for an example.
@@ -288,20 +289,20 @@ heightsWithExample :: Codec HeightsParam
 heightsWithExample = withCodecExamples [HeightsParam [0]] heightsCodec
 
 -- | A time, with that of the genesis block of the network for an example.
-timeWithExample :: Network StoreNet -> Codec TimeParam
+timeWithExample :: Network n -> Codec TimeParam
 timeWithExample net = withCodecExamples [TimeParam (exampleTime net)] timeCodec
 
 -- | An address of the network, with the address of the key that the genesis
 -- block of Bitcoin pays for an example.
-addressWithExample :: Network StoreNet -> Codec (Address StoreNet)
+addressWithExample :: (KnownNetwork n) => Network n -> Codec (Address n)
 addressWithExample net = withCodecExamples [exampleAddress] (addressCodec net)
 
 -- | Addresses of the network, with the address of the key that the genesis
 -- block of Bitcoin pays for an example.
-addressesWithExample :: Network StoreNet -> Codec [Address StoreNet]
+addressesWithExample :: (KnownNetwork n) => Network n -> Codec [Address n]
 addressesWithExample net = withCodecExamples [[exampleAddress]] (addressesCodec net)
 
 -- | An extended public key of the network, with the master key of the first
 -- test vector of BIP 32 for an example.
-xPubWithExample :: Network StoreNet -> Codec XPubKey
+xPubWithExample :: Network n -> Codec XPubKey
 xPubWithExample net = withCodecExamples [exampleXPub] (xPubCodec net)

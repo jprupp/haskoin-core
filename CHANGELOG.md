@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Breaking changes
+
+**Store types take their network as a type.** Every type of
+`Haskoin.Store.Data` that holds an address, a transaction or a block takes
+the network as a type parameter (`Balance n`, `Transaction n`,
+`BinfoMultiAddr n`, ...), and its `ToJSON` and `FromJSON` instances need
+`KnownNetwork n`. They replace the `MarshalJSON Network` instances, and the
+list instances (`[BinfoBalance]`, `[BinfoTx]`, `[BinfoBlock]`) are gone:
+aeson's list encoding writes the same JSON. `BinfoBalance`, `BinfoTx`,
+`BinfoTxInput` and `BinfoTxOutput` keep a `MarshalJSON BinfoAddrForm`
+instance: `binfoAddrForm` and `binfoAddressText` choose the CashAddr text or
+the legacy one, as `cashaddr` of `/blockchain/multiaddr` does on Bitcoin
+Cash. `toTransaction`, `toInput`, `toOutput` and `parseBinfoAddr` take no
+network argument. The `Param` class of `Haskoin.Store.WebCommon` takes the
+network as its first parameter, and the request types that hold addresses
+(`GetAddrTxs n`, `PostTx n`, ...) take it too. The client is `StoreClient n`,
+from `storeConfig net url`.
+
 ## [4.0.0] - 2026-12-17
 
 Haskoin Core is the shared library of a wallet, a block explorer and

@@ -17,6 +17,21 @@
 - The configuration of a client is `storeConfig network url`
   (`Haskoin.Store.Api.Client`), then `newStoreClient`; the README shows it.
 
+## Networks
+
+- Store types are indexed by `(n :: Net)`; JSON needs `KnownNetwork n`,
+  `Serial` does not. Endpoints in `Api/` still take a `Network n` argument as
+  well (it fixes `n`); `-Wredundant-constraints` is an error, so drop
+  `KnownNetwork n` where only `Serial` or codecs without addresses are used.
+- On Bitcoin Cash, `Address n` has no SegWit constructors; the legacy
+  Blockchain.info form (`BinfoLegacyAddr`) gives base58 for P2PKH and P2SH
+  and nothing for P2SH32 or other CashAddr: `null` in a balance, the field
+  left out of an output, as on master.
+- `answerOf` and `translateAddress` of `Docs.hs` run over `allNets` with
+  `withNetwork`. The OpenAPI document of `storeOpenApi` for btc, btcTest, bch
+  and bchTest4 was byte-identical to master's (Dec 2026): compare it after a
+  change to the docs or JSON (`cabal repl lib:haskoin-core`, `toJsonBytes`).
+
 ## Health
 
 - `/health` is `Health`: `text` and a list of `Check` (`status`, `text`,

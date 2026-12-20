@@ -66,6 +66,7 @@ module Haskoin.Store.Api.Docs
   )
 where
 
+import Control.Monad (join)
 import Data.Aeson qualified as A
 import Data.ByteString.Lazy qualified as L
 import Data.Char (isDigit)
@@ -74,11 +75,11 @@ import Data.Proxy (Proxy)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Haskoin.Address (Address (..), textToAddr)
-import Haskoin.Network.Constants (KnownNetwork (..), allNets, withNetwork)
-import Haskoin.Network.Data (Network)
+import Haskoin.Address (Address (..), addrToText, cashAddress, textToAddr, witnessAddress)
+import Haskoin.Network.Constants (KnownNetwork, allNets, networkOf, withNetwork)
+import Haskoin.Network.Data (Network, onChain)
 import Haskoin.Store.Api.Errors (ApiError (..), storeErrors)
-import Haskoin.Store.Data (Except (..), StoreNet, storeAddrToText)
+import Haskoin.Store.Data (Except (..))
 import Network.HTTP.Types (mkStatus, status200)
 import Warpy.Codec (Codec)
 import Warpy.Endpoint (Endpoint (..), ErrorSample (..), documentError, exampleAnswers)
@@ -196,9 +197,8 @@ answerOf e (st, body) = case (readIt text, [x | Right x <- map readIt others]) o
   where
     (contentType, text) = either ("text/plain; charset=utf-8",) ("application/json",) body
     others = case body of
-      -- The store's network is pinned ('StoreNet'): one network to translate to.
-      Right _ -> [t | n <- [network], Just t <- [translated n text]]
-      Left _ -> [t | n <- [network], let t = translateAddress n text, t /= text]
+      Right _ -> [t | sn <- allNets, Just t <- [withNetwork sn (\p -> translated (networkOf p) text)]]
+      Left _ -> [t | sn <- allNets, let t = withNetwork sn (\p -> translateAddress (networkOf p) text), t /= text]
     readIt t =
       case e.response.receive (mkStatus st "") (Just contentType) (L.fromStrict (TE.encodeUtf8 t)) of
         Nothing -> Left (T.pack (show st) <> ": not an answer of the endpoint")
@@ -208,7 +208,7 @@ answerOf e (st, body) = case (readIt text, [x | Right x <- map readIt others]) o
 -- | A JSON text with its addresses written for a network, or 'Nothing' if
 -- it holds none to change. The examples of the store's documentation have
 -- the addresses of Bitcoin Cash, and of its test networks.
-translated :: Network StoreNet -> Text -> Maybe Text
+translated :: (KnownNetwork n) => Network n -> Text -> Maybe Text
 translated n t = do
   v <- A.decode (L.fromStrict (TE.encodeUtf8 t))
   let w = strings (translateAddress n) v
@@ -223,20 +223,28 @@ translated n t = do
 -- | A string that is an address of a network, written as another network
 -- writes it; any other string as it is. The pieces of a list separated by commas
 -- are each tried, as the store's parameters of lists are.
-translateAddress :: Network StoreNet -> Text -> Text
+translateAddress :: forall n. (KnownNetwork n) => Network n -> Text -> Text
 translateAddress n = T.intercalate "," . map one . T.splitOn ","
   where
-    one s = fromMaybe s (listToMaybe [a | m <- allNets, Just a <- [withNetwork m (\p -> moved p s)]])
-    -- An address of network m, written for the store's network. Only the
-    -- kinds that every network has move: the others are of one chain.
-    moved :: forall m. (KnownNetwork m) => Proxy m -> Text -> Maybe Text
+    -- The first network that reads the string decides what address it is;
+    -- the string stays as it is if network n has no such address.
+    one s = fromMaybe s (join (listToMaybe [r | m <- allNets, Just r <- [withNetwork m (\p -> moved p s)]]))
+    -- An address of network m, if the string is one, and its text on
+    -- network n, if n has that kind of address: the kinds of SegWit are of
+    -- Bitcoin alone, P2SH32 and the other CashAddr kinds of Bitcoin Cash.
+    moved :: forall m. (KnownNetwork m) => Proxy m -> Text -> Maybe (Maybe Text)
     moved _ s = do
       a <- textToAddr s :: Maybe (Address m)
-      b <- case a of
-        PubKeyAddress h -> Just (PubKeyAddress h)
-        ScriptAddress h -> Just (ScriptAddress h)
-        _ -> Nothing
-      storeAddrToText n b
+      return (addrToText <$> rebuilt a)
+    rebuilt :: Address m -> Maybe (Address n)
+    rebuilt = \case
+      PubKeyAddress h -> Just (PubKeyAddress h)
+      ScriptAddress h -> Just (ScriptAddress h)
+      WitnessPubKeyAddress h -> onChain n (Just (WitnessPubKeyAddress h)) Nothing
+      WitnessScriptAddress h -> onChain n (Just (WitnessScriptAddress h)) Nothing
+      WitnessAddress v b -> onChain n (witnessAddress v b) Nothing
+      Script32Address h -> onChain n Nothing (Just (Script32Address h))
+      CashAddress v b -> onChain n Nothing (cashAddress v b)
 
 -- | A text of the documentation, from the lines of its source. The source is
 -- wrapped to stay under 120 columns, but the text goes to the reader's
