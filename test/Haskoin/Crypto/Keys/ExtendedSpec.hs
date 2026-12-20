@@ -1,9 +1,13 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
 
@@ -31,7 +35,7 @@ import Data.Word (Word32, Word8)
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
@@ -135,10 +139,10 @@ spec = do
       -- tpub (04358394, 043587cf) on the seven others: chainparams.cpp of
       -- Bitcoin Core and of Bitcoin Cash Node. The key is the master key of
       -- BIP32 test vector 1.
-      forM_ [btc, bch] $ \net -> do
+      onNets [someNetwork btc, someNetwork bch] $ \net -> do
         xPrvExport net xprv1 `shouldBe` xprv1Text
         xPubExport net xpub1 `shouldBe` xpub1Text
-      forM_ [btcTest, btcTest4, btcRegTest, bchTest3, bchTest4, bchChip, bchRegTest] $ \net -> do
+      onNets testNets $ \net -> do
         xPrvExport net xprv1 `shouldBe` tprv1Text
         xPubExport net xpub1 `shouldBe` tpub1Text
     it "refuses an extended key with white space before or after it" $ do
@@ -307,8 +311,8 @@ spec = do
       fmap (.depth) (hardSubKey (prvAtDepth 254) (idx 0)) `shouldBe` Right 255
     it "pubSubKey gives the address of deriveAddr for a key that has the child" $
       -- BIP32 vector 2: the address of child 0 of the master key, as below
-      fmap (addrToText btc . xPubAddr) (pubSubKey xpub2 (idx 0))
-        `shouldBe` Right (Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ")
+      fmap (addrToText @'Btc . xPubAddr) (pubSubKey xpub2 (idx 0))
+        `shouldBe` Right "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ"
   describe "The address functions with an error value" $ do
     let deep = atDepth 255 xpub1
         tooDeep = Left "Maximum derivation depth exceeded"
@@ -316,19 +320,19 @@ spec = do
         firstIndex = fmap (map lst3 . take 1)
     it "give an error value for the address of a child of a key at depth 255" $ do
       addr (deriveAddr deep (idx 0)) `shouldBe` tooDeep
-      addr (deriveWitnessAddr deep (idx 0)) `shouldBe` tooDeep
-      addr (deriveCompatWitnessAddr btc deep (idx 0)) `shouldBe` tooDeep
-      addr (deriveTaprootAddr deep (idx 0)) `shouldBe` tooDeep
+      addr (deriveWitnessAddr @'Btc deep (idx 0)) `shouldBe` tooDeep
+      addr (deriveCompatWitnessAddr @'Btc deep (idx 0)) `shouldBe` tooDeep
+      addr (deriveTaprootAddr @'Btc deep (idx 0)) `shouldBe` tooDeep
     it "give an error value for the address below a path that ends at depth 255" $
       addr (derivePathAddr (atDepth 254 xpub1) (Deriv :/ idx 0) (idx 0)) `shouldBe` tooDeep
     it "give an error value for a list from a key at depth 255" $ do
       firstIndex (deriveAddrs deep (idx 0)) `shouldBe` tooDeep
-      firstIndex (deriveWitnessAddrs deep (idx 0)) `shouldBe` tooDeep
-      firstIndex (deriveCompatWitnessAddrs btc deep (idx 0)) `shouldBe` tooDeep
-      firstIndex (deriveTaprootAddrs deep (idx 0)) `shouldBe` tooDeep
+      firstIndex (deriveWitnessAddrs @'Btc deep (idx 0)) `shouldBe` tooDeep
+      firstIndex (deriveCompatWitnessAddrs @'Btc deep (idx 0)) `shouldBe` tooDeep
+      firstIndex (deriveTaprootAddrs @'Btc deep (idx 0)) `shouldBe` tooDeep
       fmap (map snd . take 1) (pubSubKeys deep (idx 0)) `shouldBe` tooDeep
     it "give an error value for an address of SegWit on a network without it" $
-      addr (deriveCompatWitnessAddr bch xpub1 (idx 0)) `shouldBe` Left "No SegWit address on network bch"
+      addr (deriveCompatWitnessAddr @'Bch xpub1 (idx 0)) `shouldBe` Left "No SegWit address on network bch"
   describe "Child index" $ do
     let m = makeXPrvKey' (fromJust (decodeHex m1))
     it "a hardened child stores its index with the hard bit set" $ do
@@ -383,15 +387,11 @@ spec = do
   describe "Addresses of an extended public key" $ do
     -- BIP32 vector 1 master public key 0339a360…85c2 has HASH160 3442193e…f811
     it "pay to public key hash" $
-      addrToText btc (xPubAddr xpub1) `shouldBe` Just "15mKKb2eos1hWa6tisdPwwDC1a5J1y9nma"
+      addrToText @'Btc (xPubAddr xpub1) `shouldBe` "15mKKb2eos1hWa6tisdPwwDC1a5J1y9nma"
     it "pay to witness public key hash" $
-      addrToText btc (xPubWitnessAddr xpub1) `shouldBe` Just "bc1qx3ppj0smkuy3d6g525sh9n2w9k7fm7q3x30rtg"
+      addrToText @'Btc (xPubWitnessAddr xpub1) `shouldBe` "bc1qx3ppj0smkuy3d6g525sh9n2w9k7fm7q3x30rtg"
     it "pay to script hash wrapping a witness public key hash" $
-      (addrToText btc =<< xPubCompatWitnessAddr btc xpub1) `shouldBe` Just "3PpgpssV7mcAGpZRWiCWhodUTnjpoSZg7a"
-    it "no pay to script hash wrapping a witness public key hash on a network without SegWit" $
-      -- Bitcoin Cash has no witness: any miner can take coins sent there
-      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        xPubCompatWitnessAddr net xpub1 `shouldBe` Nothing
+      addrToText @'Btc (xPubCompatWitnessAddr xpub1) `shouldBe` "3PpgpssV7mcAGpZRWiCWhodUTnjpoSZg7a"
   describe "Taproot addresses of BIP 86" $ do
     -- The vectors of BIP 86, from the account key m/86'/0'/0' down
     it "the account key is the one of the vectors" $
@@ -404,46 +404,44 @@ spec = do
         -- the program of a Taproot address is the x-only output key
         encodeHex (addressBytes addr) `shouldBe` v.output
         fmap encodeHex (addressToScriptBS addr) `shouldBe` Just v.script
-        addrToText btc addr `shouldBe` Just v.address
+        addrToText @'Btc addr `shouldBe` v.address
     it "xPubTaprootAddr gives the address of the first receiving key of the vectors" $
-      fmap (addrToText btc) (xPubTaprootAddr (fromJust (xPubImport btc bip86FirstText)))
-        `shouldBe` Right (Just "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr")
+      fmap (addrToText @'Btc) (xPubTaprootAddr (fromJust (xPubImport btc bip86FirstText)))
+        `shouldBe` Right "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
     it "deriveTaprootAddrs lists the receiving addresses of the vectors with their index" $
       map addressAndIndex (take 2 (right (deriveTaprootAddrs (pubSubKey' bip86Account 0) (idx 0))))
-        `shouldBe` [(Just v.address, v.index) | v <- bip86Vectors, v.chain == 0]
+        `shouldBe` [(v.address, v.index) | v <- bip86Vectors, v.chain == 0]
     it "deriveTaprootAddrs lists children from the start index and ends at the last index" $ do
-      let list = right (deriveTaprootAddrs bip86Account (idx 0x7ffffffe))
+      let list = right (deriveTaprootAddrs @'Btc bip86Account (idx 0x7ffffffe))
       map lst3 (take 3 list) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
       -- the key of each entry is the internal key, the public key of the child
       map (\(_, k, _) -> k) (take 1 list) `shouldBe` [(pubSubKey' bip86Account 0x7ffffffe).key]
-    it "a Taproot address has no text on a network without a Bech32 prefix" $
-      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        fmap (addrToText net) (xPubTaprootAddr xpub1) `shouldBe` Right Nothing
     it "p2trAddr writes the x-only output key as a program of witness version 1" $ do
       let key = (pubSubKey' bip86Account 0).key
-      addressVersion (p2trAddr key) `shouldBe` 1
-      addressBytes (p2trAddr key) `shouldBe` exportXOnlyPubKey key
-      Just (p2trAddr key) `shouldBe` witnessAddress 1 (exportXOnlyPubKey key)
+          p2tr = p2trAddr key :: Address 'Btc
+      addressVersion p2tr `shouldBe` 1
+      addressBytes p2tr `shouldBe` exportXOnlyPubKey key
+      Just p2tr `shouldBe` witnessAddress 1 (exportXOnlyPubKey key)
   describe "Address derivation helpers" $ do
     -- BIP32 vector 2: child 0 of the master key has public key 02fc9e5a…12ea
     it "deriveAddr gives the address and the public key of the child" $ do
       let (addr, key) = deriveAddr' xpub2 (idx 0)
-      addrToText btc addr `shouldBe` Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ"
+      addrToText @'Btc addr `shouldBe` "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ"
       encodeHex (exportPubKey True key)
         `shouldBe` "02fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea"
     it "deriveWitnessAddr gives the witness address of the child" $
-      addrToText btc (fst (deriveWitnessAddr' xpub2 (idx 0)))
-        `shouldBe` Just "bc1qtfsllr4h4t9rqyxmjl4a5asjzcgt0qykp3q3we"
+      addrToText @'Btc (fst (deriveWitnessAddr' xpub2 (idx 0)))
+        `shouldBe` "bc1qtfsllr4h4t9rqyxmjl4a5asjzcgt0qykp3q3we"
     it "deriveCompatWitnessAddr gives the wrapped witness address of the child" $
-      (addrToText btc . fst =<< deriveCompatWitnessAddr' btc xpub2 (idx 0))
+      (addrToText @'Btc . fst <$> deriveCompatWitnessAddr' @'Btc xpub2 (idx 0))
         `shouldBe` Just "39cFMGtVaEw6AfksMcaLpu8frZxmqngh8c"
     it "deriveCompatWitnessAddr gives the public key of the child with the address" $
       -- BIP32 vector 2: the public key of child 0 of the master key
-      (encodeHex . exportPubKey True . snd <$> deriveCompatWitnessAddr' btc xpub2 (idx 0))
+      (encodeHex . exportPubKey True . snd <$> deriveCompatWitnessAddr' @'Btc xpub2 (idx 0))
         `shouldBe` Just "02fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea"
     it "deriveCompatWitnessAddr gives no address on a network without SegWit" $
-      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        (fst <$> deriveCompatWitnessAddr' net xpub2 (idx 0)) `shouldBe` Nothing
+      onNets bchNets $ \(_ :: Network n) ->
+        (fst <$> deriveCompatWitnessAddr' @n xpub2 (idx 0)) `shouldBe` Nothing
     it "deriveAddrs lists children from the start index and ends at the last index" $ do
       map lst3 (take 3 (deriveAddrs' xpub2 (idx 0x7ffffffe)))
         `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
@@ -452,15 +450,15 @@ spec = do
       map (\(_, k, _) -> k) (take 2 (deriveAddrs' xpub2 maxBound))
         `shouldBe` [(pubSubKey' xpub2 0x7fffffff).key]
       map addressAndIndex (take 1 (deriveAddrs' xpub2 (idx 5)))
-        `shouldBe` [(Just "16KmCWXw8kPgr9nnvETXoqzmsYcvscXfGL", 5)]
+        `shouldBe` [("16KmCWXw8kPgr9nnvETXoqzmsYcvscXfGL", 5)]
     it "deriveWitnessAddrs lists witness addresses with their index" $
       map addressAndIndex (take 1 (deriveWitnessAddrs' xpub2 (idx 5)))
-        `shouldBe` [(Just "bc1q8fjs9hakl9489q0fem0gya4m8yqr4gl32dhjr9", 5)]
+        `shouldBe` [("bc1q8fjs9hakl9489q0fem0gya4m8yqr4gl32dhjr9", 5)]
     it "deriveCompatWitnessAddrs lists wrapped witness addresses with their index" $
-      (map addressAndIndex . take 1 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 5))
-        `shouldBe` Just [(Just "3FzrsDTC8KiEsBeBTrhDnJoJYvkDpWaWR6", 5)]
+      (map addressAndIndex . take 1 <$> deriveCompatWitnessAddrs' @'Btc xpub2 (idx 5))
+        `shouldBe` Just [("3FzrsDTC8KiEsBeBTrhDnJoJYvkDpWaWR6", 5)]
     it "deriveCompatWitnessAddrs lists children from the start index and ends at the last index" $
-      (map lst3 . take 3 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 0x7ffffffe))
+      (map lst3 . take 3 <$> deriveCompatWitnessAddrs' @'Btc xpub2 (idx 0x7ffffffe))
         `shouldBe` Just [idx 0x7ffffffe, idx 0x7fffffff]
     it "deriveWitnessAddrs and derivePathAddrs end at the last index" $ do
       map lst3 (take 3 (deriveWitnessAddrs' xpub2 (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
@@ -469,8 +467,8 @@ spec = do
     it "deriveCompatWitnessAddrs gives no list on a network without SegWit" $
       -- Only whether there is a list is compared: the list has no end, and
       -- a failure must not print it
-      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        isNothing (deriveCompatWitnessAddrs' net xpub2 (idx 5)) `shouldBe` True
+      onNets bchNets $ \(_ :: Network n) ->
+        isNothing (deriveCompatWitnessAddrs' @n xpub2 (idx 5)) `shouldBe` True
     it "prvSubKeys, pubSubKeys and hardSubKeys list children with their index" $ do
       let m = makeXPrvKey' (fromJust (decodeHex m1))
       map snd (take 3 (prvSubKeys' m (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
@@ -479,8 +477,8 @@ spec = do
       map ((.index) . fst) (take 2 (hardSubKeys' m maxBound)) `shouldBe` [0xffffffff]
       map snd (take 2 (hardSubKeys' m (idx 0))) `shouldBe` [idx 0, idx 1]
       map ((.index) . fst) (take 1 (hardSubKeys' m (idx 1))) `shouldBe` [0x80000001]
-      map (\(k, i) -> (addrToText btc (xPubAddr k), i)) (take 1 (pubSubKeys' xpub2 (idx 0)))
-        `shouldBe` [(Just "19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ", idx 0)]
+      map (\(k, i) -> (addrToText @'Btc (xPubAddr k), i)) (take 1 (pubSubKeys' xpub2 (idx 0)))
+        `shouldBe` [("19EuDJdgfRkwCmRzbzVBHZWQG9QNWhftbZ", idx 0)]
     it "indicesFrom runs through the soft indices from the start to the last" $ do
       take 3 (indicesFrom (idx 0x7ffffffe)) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
       take 2 (indicesFrom maxBound) `shouldBe` [maxBound]
@@ -489,7 +487,7 @@ spec = do
     -- 2-of-2 of child 0 of vectors 1 and 2; sorted keys 027c4b09… then 02fc9e5a…
     it "deriveMSAddr gives the P2SH address of the sorted multisig script" $ do
       Right (addr, rdm) <- pure (deriveMSAddr [xpub2, xpub1] 2 (idx 0))
-      addrToText btc addr `shouldBe` Just "3ARSZ47cqQBb9y6QhTk6UoWHMwpruUryZp"
+      addrToText @'Btc addr `shouldBe` "3ARSZ47cqQBb9y6QhTk6UoWHMwpruUryZp"
       encodeHex (encodeSerial rdm)
         `shouldBe` "5221027c4b09ffb985c298afe7e5813266cbfcb7780b480ac294b0b43dc21f2be3d13c\
                    \2102fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea52ae"
@@ -497,13 +495,13 @@ spec = do
       (map lst3 . take 2 <$> deriveMSAddrs [xpub1, xpub2] 2 (idx 0)) `shouldBe` Right [idx 0, idx 1]
       -- 2-of-2 of child 1 of vectors 1 and 2
       (map addressAndIndex . take 1 <$> deriveMSAddrs [xpub1, xpub2] 2 (idx 1))
-        `shouldBe` Right [(Just "3Pp8RkaJc8eNreFuTTTJ92QfXECQMXDEoE", 1)]
+        `shouldBe` Right [("3Pp8RkaJc8eNreFuTTTJ92QfXECQMXDEoE", 1)]
     it "deriveMSAddr gives the P2SH address of 15 keys, the most that fit" $
       -- 1-of-15 of child 0 of m/0 to m/14 of vector 1. The redeem script is
       -- 3 + 15 × 34 = 513 bytes. The address is the one that createmultisig
       -- of Bitcoin Core 32.1 gives for these keys on regtest.
-      (addrToText btcRegTest . fst <$> deriveMSAddr (accountKeys 15) 1 (idx 0))
-        `shouldBe` Right (Just "2NFJxQqeqnzhLx9a1UBhpdgYVGxcd95Ka1b")
+      (addrToText @'BtcRegTest . fst <$> deriveMSAddr (accountKeys 15) 1 (idx 0))
+        `shouldBe` Right "2NFJxQqeqnzhLx9a1UBhpdgYVGxcd95Ka1b"
     it "deriveMSAddr has no address for 16 keys, whose redeem script cannot be spent" $
       -- 3 + 16 × 34 = 547 bytes, and a push holds at most 520. Bitcoin Core
       -- answers "redeemScript exceeds size limit: 547 > 520".
@@ -557,39 +555,39 @@ spec = do
     it "deriveMSAddr gives the address of the children of keys at depth 254" $
       -- BIP 32 does not hash the depth of the parent: this is the 2-of-2 of
       -- child 0 of vectors 1 and 2, as above
-      (addrToText btc . fst <$> deriveMSAddr [atDepth 254 xpub2, atDepth 254 xpub1] 2 (idx 0))
-        `shouldBe` Right (Just "3ARSZ47cqQBb9y6QhTk6UoWHMwpruUryZp")
+      (addrToText @'Btc . fst <$> deriveMSAddr [atDepth 254 xpub2, atDepth 254 xpub1] 2 (idx 0))
+        `shouldBe` Right "3ARSZ47cqQBb9y6QhTk6UoWHMwpruUryZp"
     it "derivePathMSAddr gives the address below a path that ends at depth 254" $
       -- the 2-of-2 of m/1/0 of vectors 1 and 2, as below
-      (addrToText btc . fst <$> derivePathMSAddr [atDepth 253 xpub1, atDepth 253 xpub2] (Deriv :/ idx 1) 2 (idx 0))
-        `shouldBe` Right (Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4")
+      (addrToText @'Btc . fst <$> derivePathMSAddr [atDepth 253 xpub1, atDepth 253 xpub2] (Deriv :/ idx 1) 2 (idx 0))
+        `shouldBe` Right "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4"
     it "deriveMSAddrs and derivePathMSAddrs list from the start index and end at 2^31 - 1" $ do
       (map lst3 . take 3 <$> deriveMSAddrs [xpub1, xpub2] 2 (idx 0x7ffffffe))
         `shouldBe` Right [idx 0x7ffffffe, idx 0x7fffffff]
       (map lst3 . take 3 <$> derivePathMSAddrs [xpub1, xpub2] (Deriv :/ idx 1) 2 (idx 0x7ffffffe))
         `shouldBe` Right [idx 0x7ffffffe, idx 0x7fffffff]
     it "xPubKeyHash is the hash of the addresses of the key, and pubKeyHash of its public key" $ do
-      p2wpkhAddr (xPubKeyHash xpub2) `shouldBe` xPubWitnessAddr xpub2
+      (p2wpkhAddr (xPubKeyHash xpub2) :: Address 'Btc) `shouldBe` xPubWitnessAddr xpub2
       p2pkhAddr (xPubKeyHash xpub2) `shouldBe` xPubAddr xpub2
-      p2shP2wpkhAddr btc (xPubKeyHash xpub2) `shouldBe` xPubCompatWitnessAddr btc xpub2
+      (p2shP2wpkhAddr (xPubKeyHash xpub2) :: Address 'Btc) `shouldBe` xPubCompatWitnessAddr xpub2
       pubKeyHash (wrapPubKey True xpub2.key) `shouldBe` xPubKeyHash xpub2
   describe "Address derivation below a path" $ do
     -- vector 2: m/0/0 has public key 0205c889…ef8c
     it "derivePathAddr derives the address of a child below a soft path" $ do
       let (addr, key) = derivePathAddr' xpub2 (Deriv :/ idx 0) (idx 0)
-      addrToText btc addr `shouldBe` Just "1NyMg76BQxDvV6vRsQugNS4ED2hpZCJtwK"
+      addrToText @'Btc addr `shouldBe` "1NyMg76BQxDvV6vRsQugNS4ED2hpZCJtwK"
       encodeHex (exportPubKey True key)
         `shouldBe` "0205c8897fd0ff5644adba4545a84020cd6aa94d90e1e0a56bb4b8eb7522e3ef8c"
     it "derivePathAddrs lists children below the path with their index" $
       map addressAndIndex (take 1 (derivePathAddrs' xpub2 (Deriv :/ idx 0) (idx 0)))
-        `shouldBe` [(Just "1NyMg76BQxDvV6vRsQugNS4ED2hpZCJtwK", 0)]
+        `shouldBe` [("1NyMg76BQxDvV6vRsQugNS4ED2hpZCJtwK", 0)]
     it "derivePathMSAddr derives a multisig address below a soft path" $ do
       -- 2-of-2 of m/1/0 of vectors 1 and 2
       Right (addr, _) <- pure (derivePathMSAddr [xpub1, xpub2] (Deriv :/ idx 1) 2 (idx 0))
-      addrToText btc addr `shouldBe` Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4"
+      addrToText @'Btc addr `shouldBe` "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4"
     it "derivePathMSAddrs lists multisig addresses below the path with their index" $
       (map addressAndIndex . take 1 <$> derivePathMSAddrs [xpub1, xpub2] (Deriv :/ idx 1) 2 (idx 0))
-        `shouldBe` Right [(Just "39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4", 0)]
+        `shouldBe` Right [("39HHTbxsnt5SrM4h2BtUgVRFzGYcavJ8M4", 0)]
   describe "Path operations" $ do
     it "++/ appends two paths into a mixed path" $ do
       let p = (Deriv :| idx 44 :| idx 0 :: HardPath) ++/ (Deriv :/ idx 0 :/ idx 5 :: SoftPath)
@@ -815,12 +813,38 @@ spec = do
       forAll arbitraryXPubKey $ \k ->
         xPubImport net (xPubExport net k) == Just k
 
+-- | Run a check on each of some networks.
+onNets :: [SomeNetwork] -> (forall n. (KnownNetwork n) => Network n -> Expectation) -> Expectation
+onNets sns f = forM_ sns $ \sn -> withNetwork sn (f . networkOf)
+
+-- | The test networks of both chains.
+testNets :: [SomeNetwork]
+testNets =
+  [ someNetwork btcTest,
+    someNetwork btcTest4,
+    someNetwork btcRegTest,
+    someNetwork bchTest3,
+    someNetwork bchTest4,
+    someNetwork bchChip,
+    someNetwork bchRegTest
+  ]
+
+-- | The networks of Bitcoin Cash, which have no SegWit.
+bchNets :: [SomeNetwork]
+bchNets =
+  [ someNetwork bch,
+    someNetwork bchTest3,
+    someNetwork bchTest4,
+    someNetwork bchChip,
+    someNetwork bchRegTest
+  ]
+
 hex :: Text -> B.ByteString
 hex = fromJust . decodeHex
 
 -- | The address text and the index of an entry of a derivation list.
-addressAndIndex :: (Address, a, PathIndex) -> (Maybe Text, Word32)
-addressAndIndex (addr, _, i) = (addrToText btc addr, fromPathIndex i)
+addressAndIndex :: (Address 'Btc, a, PathIndex) -> (Text, Word32)
+addressAndIndex (addr, _, i) = (addrToText @'Btc addr, fromPathIndex i)
 
 -- | Master keys of BIP32 test vectors 1 and 2, and the testnet form of the
 -- first.
@@ -936,7 +960,7 @@ xprv1 :: XPrvKey
 xprv1 = fromJust (xPrvImport btc xprv1Text)
 
 -- | The text of a key of either kind, on its network.
-exportedKey :: XKey -> Text
+exportedKey :: XKey n -> Text
 exportedKey (XPrv k net) = xPrvExport net k
 exportedKey (XPub k net) = xPubExport net k
 
@@ -1092,7 +1116,7 @@ derivePrvPathVectors =
           "xprv9s21ZrQH143K46iDVRSyFfGfMgQjzC4BV3ZUfNbG7PHQrJjE53ofAn5gYkp6KQ\
           \WzGmb8oageSRxBY8s4rjr9VXPVp2HQDbwPt4H31Gg4LpB"
 
-applyPathVectors :: [(XKey, String, Either String XKey)]
+applyPathVectors :: [(XKey 'Btc, String, Either String (XKey 'Btc))]
 applyPathVectors =
   [ (XPrv xprv btc, "m", Right (XPrv xprv btc)),
     (XPrv xprv btc, "M", Right (XPub xpub btc)),
@@ -1136,7 +1160,7 @@ applyPathVectors =
 -- gives. A path that starts with @m@ asks for a private key, which a public
 -- key cannot give, with or without steps. A hardened step has no public
 -- derivation, whatever the path starts with.
-badApplyPathVectors :: [(XKey, String, String)]
+badApplyPathVectors :: [(XKey 'Btc, String, String)]
 badApplyPathVectors =
   [ (XPub xpub btc, "m", "applyPath: Invalid public key"),
     (XPub xpub btc, "m/8", "applyPath: Invalid public key"),
@@ -1172,10 +1196,10 @@ runVector m v = do
   assertBool "xPrvID" $ encodeHex ((runPutS . serialize) (xPrvID m)) == prvID
   assertBool "xPrvFP" $ encodeHex ((runPutS . serialize) (xPrvFP m)) == v !! 1
   assertBool "xPrvAddr" $
-    addrToText btc (xPubAddr $ deriveXPubKey m) == Just (v !! 2)
+    addrToText @'Btc (xPubAddr $ deriveXPubKey m) == v !! 2
   assertBool "bip44Addr" $
-    addrToText btc (xPubAddr $ deriveXPubKey $ derivePath' bip44Addr m)
-      == Just (v !! 3)
+    addrToText @'Btc (xPubAddr $ deriveXPubKey $ derivePath' bip44Addr m)
+      == v !! 3
   assertBool "prvKey" $ encodeHex m.key.get == v !! 4
   assertBool "xPrvWIF" $ xPrvWif btc m == v !! 5
   assertBool "pubKey" $
@@ -1490,20 +1514,20 @@ hardSubKeys' k = right . hardSubKeys k
 pubSubKeys' :: XPubKey -> PathIndex -> [(XPubKey, PathIndex)]
 pubSubKeys' k = right . pubSubKeys k
 
-deriveAddr', deriveWitnessAddr' :: XPubKey -> PathIndex -> (Address, PubKey)
+deriveAddr', deriveWitnessAddr' :: XPubKey -> PathIndex -> (Address 'Btc, PubKey)
 deriveAddr' k = right . deriveAddr k
 deriveWitnessAddr' k = right . deriveWitnessAddr k
 
-deriveAddrs', deriveWitnessAddrs' :: XPubKey -> PathIndex -> [(Address, PubKey, PathIndex)]
+deriveAddrs', deriveWitnessAddrs' :: XPubKey -> PathIndex -> [(Address 'Btc, PubKey, PathIndex)]
 deriveAddrs' k = right . deriveAddrs k
 deriveWitnessAddrs' k = right . deriveWitnessAddrs k
 
 -- | 'Nothing' on a network without SegWit, the only failure of these tests.
-deriveCompatWitnessAddr' :: Network -> XPubKey -> PathIndex -> Maybe (Address, PubKey)
-deriveCompatWitnessAddr' net k = eitherToMaybe . deriveCompatWitnessAddr net k
+deriveCompatWitnessAddr' :: (KnownNetwork n) => XPubKey -> PathIndex -> Maybe (Address n, PubKey)
+deriveCompatWitnessAddr' k = eitherToMaybe . deriveCompatWitnessAddr k
 
-deriveCompatWitnessAddrs' :: Network -> XPubKey -> PathIndex -> Maybe [(Address, PubKey, PathIndex)]
-deriveCompatWitnessAddrs' net k = eitherToMaybe . deriveCompatWitnessAddrs net k
+deriveCompatWitnessAddrs' :: (KnownNetwork n) => XPubKey -> PathIndex -> Maybe [(Address n, PubKey, PathIndex)]
+deriveCompatWitnessAddrs' k = eitherToMaybe . deriveCompatWitnessAddrs k
 
 derivePath' :: DerivPathI t -> XPrvKey -> XPrvKey
 derivePath' p = right . derivePath p
@@ -1511,8 +1535,8 @@ derivePath' p = right . derivePath p
 derivePubPath' :: SoftPath -> XPubKey -> XPubKey
 derivePubPath' p = right . derivePubPath p
 
-derivePathAddr' :: XPubKey -> SoftPath -> PathIndex -> (Address, PubKey)
+derivePathAddr' :: XPubKey -> SoftPath -> PathIndex -> (Address 'Btc, PubKey)
 derivePathAddr' k p = right . derivePathAddr k p
 
-derivePathAddrs' :: XPubKey -> SoftPath -> PathIndex -> [(Address, PubKey, PathIndex)]
+derivePathAddrs' :: XPubKey -> SoftPath -> PathIndex -> [(Address 'Btc, PubKey, PathIndex)]
 derivePathAddrs' k p = right . derivePathAddrs k p

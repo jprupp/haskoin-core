@@ -5,6 +5,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | The examples of the clients of a node against a running node, in two
 -- lists. 'nodeClientsSpec' runs on both Bitcoin Core and Bitcoin Cash
@@ -45,7 +46,8 @@ import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq
 import Haskoin.Block.Common (BlockHash, headerHash, hexToBlockHash)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, txHash)
 import Haskoin.Util.Helpers (decodeHex)
 import Nodes (Node (..), Where (..), rpcConfig)
@@ -54,9 +56,9 @@ import Test.Hspec
 import Testbed.Address (Address (..))
 
 -- | A node of a spec, as the shared examples see it.
-data NodeUnderTest = NodeUnderTest
+data NodeUnderTest n = NodeUnderTest
   { kind :: !NodeKind,
-    net :: !Network,
+    net :: !(Network n),
     -- | a call of the helpers of the tests, which fails on an error
     helper :: Text -> [Value] -> IO Value,
     -- | the node
@@ -91,7 +93,7 @@ endpointFor = \case
 
 -- | The examples of every node, for a node that has mined 101 blocks to its
 -- wallet: each checks what differs between the nodes.
-nodeClientsSpec :: SpecWith NodeUnderTest
+nodeClientsSpec :: forall n. (KnownNetwork n) => SpecWith (NodeUnderTest n)
 nodeClientsSpec = do
   -- the warnings of getblockchaininfo are a list on Core, a text on
   -- Bitcoin Cash Node
@@ -120,7 +122,7 @@ nodeClientsSpec = do
     call rpc (sendRawTransaction tx) `shouldReturn` Right (txHash tx)
     pool <- ok n (call rpc getRawMempool)
     pool `shouldSatisfy` elem (txHash tx)
-    back <- ok n (call rpc (getRawTransaction n.net (txHash tx)))
+    back <- ok n (call rpc (getRawTransaction @n (txHash tx)))
     txHash back `shouldBe` txHash tx
     entry <- ok n (call rpc (getMempoolEntry (txHash tx)))
     entry.size `shouldSatisfy` sizeOf n.kind
@@ -199,7 +201,7 @@ nodeClientsSpec = do
 -- Bitcoin Core alone, for a node that has mined 101 blocks to its wallet.
 -- The refusal of wrong credentials by a real node is the example of
 -- "Haskoin.Bitcoind.LocalNodes" with the home @wrongpass@.
-sameOnEveryNodeSpec :: SpecWith NodeUnderTest
+sameOnEveryNodeSpec :: SpecWith (NodeUnderTest n)
 sameOnEveryNodeSpec = do
   it "reads the best block in one batch, by height, header and bytes, and a missing block apart" $ \n -> do
     (count, best) <- ok n (runBatch (rpcOf n) ((,) <$> one getBlockCount <*> one getBestBlockHash))
@@ -230,7 +232,7 @@ sameOnEveryNodeSpec = do
     unless (done == Just () && took < costLimit) $
       expectationFailure
         (show callCount <> " calls took " <> show took <> " s, more than " <> show costLimit)
-  it "stops a node, which answers before it goes" $ \(n :: NodeUnderTest) ->
+  it "stops a node, which answers before it goes" $ \(n :: NodeUnderTest n) ->
     -- a second node, ready once it has said so: stopping the node of the
     -- other examples would end them
     n.another $ \second -> do
@@ -247,11 +249,11 @@ costLimit :: Double
 costLimit = 2.5
 
 -- | The RPC of the node, with its password.
-rpcOf :: NodeUnderTest -> RpcConfig
+rpcOf :: NodeUnderTest n -> RpcConfig
 rpcOf n = rpcConfig n.node
 
 -- | A result, or a failure of the test.
-ok :: NodeUnderTest -> IO (Either RpcError a) -> IO a
+ok :: NodeUnderTest n -> IO (Either RpcError a) -> IO a
 ok _ action = action >>= either (\e -> fail (T.unpack (describeRpcError e))) return
 
 nodeError :: Int -> Either RpcError a -> Bool
@@ -265,7 +267,7 @@ anyNodeError = \case
   _ -> False
 
 -- | A transaction that the wallet of the node signs and does not send.
-walletTx :: NodeUnderTest -> IO Tx
+walletTx :: NodeUnderTest n -> IO (Tx n)
 walletTx n = do
   address <- n.helper "getnewaddress" []
   addressText <- asText address
@@ -295,17 +297,24 @@ firstBlock = \case
 
 -- | Run the ZeroMQ client on a thread, its events in a channel, for an
 -- action.
-withListener :: NodeUnderTest -> Address -> [Topic] -> (Chan ZmqEvent -> IO a) -> IO a
-withListener n address topics act = do
+withListener ::
+  forall n a.
+  (KnownNetwork n) =>
+  NodeUnderTest n ->
+  Address ->
+  [Topic] ->
+  (Chan (ZmqEvent n) -> IO a) ->
+  IO a
+withListener _ address topics act = do
   events <- newChan
   bracket
-    (forkIO (zmqConnect n.net (endpointFor address) topics (writeChan events) >>= writeChan events . Ended))
+    (forkIO (zmqConnect @n (endpointFor address) topics (writeChan events) >>= writeChan events . Ended))
     killThread
     (const (act events))
 
 -- | Whether an event that holds comes within ten seconds, reading the
 -- events before it, of which none may show a lost message.
-awaitEvent :: Chan ZmqEvent -> (ZmqEvent -> Bool) -> IO Bool
+awaitEvent :: Chan (ZmqEvent n) -> (ZmqEvent n -> Bool) -> IO Bool
 awaitEvent events p = maybe False (const True) <$> timeout 10000000 go
   where
     go = do
@@ -317,7 +326,7 @@ awaitEvent events p = maybe False (const True) <$> timeout 10000000 go
 
 -- | Whether events that hold each test come within ten seconds, in any
 -- order, of which none may show a lost message.
-awaitAll :: Chan ZmqEvent -> [ZmqEvent -> Bool] -> IO Bool
+awaitAll :: Chan (ZmqEvent n) -> [ZmqEvent n -> Bool] -> IO Bool
 awaitAll events tests = maybe False (const True) <$> timeout 10000000 (go tests)
   where
     go [] = return ()
@@ -329,7 +338,7 @@ awaitAll events tests = maybe False (const True) <$> timeout 10000000 (go tests)
         _ -> go (filter (\t -> not (t e)) left)
 
 -- | Mine blocks until both connections hear one within a second of it.
-untilHeard :: NodeUnderTest -> Chan ZmqEvent -> Chan ZmqEvent -> Int -> IO Bool
+untilHeard :: NodeUnderTest n -> Chan (ZmqEvent n) -> Chan (ZmqEvent n) -> Int -> IO Bool
 untilHeard n tcp unix tries
   | tries <= 0 = return False
   | otherwise = do

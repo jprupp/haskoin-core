@@ -34,8 +34,7 @@ import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
 import Data.Word (Word8)
 import Haskoin.Crypto
-import Haskoin.Network.Constants (allNets, btc)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (btc)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Numeric (showHex)
@@ -47,11 +46,6 @@ import Test.QuickCheck
 spec :: Spec
 spec =
   describe "utility functions" $ do
-    -- nine values: each of them, rather than a random few
-    it "reads back what Show writes of every network" $
-      forM_ allNets $
-        \net -> (read (show net) :: Network) `shouldBe` net
-
     describe "Integers and bytes" $ do
       it "integerToBS writes big-endian bytes without leading zeros, and zero as one byte" $ do
         integerToBS 0 `shouldBe` "\x00"

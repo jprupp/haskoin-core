@@ -5,6 +5,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -81,6 +82,7 @@ import Haskoin.Address
 import Haskoin.Crypto.Hash (Hash256, addressHash)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Signature
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction.Builder.Sign
@@ -125,9 +127,9 @@ maxStandardTxWeight = 400000
 -- which its one-minute blocks of May 2027 do not change. Nodes relay far
 -- smaller ones only, a hundred thousand bytes or so; that rule is theirs to
 -- change.
-maxTxSize :: Network -> Int
-maxTxSize net
-  | net.segWit = 4000000
+maxTxSize :: forall n proxy. (KnownNetwork n) => proxy n -> Int
+maxTxSize _
+  | (network :: Network n).segWit = 4000000
   | otherwise = 1000000
 
 -- | Coin selection algorithm. This function returns the selected coins
@@ -490,23 +492,24 @@ varIntSize n
 -- it does not signal replacement (BIP 125).
 --
 -- Fails for an address that is not one of the network, and for an amount
--- above the 'maxSatoshi' of the network, as @createrawtransaction@ of
+-- above the @maxSatoshi@ of the network, as @createrawtransaction@ of
 -- Bitcoin Core refuses an amount out of range. Like that call, it does not
 -- check what needs the whole transaction: amounts that add up to more
--- than 'maxSatoshi', and an outpoint listed twice. Nodes refuse a
+-- than @maxSatoshi@, and an outpoint listed twice. Nodes refuse a
 -- transaction with either, and so does 'verifyStdTx' for the second.
 --
 -- Nothing is added for change: what the outputs do not spend is the fee.
-buildAddrTx :: Network -> [OutPoint] -> [(Text, Word64)] -> Either String Tx
-buildAddrTx net ops rcps = do
+buildAddrTx :: forall n. (KnownNetwork n) => [OutPoint] -> [(Text, Word64)] -> Either String (Tx n)
+buildAddrTx ops rcps = do
   when (any ((> net.maxSatoshi) . snd) rcps) $
     Left $
       "buildAddrTx: An amount is above the maximum of " <> show net.maxSatoshi <> " satoshi"
   buildTx ops <$> mapM f rcps
   where
+    net = network :: Network n
     f (aTxt, v) =
       maybeToEither ("buildAddrTx: Invalid address " <> cs aTxt) $ do
-        a <- textToAddr net aTxt
+        a <- textToAddr aTxt :: Maybe (Address n)
         o <- addressToOutput a
         return (o, v)
 
@@ -514,7 +517,7 @@ buildAddrTx net ops rcps = do
 -- and a list of 'ScriptOutput' and amounts as outputs. It has no network
 -- to check against, so it builds what it is given, whatever the amounts.
 -- 'buildAddrTx' refuses an amount above the maximum of its network.
-buildTx :: [OutPoint] -> [(ScriptOutput, Word64)] -> Tx
+buildTx :: [OutPoint] -> [(ScriptOutput, Word64)] -> Tx n
 buildTx ops rcpts =
   Tx 1 (toIn <$> ops) (toOut <$> rcpts) [] 0
   where
@@ -542,15 +545,17 @@ buildTx ops rcpts =
 -- that an input holds and no output takes are burnt: signing them in
 -- 'signTx' does not keep them.
 buildTokenTx ::
-  Network ->
+  forall n.
+  (KnownNetwork n) =>
   [OutPoint] ->
   -- | each output: its locking script, its value and its tokens
   [(ScriptOutput, Word64, Maybe TokenData)] ->
-  Either String Tx
-buildTokenTx net ops rcpts = do
+  Either String (Tx n)
+buildTokenTx ops rcpts = do
   outs <- mapM toOut rcpts
   return (Tx 1 (toIn <$> ops) outs [] 0)
   where
+    net = network :: Network n
     toIn op = TxIn op B.empty maxBound
     toOut (o, v, Nothing) = Right (TxOut v (encodeSerial o))
     toOut (o, v, Just t)
@@ -592,39 +597,39 @@ buildTokenTx net ops rcpts = do
 -- Example: P2WPKH
 --
 -- > sigIn = SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing
--- > signedTx = signTx btc unsignedTx [sigIn] [key]
+-- > signedTx = signTx (unsignedTx :: Tx 'Btc) [sigIn] [key]
 --
 -- Example: P2SH-P2WSH multisig
 --
 -- > sigIn = SigInput (PayWitnessScriptHash h) 100000 Nothing op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
--- > signedTx = signNestedWitnessTx btc unsignedTx [sigIn] [k1,k3]
+-- > signedTx = signNestedWitnessTx (unsignedTx :: Tx 'Btc) [sigIn] [k1,k3]
 signTx ::
-  Network ->
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | signing parameters
   [SigInput] ->
   -- | private keys to sign with
   [SecKey] ->
   -- | signed transaction
-  Either String Tx
-signTx net tx si = Sign.signTx net tx $ notNested <$> si
+  Either String (Tx n)
+signTx tx si = Sign.signTx tx $ notNested <$> si
   where
     notNested s = (s, False)
 
 -- | This function differs from 'signTx' by assuming all segwit inputs are
 -- P2SH-nested.  Use the same signing parameters for segwit inputs as in 'signTx'.
 signNestedWitnessTx ::
-  Network ->
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | signing parameters
   [SigInput] ->
   -- | private keys to sign with
   [SecKey] ->
   -- | signed transaction
-  Either String Tx
-signNestedWitnessTx net tx si = Sign.signTx net tx $ nested <$> si
+  Either String (Tx n)
+signNestedWitnessTx tx si = Sign.signTx tx $ nested <$> si
   where
     -- NOTE: the nesting flag is ignored for non-segwit inputs
     nested s = (s, True)
@@ -633,15 +638,15 @@ signNestedWitnessTx net tx si = Sign.signTx net tx $ nested <$> si
 -- Taproot input is signed with 'signTaprootInput' instead, since its
 -- digest needs the output every input spends.
 signInput ::
-  Network -> Tx -> Int -> SigInput -> PrivateKey -> Either String Tx
-signInput net tx i si =
-  Sign.signInput net tx i (si, False)
+  (KnownNetwork n) => Tx n -> Int -> SigInput -> PrivateKey -> Either String (Tx n)
+signInput tx i si =
+  Sign.signInput tx i (si, False)
 
 -- | Like 'signInput' but treat segwit inputs as nested
 signNestedInput ::
-  Network -> Tx -> Int -> SigInput -> PrivateKey -> Either String Tx
-signNestedInput net tx i si =
-  Sign.signInput net tx i (si, True)
+  (KnownNetwork n) => Tx n -> Int -> SigInput -> PrivateKey -> Either String (Tx n)
+signNestedInput tx i si =
+  Sign.signInput tx i (si, True)
 
 {- Merge multisig transactions -}
 
@@ -668,12 +673,13 @@ signNestedInput net tx i si =
 -- the number of inputs. The coins are best given in the order of the
 -- inputs: each input looks for its coin from the start of the list.
 mergeTxs ::
-  Network ->
-  [Tx] ->
+  forall n.
+  (KnownNetwork n) =>
+  [Tx n] ->
   -- | the coins: script without the token prefix, value, tokens, outpoint
   [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] ->
-  Either String Tx
-mergeTxs net txs os = case txs of
+  Either String (Tx n)
+mergeTxs txs os = case txs of
   [] -> Left "Transaction list is empty"
   _
     | isNothing net.sigHashForkId,
@@ -691,6 +697,7 @@ mergeTxs net txs os = case txs of
         inputs <- foldM next [] (zip4 [0 ..] tx.inputs (coinsOf tx) scriptsByInput)
         return tx {inputs = reverse inputs}
   where
+    net = network :: Network n
     -- The coin of each input, when the caller gave one for its outpoint
     coinsOf tx = matchTemplate os tx.inputs (\(_, _, _, o) txin -> o == txin.outpoint)
     -- The transaction without the input scripts that are merged
@@ -702,7 +709,7 @@ mergeTxs net txs os = case txs of
     -- nobody signed gets an empty input script
     mergedInput _ (_, input, Nothing, _) = Right input
     mergedInput sigHashes (i, input, Just (so, val, tokens, _), signed) = do
-      script <- mergeScripts net sigHashes so val tokens i signed
+      script <- mergeScripts sigHashes so val tokens i signed
       return (withScript (fromMaybe B.empty script) input)
 
 -- | Merge input from partially-signed multisig transactions.  This function
@@ -715,14 +722,15 @@ mergeTxs net txs os = case txs of
 -- This is the function for one input. 'mergeTxs' merges every input of a
 -- transaction and does the work that the inputs share once.
 mergeTxInput ::
-  Network ->
-  [Tx] ->
-  Tx ->
+  forall n.
+  (KnownNetwork n) =>
+  [Tx n] ->
+  Tx n ->
   -- | the coin (script without the token prefix, value, tokens) and the
   -- index of its input
   ((ScriptOutput, Word64, Maybe TokenData), Int) ->
-  Either String Tx
-mergeTxInput net txs tx ((so, val, tokens), i) = do
+  Either String (Tx n)
+mergeTxInput txs tx ((so, val, tokens), i) = do
   when (isNothing net.sigHashForkId && isJust tokens) $
     Left "mergeTxInput: a coin with tokens on a network without a fork id"
   -- the input at the index in each transaction, or the refusal of the index
@@ -731,10 +739,12 @@ mergeTxInput net txs tx ((so, val, tokens), i) = do
         _ -> Left "mergeTxInput: input index out of range"
   _ <- inputAt tx
   scripts <- mapM (fmap (.script) . inputAt) txs
-  merged <- mergeScripts net (txSigHashes tx) so val tokens i scripts
+  merged <- mergeScripts (txSigHashes tx) so val tokens i scripts
   return $ case merged of
     Nothing -> tx
     Just script -> tx {inputs = updateIndex i tx.inputs (withScript script)}
+  where
+    net = network :: Network n
 
 -- | The input with another input script
 withScript :: B.ByteString -> TxIn -> TxIn
@@ -746,15 +756,16 @@ withScript newScript (TxIn o _ s) = TxIn o newScript s
 -- when all of them are empty. The hashes are those of the transaction
 -- that the signatures sign: see t'TxSigHashes'.
 mergeScripts ::
-  Network ->
-  TxSigHashes ->
+  forall n.
+  (KnownNetwork n) =>
+  TxSigHashes n ->
   ScriptOutput ->
   Word64 ->
   Maybe TokenData ->
   Int ->
   [B.ByteString] ->
   Either String (Maybe B.ByteString)
-mergeScripts net sigHashes so val tokens i scripts = do
+mergeScripts sigHashes so val tokens i scripts = do
   sigRes <- mapM extractSigs $ filter (not . B.null) scripts
   case sigRes of
     [] -> return Nothing
@@ -765,6 +776,7 @@ mergeScripts net sigHashes so val tokens i scripts = do
       merged <- marshal net <$> go (nub $ concatMap fst sigRes) so rdm
       return $! Just $! merged
   where
+    net = network :: Network n
     go allSigs out rdmM =
       case out of
         PayMulSig {} -> RegularInput <$> simple allSigs out
@@ -793,7 +805,7 @@ mergeScripts net sigHashes so val tokens i scripts = do
         _ -> Left "Invalid script input type"
     f out (TxSignature x sh) p =
       either (const False) (\h -> verifyHashSig h x p.point) $
-        Sign.makeSigHashWith net sigHashes i out val tokens sh Nothing
+        Sign.makeSigHashWith sigHashes i out val tokens sh Nothing
     f _ TxSignatureEmpty _ = False
 
 {- Tx verification -}
@@ -838,11 +850,11 @@ mergeScripts net sigHashes so val tokens i scripts = do
 -- legacy input of Bitcoin is the exception: its digest hashes a copy of
 -- the whole transaction, in Bitcoin Core too.
 verifyStdTx ::
-  Network -> Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Bool
-verifyStdTx net tx coins =
+  (KnownNetwork n) => Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Bool
+verifyStdTx tx coins =
   not (null tx.inputs)
     && Map.size (Map.fromList [(i.outpoint, ()) | i <- tx.inputs]) == length tx.inputs
-    && all (verifyInput net spent) [0 .. length tx.inputs - 1]
+    && all (verifyInput spent) [0 .. length tx.inputs - 1]
     && maybe False (\outs -> toSpend <= sum (fmap (\(_, v, _) -> toInteger v) outs)) (sequence spent.coins)
   where
     -- The coins are looked up once for the whole transaction
@@ -856,7 +868,7 @@ verifyStdTx net tx coins =
 -- outputs of the transaction once, and not once for each input. The legacy
 -- digest of Bitcoin shares nothing. An input is read by its index in
 -- constant time, where a list is walked up to it.
-data SpentCoins = SpentCoins
+data SpentCoins n = SpentCoins
   { -- | the coin of each input, in order, when it is among those given:
     -- its script without the token prefix, its value and its tokens
     coins :: Vector (Maybe (ScriptOutput, Word64, Maybe TokenData)),
@@ -864,13 +876,13 @@ data SpentCoins = SpentCoins
     spends :: Vector (B.ByteString, WitnessStack),
     -- | the hashes of the BIP 143 digests: SegWit version 0, and every
     -- input on a network with a fork id
-    sigHashes :: TxSigHashes,
+    sigHashes :: TxSigHashes n,
     -- | the hashes of the Taproot digests, when every coin is given: the
     -- digest commits to the output that every input spends
     taproot :: Maybe TaprootTxHashes
   }
 
-spentCoins :: Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> SpentCoins
+spentCoins :: Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> SpentCoins n
 spentCoins tx given =
   SpentCoins
     { coins = V.fromList found,
@@ -889,7 +901,7 @@ spentCoins tx given =
 
 -- | The hashes that the Taproot digests of a transaction share, from the
 -- output that each of its inputs spends
-sharedHashes :: Tx -> [TxOut] -> Maybe TaprootTxHashes
+sharedHashes :: Tx n -> [TxOut] -> Maybe TaprootTxHashes
 sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 
 -- | Verify that an input spends one of the coins given with a standard
@@ -980,12 +992,18 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 --
 -- 'True' is still no promise that nodes relay the transaction: see
 -- 'verifyStdTx'.
-verifyStdInput :: Network -> Tx -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Int -> Bool
-verifyStdInput net tx coins = verifyInput net (spentCoins tx coins)
+verifyStdInput ::
+  forall n.
+  (KnownNetwork n) =>
+  Tx n ->
+  [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] ->
+  Int ->
+  Bool
+verifyStdInput tx coins = verifyInput (spentCoins tx coins)
 
 -- | 'verifyStdInput' on coins that are looked up already
-verifyInput :: Network -> SpentCoins -> Int -> Bool
-verifyInput net spent i = case coin of
+verifyInput :: forall n. (KnownNetwork n) => SpentCoins n -> Int -> Bool
+verifyInput spent i = case coin of
   Nothing -> False
   Just (so0, val, tokens)
     -- tokens exist only on a network with a fork id, and only on coins
@@ -1004,12 +1022,13 @@ verifyInput net spent i = case coin of
               nestedScriptOutput >>= \so -> verifyNestedInput so0 so val <$> wp so
             ]
   where
+    net = network :: Network n
     (inp, ws) = fromMaybe (B.empty, []) (spent.spends V.!? i)
     coin = join (spent.coins V.!? i)
     -- The tokens of the coin of the input, which every digest of it
     -- covers, with its script or with its redeem script
     tokensOfCoin = coin >>= \(_, _, tokens) -> tokens
-    theTxSigHash so val = Sign.makeSigHashWith net spent.sigHashes i so val tokensOfCoin
+    theTxSigHash so val = Sign.makeSigHashWith spent.sigHashes i so val tokensOfCoin
 
     -- A signature verifies only when its digest could be computed.
     checkSig :: Either String Hash256 -> Sig -> PubKey -> Bool
@@ -1068,7 +1087,7 @@ verifyInput net spent i = case coin of
         Just rdm'@(PayPK pub),
         SpendPK (TxSignature sig sh)
         ) ->
-          let keytest = pub.compress && payToWitnessScriptAddress rdm' == Right (p2wshAddr h)
+          let keytest = pub.compress && (p2wshScriptHash =<< encodeOutput rdm') == Right h
               sighash = theTxSigHash so val sh $ Just rdm'
               pkpoint = pub.point
               verify = checkSig sighash sig pkpoint
@@ -1077,7 +1096,7 @@ verifyInput net spent i = case coin of
         Just rdm'@(PayPKHash kh),
         SpendPKHash (TxSignature sig sh) pub
         ) ->
-          let keytest = payToWitnessScriptAddress rdm' == Right (p2wshAddr h)
+          let keytest = (p2wshScriptHash =<< encodeOutput rdm') == Right h
               addrtest = pub.compress && addressHash (encodeSerial pub) == kh
               pkpoint = pub.point
               sighash = theTxSigHash so val sh $ Just rdm'
@@ -1087,7 +1106,7 @@ verifyInput net spent i = case coin of
         Just rdm'@(PayMulSig pubs r),
         SpendMulSig sigs
         ) ->
-          let keytest = payToWitnessScriptAddress rdm' == Right (p2wshAddr h)
+          let keytest = (p2wshScriptHash =<< encodeOutput rdm') == Right h
               -- OP_CHECKMULTISIG tries the keys from the last one, until
               -- every signature has its key. The relay policy fails the
               -- script at an uncompressed key that is tried. So the
@@ -1270,9 +1289,10 @@ data InputVerdict
 -- such a coin.
 --
 -- For the cost, see 'verifyStdTx'.
-judgeInputs :: Network -> Tx -> [Maybe TxOut] -> [InputVerdict]
-judgeInputs net tx given = zipWith judge [0 ..] decoded
+judgeInputs :: forall n. (KnownNetwork n) => Tx n -> [Maybe TxOut] -> [InputVerdict]
+judgeInputs tx given = zipWith judge [0 ..] decoded
   where
+    net = network :: Network n
     prevs = take (length tx.inputs) (given <> repeat Nothing)
     forked = net.sigHashForkId /= Nothing
     -- On Bitcoin the byte 0xef is no prefix: a script that starts with it
@@ -1308,7 +1328,7 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
     judge i _ | badPrefix V.!? i == Just True = InputBadTokenPrefix
     judge _ Nothing = InputUndecided
     judge i (Just (so, val, tokens))
-      | verifyInput net spent i = InputVerified
+      | verifyInput spent i = InputVerified
       | otherwise = secondReading $ case so of
           PayPKHash h
             | null ws, Just [sig, pub] <- pushes -> keyed (addressHash pub == h) sig pub legacy
@@ -1352,8 +1372,8 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
         onlyPush = case runGetS deserialize inp of
           Right (Script [OP_PUSHDATA d OPCODE]) -> Just d
           _ -> Nothing
-        legacy sh = Sign.makeSigHashWith net spent.sigHashes i so val tokens sh Nothing
-        segwit out sh = Sign.makeSigHashWith net spent.sigHashes i out val tokens sh Nothing
+        legacy sh = Sign.makeSigHashWith spent.sigHashes i so val tokens sh Nothing
+        segwit out sh = Sign.makeSigHashWith spent.sigHashes i out val tokens sh Nothing
         -- a coin that names the hash of its key: another key does not
         -- open it, whatever it signed
         keyed named sig pub digest
@@ -1416,7 +1436,7 @@ judgeInputs net tx given = zipWith judge [0 ..] decoded
                   && either
                     (const False)
                     (verifyCashSchnorr key.point body)
-                    (Sign.makeSigHashWith net spent.sigHashes i script val tokens (fromIntegral ht) Nothing)
+                    (Sign.makeSigHashWith spent.sigHashes i script val tokens (fromIntegral ht) Nothing)
               Nothing -> False
         taproot program sig = fromRight InputUndecided $ do
           key <- maybe (Left "not a key") Right (importXOnlyPubKey program)
@@ -1441,8 +1461,8 @@ minimalPushes script = case runGetS deserialize script of
 -- as this one does? On Bitcoin any script passes. On Bitcoin Cash the
 -- script must keep the rules of 'minimalPushes'. A network of Bitcoin
 -- Cash is one whose signatures commit to a fork id.
-blockHoldsPushes :: Network -> B.ByteString -> Bool
-blockHoldsPushes net script = isNothing net.sigHashForkId || minimalPushes script
+blockHoldsPushes :: forall n proxy. (KnownNetwork n) => proxy n -> B.ByteString -> Bool
+blockHoldsPushes _ script = isNothing (network :: Network n).sigHashForkId || minimalPushes script
 
 -- | The most keys that a Taproot multisig script can have and still be
 -- spent: @MAX_PUBKEYS_PER_MULTI_A@ of Bitcoin Core, and the limit of
@@ -1486,8 +1506,9 @@ multiA _ = Nothing
 -- 'verifyStdInput' checks. An input with an item more, or with an empty
 -- item, can count enough signatures and still fail @OP_CHECKMULTISIG@.
 countMulSig ::
-  Network ->
-  Tx ->
+  forall n.
+  (KnownNetwork n) =>
+  Tx n ->
   Script ->
   Word64 ->
   -- | tokens of the coin, on Bitcoin Cash
@@ -1496,14 +1517,14 @@ countMulSig ::
   [PubKey] ->
   [TxSignature] ->
   Int
-countMulSig net tx out val tokens i =
+countMulSig tx out val tokens i =
   countMulSig' h
   where
     h sh = case tokens of
-      Nothing -> txSigHash net tx out val i sh
+      Nothing -> txSigHash tx out val i sh
       Just t -> do
         prefix <- maybe (Left "countMulSig: the tokens are not valid") Right (encodeTokenPrefix t)
-        txSigHashCashToken net tx prefix out val i sh
+        txSigHashCashToken tx prefix out val i sh
 
 countMulSig' :: (SigHash -> Either String Hash256) -> [PubKey] -> [TxSignature] -> Int
 countMulSig' _ [] _ = 0

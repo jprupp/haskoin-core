@@ -26,19 +26,19 @@ spec :: Spec
 spec = do
   -- each case on a random network: they differ in their address prefixes
   describe "Parameters" $ do
-    roundTrip arbitraryAddress
-    roundTrip (listOf . arbitraryAddress)
-    roundTrip (const (arbitrary :: Gen StartParam))
-    roundTrip (const (arbitrarySizedNatural :: Gen OffsetParam))
-    roundTrip (const (arbitrarySizedNatural :: Gen LimitParam))
-    roundTrip (const (arbitrarySizedNatural :: Gen HeightParam))
-    roundTrip (const (arbitrary :: Gen HeightsParam))
-    roundTrip (const (arbitrarySizedNatural :: Gen TimeParam))
-    roundTrip (const (arbitraryXPubKey))
-    roundTrip arbitraryDeriveType
-    roundTrip (const (NoTx <$> arbitrary))
-    roundTrip (const (listOf arbitraryBlockHash))
-    roundTrip (const (listOf arbitraryTxHash))
+    roundTrip (\(_ :: Network n) -> RoundTrip (arbitraryAddress @n))
+    roundTrip (\(_ :: Network n) -> RoundTrip (listOf (arbitraryAddress @n)))
+    roundTrip (const (RoundTrip (arbitrary :: Gen StartParam)))
+    roundTrip (const (RoundTrip (arbitrarySizedNatural :: Gen OffsetParam)))
+    roundTrip (const (RoundTrip (arbitrarySizedNatural :: Gen LimitParam)))
+    roundTrip (const (RoundTrip (arbitrarySizedNatural :: Gen HeightParam)))
+    roundTrip (const (RoundTrip (arbitrary :: Gen HeightsParam)))
+    roundTrip (const (RoundTrip (arbitrarySizedNatural :: Gen TimeParam)))
+    roundTrip (const (RoundTrip arbitraryXPubKey))
+    roundTrip (RoundTrip . arbitraryDeriveType)
+    roundTrip (const (RoundTrip (NoTx <$> arbitrary)))
+    roundTrip (const (RoundTrip (listOf arbitraryBlockHash)))
+    roundTrip (const (RoundTrip (listOf arbitraryTxHash)))
 
   describe "Start of a page" $ do
     it "is a transaction hash, a height up to 1230768000, or a later time" $ do
@@ -66,12 +66,19 @@ spec = do
     z = TxHash (sha256 B.empty)
     parse = parseParam btc :: [Text] -> Maybe StartParam
 
+-- | A generator of a parameter of a network.
+data RoundTrip n = forall a. (Eq a, Show a, Param n a) => RoundTrip (Gen a)
+
 -- | A parameter comes back from its encoding in a URL, on each chain.
-roundTrip :: forall a. (Eq a, Show a, Param a) => (Network -> Gen a) -> Spec
+roundTrip :: (forall n. (KnownNetwork n) => Network n -> RoundTrip n) -> Spec
 roundTrip g =
-  prop (cs (proxyLabel (Proxy :: Proxy a))) . eachChain $ \net ->
-    forAll (g net) $ \p ->
-      (encodeParam net p >>= parseParam net) `shouldBe` Just p
+  prop (named (g btc)) $ eachChain $ \net -> case g net of
+    RoundTrip gen ->
+      forAll gen $ \p ->
+        (encodeParam net p >>= parseParam net) `shouldBe` Just p
+  where
+    named :: RoundTrip 'Btc -> String
+    named (RoundTrip (_ :: Gen a)) = cs (proxyLabel btc (Proxy :: Proxy a))
 
 instance Arbitrary StartParam where
   arbitrary =

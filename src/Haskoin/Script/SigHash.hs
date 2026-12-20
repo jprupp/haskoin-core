@@ -10,6 +10,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -80,6 +81,7 @@ import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Signature
 import Haskoin.Network.Common
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
@@ -264,9 +266,10 @@ sigHashAddForkId sh w = (fromIntegral w `shiftL` 8) .|. (sh .&. 0x000000ff)
 -- of one transaction, 'txSigHashWith' does not hash the transaction again
 -- for each of them on a network with a fork id.
 txSigHash ::
-  Network ->
+  forall n.
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -277,7 +280,7 @@ txSigHash ::
   SigHash ->
   -- | hash to be signed
   Either String Hash256
-txSigHash net = txSigHashWith net . txSigHashes
+txSigHash = txSigHashWith . txSigHashes
 
 -- | 'txSigHash' for the transaction of the t'TxSigHashes'. It gives the
 -- digest that 'txSigHash' gives, and fails as it does.
@@ -287,8 +290,9 @@ txSigHash net = txSigHashWith net . txSigHashes
 -- is shared: the legacy digest hashes a copy of the whole transaction for
 -- each input by its design, in Bitcoin Core too.
 txSigHashWith ::
-  Network ->
-  TxSigHashes ->
+  forall n.
+  (KnownNetwork n) =>
+  TxSigHashes n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -299,17 +303,18 @@ txSigHashWith ::
   SigHash ->
   -- | hash to be signed
   Either String Hash256
-txSigHashWith net hashes out v i sh
+txSigHashWith hashes out v i sh
   | i < 0 = Left "txSigHash: input index out of range"
   | otherwise = case hashes.inputs V.!? i of
       Nothing -> Left "txSigHash: input index out of range"
       Just signed -> withInput signed
   where
+    net = network :: Network n
     withInput signed
       | isJust net.sigHashForkId && not (hasForkIdFlag sh) =
           Left "txSigHash: SIGHASH_FORKID is required on this network"
       | isJust net.sigHashForkId =
-          txSigHashForkIdWith net hashes out v i sh
+          txSigHashForkIdWith hashes out v i sh
       | otherwise = legacy signed
     legacy signed = do
       let newIn = buildInputs tx.inputs signed fout i sh
@@ -408,9 +413,10 @@ buildOutputs txos i sh
 -- by the square of its size: 'txSigHashForkIdWith' is the function for
 -- them.
 txSigHashForkId ::
-  Network ->
+  forall n.
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -421,15 +427,16 @@ txSigHashForkId ::
   SigHash ->
   -- | hash to be signed
   Either String Hash256
-txSigHashForkId net = txSigHashForkIdWith net . txSigHashes
+txSigHashForkId = txSigHashForkIdWith . txSigHashes
 
 -- | 'txSigHashForkId' for the transaction of the t'TxSigHashes', from the
 -- hashes that the inputs share. It gives the digest that 'txSigHashForkId'
 -- gives, and fails as it does. Its time does not depend on the size of the
 -- transaction.
 txSigHashForkIdWith ::
-  Network ->
-  TxSigHashes ->
+  forall n.
+  (KnownNetwork n) =>
+  TxSigHashes n ->
   -- | script from output being spent
   Script ->
   -- | value of output being spent
@@ -440,7 +447,7 @@ txSigHashForkIdWith ::
   SigHash ->
   -- | hash to be signed
   Either String Hash256
-txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
+txSigHashForkIdWith hashes = txSigHashCashTokenWith hashes B.empty
 
 -- | 'txSigHashForkId' for a coin of Bitcoin Cash that holds tokens
 -- (CashTokens, CHIP-2022-02). The digest of such a coin
@@ -496,9 +503,10 @@ txSigHashForkIdWith net hashes = txSigHashCashTokenWith net hashes B.empty
 -- On a network without a fork id there are no tokens, and a prefix that is
 -- not empty fails.
 txSigHashCashToken ::
-  Network ->
+  forall n.
+  (KnownNetwork n) =>
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | token prefix of the output being spent, or empty
   ByteString ->
   -- | script from output being spent, without the prefix
@@ -511,14 +519,15 @@ txSigHashCashToken ::
   SigHash ->
   -- | hash to be signed
   Either String Hash256
-txSigHashCashToken net = txSigHashCashTokenWith net . txSigHashes
+txSigHashCashToken = txSigHashCashTokenWith . txSigHashes
 
 -- | 'txSigHashCashToken' for the transaction of the t'TxSigHashes', from
 -- the hashes that the inputs share. It gives the digest that
 -- 'txSigHashCashToken' gives, and fails as it does.
 txSigHashCashTokenWith ::
-  Network ->
-  TxSigHashes ->
+  forall n.
+  (KnownNetwork n) =>
+  TxSigHashes n ->
   -- | token prefix of the output being spent, or empty
   ByteString ->
   -- | script from output being spent, without the prefix
@@ -531,7 +540,7 @@ txSigHashCashTokenWith ::
   SigHash ->
   -- | hash to be signed
   Either String Hash256
-txSigHashCashTokenWith net hashes prefix out v i sh = do
+txSigHashCashTokenWith hashes prefix out v i sh = do
   input <- maybe (Left "txSigHashForkId: input index out of range") Right (hashes.inputs V.!? i)
   case net.sigHashForkId of
     Nothing ->
@@ -555,6 +564,7 @@ txSigHashCashTokenWith net hashes prefix out v i sh = do
     putWord32le hashes.tx.locktime
     putWord32le $ fromIntegral hashType
   where
+    net = network :: Network n
     hashType = case net.sigHashForkId of
       Just forkId -> sigHashAddForkId sh forkId
       Nothing -> sh
@@ -599,8 +609,8 @@ txSigHashCashTokenWith net hashes prefix out v i sh = do
 -- digest empties them. So the value stays right while the inputs of the
 -- transaction are signed. After any other change of the transaction, make
 -- it again.
-data TxSigHashes = TxSigHashes
-  { tx :: !Tx,
+data TxSigHashes n = TxSigHashes
+  { tx :: !(Tx n),
     inputs :: !(Vector TxIn),
     outputs :: !(Vector TxOut),
     hashPrevouts :: Hash256,
@@ -609,7 +619,7 @@ data TxSigHashes = TxSigHashes
   }
 
 -- | The transaction with the hashes that the digests of its inputs share
-txSigHashes :: Tx -> TxSigHashes
+txSigHashes :: Tx n -> TxSigHashes n
 txSigHashes tx =
   TxSigHashes
     { tx = tx,
@@ -621,7 +631,7 @@ txSigHashes tx =
     }
 
 -- | The transaction that the hashes were made from
-sigHashesTx :: TxSigHashes -> Tx
+sigHashesTx :: TxSigHashes n -> Tx n
 sigHashesTx hashes = hashes.tx
 
 -- | Split the script field of an output of Bitcoin Cash into its token
@@ -694,7 +704,7 @@ data TxSignature
   | TxSignatureEmpty
   deriving (Eq, Show, Read, Generic, NFData)
 
-instance Marshal Network TxSignature where
+instance Marshal (Network n) TxSignature where
   marshalPut _ TxSignatureEmpty = return ()
   marshalPut _ (TxSignature sig (SigHash n)) = do
     serialize sig
@@ -719,7 +729,7 @@ instance Marshal Network TxSignature where
           fail "Non-canonical signature: SIGHASH_FORKID is required on this network"
         return $ TxSignature sig sh
 
-instance MarshalJSON Network TxSignature where
+instance MarshalJSON (Network n) TxSignature where
   marshalValue net = String . encodeHex . encodeTxSig net
   marshalEncoding s = hexEncoding . runPutL . marshalPut s
   unmarshalValue net =
@@ -732,7 +742,7 @@ instance MarshalJSON Network TxSignature where
 
 -- | Serialize a signature with its hash type byte. 'TxSignatureEmpty' is the
 -- empty string.
-encodeTxSig :: Network -> TxSignature -> ByteString
+encodeTxSig :: Network n -> TxSignature -> ByteString
 encodeTxSig net = runPutS . marshalPut net
 
 -- | Parse a signature with its hash type byte, under the rules listed at
@@ -741,7 +751,7 @@ encodeTxSig net = runPutS . marshalPut net
 -- other than 64 bytes, which is a Schnorr signature there. The empty string
 -- is 'TxSignatureEmpty'. A signature that is valid by consensus alone does
 -- not decode.
-decodeTxSig :: Network -> ByteString -> Either String TxSignature
+decodeTxSig :: Network n -> ByteString -> Either String TxSignature
 decodeTxSig net =
   runGetS $ do
     sig <- marshalGet net

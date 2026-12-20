@@ -1,5 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
 -- Module      : Haskoin.Util.Arbitrary.Block
@@ -14,6 +15,7 @@
 module Haskoin.Util.Arbitrary.Block where
 
 import Haskoin.Block
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data
 import Haskoin.Transaction.Common (Tx, txHash)
 import Haskoin.Util.Arbitrary.Crypto
@@ -23,11 +25,11 @@ import Test.QuickCheck
 -- | Block of arbitrary transactions. The header has the Merkle root of the
 -- transactions when there are some. On a network without SegWit the
 -- transactions have no witness, as a block of that network has none.
-arbitraryBlock :: Network -> Gen Block
-arbitraryBlock net = do
+arbitraryBlock :: forall n. (KnownNetwork n) => Gen (Block n)
+arbitraryBlock = do
   h <- arbitraryBlockHeader
   c <- choose (0, 10)
-  txs <- vectorOf c (arbitraryNetworkTx net)
+  txs <- vectorOf c (arbitraryNetworkTx)
   let header = case buildMerkleRoot (map txHash txs) of
         Right root -> (h :: BlockHeader) {merkle = root}
         Left _ -> h
@@ -35,10 +37,10 @@ arbitraryBlock net = do
 
 -- | Arbitrary transaction of the kind a block of the network holds: with or
 -- without a witness where the network has SegWit, without one elsewhere.
-arbitraryNetworkTx :: Network -> Gen Tx
-arbitraryNetworkTx net
-  | net.segWit = arbitraryTx net
-  | otherwise = arbitraryLegacyTx net
+arbitraryNetworkTx :: forall n. (KnownNetwork n) => Gen (Tx n)
+arbitraryNetworkTx
+  | (network :: Network n).segWit = arbitraryTx
+  | otherwise = arbitraryLegacyTx
 
 -- | Block header with random hash.
 arbitraryBlockHeader :: Gen BlockHeader

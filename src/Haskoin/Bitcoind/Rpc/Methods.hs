@@ -2,6 +2,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
 -- Module      : Haskoin.Bitcoind.Rpc.Methods
@@ -29,7 +30,7 @@
 -- them as they are, and a block of Bitcoin Cash can be large), a header and
 -- a transaction as values. A transaction is read by the rules of the
 -- network: with its witness on Bitcoin, without one on Bitcoin Cash
--- ('Haskoin.Network.Data.getNetworkTx').
+-- ('Haskoin.Network.Constants.getNetworkTx').
 module Haskoin.Bitcoind.Rpc.Methods
   ( -- * Chain
     getBlockchainInfo,
@@ -77,7 +78,8 @@ import Data.Word (Word64)
 import Haskoin.Bitcoind.Rpc.Answers
 import Haskoin.Bitcoind.Rpc.Protocol (Method, method)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight, blockHashToHex)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx, txHashToHex)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
 
@@ -143,13 +145,13 @@ getMempoolEntry h = method "getmempoolentry" [txArg h] readMempoolEntry
 -- | @getrawtransaction@ at verbosity 0: a transaction of the mempool, or
 -- of a block when the node keeps @-txindex@, read by the rules of the
 -- network. One that the node does not have is its error -5.
-getRawTransaction :: Network -> TxHash -> Method Tx
-getRawTransaction net h = method "getrawtransaction" [txArg h] $ \v -> do
+getRawTransaction :: forall n. (KnownNetwork n) => TxHash -> Method (Tx n)
+getRawTransaction h = method "getrawtransaction" [txArg h] $ \v -> do
   bytes <- readHex v
   either (Left . T.pack) Right (txDecoder bytes)
   where
     txDecoder bytes
-      | net.segWit = decodeTx bytes
+      | (network :: Network n).segWit = decodeTx bytes
       | otherwise = decodeLegacyTx bytes
 
 -- | @sendrawtransaction@ with the node's own check of the fee: the
@@ -157,7 +159,7 @@ getRawTransaction net h = method "getrawtransaction" [txArg h] $ \v -> do
 -- id comes back. Both nodes answer a transaction that their mempool has
 -- already with its id, as for a new one. A transaction that the node
 -- refuses is its error -26 (or -25 for missing inputs), with the reason.
-sendRawTransaction :: Tx -> Method TxHash
+sendRawTransaction :: Tx n -> Method TxHash
 sendRawTransaction tx = method "sendrawtransaction" [txHexArg tx] readTxHash
 
 -- | The check of the fee of 'sendRawTransactionWith', whose argument
@@ -173,7 +175,7 @@ data FeeCheck
 
 -- | @sendrawtransaction@ with a check of the fee of one node: given to the
 -- other node, the argument is the error -3 of a wrong type.
-sendRawTransactionWith :: FeeCheck -> Tx -> Method TxHash
+sendRawTransactionWith :: FeeCheck -> Tx n -> Method TxHash
 sendRawTransactionWith check tx = method "sendrawtransaction" [txHexArg tx, arg] readTxHash
   where
     arg = case check of
@@ -183,7 +185,7 @@ sendRawTransactionWith check tx = method "sendrawtransaction" [txHexArg tx, arg]
 -- | @testmempoolaccept@ for one transaction: whether the node would take
 -- it, and why not. Bitcoin Cash Node takes exactly one transaction, and
 -- Bitcoin Core up to 25 as a package, so one is what both take.
-testMempoolAccept :: Tx -> Method Verdict
+testMempoolAccept :: Tx n -> Method Verdict
 testMempoolAccept tx = method "testmempoolaccept" [Array (pure (txHexArg tx))] readVerdict
 
 -- | @getnetworkinfo@: the release of the node and the state of its
@@ -237,5 +239,5 @@ hashArg = String . blockHashToHex
 txArg :: TxHash -> Value
 txArg = String . txHashToHex
 
-txHexArg :: Tx -> Value
+txHexArg :: Tx n -> Value
 txHexArg tx = String (encodeHex (runPutS (serialize tx)))

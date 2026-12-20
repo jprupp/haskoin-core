@@ -1,7 +1,9 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The codecs of "Haskoin.Store.Api.Params" hold to the 'Param' instances
@@ -37,21 +39,21 @@ import Warpy.Schema (validate)
 spec :: Spec
 spec = do
   describe "Parameter codecs agree with the Param instances" $ do
-    agree "block" (const blockHashCodec) (const arbitraryBlockHash)
-    agree "blocks" (const blockHashesCodec) (const (listOf arbitraryBlockHash))
-    agree "txid" (const txHashCodec) (const arbitraryTxHash)
-    agree "txids" (const txHashesCodec) (const (listOf arbitraryTxHash))
-    agree "address" addressCodec (const anyAddress)
-    agree "addresses" addressesCodec (const (listOf anyAddress))
-    agree "xpub" xPubCodec (const arbitraryXPubKey)
-    agree "derive" deriveCodec (const (elements [minBound .. maxBound]))
-    agree "start" (const startCodec) (const arbitraryStart)
-    agree "offset" (const offsetCodec) (const (OffsetParam <$> arbitraryNatural))
-    agree "limit" (const limitCodec) (const (LimitParam <$> arbitraryNatural))
-    agree "height" (const heightCodec) (const (HeightParam <$> arbitraryNatural))
-    agree "heights" (const heightsCodec) (const (HeightsParam <$> listOf arbitraryNatural))
-    agree "time" (const timeCodec) (const (TimeParam <$> arbitraryWord64))
-    agree "notx" (const noTxCodec) (const (NoTx <$> arbitrary))
+    agree "block" (const (Agree blockHashCodec arbitraryBlockHash))
+    agree "blocks" (const (Agree blockHashesCodec (listOf arbitraryBlockHash)))
+    agree "txid" (const (Agree txHashCodec arbitraryTxHash))
+    agree "txids" (const (Agree txHashesCodec (listOf arbitraryTxHash)))
+    agree "address" (\(_ :: Network n) -> Agree (addressCodec @n) arbitraryAddress)
+    agree "addresses" (\(_ :: Network n) -> Agree (addressesCodec @n) (listOf arbitraryAddress))
+    agree "xpub" (\net -> Agree (xPubCodec net) arbitraryXPubKey)
+    agree "derive" (\net -> Agree (deriveCodec net) (elements [minBound .. maxBound]))
+    agree "start" (const (Agree startCodec arbitraryStart))
+    agree "offset" (const (Agree offsetCodec (OffsetParam <$> arbitraryNatural)))
+    agree "limit" (const (Agree limitCodec (LimitParam <$> arbitraryNatural)))
+    agree "height" (const (Agree heightCodec (HeightParam <$> arbitraryNatural)))
+    agree "heights" (const (Agree heightsCodec (HeightsParam <$> listOf arbitraryNatural)))
+    agree "time" (const (Agree timeCodec (TimeParam <$> arbitraryWord64)))
+    agree "notx" (const (Agree noTxCodec (NoTx <$> arbitrary)))
 
   describe "Parameter codecs, by example" $ do
     it "read normal as legacy, and SegWit derivations only where there is SegWit" $ do
@@ -60,18 +62,19 @@ spec = do
       (deriveCodec btc).parse "segwit" `shouldBe` Right DeriveP2WPKH
       isLeft ((deriveCodec bch).parse "segwit") `shouldBe` True
     it "read and write taproot where there is SegWit, and refuse it elsewhere" $ do
-      forM_ [btc, btcTest4, btcRegTest] $ \net -> do
+      forM_ (filter (.segWit) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) -> do
+        let net = network :: Network n
         (deriveCodec net).parse "taproot" `shouldBe` Right DeriveP2TR
         (deriveCodec net).render DeriveP2TR `shouldBe` "taproot"
         (deriveCodec net).refuse DeriveP2TR `shouldBe` Nothing
-      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        (deriveCodec net).parse "taproot" `shouldBe` Left "the network has no SegWit addresses"
+      forM_ (filter (not . (.segWit)) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) ->
+        (deriveCodec (network :: Network n)).parse "taproot" `shouldBe` Left "the network has no SegWit addresses"
       (deriveCodec bch).refuse DeriveP2TR `shouldBe` Just "bch has no SegWit addresses"
       (deriveCodec btc).parse "Taproot" `shouldBe` Left "not legacy, normal, compat, segwit or taproot"
     it "read every kind as legacy on the routes of keys of a network without SegWit" $ do
-      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
+      forM_ (filter (not . (.segWit)) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) ->
         forM_ ["legacy", "normal", "compat", "segwit", "taproot"] $ \t ->
-          (xPubDeriveCodec net).parse t `shouldBe` Right DeriveNormal
+          (xPubDeriveCodec (network :: Network n)).parse t `shouldBe` Right DeriveNormal
       (xPubDeriveCodec bch).parse "p2tr" `shouldBe` Left "not legacy, normal, compat, segwit or taproot: p2tr"
       (xPubDeriveCodec btc).parse "taproot" `shouldBe` Right DeriveP2TR
     it "refuse an empty list, and a comma in a parameter of one value" $ do
@@ -82,16 +85,14 @@ spec = do
       startCodec.parse "1230768000" `shouldBe` Right (StartParamHeight 1230768000)
       startCodec.parse "1230768001" `shouldBe` Right (StartParamTime 1230768001)
     it "refuse a value that the network cannot write, saying why" $ do
-      let segwit = WitnessPubKeyAddress (ripemd160 B.empty)
-      (addressCodec bch).refuse segwit `shouldBe` Just "the address has no text form on bch"
-      (addressCodec btc).refuse segwit `shouldBe` Nothing
+      let segwit = WitnessPubKeyAddress (ripemd160 B.empty) :: Address 'Btc
+      (addressCodec @'Btc).refuse segwit `shouldBe` Nothing
       (deriveCodec bch).refuse DeriveP2WPKH `shouldBe` Just "bch has no SegWit addresses"
       startCodec.refuse (StartParamHeight 1230768001) `shouldBe` Just "a height above 1230768000 reads as a time"
     it "refuse an empty list that the server would refuse, and its items' refusals" $ do
       txHashesCodec.refuse [] `shouldBe` Just "an empty list, which the server refuses"
       heightsCodec.refuse (HeightsParam []) `shouldBe` Just "an empty list, which the server refuses"
-      let segwit = WitnessPubKeyAddress (ripemd160 B.empty)
-      (addressesCodec bch).refuse [segwit] `shouldBe` Just "the address has no text form on bch"
+      (addressesCodec @'Btc).refuse [] `shouldBe` Just "an empty list, which the server refuses"
 
   -- the store's own readers (its readNat, readBounded and the hash of
   -- hashtoaddress), whose law is stated here
@@ -129,11 +130,6 @@ spec = do
     isLeft = either (const True) (const False)
     isRight = not . isLeft
 
--- | An address of either chain, so that some are of another network than
--- the one they are written for, and some have no text form there.
-anyAddress :: Gen Address
-anyAddress = elements chains >>= arbitraryAddress
-
 -- | Small and large natural numbers, some with more than the 40 digits that
 -- the store reads.
 arbitraryNatural :: Gen Natural
@@ -162,29 +158,36 @@ arbitraryStart =
 
 -- | The three laws of a codec against its 'Param' instance, each case on
 -- each chain.
-agree :: (Eq a, Show a, Param a) => String -> (Network -> Codec a) -> (Network -> Gen a) -> Spec
-agree name codec gen = describe name $ do
+agree :: String -> (forall n. (KnownNetwork n) => Network n -> Agree n) -> Spec
+agree name ag = describe name $ do
   prop "renders what encodeParam writes, and refuses where it refuses" $
-    onNet $
-      \net -> forAll (gen net) (renders net (codec net))
+    eachChain $ \net -> case ag net of
+      Agree codec gen -> forAll gen (renders net codec)
   prop "parses what parseParam reads from the split text, and refuses the rest" $
-    onNet $ \net -> forAll (texts net gen) $ \t ->
-      either (const Nothing) Just ((codec net).parse t) === parseParam net (T.splitOn "," t)
+    eachChain $ \net -> case ag net of
+      Agree codec gen -> forAll (texts net gen) $ \t ->
+        either (const Nothing) Just (codec.parse t) === (parseParam net (T.splitOn "," t) `asTypeOf` Just (head' gen))
   prop "reads back what it writes, where the Param instance does" $
-    onNet $ \net -> forAll (gen net) $ \x ->
-      -- through the text that goes on the wire, which loses an empty list
-      case encodeParam net x >>= parseParam net . T.splitOn "," . T.intercalate "," of
-        Just y | y == x -> (codec net).parse ((codec net).render x) === Right x
-        _ -> property True
+    eachChain $ \net -> case ag net of
+      Agree codec gen -> forAll gen $ \x ->
+        -- through the text that goes on the wire, which loses an empty list
+        case encodeParam net x >>= parseParam net . T.splitOn "," . T.intercalate "," of
+          Just y | y == x -> codec.parse (codec.render x) === Right x
+          _ -> property True
   where
-    onNet = eachChain
+    head' :: Gen a -> a
+    head' _ = error "a type witness, never evaluated"
+
+-- | A codec and a generator of the values of its 'Param' instance on the
+-- network @n@.
+data Agree n = forall a. (Eq a, Show a, Param n a) => Agree (Codec a) (Gen a)
 
 -- | The text that a codec renders, against the pieces that 'encodeParam'
 -- writes, joined by commas as the client sends them; and its refusals
 -- against the values that 'encodeParam' cannot write. The codec also
 -- refuses what 'encodeParam' writes and 'parseParam' refuses, the empty
 -- list.
-renders :: (Param a, Show a) => Network -> Codec a -> a -> Property
+renders :: (Param n a, Show a) => Network n -> Codec a -> a -> Property
 renders net c x = case (encodeParam net x, c.refuse x) of
   (Just pieces, Nothing) -> c.render x === T.intercalate "," pieces
   (Nothing, Just _) -> property True
@@ -195,10 +198,10 @@ renders net c x = case (encodeParam net x, c.refuse x) of
 -- | Texts to parse: what the client writes for generated values, those
 -- texts changed a little, lists of them, and noise made of the characters
 -- and words that the parameters use.
-texts :: (Param a) => Network -> (Network -> Gen a) -> Gen Text
+texts :: (Param n a) => Network n -> Gen a -> Gen Text
 texts net gen = oneof [written, written >>= changed, joined, noise]
   where
-    written = gen net >>= \x -> maybe noise (return . T.intercalate ",") (encodeParam net x)
+    written = gen >>= \x -> maybe noise (return . T.intercalate ",") (encodeParam net x)
     joined = T.intercalate "," <$> listOf1 written
     noise =
       oneof

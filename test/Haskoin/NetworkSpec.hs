@@ -1,7 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
 
@@ -66,7 +69,7 @@ p2pkhScript = hex "76a914" <> p2pkhHash <> hex "88ac"
 
 -- | A transaction with one input and the given output scripts, each paying
 -- 1000 satoshi.
-txPaying :: [ByteString] -> Tx
+txPaying :: [ByteString] -> Tx n
 txPaying scripts =
   Tx
     { version = 1,
@@ -84,7 +87,7 @@ txPaying scripts =
 
 -- | The bytes of the outpoint of an output of a transaction, as inserted in
 -- a bloom filter.
-outpointBytes :: Tx -> Word32 -> ByteString
+outpointBytes :: Tx n -> Word32 -> ByteString
 outpointBytes tx i = runPutS $ serialize $ OutPoint (txHash tx) i
 
 -- Identity tests --------------------------------------------------------------
@@ -302,35 +305,35 @@ bloomSpec = describe "bloom filters" $ do
     it "gives Nothing for a transaction with no matching output" irrelevantOutputNotUpdated
     it "leaves the filter as it is for a matching pay-to-pubkey-hash output under BloomUpdateP2PubKeyOnly" $ do
       let bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateP2PubKeyOnly) p2pkhHash
-      bloomRelevantUpdate btc bf (txPaying [p2pkhScript]) `shouldBe` Just bf
+      bloomRelevantUpdate @'Btc bf (txPaying [p2pkhScript]) `shouldBe` Just bf
     it "inserts the outpoint of a matching pay-to-pubkey output under BloomUpdateP2PubKeyOnly" $ do
       let k = fromJust $ fromWif btc "5Kg1gnAjaLfKiwhhPpGS3QfRg2m6awQvaj98JCZBZQ5SuS2F15C"
           p = derivePublicKey k
           bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateP2PubKeyOnly) (encodeSerial p)
           tx = txPaying [encodeSerial (PayPK p)]
-      fmap (`bloomContains` outpointBytes tx 0) (bloomRelevantUpdate btc bf tx) `shouldBe` Just True
+      fmap (`bloomContains` outpointBytes tx 0) (bloomRelevantUpdate @'Btc bf tx) `shouldBe` Just True
     it "leaves the filter as it is under BloomUpdateNone" $ do
       let bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateNone) p2pkhHash
-      bloomRelevantUpdate btc bf (txPaying [p2pkhScript]) `shouldBe` Just bf
+      bloomRelevantUpdate @'Btc bf (txPaying [p2pkhScript]) `shouldBe` Just bf
     it "scans a non-standard output script without failing" $ do
       let bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateAll) p2pkhHash
-      bloomRelevantUpdate btc bf (txPaying [hex "51"]) `shouldBe` Nothing
+      bloomRelevantUpdate @'Btc bf (txPaying [hex "51"]) `shouldBe` Nothing
     it "matches a push inside a non-standard output script" $ do
       let bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateAll) p2pkhHash
           -- push the hash, drop it, then OP_TRUE
           tx = txPaying [hex "14" <> p2pkhHash <> hex "7551"]
-      fmap (`bloomContains` outpointBytes tx 0) (bloomRelevantUpdate btc bf tx) `shouldBe` Just True
+      fmap (`bloomContains` outpointBytes tx 0) (bloomRelevantUpdate @'Btc bf tx) `shouldBe` Just True
     it "still finds the matching output next to a non-standard one" $ do
       let bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateAll) p2pkhHash
           tx = txPaying [hex "51", p2pkhScript]
-      fmap (`bloomContains` outpointBytes tx 1) (bloomRelevantUpdate btc bf tx) `shouldBe` Just True
+      fmap (`bloomContains` outpointBytes tx 1) (bloomRelevantUpdate @'Btc bf tx) `shouldBe` Just True
     it "matches every output with an empty filter and changes nothing" $ do
       let bf = BloomFilter S.empty 0 0 BloomUpdateAll
-      bloomRelevantUpdate btc bf (txPaying [hex "51"]) `shouldBe` Just bf
+      bloomRelevantUpdate @'Btc bf (txPaying [hex "51"]) `shouldBe` Just bf
     it "does not insert the outpoint of an output that does not match" $ do
       let bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateAll) p2pkhHash
           tx = txPaying [p2pkhScript, hex "76a914" <> B.replicate 20 0x42 <> hex "88ac"]
-      fmap (`bloomContains` outpointBytes tx 1) (bloomRelevantUpdate btc bf tx) `shouldBe` Just False
+      fmap (`bloomContains` outpointBytes tx 1) (bloomRelevantUpdate @'Btc bf tx) `shouldBe` Just False
 
 bloomFilter :: Word32 -> Text -> Expectation
 bloomFilter n x = do
@@ -378,19 +381,19 @@ relevantOutputUpdated = do
   where
     bf0 = bloomCreate 10 0.000001 0 BloomUpdateAll
     bf1 = bloomInsert bf0 p2pkhHash
-    bf2 = fromJust $ bloomRelevantUpdate btc bf1 relevantTx
+    bf2 = fromJust $ bloomRelevantUpdate @'Btc bf1 relevantTx
     -- txid 57dc904f32ad4daab7b321dd469e8791ad09df784cdd273a73985150a4f225e9
     -- in internal byte order
     outpoint = hex "e925f2a4505198733a27dd4c78df09ad91879e46dd21b3b7aa4dad324f90dc57"
 
 irrelevantOutputNotUpdated :: Expectation
-irrelevantOutputNotUpdated = bloomRelevantUpdate btc bf1 unrelatedTx `shouldBe` Nothing
+irrelevantOutputNotUpdated = bloomRelevantUpdate @'Btc bf1 unrelatedTx `shouldBe` Nothing
   where
     bf0 = bloomCreate 10 0.000001 0 BloomUpdateAll
     bf1 = bloomInsert bf0 p2pkhHash
 
 -- Random transaction (57dc904f32ad4daab7b321dd469e8791ad09df784cdd273a73985150a4f225e9)
-relevantTx :: Tx
+relevantTx :: Tx n
 relevantTx =
   Tx
     { version = 1,
@@ -410,7 +413,7 @@ relevantTx =
     }
 
 -- This random transaction is unrelated to the others
-unrelatedTx :: Tx
+unrelatedTx :: Tx n
 unrelatedTx =
   Tx
     { version = 1,
@@ -445,7 +448,7 @@ constantsSpec = describe "network constants" $ do
   it "finds nothing for an unknown name" $
     netByName "ltc" `shouldBe` Nothing
   it "uses the magic bytes of each network" $
-    map (.magic) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
+    map (.magic) nineNets
       `shouldBe` [ 0xf9beb4d9,
                    0x0b110907,
                    0x1c163f28,
@@ -459,7 +462,7 @@ constantsSpec = describe "network constants" $ do
   it "has the genesis block of each network" $
     map
       (headerHash . (.genesisHeader))
-      [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
+      nineNets
       `shouldBe` [ "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
                    "000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943",
                    "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043",
@@ -471,20 +474,32 @@ constantsSpec = describe "network constants" $ do
                    "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"
                  ]
   it "uses the BIP44 coin type of each network" $
-    map (.bip44Coin) [btc, btcTest, btcTest4, btcRegTest, bch, bchTest3, bchTest4, bchChip, bchRegTest]
+    map (.bip44Coin) nineNets
       `shouldBe` [0, 1, 1, 1, 145, 1, 1, 1, 1]
   -- The specs run a behaviour on btc and bch only (test/Chains.hs): these
   -- two examples are what lets them leave the seven other networks out.
   it "gives Bitcoin its switches and Bitcoin Cash its own" $ do
-    switches btc `shouldBe` (Bitcoin, True, True, False, Nothing, False, 2100000000000000)
-    switches bch `shouldBe` (BitcoinCash, False, False, True, Just 0, True, 2100000000000000)
+    switches (someNetwork btc) `shouldBe` (Bitcoin, True, True, False, Nothing, False, 2100000000000000)
+    switches (someNetwork bch) `shouldBe` (BitcoinCash, False, False, True, Just 0, True, 2100000000000000)
   it "gives every network the switches of the main network of its chain" $
-    forM_ allNets $ \n ->
-      (n.name, switches n) `shouldBe` (n.name, switches (if n.chain == Bitcoin then btc else bch))
+    forM_ allNets $ \n -> do
+      let mainNet = if n.chain == Bitcoin then someNetwork btc else someNetwork bch
+      (n.name, switches n) `shouldBe` (n.name, switches mainNet)
   where
+    nineNets =
+      [ someNetwork btc,
+        someNetwork btcTest,
+        someNetwork btcTest4,
+        someNetwork btcRegTest,
+        someNetwork bch,
+        someNetwork bchTest3,
+        someNetwork bchTest4,
+        someNetwork bchChip,
+        someNetwork bchRegTest
+      ]
     -- what the code branches on: the chain, SegWit, a Bech32 prefix, a
     -- CashAddr prefix, the fork id, the one-minute blocks, and the coins
-    switches :: Network -> (ChainFamily, Bool, Bool, Bool, Maybe Word32, Bool, Word64)
+    switches :: SomeNetwork -> (ChainFamily, Bool, Bool, Bool, Maybe Word32, Bool, Word64)
     switches n =
       ( n.chain,
         n.segWit,
@@ -517,8 +532,9 @@ witnessFormatSpec = describe "transaction format per network" $ do
             <> "0101ab"
             <> "00000000"
   it "reads a transaction in the old format only on a network without SegWit" $ do
-    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx btc) witnessTx) `shouldBe` Right (1, [[hex "ab"]])
-    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx bch) witnessTx) `shouldBe` Right (0, [])
+    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx @'Btc) witnessTx)
+      `shouldBe` Right (1, [[hex "ab"]])
+    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx @'Bch) witnessTx) `shouldBe` Right (0, [])
   it "reads an empty witness item as an empty byte string" $
     -- one input with a witness stack of three empty items
     let tx3 =
@@ -535,21 +551,21 @@ witnessFormatSpec = describe "transaction format per network" $ do
               <> "0151"
               <> "03000000"
               <> "00000000"
-     in fmap (.witness) (parse tx3 :: Either String Tx) `shouldBe` Right [["", "", ""]]
+     in fmap (.witness) (parse tx3 :: Either String (Tx 'Btc)) `shouldBe` Right [["", "", ""]]
 
 -- Bloom filter matching -----------------------------------------------------------
 
 -- | The transaction of the bloom_match case of Bitcoin Core
 -- (src/test/bloom_tests.cpp),
 -- b4749f017444b051c44dfd2720e88f314ff94f3dd6d56d40ef65854fcd7fff6b.
-bloomMatchTx :: Tx
+bloomMatchTx :: Tx n
 bloomMatchTx =
   either error id . parse . hex $
     "01000000010b26e9b7735eb6aabdf358bab62f9816a21ba9ebdb719d5299e88607d722c190000000008b4830450220070aca44506c5cef3a16ed519d7c3c39f8aab192c4e1c90d065f37b8a4af6141022100a8e160b856c2d43d27d8fba71e5aef6405b8643ac4cb7cb3c462aced7f14711a0141046d11fee51b0e60666d5049a9101a72741df480b96ee26488a4d3466b95c9a40ac5eeef87e10a5cd336c19a84565f80fa6c547957b7700ff4dfbdefe76036c339ffffffff021bff3d11000000001976a91404943fdd508053c75000106d3bc6e2754dbcff1988ac2f15de00000000001976a914a266436d2965547608b9e15d9032a7b9d64fa43188ac00000000"
 
 -- | The transaction that spends output 0 of 'bloomMatchTx' in the same case,
 -- e2769b09e784f32f62ef849763d4f45b98e07ba658647343b915ff832b110436.
-bloomSpendingTx :: Tx
+bloomSpendingTx :: Tx n
 bloomSpendingTx =
   either error id . parse . hex $
     "01000000016bff7fcd4f8565ef406dd5d63d4ff94f318fe82027fd4dc451b04474019f74b4000000008c493046022100da0dc6aecefe1e06efdf05773757deb168820930e3b0d03f46f5fcf150bf990c022100d25b5c87040076e4f253f8262e763e2dd51e7ff0be157727c4bc42807f17bd39014104e6c26ef67dc610d2cd192484789a6cf9aea9930b944b7e2db5342b9d9e5b9ff79aff9a2ee1978dd7fd01dfc522ee02283d3b06a9d03acf8096968d7dbb0f9178ffffffff028ba7940e000000001976a914badeecfdef0507247fc8f74241d73bc039972d7b88ac4094a802000000001976a914c10932483fec93ed51f5fe95e72559f2cc7043f988ac00000000"
@@ -557,7 +573,7 @@ bloomSpendingTx =
 bloomMatchSpec :: Spec
 bloomMatchSpec = describe "bloom filter matching, the bloom_match case of Bitcoin Core" $ do
   let fresh = bloomCreate 10 0.000001 0 BloomUpdateAll
-      matches element = bloomRelevantUpdate btc (bloomInsert fresh element) bloomMatchTx /= Nothing
+      matches element = bloomRelevantUpdate @'Btc (bloomInsert fresh element) bloomMatchTx /= Nothing
       -- the outpoint 90c122d7...260b:n that the transaction spends
       spent n = hex "0b26e9b7735eb6aabdf358bab62f9816a21ba9ebdb719d5299e88607d722c190" <> hex n
   it "matches the transaction hash" $
@@ -581,11 +597,11 @@ bloomMatchSpec = describe "bloom filter matching, the bloom_match case of Bitcoi
   it "matches the transaction that spends a matched output" $
     -- "Simple Bloom filter didn't add output" in Bitcoin Core
     let address = bloomInsert fresh (hex "04943fdd508053c75000106d3bc6e2754dbcff19")
-        updated = bloomRelevantUpdate btc address bloomMatchTx
-     in fmap (\f -> bloomRelevantUpdate btc f bloomSpendingTx /= Nothing) updated `shouldBe` Just True
+        updated = bloomRelevantUpdate @'Btc address bloomMatchTx
+     in fmap (\f -> bloomRelevantUpdate @'Btc f bloomSpendingTx /= Nothing) updated `shouldBe` Just True
   it "leaves the filter as it is when only the transaction hash matches" $
     let f = bloomInsert fresh (hex "6bff7fcd4f8565ef406dd5d63d4ff94f318fe82027fd4dc451b04474019f74b4")
-     in bloomRelevantUpdate btc f bloomMatchTx `shouldBe` Just f
+     in bloomRelevantUpdate @'Btc f bloomMatchTx `shouldBe` Just f
   describe "pay-to-pubkey test of BloomUpdateP2PubKeyOnly, as Solver in Bitcoin Core" $ do
     -- Solver checks the size and the first byte of a key, not the curve.
     let hybridKey = hex "06" <> B.replicate 64 0x11
@@ -598,10 +614,10 @@ bloomMatchSpec = describe "bloom filter matching, the bloom_match case of Bitcoi
         long02 = hex "02" <> B.replicate 64 0x11
         -- a number of direct pushes of the key k2
         pushes n = B.concat (replicate n (hex "21" <> k2))
-        insertedOn net key script =
+        insertedOn (_ :: Network n) key script =
           let bf = bloomInsert (bloomCreate 10 0.000001 0 BloomUpdateP2PubKeyOnly) key
               tx = txPaying [script]
-           in fmap (`bloomContains` outpointBytes tx 0) (bloomRelevantUpdate net bf tx)
+           in fmap (`bloomContains` outpointBytes tx 0) (bloomRelevantUpdate @n bf tx)
         inserted = insertedOn btc
     it "inserts the outpoint of a pay-to-pubkey output with a hybrid key" $
       inserted hybridKey (hex "41" <> hybridKey <> hex "ac") `shouldBe` Just True
@@ -687,22 +703,22 @@ bloomCashSpec = describe "bloom filter matching on Bitcoin Cash" $ do
             [ hex "ef" <> category <> hex "10fde803" <> hex "76a914" <> hash2 <> hex "88ac",
               hex "ef" <> category <> hex "10fdf401" <> hex "21" <> key3 <> hex "ac"
             ]
-        matches flags element = bloomRelevantUpdate bch (filterOf flags element) tx /= Nothing
+        matches flags element = bloomRelevantUpdate @'Bch (filterOf flags element) tx /= Nothing
     it "matches the hash that the locking script pays" $
       matches BloomUpdateNone hash2 `shouldBe` True
     it "matches the key that the locking script pays" $
       matches BloomUpdateNone key3 `shouldBe` True
     it "inserts the outpoint of a pay-to-pubkey output" $
-      fmap (`bloomContains` outpointBytes tx 1) (bloomRelevantUpdate bch (filterOf BloomUpdateP2PubKeyOnly key3) tx)
+      fmap (`bloomContains` outpointBytes tx 1) (bloomRelevantUpdate @'Bch (filterOf BloomUpdateP2PubKeyOnly key3) tx)
         `shouldBe` Just True
     it "does not match the category of the tokens" $
       matches BloomUpdateNone category `shouldBe` False
     it "is read as it stands on Bitcoin, which has no tokens" $
       -- Read as a script, the field pushes 29 bytes of the category with the
       -- flags byte, then 76a914, then 18 bytes of the hash: never the hash.
-      bloomRelevantUpdate btc (filterOf BloomUpdateNone hash2) tx `shouldBe` Nothing
+      bloomRelevantUpdate @'Btc (filterOf BloomUpdateNone hash2) tx `shouldBe` Nothing
     it "reads a field whose token prefix is not well formed as a locking script" $
       -- the prefix byte, then a push of 20 bytes: too short for a category
       let pushed = B.replicate 20 0xa1
           oddOne = txPaying [hex "ef14" <> pushed]
-       in bloomRelevantUpdate bch (filterOf BloomUpdateNone pushed) oddOne /= Nothing `shouldBe` True
+       in bloomRelevantUpdate @'Bch (filterOf BloomUpdateNone pushed) oddOne /= Nothing `shouldBe` True

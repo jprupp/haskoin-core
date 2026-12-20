@@ -51,8 +51,9 @@
 -- = The network
 --
 -- Addresses, extended public keys and derivations are written as the
--- network writes them, so their codecs are functions of the t'Network'. The
--- others are values.
+-- network writes them, so their codecs are the type's: a codec of
+-- an address has the network in its type, and one of a key or a derivation takes a
+-- proxy of it. The others are values.
 --
 -- The t'Haskoin.Store.WebCommon.Param' instances are in
 -- "Haskoin.Store.WebCommon", and this module does not call them.
@@ -113,11 +114,15 @@ import Data.Word (Word64)
 import Haskoin.Address (Address, addrToText, pubKeyAddr, textToAddr)
 import Haskoin.Block (BlockHash, BlockHeader (..), blockHashToHex, headerHash, hexToBlockHash)
 import Haskoin.Crypto.Keys (PublicKey, XPubKey, deriveXPubKey, makeXPrvKey, xPubExport, xPubImport)
-import Haskoin.Network.Constants (btc)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork (..), btc, networkOf)
+import Haskoin.Network.Data (Network)
 import Haskoin.Script (ScriptOutput (..), decodeOutput)
 import Haskoin.Store.Api.Json (base58Pattern)
-import Haskoin.Store.Data (DeriveType (..), deriveTypeToText, textToDeriveType)
+import Haskoin.Store.Data
+  ( DeriveType (..),
+    deriveTypeToText,
+    textToDeriveType,
+  )
 import Haskoin.Store.WebCommon
   ( HeightParam (..),
     HeightsParam (..),
@@ -210,41 +215,37 @@ txHashesCodec :: Codec [TxHash]
 txHashesCodec = commaList txHashCodec
 
 -- | An address of the network (@address@), in its text form there:
--- CashAddr on Bitcoin Cash, Base58 or Bech32 on Bitcoin, as 'textToAddr'
--- reads and 'addrToText' writes. An address that has no text form on the
--- network is refused. Its schema has no pattern: 'textToAddr' also reads
+-- CashAddr on Bitcoin Cash, Base58 or Bech32 on Bitcoin, as 'Haskoin.Address.textToAddr'
+-- reads and 'Haskoin.Address.addrToText' writes. Every address of the network has a text
+-- form there. Its schema has no pattern: 'Haskoin.Address.textToAddr' also reads
 -- forms that the store never writes, such as CashAddr in capitals.
-addressCodec :: Network -> Codec Address
-addressCodec net =
+addressCodec :: forall n. (KnownNetwork n) => Codec (Address n)
+addressCodec =
   Codec
     { name = "Address",
-      schema = described ("An address of " <> T.pack net.name <> ", in its text form there") string,
-      parse = \t -> single t (maybe (Left "not an address of the network") Right (textToAddr net t)),
-      render = either id id . text,
-      refuse = either Just (const Nothing) . text,
+      schema = described ("An address of " <> T.pack (network :: Network n).name <> ", in its text form there") string,
+      parse = \t -> single t (maybe (Left "not an address of the network") Right (textToAddr t)),
+      render = addrToText,
+      refuse = const Nothing,
       examples = []
     }
-  where
-    -- the text of an address, or why there is none; the render of a refused
-    -- address writes the reason, which no client sends, since it asks
-    -- 'refuse' first
-    text a = maybe (Left ("the address has no text form on " <> T.pack net.name)) Right (addrToText net a)
 
 -- | Addresses of the network separated by commas (@addresses@).
-addressesCodec :: Network -> Codec [Address]
-addressesCodec = commaList . addressCodec
+addressesCodec :: (KnownNetwork n) => Codec [Address n]
+addressesCodec = commaList addressCodec
 
 -- | An extended public key (@xpub@), exported for the network as BIP 32
 -- says ('xPubExport'), and read back with 'xPubImport', which refuses white
 -- space around it.
-xPubCodec :: Network -> Codec XPubKey
-xPubCodec net =
+xPubCodec :: (KnownNetwork n) => proxy n -> Codec XPubKey
+xPubCodec p =
   Codec
     { name = "XPubKey",
       schema =
         described "An extended public key, as BIP 32 exports it for the network" (matching base58Pattern string),
-      parse = \t -> single t (maybe (Left "not an extended public key of the network") Right (xPubImport net t)),
-      render = xPubExport net,
+      parse = \t ->
+        single t (maybe (Left "not an extended public key of the network") Right (xPubImport (networkOf p) t)),
+      render = xPubExport (networkOf p),
       refuse = const Nothing,
       examples = []
     }
@@ -254,8 +255,8 @@ xPubCodec net =
 -- @taproot@. On a network without SegWit only the legacy type is read, and
 -- another is refused, as 'Haskoin.Store.WebCommon.encodeParam' refuses it:
 -- Taproot is a version of SegWit, and such a network has neither.
-deriveCodec :: Network -> Codec DeriveType
-deriveCodec net =
+deriveCodec :: (KnownNetwork n) => proxy n -> Codec DeriveType
+deriveCodec p =
   Codec
     { name = "DeriveType",
       schema =
@@ -278,6 +279,7 @@ deriveCodec net =
       examples = []
     }
   where
+    net = networkOf p
     allowed d = net.segWit || d == DeriveNormal
 
 -- | Where a page starts (@height@): a transaction hash, a block height up to
@@ -364,18 +366,18 @@ timeCodec =
 
 -- | The hash of the genesis block of a network (@block@), which every store
 -- of the network has.
-exampleBlockHash :: Network -> BlockHash
-exampleBlockHash net = headerHash net.genesisHeader
+exampleBlockHash :: (KnownNetwork n) => proxy n -> BlockHash
+exampleBlockHash p = headerHash (networkOf p).genesisHeader
 
 -- | The id of the only transaction of the genesis block of a network (@txid@),
 -- the Merkle root of the block.
-exampleTxHash :: Network -> TxHash
-exampleTxHash net = txHash net.genesisTx
+exampleTxHash :: (KnownNetwork n) => proxy n -> TxHash
+exampleTxHash p = txHash (networkOf p).genesisTx
 
 -- | The time of the genesis block of a network (@time@): the block at or
 -- before it is the genesis block.
-exampleTime :: Network -> Word64
-exampleTime net = fromIntegral net.genesisHeader.timestamp
+exampleTime :: (KnownNetwork n) => proxy n -> Word64
+exampleTime p = fromIntegral (networkOf p).genesisHeader.timestamp
 
 -- | The public key that the genesis block of Bitcoin pays (@04678afd...@),
 -- read from the output of that block: a key of every network, whose address
@@ -389,7 +391,7 @@ examplePublicKey =
 -- | The address that pays to the hash of 'examplePublicKey' (@address@),
 -- which every network writes: in Base58 on Bitcoin, in CashAddr on Bitcoin
 -- Cash.
-exampleAddress :: Address
+exampleAddress :: Address n
 exampleAddress = pubKeyAddr examplePublicKey
 
 -- | The master public key of the first test vector of BIP 32 (@xpub@), made

@@ -1,8 +1,10 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 module Haskoin.Store.DataSpec (spec) where
@@ -10,7 +12,6 @@ module Haskoin.Store.DataSpec (spec) where
 import Control.Monad (forM_)
 import Data.Aeson (Value)
 import Data.Aeson qualified as A
-import Data.Aeson.Encoding (encodingToLazyByteString)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseMaybe)
@@ -46,18 +47,18 @@ spec = do
   describe "Binary encoding" $ do
     binaryLaws (arbitrary :: Gen BlockRef)
     binaryLaws (arbitrary :: Gen TxRef)
-    binaryLaws (arbitrary :: Gen BlockData)
+    netBinaryLaws (const arbitrary :: NetGen BlockData)
     binaryLaws (arbitrary :: Gen Spender)
     binaryLaws (arbitrary :: Gen Prev)
-    binaryLaws arbitraryTxData
+    netBinaryLaws (const arbitraryTxData)
     -- also covered inside the types below, but each has its own cereal and
     -- binary instances
-    binaryLaws (anyNet arbitraryBalance)
-    binaryLaws (anyNet arbitraryTokenBalance)
-    binaryLaws (anyNet arbitraryUnspent)
+    netBinaryLaws arbitraryBalance
+    netBinaryLaws arbitraryTokenBalance
+    netBinaryLaws arbitraryUnspent
     binaryLaws (anyNet arbitraryDeriveType)
     binaryLaws (anyNet arbitraryXPubSpec)
-    binaryLaws (anyNet arbitraryXPubBal)
+    netBinaryLaws arbitraryXPubBal
 
   describe "JSON" $ do
     jsonLaws (arbitrary :: Gen TxRef)
@@ -78,8 +79,8 @@ spec = do
     jsonLaws (arbitrary :: Gen Event)
     jsonLaws (arbitrary :: Gen TxId)
     jsonLaws (arbitrary :: Gen (GenericResult XPubSummary))
-    jsonLaws (arbitrary :: Gen (RawResult BlockData))
-    jsonLaws (arbitrary :: Gen (RawResultList BlockData))
+    jsonLaws (arbitrary :: Gen (RawResult (BlockData 'Btc)))
+    jsonLaws (arbitrary :: Gen (RawResultList (BlockData 'Btc)))
     jsonLaws (arbitrary :: Gen Except)
     jsonLaws (arbitrary :: Gen BinfoWallet)
     jsonLaws (arbitrary :: Gen BinfoSymbol)
@@ -96,28 +97,29 @@ spec = do
   -- Balance, Unspent, StoreInput, StoreOutput and the inputs and outputs of
   -- BinfoTx are encoded through their own instances inside these.
   describe "JSON of a network" $ do
-    marshalLaws arbitraryXPubBal
-    marshalLaws arbitraryTokenBalance
-    marshalLaws arbitraryXPubUnspent
-    marshalLaws arbitraryBlockData
-    marshalLaws arbitraryTransaction
-    marshalLaws arbitraryEventCommand
-    marshalLaws arbitraryBinfoMultiAddr
-    marshalLaws arbitraryBinfoBalance
-    marshalLaws arbitraryBinfoBlock
-    marshalLaws arbitraryBinfoTx
-    marshalLaws arbitraryBinfoXPubPath
-    marshalLaws arbitraryBinfoUnspent
-    marshalLaws arbitraryBinfoRawAddr
-    marshalLaws arbitraryBinfoMempool
+    netJsonLaws arbitraryXPubBal
+    netJsonLaws arbitraryTokenBalance
+    netJsonLaws arbitraryXPubUnspent
+    netJsonLaws arbitraryBlockData
+    netJsonLaws arbitraryTransaction
+    netJsonLaws arbitraryEventCommand
+    netJsonLaws arbitraryBinfoMultiAddr
+    netJsonLaws arbitraryBinfoBalance
+    netJsonLaws arbitraryBinfoBlock
+    netJsonLaws arbitraryBinfoTx
+    netJsonLaws arbitraryBinfoXPubPath
+    netJsonLaws arbitraryBinfoUnspent
+    netJsonLaws arbitraryBinfoRawAddr
+    netJsonLaws arbitraryBinfoMempool
 
   describe "Blockchain.info multiaddr" $ do
-    let cashNets = filter ((== BitcoinCash) . (.chain)) allNets
-        firstAddress net m = case marshalValue net m of
+    let firstAddress :: (KnownNetwork n) => BinfoMultiAddr n -> Maybe Value
+        firstAddress m = case A.toJSON m of
           A.Object o -> case KeyMap.lookup "addresses" o of
             Just (A.Array as) | [A.Object b] <- foldr (:) [] as -> KeyMap.lookup "address" b
             _ -> Nothing
           _ -> Nothing
+        multiAddr :: Address n -> Bool -> BinfoMultiAddr n
         multiAddr a cashAddr =
           BinfoMultiAddr
             { addresses = [BinfoAddrBalance a 1 2 1 1],
@@ -129,21 +131,16 @@ spec = do
             }
     -- on every network of the chain, and not on mainnet only
     it "writes legacy addresses on every network of Bitcoin Cash when not asked for CashAddr" $
-      forM_ cashNets $ \net -> do
-        let a = PubKeyAddress (ripemd160 B.empty)
-        firstAddress net (multiAddr a False) `shouldBe` A.String <$> addrToBase58 net a
-        firstAddress net (multiAddr a True) `shouldBe` A.String <$> addrToText net a
-        parseMaybe (unmarshalValue net) (marshalValue net (multiAddr a False)) `shouldBe` Just (multiAddr a False)
-    it "writes on mainnet the bytes that it wrote through btc" $
-      forAll (arbitraryBinfoMultiAddr bch) $ \m ->
-        let legacy = m {cashAddr = False} :: BinfoMultiAddr
-         in encodingToLazyByteString (marshalEncoding bch legacy)
-              === encodingToLazyByteString (marshalEncoding btc legacy)
+      forM_ (filter ((== BitcoinCash) . (.chain)) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) -> do
+        let a = PubKeyAddress (ripemd160 B.empty) :: Address n
+        firstAddress (multiAddr a False) `shouldBe` A.String <$> addrToBase58 a
+        firstAddress (multiAddr a True) `shouldBe` Just (A.String (addrToText a))
+        A.fromJSON (A.toJSON (multiAddr a False)) `shouldBe` A.Success (multiAddr a False)
 
   describe "Token balance" $ do
     let balance =
           TokenBalance
-            { address = PubKeyAddress (ripemd160 B.empty),
+            { address = PubKeyAddress (ripemd160 B.empty) :: Address 'Btc,
               category = TxHash (sha256 B.empty),
               confirmedTokens = 0,
               unconfirmedTokens = 0,
@@ -152,10 +149,10 @@ spec = do
               tokenTxs = 0,
               receivedTokens = 0
             }
-        with key v = case marshalValue btc balance of
+        with key v = case A.toJSON balance of
           A.Object o -> A.Object (KeyMap.insert key (A.String v) o)
           other -> other
-        readWith key v = parseMaybe (unmarshalValue btc) (with key v) :: Maybe TokenBalance
+        readWith key v = parseMaybe A.parseJSON (with key v) :: Maybe (TokenBalance 'Btc)
     it "reads amounts written as the encoder writes them, up to their bounds" $ do
       (.confirmedTokens) <$> readWith "confirmed" "9223372036854775807" `shouldBe` Just maxTokenAmount
       (.unconfirmedTokens) <$> readWith "unconfirmed" "0" `shouldBe` Just 0
@@ -911,7 +908,7 @@ spec = do
     let txid = TxHash (sha256 B.empty)
         txidHex = "55b852781b9995a44c939b64e441ae2724b96f99c8f4fb9a141cfc9842c4b0e3"
         txidRaw = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        burn = fromJust (textToAddr btc "1111111111111111111114oLvT2")
+        burn = fromJust (textToAddr "1111111111111111111114oLvT2") :: Address 'Btc
     wire (BlockRef 100 2) "{\"height\":100,\"position\":2}" "01ffffff9bfffffffd"
     wire (MemRef 1700000000) "{\"mempool\":1700000000}" "00ffffffff9aac0eff"
     wire (Spender txid 3) ("{\"txid\":\"" <> txidHex <> "\",\"input\":3}") (txidRaw <> "00000003")
@@ -920,7 +917,7 @@ spec = do
       ("{\"block\":{\"height\":100,\"position\":2},\"txid\":\"" <> txidHex <> "\"}")
       ("01ffffff9bfffffffd" <> txidRaw)
     it "Balance" $
-      marshalValue btc (Balance burn 1 2 3 4 5)
+      A.toJSON (Balance burn 1 2 3 4 5)
         `shouldBe` json
           "{\"address\":\"1111111111111111111114oLvT2\",\"confirmed\":1,\
           \\"unconfirmed\":2,\"utxo\":3,\"txs\":4,\"received\":5}"
@@ -961,19 +958,19 @@ spec = do
       map binfoHexValue [0, 1, 127, 128, 255, 256, 65535]
         `shouldBe` ["00", "01", "7f", "0080", "00ff", "0100", "00ffff"]
     it "reads addresses and xpubs separated by bars or commas" $
-      forAll (vectorOf 3 (arbitraryAddress btc)) $ \as ->
+      forAll (vectorOf 3 (arbitraryAddress @'Btc)) $ \as ->
         forAll (arbitraryXPubKey) $ \x ->
           let txt =
-                mconcat [t <> sep | (a, sep) <- zip as ["|", ",", "|"], Just t <- [addrToText btc a]]
+                mconcat [addrToText a <> sep | (a, sep) <- zip as ["|", ",", "|"]]
                   <> xPubExport btc x
-           in parseBinfoAddr btc txt `shouldBe` Just (map BinfoAddr as <> [BinfoXpub x])
+           in parseBinfoAddr txt `shouldBe` Just (map BinfoAddr as <> [BinfoXpub x])
     it "refuses anything that is neither an address nor an xpub" $
-      parseBinfoAddr btc "nonsense" `shouldBe` Nothing
+      parseBinfoAddr @'Btc "nonsense" `shouldBe` Nothing
     it "reads nothing from nothing" $
-      parseBinfoAddr btc "" `shouldBe` Just []
+      parseBinfoAddr @'Btc "" `shouldBe` Just []
     it "gives the next indices of an xpub and counts only payments to it" $
       forAll (arbitraryXPubSpec btc) $ \x ->
-        forAll (vectorOf 3 (arbitraryAddress btc)) $ \as -> case as of
+        forAll (vectorOf 3 (arbitraryAddress @'Btc)) $ \as -> case as of
           [a1, a2, a3] ->
             let bal a r c = (zeroBalance a) {received = r, confirmed = c, txs = 1}
                 xbals =
@@ -994,31 +991,6 @@ spec = do
           === (b.confirmed == 0 && b.unconfirmed == 0 && b.utxo == 0 && b.txs == 0 && b.received == 0)
           .&&. nullBalance (zeroBalance b.address)
 
-  -- a SegWit address has no text form on Bitcoin Cash: the JSON says null,
-  -- or leaves the field out
-  describe "An address with no text form on its network" $ do
-    let (witness, net) = (WitnessPubKeyAddress, bch)
-    it "has no text there, and the JSON of its fields is null or absent" $
-      forAll arbitraryHash160 $ \h -> do
-        let a = witness h
-            b = zeroBalance a
-            o = BinfoTxOutput 0 False 1 0 (BinfoTxIdIndex 0) B.empty [] (Just a) Nothing
-        addrToText net a `shouldBe` Nothing
-        marshalValue net b `shouldSatisfy` \case
-          A.Object m -> KeyMap.lookup "address" m == Just A.Null
-          _ -> False
-        A.decode (encodingToLazyByteString (marshalEncoding net b))
-          `shouldBe` Just (marshalValue net b)
-        marshalValue net o `shouldSatisfy` \case
-          A.Object m -> not (KeyMap.member "addr" m)
-          _ -> False
-        A.decode (encodingToLazyByteString (marshalEncoding net o))
-          `shouldBe` Just (marshalValue net o)
-    it "does not read back as an address" $
-      forAll arbitraryHash160 $ \h ->
-        parseMaybe (unmarshalValue net) (marshalValue net (zeroBalance (witness h)))
-          `shouldBe` (Nothing :: Maybe Balance)
-
   describe "Tokens" $ do
     it "are read from the script field on Bitcoin Cash only" $
       forAll arbitraryTokenData $ \t ->
@@ -1030,9 +1002,12 @@ spec = do
       forAll arbitraryTokenData $ \t ->
         let script = fromMaybe B.empty (encodeTokenPrefix t) <> "\x51"
             out s = StoreOutput {value = 1, script = s, spender = Nothing, address = Nothing}
-            field net s = case marshalValue net (out s) of
+            field :: (KnownNetwork n) => Network n -> B.ByteString -> Maybe Value
+            field net s = case A.toJSON (out s `asNet` net) of
               A.Object o -> KeyMap.lookup "token" o
               _ -> Nothing
+            asNet :: StoreOutput n -> Network n -> StoreOutput n
+            asNet = const
          in (field bch script, field bch "\x51", field btc script)
               === (Just (A.toJSON (Just t)), Just A.Null, Nothing)
 
@@ -1051,10 +1026,10 @@ spec = do
 
   describe "Required fields of JSON" $ do
     -- the store writes each of these, so a reader refuses a value without
-    let without :: (MarshalJSON Network a, Show a) => Gen a -> [Text] -> Property
+    let without :: (A.ToJSON a, A.FromJSON a, Show a) => Gen a -> [Text] -> Property
         without gen keys = forAll gen $ \x ->
-          let value = marshalValue btc x
-              parsed v = fmap (`asTypeOf` x) (parseMaybe (unmarshalValue btc) v)
+          let value = A.toJSON x
+              parsed v = fmap (`asTypeOf` x) (parseMaybe A.parseJSON v)
               lacking k = case value of
                 A.Object o -> A.Object (KeyMap.delete (Key.fromText k) o)
                 v -> v
@@ -1066,9 +1041,9 @@ spec = do
     it "is the witness of an input" $
       property (without (arbitraryStoreInput btc) ["witness"])
     it "are tweak and flags of a filter" $
-      property (without (EventFilterLoad <$> arbitraryBloomFilter) ["tweak", "flags"])
+      property (without (EventFilterLoad <$> arbitraryBloomFilter :: Gen (EventCommand 'Btc)) ["tweak", "flags"])
     it "is derive of a key to watch" $
-      property (without (EventWatchXPub <$> arbitraryXPubSpec btc) ["derive"])
+      property (without (EventWatchXPub <$> arbitraryXPubSpec btc :: Gen (EventCommand 'Btc)) ["derive"])
 
   describe "Coin instance of Unspent" $
     it "reads the input kind from the output script" $
@@ -1089,7 +1064,8 @@ spec = do
   describe "toTransaction" $ do
     -- The JSON of the only output of a transaction that pays 1000 satoshi
     -- to a script given in hex.
-    let outputJson net scriptHex =
+    let outputJson :: (KnownNetwork n) => Network n -> Text -> [Value]
+        outputJson net scriptHex =
           let script = fromJust (decodeHex scriptHex)
               tx = Tx 2 [TxIn (OutPoint (TxHash z) 0) "" maxBound] [TxOut 1000 script] [] 0
               td =
@@ -1102,15 +1078,17 @@ spec = do
                     timestamp = 0,
                     spenders = IntMap.empty
                   }
-           in map (marshalValue net) (toTransaction net td).outputs
+           in map A.toJSON (toTransaction (td `onNet` net)).outputs
+        onNet :: TxData n -> Network n -> TxData n
+        onNet = const
         -- Pay to witness public key hash, from the examples of BIP 173.
         p2wpkh = "0014751e76e8199196d454941c45d1b3a323f1433bd6"
         -- OP_HASH256, a push of 32 bytes, OP_EQUAL.
         hashLock = "aa20bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb87"
     it "computes the id, size, weight and witnesses of the transaction" $
-      forAll (arbitraryTxData) $ \td ->
-        let t = toTransaction btc td
-            len :: Tx -> Int
+      forAll (arbitraryTxData @'Btc) $ \td ->
+        let t = toTransaction td
+            len :: Tx 'Btc -> Int
             len = B.length . runPutS . serialize
             witless = let Tx {..} = td.tx in Tx {witness = [], ..}
             ws = take (length td.tx.inputs) (td.tx.witness <> repeat [])
@@ -1121,28 +1099,38 @@ spec = do
                            ws
                          )
     it "gives the same with the id given" $
-      forAll (arbitraryTxData) $ \td ->
-        toTransactionWithId btc (txHash td.tx) td `shouldBe` toTransaction btc td
+      forAll (arbitraryTxData @'Btc) $ \td ->
+        toTransactionWithId (txHash td.tx) td `shouldBe` toTransaction td
     it "counts sizes as serializing does, with large counts and pushes" $
       -- counts and lengths of 253 and more take more than a byte
-      forAll (arbitraryTxData) $ \td -> forAll (choose (0, 3)) $ \k ->
+      forAll (arbitraryTxData @'Btc) $ \td -> forAll (choose (0, 3)) $ \k ->
         let big = B.replicate (0xfc + k * 0x100) 0x51
             Tx {..} = td.tx
             grown = case outputs of
               TxOut v _ : os -> Tx {outputs = TxOut v big : os, ..}
               [] -> Tx {..}
             TxData {..} = td
-            t = toTransaction btc TxData {tx = grown, ..}
+            t = toTransaction (TxData {tx = grown, ..} :: TxData 'Btc)
          in t.size `shouldBe` fromIntegral (B.length (runPutS (serialize grown)))
     -- an output has an address only where the network has that kind
     forM_
-      [ ("a SegWit output an address on Bitcoin", btc, p2wpkh, "\"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4\"", ""),
-        ("a SegWit-shaped output no address on Bitcoin Cash", bch, p2wpkh, "null", ",\"token\":null"),
-        ("a 256-bit hash lock no address on Bitcoin", btc, hashLock, "null", "")
+      [ ( "a SegWit output an address on Bitcoin",
+          outputJson btc p2wpkh,
+          p2wpkh,
+          "\"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4\"",
+          ""
+        ),
+        ( "a SegWit-shaped output no address on Bitcoin Cash",
+          outputJson bch p2wpkh,
+          p2wpkh,
+          "null",
+          ",\"token\":null"
+        ),
+        ("a 256-bit hash lock no address on Bitcoin", outputJson btc hashLock, hashLock, "null", "")
       ]
-      $ \(what, net, script, addr, token) ->
+      $ \(what, outs, script, addr, token) ->
         it ("gives " <> what) $
-          outputJson net script
+          outs
             `shouldBe` [ json
                            ( "{\"address\":"
                                <> addr

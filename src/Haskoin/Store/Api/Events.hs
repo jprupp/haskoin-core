@@ -42,11 +42,13 @@ module Haskoin.Store.Api.Events
 where
 
 import Data.Maybe (isJust)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Word (Word32)
 import Haskoin.Address (Address)
 import Haskoin.Crypto.Keys (XPubKey)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net)
 import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, xPubDeriveCodec)
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
@@ -64,14 +66,14 @@ import Warpy.Socket (SocketEndpoint, describedSocket, websocket)
 import Warpy.Stream (Stream)
 
 -- | What a client of @\/events@ asks for when it opens.
-data EventsRequest = EventsRequest
+data EventsRequest (n :: Net) = EventsRequest
   { -- | start after the event of this hash, of a block or a transaction,
     -- as written; at the end of the log when 'Nothing'
     after :: !(Maybe Text),
     -- | no transactions until something is watched
     quiet :: !Bool,
     -- | addresses to watch
-    addresses :: ![Address],
+    addresses :: ![Address n],
     -- | an extended public key to watch
     xpub :: !(Maybe XPubKey),
     -- | the types of the addresses of the key; legacy when none
@@ -87,7 +89,7 @@ data EventsRequest = EventsRequest
   deriving stock (Eq, Show)
 
 -- | A request for every event from the end of the log: no parameters.
-noEvents :: EventsRequest
+noEvents :: (EventsRequest n)
 noEvents = EventsRequest Nothing False [] Nothing [] Nothing Nothing Nothing Nothing
 
 -- | The parameters of @\/events@, as the store reads them: in the order in
@@ -98,8 +100,8 @@ noEvents = EventsRequest Nothing False [] Nothing [] Nothing Nothing Nothing Not
 -- reads @functions@, @tweak@ and @flags@ only with a @filter@; these read
 -- them always, and refuse one that is wrong without a filter, which the
 -- store ignores.
-eventsRequest :: Network -> Request EventsRequest EventsRequest
-eventsRequest net =
+eventsRequest :: forall n. (KnownNetwork n) => Request (EventsRequest n) (EventsRequest n)
+eventsRequest =
   segment "events"
     *> ( inOrder
            <$> refusedWith
@@ -111,16 +113,16 @@ eventsRequest net =
              ( explained
                  getEventStreamAddressesDoc
                  (\c -> defaulted "addresses" [] c (.addresses))
-                 (separatedOrEmpty "," (addressCodec net))
+                 (separatedOrEmpty "," addressCodec)
              )
            <*> worded
              "derive"
              ( explained
                  getEventStreamDeriveDoc
                  (\c -> defaulted "derive" [] c (.derive))
-                 (separatedOrEmpty "," (xPubDeriveCodec net))
+                 (separatedOrEmpty "," (xPubDeriveCodec (Proxy @n)))
              )
-           <*> worded "xpub" (explained getEventStreamXpubDoc (\c -> optional "xpub" c (.xpub)) (xPubCodec net))
+           <*> worded "xpub" (explained getEventStreamXpubDoc (\c -> optional "xpub" c (.xpub)) (xPubCodec (Proxy @n)))
            <*> number getEventStreamFunctionsDoc "functions" (.functions)
            <*> number getEventStreamTweakDoc "tweak" (.tweak)
            <*> number getEventStreamFlagsDoc "flags" (.flags)
@@ -135,20 +137,20 @@ eventsRequest net =
 -- line, for as long as the client reads ('Warpy.Client.callEach' reads
 -- them as they come). The store writes them as @application\/json@, not as
 -- the @application\/x-ndjson@ of 'jsonLines'.
-getEvents :: Network -> Endpoint EventsRequest (Stream Event)
-getEvents net =
+getEvents :: (KnownNetwork n) => Endpoint (EventsRequest n) (Stream Event)
+getEvents =
   errorsAt [status404] . documented getEventStreamDoc $
-    get "The events, as lines of JSON" (eventsRequest net) (withContentType "application/json" (jsonLines eventJson))
+    get "The events, as lines of JSON" (eventsRequest) (withContentType "application/json" (jsonLines eventJson))
 
 -- | @\/events@ as a WebSocket: the same parameters, the commands of the
 -- client up ('EventCommand'), and the events down.
-eventsSocket :: Network -> SocketEndpoint EventsRequest EventCommand Event
-eventsSocket net =
+eventsSocket :: (KnownNetwork n) => SocketEndpoint (EventsRequest n) (EventCommand n) Event
+eventsSocket =
   describedSocket
     "The events of the store, one a message. The client may send commands that choose \
     \the transactions it hears about; a command that the server cannot read or cannot do \
     \closes the connection with 1008 and the reason."
-    (websocket "The events, over a WebSocket" (eventsRequest net) (eventCommandJson net) eventJson)
+    (websocket "The events, over a WebSocket" (eventsRequest) eventCommandJson eventJson)
 
 -- | The hash of a block or a transaction, as the store reads @after@:
 -- sixty-four hexadecimal digits of either case, kept as written.

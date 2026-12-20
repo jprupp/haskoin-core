@@ -1,6 +1,10 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeOperators #-}
 
 -- | The ticks of a chain and the subsidy they give ("Haskoin.Network.Ticks"),
 -- against the vectors of the specification, CHIP-2025-03 \"Faster Blocks\"
@@ -97,16 +101,21 @@ ticksSpec = describe "the ticks of a block" $ do
           h = a + fromIntegral (k `mod` 1000 :: Int)
       blockTicks bch switched h `shouldBe` 600 * fromIntegral a + 60 * fromIntegral (h - a)
       blockTicks bch switched a `shouldBe` blockTicks bch Nothing a
+  -- A network of Bitcoin Cash has the upgrade in its parameters: a network
+  -- of that chain without it cannot be built, so only Bitcoin is a network
+  -- without the upgrade.
   prop "ignore the height given on a network without the upgrade" $
-    \a h -> forM_ chains $ \net -> do
-      let plain = net {fasterBlocksTime = Nothing}
-      blockTicks plain (Just a) h `shouldBe` 600 * fromIntegral h
-      blockInterval plain (Just a) h `shouldBe` 600
+    \a h -> do
+      blockTicks btc (Just a) h `shouldBe` 600 * fromIntegral h
+      blockInterval btc (Just a) h `shouldBe` 600
+      blockTicks btcRegTest (Just a) h `shouldBe` 600 * fromIntegral h
+      blockInterval btcRegTest (Just a) h `shouldBe` 600
   it "ignore the height given on Bitcoin" $ do
     blockTicks btc (Just 0) 1 `shouldBe` 600
     blockInterval btc (Just 0) 1 `shouldBe` 600
   prop "agree with the subsidy, on every network" $
-    \a h -> forM_ allNets $ \net ->
+    \a h -> forM_ allNets $ \sn -> withNetwork sn $ \p -> do
+      let net = networkOf p
       blockSubsidy net a h `shouldBe` tickSubsidy net (blockTicks net a h) (blockInterval net a h)
   where
     schedule :: Value -> Parser (Text, [Query])
@@ -134,14 +143,15 @@ subsidySpec = describe "the subsidy of a block" $ do
     rows <- subsidyRows
     length rows `shouldBe` 155
     forM_ rows $ \row@(Row _ chunks _ tick interval subsidy) ->
-      (row, tickSubsidy (eraOf chunks) tick interval) `shouldBe` (row, subsidy)
+      withEra chunks (\net -> (row, tickSubsidy net tick interval) `shouldBe` (row, subsidy))
   it "is that of every block of the vectors, from its height, on every schedule of one switch" $ do
     rows <- subsidyRows
     let used = [(row, a) | row@(Row name _ _ _ _ _) <- rows, Just a <- [lookup name switches]]
     length used `shouldBe` 141
     forM_ used $ \(row@(Row _ chunks h tick interval subsidy), a) -> do
-      let net = eraOf chunks
-      (row, blockTicks net a h, blockInterval net a h, blockSubsidy net a h) `shouldBe` (row, tick, interval, subsidy)
+      withEra chunks $ \net ->
+        (row, blockTicks net a h, blockInterval net a h, blockSubsidy net a h)
+          `shouldBe` (row, tick, interval, subsidy)
   it "makes the totals of the vectors, era by era, before and after a switch at block 1,000,000" $ do
     totals <- readTestFileParser totalRows "faster_blocks_subsidy.json"
     eras <- readTestFileParser eraRows "faster_blocks_subsidy.json"
@@ -161,22 +171,29 @@ subsidySpec = describe "the subsidy of a block" $ do
         forM_ pieces $ \(from, to) -> blockSubsidy bch a to `shouldBe` blockSubsidy bch a from
       Just (sum [t | (_, _, _, _, _, t) <- ours]) `shouldBe` lookup name totals
   prop "is that of the height alone on a chain that has not switched, on each chain" $
-    \(NonNegative h) -> forM_ chains $ \net ->
-      blockSubsidy net Nothing h `shouldBe` halved net h
+    \(NonNegative h) -> sequence_ (chains (\net -> blockSubsidy net Nothing h `shouldBe` halved net h))
+  -- A network of Bitcoin Cash has the upgrade in its parameters: only Bitcoin
+  -- is a network without it.
   prop "ignores the activation height given on a network without the upgrade" $
-    \a h -> forM_ chains $ \net ->
-      blockSubsidy net {fasterBlocksTime = Nothing} (Just a) h
-        `shouldBe` blockSubsidy net {fasterBlocksTime = Nothing} Nothing h
+    \a h -> do
+      blockSubsidy btc (Just a) h `shouldBe` blockSubsidy btc Nothing h
+      blockSubsidy btcRegTest (Just a) h `shouldBe` blockSubsidy btcRegTest Nothing h
   it "ignores the activation height given on Bitcoin" $
     blockSubsidy btc (Just 0) 1 `shouldBe` blockSubsidy btc Nothing 1
   where
     -- 50 coins, halved every 'halvingInterval' blocks, nothing after 64 halvings
-    halved :: Network -> BlockHeight -> Word64
+    halved :: Network n -> BlockHeight -> Word64
     halved net h =
       let n = h `div` net.halvingInterval
        in if n >= 64 then 0 else (50 * 100 * 1000 * 1000) `shiftR` fromIntegral n
-    eraOf :: Word32 -> Network
-    eraOf chunks = bch {halvingInterval = chunks}
+    -- The network of Bitcoin Cash that halves every so many chunks of ten
+    -- minutes, with the switch time of Bitcoin Cash: the vectors have the
+    -- halving intervals of Bitcoin Cash and of its regtest
+    withEra :: Word32 -> (forall n. (KnownNetwork n, ChainOf n ~ 'BitcoinCash) => Network n -> r) -> r
+    withEra chunks f = case (chunks, bch.fasterBlocksTime) of
+      (210000, _) -> f bch
+      (150, Just time) -> f (setFasterBlocksTime time bchRegTest)
+      _ -> error ("No network of Bitcoin Cash halves every " <> show chunks <> " chunks")
     totalRows = withObject "subsidy" $ \o ->
       o .: "totals" >>= mapM (withObject "total" (\t -> (,) <$> t .: "schedule" <*> (t .: "totalSats" >>= number)))
     eraRows = withObject "subsidy" $ \o -> do
@@ -220,7 +237,7 @@ subsidyRows = readTestFileParser rows "faster_blocks_subsidy.json"
 
 heightSpec :: Spec
 heightSpec = describe "the height at which a chain switched" $ do
-  let net = bchRegTest {fasterBlocksTime = Just 1300000000}
+  let net = switchedAt 1300000000 bchRegTest
       genesis = bchRegTest.genesisHeader.timestamp
   it "is the first block whose median time past reached the time, of the eleven up to it" $ do
     -- blocks ten minutes apart: the median time past of a block is the
@@ -260,3 +277,7 @@ heightSpec = describe "the height at which a chain switched" $ do
             step <- choose (0, 1800)
             go ((floor' + step) : acc) (k - 1 :: Int)
       go [] n
+
+-- | A network of Bitcoin Cash with another median time past for its switch.
+switchedAt :: (ChainOf n ~ 'BitcoinCash) => Word32 -> Network n -> Network n
+switchedAt = setFasterBlocksTime

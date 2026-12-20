@@ -1,8 +1,7 @@
-{-# LANGUAGE DeriveAnyClass #-}
-{-# LANGUAGE DeriveGeneric #-}
-{-# LANGUAGE ImportQualifiedPost #-}
-{-# LANGUAGE OverloadedRecordDot #-}
-{-# LANGUAGE NoFieldSelectors #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE TypeOperators #-}
 
 -- |
 -- Module      : Haskoin.Network.Data
@@ -12,121 +11,60 @@
 -- Stability   : experimental
 -- Portability : POSIX
 --
--- The t'Network' record: what sets one chain apart from another, such as the
--- prefixes of its addresses and keys, the magic bytes of its block files, its
--- genesis block and whether it has SegWit or a fork id. The functions of the
--- library that depend on the chain take a t'Network' as an argument, rather
--- than a type for each chain, so that one program can serve several chains
--- and choose one at run time.
+-- The t'Network' record: what sets one network apart from another, such as
+-- the prefixes of its addresses and keys, the magic bytes of its block files,
+-- its genesis block and whether it has SegWit or a fork id. The record is
+-- indexed by the network ('Net'), and so are the values whose meaning
+-- depends on it: addresses and transactions. A program that chooses its
+-- network at run time does so once, at the top, with
+-- 'Haskoin.Network.Constants.withNetwork', and runs polymorphic in it.
 --
--- "Haskoin.Network.Constants" defines the networks that the library knows.
--- A program that needs other settings takes one of them and changes its
--- fields with a record update.
+-- The type decides the network. "Haskoin.Network.Constants" defines the
+-- networks that the library knows, one record for each index, and the
+-- instance @t'Haskoin.Network.Constants.KnownNetwork' n@ gives it: the one
+-- source of everything that the type decides (the name, the prefixes, the
+-- magic bytes, the genesis block, the maximum amount, the BIP 44 coin, SegWit,
+-- the fork id, the CashAddr and Bech32 prefixes, the chain). A program reads
+-- a record and cannot build or change one: the type is exported without its
+-- constructor. A function that needs what the type decides asks for the
+-- constraint, and takes no record.
+--
+-- The one exception is @fasterBlocksTime@, which a node of a test network
+-- takes from a flag: 'setFasterBlocksTime' changes it, on Bitcoin Cash only.
+-- The functions that read it ("Haskoin.Network.Ticks", and what calls them)
+-- take a t'Network' argument, and only they do: a record that a program has
+-- changed reaches them through that argument, and
+-- 'Haskoin.Network.Constants.SomeNetwork' keeps it.
 --
 -- The record holds only what the library and the programs built on it read
 -- and write: it has none of the rules of a chain (proof of work,
 -- checkpoints, activation heights, message limits), which are the node's.
--- One activation is there all the same, 'fasterBlocksTime': the time
--- between blocks changes what a block is worth ("Haskoin.Network.Ticks"), which a program that only reads the chain
--- still states.
+-- One activation is there all the same, @fasterBlocksTime@: the time
+-- between blocks changes what a block is worth ("Haskoin.Network.Ticks"),
+-- which a program that only reads the chain still states.
 module Haskoin.Network.Data
-  ( Network (..),
+  ( Network,
+    setFasterBlocksTime,
+    ChainParams (..),
+    Net (..),
     ChainFamily (..),
-    getNetworkTx,
-    genesisBlock,
+    ChainOf,
+    bitcoinOnly,
+    bitcoinCashOnly,
   )
 where
 
-import Control.DeepSeq
-import Data.Bytes.Get (MonadGet)
-import Data.Bytes.Serial (deserialize)
-import Data.Text (Text)
-import Data.Word (Word32, Word64, Word8)
-import GHC.Generics (Generic)
-import Haskoin.Block.Common
-import Haskoin.Transaction.Common (Tx, parseLegacyTx)
+import Data.Type.Equality ((:~:) (..))
+import Haskoin.Network.Internal
+import Haskoin.Network.Kind
 
--- | The chain that a network belongs to, and so the reference node whose
--- rules it follows: Bitcoin Core for 'Bitcoin', Bitcoin Cash Node for
--- 'BitcoinCash'. Code that has to choose between the rules of the two chains
--- asks 'chain' of the t'Network', and does not guess from 'sigHashForkId',
--- which a network made by hand could set either way.
---
--- The name says a family of networks (a main network and its test
--- networks), and leaves @Chain@ to the programs that build on this
--- library, where it names a chain of headers or of blocks (haskoin-store):
--- it imports "Haskoin" whole without hiding anything.
-data ChainFamily
-  = -- | Bitcoin (BTC) and its test networks
-    Bitcoin
-  | -- | Bitcoin Cash (BCH) and its test networks
-    BitcoinCash
-  deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
+-- | Give back the value, for a network of Bitcoin only. A function that
+-- asks for @'ChainOf' n ~ ''Bitcoin'@ to keep its callers on Bitcoin, and
+-- whose body needs nothing of Bitcoin, wraps its result in this: GHC would
+-- else call the constraint redundant (@-Wredundant-constraints@).
+bitcoinOnly :: forall n proxy a. (ChainOf n ~ 'Bitcoin) => proxy n -> a -> a
+bitcoinOnly _ x = case (Refl :: ChainOf n :~: 'Bitcoin) of Refl -> x
 
--- | Network definition.
-data Network = Network
-  { -- | lowercase alphanumeric and dashes
-    name :: !String,
-    -- | the chain of the network, whose rules it follows
-    chain :: !ChainFamily,
-    -- | prefix for Base58 P2PKH addresses
-    addrPrefix :: !Word8,
-    -- | prefix for Base58 P2SH addresses
-    scriptPrefix :: !Word8,
-    -- | prefix for WIF private key
-    secretPrefix :: !Word8,
-    -- | prefix for extended public key
-    xPubPrefix :: !Word32,
-    -- | prefix for extended private key
-    xPrvPrefix :: !Word32,
-    -- | the magic bytes of the network, which start each block in the block
-    -- files of a node (@blk*.dat@), for a program that reads them
-    magic :: !Word32,
-    -- | genesis block header
-    genesisHeader :: !BlockHeader,
-    -- | coinbase transaction of the genesis block
-    genesisTx :: !Tx,
-    -- | maximum amount of satoshi
-    maxSatoshi :: !Word64,
-    -- | BIP44 derivation path root
-    bip44Coin :: !Word32,
-    -- | fork id for replay protection
-    sigHashForkId :: !(Maybe Word32),
-    -- | segregated witness active
-    segWit :: !Bool,
-    -- | CashAddr prefix (for Bitcoin Cash)
-    cashAddrPrefix :: !(Maybe Text),
-    -- | Bech32 prefix (for SegWit network)
-    bech32Prefix :: !(Maybe Text),
-    -- | Subsidy halving interval, in blocks of the first target block
-    -- time: ten minutes, 600 ticks ("Haskoin.Network.Ticks")
-    halvingInterval :: !Word32,
-    -- | the median time past from which the blocks of the chain are one
-    -- minute apart instead of ten, by the upgrade of Bitcoin Cash of May
-    -- 2027 (CHIP-2025-03 \"Faster Blocks\"): @upgrade2027ActivationTime@
-    -- of Bitcoin Cash Node. 'Nothing' on Bitcoin, whose blocks stay ten
-    -- minutes apart. The height at which a chain switched is not a
-    -- constant: it follows from the times of its blocks
-    -- ('Haskoin.Network.Ticks.fasterBlocksHeight').
-    fasterBlocksTime :: !(Maybe Word32)
-  }
-  deriving (Eq, Show, Read, Generic, NFData)
-
--- | Read a transaction as the reference node of the network reads it, from
--- its raw bytes (@getrawtransaction@, @decoderawtransaction@, a block). On a
--- network with SegWit this is the extended format of BIP 144, with its
--- marker, flag and witness. On a network without SegWit it is the format
--- without witness only: Bitcoin Cash Node has no witness format, so it reads
--- the marker byte as an input count of zero, and so does this function.
--- Reading only that format there also means that bytes from elsewhere cannot
--- make a program build witness stacks for Bitcoin Cash.
-getNetworkTx :: (MonadGet m) => Network -> m Tx
-getNetworkTx net
-  | net.segWit = deserialize
-  | otherwise = parseLegacyTx
-{-# INLINE getNetworkTx #-}
-
--- | The genesis block of a network: its genesis header and the coinbase
--- transaction that the header commits to.
-genesisBlock :: Network -> Block
-genesisBlock net = Block net.genesisHeader [net.genesisTx]
+-- | 'bitcoinOnly' for a network of Bitcoin Cash.
+bitcoinCashOnly :: forall n proxy a. (ChainOf n ~ 'BitcoinCash) => proxy n -> a -> a
+bitcoinCashOnly _ x = case (Refl :: ChainOf n :~: 'BitcoinCash) of Refl -> x

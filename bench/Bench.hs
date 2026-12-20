@@ -1,6 +1,8 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
@@ -57,6 +59,7 @@ import Data.Bytes.Get (isEmpty, runGetS)
 import Data.Bytes.Put (runPutL, runPutS)
 import Data.Bytes.Serial (Serial (deserialize, serialize))
 import Data.Char (chr)
+import Data.Either (isRight)
 import Data.List (intercalate)
 import Data.Maybe (fromMaybe)
 import Data.Serialize qualified as Cereal
@@ -227,23 +230,23 @@ blockid = BlockHash (doubleSHA256 (bytes 7 80))
 -- four are the kinds that 'scriptToAddressBS' tells by their bytes. The
 -- others are read by the script parser: Taproot and data carriers are a large
 -- share of the outputs of Bitcoin today, so they are not a corner case.
-scripts :: [(String, Network, ByteString)]
+scripts :: [(String, SomeNetwork, ByteString)]
 scripts =
-  [ ("P2PKH", btc, hex "76a914" <> bytes 10 20 <> hex "88ac"),
-    ("P2SH", btc, hex "a914" <> bytes 11 20 <> hex "87"),
-    ("P2WPKH", btc, hex "0014" <> bytes 12 20),
-    ("P2WSH", btc, hex "0020" <> bytes 13 32),
-    ("Taproot", btc, hex "5120" <> bytes 14 32),
-    ("witness version 2 with 20 bytes", btc, hex "5214" <> bytes 15 20),
-    ("OP_RETURN with 20 bytes", btc, hex "6a14" <> bytes 16 20),
-    ("OP_RETURN with 80 bytes", btc, hex "6a4c50" <> bytes 17 80),
-    ("pay to public key", btc, hex "21" <> key1 <> hex "ac"),
-    ("multisig 2 of 3", btc, multisig),
-    ("empty script", btc, B.empty),
-    ("non-standard script", btc, hex "76a914" <> bytes 18 20 <> hex "88ad51"),
-    ("P2SH32 on Bitcoin Cash", bch, hex "aa20" <> bytes 19 32 <> hex "87"),
-    ("P2PKH on Bitcoin Cash", bch, hex "76a914" <> bytes 20 20 <> hex "88ac"),
-    ("P2WPKH on Bitcoin Cash", bch, hex "0014" <> bytes 21 20)
+  [ ("P2PKH", SomeNetwork btc, hex "76a914" <> bytes 10 20 <> hex "88ac"),
+    ("P2SH", SomeNetwork btc, hex "a914" <> bytes 11 20 <> hex "87"),
+    ("P2WPKH", SomeNetwork btc, hex "0014" <> bytes 12 20),
+    ("P2WSH", SomeNetwork btc, hex "0020" <> bytes 13 32),
+    ("Taproot", SomeNetwork btc, hex "5120" <> bytes 14 32),
+    ("witness version 2 with 20 bytes", SomeNetwork btc, hex "5214" <> bytes 15 20),
+    ("OP_RETURN with 20 bytes", SomeNetwork btc, hex "6a14" <> bytes 16 20),
+    ("OP_RETURN with 80 bytes", SomeNetwork btc, hex "6a4c50" <> bytes 17 80),
+    ("pay to public key", SomeNetwork btc, hex "21" <> key1 <> hex "ac"),
+    ("multisig 2 of 3", SomeNetwork btc, multisig),
+    ("empty script", SomeNetwork btc, B.empty),
+    ("non-standard script", SomeNetwork btc, hex "76a914" <> bytes 18 20 <> hex "88ad51"),
+    ("P2SH32 on Bitcoin Cash", SomeNetwork bch, hex "aa20" <> bytes 19 32 <> hex "87"),
+    ("P2PKH on Bitcoin Cash", SomeNetwork bch, hex "76a914" <> bytes 20 20 <> hex "88ac"),
+    ("P2WPKH on Bitcoin Cash", SomeNetwork bch, hex "0014" <> bytes 21 20)
   ]
   where
     multisig = hex "5221" <> key1 <> hex "21" <> key2 <> hex "21" <> key3 <> hex "53ae"
@@ -258,28 +261,35 @@ scripts =
 addressBenchmarks :: [Benchmark]
 addressBenchmarks =
   [ bgroup "scriptToAddressBS" $
-      [ env (expecting name (addressPlain net script) (eitherToMaybe . scriptToAddressBS net) script) $ \s ->
-          versus ["address", "scriptToAddressBS"] name (nf (scriptToAddressBSPlain net) s) $
-            nf (scriptToAddressBS net) s
-      | (name, net, script) <- scripts
+      [ withNetwork some $ \net ->
+          env (expecting name (addressPlain net script) (eitherToMaybe . scriptToAddressBS' net) script) $ \s ->
+            versus ["address", "scriptToAddressBS"] name (nf (scriptToAddressBSPlain net) s) $
+              nf (scriptToAddressBS' net) s
+      | (name, some, script) <- scripts
       ],
     -- the text of an address, which a server writes after reading it
     bgroup "addrToText" $
-      [ bench name (nf (addrToText net) address)
-      | (name, net, script) <- scripts,
-        Right address <- [scriptToAddressBS net script]
+      [ withNetwork some $ \net -> bench name (nf addrToText (rightOr net script))
+      | (name, some, script) <- scripts,
+        withNetwork some $ \net -> isRight (scriptToAddressBS' net script)
       ]
   ]
   where
     -- The function and its reference give the same address, or both none.
     -- Their errors differ in their text.
     addressPlain net = eitherToMaybe . scriptToAddressBSPlain net
+    rightOr :: (KnownNetwork n) => Network n -> ByteString -> Address n
+    rightOr net script = either error id (scriptToAddressBS' net script)
+
+-- | 'scriptToAddressBS' at the network that the argument names.
+scriptToAddressBS' :: (KnownNetwork n) => Network n -> ByteString -> Either String (Address n)
+scriptToAddressBS' _ = scriptToAddressBS
 
 -- | 'scriptToAddressBS' by a plain method: parse the script whatever it
 -- is, then decode the output, then find its address.
-scriptToAddressBSPlain :: Network -> ByteString -> Either String Address
-scriptToAddressBSPlain net =
-  maybeToEither "Could not decode address" . outputAddress net <=< unmarshalPlain
+scriptToAddressBSPlain :: (KnownNetwork n) => Network n -> ByteString -> Either String (Address n)
+scriptToAddressBSPlain _ =
+  maybeToEither "Could not decode address" . outputAddress <=< unmarshalPlain
 
 -- | A plain @unmarshal@ for a 'ScriptOutput': run a parser that is written
 -- for any monad, through the dictionary of its class. The pragma keeps GHC
@@ -297,7 +307,7 @@ unmarshalPlain = runGetS $ do
 
 -- | Transactions with scripts of the usual shapes and sizes. The bytes of
 -- the scripts are made up: writing JSON does not parse them.
-transactions :: [(String, Tx)]
+transactions :: [(String, Tx 'Btc)]
 transactions =
   [ ( "legacy transaction, 2 inputs and 2 outputs",
       Tx 1 [input 30 (bytes 31 107), input 32 (bytes 33 107)] outputs [] 0
@@ -402,8 +412,8 @@ serialBenchmarks =
     codec "TxOut" (TxOut 123456 (hex "0020" <> bytes 43 32)),
     codec "TxIn" (TxIn outpoint (bytes 72 107) 0xffffffff),
     codec "BlockHeader" blockHeader,
-    codec "Address, P2PKH" (PubKeyAddress (addressHash (bytes 73 33))),
-    codec "Address, P2WSH" (WitnessScriptAddress (sha256 (bytes 74 33))),
+    codec "Address, P2PKH" (PubKeyAddress (addressHash (bytes 73 33)) :: Address 'Btc),
+    codec "Address, P2WSH" (WitnessScriptAddress (sha256 (bytes 74 33)) :: Address 'Btc),
     bgroup "Tx" $
       [ bgroup name (codecs tx <> binaryCodecs tx)
       | (name, tx) <- take 2 transactions
@@ -473,14 +483,14 @@ blockSize = 3000
 -- | A block of about 1.1 MB, of transactions that differ in their bytes, in
 -- their numbers of inputs and outputs, and in whether they have a witness:
 -- two in three do, as in a block of Bitcoin today.
-block :: Block
+block :: Block 'Btc
 block = Block blockHeader blockTransactions
 
 -- | The transactions of 'block'.
-blockTransactions :: [Tx]
+blockTransactions :: [Tx 'Btc]
 blockTransactions = map transaction [1 .. fromIntegral blockSize]
   where
-    transaction :: Word64 -> Tx
+    transaction :: Word64 -> Tx 'Btc
     transaction k
       | k `mod` 3 == 0 = Tx 1 (map (input 107) (seeds k)) (outputs k) [] 0
       | otherwise = Tx 2 (map (input 0) (seeds k)) (outputs k) (map witness (seeds k)) (fromIntegral k)

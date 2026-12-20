@@ -62,11 +62,13 @@ import Data.Bytes.Serial (serialize)
 import Data.Char (isSpace)
 import Data.Foldable (fold)
 import Data.Maybe (isJust)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address (Address)
 import Haskoin.Block (BlockHash)
-import Haskoin.Network.Data (Network (..), getNetworkTx)
+import Haskoin.Network.Constants (KnownNetwork (..), getNetworkTx)
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Common
   ( addressesWithExample,
     blockHashWithExample,
@@ -102,73 +104,73 @@ import Warpy.Schema (boolean, described, field, hexString, object, optionalField
 import Warpy.Stream (JsonForm (..), Stream)
 
 -- | @GET \/transaction\/:txid@: a transaction by id.
-getTx :: Network -> Endpoint GetTx Transaction
-getTx net =
+getTx :: forall n. (KnownNetwork n) => Endpoint GetTx (Transaction n)
+getTx =
   documented getTransactionDoc $
     get
       "A transaction by id"
-      (segment "transaction" *> (GetTx <$> txid net (\(GetTx h) -> h)))
-      (jsonAnswer (transactionJson net))
+      (segment "transaction" *> (GetTx <$> txid (Proxy @n) (\(GetTx h) -> h)))
+      (jsonAnswer transactionJson)
 
 -- | @GET \/transaction\/:txid\/raw@: a transaction by id, serialized.
-getTxRaw :: Network -> Endpoint GetTxRaw (RawResult Tx)
-getTxRaw net =
+getTxRaw :: forall n. (KnownNetwork n) => Endpoint GetTxRaw (RawResult (Tx n))
+getTxRaw =
   documented getRawTransactionDoc $
     get
       "A transaction by id, serialized"
-      (segment "transaction" *> (GetTxRaw <$> txid net (\(GetTxRaw h) -> h)) <* segment "raw")
+      (segment "transaction" *> (GetTxRaw <$> txid (Proxy @n) (\(GetTxRaw h) -> h)) <* segment "raw")
       (jsonAnswer (rawResultJson "RawTx"))
 
 -- | @GET \/transactions@: transactions by id. Unlike the other lists, it
 -- is not answered under @POST@, which is the publication ('postTx').
-getTxs :: Network -> Endpoint GetTxs (Stream Transaction)
-getTxs net =
+getTxs :: forall n. (KnownNetwork n) => Endpoint GetTxs (Stream (Transaction n))
+getTxs =
   documented getTransactionsDoc $
     get
       "Transactions by id"
-      (segment "transactions" *> (GetTxs <$> txids net (\(GetTxs hs) -> hs)))
-      (listAnswer (transactionJson net))
+      (segment "transactions" *> (GetTxs <$> txids (Proxy @n) (\(GetTxs hs) -> hs)))
+      (listAnswer transactionJson)
 
 -- | @GET \/transactions\/raw@: transactions by id, serialized; also under
 -- @POST@.
-getTxsRaw :: Network -> Endpoint GetTxsRaw (Stream Tx)
-getTxsRaw net =
+getTxsRaw :: forall n. (KnownNetwork n) => Endpoint GetTxsRaw (Stream (Tx n))
+getTxsRaw =
   alsoPost . documented getRawTransactionsDoc $
     get
       "Transactions by id, serialized"
-      (path "transactions/raw" *> (GetTxsRaw <$> txids net (\(GetTxsRaw hs) -> hs)))
-      (jsonStream (rawResultListJson @Tx "RawTxs") (ArrayOf (serialHexJson "RawTxHex")))
+      (path "transactions/raw" *> (GetTxsRaw <$> txids (Proxy @n) (\(GetTxsRaw hs) -> hs)))
+      (jsonStream (rawResultListJson @(Tx n) "RawTxs") (ArrayOf (serialHexJson "RawTxHex")))
 
 -- | @GET \/transactions\/block\/:block@: the transactions of a block.
-getTxsBlock :: Network -> Endpoint GetTxsBlock (Stream Transaction)
-getTxsBlock net =
+getTxsBlock :: forall n. (KnownNetwork n) => Endpoint GetTxsBlock (Stream (Transaction n))
+getTxsBlock =
   documented getBlockTransactionsDoc $
     get
       "The transactions of a block"
-      (path "transactions/block" *> (GetTxsBlock <$> block net (\(GetTxsBlock h) -> h)))
-      (listAnswer (transactionJson net))
+      (path "transactions/block" *> (GetTxsBlock <$> block (Proxy @n) (\(GetTxsBlock h) -> h)))
+      (listAnswer transactionJson)
 
 -- | @GET \/transactions\/block\/:block\/raw@: the transactions of a block,
 -- serialized.
-getTxsBlockRaw :: Network -> Endpoint GetTxsBlockRaw (Stream Tx)
-getTxsBlockRaw net =
+getTxsBlockRaw :: forall n. (KnownNetwork n) => Endpoint GetTxsBlockRaw (Stream (Tx n))
+getTxsBlockRaw =
   documented getRawBlockTransactionsDoc $
     get
       "The transactions of a block, serialized"
-      (path "transactions/block" *> (GetTxsBlockRaw <$> block net (\(GetTxsBlockRaw h) -> h)) <* segment "raw")
-      (jsonStream (rawResultListJson @Tx "RawTxs") (ArrayOf (serialHexJson "RawTxHex")))
+      (path "transactions/block" *> (GetTxsBlockRaw <$> block (Proxy @n) (\(GetTxsBlockRaw h) -> h)) <* segment "raw")
+      (jsonStream (rawResultListJson @(Tx n) "RawTxs") (ArrayOf (serialHexJson "RawTxHex")))
 
 -- | @GET \/transaction\/:txid\/after\/:height@: whether a coinbase of the
 -- chain is in the ancestry of a transaction after a height, @null@ when
 -- the store cannot tell.
-getTxAfter :: Network -> Endpoint GetTxAfter (GenericResult (Maybe Bool))
-getTxAfter net =
+getTxAfter :: (KnownNetwork n) => proxy n -> Endpoint GetTxAfter (GenericResult (Maybe Bool))
+getTxAfter p =
   documented cbAfterHeightDoc $
     get
       "Whether a transaction descends from a coinbase after a height"
       ( segment "transaction"
           *> ( GetTxAfter
-                 <$> txid net (\(GetTxAfter h _) -> h)
+                 <$> txid p (\(GetTxAfter h _) -> h)
                  <* segment "after"
                  <*> explained
                    blockHeightParamDoc
@@ -180,15 +182,15 @@ getTxAfter net =
 
 -- | @POST \/transactions@: publish a transaction, sent in hexadecimal, with
 -- or without protection against key exposure (see the module header).
-postTx :: Network -> Endpoint PostTx Published
-postTx net =
+postTx :: forall n. (KnownNetwork n) => Endpoint (PostTx n) Published
+postTx =
   documented postTransactionDoc $
     post
       "Publish a transaction"
       ( segment "transactions"
           *> ( PostTxWith
-                 <$> body (txBody net) (\(PostTxWith tx _) -> tx)
-                 <*> protection net
+                 <$> body (txBody) (\(PostTxWith tx _) -> tx)
+                 <*> protection
              )
       )
       ( statuses
@@ -207,13 +209,13 @@ postTx net =
 -- words; then a list without @protect=true@ is refused, as \"exempt needs
 -- protect=true\". The client writes neither without protection, and no
 -- @exempt@ for an empty list.
-protection :: Network -> Request PostTx (Maybe [Address])
-protection net = needsProtect ((,) <$> protect <*> exempt)
+protection :: forall n. (KnownNetwork n) => Request (PostTx n) (Maybe [Address n])
+protection = needsProtect ((,) <$> protect <*> exempt)
   where
     protect =
       explained protectParamDoc (\c -> defaulted "protect" False c (\(PostTxWith _ p) -> isJust p)) protectCodec
     exempt = explained exemptParamDoc (\c -> optional "exempt" c (\(PostTxWith _ p) -> listed p)) exemptCodec
-    exemptCodec = addressesWithExample net
+    exemptCodec = addressesWithExample
     listed = \case
       Just xs@(_ : _) -> Just xs
       _ -> Nothing
@@ -285,8 +287,8 @@ publishedJson =
 -- kilobytes, past which the store answers 413. The client refuses a
 -- transaction with witnesses on a network without SegWit, which the store
 -- would not read.
-txBody :: Network -> BodyCodec Tx
-txBody net =
+txBody :: forall n. (KnownNetwork n) => BodyCodec (Tx n)
+txBody =
   BodyCodec
     { contentType = "text/plain",
       schema = described "A transaction in hexadecimal; white space is ignored" (hexString Nothing),
@@ -299,22 +301,23 @@ txBody net =
           else Nothing
     }
   where
+    net = network :: Network n
     readTx bytes = case decodeHex (T.pack (C.unpack bytes)) of
       Nothing -> Left "Failed to parse request body"
       Just raw -> either (const (Left "Failed to parse request body")) Right (runGetS whole raw)
     whole = do
-      tx <- getNetworkTx net
+      tx <- getNetworkTx
       done <- isEmpty
       if done then return tx else fail "Trailing bytes after transaction"
 
 -- | A transaction id in the path, with its words and its example.
-txid :: Network -> (i -> TxHash) -> Request i TxHash
-txid net sel = explained txidParamDoc (\c -> capture "txid" c sel) (txHashWithExample net)
+txid :: (KnownNetwork n) => proxy n -> (i -> TxHash) -> Request i TxHash
+txid p sel = explained txidParamDoc (\c -> capture "txid" c sel) (txHashWithExample p)
 
 -- | Transaction ids in the query, with their words and their example.
-txids :: Network -> (i -> [TxHash]) -> Request i [TxHash]
-txids net sel = explained txidsParamDoc (\c -> required "txids" c sel) (txHashesWithExample net)
+txids :: (KnownNetwork n) => proxy n -> (i -> [TxHash]) -> Request i [TxHash]
+txids p sel = explained txidsParamDoc (\c -> required "txids" c sel) (txHashesWithExample p)
 
 -- | A block hash in the path, with its words and its example.
-block :: Network -> (i -> BlockHash) -> Request i BlockHash
-block net sel = explained blockParamDoc (\c -> capture "block" c sel) (blockHashWithExample net)
+block :: (KnownNetwork n) => proxy n -> (i -> BlockHash) -> Request i BlockHash
+block p sel = explained blockParamDoc (\c -> capture "block" c sel) (blockHashWithExample p)

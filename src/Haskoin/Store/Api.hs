@@ -32,11 +32,12 @@
 --
 -- = The network and the limits
 --
--- The endpoints whose codecs depend on the network are functions of it,
--- and those that give pages take the limits of the server, which only the
--- documentation uses (the type t'ApiLimits'). The list of the API takes both, and
--- whether the server answers the endpoints of Blockchain.info, which an
--- operator may turn off.
+-- The network is the type @n@ of the endpoints, and its data is read from the
+-- 'KnownNetwork' instance. The few that have no @n@ in their type take a
+-- proxy for it, as does the list of the API. Those that give pages take the
+-- limits of the server, which only the documentation uses (the type
+-- t'ApiLimits'). The list also takes whether the server answers the
+-- endpoints of Blockchain.info, which an operator may turn off.
 module Haskoin.Store.Api
   ( storeApi,
     storeOpenApi,
@@ -46,7 +47,7 @@ module Haskoin.Store.Api
 where
 
 import Data.Text (Text)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Store.Api.Addresses
 import Haskoin.Store.Api.Binfo (binfoApi)
 import Haskoin.Store.Api.Blocks
@@ -64,56 +65,56 @@ import Warpy.Tree (Tree)
 -- | Every endpoint of the API, for the documentation, in the order of the
 -- store's documentation: the native API, then, unless it is turned off,
 -- that of Blockchain.info.
-storeApi :: Network -> ApiLimits -> Bool -> [Described]
-storeApi net lims binfo =
+storeApi :: forall n proxy. (KnownNetwork n) => proxy n -> ApiLimits -> Bool -> [Described]
+storeApi p lims binfo =
   [ document getHealth,
-    document (getAddrTxs net lims),
-    document (getAddrTxsFull net lims),
-    document (getAddrsTxs net lims),
-    document (getAddrsTxsFull net lims),
-    document (getAddrBalance net),
-    document (getAddrsBalance net),
-    document (getAddrUnspent net lims),
-    document (getAddrsUnspent net lims),
-    document (getBlockBest net),
-    document getBlockBestRaw,
-    document (getBlockLatest net),
-    document (getBlock net),
-    document (getBlockRaw net),
-    document (getBlocks net),
-    document (getBlockHeight net),
+    document (getAddrTxs @n lims),
+    document (getAddrTxsFull @n lims),
+    document (getAddrsTxs @n lims),
+    document (getAddrsTxsFull @n lims),
+    document (getAddrBalance @n),
+    document (getAddrsBalance @n),
+    document (getAddrUnspent @n lims),
+    document (getAddrsUnspent @n lims),
+    document (getBlockBest @n),
+    document (getBlockBestRaw p),
+    document (getBlockLatest @n),
+    document (getBlock @n),
+    document (getBlockRaw p),
+    document (getBlocks @n),
+    document (getBlockHeight @n),
     document getBlockHeightRaw,
-    document (getBlockTime net),
-    document (getBlockTimeRaw net),
-    document (getBlockMTP net),
-    document (getBlockMTPRaw net),
-    document (getBlockHeights net),
-    document (getTx net),
-    document (getTxRaw net),
-    document (getTxAfter net),
-    document (getTxs net),
-    document (postTx net),
-    document (getTxsBlock net),
-    document (getTxsBlockRaw net),
-    document (getTxsRaw net),
+    document (getBlockTime @n),
+    document (getBlockTimeRaw p),
+    document (getBlockMTP @n),
+    document (getBlockMTPRaw p),
+    document (getBlockHeights @n),
+    document (getTx @n),
+    document (getTxRaw @n),
+    document (getTxAfter p),
+    document (getTxs @n),
+    document (postTx @n),
+    document (getTxsBlock @n),
+    document (getTxsBlockRaw @n),
+    document (getTxsRaw @n),
     document getMempool,
     document getDsProofs,
     document getDsProof,
-    document (getEvents net),
-    documentSocket (eventsSocket net),
-    document (getAddrTokens net),
-    document (getTokenHolders net),
-    document (getTokenUnspent net lims),
+    document (getEvents @n),
+    documentSocket (eventsSocket @n),
+    document (getAddrTokens @n),
+    document (getTokenHolders @n),
+    document (getTokenUnspent @n lims),
     document (getTokenTxs lims),
-    document (getXPub net),
-    document (getXPubTxsFull net lims),
-    document (getXPubTxs net lims),
-    document (getXPubBalances net),
-    document (getXPubUnspent net lims)
+    document (getXPub p),
+    document (getXPubTxsFull @n lims),
+    document (getXPubTxs p lims),
+    document (getXPubBalances @n),
+    document (getXPubUnspent @n lims)
   ]
-    <> (if binfo then binfoApi net else [])
+    <> (if binfo then binfoApi p else [])
     <> [document getDbStats]
 
 -- | The OpenAPI file of the API, or what is wrong with it.
-storeOpenApi :: Network -> ApiLimits -> Bool -> Either [Text] Tree
-storeOpenApi net lims binfo = openApi storeInfo storeErrors (storeApi net lims binfo)
+storeOpenApi :: (KnownNetwork n) => proxy n -> ApiLimits -> Bool -> Either [Text] Tree
+storeOpenApi p lims binfo = openApi storeInfo storeErrors (storeApi p lims binfo)

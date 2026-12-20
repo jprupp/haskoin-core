@@ -1,9 +1,12 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -49,6 +52,7 @@ import Data.Word
 import GHC.Generics
 import Haskoin.Crypto.Hash
 import Haskoin.Network.Common
+import Haskoin.Network.Kind (Net)
 import Haskoin.Transaction.Common
 import Haskoin.Util.Direct (encodeDirect, getDirect, putDirect)
 import Haskoin.Util.Helpers
@@ -60,14 +64,16 @@ type BlockHeight = Word32
 -- | Block timestamp as Unix time (seconds since 1970-01-01 00:00 UTC).
 type Timestamp = Word32
 
--- | Block header and transactions.
-data Block = Block
+-- | Block header and transactions, of network @n@ like its transactions.
+type role Block nominal
+
+data Block (n :: Net) = Block
   { header :: !BlockHeader,
-    txs :: ![Tx]
+    txs :: ![Tx n]
   }
   deriving (Eq, Show, Read, Generic, Hashable, NFData)
 
-instance Serial Block where
+instance Serial (Block n) where
   deserialize = do
     header <- deserialize
     txs <- getVarIntList deserialize
@@ -80,15 +86,15 @@ instance Serial Block where
 
 -- | Through cereal a block is written and read on a buffer directly, like
 -- its transactions: see the instance of t'Tx'.
-instance Serialize Block where
+instance Serialize (Block n) where
   get = getDirect deserialize
   put b = putDirect (serialize b)
 
-instance Binary Block where
+instance Binary (Block n) where
   get = deserialize
   put = serialize
 
-instance ToJSON Block where
+instance ToJSON (Block n) where
   toJSON (Block h t) =
     object ["header" .= h, "transactions" .= t]
   toEncoding (Block h t) =
@@ -98,7 +104,7 @@ instance ToJSON Block where
           "transactions" `pair` list toEncoding t
         ]
 
-instance FromJSON Block where
+instance FromJSON (Block n) where
   parseJSON =
     withObject "Block" $ \o ->
       Block <$> o .: "header" <*> o .: "transactions"

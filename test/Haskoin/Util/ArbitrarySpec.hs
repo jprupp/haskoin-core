@@ -1,7 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | What the generators of "Haskoin.Util.Arbitrary" make. The properties of
 -- the other specs draw their cases from these generators, and they pass as
@@ -85,7 +88,7 @@ addressSpec :: Spec
 addressSpec =
   describe "arbitraryAddress" $ do
     prop "makes each kind of address of Bitcoin, Taproot among them, and no other" $
-      makesEach 5 (addressKind <$> arbitraryAddress btc) $
+      makesEach 5 (addressKind <$> arbitraryAddress @'Btc) $
         [ "pay to key hash",
           "pay to script hash",
           "witness key hash",
@@ -94,7 +97,7 @@ addressSpec =
           "other witness program"
         ]
     prop "makes each kind of address of Bitcoin Cash, and no other" $
-      makesEach 5 (addressKind <$> arbitraryAddress bch) $
+      makesEach 5 (addressKind <$> arbitraryAddress @'Bch) $
         [ "pay to key hash",
           "pay to script hash",
           "pay to 32-byte script hash",
@@ -106,27 +109,27 @@ transactionSpec :: Spec
 transactionSpec = do
   describe "arbitraryTx" $ do
     prop "makes transactions with a witness and transactions without one" $
-      makesEach 30 (witnessKind <$> arbitraryTx btc) ["with a witness", "without a witness"]
+      makesEach 30 (witnessKind <$> arbitraryTx @'Btc) ["with a witness", "without a witness"]
     prop "writes the witness list of some transactions another way than a read gives it" $
-      checkCoverage . forAll (arbitraryTx btc) $ \tx ->
+      checkCoverage . forAll (arbitraryTx @'Btc) $ \tx ->
         cover 3 (otherSpelling tx) "another spelling" True
   describe "arbitraryWitnessTx" $
     prop "makes only transactions with a witness" $
-      forAll (arbitraryWitnessTx btc) hasWitness
+      forAll (arbitraryWitnessTx @'Btc) hasWitness
   describe "arbitraryLegacyTx" $
     prop "makes no transaction with a witness" $
-      forAll (arbitraryLegacyTx btc) (not . hasWitness)
+      forAll (arbitraryLegacyTx @'Btc) (not . hasWitness)
   describe "arbitraryNetworkTx" $ do
     prop "makes transactions with a witness and without one on a network with SegWit" $
-      makesEach 30 (witnessKind <$> arbitraryNetworkTx btc) ["with a witness", "without a witness"]
+      makesEach 30 (witnessKind <$> arbitraryNetworkTx @'Btc) ["with a witness", "without a witness"]
     prop "makes no transaction with a witness on a network without SegWit" $
-      forAll (arbitraryNetworkTx bch) (not . hasWitness)
+      forAll (arbitraryNetworkTx @'Bch) (not . hasWitness)
   describe "arbitraryBlock" $ do
     prop "makes blocks that hold a transaction with a witness on a network with SegWit" $
-      checkCoverage . forAll (arbitraryBlock btc) $ \block ->
+      checkCoverage . forAll (arbitraryBlock @'Btc) $ \block ->
         cover 30 (any hasWitness block.txs) "a transaction with a witness" True
     prop "makes no block that holds a transaction with a witness on a network without SegWit" $
-      forAll (arbitraryBlock bch) $
+      forAll (arbitraryBlock @'Bch) $
         \block -> not (any hasWitness block.txs)
 
 -- | Each of the kinds is at least the given percentage of what the
@@ -163,7 +166,7 @@ inputKind = \case
 
 -- | The kind of an address, named as the kind of its output. A CashAddr of
 -- the types 2 and 3 is token-aware.
-addressKind :: Address -> String
+addressKind :: Address n -> String
 addressKind = \case
   PubKeyAddress {} -> "pay to key hash"
   ScriptAddress {} -> "pay to script hash"
@@ -175,14 +178,14 @@ addressKind = \case
   CashAddress version _ | version `elem` [2, 3] -> "token-aware"
   CashAddress _ _ -> "other CashAddr type"
 
-witnessKind :: Tx -> String
+witnessKind :: Tx n -> String
 witnessKind tx
   | hasWitness tx = "with a witness"
   | otherwise = "without a witness"
 
 -- | The witness list is not the one a read gives: one stack for each input
 -- when the transaction has a witness, and no stack when it has none.
-otherSpelling :: Tx -> Bool
+otherSpelling :: Tx n -> Bool
 otherSpelling tx
   | hasWitness tx = length tx.witness /= length tx.inputs
   | otherwise = not (null tx.witness)

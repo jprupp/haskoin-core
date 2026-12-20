@@ -5,6 +5,99 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Breaking changes
+
+**The network is a type.** A value now says in its type which network it
+belongs to, so values of two networks cannot be mixed, and a value of a kind
+its chain does not have cannot be built.
+
+- `Haskoin.Network.Kind` has the kinds `Net` (the nine networks: `'Btc`,
+  `'BtcTest`, `'BtcTest4`, `'BtcRegTest`, `'Bch`, `'BchTest4`, `'BchChip`,
+  `'BchTest3`, `'BchRegTest`) and `ChainFamily` (`'Bitcoin`,
+  `'BitcoinCash`), and the type family `ChainOf`.
+- `Network n` is the record of network `n`; `KnownNetwork n` gives it as
+  `network`, and it is the one source of everything the type decides. The
+  fields that follow from the chain (SegWit, fork id, CashAddr and Bech32
+  prefixes, the time of faster blocks) are kept in `ChainParams (ChainOf n)`,
+  and `onChain` (now in `Haskoin.Network.Constants`) dispatches on the
+  chain. `Network` is read-only: its constructor and fields are not
+  exported, and `net.name`, `net.magic`, `net.segWit` and the other old
+  names still read it. The one value a program may change is the time of
+  faster blocks on Bitcoin Cash, with `setFasterBlocksTime`. `Network` has
+  no `Read` instance any more.
+- A network chosen at run time is a `SomeNetwork`, which holds the record:
+  `netByName` and `allNets` give them, `someNetwork` makes one from a
+  record, and `withNetwork` passes the record to its function, so a changed
+  time of faster blocks survives the trip. `Show` and `Eq` go by name.
+- `Address n`: SegWit and Taproot addresses exist only on Bitcoin, Script32
+  and the other CashAddr kinds only on Bitcoin Cash. `addrToText` cannot
+  fail and takes no network; `textToAddr`, `scriptToAddress` and
+  `outputAddress` take none either. `Address n` has plain `ToJSON` and
+  `FromJSON` instances, which replace `addrToJSON`, `addrToEncoding` and
+  `addrFromJSON`.
+- `Tx n`, `Block n`, `XKey n`, `Psbt n`, `TxSigHashes n` and `SpentCoins n`
+  carry the network too. Hashes, headers, scripts and keys stay the same on
+  every network. The binary forms do not change.
+- Functions that only need what the type decides take no network argument
+  and need `KnownNetwork n`: `signTx`, `signNestedWitnessTx`, `signInput`,
+  `signNestedInput`, `buildAddrTx`, `buildTokenTx`, `mergeTxs`,
+  `verifyStdTx`, `verifyStdInput`, `judgeInputs`, the `txSigHash`,
+  `txSigHashForkId` and `txSigHashCashToken` families, `makeSignature`,
+  `makeSigHash` and their `With` forms, `signPsbt`, `psbtFee`,
+  `finalizePsbt`, `bloomRelevantUpdate`, `deriveCompatWitnessAddr`,
+  `deriveCompatWitnessAddrs`, `getNetworkTx` and `genesisBlock` (the last
+  two now in `Haskoin.Network.Constants`). Where nothing else names the
+  network, `cashAddrDecode`, `cashAddrEncode`, `maxTxSize`,
+  `blockHoldsPushes` and `tickSubsidy` take a proxy of it, so a `Network n`
+  or a `Proxy n` both do. Only the functions that read the time of faster
+  blocks (`Haskoin.Network.Ticks`) still take a `Network n`.
+- A call where nothing fixes the network needs it named, as in
+  `textToAddr @'Btc`.
+
+**Store types take their network as a type.** Every type of
+`Haskoin.Store.Data` that holds an address, a transaction or a block takes
+the network as a type parameter (`Balance n`, `Transaction n`,
+`BinfoMultiAddr n`, ...), and its `ToJSON` and `FromJSON` instances need
+`KnownNetwork n`. They replace the `MarshalJSON Network` instances, and the
+list instances (`[BinfoBalance]`, `[BinfoTx]`, `[BinfoBlock]`) are gone:
+aeson's list encoding writes the same JSON. `BinfoBalance`, `BinfoTx`,
+`BinfoTxInput` and `BinfoTxOutput` keep a `MarshalJSON BinfoAddrForm`
+instance: `binfoAddrForm` and `binfoAddressText` choose the CashAddr text or
+the legacy one, as `cashaddr` of `/blockchain/multiaddr` does on Bitcoin
+Cash. `toTransaction`, `toInput`, `toOutput` and `parseBinfoAddr` take no
+network argument. The `Param` class of `Haskoin.Store.WebCommon` takes the
+network as its first parameter, and the request types that hold addresses
+(`GetAddrTxs n`, `PostTx n`, ...) take it too. The client is `StoreClient n`,
+from `storeConfig @n url`: `StoreConfig` and `StoreClient` hold no network.
+
+**These functions lost their `Network n` argument.** `KnownNetwork n` gives
+the network, and a `proxy n` stands for it where `n` appears nowhere else in
+the type, so a `Network n` or a `Proxy n` both do. Only the functions that
+read the time of faster blocks still take a `Network n`.
+
+- The endpoints of `Haskoin.Store.Api.*`, the Blockchain.info and query
+  endpoints included, take no argument (`getBlock @'Btc`): `getAddrTxs`,
+  `getAddrBalance`, `getBlock`, `getBlocks`, `getTx`, `getTxs`, `postTx`,
+  `getEvents`, `getBinfoMultiAddr`, `getBinfoBalance`, `Q.getAddressHash` and
+  the rest. `getTxAfter`, `getXPub`, `getXPubTxs`, `getBlockRaw`,
+  `getBinfoBlocksDay`, `binfoApi`, `queryApi`, `storeApi`, `storeOpenApi` and
+  the codecs of a parameter whose type holds no network (`xPubCodec`,
+  `deriveCodec`, `blockHashWithExample` and the like) take a `proxy n`.
+- The JSON codecs of `Haskoin.Store.Api.Json` and `.Json.Binfo`
+  (`blockDataJson`, `transactionJson`, ...) take no argument; so do
+  `addressCodec`, `addressesCodec` and `binfoAddrsCodec`.
+- The methods of `Param` take a `proxy n`: `encodeParam` and `parseParam`.
+- `scriptTokens`, `tokenPairs`, `tokenSeries` and `opName` take a `proxy n`.
+- `decodeNotice`, `zmqConnect`, `zmqFollow` and `getRawTransaction` take
+  none: `zmqConnect @'Bch`.
+- The generators of `Haskoin.Util.Arbitrary` that make a value of the
+  network (`arbitraryTx`, `arbitraryBlock`, `arbitraryPsbt`,
+  `arbitrarySigningData` and the others) take none; those that give a
+  script, input or signature (`arbitraryScriptOutput`, `arbitraryTxSignature`,
+  `arbitrarySigInput` and the others) take a `proxy n`.
+
 ## [4.0.0] - 2026-12-17
 
 Haskoin Core is the shared library of a wallet, a block explorer and

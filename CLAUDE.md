@@ -139,6 +139,10 @@ Read a file before any work on what its line names.
   `ghc -O0` in the Nix shell, then run it for the `-- =>` lines.
 - "This binding for `idx` shadows the existing binding": a local named `idx`
   hides the `idx` of path indices that `Haskoin` exports. Rename the local.
+- A `Network n` is read-only (module header of `Haskoin.Network.Data`): its fields are the `net*`
+  fields of the hidden `Haskoin.Network.Internal`, read as `net.name` through `HasField`. In Haddock
+  write `@name@`, not `'name'`, which is out of scope. A function whose `n` is only in its network
+  argument takes `proxy n` with `KnownNetwork n`; only readers of `fasterBlocksTime` take a record.
 - "Non type-variable argument in the constraint: HasField": a local function
   without a signature uses `x.field` on its argument. Give it a signature, or
   write the expression where it is used.

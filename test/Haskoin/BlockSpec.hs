@@ -1,8 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
 
 module Haskoin.BlockSpec
@@ -41,17 +43,17 @@ identityTests :: IdentityTests
 identityTests =
   def
     { readTests =
-        [ ReadBox (arbitraryBlock btc),
+        [ ReadBox (arbitraryBlock @'Btc),
           ReadBox arbitraryBlockHash,
           ReadBox arbitraryBlockHeader
         ],
       jsonTests =
-        [ JsonBox (arbitraryBlock btc),
+        [ JsonBox (arbitraryBlock @'Btc),
           JsonBox arbitraryBlockHash,
           JsonBox arbitraryBlockHeader
         ],
       serialTests =
-        [ SerialBox (arbitraryBlock btc),
+        [ SerialBox (arbitraryBlock @'Btc),
           SerialBox arbitraryBlockHash,
           SerialBox arbitraryBlockHeader
         ]
@@ -66,7 +68,7 @@ txA = TxHash (sha256 ("a" :: B.ByteString))
 txB = TxHash (sha256 ("b" :: B.ByteString))
 txC = TxHash (sha256 ("c" :: B.ByteString))
 
-readBlock :: FilePath -> IO Block
+readBlock :: FilePath -> IO (Block 'Btc)
 readBlock path = do
   hex <- T.strip . cs <$> B.readFile path
   either error return $ runGetS deserialize $ fromJust $ decodeHex hex
@@ -164,10 +166,10 @@ serializationLimitSpec :: Spec
 serializationLimitSpec = describe "serialization limits" $ do
   it "refuses a block whose transaction count wraps around" $
     -- count 0xffffffffffffffff would become -1 as an Int and read as no transactions
-    (runGetS deserialize (genesisHeaderBytes <> B.pack (0xff : replicate 8 0xff)) :: Either String Block)
+    (runGetS deserialize (genesisHeaderBytes <> B.pack (0xff : replicate 8 0xff)) :: Either String (Block 'Btc))
       `shouldSatisfy` isLeft
   it "reads a block with no transactions when the count is zero" $
-    (runGetS deserialize (genesisHeaderBytes <> B.pack [0]) :: Either String Block)
+    (runGetS deserialize (genesisHeaderBytes <> B.pack [0]) :: Either String (Block 'Btc))
       `shouldBe` Right (Block btc.genesisHeader [])
   where
     genesisHeaderBytes = runPutS (serialize btc.genesisHeader)
@@ -183,20 +185,22 @@ genesisSpec = describe "genesis blocks" $ do
   it "has the genesis block of testnet4 on the Bitcoin Cash chipnet, which forked from it" $
     headerHash bchChip.genesisHeader `shouldBe` headerHash bchTest4.genesisHeader
   it "serializes the mainnet coinbase" $
-    encodeHex (runPutS (serialize mainnetGenesisTx))
+    encodeHex (runPutS (serialize (mainnetGenesisTx @'Btc)))
       `shouldBe` "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac00000000"
   it "serializes the testnet4 coinbase" $
-    encodeHex (runPutS (serialize testnet4GenesisTx))
+    encodeHex (runPutS (serialize (testnet4GenesisTx @'BtcTest4)))
       `shouldBe` "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff5504ffff001d01044c4c30332f4d61792f323032342030303030303030303030303030303030303030303165626435386332343439373062336161396437383362623030313031316662653865613865393865303065ffffffff0100f2052a010000002321000000000000000000000000000000000000000000000000000000000000000000ac00000000"
   it "hashes the testnet4 coinbase to its merkle root" $
-    txHashToHex (txHash testnet4GenesisTx)
+    txHashToHex (txHash (testnet4GenesisTx @'BtcTest4))
       `shouldBe` "7aa0a7ae1e223414cb807e40cd57e667b718e42aaf9306db9102fe28912b7b4e"
   it "pairs every network's genesis header with its coinbase" $
-    forM_ allNets $ \net ->
+    forM_ allNets $ \sn -> withNetwork sn $ \p -> do
+      let net = networkOf p
       (net.name, (txHash net.genesisTx).get) `shouldBe` (net.name, net.genesisHeader.merkle)
   it "builds the genesis block of every network" $
-    forM_ allNets $ \net ->
-      genesisBlock net `shouldBe` Block net.genesisHeader [net.genesisTx]
+    forM_ allNets $ \sn -> withNetwork sn $ \p -> do
+      let net = networkOf p
+      genesisBlock `shouldBe` Block net.genesisHeader [net.genesisTx]
 
 -- | Distinct transaction hashes, for the leaves of a tree.
 merkleLeaves :: [TxHash]
@@ -412,10 +416,10 @@ merkleVectors =
   ]
 
 -- | The subsidy of a block on a chain that did not switch to faster blocks.
-plainSubsidy :: Network -> BlockHeight -> Word64
+plainSubsidy :: (KnownNetwork n) => Network n -> BlockHeight -> Word64
 plainSubsidy net = blockSubsidy net Nothing
 
-testSubsidy :: Network -> Assertion
+testSubsidy :: (KnownNetwork n) => Network n -> Assertion
 testSubsidy net = go (2 * 50 * 100 * 1000 * 1000) 0
   where
     go previous_subsidy halvings = do
@@ -430,8 +434,17 @@ testSubsidy net = go (2 * 50 * 100 * 1000 * 1000) 0
 chainConstantsSpec :: Spec
 chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
   it "halves the subsidy every 210000 blocks, and every 150 on regtest" $ do
-    map (.halvingInterval) [btc, btcTest, btcTest4, bch, bchTest3, bchTest4, bchChip] `shouldBe` replicate 7 210000
-    map (.halvingInterval) [btcRegTest, bchRegTest] `shouldBe` [150, 150]
+    let intervals =
+          [ btc.halvingInterval,
+            btcTest.halvingInterval,
+            btcTest4.halvingInterval,
+            bch.halvingInterval,
+            bchTest3.halvingInterval,
+            bchTest4.halvingInterval,
+            bchChip.halvingInterval
+          ]
+    intervals `shouldBe` replicate 7 210000
+    [btcRegTest.halvingInterval, bchRegTest.halvingInterval] `shouldBe` [150, 150]
   it "pays 50 coins before block 210000 and 25 from it" $ do
     plainSubsidy btc 209999 `shouldBe` 5000000000
     plainSubsidy btc 210000 `shouldBe` 2500000000
@@ -443,5 +456,5 @@ chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
     plainSubsidy btc 6929999 `shouldBe` 1
     plainSubsidy btc 6930000 `shouldBe` 0
   it "names the chain of each network" $ do
-    map (.chain) [btc, btcTest, btcTest4, btcRegTest] `shouldBe` replicate 4 Bitcoin
-    map (.chain) [bch, bchTest3, bchTest4, bchChip, bchRegTest] `shouldBe` replicate 5 BitcoinCash
+    [btc.chain, btcTest.chain, btcTest4.chain, btcRegTest.chain] `shouldBe` replicate 4 Bitcoin
+    [bch.chain, bchTest3.chain, bchTest4.chain, bchChip.chain, bchRegTest.chain] `shouldBe` replicate 5 BitcoinCash

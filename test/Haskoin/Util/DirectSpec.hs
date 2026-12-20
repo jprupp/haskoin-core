@@ -1,8 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ExistentialQuantification #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | "Haskoin.Util.Direct" promises that its functions give what cereal
 -- gives, only faster. The serializers of transactions, blocks, hashes and
@@ -38,7 +40,8 @@ import Data.Word (Word16, Word32, Word64, Word8)
 import Foreign.Ptr (plusPtr)
 import Haskoin.Block
 import Haskoin.Crypto
-import Haskoin.Network.Constants (bch, btc)
+import Haskoin.Network.Constants (btc)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
@@ -150,22 +153,22 @@ spec = do
         Box arbitraryOutPoint,
         Box (arbitraryTxIn btc),
         Box (arbitraryTxOut btc),
-        Box (arbitraryTx btc),
+        Box (arbitraryTx @'Btc),
         Box arbitraryBlockHeader,
-        Box (arbitraryBlock btc),
-        Box (arbitraryAddress btc),
-        Box (arbitraryAddress bch)
+        Box (arbitraryBlock @'Btc),
+        Box (arbitraryAddress @'Btc),
+        Box (arbitraryAddress @'Bch)
       ]
   describe "Functions that write a value to hash or to measure it" $ do
     prop "encodeSerial and decodeSerial of a transaction, compiled for it" $
-      forAll (arbitraryTx btc) $ \tx -> do
+      forAll (arbitraryTx @'Btc) $ \tx -> do
         encodeSerial tx `shouldBe` runPutS (serialize tx)
         decodeSerial (runPutS (serialize tx)) `shouldBe` Right tx
         decodeTx (runPutS (serialize tx)) `shouldBe` Right tx
         decodeTx (runPutS (serialize tx) <> B.singleton 0) `shouldBe` Left trailing
     -- a script that kept its bytes would keep a whole block in memory
     prop "a transaction read from bytes holds none of them: its scripts and witness items are copies" $
-      forAll (arbitraryTx btc) $ \tx -> do
+      forAll (arbitraryTx @'Btc) $ \tx -> do
         let bytes = runPutS (serialize tx)
         forM_ [decodeTx bytes, Cereal.decode bytes, decodeSerial bytes] $ \result -> do
           decoded <- either fail return result
@@ -175,13 +178,13 @@ spec = do
         encodeSerial o `shouldBe` runPutS (serialize o)
         decodeSerial (runPutS (serialize o)) `shouldBe` Right o
     prop "txHash is the double SHA-256 of the transaction without its witness" $
-      forAll (arbitraryTx btc) $ \tx ->
+      forAll (arbitraryTx @'Btc) $ \tx ->
         txHash tx === TxHash (reference (runPutS (serialize (stripped tx))))
     prop "txWitnessHash is the double SHA-256 of the whole transaction" $
-      forAll (arbitraryTx btc) $ \tx ->
+      forAll (arbitraryTx @'Btc) $ \tx ->
         txWitnessHash tx === TxHash (reference (runPutS (serialize tx)))
     prop "txWeight is three times the size without the witness plus the size with it" $
-      forAll (arbitraryTx btc) $ \tx ->
+      forAll (arbitraryTx @'Btc) $ \tx ->
         txWeight tx
           === 3 * B.length (runPutS (serialize (stripped tx))) + B.length (runPutS (serialize tx))
     prop "headerHash is the double SHA-256 of the header" $
@@ -196,9 +199,9 @@ spec = do
         (doubleSHA256 (BA.convert bytes :: BA.Bytes)).get `shouldBe` (doubleSHA256 bytes).get
   where
     trailing = "Failed reading: Trailing bytes after transaction\nEmpty call stack\n"
-    stripped :: Tx -> Tx
+    stripped :: Tx n -> Tx n
     stripped (Tx v i o _ l) = Tx v i o [] l
-    scriptsAndItems :: Tx -> [ByteString]
+    scriptsAndItems :: Tx n -> [ByteString]
     scriptsAndItems tx = map (.script) tx.inputs <> map (.script) tx.outputs <> concat tx.witness
 
 -- | Whether the second bytes start in the memory of the first.

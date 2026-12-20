@@ -2,6 +2,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE QuantifiedConstraints #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -14,12 +15,16 @@
 -- their prefixes, and the chains in what the encoding writes (CashAddr and
 -- tokens on Bitcoin Cash, SegWit on Bitcoin).
 module Haskoin.Store.Laws
-  ( anyNet,
+  ( NetGen,
+    anyNet,
     binaryLaws,
+    netBinaryLaws,
     jsonLaws,
-    marshalLaws,
+    netJsonLaws,
     codecLaws,
-    codecMarshalLaws,
+    netCodecLaws,
+    Codec (..),
+    netCodecWith,
   )
 where
 
@@ -27,7 +32,6 @@ import Chains
 import Data.Aeson (FromJSON, ToJSON, Value)
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding (encodingToLazyByteString)
-import Data.Aeson.Types (parseMaybe)
 import Data.Binary (Binary)
 import Data.Binary qualified as Binary
 import Data.ByteString (ByteString)
@@ -41,8 +45,8 @@ import Data.Serialize (Serialize)
 import Data.Serialize qualified as Cereal
 import Data.Text qualified as T
 import Data.Typeable (Typeable, typeRep)
-import Haskoin (Network (..), btc)
-import Haskoin.Util (MarshalJSON (..), decodeSerial, encodeSerial)
+import Haskoin (KnownNetwork, Network, btc)
+import Haskoin.Util (decodeSerial, encodeSerial)
 import Test.Hspec (Spec)
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
@@ -51,7 +55,6 @@ import Test.QuickCheck
     arbitrary,
     choose,
     counterexample,
-    elements,
     forAll,
     oneof,
     (.&&.),
@@ -73,7 +76,11 @@ name _ = show (typeRep (Proxy @a))
 -- law also gives cereal bytes that are cut short, changed or followed by
 -- others, and wants the result of the reference for them, error included.
 binaryLaws :: forall a. (Eq a, Show a, Typeable a, Serial a, Serialize a, Binary a) => Gen a -> Spec
-binaryLaws g = prop (name g) . forAll g $ \x ->
+binaryLaws g = prop (name g) (forAll g binaryLaw)
+
+-- | One case of 'binaryLaws'.
+binaryLaw :: forall a. (Eq a, Show a, Serial a, Serialize a, Binary a) => a -> Property
+binaryLaw x =
   let bytes = runPutS (serialize x)
       reference :: ByteString -> Either String a
       reference = runGetS deserialize
@@ -102,26 +109,55 @@ damaged bytes =
 -- writes the same JSON as 'A.toJSON': the two are written by hand and could
 -- drift apart.
 jsonLaws :: forall a. (Eq a, Show a, Typeable a, ToJSON a, FromJSON a) => Gen a -> Spec
-jsonLaws g = prop (name g) . forAll g $ \x ->
+jsonLaws g = prop (name g) (forAll g jsonLaw)
+
+-- | One case of 'jsonLaws'.
+jsonLaw :: (Eq a, Show a, ToJSON a, FromJSON a) => a -> Property
+jsonLaw x =
   A.fromJSON (A.toJSON x) === A.Success x
     .&&. (A.decode (A.encode x) :: Maybe Value) === Just (A.toJSON x)
 
--- | A value of one of the networks of "Chains", drawn for each case.
-anyNet :: (Network -> Gen a) -> Gen a
-anyNet g = elements chains >>= g
+-- | A generator of a type of the store that holds the network in its type,
+-- for any network.
+type NetGen f = forall n. (KnownNetwork n) => Network n -> Gen (f n)
 
--- | Like 'jsonLaws', for JSON that depends on the network: each case on a
--- network of each chain.
-marshalLaws ::
-  forall a.
-  (Eq a, Show a, Typeable a, MarshalJSON Network a) =>
-  (Network -> Gen a) ->
+-- | A value of a type without the network, drawn on one of the networks of
+-- "Chains" for each case.
+anyNet :: (forall n. (KnownNetwork n) => Network n -> Gen a) -> Gen a
+anyNet g = oneof (chains g)
+
+-- | Name of a type constructor, for the description of a test.
+nameOf :: forall f. (Typeable f) => Proxy f -> String
+nameOf = show . typeRep
+
+-- | 'binaryLaws' for a type of a network, each case on a network of each
+-- chain.
+netBinaryLaws ::
+  forall f.
+  ( Typeable f,
+    forall n. Eq (f n),
+    forall n. Show (f n),
+    forall n. (KnownNetwork n) => Serial (f n),
+    forall n. (KnownNetwork n) => Serialize (f n),
+    forall n. (KnownNetwork n) => Binary (f n)
+  ) =>
+  NetGen f ->
   Spec
-marshalLaws g = prop (name (g undefined)) . eachChain $ \net ->
-  forAll (g net) $ \x ->
-    parseMaybe (unmarshalValue net) (marshalValue net x) === Just x
-      .&&. (A.decode (encodingToLazyByteString (marshalEncoding net x)) :: Maybe Value)
-        === Just (marshalValue net x)
+netBinaryLaws g = prop (nameOf (Proxy @f)) (eachChain (\net -> forAll (g net) binaryLaw))
+
+-- | 'jsonLaws' for a type of a network, each case on a network of each
+-- chain.
+netJsonLaws ::
+  forall f.
+  ( Typeable f,
+    forall n. Eq (f n),
+    forall n. Show (f n),
+    forall n. (KnownNetwork n) => ToJSON (f n),
+    forall n. (KnownNetwork n) => FromJSON (f n)
+  ) =>
+  NetGen f ->
+  Spec
+netJsonLaws g = prop (nameOf (Proxy @f)) (eachChain (\net -> forAll (g net) jsonLaw))
 
 -- | The law of a JSON codec of warpy (see "Haskoin.Store.Api.Json"): what
 -- it writes validates against its schema and decodes back to the value,
@@ -129,16 +165,31 @@ marshalLaws g = prop (name (g undefined)) . eachChain $ \net ->
 codecLaws :: (Eq a, Show a) => Json a -> (a -> A.Encoding) -> Gen a -> Spec
 codecLaws j enc g = prop (T.unpack j.name) (forAll g (codecLaw j enc))
 
--- | 'codecLaws' for a codec of a network, each case on a network of each chain.
-codecMarshalLaws ::
-  (Eq a, Show a) =>
-  (Network -> Json a) ->
-  (Network -> a -> A.Encoding) ->
-  (Network -> Gen a) ->
+-- | 'codecLaws' for a codec of a network, each case on a network of each
+-- chain. The encoder is the store's own: 'A.toEncoding' of the type.
+netCodecLaws ::
+  forall f.
+  ( forall n. Eq (f n),
+    forall n. Show (f n),
+    forall n. (KnownNetwork n) => ToJSON (f n)
+  ) =>
+  (forall n. (KnownNetwork n) => Json (f n)) ->
+  NetGen f ->
   Spec
-codecMarshalLaws j enc g =
-  prop (T.unpack (j btc).name) . eachChain $ \net ->
-    forAll (g net) (codecLaw (j net) (enc net))
+netCodecLaws j g = netCodecWith (\(net :: Network n) -> Codec (j @n) A.toEncoding (g net))
+
+-- | A codec, the store's encoder of its type, and a generator: one law of
+-- 'codecLaws'.
+data Codec = forall a. (Eq a, Show a) => Codec (Json a) (a -> A.Encoding) (Gen a)
+
+-- | 'codecLaws' for the codec of each network that the function gives, each
+-- case on a network of each chain: for codecs of types that are not of the
+-- form of 'netCodecLaws', such as lists, or encoders of their own.
+netCodecWith :: (forall n. (KnownNetwork n) => Network n -> Codec) -> Spec
+netCodecWith c = prop (T.unpack (codecName (c btc))) (eachChain (law . c))
+  where
+    codecName (Codec j _ _) = j.name
+    law (Codec j enc g) = forAll g (codecLaw j enc)
 
 -- | One case of 'codecLaws'.
 codecLaw :: (Eq a) => Json a -> (a -> A.Encoding) -> a -> Property

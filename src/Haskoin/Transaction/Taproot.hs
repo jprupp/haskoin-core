@@ -663,7 +663,7 @@ decodeTaprootSig bytes
 -- number.
 taprootSigHash ::
   -- | transaction to sign
-  Tx ->
+  Tx n ->
   -- | outputs spent, one per input of the transaction, in order
   [TxOut] ->
   -- | index of input being signed
@@ -724,7 +724,7 @@ data TaprootTxHashes = TaprootTxHashes
 -- | The hashes that the Taproot digests of a transaction share, from the
 -- transaction and the outputs that its inputs spend, one per input and in
 -- their order. Fails when the spent outputs do not match the inputs.
-taprootTxHashes :: Tx -> [TxOut] -> Either String TaprootTxHashes
+taprootTxHashes :: Tx n -> [TxOut] -> Either String TaprootTxHashes
 taprootTxHashes tx spent = do
   unless (length spent == length tx.inputs) $
     Left "taprootSigHash: one spent output per input is required"

@@ -210,7 +210,7 @@ valuesSpec = describe "the values of the options" $ do
     map (defaultRpcPort . bchn) (chainsOf BitcoinCashNode) `shouldBe` [8332, 18332, 28332, 38332, 48332, 18443]
     map (networkArgument . core) [Main, Regtest] `shouldBe` [Just "-chain=main", Just "-chain=regtest"]
     map (networkArgument . bchn) [Main, Testnet4, Regtest] `shouldBe` [Nothing, Just "-testnet4", Just "-regtest"]
-    map (nodeNetworkOf) [btcRegTest, btcTest4, bch, bchChip]
+    [nodeNetworkOf btcRegTest, nodeNetworkOf btcTest4, nodeNetworkOf bch, nodeNetworkOf bchChip]
       `shouldBe` [core Regtest, core Testnet4, bchn Main, bchn Chipnet]
 
 -- | Run with a home in a new temporary folder, whose @.bitcoin@ is made.

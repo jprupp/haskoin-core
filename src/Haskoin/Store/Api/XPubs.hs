@@ -31,8 +31,9 @@ module Haskoin.Store.Api.XPubs
   )
 where
 
+import Data.Proxy (Proxy (..))
 import Haskoin.Crypto.Keys (XPubKey)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Store.Api.Common (ApiLimits (..), jsonAnswer, listAnswer, pageRequest, xPubDeriveCodec, xPubWithExample)
 import Haskoin.Store.Api.Docs (documented, explained)
 import Haskoin.Store.Api.Docs.Native
@@ -51,31 +52,31 @@ import Warpy.Stream (Stream)
 
 -- | @GET \/xpub\/:xpub@: what the addresses of an extended public key have
 -- received, sent and hold, and how far they are used.
-getXPub :: Network -> Endpoint GetXPub XPubSummary
-getXPub net =
+getXPub :: (KnownNetwork n) => proxy n -> Endpoint GetXPub XPubSummary
+getXPub p =
   documented getXPubSummaryDoc $
     get
       "The summary of an extended public key"
       ( segment "xpub"
           *> ( GetXPub
-                 <$> key net (\(GetXPub k _) -> k)
-                 <*> derive net (\(GetXPub _ d) -> d)
+                 <$> key p (\(GetXPub k _) -> k)
+                 <*> derive p (\(GetXPub _ d) -> d)
              )
       )
       (jsonAnswer xPubSummaryJson)
 
 -- | @GET \/xpub\/:xpub\/transactions@: the transactions of the addresses
 -- of an extended public key.
-getXPubTxs :: Network -> ApiLimits -> Endpoint GetXPubTxs (Stream TxRef)
-getXPubTxs net lims =
+getXPubTxs :: (KnownNetwork n) => proxy n -> ApiLimits -> Endpoint GetXPubTxs (Stream TxRef)
+getXPubTxs p lims =
   documented getXPubTransactionsDoc $
     get
       "The transactions of an extended public key"
       ( segment "xpub"
           *> ( GetXPubTxs
-                 <$> key net (\(GetXPubTxs k _ _) -> k)
+                 <$> key p (\(GetXPubTxs k _ _) -> k)
                  <* segment "transactions"
-                 <*> derive net (\(GetXPubTxs _ d _) -> d)
+                 <*> derive p (\(GetXPubTxs _ d _) -> d)
                  <*> within (\(GetXPubTxs _ _ l) -> l) (pageRequest lims False)
              )
       )
@@ -83,59 +84,59 @@ getXPubTxs net lims =
 
 -- | @GET \/xpub\/:xpub\/transactions\/full@: the transactions of an
 -- extended public key, whole.
-getXPubTxsFull :: Network -> ApiLimits -> Endpoint GetXPubTxsFull (Stream Transaction)
-getXPubTxsFull net lims =
+getXPubTxsFull :: forall n. (KnownNetwork n) => ApiLimits -> Endpoint GetXPubTxsFull (Stream (Transaction n))
+getXPubTxsFull lims =
   documented getXPubTransactionsFullDoc $
     get
       "The transactions of an extended public key, whole"
       ( segment "xpub"
           *> ( GetXPubTxsFull
-                 <$> key net (\(GetXPubTxsFull k _ _) -> k)
+                 <$> key (Proxy @n) (\(GetXPubTxsFull k _ _) -> k)
                  <* segment "transactions"
                  <* segment "full"
-                 <*> derive net (\(GetXPubTxsFull _ d _) -> d)
+                 <*> derive (Proxy @n) (\(GetXPubTxsFull _ d _) -> d)
                  <*> within (\(GetXPubTxsFull _ _ l) -> l) (pageRequest lims True)
              )
       )
-      (listAnswer (transactionJson net))
+      (listAnswer transactionJson)
 
 -- | @GET \/xpub\/:xpub\/balances@: the balance of each used address of an
 -- extended public key.
-getXPubBalances :: Network -> Endpoint GetXPubBalances (Stream XPubBal)
-getXPubBalances net =
+getXPubBalances :: forall n. (KnownNetwork n) => Endpoint GetXPubBalances (Stream (XPubBal n))
+getXPubBalances =
   documented getXPubBalancesDoc $
     get
       "The balances of an extended public key"
       ( segment "xpub"
           *> ( GetXPubBalances
-                 <$> key net (\(GetXPubBalances k _) -> k)
+                 <$> key (Proxy @n) (\(GetXPubBalances k _) -> k)
                  <* segment "balances"
-                 <*> derive net (\(GetXPubBalances _ d) -> d)
+                 <*> derive (Proxy @n) (\(GetXPubBalances _ d) -> d)
              )
       )
-      (listAnswer (xPubBalJson net))
+      (listAnswer xPubBalJson)
 
 -- | @GET \/xpub\/:xpub\/unspent@: the unspent outputs of an extended public
 -- key.
-getXPubUnspent :: Network -> ApiLimits -> Endpoint GetXPubUnspent (Stream XPubUnspent)
-getXPubUnspent net lims =
+getXPubUnspent :: forall n. (KnownNetwork n) => ApiLimits -> Endpoint GetXPubUnspent (Stream (XPubUnspent n))
+getXPubUnspent lims =
   documented getXPubUnspentDoc $
     get
       "The unspent outputs of an extended public key"
       ( segment "xpub"
           *> ( GetXPubUnspent
-                 <$> key net (\(GetXPubUnspent k _ _) -> k)
+                 <$> key (Proxy @n) (\(GetXPubUnspent k _ _) -> k)
                  <* segment "unspent"
-                 <*> derive net (\(GetXPubUnspent _ d _) -> d)
+                 <*> derive (Proxy @n) (\(GetXPubUnspent _ d _) -> d)
                  <*> within (\(GetXPubUnspent _ _ l) -> l) (pageRequest lims False)
              )
       )
-      (listAnswer (xPubUnspentJson net))
+      (listAnswer xPubUnspentJson)
 
 -- | An extended public key in the path, with its words and its example.
-key :: Network -> (i -> XPubKey) -> Request i XPubKey
-key net sel = explained xpubParamDoc (\c -> capture "xpub" c sel) (xPubWithExample net)
+key :: (KnownNetwork n) => proxy n -> (i -> XPubKey) -> Request i XPubKey
+key p sel = explained xpubParamDoc (\c -> capture "xpub" c sel) (xPubWithExample p)
 
 -- | @derive@, legacy when left out, with its words.
-derive :: Network -> (i -> DeriveType) -> Request i DeriveType
-derive net sel = explained xpubDeriveDoc (\c -> defaulted "derive" DeriveNormal c sel) (xPubDeriveCodec net)
+derive :: (KnownNetwork n) => proxy n -> (i -> DeriveType) -> Request i DeriveType
+derive p sel = explained xpubDeriveDoc (\c -> defaulted "derive" DeriveNormal c sel) (xPubDeriveCodec p)

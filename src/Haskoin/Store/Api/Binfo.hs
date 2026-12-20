@@ -80,10 +80,12 @@ where
 
 import Data.ByteString (ByteString)
 import Data.HashMap.Strict (HashMap)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Time (Day)
 import Data.Word (Word64)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Data (Net)
 import Haskoin.Store.Api.Binfo.Params
 import Haskoin.Store.Api.Binfo.Query (blockHexCodec, queryApi, txHexCodec)
 import Haskoin.Store.Api.Common (anyCaseBool, boundedCodec, utf8Json, utf8JsonAnswer, utf8ListAnswer, xPubDeriveCodec)
@@ -124,30 +126,30 @@ import Warpy.Stream (JsonForm (..), Part (..), Stream)
 
 -- | Every endpoint of the Blockchain.info API, in the order of the store's
 -- documentation, for the list of the whole API ("Haskoin.Store.Api").
-binfoApi :: Network -> [Described]
-binfoApi net =
-  [ document (getBinfoBalance net),
-    document (getBinfoRawAddr net),
-    document (getBinfoMempool net),
-    document (getBinfoMultiAddr net),
-    document (getBinfoBlock net),
+binfoApi :: forall n proxy. (KnownNetwork n) => proxy n -> [Described]
+binfoApi p =
+  [ document (getBinfoBalance @n),
+    document (getBinfoRawAddr @n),
+    document (getBinfoMempool @n),
+    document (getBinfoMultiAddr @n),
+    document (getBinfoBlock @n),
     document getBinfoLatest,
-    document (getBinfoBlocksDay net),
-    document (getBinfoBlockHeight net),
-    document (getBinfoRawTx net),
-    document (getBinfoUnspent net),
-    document (getBinfoHistory net)
+    document (getBinfoBlocksDay p),
+    document (getBinfoBlockHeight @n),
+    document (getBinfoRawTx @n),
+    document (getBinfoUnspent @n),
+    document (getBinfoHistory @n)
   ]
-    <> queryApi net
+    <> queryApi p
 
 -- | The addresses and extended public keys of a wallet: @active@, whose
 -- extended keys give legacy addresses, @activeP2SH@, nested SegWit, and
 -- @activeBech32@, native SegWit. The store reads addresses only in
 -- @active@.
-data BinfoActive = BinfoActive
-  { active :: ![BinfoAddr],
-    activeP2SH :: ![BinfoAddr],
-    activeBech32 :: ![BinfoAddr]
+data BinfoActive (n :: Net) = BinfoActive
+  { active :: ![BinfoAddr n],
+    activeP2SH :: ![BinfoAddr n],
+    activeBech32 :: ![BinfoAddr n]
   }
   deriving stock (Eq, Show)
 
@@ -155,20 +157,20 @@ data BinfoActive = BinfoActive
 -- example, the address of the key that the genesis block of Bitcoin pays,
 -- although it may be left out: the endpoints that read a wallet answer
 -- nothing without one, and a reader who tries them wants an answer.
-activeRequest :: Network -> Request BinfoActive BinfoActive
-activeRequest net =
+activeRequest :: forall n. (KnownNetwork n) => Request (BinfoActive n) (BinfoActive n)
+activeRequest =
   BinfoActive
-    <$> addrs D.binfoActiveDoc "active" (.active) (binfoAddrsWithExample net)
-    <*> addrs D.binfoActiveP2SHDoc "activeP2SH" (.activeP2SH) (binfoAddrsCodec net)
-    <*> addrs D.binfoActiveBech32Doc "activeBech32" (.activeBech32) (binfoAddrsCodec net)
+    <$> addrs D.binfoActiveDoc "active" (.active) binfoAddrsWithExample
+    <*> addrs D.binfoActiveP2SHDoc "activeP2SH" (.activeP2SH) binfoAddrsCodec
+    <*> addrs D.binfoActiveBech32Doc "activeBech32" (.activeBech32) binfoAddrsCodec
   where
     addrs d n sel = invalidAddress . explained d (\c -> defaulted n [] c sel)
 
 -- | What @\/blockchain\/multiaddr@ reads.
-data BinfoMultiAddrRequest = BinfoMultiAddrRequest
-  { wallet :: !BinfoActive,
+data BinfoMultiAddrRequest (n :: Net) = BinfoMultiAddrRequest
+  { wallet :: !(BinfoActive n),
     -- | the part of the wallet to show, all of it when empty
-    onlyShow :: ![BinfoAddr],
+    onlyShow :: ![BinfoAddr n],
     -- | @n@: the most transactions, the server's default if none
     count :: !(Maybe Natural),
     offset :: !Natural,
@@ -187,16 +189,16 @@ data BinfoMultiAddrRequest = BinfoMultiAddrRequest
 
 -- | @GET \/blockchain\/multiaddr@: the balances and transactions of a
 -- wallet; also under @POST@.
-getBinfoMultiAddr :: Network -> Endpoint BinfoMultiAddrRequest BinfoMultiAddr
-getBinfoMultiAddr net =
+getBinfoMultiAddr :: (KnownNetwork n) => Endpoint (BinfoMultiAddrRequest n) (BinfoMultiAddr n)
+getBinfoMultiAddr =
   postedAs D.postBinfoMultiAddrDoc . errorsAt [status404] . documented D.getBinfoMultiAddrDoc $
     get
       "The balances and transactions of a wallet"
       ( path "blockchain/multiaddr"
           *> ( BinfoMultiAddrRequest
-                 <$> wallet net (.wallet)
+                 <$> wallet (.wallet)
                  <*> invalidAddress
-                   (explained D.binfoOnlyShowDoc (\c -> defaulted "onlyShow" [] c (.onlyShow)) (binfoAddrsCodec net))
+                   (explained D.binfoOnlyShowDoc (\c -> defaulted "onlyShow" [] c (.onlyShow)) binfoAddrsCodec)
                  <*> explained D.binfoCountDoc (\c -> optional "n" c (.count)) natCodec
                  <*> offsetRequest (.offset)
                  <*> explained D.binfoNoCompactDoc (\c -> defaulted "noCompact" False c (.noCompact)) anyCaseBool
@@ -208,11 +210,11 @@ getBinfoMultiAddr net =
              )
           <* jsonOnly
       )
-      (binfoAnswer (binfoMultiAddrJson net))
+      (binfoAnswer binfoMultiAddrJson)
 
 -- | What @\/blockchain\/balance@ reads.
-data BinfoBalanceRequest = BinfoBalanceRequest
-  { wallet :: !BinfoActive,
+data BinfoBalanceRequest (n :: Net) = BinfoBalanceRequest
+  { wallet :: !(BinfoActive n),
     -- | addresses in CashAddr on Bitcoin Cash, legacy if false
     cashAddr :: !Bool
   }
@@ -220,13 +222,13 @@ data BinfoBalanceRequest = BinfoBalanceRequest
 
 -- | @GET \/blockchain\/balance@: the balance of each address and extended
 -- key of a wallet, by its text; also under @POST@.
-getBinfoBalance :: Network -> Endpoint BinfoBalanceRequest (HashMap Text BinfoShortBal)
-getBinfoBalance net =
+getBinfoBalance :: (KnownNetwork n) => Endpoint (BinfoBalanceRequest n) (HashMap Text BinfoShortBal)
+getBinfoBalance =
   postedAs D.postBinfoBalanceDoc . errorsAt [status404] . documented D.getBinfoBalanceDoc $
     get
       "The balances of a wallet"
       ( path "blockchain/balance"
-          *> (BinfoBalanceRequest <$> wallet net (.wallet) <*> cashAddrRequest (.cashAddr))
+          *> (BinfoBalanceRequest <$> wallet (.wallet) <*> cashAddrRequest (.cashAddr))
           <* jsonOnly
       )
       (binfoAnswer balancesJson)
@@ -236,8 +238,8 @@ getBinfoBalance net =
         described "The balance of each address and extended key, by its text" (dictionary binfoShortBalJson.schema)
 
 -- | What @\/blockchain\/rawaddr\/:address@ reads.
-data BinfoRawAddrRequest = BinfoRawAddrRequest
-  { address :: !BinfoAddr,
+data BinfoRawAddrRequest (n :: Net) = BinfoRawAddrRequest
+  { address :: !(BinfoAddr n),
     -- | the addresses of an extended key
     derive :: !DeriveType,
     -- | the most transactions, the server's default if none
@@ -251,29 +253,29 @@ data BinfoRawAddrRequest = BinfoRawAddrRequest
 -- an address or of an extended public key. The store answers it also at
 -- @\/blockchain\/address\/:address@ and @\/blockchain\/xpub\/:address@,
 -- which its documentation does not list, and neither does this.
-getBinfoRawAddr :: Network -> Endpoint BinfoRawAddrRequest BinfoRawAddr
-getBinfoRawAddr net =
+getBinfoRawAddr :: forall n. (KnownNetwork n) => Endpoint (BinfoRawAddrRequest n) (BinfoRawAddr n)
+getBinfoRawAddr =
   errorsAt [status404] . documented D.getBinfoRawAddrDoc $
     get
       "The balance and transactions of an address or extended key"
       ( path "blockchain/rawaddr"
           *> ( BinfoRawAddrRequest
-                 <$> explained D.addressParamDoc (\c -> capture "address" c (.address)) (binfoAddrWithExample net)
+                 <$> explained D.addressParamDoc (\c -> capture "address" c (.address)) binfoAddrWithExample
                  <*> explained
                    D.xpubDeriveDoc
                    (\c -> defaulted "derive" DeriveNormal c (.derive))
-                   (xPubDeriveCodec net)
+                   (xPubDeriveCodec (Proxy @n))
                  <*> explained D.binfoLimitDoc (\c -> optional "limit" c (.limit)) natCodec
                  <*> offsetRequest (.offset)
                  <*> txidIndexRequest (.txidIndex)
              )
           <* jsonOnly
       )
-      (binfoAnswer (binfoRawAddrJson net))
+      (binfoAnswer binfoRawAddrJson)
 
 -- | What @\/blockchain\/unspent@ reads.
-data BinfoUnspentRequest = BinfoUnspentRequest
-  { wallet :: !BinfoActive,
+data BinfoUnspentRequest (n :: Net) = BinfoUnspentRequest
+  { wallet :: !(BinfoActive n),
     -- | the most outputs: 250 by default, and never more than 1000
     limit :: !Natural,
     -- | the fewest confirmations of an output
@@ -284,25 +286,25 @@ data BinfoUnspentRequest = BinfoUnspentRequest
 
 -- | @GET \/blockchain\/unspent@: the unspent outputs of a wallet; also
 -- under @POST@.
-getBinfoUnspent :: Network -> Endpoint BinfoUnspentRequest BinfoUnspents
-getBinfoUnspent net =
+getBinfoUnspent :: (KnownNetwork n) => Endpoint (BinfoUnspentRequest n) (BinfoUnspents n)
+getBinfoUnspent =
   postedAs D.postBinfoUnspentDoc . errorsAt [status404] . documented D.getBinfoUnspentDoc $
     get
       "The unspent outputs of a wallet"
       ( path "blockchain/unspent"
           *> ( BinfoUnspentRequest
-                 <$> wallet net (.wallet)
+                 <$> wallet (.wallet)
                  <*> explained D.binfoLimitDoc (\c -> defaulted "limit" 250 c (.limit)) natCodec
                  <*> explained D.binfoConfirmationsDoc (\c -> defaulted "confirmations" 0 c (.confirmations)) natCodec
                  <*> txidIndexRequest (.txidIndex)
              )
           <* jsonOnly
       )
-      (binfoAnswer (binfoUnspentsJson net))
+      (binfoAnswer binfoUnspentsJson)
 
 -- | What @\/blockchain\/export-history@ reads.
-data BinfoHistoryRequest = BinfoHistoryRequest
-  { wallet :: !BinfoActive,
+data BinfoHistoryRequest (n :: Net) = BinfoHistoryRequest
+  { wallet :: !(BinfoActive n),
     -- | the first day
     start :: !Day,
     -- | the last day
@@ -313,16 +315,16 @@ data BinfoHistoryRequest = BinfoHistoryRequest
 
 -- | @GET \/blockchain\/export-history@: the transactions of a wallet
 -- between two days, with their values in a currency; also under @POST@.
-getBinfoHistory :: Network -> Endpoint BinfoHistoryRequest (Stream BinfoHistory)
-getBinfoHistory net =
+getBinfoHistory :: forall n. (KnownNetwork n) => Endpoint (BinfoHistoryRequest n) (Stream BinfoHistory)
+getBinfoHistory =
   postedAs D.postBinfoHistoryDoc . errorsAt [status404] . documented D.getBinfoHistoryDoc $
     get
       "The history of a wallet"
       ( path "blockchain/export-history"
           *> ( BinfoHistoryRequest
-                 <$> wallet net (.wallet)
-                 <*> explained D.binfoStartDoc (\c -> required "start" c (.start)) (binfoDayWithExample net)
-                 <*> explained D.binfoEndDoc (\c -> required "end" c (.end)) (binfoDayWithExample net)
+                 <$> wallet (.wallet)
+                 <*> explained D.binfoStartDoc (\c -> required "start" c (.start)) (binfoDayWithExample (Proxy @n))
+                 <*> explained D.binfoEndDoc (\c -> required "end" c (.end)) (binfoDayWithExample (Proxy @n))
                  <*> currencyRequest (.currency)
              )
           <* jsonOnly
@@ -341,19 +343,19 @@ data BinfoTxRequest = BinfoTxRequest
 -- | @GET \/blockchain\/rawtx\/:txid@: a transaction, in JSON or, with
 -- @format=hex@, serialized in hexadecimal. A short number that names
 -- several transactions is answered 409.
-getBinfoRawTx :: Network -> Endpoint BinfoTxRequest (Either BinfoTx Tx)
-getBinfoRawTx net =
+getBinfoRawTx :: forall n. (KnownNetwork n) => Endpoint BinfoTxRequest (Either (BinfoTx n) (Tx n))
+getBinfoRawTx =
   errorsAt [status404] . documented D.getBinfoRawTxDoc $
     get
       "A transaction"
       ( path "blockchain/rawtx"
           *> ( BinfoTxRequest
-                 <$> explained D.binfoTxIdDoc (\c -> capture "txid" c (.txid)) (binfoTxIdWithExample net)
+                 <$> explained D.binfoTxIdDoc (\c -> capture "txid" c (.txid)) (binfoTxIdWithExample (Proxy @n))
                  <*> hexRequest (.hex)
                  <*> txidIndexRequest (.txidIndex)
              )
       )
-      (choice (binfoAnswer (binfoTxJson net)) (text txHexCodec))
+      (choice (binfoAnswer binfoTxJson) (text txHexCodec))
 
 -- | What @\/blockchain\/rawblock\/:block@ reads.
 data BinfoBlockRequest = BinfoBlockRequest
@@ -369,20 +371,25 @@ data BinfoBlockRequest = BinfoBlockRequest
 -- stream: in JSON, the block without its transactions, then each of them
 -- ('binfoBlockForm'); in hexadecimal, the bytes of the block in parts.
 getBinfoBlock ::
-  Network -> Endpoint BinfoBlockRequest (Either (Stream (Part BinfoBlock BinfoTx)) (Stream ByteString))
-getBinfoBlock net =
+  forall n.
+  (KnownNetwork n) =>
+  Endpoint BinfoBlockRequest (Either (Stream (Part (BinfoBlock n) (BinfoTx n))) (Stream ByteString))
+getBinfoBlock =
   errorsAt [status404] . documented D.getBinfoBlockDoc $
     get
       "A block"
       ( path "blockchain/rawblock"
           *> ( BinfoBlockRequest
-                 <$> explained D.binfoBlockIdDoc (\c -> capture "block" c (.block)) (binfoBlockIdWithExample net)
+                 <$> explained
+                   D.binfoBlockIdDoc
+                   (\c -> capture "block" c (.block))
+                   (binfoBlockIdWithExample (Proxy @n))
                  <*> hexRequest (.hex)
                  <*> txidIndexRequest (.txidIndex)
              )
       )
       ( choice
-          (withContentType utf8Json (jsonStream (binfoBlockJson net) (binfoBlockForm net)))
+          (withContentType utf8Json (jsonStream (binfoBlockJson @n) (binfoBlockForm)))
           (hexText "text/plain; charset=utf-8" blockHexCodec.schema)
       )
 
@@ -390,18 +397,18 @@ getBinfoBlock net =
 -- transactions streamed under @tx@, the bytes of 'binfoBlockJson'. Its
 -- stream is an 'Warpy.Stream.Opens' with the block, its transactions left
 -- out, then an 'Warpy.Stream.Inside' for each transaction.
-binfoBlockForm :: Network -> JsonForm (Part BinfoBlock BinfoTx)
-binfoBlockForm net = Headed (binfoBlockHeadJson net) "tx" (ArrayOf (binfoTxJson net))
+binfoBlockForm :: (KnownNetwork n) => JsonForm (Part (BinfoBlock n) (BinfoTx n))
+binfoBlockForm = Headed binfoBlockHeadJson "tx" (ArrayOf binfoTxJson)
 
 -- | A block of Blockchain.info as the items of its stream
 -- ('binfoBlockForm'): the block without its transactions, then each.
-binfoBlockParts :: BinfoBlock -> [Part BinfoBlock BinfoTx]
+binfoBlockParts :: BinfoBlock n -> [Part (BinfoBlock n) (BinfoTx n)]
 binfoBlockParts b = Opens (binfoBlockWithTxs [] b) : map Inside b.txs
 
 -- | The blocks of the items of a stream of them ('binfoBlockForm'), read
 -- whole: each with the transactions that follow it. A transaction before
 -- any block is not of the stream.
-binfoBlocksOfParts :: [Part BinfoBlock BinfoTx] -> Either Text [BinfoBlock]
+binfoBlocksOfParts :: (KnownNetwork n) => [Part (BinfoBlock n) (BinfoTx n)] -> Either Text [BinfoBlock n]
 binfoBlocksOfParts = \case
   [] -> Right []
   Inside _ : _ -> Left "a transaction before its block"
@@ -440,8 +447,8 @@ data BinfoMempoolRequest = BinfoMempoolRequest
 
 -- | @GET \/blockchain\/unconfirmed-transactions@: the transactions of the
 -- mempool.
-getBinfoMempool :: Network -> Endpoint BinfoMempoolRequest BinfoMempool
-getBinfoMempool net =
+getBinfoMempool :: (KnownNetwork n) => Endpoint BinfoMempoolRequest (BinfoMempool n)
+getBinfoMempool =
   documented D.getBinfoMempoolDoc $
     get
       "The transactions of the mempool"
@@ -453,7 +460,7 @@ getBinfoMempool net =
              )
           <* jsonOnly
       )
-      (binfoAnswer (binfoMempoolJson net))
+      (binfoAnswer binfoMempoolJson)
 
 -- | What @\/blockchain\/block-height\/:height@ reads.
 data BinfoBlockHeightRequest = BinfoBlockHeightRequest
@@ -468,8 +475,9 @@ data BinfoBlockHeightRequest = BinfoBlockHeightRequest
 -- those of other chains included. The height is decimal digits, of any
 -- length (the store refuses a height above 4294967295, 400); anything else,
 -- @-1@ among them, matches no route (404), as the store answers it. Each block is written in parts ('binfoBlockForm').
-getBinfoBlockHeight :: Network -> Endpoint BinfoBlockHeightRequest (Stream (Part BinfoBlock BinfoTx))
-getBinfoBlockHeight net =
+getBinfoBlockHeight ::
+  forall n. (KnownNetwork n) => Endpoint BinfoBlockHeightRequest (Stream (Part (BinfoBlock n) (BinfoTx n)))
+getBinfoBlockHeight =
   documented D.getBinfoBlockHeightDoc $
     get
       "The blocks at a height"
@@ -485,7 +493,7 @@ getBinfoBlockHeight net =
       )
       ( withContentType
           utf8Json
-          (jsonStream (binfoBlocksJson net) (InField "blocks" (ArrayOfParts (binfoBlockForm net))))
+          (jsonStream (binfoBlocksJson @n) (InField "blocks" (ArrayOfParts binfoBlockForm)))
       )
 
 -- | What @\/blockchain\/blocks\/:milliseconds@ reads.
@@ -498,8 +506,8 @@ newtype BinfoBlocksDayRequest = BinfoBlocksDayRequest
 
 -- | @GET \/blockchain\/blocks\/:milliseconds@: the blocks of the day before
 -- a time.
-getBinfoBlocksDay :: Network -> Endpoint BinfoBlocksDayRequest (Stream BinfoBlockInfo)
-getBinfoBlocksDay net =
+getBinfoBlocksDay :: (KnownNetwork n) => proxy n -> Endpoint BinfoBlocksDayRequest (Stream BinfoBlockInfo)
+getBinfoBlocksDay p =
   documented D.getBinfoBlocksDayDoc $
     get
       "The blocks of a day"
@@ -508,7 +516,7 @@ getBinfoBlocksDay net =
                  <$> explained
                    D.getBinfoBlocksDayMillisecondsDoc
                    (\c -> capture "milliseconds" c (.milliseconds))
-                   (withCodecExamples [1000 * exampleTime net] (boundedCodec "Milliseconds"))
+                   (withCodecExamples [1000 * exampleTime p] (boundedCodec "Milliseconds"))
              )
           <* jsonOnly
       )
@@ -520,8 +528,8 @@ binfoAnswer :: Json o -> Response o
 binfoAnswer = utf8JsonAnswer
 
 -- | The wallet of a request.
-wallet :: Network -> (i -> BinfoActive) -> Request i BinfoActive
-wallet net sel = within sel (activeRequest net)
+wallet :: (KnownNetwork n) => (i -> BinfoActive n) -> Request i (BinfoActive n)
+wallet sel = within sel (activeRequest)
 
 -- | The store's words for addresses and keys of a wallet that do not read.
 invalidAddress :: Request i a -> Request i a

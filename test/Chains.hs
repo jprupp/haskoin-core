@@ -1,4 +1,6 @@
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE QuantifiedConstraints #-}
+{-# LANGUAGE RankNTypes #-}
 
 -- | The networks that the specs run a behaviour on, when the code under
 -- test takes the network as a parameter.
@@ -23,19 +25,24 @@ module Chains
   )
 where
 
-import Haskoin.Network.Constants (bch, btc)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork, bch, btc)
+import Haskoin.Network.Data (Network)
 import Test.QuickCheck
 
--- | One network of each chain: Bitcoin and Bitcoin Cash.
-chains :: [Network]
-chains = [btc, bch]
+-- | One network of each chain: Bitcoin and Bitcoin Cash. A law over a
+-- network is polymorphic in it, so it runs on each.
+chains :: (forall n. (KnownNetwork n) => Network n -> r) -> [r]
+chains law = [law btc, law bch]
 
 -- | A property that holds on each chain.
-eachChain :: (Testable p) => (Network -> p) -> Property
-eachChain law = conjoin [counterexample net.name (law net) | net <- chains]
+eachChain :: (Testable p) => (forall n. (KnownNetwork n) => Network n -> p) -> Property
+eachChain law =
+  conjoin [counterexample btc.name (law btc), counterexample bch.name (law bch)]
 
 -- | A property that holds on each chain, for a value drawn on that chain.
-onEachChain :: (Show a, Testable p) => (Network -> Gen a) -> (Network -> a -> p) -> Property
-onEachChain gen law =
-  conjoin [counterexample net.name (forAll (gen net) (law net)) | net <- chains]
+-- The type of the value may hold the network, so the law gets the network
+-- as well as the value.
+onEachChain ::
+  (forall n. (KnownNetwork n) => Network n -> Property) ->
+  Property
+onEachChain = eachChain

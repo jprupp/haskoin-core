@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingStrategies #-}
@@ -11,6 +12,8 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -193,6 +196,7 @@ import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Keys.Extended.Internal
 import Haskoin.Crypto.Keys.Extended.PathIndex
+import Haskoin.Network.Constants (KnownNetwork (..), onChain)
 import Haskoin.Network.Data
 import Haskoin.Script.Standard
 import Haskoin.Transaction.Taproot (TaprootOutput (..), taprootOutputKey)
@@ -247,7 +251,7 @@ instance Show XPrvKey where
         . shows k.index
         . showString ", chain = <redacted>, key = <redacted>}"
 
-instance Marshal Network XPrvKey where
+instance Marshal (Network n) XPrvKey where
   marshalGet net = do
     ver <- getWord32be
     unless (ver == net.xPrvPrefix) $
@@ -266,7 +270,7 @@ instance Marshal Network XPrvKey where
     serialize $ k.chain
     putPadPrvKey k.key
 
-instance MarshalJSON Network XPrvKey where
+instance MarshalJSON (Network n) XPrvKey where
   marshalValue net = Aeson.String . xPrvExport net
 
   marshalEncoding net = text . xPrvExport net
@@ -293,7 +297,7 @@ data XPubKey = XPubKey
   }
   deriving (Generic, Eq, Show, Read, Hashable, NFData)
 
-instance Marshal Network XPubKey where
+instance Marshal (Network n) XPubKey where
   marshalGet net = do
     ver <- getWord32be
     unless (ver == net.xPubPrefix) $
@@ -312,7 +316,7 @@ instance Marshal Network XPubKey where
     serialize k.chain
     serialize $ wrapPubKey True k.key
 
-instance MarshalJSON Network XPubKey where
+instance MarshalJSON (Network n) XPubKey where
   unmarshalValue net =
     withText "XPubKey" $ \t ->
       case xPubImport net t of
@@ -518,22 +522,22 @@ fingerprintOf =
     . serialize
 
 -- | Compute a standard P2PKH address for an extended public key.
-xPubAddr :: XPubKey -> Address
+xPubAddr :: XPubKey -> Address n
 xPubAddr xkey = pubKeyAddr (wrapPubKey True xkey.key)
 
 -- | Compute a SegWit P2WPKH address for an extended public key. Extended
 -- public keys are always compressed, so the address always exists.
-xPubWitnessAddr :: XPubKey -> Address
+xPubWitnessAddr :: (ChainOf n ~ 'Bitcoin) => XPubKey -> Address n
 xPubWitnessAddr xkey = p2wpkhAddr (xPubKeyHash xkey)
 
 -- | Compute a backwards-compatible SegWit P2SH-P2WPKH address for an extended
 -- public key. Extended public keys are always compressed, so the address
--- exists on every network with SegWit. 'Nothing' on a network without
--- SegWit, such as Bitcoin Cash, where any miner can take coins sent to such
--- an address: see 'p2shP2wpkhAddr'.
-xPubCompatWitnessAddr :: Network -> XPubKey -> Maybe Address
-xPubCompatWitnessAddr net xkey =
-  p2shP2wpkhAddr net (xPubKeyHash xkey)
+-- exists on every network with SegWit. Bitcoin only: on a network without
+-- SegWit, such as Bitcoin Cash, any miner can take coins sent to such an
+-- address: see 'p2shP2wpkhAddr'.
+xPubCompatWitnessAddr :: (ChainOf n ~ 'Bitcoin) => XPubKey -> Address n
+xPubCompatWitnessAddr xkey =
+  p2shP2wpkhAddr (xPubKeyHash xkey)
 
 -- | The Taproot address of an extended public key, as BIP 86 derives it for
 -- a wallet of single keys: the key of the extended key is the internal key,
@@ -558,7 +562,7 @@ xPubCompatWitnessAddr net xkey =
 -- known that reaches it. There is then no address, and the function gives
 -- none rather than one of another kind; Bitcoin Core stops on an assertion
 -- there (@TaprootBuilder::Finalize@).
-xPubTaprootAddr :: XPubKey -> Either String Address
+xPubTaprootAddr :: (ChainOf n ~ 'Bitcoin) => XPubKey -> Either String (Address n)
 xPubTaprootAddr xkey =
   p2trAddr <$> taprootOutputKey TaprootOutput {internalKey = xkey.key, mast = Nothing}
 
@@ -571,11 +575,11 @@ xPubKeyHash :: XPubKey -> Hash160
 xPubKeyHash xkey = addressHash (encodeSerial (wrapPubKey True xkey.key))
 
 -- | Exports an extended private key to the BIP32 key export format ('Base58').
-xPrvExport :: Network -> XPrvKey -> Base58
+xPrvExport :: Network n -> XPrvKey -> Base58
 xPrvExport net = encodeBase58Check . marshal net
 
 -- | Exports an extended public key to the BIP32 key export format ('Base58').
-xPubExport :: Network -> XPubKey -> Base58
+xPubExport :: Network n -> XPubKey -> Base58
 xPubExport net = encodeBase58Check . marshal net
 
 -- | Decodes a BIP32 encoded extended private key. This function will fail if
@@ -584,7 +588,7 @@ xPubExport net = encodeBase58Check . marshal net
 --
 -- The text must be the key and nothing else. White space around it is
 -- refused, where Bitcoin Core skips it, so trim text that comes from a user.
-xPrvImport :: Network -> Base58 -> Maybe XPrvKey
+xPrvImport :: Network n -> Base58 -> Maybe XPrvKey
 xPrvImport net =
   eitherToMaybe . unmarshal net <=< decodeExtendedKey
 
@@ -594,7 +598,7 @@ xPrvImport net =
 --
 -- The text must be the key and nothing else. White space around it is
 -- refused, where Bitcoin Core skips it, so trim text that comes from a user.
-xPubImport :: Network -> Base58 -> Maybe XPubKey
+xPubImport :: Network n -> Base58 -> Maybe XPubKey
 xPubImport net =
   eitherToMaybe . unmarshal net <=< decodeExtendedKey
 
@@ -620,7 +624,7 @@ decodeExtendedKey t = do
   return bs
 
 -- | Export an extended private key to WIF (Wallet Import Format).
-xPrvWif :: Network -> XPrvKey -> Base58
+xPrvWif :: Network n -> XPrvKey -> Base58
 xPrvWif net xkey = toWif net (wrapSecKey True xkey.key)
 
 {- Derivation helpers -}
@@ -660,14 +664,14 @@ childList depth derive start = do
 -- | Derive a standard address from an extended public key and an index.
 -- 'Left' as 'pubSubKey' gives it, for a key at depth 255 and for an invalid
 -- child.
-deriveAddr :: XPubKey -> PathIndex -> Either String (Address, PubKey)
+deriveAddr :: XPubKey -> PathIndex -> Either String (Address n, PubKey)
 deriveAddr k i = do
   key <- pubSubKey k i
   return (xPubAddr key, key.key)
 
 -- | Derive a SegWit P2WPKH address from an extended public key and an index.
 -- 'Left' as 'deriveAddr' gives it.
-deriveWitnessAddr :: XPubKey -> PathIndex -> Either String (Address, PubKey)
+deriveWitnessAddr :: (ChainOf n ~ 'Bitcoin) => XPubKey -> PathIndex -> Either String (Address n, PubKey)
 deriveWitnessAddr k i = do
   key <- pubSubKey k i
   return (xPubWitnessAddr key, key.key)
@@ -675,24 +679,31 @@ deriveWitnessAddr k i = do
 -- | Derive a backwards-compatible SegWit P2SH-P2WPKH address from an extended
 -- public key and an index. 'Left' as 'deriveAddr' gives it, and on a network
 -- without SegWit, which has no such address ('xPubCompatWitnessAddr').
-deriveCompatWitnessAddr :: Network -> XPubKey -> PathIndex -> Either String (Address, PubKey)
-deriveCompatWitnessAddr net k i = do
+deriveCompatWitnessAddr :: (KnownNetwork n) => XPubKey -> PathIndex -> Either String (Address n, PubKey)
+deriveCompatWitnessAddr k i = do
   key <- pubSubKey k i
-  addr <- maybeToEither (noSegWit net) (xPubCompatWitnessAddr net key)
+  addr <- compatAddr key
   return (addr, key.key)
 
 -- | Derive the Taproot address of BIP 86 from an extended public key and an
 -- index ('xPubTaprootAddr'), with the public key of the child, which is the
 -- internal key of the output. 'Left' as 'deriveAddr' gives it, and where
 -- the tweak gives no output key, about once in 2^128 keys.
-deriveTaprootAddr :: XPubKey -> PathIndex -> Either String (Address, PubKey)
+deriveTaprootAddr :: (ChainOf n ~ 'Bitcoin) => XPubKey -> PathIndex -> Either String (Address n, PubKey)
 deriveTaprootAddr k i = do
   key <- pubSubKey k i
   addr <- xPubTaprootAddr key
   return (addr, key.key)
 
+-- | The backwards-compatible SegWit address of a key on a network, or
+-- 'Left' on a network without SegWit.
+compatAddr :: forall n. (KnownNetwork n) => XPubKey -> Either String (Address n)
+compatAddr key = onChain net (Right (xPubCompatWitnessAddr key)) (Left (noSegWit net))
+  where
+    net = network :: Network n
+
 -- | The error for an address of SegWit on a network without it.
-noSegWit :: Network -> String
+noSegWit :: Network n -> String
 noSegWit net = "No SegWit address on network " <> net.name
 
 -- | List of all addresses derived from a public key, from an offset index
@@ -702,13 +713,13 @@ noSegWit net = "No SegWit address on network " <> net.name
 -- index at which BIP 32 calls the child key invalid, less than once in
 -- 2^127 derivations, and goes on with the next one, as BIP 32 asks of a
 -- wallet.
-deriveAddrs :: XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+deriveAddrs :: XPubKey -> PathIndex -> Either String [(Address n, PubKey, PathIndex)]
 deriveAddrs k = fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveAddr k)
 
 -- | List of all SegWit P2WPKH addresses derived from a public key, from an
 -- offset index to the last index. Fails and lists as 'deriveAddrs' does.
 deriveWitnessAddrs ::
-  XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+  (ChainOf n ~ 'Bitcoin) => XPubKey -> PathIndex -> Either String [(Address n, PubKey, PathIndex)]
 deriveWitnessAddrs k =
   fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveWitnessAddr k)
 
@@ -718,13 +729,13 @@ deriveWitnessAddrs k =
 -- list there, not an empty one, so that a caller cannot take it for a
 -- wallet without addresses.
 deriveCompatWitnessAddrs ::
-  Network -> XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
-deriveCompatWitnessAddrs net k start = do
+  forall n. (KnownNetwork n) => XPubKey -> PathIndex -> Either String [(Address n, PubKey, PathIndex)]
+deriveCompatWitnessAddrs k start = do
   -- Whether an address exists depends on the network, not on the key. One
   -- check on the parent key therefore covers the whole list, which stays
   -- lazy.
-  _ <- maybeToEither (noSegWit net) (xPubCompatWitnessAddr net k)
-  map (\((a, key), i) -> (a, key, i)) <$> childList k.depth (deriveCompatWitnessAddr net k) start
+  _ <- compatAddr k :: Either String (Address n)
+  map (\((a, key), i) -> (a, key, i)) <$> childList k.depth (deriveCompatWitnessAddr k) start
 
 -- | List of all Taproot addresses of BIP 86 derived from a public key, with
 -- the internal key of each, from an offset index to the last index. Fails
@@ -736,7 +747,7 @@ deriveCompatWitnessAddrs net k start = do
 -- index, whose number it keeps. Like the list of children, it never puts an
 -- address of another kind in its place.
 deriveTaprootAddrs ::
-  XPubKey -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+  (ChainOf n ~ 'Bitcoin) => XPubKey -> PathIndex -> Either String [(Address n, PubKey, PathIndex)]
 deriveTaprootAddrs k =
   fmap (map (\((a, key), i) -> (a, key, i))) . childList k.depth (deriveTaprootAddr k)
 
@@ -761,7 +772,7 @@ deriveTaprootAddrs k =
 -- error value, so that one check of the result is enough for keys that come
 -- from outside. The function does not throw.
 deriveMSAddr ::
-  [XPubKey] -> Int -> PathIndex -> Either String (Address, RedeemScript)
+  [XPubKey] -> Int -> PathIndex -> Either String (Address n, RedeemScript)
 deriveMSAddr keys m i = do
   children <- mapM (`pubSubKey` i) keys
   let rdm = sortMulSig $ PayMulSig (map (wrapPubKey True . (.key)) children) m
@@ -780,7 +791,7 @@ deriveMSAddrs ::
   [XPubKey] ->
   Int ->
   PathIndex ->
-  Either String [(Address, RedeemScript, PathIndex)]
+  Either String [(Address n, RedeemScript, PathIndex)]
 deriveMSAddrs keys m start = do
   -- Whether an address can be made depends on the keys and on m, which are
   -- the same for every index of the list. One check therefore covers the
@@ -1266,14 +1277,14 @@ parseSoft :: String -> Maybe SoftPath
 parseSoft = toSoft . (.get) <=< parsePath
 
 -- | Data type representing a private or public key with its respective network.
-data XKey
+data XKey n
   = XPrv
       { xprv :: !XPrvKey,
-        net :: !Network
+        net :: !(Network n)
       }
   | XPub
       { xpub :: !XPubKey,
-        net :: !Network
+        net :: !(Network n)
       }
   deriving (Show, Eq, Generic, NFData)
 
@@ -1282,7 +1293,7 @@ data XKey
 -- path starts with /M/, a public key will be returned. Private derivations on a
 -- public key, public derivations with a hard segment, and a path that leads
 -- below depth 255 return an error value. The function does not throw.
-applyPath :: ParsedPath -> XKey -> Either String XKey
+applyPath :: ParsedPath -> XKey n -> Either String (XKey n)
 applyPath path key =
   first ("applyPath: " <>) $
     case (path, key) of
@@ -1304,14 +1315,14 @@ applyPath path key =
 -- | Derive an address from a given parent path. 'Left' as 'derivePubPath' and
 -- 'deriveAddr' give it: the key of the address is one step below the end of
 -- the path, so the path must end at depth 254 at most.
-derivePathAddr :: XPubKey -> SoftPath -> PathIndex -> Either String (Address, PubKey)
+derivePathAddr :: XPubKey -> SoftPath -> PathIndex -> Either String (Address n, PubKey)
 derivePathAddr key path i = derivePubPath path key >>= (`deriveAddr` i)
 
 -- | List, to the last index, of all addresses derived from a given parent path and starting
 -- from the given offset index. Fails as 'derivePathAddr' does, and lists as
 -- 'deriveAddrs' does.
 derivePathAddrs ::
-  XPubKey -> SoftPath -> PathIndex -> Either String [(Address, PubKey, PathIndex)]
+  XPubKey -> SoftPath -> PathIndex -> Either String [(Address n, PubKey, PathIndex)]
 derivePathAddrs key path i = derivePubPath path key >>= (`deriveAddrs` i)
 
 -- | Derive a multisig address from a given parent path. The number of required
@@ -1324,7 +1335,7 @@ derivePathMSAddr ::
   SoftPath ->
   Int ->
   PathIndex ->
-  Either String (Address, RedeemScript)
+  Either String (Address n, RedeemScript)
 derivePathMSAddr keys path m i = do
   parents <- mapM (derivePubPath path) keys
   deriveMSAddr parents m i
@@ -1339,7 +1350,7 @@ derivePathMSAddrs ::
   SoftPath ->
   Int ->
   PathIndex ->
-  Either String [(Address, RedeemScript, PathIndex)]
+  Either String [(Address n, RedeemScript, PathIndex)]
 derivePathMSAddrs keys path m start = do
   parents <- mapM (derivePubPath path) keys
   deriveMSAddrs parents m start
