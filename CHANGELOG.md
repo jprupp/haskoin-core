@@ -105,6 +105,17 @@ has the instances of `TxHash`, with the same binary, JSON and text forms
 `arbitraryWTxHash` go with it. Where a transaction without witness needs its
 two ids compared, compare their field `get`.
 
+**Compressed keys are a type.** `CompressedKey` (in
+`Haskoin.Crypto.Keys.Common`) is a public key written in its 33-byte form,
+the only form a SegWit version 0 output takes. `pubKeyWitnessAddr` and
+`pubKeyCompatWitnessAddr` take a `CompressedKey` and return an `Address n`,
+no longer a `Maybe`: the address of an uncompressed key is a type error.
+`toCompressed` gives the `CompressedKey` of a `PublicKey` whose flag says
+compressed, or `Nothing`, and `fromCompressed` gives the `PublicKey` back;
+for a private key, `toCompressed (derivePublicKey key)`. Keys read from
+scripts, witnesses and PSBTs stay a `PublicKey`, and the signer and the
+verifier behave as before. The addresses do not change.
+
 ## [4.0.0] - 2026-12-17
 
 Haskoin Core is the shared library of a wallet, a block explorer and

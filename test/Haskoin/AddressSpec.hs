@@ -390,16 +390,26 @@ spec = do
     it "pubKeyAddr hashes an uncompressed key in its uncompressed form" $
       toText btc (pubKeyAddr uncompressedKey)
         `shouldBe` Just "1EHNa6Q4Jz2uvNExL497mE43ikXhwF6kZm"
+    -- The SegWit address of an uncompressed key is a type error: the
+    -- functions take a CompressedKey, which toCompressed gives or refuses.
     it "pubKeyWitnessAddr gives the P2WPKH address of a compressed key" $
-      (toText btc =<< pubKeyWitnessAddr compressedKey)
+      (toText btc . pubKeyWitnessAddr =<< toCompressed compressedKey)
         `shouldBe` Just "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
-    it "pubKeyWitnessAddr refuses an uncompressed key" $
-      (pubKeyWitnessAddr uncompressedKey :: Maybe (Address 'Btc)) `shouldBe` Nothing
     it "pubKeyCompatWitnessAddr gives the P2SH-P2WPKH address of a compressed key" $
-      (toText btc =<< pubKeyCompatWitnessAddr compressedKey)
+      (toText btc . pubKeyCompatWitnessAddr =<< toCompressed compressedKey)
         `shouldBe` Just "3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN"
-    it "pubKeyCompatWitnessAddr refuses an uncompressed key" $
-      (pubKeyCompatWitnessAddr uncompressedKey :: Maybe (Address 'Btc)) `shouldBe` Nothing
+    it "toCompressed refuses an uncompressed key, so it has no SegWit address" $
+      toCompressed uncompressedKey `shouldBe` Nothing
+    it "toCompressed takes a key whose flag says compressed, and fromCompressed gives it back" $
+      (fromCompressed <$> toCompressed compressedKey) `shouldBe` Just compressedKey
+    prop "toCompressed gives a key exactly when the flag says compressed" $
+      forAll arbitraryPublicKey $ \pk ->
+        (fromCompressed <$> toCompressed pk) === if pk.compress then Just pk else Nothing
+    it "a CompressedKey of the point of an uncompressed key is the compressed key of the point" $ do
+      let ck = CompressedKey uncompressedKey.point
+      fromCompressed ck `shouldBe` compressedKey
+      B.length (encodeSerial (fromCompressed ck)) `shouldBe` 33
+      toText btc (pubKeyWitnessAddr ck) `shouldBe` Just "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
     -- A P2SH-P2WPKH address on a network without SegWit is a type error.
     it "p2pkhAddr, p2shAddr, p2wpkhAddr and p2wshAddr wrap a hash" $ do
       toText btc (p2pkhAddr hash20) `shouldBe` Just "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
@@ -1058,8 +1068,9 @@ testCompatWitnessVector :: (Network 'BtcTest, Text, Text) -> Assertion
 testCompatWitnessVector (net, seckey, addr) = do
   let seckeyM = fromWif net seckey
   assertBool "decode seckey" (isJust seckeyM)
-  let pubkey = derivePublicKey (fromJust seckeyM)
-  let addrM = toText net =<< pubKeyCompatWitnessAddr pubkey
+  let pubkeyM = toCompressed (derivePublicKey (fromJust seckeyM))
+  assertBool "the key is compressed" (isJust pubkeyM)
+  let addrM = toText net . pubKeyCompatWitnessAddr =<< pubkeyM
   assertBool "address can be encoded" (isJust addrM)
   assertEqual "witness address matches" addr (fromJust addrM)
 

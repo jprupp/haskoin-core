@@ -36,6 +36,11 @@ module Haskoin.Crypto.Keys.Common
     -- ** Private Key Wallet Import Format (WIF)
     fromWif,
     toWif,
+
+    -- ** Compressed public keys
+    CompressedKey (..),
+    toCompressed,
+    fromCompressed,
   )
 where
 
@@ -134,6 +139,44 @@ decodePubKey = runGetS $ do
   done <- isEmpty
   unless done $ fail "Trailing bytes after public key"
   return k
+
+-- | A public key that is written in its compressed form, 33 bytes: the only
+-- form that a SegWit version 0 output and its spend take. BIP 143 makes a
+-- witness spend of an uncompressed key non-standard, so Bitcoin Core does
+-- not relay it (@SCRIPT_VERIFY_WITNESS_PUBKEYTYPE@), and coins sent to the
+-- P2WPKH address of such a key could not be spent through the network. The
+-- functions that make such an address from a key take this type, so an
+-- uncompressed key there is a type error, not a 'Nothing' found at run time.
+--
+-- Every point of the curve has a compressed form, so the constructor is
+-- total: wrap the 'PubKey' of an extended key, which is always compressed,
+-- or of a secret key ('derivePubKey'). A t'PublicKey' whose flag is run-time
+-- data, such as one decoded from bytes or derived from a WIF key, goes
+-- through 'toCompressed', which refuses an uncompressed one: for a private
+-- key, @'toCompressed' ('derivePublicKey' key)@. 'fromCompressed' gives the
+-- t'PublicKey' back, to hash or serialize it.
+--
+-- Taproot keys are x-only and have no compression flag: they stay a
+-- 'PubKey'. Data read from a script, a witness or a PSBT keeps the
+-- t'PublicKey' it was written with, since a block may hold a SegWit spend
+-- of an uncompressed key, and the signer may make one on purpose.
+newtype CompressedKey = CompressedKey {point :: PubKey}
+  deriving (Generic, Show, Read, Hashable, Eq, NFData)
+
+-- | The compressed form of a public key, or 'Nothing' when the key is
+-- written uncompressed. The point is the same either way, but the hash of
+-- the key, and so its address, is not: the key is not turned into its
+-- compressed form, since that would be the key of other coins.
+toCompressed :: PublicKey -> Maybe CompressedKey
+toCompressed pk = do
+  guard pk.compress
+  return (CompressedKey pk.point)
+
+-- | The t'PublicKey' of a compressed key, with its flag set: it serializes
+-- to the 33 bytes of the key, whose 'Haskoin.Address.pubKeyHash' is the
+-- hash of its SegWit addresses.
+fromCompressed :: CompressedKey -> PublicKey
+fromCompressed ck = PublicKey ck.point True
 
 -- | Derives a public key from a private key. This function will preserve
 -- compression flag.

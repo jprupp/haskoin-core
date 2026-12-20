@@ -401,7 +401,7 @@ testBip143p2wpkh =
       (op0, op1) <- case (.outpoint) <$> unsignedTx.inputs of
         [a, b] -> Right (a, b)
         _ -> Left "the transaction does not have two inputs"
-      h <- parsed (addressHash160 =<< pubKeyWitnessAddr @'Btc (toPubKey key1))
+      h <- parsed (addressHash160 (pubKeyWitnessAddr @'Btc (CompressedKey (derivePubKey key1))))
       let sigIn0 = SigInput (PayPK (toPubKey key0)) 625000000 Nothing op0 sigHashAll Nothing
           sigIn1 = SigInput (PayWitnessPKHash h) 600000000 Nothing op1 sigHashAll Nothing
       signTx unsignedTx [sigIn0, sigIn1] [key0, key1]
@@ -446,7 +446,7 @@ testBip143p2shp2wpkh =
           secHexKey
             "eb696a065ef48a2192da5b28b694f87544b30fae8327c4510137a922f32c6dcf"
       op0 <- firstOutpoint unsignedTx
-      h <- parsed (addressHash160 =<< pubKeyWitnessAddr @'Btc (toPubKey key0))
+      h <- parsed (addressHash160 (pubKeyWitnessAddr @'Btc (CompressedKey (derivePubKey key0))))
       let sigIn0 = SigInput (PayWitnessPKHash h) 1000000000 Nothing op0 sigHashAll Nothing
       signNestedWitnessTx unsignedTx [sigIn0] [key0]
 

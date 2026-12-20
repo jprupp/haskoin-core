@@ -526,9 +526,10 @@ xPubAddr :: XPubKey -> Address n
 xPubAddr xkey = pubKeyAddr (wrapPubKey True xkey.key)
 
 -- | Compute a SegWit P2WPKH address for an extended public key. Extended
--- public keys are always compressed, so the address always exists.
+-- public keys are always compressed, so the address always exists: it is
+-- 'pubKeyWitnessAddr' of the t'CompressedKey' of the key.
 xPubWitnessAddr :: (ChainOf n ~ 'Bitcoin) => XPubKey -> Address n
-xPubWitnessAddr xkey = p2wpkhAddr (xPubKeyHash xkey)
+xPubWitnessAddr xkey = pubKeyWitnessAddr (CompressedKey xkey.key)
 
 -- | Compute a backwards-compatible SegWit P2SH-P2WPKH address for an extended
 -- public key. Extended public keys are always compressed, so the address
@@ -537,7 +538,7 @@ xPubWitnessAddr xkey = p2wpkhAddr (xPubKeyHash xkey)
 -- address: see 'p2shP2wpkhAddr'.
 xPubCompatWitnessAddr :: (ChainOf n ~ 'Bitcoin) => XPubKey -> Address n
 xPubCompatWitnessAddr xkey =
-  p2shP2wpkhAddr (xPubKeyHash xkey)
+  pubKeyCompatWitnessAddr (CompressedKey xkey.key)
 
 -- | The Taproot address of an extended public key, as BIP 86 derives it for
 -- a wallet of single keys: the key of the extended key is the internal key,
