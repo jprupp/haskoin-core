@@ -284,7 +284,9 @@ read at run time is checked once, by `pathIndex`. See
 
 ### Amounts
 
-Amounts are satoshi, as `Word64`.
+Amounts are satoshi, as `Satoshi`, a newtype of `Word64` (`.get` gives the number;
+`<>` adds two amounts). An amount of CashTokens is a `TokenAmount`, which cannot be
+mixed with satoshi.
 
 ### Serialization
 
@@ -481,7 +483,7 @@ let address = xPubWitnessAddr @'Btc (deriveXPubKey key)
 -- The coin to spend, and the transaction that paid it. Both are made up.
 -- The coin holds 100,000 satoshi.
 coinScript <- maybe (fail "no output script") pure (addressToOutput address)
-let amount = 100000
+let amount = Satoshi 100000
     fundingInput =
       TxIn (OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0) "" finalSequence
     funding = Tx 2 [fundingInput] [TxOut amount (encodeSerial coinScript)] [] noLockTime
@@ -490,7 +492,7 @@ let amount = 100000
 -- Pay 99,000 satoshi. The 1,000 satoshi left over are the fee.
 unsigned <-
   either fail pure $
-    buildAddrTx @'Btc [coin] [("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g", 99000)]
+    buildAddrTx @'Btc [coin] [("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g", Satoshi 99000)]
 
 -- SigInput describes the coin: its script, its amount, its tokens (none:
 -- tokens exist only on Bitcoin Cash), the outpoint, the hash type, and the
@@ -610,13 +612,13 @@ print (addrToText @'Btc <$> outputAddress output)
 
 -- Spend a made-up coin of 100,000 satoshi by its key path.
 let coin = OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0
-    unsigned = buildTx @'Btc [coin] [(output, 99000)]
+    unsigned = buildTx @'Btc [coin] [(output, Satoshi 99000)]
 
 signed <-
   either fail pure $
-    signTx unsigned [SigInput output 100000 Nothing coin sigHashDefault Nothing] [key.key]
+    signTx unsigned [SigInput output (Satoshi 100000) Nothing coin sigHashDefault Nothing] [key.key]
 
-print (verifyStdTx signed [(output, 100000, Nothing, coin)])
+print (verifyStdTx signed [(output, Satoshi 100000, Nothing, coin)])
 -- => True
 ```
 

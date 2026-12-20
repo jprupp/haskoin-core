@@ -167,6 +167,30 @@ can no longer be compared with one that is a Unix time by mistake.
   decoder already refused such a value. `arbitraryLockTime` and
   `arbitrarySequence` generate them.
 
+**Amounts have types.** An amount of satoshi and an amount of CashTokens can
+no longer be added to each other, or passed one for the other, by mistake.
+
+- `Satoshi` (in `Haskoin.Transaction.Common`) and `TokenAmount` (in
+  `Haskoin.Script.CashToken`) are newtypes of the `Word64` they replace,
+  which stays in `.get`. Their bytes, JSON, `Show` and `Read` forms are the
+  number, as before; the amount of a token in JSON is still a string. Both
+  are `Ord`, and `<>` and `mconcat` add them (wrapping past 2^64 - 1, as the
+  `+` and `sum` of `Word64` did); neither is `Num`.
+- `Satoshi`: `TxOut.value`, `SigInput.value`, `coinValue`, the value of the
+  spent output in the signature hashes, the target and change of
+  `chooseCoins`, the amounts of `buildTx`, `buildAddrTx`, `signTx` and
+  `verifyStdTx`, `guessTxFee`, `dustThreshold`, `psbtFee`, `maxSatoshi` of a
+  network, and the amounts of the store types (`Balance`, `Unspent`,
+  `StoreInput`, `StoreOutput`, `Prev`, `BlockData`, `Transaction`,
+  `XPubSummary` and the unsigned amounts of the Blockchain.info types).
+  `txDataFee` and `binfoHexValue` take or give one. A fee rate stays a
+  `Word64` of satoshi per virtual byte, and the signed amounts of the
+  Blockchain.info types stay `Int64`.
+- `TokenAmount`: `TokenData.amount`, `maxTokenAmount`, and the token amounts
+  of `TokenBalance` (`confirmedTokens`, `unconfirmedTokens`,
+  `receivedTokens`). `getTestCoin`, `arbitraryOutputsWithin` and
+  `arbitraryPartialTxs` use `Satoshi`.
+
 ## [4.0.0] - 2026-12-17
 
 Haskoin Core is the shared library of a wallet, a block explorer and

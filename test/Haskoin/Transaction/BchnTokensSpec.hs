@@ -106,8 +106,10 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
         sendSigned node [tokenCoin one (OutPoint (txHash genesis) 0) (Satoshi 100000) minting sigHashAll] $
           buildTokenTx @'BchRegTest
             [OutPoint (txHash genesis) 0]
-            [(payTo one, Satoshi 20000, Just minting), (payTo two, Satoshi 20000, Just immutable),
-              (payTo one, Satoshi 20000, Just mutable)]
+            [ (payTo one, Satoshi 20000, Just minting),
+              (payTo two, Satoshi 20000, Just immutable),
+              (payTo one, Satoshi 20000, Just mutable)
+            ]
       mine node
       forM_ (zip [0 ..] [minting, immutable, mutable]) $ \(i, t) ->
         tokensAt node (OutPoint (txHash mint) i) `shouldReturn` Just t
@@ -136,8 +138,17 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
           coin = PayScriptHash p2sh
       genesis <-
         sendSigned node [plainCoin one coinbase (Satoshi value) sigHashAll] $
-          buildTokenTx @'BchRegTest [coinbase] [(coin, Satoshi 100000, Just both), (payTo one, Satoshi (value -
-            110000), Nothing)]
+          buildTokenTx @'BchRegTest
+            [coinbase]
+            [ (coin, Satoshi 100000, Just both),
+              ( payTo one,
+                Satoshi
+                  ( value
+                      - 110000
+                  ),
+                Nothing
+              )
+            ]
       mine node
       tokensAt node (OutPoint (txHash genesis) 0) `shouldReturn` Just both
       let outpoint = OutPoint (txHash genesis) 0
@@ -164,7 +175,9 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
             [(payTo one, Satoshi 100000, Just fungible), (payTo one, Satoshi (value - 110000), Nothing)]
       mine node
       let outpoint = OutPoint (txHash genesis) 0
-          unsigned = either error id (buildTokenTx @'BchRegTest [outpoint] [(payTo two, Satoshi 90000, Just fungible)])
+          unsigned =
+            either error id $
+              buildTokenTx @'BchRegTest [outpoint] [(payTo two, Satoshi 90000, Just fungible)]
           (withTokens, _) = tokenCoin one outpoint (Satoshi 100000) fungible sigHashAll
           without = withTokens {tokens = Nothing}
           signedWith s = either error id (signTx unsigned [s] [secretOne])
@@ -215,8 +228,13 @@ unparseableSpec =
         \(Env node coinbases) -> do
           let (coinbase, value) = coinbases !! 0
               unparseable = "\xef\x01" <> encodeSerial (payTo one)
-              unsigned = Tx 2 [TxIn coinbase "" finalSequence] [TxOut (Satoshi (value - 10000)) unparseable] []
-                noLockTime
+              unsigned =
+                Tx
+                  2
+                  [TxIn coinbase "" finalSequence]
+                  [TxOut (Satoshi (value - 10000)) unparseable]
+                  []
+                  noLockTime
           maker <-
             either fail return (signTx unsigned [fst (plainCoin one coinbase (Satoshi value) sigHashAll)] [secretOne])
           accepted node maker `shouldReturn` Right ()
@@ -225,8 +243,18 @@ unparseableSpec =
           void (rpc node "generatetoaddress" [Number 100, String (addressOf (snd one))])
           let outpoint = OutPoint (txHash maker) 0
               coin = TxOut (Satoshi (value - 10000)) unparseable
-              spend = either error id (buildTokenTx @'BchRegTest [outpoint] [(payTo two, Satoshi (value - 20000),
-                Nothing)])
+              spend =
+                either
+                  error
+                  id
+                  ( buildTokenTx @'BchRegTest
+                      [outpoint]
+                      [ ( payTo two,
+                          Satoshi (value - 20000),
+                          Nothing
+                        )
+                      ]
+                  )
           judgeInputs @'BchRegTest spend [Just coin] `shouldBe` [InputBadTokenPrefix]
           -- refused before any script runs: no signature is needed
           accepted node spend `shouldReturn` Left "16: bad-txns-vin-tokenprefix"

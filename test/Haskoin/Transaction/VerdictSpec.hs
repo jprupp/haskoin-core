@@ -787,8 +787,14 @@ spec = do
             \839d26c4c906a737a4f2f29dd79effffffff01806de729010000003eeff28fd1\
             \cdb4293ae6bb76e580c5a3469fb926690471f3ffb798ef0acda988652510fde8\
             \0376a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac00000000"
-        coinbase = TxOut (Satoshi 5000000000) (fromJust (decodeHex
-          "76a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac"))
+        coinbase =
+          TxOut
+            (Satoshi 5000000000)
+            ( fromJust
+                ( decodeHex
+                    "76a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac"
+                )
+            )
     it "verifies its Schnorr signature of a coin without tokens" $ do
       judgeInputs @'BchRegTest genesis [Just coinbase] `shouldBe` [InputVerified]
       judgeInputs @'BchRegTest (tampered genesis) [Just coinbase] `shouldBe` [InputForged]

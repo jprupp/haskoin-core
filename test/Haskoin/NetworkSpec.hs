@@ -405,10 +405,20 @@ relevantTx =
             }
         ],
       outputs =
-        [ TxOut {value = Satoshi 100000000, script = fromJust $ decodeHex
-          "76a91403f47604ea2736334151081e13265b4fe38e6fa888ac"},
-          TxOut {value = Satoshi 107980000, script = fromJust $ decodeHex
-            "76a91481cc186a2f4a69f633ed4bf10ef4a78be13effdd88ac"}
+        [ TxOut
+            { value = Satoshi 100000000,
+              script =
+                fromJust $
+                  decodeHex
+                    "76a91403f47604ea2736334151081e13265b4fe38e6fa888ac"
+            },
+          TxOut
+            { value = Satoshi 107980000,
+              script =
+                fromJust $
+                  decodeHex
+                    "76a91481cc186a2f4a69f633ed4bf10ef4a78be13effdd88ac"
+            }
         ],
       witness = [],
       locktime = noLockTime
@@ -427,8 +437,13 @@ unrelatedTx =
             }
         ],
       outputs =
-        [ TxOut {value = Satoshi 12600000, script = fromJust $ decodeHex
-          "76a9148fef3b7051de8cc44e966159e7ea37f4520187e888ac"}
+        [ TxOut
+            { value = Satoshi 12600000,
+              script =
+                fromJust $
+                  decodeHex
+                    "76a9148fef3b7051de8cc44e966159e7ea37f4520187e888ac"
+            }
         ],
       witness = [],
       locktime = noLockTime

@@ -164,7 +164,8 @@ spec = do
     it "refuses an amount held above the supply that CashTokens allows" $ do
       readWith "confirmed" "9223372036854775808" `shouldBe` Nothing
       readWith "unconfirmed" "9223372036854775808" `shouldBe` Nothing
-      (.receivedTokens) <$> readWith "received" "9223372036854775808" `shouldBe` Just (TokenAmount 9223372036854775808)
+      (.receivedTokens) <$> readWith "received" "9223372036854775808"
+        `shouldBe` Just (TokenAmount 9223372036854775808)
 
   describe "Health check" $ do
     let nodeUp =
@@ -922,8 +923,15 @@ spec = do
           "{\"address\":\"1111111111111111111114oLvT2\",\"confirmed\":1,\
           \\"unconfirmed\":2,\"utxo\":3,\"txs\":4,\"received\":5}"
     it "XPubSummary" $
-      A.toJSON XPubSummary {confirmed = Satoshi 1, unconfirmed = Satoshi 2, received = Satoshi 3, utxo = 4, change
-        = 5, external = 6}
+      A.toJSON
+        XPubSummary
+          { confirmed = Satoshi 1,
+            unconfirmed = Satoshi 2,
+            received = Satoshi 3,
+            utxo = 4,
+            change = 5,
+            external = 6
+          }
         `shouldBe` json
           "{\"balance\":{\"confirmed\":1,\"unconfirmed\":2,\"received\":3,\"utxo\":4},\
           \\"indices\":{\"change\":5,\"external\":6}}"
@@ -990,8 +998,13 @@ spec = do
     it "are null only when nothing ever touched the address" $
       forAll (arbitraryBalance btc) $ \b ->
         nullBalance b
-          === (b.confirmed == (Satoshi 0) && b.unconfirmed == (Satoshi 0) && b.utxo == 0 && b.txs == 0 && b.received
-            == Satoshi 0)
+          === ( b.confirmed == (Satoshi 0)
+                  && b.unconfirmed == (Satoshi 0)
+                  && b.utxo == 0
+                  && b.txs == 0
+                  && b.received
+                    == Satoshi 0
+              )
           .&&. nullBalance (zeroBalance b.address)
 
   describe "Tokens" $ do

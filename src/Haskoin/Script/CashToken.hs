@@ -111,12 +111,12 @@ import Data.Scientific (toBoundedInteger)
 import Data.Serialize (Serialize (..))
 import Data.Serialize qualified as S
 import Data.Text qualified as T
-import Text.Read (readPrec)
 import Data.Word (Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Network.Common (VarInt (VarInt), putVarInt)
 import Haskoin.Transaction.Common (TxHash, txHashToHex)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
+import Text.Read (readPrec)
 
 -- | What a non-fungible token allows its holder to do, besides spending it.
 data TokenCapability

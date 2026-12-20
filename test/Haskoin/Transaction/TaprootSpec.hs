@@ -600,8 +600,14 @@ spec = do
             let output = TaprootOutput internal (Just (MASTLeaf version leafScript))
                 coinScript = either error id (taprootScriptOutput output)
                 unsigned = buildTx [outpoint] [(coinScript, Satoshi 99000)]
-            digest <- taprootSigHash unsigned [TxOut (Satoshi 100000) (encodeSerial coinScript)] 0 sigHashDefault
-              Nothing (Just (leafHash version leafScript, 0xffffffff))
+            digest <-
+              taprootSigHash
+                unsigned
+                [TxOut (Satoshi 100000) (encodeSerial coinScript)]
+                0
+                sigHashDefault
+                Nothing
+                (Just (leafHash version leafScript, 0xffffffff))
             signature <- taprootSignature (signSchnorr leafSecret.key (hashToMsg digest)) sigHashDefault
             witness <-
               encodeTaprootWitness . ScriptPathSpend $
@@ -800,8 +806,11 @@ sharedHashesCostSpec =
           outpoints = [OutPoint funding i | i <- [1 .. fromIntegral count]]
           -- 1000 coins of 100,000 satoshi pay 200,000 outputs of 400
           unsigned = buildTx outpoints (replicate payments (coinScript, Satoshi 400)) :: Tx 'Btc
-          sigInputs = [SigInput coinScript (Satoshi 100000) Nothing outpoint sigHashDefault Nothing | outpoint
-            <- outpoints]
+          sigInputs =
+            [ SigInput coinScript (Satoshi 100000) Nothing outpoint sigHashDefault Nothing
+            | outpoint <-
+                outpoints
+            ]
           signed = either error id (signTx unsigned sigInputs [secret])
           -- The PSBT of the transaction: each input has its coin and the
           -- internal key of the coin
@@ -832,8 +841,16 @@ sharedHashesCostSpec =
           `shouldReturn` Just True
 
       it "verifyStdTx verifies the signed transaction" $
-        answers (sizeOf signed) (verifyStdTx @'Btc signed [(coinScript, Satoshi 100000, Nothing, o) | o
-          <- outpoints]) True
+        answers
+          (sizeOf signed)
+          ( verifyStdTx @'Btc
+              signed
+              [ (coinScript, Satoshi 100000, Nothing, o)
+              | o <-
+                  outpoints
+              ]
+          )
+          True
           `shouldReturn` Just True
 
       it "judgeInputs says of every input of the signed transaction that it is verified" $

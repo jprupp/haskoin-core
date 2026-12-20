@@ -1,5 +1,5 @@
-{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Haskoin.Script.CashTokenSpec (spec) where
@@ -60,6 +60,12 @@ spec = do
       let t = TokenData category (TokenAmount 0) (Just (NFToken MintingCapability ""))
       -- the prefix byte and the category, then the flags: NFT and minting
       fmap encodeHex (encodeTokenPrefix t) `shouldBe` Just (T.take 66 prefixHex <> "22")
+  describe "TokenAmount" $ do
+    it "shows and reads as its number" $
+      (show maxTokenAmount, read "110830") `shouldBe` ("9223372036854775807", TokenAmount 110830)
+    prop "adds with <> and mconcat as Word64 does" $ \a b ->
+      (TokenAmount a <> TokenAmount b, mconcat [TokenAmount a, mempty, TokenAmount b])
+        `shouldBe` (TokenAmount (a + b), TokenAmount (a + b))
   describe "JSON" $ do
     it "takes the amount as a number too" $
       eitherDecode (tokenJson "110830") `shouldBe` Right (TokenData category (TokenAmount 110830) Nothing)

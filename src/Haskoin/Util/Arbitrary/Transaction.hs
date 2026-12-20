@@ -450,7 +450,8 @@ arbitraryPartialTxs ::
 arbitraryPartialTxs = do
   empty <- arbitraryEmptyTx @n
   coins <- forM (map (.outpoint) empty.inputs) $ \op -> (,) op <$> arbitraryData
-  outs <- arbitraryOutputsWithin (Proxy @n) (mconcat [val | (_, (_, val, _, _, _, _)) <- coins]) (length empty.outputs)
+  let held = mconcat [val | (_, (_, val, _, _, _, _)) <- coins]
+  outs <- arbitraryOutputsWithin (Proxy @n) held (length empty.outputs)
   let tx = Tx empty.version empty.inputs outs [] empty.locktime
   res <-
     forM coins $ \(op, (so, val, rdmM, prvs, m, n)) -> do

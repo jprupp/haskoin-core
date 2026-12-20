@@ -722,7 +722,10 @@ instance (KnownNetwork n) => FromJSON (TokenBalance n) where
     where
       -- what an address holds of a category is at most its whole supply,
       -- which CashTokens bounds by 'maxTokenAmount'
-      held = maybe (fail "Not a token amount up to 9223372036854775807") return . fmap TokenAmount . countText maxTokenAmount.get
+      held =
+        maybe (fail "Not a token amount up to 9223372036854775807") return
+          . fmap TokenAmount
+          . countText maxTokenAmount.get
       -- what it ever received counts tokens again each time they come
       -- back, and has only the bound of its type
       count = maybe (fail "Not a count of tokens of 64 bits") return . fmap TokenAmount . countText maxBound
