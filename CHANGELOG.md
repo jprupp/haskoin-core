@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Breaking changes
 
+**SLIP-39 share generation runs in plain `IO`.** `generateShares` and
+`generateMnemonics` return `IO` instead of any `MonadIO m`; code in another
+monad calls them through `liftIO`.
+
 **The network is a type.** A value now says in its type which network it
 belongs to, so values of two networks cannot be mixed, and a value of a kind
 its chain does not have cannot be built.
