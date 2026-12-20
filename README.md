@@ -256,10 +256,12 @@ Amounts are satoshi, as `Word64`.
 Most types have `Serial` instances, from the
 [bytes](https://hackage.haskell.org/package/bytes) package, and also `Binary` and
 `Serialize` instances, and `ToJSON` and `FromJSON` instances for JSON. Public
-keys, signatures and output scripts are among them. The encoding of some types
-depends on the network, so they have `Marshal` or `MarshalJSON` instances
-instead, which take the `Network` as their first argument. `XPrvKey`,
-`XPubKey`, `PrivateKey`, `Address`, `TxSignature` and `ScriptInput` are those.
+keys, signatures and output scripts are among them. A type that carries its
+network in its type, such as `Address n`, has those instances for every
+`KnownNetwork n`. The encoding of some other types depends on the network, so
+they have `Marshal` or `MarshalJSON` instances instead, which take the
+`Network` as their first argument. `XPrvKey`, `XPubKey`, `PrivateKey`,
+`TxSignature` and `ScriptInput` are those.
 
 | Task                | Encode                     | Decode                       |
 | ------------------- | -------------------------- | ---------------------------- |

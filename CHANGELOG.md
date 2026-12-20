@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Breaking changes
 
+**The network is a type.** A value now says in its type which network it
+belongs to, so values of two networks cannot be mixed, and a value of a kind
+its chain does not have cannot be built.
+
+- `Haskoin.Network.Kind` has the kinds `Net` (the nine networks: `'Btc`,
+  `'BtcTest`, `'BtcTest4`, `'BtcRegTest`, `'Bch`, `'BchTest4`, `'BchChip`,
+  `'BchTest3`, `'BchRegTest`) and `ChainFamily` (`'Bitcoin`,
+  `'BitcoinCash`), and the type family `ChainOf`.
+- `Network n` is the record of network `n`; `KnownNetwork n` gives it as
+  `network`. The fields that follow from the chain (SegWit, fork id,
+  CashAddr and Bech32 prefixes, the time of faster blocks) are kept in
+  `ChainParams (ChainOf n)`, and `onChain` dispatches on the chain. The old
+  field names still read them. `Network` has no `Read` instance any more.
+- A network chosen at run time is a `SomeNetwork`: `netByName` and `allNets`
+  give them, `withNetwork` opens one, `someNetwork` makes one.
+- `Address n`: SegWit and Taproot addresses exist only on Bitcoin, Script32
+  and the other CashAddr kinds only on Bitcoin Cash. `addrToText` cannot
+  fail and takes no network; `textToAddr`, `scriptToAddress` and
+  `outputAddress` take none either. `Address n` has plain `ToJSON` and
+  `FromJSON` instances, which replace `addrToJSON`, `addrToEncoding` and
+  `addrFromJSON`.
+- `Tx n`, `Block n`, `XKey n`, `Psbt n`, `TxSigHashes n` and `SpentCoins n`
+  carry the network too. `signTx` and `signNestedWitnessTx` take the
+  sighash and the fork id from the type and no network argument;
+  `signInput` takes a `Network n` of the transaction's network.
+  Hashes, headers, scripts and keys stay the same on every network. The
+  binary forms do not change.
+- A call where nothing fixes the network needs it named, as in
+  `textToAddr @'Btc`.
+
 **Store types take their network as a type.** Every type of
 `Haskoin.Store.Data` that holds an address, a transaction or a block takes
 the network as a type parameter (`Balance n`, `Transaction n`,

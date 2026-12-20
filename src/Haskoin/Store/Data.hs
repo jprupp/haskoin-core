@@ -28,7 +28,9 @@
 -- type parameter @n@, and their JSON instances need @'KnownNetwork' n@: the
 -- text of an address depends on the network. The Blockchain.info types that
 -- t'BinfoMultiAddr' holds also have 'MarshalJSON' instances that take a
--- 'BinfoAddrForm', the form in which to write their addresses.
+-- 'BinfoAddrForm', the form in which to write their addresses. Their plain
+-- 'ToJSON' instances always write the network's own form (CashAddr on
+-- Bitcoin Cash), never the legacy one.
 --
 -- The binary encoding is written once for each type, in its 'Serial'
 -- instance, for any monad. The 'Serialize' instances of these types run
@@ -3657,7 +3659,7 @@ instance FromJSON Event where
 -- server cannot accept ends the connection, with the reason in the close
 -- frame.
 --
--- A command is a JSON object with a @type@ ('MarshalJSON'). A key is
+-- A command is a JSON object with a @type@. A key is
 -- watched under one type of address, so a wallet that uses several types
 -- sends a command for each.
 data EventCommand (n :: Net)
