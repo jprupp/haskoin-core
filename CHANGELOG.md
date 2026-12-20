@@ -98,6 +98,13 @@ read the time of faster blocks still take a `Network n`.
   script, input or signature (`arbitraryScriptOutput`, `arbitraryTxSignature`,
   `arbitrarySigInput` and the others) take a `proxy n`.
 
+**The witness transaction id is a type of its own.** `txWitnessHash` gives a
+`WTxHash`, not a `TxHash`, so a wtxid cannot be taken for a txid. `WTxHash`
+has the instances of `TxHash`, with the same binary, JSON and text forms
+(hex with the bytes reversed); `wtxHashToHex`, `hexToWTxHash` and
+`arbitraryWTxHash` go with it. Where a transaction without witness needs its
+two ids compared, compare their field `get`.
+
 ## [4.0.0] - 2026-12-17
 
 Haskoin Core is the shared library of a wallet, a block explorer and

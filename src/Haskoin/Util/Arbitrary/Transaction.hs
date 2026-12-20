@@ -54,6 +54,10 @@ instance Coin TestCoin where
 arbitraryTxHash :: Gen TxHash
 arbitraryTxHash = TxHash <$> arbitraryHash256
 
+-- | Arbitrary witness transaction hash (for non-existent transaction).
+arbitraryWTxHash :: Gen WTxHash
+arbitraryWTxHash = WTxHash <$> arbitraryHash256
+
 -- | Arbitrary amount of Satoshi as 'Word64' (Between 1 and 21e14), spent
 -- with an arbitrary kind of input. A third of the amounts are below 10,000
 -- satoshi, near the fees and the dust thresholds, a third below one coin,

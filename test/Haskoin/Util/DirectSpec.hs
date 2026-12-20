@@ -182,7 +182,7 @@ spec = do
         txHash tx === TxHash (reference (runPutS (serialize (stripped tx))))
     prop "txWitnessHash is the double SHA-256 of the whole transaction" $
       forAll (arbitraryTx @'Btc) $ \tx ->
-        txWitnessHash tx === TxHash (reference (runPutS (serialize tx)))
+        txWitnessHash tx === WTxHash (reference (runPutS (serialize tx)))
     prop "txWeight is three times the size without the witness plus the size with it" $
       forAll (arbitraryTx @'Btc) $ \tx ->
         txWeight tx
