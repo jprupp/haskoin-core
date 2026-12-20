@@ -1447,7 +1447,8 @@ signerChecksSpec =
       let claiming = insertWitnessUtxo (TxOut (Satoshi 1) coin.script) (insertNonWitnessUtxo parent Map.empty)
       (signatureCount =<< signed (insertWitnessUtxo coin (insertNonWitnessUtxo parent Map.empty))) `shouldBe` Right 1
       (signatureCount =<< signed claiming) `shouldBe` Right 1
-      inputCoins @'Btc (withInput claiming) `shouldBe` Right [Just (InputCoin (TxOut (Satoshi 200000000) coin.script) True)]
+      inputCoins @'Btc (withInput claiming)
+        `shouldBe` Right [Just (InputCoin (TxOut (Satoshi 200000000) coin.script) True)]
 
     it "refuses a sighash type no node accepts, and one whose fork id flag does not fit the network" $ do
       signed (insertSigHashType 0 (insertNonWitnessUtxo parent Map.empty)) `shouldBe` Left "Input 0: the sighash type 0 is not one a node accepts"
