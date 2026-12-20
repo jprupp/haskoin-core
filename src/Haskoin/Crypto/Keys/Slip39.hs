@@ -93,7 +93,6 @@ module Haskoin.Crypto.Keys.Slip39
 where
 
 import Control.Monad (foldM, forM, forM_, unless, when)
-import Control.Monad.IO.Class (MonadIO, liftIO)
 import Crypto.Hash (SHA256)
 import Crypto.KDF.PBKDF2 (Parameters (..), fastPBKDF2_SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac)
@@ -757,8 +756,8 @@ schemeThresholds scheme = scheme.groupThreshold : map fst scheme.groups
 --
 -- Everything is checked before anything is drawn. A secret of more than
 -- 1270 bytes can be split, but its shares are too long for 'encodeShare'.
-generateShares :: (MonadIO m) => Scheme -> Bool -> Int -> Text -> ByteString -> m (Either String [[Share]])
-generateShares = generateSharesFrom (liftIO . getEntropy)
+generateShares :: Scheme -> Bool -> Int -> Text -> ByteString -> IO (Either String [[Share]])
+generateShares = generateSharesFrom getEntropy
 
 -- | 'generateShares' with the source of random bytes as its first
 -- argument: a function from a number of bytes to that many random bytes.
@@ -828,7 +827,7 @@ generateSharesFrom randomBytes scheme ext iterExponent passphrase secret =
 
 -- | The share mnemonics of a master secret under a scheme, one list per
 -- group: 'generateShares' encoded.
-generateMnemonics :: (MonadIO m) => Scheme -> Bool -> Int -> Text -> ByteString -> m (Either String [[Text]])
+generateMnemonics :: Scheme -> Bool -> Int -> Text -> ByteString -> IO (Either String [[Text]])
 generateMnemonics scheme ext iterExponent passphrase secret =
   (>>= traverse (traverse encodeShare)) <$> generateShares scheme ext iterExponent passphrase secret
 
