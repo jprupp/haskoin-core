@@ -345,8 +345,10 @@ rolesSpec vectors =
       let master = fromJust (xPrvImport btcTest "tprv8ZgxMBicQKsPd9TeAdPADNnSyH9SSUUbTVeFszDE23Ki6TBB5nCefAdHkK8Fm3qMQR6sHwA56zqRmKmxnHk37JkiFzvncDqoKmPWubu7hDF")
           trusting = (xPrvSigner master Nothing) {requirePreviousTx = False}
           holding paths = trusting {keyOfRecord = \public derivation -> if derivation.path `elem` paths then trusting.keyOfRecord public derivation else Nothing}
-      (encodePsbt <$> signPsbt @'BtcTest (holding ["m/0'/0'/0'", "m/0'/0'/2'"]) psbt) `shouldBe` Right (bytesOf (firstSigner vectors))
-      (encodePsbt <$> signPsbt @'BtcTest (holding ["m/0'/0'/1'", "m/0'/0'/3'"]) psbt) `shouldBe` Right (bytesOf (secondSigner vectors))
+      (encodePsbt <$> signPsbt @'BtcTest (holding ["m/0'/0'/0'", "m/0'/0'/2'"]) psbt)
+        `shouldBe` Right (bytesOf (firstSigner vectors))
+      (encodePsbt <$> signPsbt @'BtcTest (holding ["m/0'/0'/1'", "m/0'/0'/3'"]) psbt)
+        `shouldBe` Right (bytesOf (secondSigner vectors))
 
     -- The master key of the BIP holds the two keys of each input. Input 0
     -- has its previous transaction. Input 1 is the P2SH-P2WSH coin known
@@ -845,7 +847,11 @@ keysSigner keys =
 -- | Whether the transaction of the PSBT, once signed with the keys and
 -- finalized, verifies against the coins it spends
 signsAndVerifies ::
-  (KnownNetwork n) => Network n -> [PrivateKey] -> (Psbt n, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]) -> Either String Bool
+  (KnownNetwork n) =>
+  Network n ->
+  [PrivateKey] ->
+  (Psbt n, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]) ->
+  Either String Bool
 signsAndVerifies _ keys (psbt, coins) = do
   signed <- signPsbt (keysSigner keys) psbt
   final <- finalizePsbt signed
@@ -919,7 +925,8 @@ signingSpec =
       (sighashOf =<< signPsbt @'Btc (keySigner secret.key) (asking Nothing)) `shouldBe` Right [0x01]
       (sighashOf =<< signPsbt @'Btc (keySigner secret.key) (asking (Just sigHashAll))) `shouldBe` Right [0x01]
       -- SIGHASH_NONE leaves the outputs unsigned, so the signer must agree to it
-      signPsbt @'Btc (keySigner secret.key) (asking (Just sigHashNone)) `shouldBe` Left "Input 0: the sighash type 2 is not one the signer accepts"
+      signPsbt @'Btc (keySigner secret.key) (asking (Just sigHashNone))
+        `shouldBe` Left "Input 0: the sighash type 2 is not one the signer accepts"
       (sighashOf =<< signPsbt @'Btc acceptingNone (asking (Just sigHashNone))) `shouldBe` Right [0x02]
 
     it "leaves an input without its coin, or signed already, as it is" $ do
@@ -935,7 +942,8 @@ signingSpec =
       let public = compressedKey secretOne
           (psbt, _) = spendingPsbt (PayPKHash (addressHash (encodeSerial public)))
           wrong = withInputs [insertNonWitnessUtxo emptyTx Map.empty] psbt
-      signPsbt @'Btc (Signer (\_ _ -> Nothing) (const Nothing) defaultSigHashes True) wrong `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
+      signPsbt @'Btc (Signer (\_ _ -> Nothing) (const Nothing) defaultSigHashes True) wrong
+        `shouldBe` Left "Input 0: the previous transaction is not the one the input spends"
 
     -- The derivation records name keys by the master key, b4a6ba67 with
     -- the full path, or by the extended key given, with the path from it
@@ -1425,10 +1433,13 @@ signerChecksSpec =
       signed (insertSigHashType 0 (insertNonWitnessUtxo parent Map.empty)) `shouldBe` Left "Input 0: the sighash type 0 is not one a node accepts"
       signed (insertSigHashType 0x21 (insertNonWitnessUtxo parent Map.empty)) `shouldBe` Left "Input 0: the sighash type 33 is not one a node accepts"
       signed (insertSigHashType (setForkIdFlag sigHashAll) (insertNonWitnessUtxo parent Map.empty)) `shouldBe` Left "Input 0: the sighash type has a fork id flag the network does not use"
-      signPsbt @'Bch signer (withInput (recordOf public (insertSigHashType sigHashAll (insertNonWitnessUtxo parent Map.empty))))
+      signPsbt @'Bch
+        signer
+        (withInput (recordOf public (insertSigHashType sigHashAll (insertNonWitnessUtxo parent Map.empty))))
         `shouldBe` Left "Input 0: the sighash type lacks the fork id flag the network requires"
       -- With the flag, the Bitcoin Cash digest signs
-      (signatureCount =<< signPsbt @'Bch signer (withInput (recordOf public (insertSigHashType (setForkIdFlag sigHashAll) (insertNonWitnessUtxo parent Map.empty))))) `shouldBe` Right 1
+      let flagged = insertSigHashType (setForkIdFlag sigHashAll) (insertNonWitnessUtxo parent Map.empty)
+      (signatureCount =<< signPsbt @'Bch signer (withInput (recordOf public flagged))) `shouldBe` Right 1
 
     -- Bitcoin Cash Node signs such a coin in its own PSBT (SignPSBTInput),
     -- which carries the coin as an output with its tokens; the PSBT of
@@ -1491,7 +1502,8 @@ signerChecksSpec =
             (p2sh, _) = spendingPsbt (either error id (toP2SH msScript))
             p2shParent = fromJust (either (const Nothing) id (nonWitnessUtxo (inputAt 0 p2sh)))
             p2shInput m = withInputs [recordOf public (insertNonWitnessUtxo p2shParent m)] p2sh
-        (signatureCount =<< signPsbt @'Btc signer (p2shInput (insertInputRedeemScript msScript Map.empty))) `shouldBe` Right 1
+        (signatureCount =<< signPsbt @'Btc signer (p2shInput (insertInputRedeemScript msScript Map.empty)))
+          `shouldBe` Right 1
         (signatureCount =<< signPsbt @'Btc signer (p2shInput (insertInputRedeemScript wrongScript Map.empty)))
           `shouldBe` Right 0
         (signatureCount =<< signed (insertInputRedeemScript msScript (insertNonWitnessUtxo parent Map.empty)))
@@ -1508,7 +1520,8 @@ signerChecksSpec =
             wrongScript = either error id (encodeOutput (PayMulSig [otherPublic, public] 1))
             (p2wsh, _) = spendingPsbt (either error id (toP2WSH msScript))
             p2wshInput m = withInputs [recordOf public (Map.union m (inputAt 0 p2wsh))] p2wsh
-        (signatureCount =<< signPsbt @'Btc signer (p2wshInput (insertInputWitnessScript msScript Map.empty))) `shouldBe` Right 1
+        (signatureCount =<< signPsbt @'Btc signer (p2wshInput (insertInputWitnessScript msScript Map.empty)))
+          `shouldBe` Right 1
         (signatureCount =<< signPsbt @'Btc signer (p2wshInput (insertInputWitnessScript wrongScript Map.empty)))
           `shouldBe` Right 0
         (signatureCount =<< signed (insertInputWitnessScript msScript (insertNonWitnessUtxo parent Map.empty)))
@@ -1538,7 +1551,8 @@ signerChecksSpec =
       signatureCount s `shouldBe` Right 1
       signsAndVerifies btc [secret] (p2shFields, p2shCoins) `shouldBe` Right True
       -- The other key is not held
-      (signatureCount =<< signPsbt @'Btc (keySigner secret.key) (fst (spendingPsbt (PayPKHash (addressHash (encodeSerial otherPublic)))))) `shouldBe` Right 0
+      let otherOutput = PayPKHash (addressHash (encodeSerial otherPublic))
+      (signatureCount =<< signPsbt @'Btc (keySigner secret.key) (fst (spendingPsbt otherOutput))) `shouldBe` Right 0
 
     it
       "the finalizer leaves alone an input whose signature is not a signature, \
@@ -2253,19 +2267,23 @@ signerScopeSpec =
     -- must not add a Partial Signature."
     it "adds no signature for a key the script of the coin does not name, even when a derivation record names it" $ do
       let (other, _) = spendingPsbt (PayPKHash (addressHash (encodeSerial otherPublic)))
-      (signatureCounts =<< signPsbt @'Btc signer (withInputs (recordOf public <$> other.inputs) other)) `shouldBe` Right [0]
+      (signatureCounts =<< signPsbt @'Btc signer (withInputs (recordOf public <$> other.inputs) other))
+        `shouldBe` Right [0]
 
     it "adds no signature to a P2WSH coin whose witness script is missing, nor to a P2SH coin whose redeem script is missing" $ do
       let multisig = forceRight (encodeOutput (PayMulSig [public, otherPublic] 2))
           (p2wsh, _) = spendingPsbt (forceRight (toP2WSH multisig))
           (p2sh, _) = spendingPsbt (forceRight (toP2SH multisig))
-      (signatureCounts =<< signPsbt @'Btc signer (withInputs (recordOf public <$> p2wsh.inputs) p2wsh)) `shouldBe` Right [0]
-      (signatureCounts =<< signPsbt @'Btc signer (withInputs (recordOf public <$> p2sh.inputs) p2sh)) `shouldBe` Right [0]
+      (signatureCounts =<< signPsbt @'Btc signer (withInputs (recordOf public <$> p2wsh.inputs) p2wsh))
+        `shouldBe` Right [0]
+      (signatureCounts =<< signPsbt @'Btc signer (withInputs (recordOf public <$> p2sh.inputs) p2sh))
+        `shouldBe` Right [0]
 
     it "signs a P2SH-P2WPKH coin with its redeem script by the hash of its key, without a derivation record" $ do
       let redeem = forceRight (encodeOutput (PayWitnessPKHash (addressHash (encodeSerial public))))
           (nested, _) = spendingPsbt (forceRight (toP2SH redeem))
-      (signatureCounts =<< signPsbt @'Btc signer (withInputs (insertInputRedeemScript redeem <$> nested.inputs) nested)) `shouldBe` Right [1]
+      let withRedeem = withInputs (insertInputRedeemScript redeem <$> nested.inputs) nested
+      (signatureCounts =<< signPsbt @'Btc signer withRedeem) `shouldBe` Right [1]
 
     -- 0x41 is SIGHASH_ALL (0x01) with SIGHASH_FORKID (0x40)
     it
@@ -2468,14 +2486,16 @@ signerScopeSpec =
         Right [(_, sig)] -> return sig
         _ -> fail "one signature"
       let withStray = withInputs (insertPartialSignature otherPublic signature <$> signed.inputs) signed
-      (finalScriptSig . inputAt 0 <$> finalizePsbt @'Btc withStray) `shouldBe` (finalScriptSig . inputAt 0 <$> finalizePsbt @'Btc signed)
+      (finalScriptSig . inputAt 0 <$> finalizePsbt @'Btc withStray)
+        `shouldBe` (finalScriptSig . inputAt 0 <$> finalizePsbt @'Btc signed)
       (isJust . finalScriptSig . inputAt 0 <$> finalizePsbt @'Btc withStray) `shouldBe` Right True
 
     -- Bitcoin Core takes SIGHASH_ALL for an input that names no sighash
     -- type, and gives no final script when a signature uses another
     it "the finalizer leaves alone an input that names no sighash type and has a SIGHASH_NONE signature" $ do
       let acceptingNone = signer {acceptedSigHashes = [sigHashNone]}
-      signed <- expectRight (signPsbt @'Btc acceptingNone (withInputs (insertSigHashType sigHashNone <$> psbt.inputs) psbt))
+      signed <-
+        expectRight (signPsbt @'Btc acceptingNone (withInputs (insertSigHashType sigHashNone <$> psbt.inputs) psbt))
       let unnamed = withInputs (deleteSigHashType <$> signed.inputs) signed
       finalizePsbt @'Btc unnamed `shouldBe` Right unnamed
 
@@ -3020,7 +3040,9 @@ taprootChecksSpec vectors =
 
     it "the signer refuses a Taproot coin that asks for a sighash type the signer does not accept" $ do
       let (keyOnly, _) = spendingPsbt (forceRight (taprootScriptOutput (TaprootOutput internal Nothing)))
-      signPsbt @'Btc (keySigner secretOne) (onInputs (insertSigHashType sigHashSingle . insertInputTapInternalKey internal) keyOnly)
+      signPsbt @'Btc
+        (keySigner secretOne)
+        (onInputs (insertSigHashType sigHashSingle . insertInputTapInternalKey internal) keyOnly)
         `shouldBe` Left "Input 0: the sighash type 3 is not one the signer accepts"
 
     -- BIP 371: the leaf hashes of a record "are of the leaves which involve
@@ -3035,7 +3057,9 @@ taprootChecksSpec vectors =
     -- does not read the leaves that the record lists
     it "signs a leaf with the key of a record of that key, whichever leaves the record lists" $ do
       let listing hashes = insertInputTapDerivation leafKey (TapDerivation hashes derivation)
-          signatures f = fmap length . tapScriptSigs . inputAt 0 =<< signPsbt @'Btc (byRecord secretTwo) (onInputs (f . treeFields) withTree)
+          signatures f =
+            fmap length . tapScriptSigs . inputAt 0
+              =<< signPsbt @'Btc (byRecord secretTwo) (onInputs (f . treeFields) withTree)
       signatures (listing [leafHash 0xc0 leaf]) `shouldBe` Right 1
       signatures (listing [leafHash 0xc0 (Script [OP_RETURN])]) `shouldBe` Right 1
       signatures (listing []) `shouldBe` Right 1
@@ -3300,7 +3324,8 @@ coinsSpec =
       $ do
         signPsbt @'Btc signer witnessOnly `shouldBe` Right witnessOnly
         (signatureCounts =<< signPsbt @'Btc signer psbt) `shouldBe` Right [1]
-        (signatureCounts =<< signPsbt @'Btc signer (withInputs [insertWitnessUtxo output (inputAt 0 psbt)] psbt)) `shouldBe` Right [1]
+        (signatureCounts =<< signPsbt @'Btc signer (withInputs [insertWitnessUtxo output (inputAt 0 psbt)] psbt))
+          `shouldBe` Right [1]
 
     it "a signer told to trust witness outputs signs a SegWit version 0 coin known from its witness output only" $
       (signatureCounts =<< signPsbt @'Btc (signer {requirePreviousTx = False}) witnessOnly) `shouldBe` Right [1]
@@ -3322,7 +3347,9 @@ coinsSpec =
     it "a signer signs a Taproot coin known from its witness output only" $ do
       let internal = derivePubKey secretOne
           (taproot, _) = spendingPsbt (forceRight (taprootScriptOutput (TaprootOutput internal Nothing)))
-      (fmap isJust . tapKeySig . inputAt 0 =<< signPsbt @'Btc signer (withInputs (insertInputTapInternalKey internal <$> taproot.inputs) taproot)) `shouldBe` Right True
+      let withKey = withInputs (insertInputTapInternalKey internal <$> taproot.inputs) taproot
+      (fmap isJust . tapKeySig . inputAt 0 =<< signPsbt @'Btc signer withKey)
+        `shouldBe` Right True
 
 {- The fields of version 2, read one by one -}
 

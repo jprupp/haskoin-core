@@ -734,7 +734,9 @@ bytesSpec =
       fmap (.witness) (decode (json "[]") :: Maybe (Tx 'Btc)) `shouldBe` Just []
       fmap (.witness) (decode (json "[[\"6162\"]]") :: Maybe (Tx 'Btc)) `shouldBe` Just [["ab"]]
       (decode (json "[[\"6162\"],[\"6364\"]]") :: Maybe (Tx 'Btc)) `shouldBe` Nothing
-      (decode "{\"version\":1,\"inputs\":[],\"outputs\":[],\"witnessdata\":[[\"6162\"]],\"locktime\":0}" :: Maybe (Tx 'Btc)) `shouldBe` Nothing
+      let bare = "{\"version\":1,\"inputs\":[],\"outputs\":[]," <> "\"witnessdata\":[[\"6162\"]],\"locktime\":0}"
+      (decode bare :: Maybe (Tx 'Btc))
+        `shouldBe` Nothing
 
     -- A stack beyond the inputs is not written, an input that the list
     -- leaves out gets its empty stack, and a list of empty stacks is no
@@ -1066,11 +1068,14 @@ buildSpec =
     -- createrawtransaction builds a transaction
     it "refuses an amount above the 21 million coins that can exist" $ do
       buildAddrTx @'Btc [coinAt 0] [(address, 2100000000000000)] `shouldSatisfy` isRight
-      buildAddrTx @'Btc [coinAt 0] [(address, 2100000000000001)] `shouldBe` Left "buildAddrTx: An amount is above the maximum of 2100000000000000 satoshi"
-      buildAddrTx @'Btc [coinAt 0] [(address, 18446744073709551615)] `shouldBe` Left "buildAddrTx: An amount is above the maximum of 2100000000000000 satoshi"
+      buildAddrTx @'Btc [coinAt 0] [(address, 2100000000000001)]
+        `shouldBe` Left "buildAddrTx: An amount is above the maximum of 2100000000000000 satoshi"
+      buildAddrTx @'Btc [coinAt 0] [(address, 18446744073709551615)]
+        `shouldBe` Left "buildAddrTx: An amount is above the maximum of 2100000000000000 satoshi"
 
     it "refuses an address of another network" $
-      buildAddrTx @'Bch [coinAt 0] [("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", 1000)] `shouldBe` Left "buildAddrTx: Invalid address bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+      buildAddrTx @'Bch [coinAt 0] [("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", 1000)]
+        `shouldBe` Left "buildAddrTx: Invalid address bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 
 {- Verification -}
 
@@ -1330,7 +1335,8 @@ mergeSpec =
           msScript = either error id (encodeOutput ms)
           op = OutPoint (fromJust (hexToTxHash genesisTxId)) 0
           tx = buildTx [op] [(PayPKHash (fromJust (addressHash160 (pubKeyAddr p1))), 90000)]
-          sigOf k = TxSignature (signHash k.key (either error id (txSigHash @'Btc tx msScript 100000 0 sigHashAll))) sigHashAll
+          sigOf k =
+            TxSignature (signHash k.key (either error id (txSigHash @'Btc tx msScript 100000 0 sigHashAll))) sigHashAll
           count = countMulSig @'Btc tx msScript 100000 Nothing 0 (map (.point) [p1, p2, p3])
       count [sigOf k1, sigOf k3] `shouldBe` 2
       count [sigOf k1, sigOf k2, sigOf k3] `shouldBe` 3
@@ -1869,7 +1875,8 @@ consensusSpec =
       signed <- either fail return (signOn btc twice [sigi, sigi] [k1.key])
       map (B.null . (.script)) signed.inputs `shouldBe` [False, False]
       verifyStdTx @'Btc signed [(PayPKHash h, 100000, Nothing, op)] `shouldBe` False
-      verifyStdTx @'Btc signed [(PayPKHash h, 100000, Nothing, op), (PayPKHash h, 100000, Nothing, op)] `shouldBe` False
+      verifyStdTx @'Btc signed [(PayPKHash h, 100000, Nothing, op), (PayPKHash h, 100000, Nothing, op)]
+        `shouldBe` False
 
     it "refuses a transaction with no inputs and no outputs" $
       verifyStdTx @'Btc (Tx 1 [] [] [] 0) [] `shouldBe` False

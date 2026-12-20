@@ -1114,8 +1114,18 @@ spec = do
          in t.size `shouldBe` fromIntegral (B.length (runPutS (serialize grown)))
     -- an output has an address only where the network has that kind
     forM_
-      [ ("a SegWit output an address on Bitcoin", outputJson btc p2wpkh, p2wpkh, "\"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4\"", ""),
-        ("a SegWit-shaped output no address on Bitcoin Cash", outputJson bch p2wpkh, p2wpkh, "null", ",\"token\":null"),
+      [ ( "a SegWit output an address on Bitcoin",
+          outputJson btc p2wpkh,
+          p2wpkh,
+          "\"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4\"",
+          ""
+        ),
+        ( "a SegWit-shaped output no address on Bitcoin Cash",
+          outputJson bch p2wpkh,
+          p2wpkh,
+          "null",
+          ",\"token\":null"
+        ),
         ("a 256-bit hash lock no address on Bitcoin", outputJson btc hashLock, hashLock, "null", "")
       ]
       $ \(what, outs, script, addr, token) ->

@@ -96,7 +96,9 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
           changed = TokenData category 0 (Just (NFToken MutableCapability "\x03"))
       genesis <-
         sendSigned node [plainCoin one coinbase value sigHashAll] $
-          buildTokenTx @'BchRegTest [coinbase] [(payTo one, 100000, Just minting), (payTo one, value - 110000, Nothing)]
+          buildTokenTx @'BchRegTest
+            [coinbase]
+            [(payTo one, 100000, Just minting), (payTo one, value - 110000, Nothing)]
       mine node
       -- The minting NFT keeps its capability and the fungible tokens, and
       -- makes two NFTs: an immutable one for the second key
@@ -155,7 +157,9 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
           fungible = TokenData coinbase.hash 777 Nothing
       genesis <-
         sendSigned node [plainCoin one coinbase value sigHashAll] $
-          buildTokenTx @'BchRegTest [coinbase] [(payTo one, 100000, Just fungible), (payTo one, value - 110000, Nothing)]
+          buildTokenTx @'BchRegTest
+            [coinbase]
+            [(payTo one, 100000, Just fungible), (payTo one, value - 110000, Nothing)]
       mine node
       let outpoint = OutPoint (txHash genesis) 0
           unsigned = either error id (buildTokenTx @'BchRegTest [outpoint] [(payTo two, 90000, Just fungible)])

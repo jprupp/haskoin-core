@@ -434,7 +434,16 @@ testSubsidy net = go (2 * 50 * 100 * 1000 * 1000) 0
 chainConstantsSpec :: Spec
 chainConstantsSpec = describe "chain parameters of the reference nodes" $ do
   it "halves the subsidy every 210000 blocks, and every 150 on regtest" $ do
-    [btc.halvingInterval, btcTest.halvingInterval, btcTest4.halvingInterval, bch.halvingInterval, bchTest3.halvingInterval, bchTest4.halvingInterval, bchChip.halvingInterval] `shouldBe` replicate 7 210000
+    let intervals =
+          [ btc.halvingInterval,
+            btcTest.halvingInterval,
+            btcTest4.halvingInterval,
+            bch.halvingInterval,
+            bchTest3.halvingInterval,
+            bchTest4.halvingInterval,
+            bchChip.halvingInterval
+          ]
+    intervals `shouldBe` replicate 7 210000
     [btcRegTest.halvingInterval, bchRegTest.halvingInterval] `shouldBe` [150, 150]
   it "pays 50 coins before block 210000 and 25 from it" $ do
     plainSubsidy btc 209999 `shouldBe` 5000000000

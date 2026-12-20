@@ -887,7 +887,8 @@ spec = do
       verdict (spendWith [sign k3, "", sign k1]) `shouldBe` [InputVerified]
       verdict (spendWith ["", sign k2, sign k1]) `shouldBe` [InputVerified]
       let lastTwo = spendWith [sign k3, sign k2, ""]
-      verifyStdInput @'Btc lastTwo [(either error id (taprootScriptOutput tree), value, Nothing, coin)] 0 `shouldBe` True
+      verifyStdInput @'Btc lastTwo [(either error id (taprootScriptOutput tree), value, Nothing, coin)] 0
+        `shouldBe` True
     it "does not verify one signature, three, a signature of another key, or one of other outputs" $ do
       verdict (spendWith ["", "", sign k1]) `shouldBe` [InputUndecided]
       verdict (spendWith [sign k3, sign k2, sign k1]) `shouldBe` [InputUndecided]

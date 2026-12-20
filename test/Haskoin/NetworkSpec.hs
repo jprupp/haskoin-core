@@ -532,7 +532,8 @@ witnessFormatSpec = describe "transaction format per network" $ do
             <> "0101ab"
             <> "00000000"
   it "reads a transaction in the old format only on a network without SegWit" $ do
-    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx @'Btc) witnessTx) `shouldBe` Right (1, [[hex "ab"]])
+    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx @'Btc) witnessTx)
+      `shouldBe` Right (1, [[hex "ab"]])
     fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx @'Bch) witnessTx) `shouldBe` Right (0, [])
   it "reads an empty witness item as an empty byte string" $
     -- one input with a witness stack of three empty items

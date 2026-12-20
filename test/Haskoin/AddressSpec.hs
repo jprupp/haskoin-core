@@ -290,7 +290,8 @@ spec = do
       addrToBech32 (p2wpkh :: Address 'Btc) `shouldBe` Just "bc1qw6syq5aa5z5ghkj3w7ux59wrk204txrn9k4rmm"
       addrToBech32 (p2pkh :: Address 'Btc) `shouldBe` Nothing
     it "addrToCash encodes on Bitcoin Cash networks only" $ do
-      Just (addrToCash (p2pkh :: Address 'Bch)) `shouldBe` Just "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
+      Just (addrToCash (p2pkh :: Address 'Bch))
+        `shouldBe` Just "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
   describe "textToAddr" $ do
     it "decodes every form that addrToText encodes" $
       forM_ textTable $ \(Row net a txt) ->
@@ -531,7 +532,9 @@ spec = do
       forM_ scriptTable $ \(Row net a hex) ->
         assertEqual (T.unpack hex) (Right a) (scriptAddrOn net (fromJust (decodeHex hex)))
     it "scriptToAddress works on the script AST" $
-      (scriptASTAddrOn btc =<< runGetS deserialize (fromJust (decodeHex "76a91476a04053bda0a88bda5177b86a15c3b29f55987388ac")))
+      ( scriptASTAddrOn btc
+          =<< runGetS deserialize (fromJust (decodeHex ("76a91476a04053bda0a88bda5177b8" <> "6a15c3b29f55987388ac")))
+      )
         `shouldBe` Right p2pkh
     it "has no address for a pay-to-public-key script" $
       scriptAddrOn btc (fromJust (decodeHex p2pkScript))

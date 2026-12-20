@@ -569,20 +569,24 @@ spec = do
     -- tests of 'taprootSigHash' above state the digests of their signatures.
     it "refuses the key path spend with an annex, which nodes do not relay" $ do
       let tx = txOf keyPathAnnexTx
-      verifyStdTx @'Btc tx (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
+      verifyStdTx @'Btc tx (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04")
+        `shouldBe` False
     it "refuses the script path spend of a single key leaf with an annex, which nodes do not relay" $ do
       let tx = txOf scriptPathAnnexTx
-      verifyStdTx @'Btc tx (coinOfTx tx "5120a354b6c111a5f8339fd8ea5bc6147f8ca829029188e4d3f7622751417328be18") `shouldBe` False
+      verifyStdTx @'Btc tx (coinOfTx tx "5120a354b6c111a5f8339fd8ea5bc6147f8ca829029188e4d3f7622751417328be18")
+        `shouldBe` False
     -- The witness holds a valid signature of the leaf key over the leaf
     -- "<key> OP_CHECKSIG", and a control block that names the same key as
     -- internal key. The coin's output key does not commit to that leaf.
     it "refuses a script path spend whose leaf the output key of the coin does not commit to" $ do
       let tx = txOf uncommittedLeafTx
-      verifyStdTx @'Btc tx (coinOfTx tx "5120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d21") `shouldBe` False
+      verifyStdTx @'Btc tx (coinOfTx tx "5120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d21")
+        `shouldBe` False
     it "refuses a Taproot input that has an input script" $ do
       let tx = txOf keyPathAnnexTx
           withScript = tx {C.inputs = [TxIn i.outpoint "\x51" i.sequence | i <- tx.inputs]} :: Tx 'Btc
-      verifyStdTx @'Btc withScript (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
+      verifyStdTx @'Btc withScript (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04")
+        `shouldBe` False
 
     -- BIP 342 defines the rules of leaf version 0xc0 only. A leaf of another
     -- version is not a Tapscript, so its key check is not something this
@@ -830,7 +834,10 @@ sharedHashesCostSpec =
           `shouldReturn` Just True
 
       it "judgeInputs says of every input of the signed transaction that it is verified" $
-        answers (sizeOf signed) (judgeInputs @'Btc signed (replicate count (Just coin))) (replicate count InputVerified)
+        answers
+          (sizeOf signed)
+          (judgeInputs @'Btc signed (replicate count (Just coin)))
+          (replicate count InputVerified)
           `shouldReturn` Just True
 
       it "signPsbt adds a key path signature of 64 bytes to every input" $ do

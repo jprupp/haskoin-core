@@ -368,16 +368,17 @@ flipCase = T.map flipLetter
 -- any network.
 testKeyIOInvalidVector :: [Text] -> Assertion
 testKeyIOInvalidVector [string] =
-  forM_ [someNetwork btc, someNetwork btcTest, someNetwork btcTest4, someNetwork btcRegTest] $ \sn -> withNetwork sn $ \p -> do
-    let net = networkOf p
-    assertEqual
-      (show string <> " is not an address on " <> net.name)
-      Nothing
-      (const () <$> addrOn p string)
-    assertEqual
-      (show string <> " is not a private key on " <> net.name)
-      Nothing
-      (fromWif net string)
+  forM_ [someNetwork btc, someNetwork btcTest, someNetwork btcTest4, someNetwork btcRegTest] $ \sn ->
+    withNetwork sn $ \p -> do
+      let net = networkOf p
+      assertEqual
+        (show string <> " is not an address on " <> net.name)
+        Nothing
+        (const () <$> addrOn p string)
+      assertEqual
+        (show string <> " is not a private key on " <> net.name)
+        Nothing
+        (fromWif net string)
 testKeyIOInvalidVector _ = assertFailure "Invalid test vector"
 
 -- | The address that a text stands for on a network.

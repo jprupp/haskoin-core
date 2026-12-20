@@ -380,7 +380,10 @@ getBinfoBlock =
       "A block"
       ( path "blockchain/rawblock"
           *> ( BinfoBlockRequest
-                 <$> explained D.binfoBlockIdDoc (\c -> capture "block" c (.block)) (binfoBlockIdWithExample (Proxy @n))
+                 <$> explained
+                   D.binfoBlockIdDoc
+                   (\c -> capture "block" c (.block))
+                   (binfoBlockIdWithExample (Proxy @n))
                  <*> hexRequest (.hex)
                  <*> txidIndexRequest (.txidIndex)
              )

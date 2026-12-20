@@ -150,7 +150,8 @@ subsidySpec = describe "the subsidy of a block" $ do
     length used `shouldBe` 141
     forM_ used $ \(row@(Row _ chunks h tick interval subsidy), a) -> do
       withEra chunks $ \net ->
-        (row, blockTicks net a h, blockInterval net a h, blockSubsidy net a h) `shouldBe` (row, tick, interval, subsidy)
+        (row, blockTicks net a h, blockInterval net a h, blockSubsidy net a h)
+          `shouldBe` (row, tick, interval, subsidy)
   it "makes the totals of the vectors, era by era, before and after a switch at block 1,000,000" $ do
     totals <- readTestFileParser totalRows "faster_blocks_subsidy.json"
     eras <- readTestFileParser eraRows "faster_blocks_subsidy.json"

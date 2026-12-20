@@ -992,7 +992,13 @@ sharedHashes tx = eitherToMaybe . taprootTxHashes tx
 --
 -- 'True' is still no promise that nodes relay the transaction: see
 -- 'verifyStdTx'.
-verifyStdInput :: forall n. (KnownNetwork n) => Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Int -> Bool
+verifyStdInput ::
+  forall n.
+  (KnownNetwork n) =>
+  Tx n ->
+  [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] ->
+  Int ->
+  Bool
 verifyStdInput tx coins = verifyInput (spentCoins tx coins)
 
 -- | 'verifyStdInput' on coins that are looked up already

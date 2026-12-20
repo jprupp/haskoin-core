@@ -202,9 +202,9 @@ fit where one of Bitcoin is expected, and the compiler says so.
 
 A function that needs what the chain decides (the prefixes of addresses, SegWit, the fork id) has the constraint
 `KnownNetwork n`. It takes no network argument: you choose `n` with a type application, as in
-`textToAddr @'Btc text`, or by the type of a value you pass it, such as a `Tx 'Btc`. `addrToText` therefore always gives
-a text. A function that makes a SegWit address, such as `xPubWitnessAddr`, needs a chain with SegWit, and does not
-compile for `'Bch`.
+`textToAddr @'Btc text`, or by the type of a value you pass it, such as a `Tx 'Btc`. `addrToText` therefore always
+gives a text. A function that makes a SegWit address, such as `xPubWitnessAddr`, needs a chain with SegWit, and
+does not compile for `'Bch`.
 
 A `Network n` is a record of the parameters of one chain. `network @'Btc` gives it, and so does a value such as `btc`.
 You can read it and cannot change it (see [Record fields](#record-fields)); the one setting is
@@ -910,8 +910,8 @@ haskell-dev docs                                # build the documentation and ch
 run the test again alone with `--seed` and `--match` on its path.
 
 A property of the tests runs 10 random cases, not the 100 of QuickCheck (`test/SpecHook.hs`), and a behaviour
-that depends on the network runs on one network of each chain, `'Btc` and `'Bch` (`test/Chains.hs`). The tests state the
-edges as examples: the boundaries, each kind of value with code of its own, the vectors of the specifications and
+that depends on the network runs on one network of each chain, `'Btc` and `'Bch` (`test/Chains.hs`). The tests state
+the edges as examples: the boundaries, each kind of value with code of its own, the vectors of the specifications and
 of the reference nodes, which are in `data/`. The tests use [hspec](https://hspec.github.io/). When you add a
 kind of value to a generator of `Haskoin.Util.Arbitrary`, add it to the list in
 `test/Haskoin/Util/ArbitrarySpec.hs`.

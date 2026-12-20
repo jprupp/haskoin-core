@@ -636,7 +636,14 @@ makeSignature = makeSignatureWith . txSigHashes
 -- | 'makeSignature' for the transaction of the 'TxSigHashes', from the
 -- hashes that the digests of its inputs share. It gives the signature that
 -- 'makeSignature' gives, and fails as it does.
-makeSignatureWith :: forall n. (KnownNetwork n) => TxSigHashes n -> Int -> SigInput -> PrivateKey -> Either String TxSignature
+makeSignatureWith ::
+  forall n.
+  (KnownNetwork n) =>
+  TxSigHashes n ->
+  Int ->
+  SigInput ->
+  PrivateKey ->
+  Either String TxSignature
 makeSignatureWith hashes i (SigInput so val tokens _ sh rdmM) key = do
   when (isSegwit so && not net.segWit) $
     Left "makeSignature: this network has no SegWit"
