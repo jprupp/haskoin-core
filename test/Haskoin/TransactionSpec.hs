@@ -743,12 +743,13 @@ cashWitnessSpec =
       let out = "e803000000000000" <> "00"
           twoOutputs = "01000000" <> "00" <> "02" <> out <> out <> "00000000"
       parseTxOn @'Bch ("01000000" <> "00" <> "00" <> "00000000") `shouldBe` Right (Tx 1 [] [] [] noLockTime)
-      parseTxOn @'Bch twoOutputs `shouldBe` Right (Tx 1 [] [TxOut 1000 "", TxOut 1000 ""] [] noLockTime)
+      parseTxOn @'Bch twoOutputs
+        `shouldBe` Right (Tx 1 [] [TxOut (Satoshi 1000) "", TxOut (Satoshi 1000) ""] [] noLockTime)
       parseTx twoOutputs `shouldSatisfy` either ("Unknown transaction optional data" `isInfixOf`) (const False)
 
     it "decodeTx refuses a transaction with no inputs and one output, and names the function that reads it" $ do
-      let noInput =
-            Tx 2 [] [TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")] [] noLockTime :: Tx 'Bch
+      let script = hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"
+          noInput = Tx 2 [] [TxOut (Satoshi 1000) script] [] noLockTime :: Tx 'Bch
           bytes = encodeTx noInput
       decodeTx @'Bch bytes `shouldSatisfy` either ("decodeLegacyTx" `isInfixOf`) (const False)
       decodeTx @'Bch bytes `shouldSatisfy` either (not . isPrefixOf "Read in the extended format") (const False)

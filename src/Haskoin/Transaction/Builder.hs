@@ -596,12 +596,12 @@ buildTokenTx ops rcpts = do
 --
 -- Example: P2WPKH
 --
--- > sigIn = SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing
+-- > sigIn = SigInput (PayWitnessPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing
 -- > signedTx = signTx (unsignedTx :: Tx 'Btc) [sigIn] [key]
 --
 -- Example: P2SH-P2WSH multisig
 --
--- > sigIn = SigInput (PayWitnessScriptHash h) 100000 Nothing op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
+-- > sigIn = SigInput (PayWitnessScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
 -- > signedTx = signNestedWitnessTx (unsignedTx :: Tx 'Btc) [sigIn] [k1,k3]
 signTx ::
   (KnownNetwork n) =>
