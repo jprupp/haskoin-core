@@ -30,6 +30,7 @@ module Haskoin.Transaction.Common
     TxOut (..),
     OutPoint (..),
     TxHash (..),
+    WTxHash (..),
     WitnessData,
     WitnessStack,
     WitnessStackItem,
@@ -39,6 +40,8 @@ module Haskoin.Transaction.Common
     txVirtualSize,
     hexToTxHash,
     txHashToHex,
+    hexToWTxHash,
+    wtxHashToHex,
     nosigTxHash,
     hasWitness,
     decodeTx,
@@ -76,10 +79,11 @@ import Haskoin.Util.Direct (decodeDirect, encodeDirect, getDirect, putDirect, si
 import Haskoin.Util.Helpers
 import Text.Read as R
 
--- | A hash that identifies a transaction: the transaction id of 'txHash',
--- which leaves the witness out, or the witness transaction id of
--- 'txWitnessHash', which includes it. Shown in hex with the bytes reversed,
--- as block explorers and Bitcoin Core show it.
+-- | The transaction id of 'txHash': the hash of a transaction without its
+-- witness, which outpoints, blocks and the API use to name a transaction.
+-- Shown in hex with the bytes reversed, as block explorers and Bitcoin Core
+-- show it. The witness transaction id is a t'WTxHash', so the two cannot be
+-- mixed up.
 newtype TxHash = TxHash {get :: Hash256}
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
@@ -119,6 +123,64 @@ instance FromJSON TxHash where
 instance ToJSON TxHash where
   toJSON = A.String . txHashToHex
   toEncoding (TxHash h) = hexEncodingReversed h.get
+
+-- | The witness transaction id of BIP 141, from 'txWitnessHash': the hash of
+-- a transaction with its witness. It has its own type because it names the
+-- same transaction as its t'TxHash' but is a different value whenever the
+-- transaction has a witness: a lookup by the wrong one finds nothing, and
+-- the compiler now refuses it. Its binary, JSON and text forms are those of
+-- t'TxHash': 32 bytes, and hex with the bytes reversed, as @wtxid@ is shown
+-- by Bitcoin Core. Where both are the same hash (a transaction without
+-- witness), compare their fields @get@.
+newtype WTxHash = WTxHash {get :: Hash256}
+  deriving (Eq, Ord, Generic)
+  deriving newtype (Hashable, NFData)
+
+instance Serial WTxHash where
+  serialize (WTxHash h) = serialize h
+  {-# INLINE serialize #-}
+  deserialize = WTxHash <$> deserialize
+  {-# INLINE deserialize #-}
+
+instance Serialize WTxHash where
+  put = serialize
+  get = deserialize
+
+instance Binary WTxHash where
+  put = serialize
+  get = deserialize
+
+instance Show WTxHash where
+  showsPrec _ = shows . wtxHashToHex
+
+instance Read WTxHash where
+  readPrec = do
+    R.String str <- R.lexP
+    maybe R.pfail return $ hexToWTxHash $ cs str
+
+instance IsString WTxHash where
+  fromString s =
+    let e = error "Could not read witness transaction hash from hex string"
+     in fromMaybe e $ hexToWTxHash $ cs s
+
+instance FromJSON WTxHash where
+  parseJSON =
+    withText "wtxid" $
+      maybe mzero return . hexToWTxHash
+
+instance ToJSON WTxHash where
+  toJSON = A.String . wtxHashToHex
+  toEncoding (WTxHash h) = hexEncodingReversed h.get
+
+-- | Convert a witness transaction id to hex, reversing bytes, as
+-- 'txHashToHex' does.
+wtxHashToHex :: WTxHash -> Text
+wtxHashToHex (WTxHash h) = encodeHexReversed h.get
+
+-- | Read a witness transaction id from hex, reversing bytes, as
+-- 'hexToTxHash' does: exactly 32 bytes.
+hexToWTxHash :: Text -> Maybe WTxHash
+hexToWTxHash hex = (\(TxHash h) -> WTxHash h) <$> hexToTxHash hex
 
 -- | Hash of the transaction with every input script and the whole witness
 -- removed, so that it is the same before and after signing, whether the
@@ -228,10 +290,10 @@ txHash :: Tx n -> TxHash
 txHash tx = TxHash (doubleSHA256 (encodeDirect (putLegacyTx tx)))
 
 -- | The witness transaction id of BIP 141: the hash of the transaction with
--- its witness. It is the same as 'txHash' when the transaction has no
--- witness, as @GetWitnessHash@ gives it in Bitcoin Core.
-txWitnessHash :: Tx n -> TxHash
-txWitnessHash tx = TxHash (doubleSHA256 (encodeDirect (serialize tx)))
+-- its witness, as @GetWitnessHash@ gives it in Bitcoin Core. When the
+-- transaction has no witness, its field @get@ is that of 'txHash'.
+txWitnessHash :: Tx n -> WTxHash
+txWitnessHash tx = WTxHash (doubleSHA256 (encodeDirect (serialize tx)))
 
 -- | The weight of the transaction in weight units, as BIP 141 defines it:
 -- three times the size without the witness, plus the size with it. The

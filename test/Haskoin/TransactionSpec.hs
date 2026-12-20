@@ -18,6 +18,7 @@ import Control.Exception (evaluate)
 import Control.Monad (forM_, guard)
 import Data.Aeson (Value (Object), decode, eitherDecode, encode, toJSON, withObject, (.:))
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Binary qualified as Bin
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytes.Get
@@ -29,6 +30,7 @@ import Data.Hashable (hash)
 import Data.List (find, inits, isInfixOf, isPrefixOf, nub, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
+import Data.Serialize qualified as S
 import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.String.Conversions
@@ -56,6 +58,7 @@ identityTests =
   def
     { readTests =
         [ ReadBox arbitraryTxHash,
+          ReadBox arbitraryWTxHash,
           ReadBox $ arbitraryTx @'Btc,
           ReadBox $ arbitraryTxIn btc,
           ReadBox $ arbitraryTxOut btc,
@@ -63,6 +66,7 @@ identityTests =
         ],
       jsonTests =
         [ JsonBox arbitraryTxHash,
+          JsonBox arbitraryWTxHash,
           JsonBox $ arbitraryTx @'Btc,
           JsonBox $ arbitraryWitnessTx @'Btc,
           JsonBox $ arbitraryLegacyTx @'Btc,
@@ -72,6 +76,7 @@ identityTests =
         ],
       serialTests =
         [ SerialBox arbitraryTxHash,
+          SerialBox arbitraryWTxHash,
           SerialBox $ arbitraryTx @'Btc,
           SerialBox $ arbitraryWitnessTx @'Btc,
           SerialBox $ arbitraryLegacyTx @'Btc,
@@ -91,6 +96,28 @@ spec = do
     prop "from string transaction id" $
       forAll arbitraryTxHash $
         \h -> fromString (cs $ txHashToHex h) == h
+    prop "decode and encode wtxid" $
+      forAll arbitraryWTxHash $
+        \h -> hexToWTxHash (wtxHashToHex h) == Just h
+    prop "from string witness transaction id" $
+      forAll arbitraryWTxHash $
+        \h -> fromString (cs $ wtxHashToHex h) == h
+    -- A wtxid has its own type, but the same forms as a txid of the same hash
+    prop "a wtxid is written in binary, JSON, hex, Show and Read as a txid of the same hash is" $
+      forAll arbitraryHash256 $ \h -> do
+        let (t, w) = (TxHash h, WTxHash h)
+        runPutS (serialize w) `shouldBe` runPutS (serialize t)
+        S.encode w `shouldBe` S.encode t
+        Bin.encode w `shouldBe` Bin.encode t
+        encode w `shouldBe` encode t
+        encode (toJSON w) `shouldBe` encode (toJSON t)
+        hash w `shouldBe` hash t
+        wtxHashToHex w `shouldBe` txHashToHex t
+        show w `shouldBe` show t
+        (read (show t) :: WTxHash) `shouldBe` w
+        hexToWTxHash (txHashToHex t) `shouldBe` Just w
+        (runGetS deserialize (runPutS (serialize t)) :: Either String WTxHash) `shouldBe` Right w
+        (decode (encode t) :: Maybe WTxHash) `shouldBe` Just w
     prop "building address tx" $
       onEachChain $ \net -> forAll arbitraryAddress $ \addr ->
         forAll (arbitrarySatoshi net) $ testBuildAddrTx net addr
@@ -586,10 +613,10 @@ idsSpec =
     it "the witness transaction id of the BIP 143 example is the hash of all its bytes, and its id leaves the witness out" $ do
       tx <- either fail return (parseTx bip143SignedTx)
       txHashToHex (txHash tx) `shouldBe` "e8151a2af31c368a35053ddd4bdb285a8595c769a3ad83e0fa02314a602d4609"
-      txHashToHex (txWitnessHash tx) `shouldBe` "c36c38370907df2324d9ce9d149d191192f338b37665a82e78e76a12c909b762"
+      wtxHashToHex (txWitnessHash tx) `shouldBe` "c36c38370907df2324d9ce9d149d191192f338b37665a82e78e76a12c909b762"
 
     it "the witness transaction id of a transaction without witness is its id" $
-      txWitnessHash mainnetGenesisTx `shouldBe` txHash mainnetGenesisTx
+      (txWitnessHash mainnetGenesisTx).get `shouldBe` (txHash mainnetGenesisTx).get
 
     -- The genesis coinbase with its input script removed hashes to
     -- 2a9487e4…78c1, which is neither its id nor the hash of its script
@@ -701,7 +728,7 @@ bytesSpec =
       hasWitness tx {witness = [["x"]]} `shouldBe` True
       encodeHex (runPutS (serialize tx {witness = [[]]})) `shouldBe` legacy
       runGetS deserialize (runPutS (serialize tx {witness = [[]]})) `shouldBe` Right tx
-      txWitnessHash tx {witness = [[]]} `shouldBe` txHash tx
+      (txWitnessHash tx {witness = [[]]}).get `shouldBe` (txHash tx).get
 
     it "write one witness stack per input" $ do
       let legacy = oneInputTx
@@ -717,7 +744,7 @@ bytesSpec =
       let beyond = withWitness tx [[], ["ab"]]
       hasWitness beyond `shouldBe` False
       encodeHex (runPutS (serialize beyond)) `shouldBe` legacy
-      txWitnessHash beyond `shouldBe` txHash tx
+      (txWitnessHash beyond).get `shouldBe` (txHash tx).get
       -- 85 bytes, four weight units each
       txWeight beyond `shouldBe` 340
 
