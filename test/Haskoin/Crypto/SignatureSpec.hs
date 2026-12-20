@@ -1,6 +1,8 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 
 module Haskoin.Crypto.SignatureSpec (spec) where
 
@@ -22,6 +24,7 @@ import Data.Text (Text)
 import Haskoin.Address
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Script
 import Haskoin.Transaction
 import Haskoin.Util
@@ -379,6 +382,7 @@ testBip143p2wpkh =
       \fc024cff9cee5007bae5e6b8c602200b89d60ee2f98aa9a645dad59cd680b4b6\
       \25f343efcd3e7fb70852100ef601890121025476c2e83188368da1ff3e292e7a\
       \cafcdb3566bb0ad253f62fc70f07aeee635711000000"
+    unsignedTx :: Tx 'Btc
     unsignedTx =
       "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541d\
       \b4e4ad969f0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b\
@@ -397,10 +401,10 @@ testBip143p2wpkh =
       (op0, op1) <- case (.outpoint) <$> unsignedTx.inputs of
         [a, b] -> Right (a, b)
         _ -> Left "the transaction does not have two inputs"
-      h <- parsed (addressHash160 =<< pubKeyWitnessAddr (toPubKey key1))
+      h <- parsed (addressHash160 =<< pubKeyWitnessAddr @'Btc (toPubKey key1))
       let sigIn0 = SigInput (PayPK (toPubKey key0)) 625000000 Nothing op0 sigHashAll Nothing
           sigIn1 = SigInput (PayWitnessPKHash h) 600000000 Nothing op1 sigHashAll Nothing
-      signTx btc unsignedTx [sigIn0, sigIn1] [key0, key1]
+      signTx unsignedTx [sigIn0, sigIn1] [key0, key1]
 
 -- Reproduce the P2SH-P2WPKH example from BIP 143
 testBip143p2shp2wpkh :: Assertion
@@ -430,6 +434,7 @@ testBip143p2shp2wpkh =
       \afca15cdf344765d72c1529fb82d3ada2d1802204a980d5e37d0b04f5e1185a0\
       \f97295c383764e9a4b08d8bd1161b33c6719139a012103ad1d8e89212f0b92c7\
       \4d23bb710c00662ad1470198ac48c43f7d6f93a2a2687392040000"
+    unsignedTx :: Tx 'Btc
     unsignedTx =
       "0100000001db6b1b20aa0fd7b23880be2ecbd4a98130974cf4748fb66092ac4d\
       \3ceb1a54770100000000feffffff02b8b4eb0b000000001976a914a457b684d7\
@@ -441,9 +446,9 @@ testBip143p2shp2wpkh =
           secHexKey
             "eb696a065ef48a2192da5b28b694f87544b30fae8327c4510137a922f32c6dcf"
       op0 <- firstOutpoint unsignedTx
-      h <- parsed (addressHash160 =<< pubKeyWitnessAddr (toPubKey key0))
+      h <- parsed (addressHash160 =<< pubKeyWitnessAddr @'Btc (toPubKey key0))
       let sigIn0 = SigInput (PayWitnessPKHash h) 1000000000 Nothing op0 sigHashAll Nothing
-      signNestedWitnessTx btc unsignedTx [sigIn0] [key0]
+      signNestedWitnessTx unsignedTx [sigIn0] [key0]
 
 -- P2WSH multisig example (tested against bitcoin-core 0.19.0.1)
 testP2WSHMulsig :: Assertion
@@ -479,6 +484,7 @@ testP2WSHMulsig =
       \11549e186526e3d10caf6721038ac8aef2dd9cea5e7d66e2f6e23f177a6c21f6\
       \9ea311fa0c85d81badb6b37ceb2103d96d2bfbbc040faaf93491d69e2bfe9695\
       \e2d8e007a7f26db96c2ee42db15dc953ae00000000"
+    unsignedTx :: Tx 'Btc
     unsignedTx =
       "0100000001d2e34df5d7ee565208eddd231548916b9b0e99f4f5071f896134a4\
       \48c5fb07bf0100000000ffffffff01f0b9f505000000001976a9143d5a352cab\
@@ -496,7 +502,7 @@ testP2WSHMulsig =
       let rdm = PayMulSig (toPubKey <$> keys) 2
       out <- toP2WSH =<< encodeOutput rdm
       let sigIn = SigInput out 100000000 Nothing op0 sigHashAll (Just rdm)
-      signTx btc unsignedTx [sigIn] (take 2 keys)
+      signTx unsignedTx [sigIn] (take 2 keys)
 
 -- Reproduce the P2SH-P2WSH multisig example from BIP 143
 testBip143p2shp2wpkhMulsig :: Assertion
@@ -566,6 +572,7 @@ testBip143p2shp2wpkhMulsig =
       \9a21cfdf1ed1376e58c5d1f47de74683123987e967a8f42103a6d48b1131e94b\
       \a04d9737d61acdaa1322008af9602b3b14862c07a1789aac162102d8b661b0b3\
       \302ee2f162b09e07a55ad5dfbe673a9f01d9f0c19617681024306b56ae00000000"
+    unsignedTx :: Tx 'Btc
     unsignedTx =
       "010000000136641869ca081e70f394c6948e8af409e18b619df2ed74aa106c1c\
       \a29787b96e0100000000ffffffff0200e9a435000000001976a914389ffce9cd\
@@ -588,7 +595,7 @@ testBip143p2shp2wpkhMulsig =
           sigHashesA = [sigHashAll, sigHashNone, sigHashSingle]
           sigHashesB = setAnyoneCanPay <$> sigHashesA
           sigIns = sigIn <$> (sigHashesA <> sigHashesB)
-          addSig tx (sigIn', key') = signNestedWitnessTx btc tx [sigIn'] [key']
+          addSig tx (sigIn', key') = signNestedWitnessTx tx [sigIn'] [key']
       foldM addSig unsignedTx $ zip sigIns keys
 
 -- | A part of a test vector that does not parse is a failure of the test.
@@ -596,7 +603,7 @@ parsed :: Maybe a -> Either String a
 parsed = maybe (Left "a part of the test vector does not parse") Right
 
 -- | The output that the first input of a transaction spends.
-firstOutpoint :: Tx -> Either String OutPoint
+firstOutpoint :: Tx n -> Either String OutPoint
 firstOutpoint tx = case tx.inputs of
   input : _ -> Right input.outpoint
   [] -> Left "the transaction has no input"

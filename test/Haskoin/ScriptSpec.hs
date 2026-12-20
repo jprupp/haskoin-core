@@ -1,7 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 module Haskoin.ScriptSpec (spec) where
 
@@ -53,30 +56,29 @@ identityTests =
         ]
           -- the kinds of outputs and inputs differ by chain, and so the
           -- signature hashes of the fork id
-          <> concat [[ReadBox (arbitraryScriptOutput n), ReadBox (arbitraryScriptInput n)] | n <- chains],
+          <> concat (chains (\n -> [ReadBox (arbitraryScriptOutput n), ReadBox (arbitraryScriptInput n)])),
       jsonTests =
         [ JsonBox arbitraryScript,
           JsonBox arbitraryOutPoint,
           JsonBox arbitrarySigHash
         ]
-          <> concat [[JsonBox (arbitraryScriptOutput n), JsonBox (fst <$> arbitrarySigInput n)] | n <- chains],
-      marshalJsonTests = [MarshalJsonBox (signatureOn n) | n <- chains],
+          <> concat (chains (\n -> [JsonBox (arbitraryScriptOutput n), JsonBox (fst <$> arbitrarySigInput n)])),
+      marshalJsonTests = [MarshalJsonBox (signatureOn btc), MarshalJsonBox (signatureOn bch)],
       serialTests =
         [ SerialBox arbitraryScriptOp,
           SerialBox arbitraryScript
         ]
-          <> [SerialBox (arbitraryScriptOutput n) | n <- chains],
+          <> concat (chains (\n -> [SerialBox (arbitraryScriptOutput n)])),
       marshalTests =
-        concat
-          [ [ MarshalBox (signatureOn n),
-              MarshalBox ((,) n <$> arbitraryScriptInput n)
-            ]
-          | n <- chains
-          ]
+        [ MarshalBox (signatureOn btc),
+          MarshalBox ((,) btc <$> arbitraryScriptInput btc),
+          MarshalBox (signatureOn bch),
+          MarshalBox ((,) bch <$> arbitraryScriptInput bch)
+        ]
     }
 
 -- | A signature of a transaction on a network, with that network.
-signatureOn :: Network -> Gen (Network, TxSignature)
+signatureOn :: Network n -> Gen (Network n, TxSignature)
 signatureOn n = (\(_, _, ts) -> (n, ts)) <$> arbitraryTxSignature n
 
 spec :: Spec
@@ -163,7 +165,7 @@ sigAllPushHex :: Text
 sigAllPushHex = "47" <> sigDerHex <> "01"
 
 -- | The unsigned transaction of the native P2WPKH example of BIP 143.
-bip143Tx :: Tx
+bip143Tx :: Tx n
 bip143Tx =
   "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541db4e4ad969f\
   \0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b1b309fe287d9b2b55d57\
@@ -173,7 +175,7 @@ bip143Tx =
 
 -- | That transaction without its second output, so that its second input
 -- has no output at its index.
-bip143OneOutputTx :: Tx
+bip143OneOutputTx :: Tx n
 bip143OneOutputTx =
   "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541db4e4ad969f\
   \0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b1b309fe287d9b2b55d57\
@@ -373,7 +375,7 @@ opcodeSpec = do
   it "names opcodes as the reference node of each network does" $
     forM_ opNames $ \(op, core, bchn) -> do
       -- one network of each chain: the name reads the fork id of the network
-      forM_ chains $ \net -> do
+      sequence_ $ chains $ \net -> do
         let name = if isJust net.sigHashForkId then bchn else core
         (op, net.name, opName net op) `shouldBe` (op, net.name, name)
   it "shows and reads opcode names" $ do
@@ -721,8 +723,8 @@ outputSpec = do
     it "sorts the keys of the first BIP 67 test vector" $ do
       let unsorted = PayMulSig [bip67Key bip67KeyA, bip67Key bip67KeyB] 2
       encodeHexOutput (sortMulSig unsorted) `shouldBe` Right bip67ScriptHex
-      (addrToText btc <$> payToScriptAddress (sortMulSig unsorted))
-        `shouldBe` Right (Just "39bgKC7RFbpoCRbtD5KEdkYKtNyhpsNa3Z")
+      (addrToText @'Btc <$> payToScriptAddress (sortMulSig unsorted))
+        `shouldBe` Right "39bgKC7RFbpoCRbtD5KEdkYKtNyhpsNa3Z"
     it "leaves any other output unchanged" $
       sortMulSig (PayPKHash gHash) `shouldBe` PayPKHash gHash
     prop "sorts the keys by their serialized bytes" $
@@ -1128,7 +1130,7 @@ txSignatureSpec = do
 
 {- Per-network properties and vectors -}
 
-props :: Network -> Spec
+props :: Network n -> Spec
 props net = do
   standardSpec net
   strictSigSpec net
@@ -1138,7 +1140,7 @@ props net = do
   sigHashSpec net
   txSigHashSpec net
 
-standardSpec :: Network -> Spec
+standardSpec :: Network n -> Spec
 standardSpec net = do
   prop "has decodeOutput . encodeOutput identity" $
     forAll (arbitraryScriptOutput net) $ \so ->
@@ -1167,7 +1169,7 @@ standardSpec net = do
 -- * One vector, about the fork id flag, is not in Bitcoin Core.
 --
 -- So 45 vectors run: 9 valid spends and 36 refusals.
-scriptSpec :: Network -> Spec
+scriptSpec :: Network n -> Spec
 scriptSpec net =
   when (net.name == "btc") $
     it "verifies the 45 standard-template vectors selected from script_tests.json of Bitcoin Core" $ do
@@ -1216,7 +1218,7 @@ scriptSpec net =
         "NONSTRICT"
       ]
 
-forkIdScriptSpec :: Network -> Spec
+forkIdScriptSpec :: Network n -> Spec
 forkIdScriptSpec net =
   when (isJust net.sigHashForkId) $
     it "can verify scripts from forkid_script_tests.json file" $ do
@@ -1246,7 +1248,7 @@ forkIdScriptSpec net =
           "OK" -> valid `shouldBe` True
           _ -> valid `shouldBe` False
 
-creditTx :: ByteString -> Word64 -> Tx
+creditTx :: ByteString -> Word64 -> Tx n
 creditTx scriptPubKey val =
   Tx 1 [txI] [txO] [] 0
   where
@@ -1258,14 +1260,14 @@ creditTx scriptPubKey val =
           sequence = maxBound
         }
 
-spendTx :: ByteString -> Word64 -> ByteString -> Tx
+spendTx :: forall n. ByteString -> Word64 -> ByteString -> Tx n
 spendTx scriptPubKey val scriptSig =
   Tx 1 [txI] [txO] [] 0
   where
     txO = TxOut {value = val, script = B.empty}
     txI =
       TxIn
-        { outpoint = OutPoint (txHash $ creditTx scriptPubKey val) 0,
+        { outpoint = OutPoint (txHash (creditTx scriptPubKey val :: Tx n)) 0,
           script = scriptSig,
           sequence = maxBound
         }
@@ -1284,7 +1286,7 @@ replaceToken str = case readMaybe $ "OP_" <> str of
   Just opcode -> "0x" <> cs (encodeHex $ runPutS $ serialize (opcode :: ScriptOp))
   _ -> str
 
-strictSigSpec :: Network -> Spec
+strictSigSpec :: Network n -> Spec
 strictSigSpec net =
   when (net.name == "btc") $ do
     it "can decode strict signatures" $ do
@@ -1324,7 +1326,7 @@ strictSigSpec net =
 labelsOf :: [Text] -> [Text]
 labelsOf = drop 1 . scanl (\label x -> if isNothing (decodeHex x) then x else label) ""
 
-txSigHashSpec :: Network -> Spec
+txSigHashSpec :: Network n -> Spec
 txSigHashSpec net =
   when (net.name == "btc") $
     it "can produce valid sighashes from sighash.json test vectors" $ do
@@ -1354,7 +1356,7 @@ txSigHashSpec net =
 
 -- | A vector of data/bchn_token_sighash.json: its id, the transaction,
 -- the outputs that its inputs spend, and the index of the input
-data TokenVector = TokenVector Text Tx [TxOut] Int
+data TokenVector = TokenVector Text (Tx 'Bch) [TxOut] Int
 
 -- | The vectors of data/bchn_token_sighash.json. They are the 15 vectors of
 -- src/test/data/vmb_tests/bch_2025_standard/core.signing-serialization.vmb_tests.json
@@ -1403,7 +1405,7 @@ cashTokenVectorSpec = do
   where
     utxosRefused = "txSigHashForkId: SIGHASH_UTXOS needs the coin of every input, which this digest does not have"
 
-txSigHashForkIdSpec :: Network -> Spec
+txSigHashForkIdSpec :: Network n -> Spec
 txSigHashForkIdSpec net =
   when (net.name == "btc") $
     -- The file holds the thirteen digests of the examples of BIP 143. None
@@ -1432,7 +1434,7 @@ txSigHashForkIdSpec net =
         res `shouldSatisfy` isJust
         eitherToMaybe (txSigHashForkId net tx s val i sh) `shouldBe` res
 
-sigHashSpec :: Network -> Spec
+sigHashSpec :: Network n -> Spec
 sigHashSpec net = do
   it "can decodeTxSig . encode a TxSignature" $
     property $
@@ -1458,7 +1460,7 @@ sigHashSpec net = do
 sigHashOne :: Hash256
 sigHashOne = "0100000000000000000000000000000000000000000000000000000000000000"
 
-testSigHashOne :: Network -> Tx -> Script -> Word64 -> Bool -> Property
+testSigHashOne :: Network n -> Tx n -> Script -> Word64 -> Bool -> Property
 testSigHashOne net tx s val acp =
   not (null tx.inputs) ==>
     if length tx.inputs > length tx.outputs
@@ -1488,15 +1490,15 @@ runMulSigVector (a, ops) = assertBool "multisig vector" $ Just a == b
     b = do
       o <- s
       d <- eitherToMaybe $ decodeOutput o
-      addrToText btc =<< eitherToMaybe (payToScriptAddress d)
+      addrToText @'Btc <$> eitherToMaybe (payToScriptAddress d)
 
-sigDecodeMap :: Network -> (Text, Int) -> Spec
+sigDecodeMap :: Network n -> (Text, Int) -> Spec
 sigDecodeMap net (_, i) =
   it ("check signature " ++ show i) func
   where
     func = testSigDecode net $ scriptSigSignatures !! i
 
-testSigDecode :: Network -> Text -> Assertion
+testSigDecode :: Network n -> Text -> Assertion
 testSigDecode net str =
   let bs = fromJust $ decodeHex str
       eitherSig = decodeTxSig net bs

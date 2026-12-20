@@ -1,5 +1,9 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
 
 module Haskoin.Address.CashAddrSpec (spec) where
@@ -17,6 +21,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address
 import Haskoin.Network.Constants
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Util
 import Haskoin.Util.Arbitrary.Util (readTestFileParser)
 import System.Timeout (timeout)
@@ -56,82 +61,58 @@ spec = do
   describe "cashaddr to base58 translation test vectors" $ do
     it "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu" $ do
       let addr =
-            addrToText bch
-              =<< textToAddr btc "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
+            btcToCash "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
       addr
         `shouldBe` Just "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
     it "1KXrWXciRDZUpQwQmuM1DbwsKDLYAYsVLR" $ do
       let addr =
-            addrToText bch
-              =<< textToAddr btc "1KXrWXciRDZUpQwQmuM1DbwsKDLYAYsVLR"
+            btcToCash "1KXrWXciRDZUpQwQmuM1DbwsKDLYAYsVLR"
       addr
         `shouldBe` Just "bitcoincash:qr95sy3j9xwd2ap32xkykttr4cvcu7as4y0qverfuy"
     it "16w1D5WRVKJuZUsSRzdLp9w3YGcgoxDXb" $ do
       let addr =
-            addrToText bch
-              =<< textToAddr btc "16w1D5WRVKJuZUsSRzdLp9w3YGcgoxDXb"
+            btcToCash "16w1D5WRVKJuZUsSRzdLp9w3YGcgoxDXb"
       addr
         `shouldBe` Just "bitcoincash:qqq3728yw0y47sqn6l2na30mcw6zm78dzqre909m2r"
     it "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC" $ do
       let addr =
-            addrToText bch
-              =<< textToAddr btc "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
+            btcToCash "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
       addr
         `shouldBe` Just "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq"
     it "3LDsS579y7sruadqu11beEJoTjdFiFCdX4" $ do
       let addr =
-            addrToText bch
-              =<< textToAddr btc "3LDsS579y7sruadqu11beEJoTjdFiFCdX4"
+            btcToCash "3LDsS579y7sruadqu11beEJoTjdFiFCdX4"
       addr
         `shouldBe` Just "bitcoincash:pr95sy3j9xwd2ap32xkykttr4cvcu7as4yc93ky28e"
     it "31nwvkZwyPdgzjBJZXfDmSWsC4ZLKpYyUw" $ do
       let addr =
-            addrToText bch
-              =<< textToAddr btc "31nwvkZwyPdgzjBJZXfDmSWsC4ZLKpYyUw"
+            btcToCash "31nwvkZwyPdgzjBJZXfDmSWsC4ZLKpYyUw"
       addr
         `shouldBe` Just "bitcoincash:pqq3728yw0y47sqn6l2na30mcw6zm78dzq5ucqzc37"
   describe "base58 to cashaddr translation test vectors" $ do
     it "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a" $ do
       let addr =
-            addrToText btc
-              =<< textToAddr
-                bch
-                "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
+            cashToBtc "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
       addr `shouldBe` Just "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
     it "bitcoincash:qr95sy3j9xwd2ap32xkykttr4cvcu7as4y0qverfuy" $ do
       let addr =
-            addrToText btc
-              =<< textToAddr
-                bch
-                "bitcoincash:qr95sy3j9xwd2ap32xkykttr4cvcu7as4y0qverfuy"
+            cashToBtc "bitcoincash:qr95sy3j9xwd2ap32xkykttr4cvcu7as4y0qverfuy"
       addr `shouldBe` Just "1KXrWXciRDZUpQwQmuM1DbwsKDLYAYsVLR"
     it "bitcoincash:qqq3728yw0y47sqn6l2na30mcw6zm78dzqre909m2r" $ do
       let addr =
-            addrToText btc
-              =<< textToAddr
-                bch
-                "bitcoincash:qqq3728yw0y47sqn6l2na30mcw6zm78dzqre909m2r"
+            cashToBtc "bitcoincash:qqq3728yw0y47sqn6l2na30mcw6zm78dzqre909m2r"
       addr `shouldBe` Just "16w1D5WRVKJuZUsSRzdLp9w3YGcgoxDXb"
     it "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq" $ do
       let addr =
-            addrToText btc
-              =<< textToAddr
-                bch
-                "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq"
+            cashToBtc "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq"
       addr `shouldBe` Just "3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC"
     it "bitcoincash:pr95sy3j9xwd2ap32xkykttr4cvcu7as4yc93ky28e" $ do
       let addr =
-            addrToText btc
-              =<< textToAddr
-                bch
-                "bitcoincash:pr95sy3j9xwd2ap32xkykttr4cvcu7as4yc93ky28e"
+            cashToBtc "bitcoincash:pr95sy3j9xwd2ap32xkykttr4cvcu7as4yc93ky28e"
       addr `shouldBe` Just "3LDsS579y7sruadqu11beEJoTjdFiFCdX4"
     it "bitcoincash:pqq3728yw0y47sqn6l2na30mcw6zm78dzq5ucqzc37" $ do
       let addr =
-            addrToText btc
-              =<< textToAddr
-                bch
-                "bitcoincash:pqq3728yw0y47sqn6l2na30mcw6zm78dzq5ucqzc37"
+            cashToBtc "bitcoincash:pqq3728yw0y47sqn6l2na30mcw6zm78dzq5ucqzc37"
       addr `shouldBe` Just "31nwvkZwyPdgzjBJZXfDmSWsC4ZLKpYyUw"
   describe "cashaddr larger test vectors" $
     forM_ (zip [0 ..] vectors) $ \(i, vec) ->
@@ -297,6 +278,25 @@ spec = do
       encodeVersionByte 16 20 `shouldBe` Nothing
     it "encodeVersionByte rejects a hash size the standard does not allow" $
       encodeVersionByte 0 21 `shouldBe` Nothing
+
+{- Translation between the legacy and the CashAddr text -}
+
+-- | The text of a legacy Bitcoin address as the CashAddr text of the same
+-- hash on Bitcoin Cash.
+btcToCash :: Text -> Maybe Text
+btcToCash t = addrToText @'Bch <$> (sameHash =<< textToAddr @'Btc t)
+
+-- | The legacy Bitcoin text of a CashAddr text of Bitcoin Cash.
+cashToBtc :: Text -> Maybe Text
+cashToBtc t = addrToText @'Btc <$> (sameHash =<< textToAddr @'Bch t)
+
+-- | The address of the same hash on another chain: P2PKH and P2SH are the
+-- kinds that both chains have.
+sameHash :: Address m -> Maybe (Address n)
+sameHash = \case
+  PubKeyAddress h -> Just (PubKeyAddress h)
+  ScriptAddress h -> Just (ScriptAddress h)
+  _ -> Nothing
 
 {- Fixtures -}
 

@@ -196,9 +196,9 @@ spec = do
         (doubleSHA256 (BA.convert bytes :: BA.Bytes)).get `shouldBe` (doubleSHA256 bytes).get
   where
     trailing = "Failed reading: Trailing bytes after transaction\nEmpty call stack\n"
-    stripped :: Tx -> Tx
+    stripped :: Tx n -> Tx n
     stripped (Tx v i o _ l) = Tx v i o [] l
-    scriptsAndItems :: Tx -> [ByteString]
+    scriptsAndItems :: Tx n -> [ByteString]
     scriptsAndItems tx = map (.script) tx.inputs <> map (.script) tx.outputs <> concat tx.witness
 
 -- | Whether the second bytes start in the memory of the first.

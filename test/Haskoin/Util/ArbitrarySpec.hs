@@ -1,4 +1,5 @@
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -163,7 +164,7 @@ inputKind = \case
 
 -- | The kind of an address, named as the kind of its output. A CashAddr of
 -- the types 2 and 3 is token-aware.
-addressKind :: Address -> String
+addressKind :: Address n -> String
 addressKind = \case
   PubKeyAddress {} -> "pay to key hash"
   ScriptAddress {} -> "pay to script hash"
@@ -175,14 +176,14 @@ addressKind = \case
   CashAddress version _ | version `elem` [2, 3] -> "token-aware"
   CashAddress _ _ -> "other CashAddr type"
 
-witnessKind :: Tx -> String
+witnessKind :: Tx n -> String
 witnessKind tx
   | hasWitness tx = "with a witness"
   | otherwise = "without a witness"
 
 -- | The witness list is not the one a read gives: one stack for each input
 -- when the transaction has a witness, and no stack when it has none.
-otherSpelling :: Tx -> Bool
+otherSpelling :: Tx n -> Bool
 otherSpelling tx
   | hasWitness tx = length tx.witness /= length tx.inputs
   | otherwise = not (null tx.witness)

@@ -251,9 +251,26 @@ test-suite spec
   main-is: Spec.hs
   other-modules:
       Chains
+      Haskoin.Address.Bech32Spec
+      Haskoin.Address.CashAddrSpec
       Haskoin.AddressSpec
+      Haskoin.BlockSpec
+      Haskoin.Crypto.Hash.KernelSpec
+      Haskoin.Crypto.HashSpec
+      Haskoin.Crypto.Keys.ExtendedSpec
+      Haskoin.Crypto.Keys.MnemonicSpec
+      Haskoin.Crypto.Keys.Slip39Spec
+      Haskoin.Crypto.KeysSpec
+      Haskoin.Crypto.SignatureSpec
+      Haskoin.Network.TicksSpec
       Haskoin.NetworkSpec
+      Haskoin.Script.CashTokenSpec
+      Haskoin.ScriptSpec
       Haskoin.TransactionSpec
+      Haskoin.Util.Arbitrary.UtilSpec
+      Haskoin.Util.ArbitrarySpec
+      Haskoin.Util.DirectSpec
+      Haskoin.UtilSpec
       SpecHook
   hs-source-dirs:
       test

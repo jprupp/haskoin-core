@@ -1,7 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
 
 module Haskoin.Crypto.KeysSpec (spec) where
@@ -27,7 +30,7 @@ import Data.Text qualified as T
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Net (..), Network (..))
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
@@ -274,7 +277,7 @@ secKey1 = "0000000000000000000000000000000000000000000000000000000000000001"
 -- | Bitcoin with the prefix 00 for a secret key, which no network of the
 -- library has. The leading zero bytes of a WIF then make its text short
 -- enough to pass the bound of 52 characters with a payload of 34 bytes.
-zeroPrefixNet :: Network
+zeroPrefixNet :: Network 'Btc
 zeroPrefixNet = btc {secretPrefix = 0x00}
 
 -- | Public keys of the secret keys 1 and 2, that is G and 2G.
@@ -302,7 +305,29 @@ testMiniKey =
 -- | One valid vector: a string, the bytes it stands for and its chain. For a
 -- private key the bytes are the secret, for an address the output script.
 testKeyIOValidVector :: (Text, Text, A.Value) -> Assertion
-testKeyIOValidVector (string, payload, metadata)
+testKeyIOValidVector (string, payload, metadata) =
+  withNetwork chainNet $ \p -> checkKeyIOValid p string payload metadata
+  where
+    chainNet =
+      fromMaybe (error "no such network") . netByName $
+        case metadata ^?! key "chain" . _String of
+          "main" -> "btc"
+          "testnet4" -> "btctest4"
+          "regtest" -> "btcreg"
+          -- This library has no signet. Signet writes keys and addresses as
+          -- testnet3 does: the same version bytes and the prefix "tb"
+          "signet" -> "btctest"
+          chain -> error ("Unknown chain in key_io_valid.json: " <> cs chain)
+
+checkKeyIOValid ::
+  forall n proxy.
+  (KnownNetwork n) =>
+  proxy n ->
+  Text ->
+  Text ->
+  A.Value ->
+  Assertion
+checkKeyIOValid p string payload metadata
   | isPrivkey = do
       let compressed = metadata ^?! key "isCompressed" . _Bool
           secret = fromMaybe (error "bad secret in the vector file") (secKey (hex payload))
@@ -317,38 +342,30 @@ testKeyIOValidVector (string, payload, metadata)
       assertEqual
         ("the WIF " <> cs string <> " is not an address")
         Nothing
-        (textToAddr net string)
+        (textToAddr string :: Maybe (Address n))
   | otherwise = do
       assertEqual
         ("the address " <> cs string <> " pays to the script")
         (Just payload)
-        (encodeHex <$> (addressToScriptBS =<< textToAddr net string))
+        (encodeHex <$> (addressToScriptBS =<< (textToAddr string :: Maybe (Address n))))
       assertEqual
         ("the script is written as the address " <> cs string)
         (Just string)
-        (addrToText net =<< eitherToMaybe (scriptToAddressBS net (hex payload)))
+        (addrToText @n <$> eitherToMaybe (scriptToAddressBS (hex payload)))
       -- With the case of every letter flipped, a Bech32 address reads the
       -- same and a Base58 address does not read
       assertEqual
         ("the address " <> cs string <> " with its case flipped")
         (if tryCaseFlip then Just payload else Nothing)
-        (encodeHex <$> (addressToScriptBS =<< textToAddr net (flipCase string)))
+        (encodeHex <$> (addressToScriptBS =<< (textToAddr (flipCase string) :: Maybe (Address n))))
       assertEqual
         ("the address " <> cs string <> " is not a private key")
         Nothing
         (fromWif net string)
   where
+    net = networkOf p
     isPrivkey = metadata ^?! key "isPrivkey" . _Bool
     tryCaseFlip = fromMaybe False (metadata ^? key "tryCaseFlip" . _Bool)
-    net =
-      case metadata ^?! key "chain" . _String of
-        "main" -> btc
-        "testnet4" -> btcTest4
-        "regtest" -> btcRegTest
-        -- This library has no signet. Signet writes keys and addresses as
-        -- testnet3 does: the same version bytes and the prefix "tb"
-        "signet" -> btcTest
-        chain -> error ("Unknown chain in key_io_valid.json: " <> cs chain)
 
 -- | Upper-case letters become lower-case and the reverse.
 flipCase :: Text -> Text
@@ -363,16 +380,21 @@ flipCase = T.map flipLetter
 -- any network.
 testKeyIOInvalidVector :: [Text] -> Assertion
 testKeyIOInvalidVector [string] =
-  forM_ [btc, btcTest, btcTest4, btcRegTest] $ \net -> do
+  forM_ [someNetwork btc, someNetwork btcTest, someNetwork btcTest4, someNetwork btcRegTest] $ \sn -> withNetwork sn $ \p -> do
+    let net = networkOf p
     assertEqual
       (show string <> " is not an address on " <> net.name)
       Nothing
-      (textToAddr net string)
+      (const () <$> addrOn p string)
     assertEqual
       (show string <> " is not a private key on " <> net.name)
       Nothing
       (fromWif net string)
 testKeyIOInvalidVector _ = assertFailure "Invalid test vector"
+
+-- | The address that a text stands for on a network.
+addrOn :: (KnownNetwork n) => proxy n -> Text -> Maybe (Address n)
+addrOn _ = textToAddr
 
 -- Test vectors from:
 -- https://github.com/bitcoin/bitcoin/blob/master/src/test/key_tests.cpp
@@ -401,10 +423,10 @@ testKeyCompressed = do
 
 testMatchingAddress :: Assertion
 testMatchingAddress = do
-  assertEqual "Key 1" (Just addr1) $ addrToText btc (pubKeyAddr pub1)
-  assertEqual "Key 2" (Just addr2) $ addrToText btc (pubKeyAddr pub2)
-  assertEqual "Key 1C" (Just addr1C) $ addrToText btc (pubKeyAddr pub1C)
-  assertEqual "Key 2C" (Just addr2C) $ addrToText btc (pubKeyAddr pub2C)
+  assertEqual "Key 1" addr1 $ addrToText @'Btc (pubKeyAddr pub1)
+  assertEqual "Key 2" addr2 $ addrToText @'Btc (pubKeyAddr pub2)
+  assertEqual "Key 1C" addr1C $ addrToText @'Btc (pubKeyAddr pub1C)
+  assertEqual "Key 2C" addr2C $ addrToText @'Btc (pubKeyAddr pub2C)
 
 testSigs :: Assertion
 testSigs = forM_ sigMsg $ testSignature . doubleSHA256
