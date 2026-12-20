@@ -1,7 +1,10 @@
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE DerivingStrategies #-}
+{-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
@@ -65,6 +68,7 @@
 module Haskoin.Script.CashToken
   ( -- * Tokens
     TokenData (..),
+    TokenAmount (..),
     NFToken (..),
     TokenCapability (..),
     validTokenData,
@@ -102,10 +106,12 @@ import Data.Bytes.Serial (Serial (..))
 import Data.Char (isDigit, ord)
 import Data.Hashable (Hashable)
 import Data.Maybe (isJust)
+import Data.Monoid (Sum (..))
 import Data.Scientific (toBoundedInteger)
 import Data.Serialize (Serialize (..))
 import Data.Serialize qualified as S
 import Data.Text qualified as T
+import Text.Read (readPrec)
 import Data.Word (Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Network.Common (VarInt (VarInt), putVarInt)
@@ -143,22 +149,42 @@ data TokenData = TokenData
     -- it. It is shown in reverse byte order, as a transaction id.
     category :: !TxHash,
     -- | Fungible tokens. Zero when there are none.
-    amount :: !Word64,
+    amount :: !TokenAmount,
     -- | Non-fungible token, if any.
     nft :: !(Maybe NFToken)
   }
   deriving (Eq, Ord, Show, Read, Generic, Hashable, NFData)
 
+-- | A number of fungible tokens of one category (CashTokens). A type of its
+-- own, apart from t'Haskoin.Transaction.Common.Satoshi', because the tokens
+-- of an output and the satoshi it holds are separate quantities that must
+-- never be added or compared.
+--
+-- The raw number is the field @get@. 'Show' and 'Read' are the bare number;
+-- the JSON form of t'TokenData' writes it as a string. Amounts compare with
+-- 'Ord' and add with '<>', which wraps around past 2^64 - 1 like a
+-- 'Word64'; only amounts of one category mean anything added together.
+newtype TokenAmount = TokenAmount {get :: Word64}
+  deriving (Eq, Ord, Generic)
+  deriving newtype (Hashable, NFData)
+  deriving (Semigroup, Monoid) via (Sum Word64)
+
+instance Show TokenAmount where
+  showsPrec d a = showsPrec d a.get
+
+instance Read TokenAmount where
+  readPrec = TokenAmount <$> readPrec
+
 -- | The largest fungible amount an output can hold, the largest signed
 -- 64-bit integer. It is also the largest supply a category can have.
-maxTokenAmount :: Word64
-maxTokenAmount = 0x7fffffffffffffff
+maxTokenAmount :: TokenAmount
+maxTokenAmount = TokenAmount 0x7fffffffffffffff
 
 -- | A t'TokenData' holds at least one token, and no more than
 -- 'maxTokenAmount' fungible ones.
 validTokenData :: TokenData -> Bool
 validTokenData t =
-  t.amount <= maxTokenAmount && (t.amount > 0 || isJust t.nft)
+  t.amount <= maxTokenAmount && (t.amount.get > 0 || isJust t.nft)
 
 -- | The first byte of the script field of an output that holds tokens,
 -- @PREFIX_TOKEN@ in the specification.
@@ -215,13 +241,13 @@ instance Serial TokenData where
     unless (B.null commitment) $ do
       putVarInt (B.length commitment)
       putByteString commitment
-    when (t.amount > 0) $ putVarInt t.amount
+    when (t.amount.get > 0) $ putVarInt t.amount.get
     where
       commitment = maybe B.empty (.commitment) t.nft
       flags =
         bit (not (B.null commitment)) commitmentBit
           .|. bit (isJust t.nft) nftBit
-          .|. bit (t.amount > 0) amountBit
+          .|. bit (t.amount.get > 0) amountBit
           .|. maybe 0 (fromIntegral . fromEnum . (.capability)) t.nft
       bit c b = if c then b else 0
 
@@ -257,9 +283,9 @@ instance Serial TokenData where
         then do
           VarInt n <- deserialize
           when (n == 0) $ invalid "amount must be greater than 0"
-          when (n > maxTokenAmount) $ invalid "amount is too large"
-          return n
-        else return 0
+          when (n > maxTokenAmount.get) $ invalid "amount is too large"
+          return (TokenAmount n)
+        else return (TokenAmount 0)
     let nft
           | hasNft = Just NFToken {capability, commitment}
           | otherwise = Nothing
@@ -329,13 +355,13 @@ instance ToJSON TokenData where
   toJSON t =
     object $
       [ "category" .= txHashToHex t.category,
-        "amount" .= show t.amount
+        "amount" .= show t.amount.get
       ]
         <> maybe [] (\n -> ["nft" .= n]) t.nft
   toEncoding t =
     pairs $
       "category" .= txHashToHex t.category
-        <> "amount" .= show t.amount
+        <> "amount" .= show t.amount.get
         <> maybe mempty ("nft" .=) t.nft
 
 instance FromJSON TokenData where
@@ -347,7 +373,7 @@ instance FromJSON TokenData where
     unless (validTokenData t) $ fail "Invalid token data"
     return t
     where
-      parseAmount :: Value -> Parser Word64
+      parseAmount :: Value -> Parser TokenAmount
       parseAmount = \case
         String s
           | decimal s -> inRange (T.foldl' digit 0 s)
@@ -364,7 +390,7 @@ instance FromJSON TokenData where
           && T.all isDigit s
           && (s == "0" || T.take 1 s /= "0")
       digit acc c = acc * 10 + fromIntegral (ord c - ord '0')
-      inRange :: Word64 -> Parser Word64
+      inRange :: Word64 -> Parser TokenAmount
       inRange n
-        | n > maxTokenAmount = fail "Token amount out of range"
-        | otherwise = return n
+        | n > maxTokenAmount.get = fail "Token amount out of range"
+        | otherwise = return (TokenAmount n)

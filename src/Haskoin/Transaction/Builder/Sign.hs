@@ -46,7 +46,6 @@ import Data.List
 import qualified Data.Map.Strict as Map
 import Data.Maybe
 import qualified Data.Vector as V
-import Data.Word
 import GHC.Generics
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
@@ -94,7 +93,7 @@ data SigInput = SigInput
   { -- | output script to spend, without the token prefix
     script :: !ScriptOutput,
     -- | output script value
-    value :: !Word64,
+    value :: !Satoshi,
     -- | the tokens that the output holds, on Bitcoin Cash, or 'Nothing'
     tokens :: !(Maybe TokenData),
     -- | outpoint to spend
@@ -125,7 +124,7 @@ instance ToJSON SigInput where
     pairs $
       mconcat
         [ "pkscript" `pair` toEncoding s,
-          "value" `pair` word64 v,
+          "value" `pair` word64 v.get,
           "tokens" `pair` toEncoding t,
           "outpoint" `pair` toEncoding o,
           "sighash" `pair` toEncoding h,
@@ -513,7 +512,7 @@ buildInput ::
   -- | output script being spent
   ScriptOutput ->
   -- | amount of previous output
-  Word64 ->
+  Satoshi ->
   -- | tokens of the previous output, on Bitcoin Cash: the digests of the
   -- signatures that a multisig input has already cover them
   Maybe TokenData ->
@@ -535,7 +534,7 @@ spendInput ::
   TxSigHashes n ->
   Int ->
   ScriptOutput ->
-  Word64 ->
+  Satoshi ->
   Maybe TokenData ->
   Maybe RedeemScript ->
   TxSignature ->
@@ -708,7 +707,7 @@ makeSigHash ::
   Tx n ->
   Int ->
   ScriptOutput ->
-  Word64 ->
+  Satoshi ->
   -- | tokens of the coin, on Bitcoin Cash
   Maybe TokenData ->
   SigHash ->
@@ -725,7 +724,7 @@ makeSigHashWith ::
   TxSigHashes n ->
   Int ->
   ScriptOutput ->
-  Word64 ->
+  Satoshi ->
   -- | tokens of the coin, on Bitcoin Cash
   Maybe TokenData ->
   SigHash ->

@@ -31,11 +31,11 @@ where
 
 import Control.DeepSeq
 import Data.Text (Text)
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word32, Word8)
 import GHC.Records (HasField (..))
 import Haskoin.Block.Common (BlockHeader)
 import Haskoin.Network.Kind
-import Haskoin.Transaction.Common (Tx)
+import Haskoin.Transaction.Common (Satoshi, Tx)
 
 -- | What one chain has and the other has not. Matching on it tells the type
 -- checker the chain of the network: in the 'BitcoinParams' branch,
@@ -104,7 +104,7 @@ data Network (n :: Net) = Network
     -- | coinbase transaction of the genesis block
     netGenesisTx :: !(Tx n),
     -- | maximum amount of satoshi
-    netMaxSatoshi :: !Word64,
+    netMaxSatoshi :: !Satoshi,
     -- | BIP44 derivation path root
     netBip44Coin :: !Word32,
     -- | Subsidy halving interval, in blocks of the first target block
@@ -172,7 +172,7 @@ instance HasField "genesisTx" (Network n) (Tx n) where
   getField net = net.netGenesisTx
 
 -- | maximum amount of satoshi
-instance HasField "maxSatoshi" (Network n) Word64 where
+instance HasField "maxSatoshi" (Network n) Satoshi where
   getField net = net.netMaxSatoshi
 
 -- | BIP44 derivation path root

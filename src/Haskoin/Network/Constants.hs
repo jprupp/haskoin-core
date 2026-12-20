@@ -53,12 +53,12 @@ import Data.Bytes.Get (MonadGet)
 import Data.Bytes.Serial (deserialize)
 import Data.List (find)
 import Data.Text (Text)
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word32, Word8)
 import GHC.Records (HasField (..))
 import Haskoin.Block.Common
 import Haskoin.Network.Data
 import Haskoin.Network.Internal (Network (..))
-import Haskoin.Transaction.Common (Tx, parseLegacyTx)
+import Haskoin.Transaction.Common (Satoshi (..), Tx, parseLegacyTx)
 import Haskoin.Transaction.Genesis
 
 -- | A network known in the types: its t'Network' record, found from the
@@ -136,7 +136,7 @@ instance HasField "xPubPrefix" SomeNetwork (Word32) where
 instance HasField "xPrvPrefix" SomeNetwork (Word32) where
   getField (SomeNetwork net) = net.xPrvPrefix
 
-instance HasField "maxSatoshi" SomeNetwork (Word64) where
+instance HasField "maxSatoshi" SomeNetwork Satoshi where
   getField (SomeNetwork net) = net.maxSatoshi
 
 instance HasField "bip44Coin" SomeNetwork (Word32) where
@@ -237,7 +237,7 @@ btc =
           2083236893,
       -- Hash 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f
       netGenesisTx = mainnetGenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 0,
       netParams = BitcoinParams "bc",
       netHalvingInterval = 210000
@@ -266,7 +266,7 @@ btcTest =
           414098458,
       -- Hash 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943
       netGenesisTx = mainnetGenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 1,
       netParams = BitcoinParams "tb",
       netHalvingInterval = 210000
@@ -293,7 +293,7 @@ btcTest4 =
           393743547,
       -- Hash 00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043
       netGenesisTx = testnet4GenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 1,
       netParams = BitcoinParams "tb",
       netHalvingInterval = 210000
@@ -320,7 +320,7 @@ btcRegTest =
           0x207fffff
           2,
       netGenesisTx = mainnetGenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 1,
       netParams = BitcoinParams "bcrt",
       netHalvingInterval = 150
@@ -347,7 +347,7 @@ bch =
           2083236893,
       -- Hash 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f
       netGenesisTx = mainnetGenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 145,
       netParams = BitcoinCashParams "bitcoincash" 0 1810382400,
       netHalvingInterval = 210000
@@ -374,7 +374,7 @@ bchTest4 =
           114152193,
       -- Hash 000000001dd410c49a788668ce26751718cc797474d3152a5fc073dd44fd9f7b
       netGenesisTx = mainnetGenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 1,
       netParams = BitcoinCashParams "bchtest" 0 1810382400,
       netHalvingInterval = 210000
@@ -428,7 +428,7 @@ bchTest3 =
           414098458,
       -- Hash 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943
       netGenesisTx = mainnetGenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 1,
       netParams = BitcoinCashParams "bchtest" 0 1810382400,
       netHalvingInterval = 210000
@@ -455,7 +455,7 @@ bchRegTest =
           0x207fffff
           2,
       netGenesisTx = mainnetGenesisTx,
-      netMaxSatoshi = 2100000000000000,
+      netMaxSatoshi = Satoshi 2100000000000000,
       netBip44Coin = 1,
       netParams = BitcoinCashParams "bchreg" 0 1810382400,
       netHalvingInterval = 150
