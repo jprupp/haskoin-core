@@ -4,6 +4,8 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -150,6 +152,7 @@ import Haskoin.Bitcoind.Endpoint (Endpoint (..), connectEndpoint, describeEndpoi
 import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
 import Haskoin.Bitcoind.Zmq.Wire
 import Haskoin.Block.Common (BlockHash)
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx)
 import Network.Socket (Socket, close)
@@ -332,8 +335,8 @@ decodeSequence body = case (B.length body, B.unpack (B.take 1 (B.drop 32 body)))
 
 -- | What a message of a topic says, read by the rules of a network (a
 -- transaction with its witness on Bitcoin, without one on Bitcoin Cash).
-decodeNotice :: Network n -> ByteString -> ByteString -> Either Text (Notice n)
-decodeNotice net t body = case t of
+decodeNotice :: forall n. (KnownNetwork n) => ByteString -> ByteString -> Either Text (Notice n)
+decodeNotice t body = case t of
   "hashblock" -> BlockHashNotice <$> written body
   "hashtx" -> TxHashNotice <$> written body
   "rawblock" -> Right (RawBlockNotice body)
@@ -343,7 +346,9 @@ decodeNotice net t body = case t of
   "rawds" -> DoubleSpendTxNotice <$> transaction
   _ -> Left ("a topic that is not known: " <> decodeLatin1 (B.take 40 t))
   where
-    transaction = either (Left . T.pack) Right $ if net.segWit then decodeTx body else decodeLegacyTx body
+    transaction =
+      either (Left . T.pack) Right $
+        if (network :: Network n).segWit then decodeTx body else decodeLegacyTx body
 
 -- | A hash of 32 bytes in the order in which people write it, the reverse
 -- of its bytes in a block.
@@ -383,8 +388,8 @@ describeZmqEnd = \case
 -- nothing is read, and the node keeps up to its high-water mark of
 -- messages before it drops them, which the counter then shows. An action
 -- that takes long hands the event to another thread.
-zmqConnect :: Network n -> Endpoint -> [Topic] -> (ZmqEvent n -> IO ()) -> IO ZmqEnd
-zmqConnect net address topics deliver =
+zmqConnect :: forall n. (KnownNetwork n) => Endpoint -> [Topic] -> (ZmqEvent n -> IO ()) -> IO ZmqEnd
+zmqConnect address topics deliver =
   bracket (try (connectEndpoint address)) (either (const (return ())) close) $ \case
     Left e -> return (CouldNotConnect (T.pack (describeEndpoint address) <> ": " <> ioText e))
     Right sock ->
@@ -421,7 +426,7 @@ zmqConnect net address topics deliver =
                     { topic = m.topic,
                       counter = m.counter,
                       continuity = continuity before m.counter,
-                      notice = decodeNotice net m.topic m.body
+                      notice = decodeNotice @n m.topic m.body
                     }
               )
             listen sock (Map.insert m.topic m.counter counters :: Map ByteString Word32)
@@ -492,11 +497,18 @@ readMessage sock = go []
 -- on an event of its own: the node answering its RPC again, or a stop
 -- asked by the operator. It is not given a delay here; one that says
 -- 'True' at once makes the next connection at once.
-zmqFollow :: Network n -> Endpoint -> [Topic] -> (ZmqEnd -> IO Bool) -> (ZmqEvent n -> IO ()) -> IO ZmqEnd
-zmqFollow net address topics again deliver = loop
+zmqFollow ::
+  forall n.
+  (KnownNetwork n) =>
+  Endpoint ->
+  [Topic] ->
+  (ZmqEnd -> IO Bool) ->
+  (ZmqEvent n -> IO ()) ->
+  IO ZmqEnd
+zmqFollow address topics again deliver = loop
   where
     loop = do
-      end <- zmqConnect net address topics deliver
+      end <- zmqConnect @n address topics deliver
       deliver (Ended end)
       more <- again end
       if more then loop else return end

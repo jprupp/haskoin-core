@@ -207,7 +207,7 @@ answerOf e (st, body) = case (readIt text, [x | Right x <- map readIt others]) o
 -- | A JSON text with its addresses written for a network, or 'Nothing' if
 -- it holds none to change. The examples of the store's documentation have
 -- the addresses of Bitcoin Cash, and of its test networks.
-translated :: (KnownNetwork n) => Network n -> Text -> Maybe Text
+translated :: (KnownNetwork n) => proxy n -> Text -> Maybe Text
 translated n t = do
   v <- A.decode (L.fromStrict (TE.encodeUtf8 t))
   let w = strings (translateAddress n) v
@@ -222,7 +222,7 @@ translated n t = do
 -- | A string that is an address of a network, written as another network
 -- writes it; any other string as it is. The pieces of a list separated by commas
 -- are each tried, as the store's parameters of lists are.
-translateAddress :: forall n. (KnownNetwork n) => Network n -> Text -> Text
+translateAddress :: forall n proxy. (KnownNetwork n) => proxy n -> Text -> Text
 translateAddress n = T.intercalate "," . map one . T.splitOn ","
   where
     -- The first network that reads the string decides what address it is;

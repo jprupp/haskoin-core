@@ -1,7 +1,9 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The client of the store's API, "Haskoin.Store.Api.Client", against a
@@ -96,7 +98,7 @@ binfoBlockCase :: [Part (BinfoBlock 'Bch) (BinfoTx 'Bch)] -> Case
 binfoBlockCase parts =
   Case
     "BinfoBlock"
-    (getBinfoBlock net)
+    (getBinfoBlock)
     (BinfoBlockRequest (BinfoBlockIndex 7) False False)
     (Left (streamOf parts) :: Either (Stream (Part (BinfoBlock 'Bch) (BinfoTx 'Bch))) (Stream ByteString))
     storeStrictChoice
@@ -120,15 +122,15 @@ spec = do
       mapM_ (\(c, ref) -> it c.name (newCall c ref)) (zip cases recorded)
     describe "Failures" $ do
       it "a value that cannot be written is Unwritable, and nothing is sent" $ \sc -> do
-        tx <- generate (arbitraryTx net `suchThat` (not . null . (.witness)))
-        storeCall sc (postTx net) (PostTx tx) >>= (`shouldSatisfy` \case Left (Unwritable _ _) -> True; _ -> False)
+        tx <- generate (arbitraryTx @'Bch `suchThat` (not . null . (.witness)))
+        storeCall sc (postTx) (PostTx tx) >>= (`shouldSatisfy` \case Left (Unwritable _ _) -> True; _ -> False)
       it "a server that cannot be reached is Unreachable" $ \_ -> do
-        down <- newStoreClient (storeConfig net "http://localhost/") {socket = Just "/nonexistent/socket"}
+        down <- newStoreClient (storeConfig @'Bch "http://localhost/") {socket = Just "/nonexistent/socket"}
         d <- either (fail . T.unpack) return down
         storeCall d getHealth GetHealth >>= (`shouldSatisfy` \case Left (Unreachable _) -> True; _ -> False)
     describe "Batches" $ do
       it "of no item make no call" $ \sc ->
-        storeBatch sc 2 (getAddrsBalance net) (GetAddrsBalance []) `shouldReturn` Right []
+        storeBatch sc 2 (getAddrsBalance @'Bch) (GetAddrsBalance []) `shouldReturn` Right []
     describe "Events" $ do
       it "over the WebSocket" $ \sc -> do
         heard <- newIORef []
@@ -148,7 +150,7 @@ spec = do
       -- 11 bytes of JSON for each, the most that /blockchain/rawblock takes
       -- for a block of the smallest transactions, with room for the longer
       -- fields of mainnet (warpy's defaultMaxAnswer says how)
-      (storeConfig bch "https://api.haskoin.com/").settings.maxAnswer
+      (storeConfig @'Bch "https://api.haskoin.com/").settings.maxAnswer
         `shouldSatisfy` maybe False (\n -> toInteger n >= 2 * 2000 * 1000 * 1000 * 11)
   describe "Long answers, through a client that reads at most 4 KiB at a time" $ do
     hash <- runIO (generate arbitraryBlockHash)
@@ -176,7 +178,7 @@ spec = do
         storeStrict sc (getBlockRaw net) (GetBlockRaw hash)
           >>= (`shouldSatisfy` \case Left (AnswerTooLarge _) -> True; _ -> False)
   describe "Calls that recover" $ do
-    block <- runIO (generate (runPutS . serialize <$> arbitraryBlock net))
+    block <- runIO (generate (runPutS . serialize <$> arbitraryBlock @'Bch))
     let best = [serve (getBlockBestRaw net) (\_ -> return (streamOf (inParts block)))]
     it "wait the Retry-After of a 429 and ask again, with a recovery set" $ do
       asked <- newIORef 0
@@ -214,8 +216,8 @@ route Case {endpoint, output} ref = serve endpoint (\i -> writeIORef ref (Just (
 -- | The routes of the events: lines of JSON over HTTP, and the WebSocket.
 eventRoutes :: [Event] -> [Route () ()]
 eventRoutes evs =
-  [ serve (getEvents net) (\_ -> return (streamOf evs)),
-    serveSocket (eventsSocket net) (\_ -> return (\ch -> mapM_ ch.send evs))
+  [ serve (getEvents @'Bch) (\_ -> return (streamOf evs)),
+    serveSocket (eventsSocket @'Bch) (\_ -> return (\ch -> mapM_ ch.send evs))
   ]
 
 -- | Run the server of routes on a Unix socket under @\/bch@, as a store
@@ -248,11 +250,10 @@ withServerSettings change recovery wrap routes test =
     bracket (listenOn file) S.close $ \sock -> do
       let running = Warp.runSettingsSocket Warp.defaultSettings sock (wrap (underNetwork app))
       bracket (forkIO running) killThread $ \_ -> do
-        let c = storeConfig net "http://localhost/"
+        let c = storeConfig @'Bch "http://localhost/"
             cfg =
               StoreConfig
-                { network = net,
-                  url = c.url,
+                { url = c.url,
                   socket = Just file,
                   settings = change c.settings,
                   limits = c.limits,
@@ -284,79 +285,79 @@ busyFirst asked app req respond = do
 allCases :: [Balance 'Bch] -> Gen [Case]
 allCases bals =
   sequence
-    [ fresh "GetBlockBest" (getBlockBest net) <$> (GetBlockBest <$> noTx) <*> blockData,
-      freshRaw "GetBlockBestRaw" (getBlockBestRaw net) GetBlockBestRaw <$> arbitraryBlock net,
-      freshList "GetBlockLatest" (getBlockLatest net) <$> (GetBlockLatest <$> noTx) <*> small (blockData),
-      fresh "GetBlock" (getBlock net) <$> (GetBlock <$> arbitraryBlockHash <*> noTx) <*> blockData,
+    [ fresh "GetBlockBest" (getBlockBest) <$> (GetBlockBest <$> noTx) <*> blockData,
+      freshRaw "GetBlockBestRaw" (getBlockBestRaw net) GetBlockBestRaw <$> arbitraryBlock,
+      freshList "GetBlockLatest" (getBlockLatest) <$> (GetBlockLatest <$> noTx) <*> small (blockData),
+      fresh "GetBlock" (getBlock) <$> (GetBlock <$> arbitraryBlockHash <*> noTx) <*> blockData,
       freshRaw "GetBlockRaw" (getBlockRaw net)
         <$> (GetBlockRaw <$> arbitraryBlockHash)
-        <*> arbitraryBlock net,
-      freshList "GetBlocks" (getBlocks net)
+        <*> arbitraryBlock,
+      freshList "GetBlocks" (getBlocks)
         <$> (GetBlocks <$> small1 arbitraryBlockHash <*> noTx)
         <*> small blockData,
-      freshList "GetBlockHeight" (getBlockHeight net)
+      freshList "GetBlockHeight" (getBlockHeight)
         <$> (GetBlockHeight <$> height <*> noTx)
         <*> small blockData,
       freshList "GetBlockHeightRaw" getBlockHeightRaw <$> (GetBlockHeightRaw <$> height) <*> rawBlocks,
-      fresh "GetBlockTime" (getBlockTime net) <$> (GetBlockTime <$> time <*> noTx) <*> blockData,
+      fresh "GetBlockTime" (getBlockTime) <$> (GetBlockTime <$> time <*> noTx) <*> blockData,
       freshRaw "GetBlockTimeRaw" (getBlockTimeRaw net)
         <$> (GetBlockTimeRaw <$> time)
-        <*> arbitraryBlock net,
-      fresh "GetBlockMTP" (getBlockMTP net) <$> (GetBlockMTP <$> time <*> noTx) <*> blockData,
+        <*> arbitraryBlock,
+      fresh "GetBlockMTP" (getBlockMTP) <$> (GetBlockMTP <$> time <*> noTx) <*> blockData,
       freshRaw "GetBlockMTPRaw" (getBlockMTPRaw net)
         <$> (GetBlockMTPRaw <$> time)
-        <*> arbitraryBlock net,
-      freshList "GetBlockHeights" (getBlockHeights net)
+        <*> arbitraryBlock,
+      freshList "GetBlockHeights" (getBlockHeights)
         <$> (GetBlockHeights <$> (HeightsParam <$> small1 (fromIntegral <$> (arbitrary :: Gen Word32))) <*> noTx)
         <*> small blockData,
-      fresh "GetTx" (getTx net) <$> (GetTx <$> arbitraryTxHash) <*> transaction,
-      freshList "GetTxs" (getTxs net) <$> (GetTxs <$> small1 arbitraryTxHash) <*> small transaction,
-      fresh "GetTxRaw" (getTxRaw net) <$> (GetTxRaw <$> arbitraryTxHash) <*> (RawResult <$> arbitraryTx net),
-      freshList "GetTxsRaw" (getTxsRaw net) <$> (GetTxsRaw <$> small1 arbitraryTxHash) <*> rawTxs,
-      freshList "GetTxsBlock" (getTxsBlock net)
+      fresh "GetTx" (getTx) <$> (GetTx <$> arbitraryTxHash) <*> transaction,
+      freshList "GetTxs" (getTxs) <$> (GetTxs <$> small1 arbitraryTxHash) <*> small transaction,
+      fresh "GetTxRaw" (getTxRaw @'Bch) <$> (GetTxRaw <$> arbitraryTxHash) <*> (RawResult <$> arbitraryTx),
+      freshList "GetTxsRaw" (getTxsRaw @'Bch) <$> (GetTxsRaw <$> small1 arbitraryTxHash) <*> rawTxs,
+      freshList "GetTxsBlock" (getTxsBlock)
         <$> (GetTxsBlock <$> arbitraryBlockHash)
         <*> small transaction,
-      freshList "GetTxsBlockRaw" (getTxsBlockRaw net)
+      freshList "GetTxsBlockRaw" (getTxsBlockRaw)
         <$> (GetTxsBlockRaw <$> arbitraryBlockHash)
         <*> rawTxs,
       fresh "GetTxAfter" (getTxAfter net)
         <$> (GetTxAfter <$> arbitraryTxHash <*> height)
         <*> (GenericResult <$> arbitrary),
-      fresh "PostTx" (postTx net)
-        <$> (PostTxWith <$> arbitraryTx net `suchThat` (null . (.witness)) <*> exempts)
+      fresh "PostTx" (postTx)
+        <$> (PostTxWith <$> arbitraryTx `suchThat` (null . (.witness)) <*> exempts)
         <*> (Published <$> arbitraryTxHash <*> (Just . T.pack <$> listOf (pure 'a')) <*> arbitrary),
       freshList "GetMempool" getMempool
         <$> (GetMempool <$> pure Nothing <*> pure (OffsetParam 0))
         <*> small arbitraryTxHash,
-      freshList "GetAddrTxs" (getAddrTxs net lims)
+      freshList "GetAddrTxs" (getAddrTxs lims)
         <$> (GetAddrTxs <$> address <*> limits)
         <*> small arbitrary,
-      freshList "GetAddrsTxs" (getAddrsTxs net lims)
+      freshList "GetAddrsTxs" (getAddrsTxs lims)
         <$> (GetAddrsTxs <$> small1 address <*> limits)
         <*> small arbitrary,
-      freshList "GetAddrTxsFull" (getAddrTxsFull net lims)
+      freshList "GetAddrTxsFull" (getAddrTxsFull lims)
         <$> (GetAddrTxsFull <$> address <*> limits)
         <*> small transaction,
-      freshList "GetAddrsTxsFull" (getAddrsTxsFull net lims)
+      freshList "GetAddrsTxsFull" (getAddrsTxsFull lims)
         <$> (GetAddrsTxsFull <$> small1 address <*> limits)
         <*> small transaction,
-      fresh "GetAddrBalance" (getAddrBalance net) <$> (GetAddrBalance <$> address) <*> arbitraryBalance net,
-      freshList "GetAddrsBalance" (getAddrsBalance net)
+      fresh "GetAddrBalance" (getAddrBalance) <$> (GetAddrBalance <$> address) <*> arbitraryBalance net,
+      freshList "GetAddrsBalance" (getAddrsBalance)
         <$> (GetAddrsBalance <$> small1 address)
         <*> pure bals,
-      freshList "GetAddrUnspent" (getAddrUnspent net lims)
+      freshList "GetAddrUnspent" (getAddrUnspent lims)
         <$> (GetAddrUnspent <$> address <*> limits)
         <*> small (arbitraryUnspent net),
-      freshList "GetAddrsUnspent" (getAddrsUnspent net lims)
+      freshList "GetAddrsUnspent" (getAddrsUnspent lims)
         <$> (GetAddrsUnspent <$> small1 address <*> limits)
         <*> small (arbitraryUnspent net),
-      freshList "GetAddrTokens" (getAddrTokens net)
+      freshList "GetAddrTokens" (getAddrTokens)
         <$> (GetAddrTokens <$> address)
         <*> small (arbitraryTokenBalance net),
-      freshList "GetTokenHolders" (getTokenHolders net)
+      freshList "GetTokenHolders" (getTokenHolders)
         <$> (GetTokenHolders <$> arbitraryTxHash <*> pure Nothing <*> pure (OffsetParam 0))
         <*> small (arbitraryTokenBalance net),
-      freshList "GetTokenUnspent" (getTokenUnspent net lims)
+      freshList "GetTokenUnspent" (getTokenUnspent lims)
         <$> (GetTokenUnspent <$> arbitraryTxHash <*> limits)
         <*> small (arbitraryUnspent net),
       freshList "GetTokenTxs" (getTokenTxs lims)
@@ -366,13 +367,13 @@ allCases bals =
       freshList "GetXPubTxs" (getXPubTxs net lims)
         <$> (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits)
         <*> small arbitrary,
-      freshList "GetXPubTxsFull" (getXPubTxsFull net lims)
+      freshList "GetXPubTxsFull" (getXPubTxsFull lims)
         <$> (GetXPubTxsFull <$> arbitraryXPubKey <*> derive <*> limits)
         <*> small transaction,
-      freshList "GetXPubBalances" (getXPubBalances net)
+      freshList "GetXPubBalances" (getXPubBalances)
         <$> (GetXPubBalances <$> arbitraryXPubKey <*> derive)
         <*> small (arbitraryXPubBal net),
-      freshList "GetXPubUnspent" (getXPubUnspent net lims)
+      freshList "GetXPubUnspent" (getXPubUnspent lims)
         <$> (GetXPubUnspent <$> arbitraryXPubKey <*> derive <*> limits)
         <*> small (arbitraryXPubUnspent net),
       fresh "GetHealth" getHealth GetHealth <$> arbitrary,
@@ -380,13 +381,13 @@ allCases bals =
       freshList "GetDsProofs" getDsProofs DsProofs <$> small (T.pack <$> listOf (pure 'f')),
       fresh "GetDsProof" getDsProof <$> (txHashToHex <$> arbitraryTxHash) <*> pure (A.object []),
       -- Blockchain.info
-      fresh "BinfoMultiAddr" (getBinfoMultiAddr net)
+      fresh "BinfoMultiAddr" (getBinfoMultiAddr)
         <$> (multiAddr <$> wallet)
         <*> arbitraryBinfoMultiAddr net,
-      fresh "BinfoBalance" (getBinfoBalance net)
+      fresh "BinfoBalance" (getBinfoBalance)
         <$> (BinfoBalanceRequest <$> wallet <*> arbitrary)
         <*> (HashMap.fromList <$> small ((,) <$> (addrText <$> address) <*> arbitrary)),
-      fresh "BinfoRawAddr" (getBinfoRawAddr net)
+      fresh "BinfoRawAddr" (getBinfoRawAddr)
         <$> ( BinfoRawAddrRequest
                 <$> (BinfoAddr <$> address)
                 <*> pure DeriveNormal
@@ -395,10 +396,10 @@ allCases bals =
                 <*> arbitrary
             )
         <*> arbitraryBinfoRawAddr net,
-      fresh "BinfoUnspent" (getBinfoUnspent net)
+      fresh "BinfoUnspent" (getBinfoUnspent)
         <$> (BinfoUnspentRequest <$> wallet <*> pure 10 <*> pure 1 <*> arbitrary)
         <*> arbitraryBinfoUnspents net,
-      freshList "BinfoHistory" (getBinfoHistory net)
+      freshList "BinfoHistory" (getBinfoHistory)
         <$> ( BinfoHistoryRequest
                 <$> wallet
                 <*> pure (fromGregorian 2020 1 2)
@@ -408,22 +409,22 @@ allCases bals =
         <*> small arbitrary,
       -- one route an endpoint: the transaction in JSON, the block in
       -- hexadecimal, the two answers of the two
-      fresh "BinfoRawTx JSON" (getBinfoRawTx net)
+      fresh "BinfoRawTx JSON" (getBinfoRawTx)
         <$> (BinfoTxRequest <$> (BinfoTxIdHash <$> arbitraryTxHash) <*> pure False <*> arbitrary)
         <*> (Left <$> arbitraryBinfoTx net),
       binfoBlockCase . binfoBlockParts <$> arbitraryBinfoBlock net,
       fresh "BinfoLatest" getBinfoLatest <$> (BinfoLatestRequest <$> arbitrary) <*> arbitrary,
-      fresh "BinfoMempool" (getBinfoMempool net)
+      fresh "BinfoMempool" (getBinfoMempool)
         <$> (BinfoMempoolRequest <$> pure (Just 5) <*> pure 3 <*> arbitrary)
         <*> arbitraryBinfoMempool net,
-      freshList "BinfoBlockHeight" (getBinfoBlockHeight net)
+      freshList "BinfoBlockHeight" (getBinfoBlockHeight)
         <$> (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary)
         <*> (concatMap binfoBlockParts <$> small (arbitraryBinfoBlock net)),
       freshList "BinfoBlocksDay" (getBinfoBlocksDay net) <$> (BinfoBlocksDayRequest <$> arbitrary) <*> small arbitrary,
-      fresh "Q addresstohash" (Q.getAddressHash net) <$> address <*> pure "",
-      fresh "Q hashtoaddress" (Q.getHashAddress net) <$> arbitraryHash160 <*> address,
-      fresh "Q addrpubkey" (Q.getPubKeyAddress net) <$> (snd <$> arbitraryKeyPair) <*> address,
-      fresh "Q pubkeyaddr" (Q.getAddressPubKey net) <$> address <*> pure "02aa",
+      fresh "Q addresstohash" (Q.getAddressHash @'Bch) <$> address <*> pure "",
+      fresh "Q hashtoaddress" (Q.getHashAddress @'Bch) <$> arbitraryHash160 <*> address,
+      fresh "Q addrpubkey" (Q.getPubKeyAddress @'Bch) <$> (snd <$> arbitraryKeyPair) <*> address,
+      fresh "Q pubkeyaddr" (Q.getAddressPubKey @'Bch) <$> address <*> pure "02aa",
       fresh "Q hashpubkey" Q.getPubKeyHash "02aa" <$> (encodeHex . runPutS . serialize <$> arbitraryHash160),
       fresh "Q getblockcount" Q.getBlockCount () <$> arbitrary,
       fresh "Q latesthash" Q.getLatestHash () <$> arbitraryBlockHash,
@@ -431,13 +432,13 @@ allCases bals =
       fresh "Q txtotalbtcoutput" (Q.getTotalOutput net) <$> (BinfoTxIdHash <$> arbitraryTxHash) <*> arbitrary,
       fresh "Q txtotalbtcinput" (Q.getTotalInput net) <$> (BinfoTxIdIndex <$> arbitrary) <*> arbitrary,
       fresh "Q txfee" (Q.getTxFee net) <$> (BinfoTxIdHash <$> arbitraryTxHash) <*> arbitrary,
-      fresh "Q txresult" (Q.getTxResult net)
+      fresh "Q txresult" (Q.getTxResult @'Bch)
         <$> ((,) <$> (BinfoTxIdHash <$> arbitraryTxHash) <*> address)
         <*> arbitrary,
-      fresh "Q getreceivedbyaddress" (Q.getReceivedByAddress net) <$> address <*> arbitrary,
-      fresh "Q getsentbyaddress" (Q.getSentByAddress net) <$> address <*> arbitrary,
-      fresh "Q addressbalance" (Q.getAddressBalance net) <$> address <*> arbitrary,
-      fresh "Q addressfirstseen" (Q.getAddressFirstSeen net) <$> address <*> arbitrary
+      fresh "Q getreceivedbyaddress" (Q.getReceivedByAddress @'Bch) <$> address <*> arbitrary,
+      fresh "Q getsentbyaddress" (Q.getSentByAddress @'Bch) <$> address <*> arbitrary,
+      fresh "Q addressbalance" (Q.getAddressBalance @'Bch) <$> address <*> arbitrary,
+      fresh "Q addressfirstseen" (Q.getAddressFirstSeen @'Bch) <$> address <*> arbitrary
     ]
   where
     lims = unknownLimits
@@ -451,7 +452,7 @@ allCases bals =
     addrText = addrToText
     blockData = arbitraryBlockData net
     transaction = arbitraryTransaction net
-    rawBlocks = small (arbitraryBlock net)
-    rawTxs = small (arbitraryTx net)
+    rawBlocks = small (arbitraryBlock @'Bch)
+    rawTxs = small (arbitraryTx @'Bch)
     wallet = BinfoActive <$> small (BinfoAddr <$> address) <*> small (BinfoXpub <$> arbitraryXPubKey) <*> pure []
     multiAddr w = BinfoMultiAddrRequest w [] (Just 5) 0 False False Nothing False False BinfoFilterAll

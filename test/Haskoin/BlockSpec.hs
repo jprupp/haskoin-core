@@ -43,17 +43,17 @@ identityTests :: IdentityTests
 identityTests =
   def
     { readTests =
-        [ ReadBox (arbitraryBlock btc),
+        [ ReadBox (arbitraryBlock @'Btc),
           ReadBox arbitraryBlockHash,
           ReadBox arbitraryBlockHeader
         ],
       jsonTests =
-        [ JsonBox (arbitraryBlock btc),
+        [ JsonBox (arbitraryBlock @'Btc),
           JsonBox arbitraryBlockHash,
           JsonBox arbitraryBlockHeader
         ],
       serialTests =
-        [ SerialBox (arbitraryBlock btc),
+        [ SerialBox (arbitraryBlock @'Btc),
           SerialBox arbitraryBlockHash,
           SerialBox arbitraryBlockHeader
         ]

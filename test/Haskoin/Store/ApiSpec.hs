@@ -1,7 +1,9 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The endpoints of "Haskoin.Store.Api" against the store's client and
@@ -79,75 +81,133 @@ spec = do
   describe "Events" $ do
     it "the events endpoint, as a request for every event" $
       sequence_ $
-        chains $ \net ->
-          new (getEvents net) noEvents `shouldBe` Right ("GET", "/events", [])
+        chains $ \(_ :: Network n) ->
+          new (getEvents @n) noEvents `shouldBe` Right ("GET", "/events", [])
 
   describe "Endpoints refuse what the store would refuse, before sending it" $ do
     it "a transaction with witnesses on a network without SegWit" $
-      forAll (arbitraryTx bch `suchThat` (not . null . (.witness))) $ \tx ->
-        new (postTx bch) (PostTx tx) `shouldSatisfy` isLeft
+      forAll (arbitraryTx @'Bch `suchThat` (not . null . (.witness))) $ \tx ->
+        new (postTx @'Bch) (PostTx tx) `shouldSatisfy` isLeft
     it "of addresses, transactions, blocks and heights" $ do
-      new (getAddrsBalance btc) (GetAddrsBalance []) `shouldSatisfy` isLeft
-      new (getTxs btc) (GetTxs []) `shouldSatisfy` isLeft
-      new (getBlocks btc) (GetBlocks [] (NoTx False)) `shouldSatisfy` isLeft
-      new (getBlockHeights btc) (GetBlockHeights (HeightsParam []) (NoTx False)) `shouldSatisfy` isLeft
+      new (getAddrsBalance @'Btc) (GetAddrsBalance []) `shouldSatisfy` isLeft
+      new (getTxs @'Btc) (GetTxs []) `shouldSatisfy` isLeft
+      new (getBlocks @'Btc) (GetBlocks [] (NoTx False)) `shouldSatisfy` isLeft
+      new (getBlockHeights @'Btc) (GetBlockHeights (HeightsParam []) (NoTx False)) `shouldSatisfy` isLeft
 
   describe "The server parses what the client renders" $ do
-    trips "GetBlock" (trip getBlock (const (GetBlock <$> arbitraryBlockHash <*> noTx)))
-    trips "GetBlocks" (trip getBlocks (const (GetBlocks <$> listOf1 arbitraryBlockHash <*> noTx)))
-    trips "GetBlockHeights" (trip getBlockHeights (const (GetBlockHeights <$> heights <*> noTx)))
+    trips "GetBlock" (trip (\(_ :: Network n) -> getBlock @n) (const (GetBlock <$> arbitraryBlockHash <*> noTx)))
+    trips
+      "GetBlocks"
+      ( trip
+          (\(_ :: Network n) -> getBlocks @n)
+          (const (GetBlocks <$> listOf1 arbitraryBlockHash <*> noTx))
+      )
+    trips
+      "GetBlockHeights"
+      ( trip
+          (\(_ :: Network n) -> getBlockHeights @n)
+          (const (GetBlockHeights <$> heights <*> noTx))
+      )
     trips "GetTxAfter" (trip getTxAfter (const (GetTxAfter <$> arbitraryTxHash <*> height)))
-    trips "PostTx" (trip postTx (\net -> PostTxWith <$> sendable net <*> maybeOf (listOf arbitraryAddress)))
-    trips "GetAddrTxs" (trip (paged getAddrTxs) (\_ -> GetAddrTxs <$> arbitraryAddress <*> limits))
+    trips
+      "PostTx"
+      ( trip
+          (\(_ :: Network n) -> postTx @n)
+          (\net -> PostTxWith <$> sendable net <*> maybeOf (listOf arbitraryAddress))
+      )
+    trips
+      "GetAddrTxs"
+      ( trip
+          (\(_ :: Network n) -> getAddrTxs @n unknownLimits)
+          (\_ -> GetAddrTxs <$> arbitraryAddress <*> limits)
+      )
     trips
       "GetAddrsUnspent"
-      (trip (paged getAddrsUnspent) (\_ -> GetAddrsUnspent <$> listOf1 arbitraryAddress <*> limits))
-    trips "GetTokenHolders" (trip getTokenHolders (const (GetTokenHolders <$> arbitraryTxHash <*> maybeOf limit <*> offset)))
+      ( trip
+          (\(_ :: Network n) -> getAddrsUnspent @n unknownLimits)
+          (\_ -> GetAddrsUnspent <$> listOf1 arbitraryAddress <*> limits)
+      )
+    trips
+      "GetTokenHolders"
+      ( trip
+          (\(_ :: Network n) -> getTokenHolders @n)
+          (const (GetTokenHolders <$> arbitraryTxHash <*> maybeOf limit <*> offset))
+      )
     trips "GetXPubTxs" (trip (paged getXPubTxs) (const (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits)))
     trips "GetMempool" (trip (const getMempool) (const (GetMempool <$> maybeOf limit <*> offset)))
     trips "GetDsProof" (trip (const getDsProof) (const (T.pack <$> listOf1 (elements "0123456789abcdef"))))
-    trips "Events" (trip getEvents events)
-    trips "BinfoMultiAddr" (trip getBinfoMultiAddr binfoMultiAddr)
-    trips "BinfoBalance" (trip getBinfoBalance (\net -> BinfoBalanceRequest <$> active net <*> arbitrary))
-    trips "BinfoRawAddr" (trip getBinfoRawAddr binfoRawAddr)
-    trips "BinfoUnspent" (trip getBinfoUnspent (\net -> BinfoUnspentRequest <$> active net <*> nat <*> nat <*> arbitrary))
-    trips "BinfoHistory" (trip getBinfoHistory binfoHistory)
-    trips "BinfoRawTx" (trip getBinfoRawTx (const (BinfoTxRequest <$> binfoTxId <*> arbitrary <*> arbitrary)))
-    trips "BinfoBlock" (trip getBinfoBlock (const (BinfoBlockRequest <$> binfoBlockId <*> arbitrary <*> arbitrary)))
+    trips "Events" (trip (\(_ :: Network n) -> getEvents @n) events)
+    trips "BinfoMultiAddr" (trip (\(_ :: Network n) -> getBinfoMultiAddr @n) binfoMultiAddr)
+    trips
+      "BinfoBalance"
+      ( trip
+          (\(_ :: Network n) -> getBinfoBalance @n)
+          (\net -> BinfoBalanceRequest <$> active net <*> arbitrary)
+      )
+    trips "BinfoRawAddr" (trip (\(_ :: Network n) -> getBinfoRawAddr @n) binfoRawAddr)
+    trips
+      "BinfoUnspent"
+      ( trip
+          (\(_ :: Network n) -> getBinfoUnspent @n)
+          (\net -> BinfoUnspentRequest <$> active net <*> nat <*> nat <*> arbitrary)
+      )
+    trips "BinfoHistory" (trip (\(_ :: Network n) -> getBinfoHistory @n) binfoHistory)
+    trips
+      "BinfoRawTx"
+      ( trip
+          (\(_ :: Network n) -> getBinfoRawTx @n)
+          (const (BinfoTxRequest <$> binfoTxId <*> arbitrary <*> arbitrary))
+      )
+    trips
+      "BinfoBlock"
+      ( trip
+          (\(_ :: Network n) -> getBinfoBlock @n)
+          (const (BinfoBlockRequest <$> binfoBlockId <*> arbitrary <*> arbitrary))
+      )
     trips "BinfoLatest" (trip (const getBinfoLatest) (const (BinfoLatestRequest <$> arbitrary)))
-    trips "BinfoMempool" (trip getBinfoMempool (const (BinfoMempoolRequest <$> maybeOf nat <*> nat <*> arbitrary)))
-    trips "BinfoBlockHeight" (trip getBinfoBlockHeight (const (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary)))
+    trips
+      "BinfoMempool"
+      ( trip
+          (\(_ :: Network n) -> getBinfoMempool @n)
+          (const (BinfoMempoolRequest <$> maybeOf nat <*> nat <*> arbitrary))
+      )
+    trips
+      "BinfoBlockHeight"
+      ( trip
+          (\(_ :: Network n) -> getBinfoBlockHeight @n)
+          (const (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary))
+      )
     trips "BinfoBlocksDay" (trip getBinfoBlocksDay (const (BinfoBlocksDayRequest <$> arbitrary)))
-    trips "Q addresstohash" (trip Q.getAddressHash (const arbitraryAddress))
-    trips "Q hashtoaddress" (trip Q.getHashAddress (const arbitraryHash160))
-    trips "Q addrpubkey" (trip Q.getPubKeyAddress (const (snd <$> arbitraryKeyPair)))
+    trips "Q addresstohash" (trip (\(_ :: Network n) -> Q.getAddressHash @n) (const arbitraryAddress))
+    trips "Q hashtoaddress" (trip (\(_ :: Network n) -> Q.getHashAddress @n) (const arbitraryHash160))
+    trips "Q addrpubkey" (trip (\(_ :: Network n) -> Q.getPubKeyAddress @n) (const (snd <$> arbitraryKeyPair)))
     trips "Q hashpubkey" (trip (const Q.getPubKeyHash) (const (T.pack <$> listOf (elements "0123456789abcdef"))))
-    trips "Q txresult" (trip Q.getTxResult (\_ -> (,) <$> binfoTxId <*> arbitraryAddress))
+    trips "Q txresult" (trip (\(_ :: Network n) -> Q.getTxResult @n) (\_ -> (,) <$> binfoTxId <*> arbitraryAddress))
     trips "Q txfee" (trip Q.getTxFee (const binfoTxId))
-    trips "Q addressfirstseen" (trip Q.getAddressFirstSeen (const arbitraryAddress))
+    trips "Q addressfirstseen" (trip (\(_ :: Network n) -> Q.getAddressFirstSeen @n) (const arbitraryAddress))
 
   describe "A parameter that does not read is answered in the store's words" $ do
     it "Invalid value for parameter, on the native API" $
       refused getMempool.request [("limit", "x")]
         `shouldBe` Just (ApiExcept (UserError "Invalid value for parameter limit: x"))
     it "The parameter after is not a hash, on /events" $
-      refused (getEvents btc).request [("after", "x")]
+      refused (getEvents @'Btc).request [("after", "x")]
         `shouldBe` Just (ApiExcept (UserError "The parameter after is not a hash"))
     it "Could not read parameter, on /events" $ do
-      refused (getEvents btc).request [("quiet", "maybe")]
+      refused (getEvents @'Btc).request [("quiet", "maybe")]
         `shouldBe` Just (ApiExcept (UserError "Could not read parameter quiet"))
-      refused (getEvents btc).request [("addresses", "nope")]
+      refused (getEvents @'Btc).request [("addresses", "nope")]
         `shouldBe` Just (ApiExcept (UserError "Could not read parameter addresses"))
     it "the first wrong one in the order the store reads them" $
-      refused (getEvents btc).request [("flags", "x"), ("quiet", "maybe")]
+      refused (getEvents @'Btc).request [("flags", "x"), ("quiet", "maybe")]
         `shouldBe` Just (ApiExcept (UserError "Could not read parameter quiet"))
     it "Unknown parameter, naming those refused and not those of the route" $
       storeErrors.param (Unknown ["limt", "ofset"] ["limit", "offset", "height"])
         `shouldBe` ApiExcept (UserError "Unknown parameter: limt, ofset")
     it "invalid address, on Blockchain.info" $ do
-      refused (getBinfoBalance btc).request [("active", "nope")]
+      refused (getBinfoBalance @'Btc).request [("active", "nope")]
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
-      refused (getBinfoMultiAddr btc).request [("onlyShow", "nope")]
+      refused (getBinfoMultiAddr @'Btc).request [("onlyShow", "nope")]
         `shouldBe` Just (ApiExcept (UserError "invalid address"))
 
   describe "protect and exempt of POST /transactions" $ do
@@ -167,9 +227,9 @@ spec = do
         reading tx [("protect", "true"), ("exempt", addr <> "," <> other)] (Right (Just [address addr, address other]))
     it "writes nothing without protection, and no exempt for an empty list" $
       forAll (sendable btc) $ \tx -> do
-        queryOf (new (postTx btc) (PostTxWith tx Nothing)) `shouldBe` Right []
-        queryOf (new (postTx btc) (PostTxWith tx (Just []))) `shouldBe` Right [("protect", "true")]
-        queryOf (new (postTx btc) (PostTxWith tx (Just [address addr])))
+        queryOf (new (postTx @'Btc) (PostTxWith tx Nothing)) `shouldBe` Right []
+        queryOf (new (postTx @'Btc) (PostTxWith tx (Just []))) `shouldBe` Right [("protect", "true")]
+        queryOf (new (postTx @'Btc) (PostTxWith tx (Just [address addr])))
           `shouldBe` Right [("protect", "true"), ("exempt", addr)]
     it "reads protect as notx does: exactly true or false" $
       forAll (sendable btc) $ \tx -> do
@@ -204,12 +264,12 @@ spec = do
           either
             (Left . storeErrors.param)
             (Right . (.height))
-            (parseRequest (getBinfoBlockHeight btc).request (Incoming [("height", t)] [] [] Nothing))
+            (parseRequest (getBinfoBlockHeight @'Btc).request (Incoming [("height", t)] [] [] Nothing))
         block t =
           either
             (Left . storeErrors.param)
             (Right . (.block))
-            (parseRequest (getBinfoBlock btc).request (Incoming [("block", t)] [] [] Nothing))
+            (parseRequest (getBinfoBlock @'Btc).request (Incoming [("block", t)] [] [] Nothing))
         digits30 = "123456789012345678901234567890"
     it "block-height: up to 4294967295 fits, above it is kept as its digits" $ do
       atHeight "0" `shouldBe` Right (BinfoHeightAt 0)
@@ -318,13 +378,13 @@ refused r q = either (Just . storeErrors.param) (const Nothing) (parseRequest r 
 -- | What the store reads of a post of a transaction on Bitcoin with a
 -- query string: the protection asked, or the error that it answers.
 postedWith :: Tx 'Btc -> [(Text, Text)] -> Either ApiError (Maybe [Address 'Btc])
-postedWith tx q = case incomingOf (postTx btc).request (PostTx tx) of
+postedWith tx q = case incomingOf (postTx @'Btc).request (PostTx tx) of
   Left r -> error ("postedWith: the client refuses to write " <> show r)
   Right inc ->
     either
       (Left . storeErrors.param)
       (\(PostTxWith _ p) -> Right p)
-      (parseRequest (postTx btc).request (Incoming inc.captures q inc.headers inc.bodyBytes))
+      (parseRequest (postTx @'Btc).request (Incoming inc.captures q inc.headers inc.bodyBytes))
 
 -- | What the client reads back of the answer that the store writes for a
 -- publication, and whether its body has @"checked":true@.
@@ -333,7 +393,7 @@ answered p = case out.body of
   Bytes b -> (r.receive out.status (lookup hContentType out.headers) b, "\"checked\":true" `B.isInfixOf` L.toStrict b)
   _ -> (Nothing, False)
   where
-    r = (postTx btc).response
+    r = (postTx @'Btc).response
     out = r.send p
 
 -- | The operations of the generated file that @swagger.yaml@ does not
@@ -545,10 +605,10 @@ limits = LimitsParam <$> maybeOf limit <*> offset <*> maybeOf start
 
 -- | A transaction that the network reads: on a network without SegWit, one
 -- without witnesses, which the store refuses.
-sendable :: Network n -> Gen (Tx n)
+sendable :: (KnownNetwork n) => Network n -> Gen (Tx n)
 sendable net
-  | net.segWit = arbitraryTx net
-  | otherwise = arbitraryTx net `suchThat` (null . (.witness))
+  | net.segWit = arbitraryTx
+  | otherwise = arbitraryTx `suchThat` (null . (.witness))
 
 derive :: Gen DeriveType
 derive = elements [minBound .. maxBound]

@@ -150,11 +150,12 @@ import Data.Bytes.Serial (Serial (..))
 import Data.Foldable (toList)
 import Data.Int (Int32, Int64)
 import Data.Maybe (isJust)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import Haskoin.Network.Bloom (maxBloomSize, maxFilterAddSize, maxHashFuncs)
-import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Constants (KnownNetwork (..), networkOf)
 import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data
   ( Balance,
@@ -358,8 +359,8 @@ tokenDataSchema =
 
 -- | The field @token@ of an output on the networks of Bitcoin Cash, of the
 -- schema given; nothing on the others, where it is not written.
-tokenField :: Network n -> Schema -> [Field]
-tokenField net s = [field "token" s | isJust net.cashAddrPrefix]
+tokenField :: (KnownNetwork n) => proxy n -> Schema -> [Field]
+tokenField p s = [field "token" s | isJust (networkOf p).cashAddrPrefix]
 
 ------------------
 -- Small values --
@@ -372,8 +373,8 @@ instances = aeson
 
 -- | A codec of the 'Data.Aeson.ToJSON' and 'Data.Aeson.FromJSON' instances of a type of a
 -- network, under the name given. The network given fixes the type.
-networked :: (A.ToJSON (f n), A.FromJSON (f n)) => Text -> Schema -> Network n -> Json (f n)
-networked n s _ = aeson n s
+networked :: (A.ToJSON (f n), A.FromJSON (f n)) => Text -> Schema -> Json (f n)
+networked = aeson
 
 -- | A transaction id alone, as in the list of @\/mempool@.
 txHashJson :: Json TxHash
@@ -445,9 +446,9 @@ txRefJson = instances "TxRef" (object [field "txid" txHashSchema, field "block" 
 
 -- | A block, with its header and what the store adds; @weight@ only on a
 -- network with SegWit.
-blockDataJson :: (KnownNetwork n) => Network n -> Json (BlockData n)
-blockDataJson net =
-  networked "BlockData" schema net
+blockDataJson :: forall n. (KnownNetwork n) => Json (BlockData n)
+blockDataJson =
+  networked "BlockData" schema
   where
     schema =
       object $
@@ -467,13 +468,13 @@ blockDataJson net =
           field "outputs" word64Schema,
           field "work" (described "The work of the chain up to the block" (integerBetween (Just 0) Nothing))
         ]
-          <> [field "weight" word32Schema | net.segWit]
+          <> [field "weight" word32Schema | (network :: Network n).segWit]
 
 -- | An input, with the output it spends; that of a coinbase has @null@ for
 -- what it does not spend.
-storeInputJson :: (KnownNetwork n) => Network n -> Json (StoreInput n)
-storeInputJson net =
-  networked "StoreInput" schema net
+storeInputJson :: forall n. (KnownNetwork n) => Json (StoreInput n)
+storeInputJson =
+  networked "StoreInput" schema
   where
     schema =
       anyOf
@@ -488,7 +489,7 @@ storeInputJson net =
               field "address" nullSchema,
               field "witness" (array hexSchema)
             ]
-              <> tokenField net nullSchema,
+              <> tokenField (Proxy @n) nullSchema,
           described "An input that spends an output" . object $
             [ field "coinbase" (constant (Bool False)),
               field "txid" txHashSchema,
@@ -500,7 +501,7 @@ storeInputJson net =
               field "address" (nullable addressSchema),
               field "witness" (array hexSchema)
             ]
-              <> tokenField net (nullable tokenDataSchema)
+              <> tokenField (Proxy @n) (nullable tokenDataSchema)
         ]
 
 -- | The input that spends an output.
@@ -509,9 +510,9 @@ spenderJson = instances "Spender" (object [field "txid" txHashSchema, field "inp
 
 -- | An output, with its address and its spender: @spender@ is @null@
 -- exactly when @spent@ is false.
-storeOutputJson :: (KnownNetwork n) => Network n -> Json (StoreOutput n)
-storeOutputJson net =
-  networked "StoreOutput" schema net
+storeOutputJson :: forall n. (KnownNetwork n) => Json (StoreOutput n)
+storeOutputJson =
+  networked "StoreOutput" schema
   where
     schema =
       anyOf
@@ -526,12 +527,12 @@ storeOutputJson net =
           field "spent" (constant (Bool spent)),
           field "spender" spender
         ]
-          <> tokenField net (nullable tokenDataSchema)
+          <> tokenField (Proxy @n) (nullable tokenDataSchema)
 
 -- | A transaction, with its inputs, outputs, place and fee.
-transactionJson :: (KnownNetwork n) => Network n -> Json (Transaction n)
-transactionJson net =
-  networked "Transaction" schema net
+transactionJson :: forall n. (KnownNetwork n) => Json (Transaction n)
+transactionJson =
+  networked "Transaction" schema
   where
     schema =
       object
@@ -540,8 +541,8 @@ transactionJson net =
           field "version" word32Schema,
           field "locktime" word32Schema,
           field "fee" word64Schema,
-          field "inputs" (array (storeInputJson net).schema),
-          field "outputs" (array (storeOutputJson net).schema),
+          field "inputs" (array (storeInputJson @n).schema),
+          field "outputs" (array (storeOutputJson @n).schema),
           field "block" blockRefJson.schema,
           field "deleted" boolean,
           field "time" word64Schema,
@@ -554,7 +555,7 @@ transactionJson net =
 -----------------------------------
 
 -- | The balance of an address.
-balanceJson :: (KnownNetwork n) => Network n -> Json (Balance n)
+balanceJson :: (KnownNetwork n) => Json (Balance n)
 balanceJson =
   networked "Balance" $
     object
@@ -568,7 +569,7 @@ balanceJson =
 
 -- | The tokens of a category that an address holds; amounts of fungible
 -- tokens are strings of digits.
-tokenBalanceJson :: (KnownNetwork n) => Network n -> Json (TokenBalance n)
+tokenBalanceJson :: (KnownNetwork n) => Json (TokenBalance n)
 tokenBalanceJson =
   networked "TokenBalance" $
     object
@@ -583,9 +584,9 @@ tokenBalanceJson =
       ]
 
 -- | An unspent output.
-unspentJson :: (KnownNetwork n) => Network n -> Json (Unspent n)
-unspentJson net =
-  networked "Unspent" schema net
+unspentJson :: forall n. (KnownNetwork n) => Json (Unspent n)
+unspentJson =
+  networked "Unspent" schema
   where
     schema =
       object $
@@ -596,7 +597,7 @@ unspentJson net =
           field "pkscript" hexSchema,
           field "value" word64Schema
         ]
-          <> tokenField net (nullable tokenDataSchema)
+          <> tokenField (Proxy @n) (nullable tokenDataSchema)
 
 ---------------------------
 -- Extended public keys --
@@ -607,14 +608,14 @@ pathSchema :: Schema
 pathSchema = described "The path below the key: the chain (0 external, 1 change), then the index" (array word32Schema)
 
 -- | The balance of an address of an extended public key.
-xPubBalJson :: (KnownNetwork n) => Network n -> Json (XPubBal n)
-xPubBalJson net =
-  networked "XPubBal" (object [field "path" pathSchema, field "balance" (balanceJson net).schema]) net
+xPubBalJson :: forall n. (KnownNetwork n) => Json (XPubBal n)
+xPubBalJson =
+  networked "XPubBal" (object [field "path" pathSchema, field "balance" (balanceJson @n).schema])
 
 -- | An unspent output of an address of an extended public key.
-xPubUnspentJson :: (KnownNetwork n) => Network n -> Json (XPubUnspent n)
-xPubUnspentJson net =
-  networked "XPubUnspent" (object [field "unspent" (unspentJson net).schema, field "path" pathSchema]) net
+xPubUnspentJson :: forall n. (KnownNetwork n) => Json (XPubUnspent n)
+xPubUnspentJson =
+  networked "XPubUnspent" (object [field "unspent" (unspentJson @n).schema, field "path" pathSchema])
 
 -- | The summary of an extended public key: its balance and the last indices
 -- used.
@@ -992,7 +993,7 @@ eventJson =
   instances "Event" (object [field "type" (enum ["tx", "block"]), field "id" hashSchema])
 
 -- | A command that a client sends over the WebSocket at @\/events@.
-eventCommandJson :: (KnownNetwork n) => Network n -> Json (EventCommand n)
+eventCommandJson :: (KnownNetwork n) => Json (EventCommand n)
 eventCommandJson =
   networked "EventCommand" $
     anyOf

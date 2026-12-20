@@ -4,6 +4,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 
 -- | The search for a local node checked against the nodes themselves,
@@ -61,6 +62,7 @@ import Haskoin.Bitcoind.Local
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq (Topic (..), ZmqEvent (..), allTopics, nodeZmqOption, zmqConnect)
 import Haskoin.Bitcoind.Zmq.Discover
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Nodes (Programs (..), freePort, nodePrograms, privateLoopback)
 import Numeric (readHex)
@@ -303,7 +305,7 @@ envOf :: FilePath -> String -> Environment
 envOf root n = Environment {home = Just (root </> n), workingDirectory = root, platform = Unix}
 
 -- | The examples of a node.
-localNodesSpec :: Flavor n -> Spec
+localNodesSpec :: (KnownNetwork n) => Flavor n -> Spec
 localNodesSpec flavor =
   aroundAll (withWorld flavor) $ case flavor.kind of
     BitcoinCore -> everyNodeExamples >> sameOnEveryNodeExamples
@@ -516,7 +518,7 @@ instance Exception Stop
 
 -- | The examples of every node: each checks a rule of the files, or a
 -- topic of ZeroMQ, that differs between the nodes.
-everyNodeExamples :: SpecWith (World n)
+everyNodeExamples :: forall n. (KnownNetwork n) => SpecWith (World n)
 everyNodeExamples = do
   it "resolves each home as the node reads it" $ \w -> do
     let k = w.flavor.kind
@@ -601,7 +603,7 @@ everyNodeExamples = do
           BitcoinCashNode -> Sequence
     discoverZmq rpc' (Just conf) [HashBlock] `shouldReturn` Right (Map.fromList [(HashBlock, UnixEndpoint unix)])
     -- the client connects, greets and subscribes: then the example stops
-    heard <- try @Stop . zmqConnect w.flavor.net (UnixEndpoint unix) [HashBlock] $ \case
+    heard <- try @Stop . zmqConnect @n (UnixEndpoint unix) [HashBlock] $ \case
       Subscribed -> throwIO Stop
       e -> expectationFailure ("before the subscription: " <> show e)
     either (const True) (const False) heard `shouldBe` True

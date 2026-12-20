@@ -14,14 +14,15 @@
   hiding (head, last, max, min, sequence)` and call `Ord.max`. A field named
   as a function of the module (`confirmed`, `bytes`): bind it by name
   (`Balance {confirmed = conf, ..}`).
-- The configuration of a client is `storeConfig network url`
-  (`Haskoin.Store.Api.Client`), then `newStoreClient`; the README shows it.
+- The configuration of a client is `storeConfig @n url`
+  (`Haskoin.Store.Api.Client`; the network comes from `KnownNetwork n`), then `newStoreClient`; the README shows it.
 
 ## Networks
 
 - Store types are indexed by `(n :: Net)`; JSON needs `KnownNetwork n`,
-  `Serial` does not. Endpoints in `Api/` still take a `Network n` argument as
-  well (it fixes `n`); `-Wredundant-constraints` is an error, so drop
+  `Serial` does not. Endpoints in `Api/` take no `Network n` argument: `n` is in their type
+  (`getBlock @'Btc`), or they take a `proxy n` when nothing else names it
+  (`getTxAfter`, `binfoApi`, `xPubCodec`); `-Wredundant-constraints` is an error, so drop
   `KnownNetwork n` where only `Serial` or codecs without addresses are used.
 - On Bitcoin Cash, `Address n` has no SegWit constructors; the legacy
   Blockchain.info form (`BinfoLegacyAddr`) gives base58 for P2PKH and P2SH

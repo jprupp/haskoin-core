@@ -1,8 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | The ZeroMQ subscriber without a node: the frames, commands and
 -- greeting of ZMTP 3.0, the messages of the nodes and their counters, the
@@ -24,7 +26,7 @@ import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
 import Haskoin.Bitcoind.Zmq
 import Haskoin.Bitcoind.Zmq.Wire
 import Haskoin.Block.Common (blockHashToHex)
-import Haskoin.Network.Constants (bchRegTest, btcRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction.Common (txHashToHex)
 import Haskoin.Util.Helpers (decodeHex)
 import System.Timeout (timeout)
@@ -102,14 +104,14 @@ messagesSpec = describe "Haskoin.Bitcoind.Zmq messages" $ do
     decodeSequence (hash <> "X") `shouldSatisfy` isLeft'
   it "reads hashes in the order in which people write them" $ do
     let written' = B.replicate 31 0 <> "\xab"
-    decodeNotice btcRegTest "hashblock" written' `shouldSatisfy` \case
+    decodeNotice @'BtcRegTest "hashblock" written' `shouldSatisfy` \case
       Right (BlockHashNotice h) -> blockHashToHex h == abHex
       _ -> False
-    decodeNotice bchRegTest "hashds" written' `shouldSatisfy` \case
+    decodeNotice @'BchRegTest "hashds" written' `shouldSatisfy` \case
       Right (DoubleSpendHashNotice h) -> txHashToHex h == abHex
       _ -> False
-    decodeNotice btcRegTest "hashtx" "short" `shouldSatisfy` isLeft'
-    decodeNotice btcRegTest "other" written' `shouldSatisfy` isLeft'
+    decodeNotice @'BtcRegTest "hashtx" "short" `shouldSatisfy` isLeft'
+    decodeNotice @'BtcRegTest "other" written' `shouldSatisfy` isLeft'
   it "reads a transaction by the rules of the network" $ do
     -- a transaction with a witness, signed by the wallet of Bitcoin Core 32.1
     -- on regtest: Bitcoin reads it, Bitcoin Cash does not
@@ -120,10 +122,10 @@ messagesSpec = describe "Haskoin.Bitcoind.Zmq messages" $ do
         \022054937984b7b116606c2e6654c8771d5e23a8f8c85a8b8e02f3fd40bf2ccad12502207bbda3bc2027\
         \a8fdd915ede9fa3d82acbbefdee23502f547478d08a03423afeb012102bc4fec3347e6a89c9b0c10288f\
         \6cf932cbf05032321efdb161e917f763ba3af400000000"
-    decodeNotice btcRegTest "rawtx" witnessTx `shouldSatisfy` \case
+    decodeNotice @'BtcRegTest "rawtx" witnessTx `shouldSatisfy` \case
       Right (RawTxNotice _) -> True
       _ -> False
-    decodeNotice bchRegTest "rawtx" witnessTx `shouldSatisfy` isLeft'
+    decodeNotice @'BchRegTest "rawtx" witnessTx `shouldSatisfy` isLeft'
   where
     abHex = T.replicate 62 "0" <> "ab"
     shown = \case
@@ -162,7 +164,7 @@ connectionSpec = describe "Haskoin.Bitcoind.Zmq connections" $ do
         frames =
           [message "hashtx" hash 4, message "hashblock" hash 9, message "hashtx" hash 5, message "hashtx" hash 8]
     withPublisher (Publisher 2 "PUB" frames) $ \path subscribed -> do
-      (events, end) <- collectEvents (zmqConnect btcRegTest (UnixEndpoint path) [HashTx, HashBlock])
+      (events, end) <- collectEvents (zmqConnect @'BtcRegTest (UnixEndpoint path) [HashTx, HashBlock])
       end `shouldBe` ClosedByNode
       subscribed `shouldReturn` ["\SOHhashtx", "\SOHhashblock"]
       take 1 events `shouldBe` [Subscribed]
@@ -174,13 +176,13 @@ connectionSpec = describe "Haskoin.Bitcoind.Zmq connections" $ do
                    ]
   it "ends with a protocol error for a socket that is not a publisher" $
     withPublisher (Publisher 0 "REP" []) $ \path _ -> do
-      (events, end) <- collectEvents (zmqConnect btcRegTest (UnixEndpoint path) [])
+      (events, end) <- collectEvents (zmqConnect @'BtcRegTest (UnixEndpoint path) [])
       events `shouldBe` []
       end `shouldSatisfy` \case
         ProtocolError _ -> True
         _ -> False
   it "says that it cannot connect, without an exception" $ do
-    (events, end) <- collectEvents (zmqConnect btcRegTest (UnixEndpoint "/nonexistent/zmq.sock") [HashTx])
+    (events, end) <- collectEvents (zmqConnect @'BtcRegTest (UnixEndpoint "/nonexistent/zmq.sock") [HashTx])
     events `shouldBe` []
     end `shouldSatisfy` \case
       CouldNotConnect _ -> True
@@ -188,7 +190,7 @@ connectionSpec = describe "Haskoin.Bitcoind.Zmq connections" $ do
   it "waits for room when the node's listener is busy, and then subscribes" $
     withBusyPublisher (Publisher 1 "PUB" [message "hashtx" (B.replicate 32 3) 6]) $ \path accepting -> do
       done <- newEmptyMVar
-      t <- forkFinally (collectEvents (zmqConnect btcRegTest (UnixEndpoint path) [HashTx])) (putMVar done)
+      t <- forkFinally (collectEvents (zmqConnect @'BtcRegTest (UnixEndpoint path) [HashTx])) (putMVar done)
       -- it has tried to connect: it waits in the kernel, or it gave up
       let parked = \case
             ThreadBlocked BlockedOnForeignCall -> True
@@ -207,7 +209,7 @@ connectionSpec = describe "Haskoin.Bitcoind.Zmq connections" $ do
     withPublisher (Publisher 1 "PUB" [message "hashtx" (B.replicate 32 1) 0]) $ \path _ -> do
       ends <- newIORef (0 :: Int)
       let more _ = atomicModifyIORef' ends (\n -> (n + 1, n < 1))
-      (events, end) <- collectEvents (zmqFollow btcRegTest (UnixEndpoint path) [HashTx] more)
+      (events, end) <- collectEvents (zmqFollow @'BtcRegTest (UnixEndpoint path) [HashTx] more)
       end `shouldBe` ClosedByNode
       [kind e | e <- events] `shouldBe` ["subscribed", "received", "ended", "subscribed", "received", "ended"]
   where

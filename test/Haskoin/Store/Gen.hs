@@ -77,11 +77,11 @@ instance Arbitrary BinfoHeight where
 instance Arbitrary Prev where
   arbitrary = Prev <$> arbitraryBS1 <*> arbitrary
 
-arbitraryTxData :: Network n -> Gen (TxData n)
-arbitraryTxData net =
+arbitraryTxData :: (KnownNetwork n) => Gen (TxData n)
+arbitraryTxData =
   TxData
     <$> arbitrary
-    <*> arbitraryTx net
+    <*> arbitraryTx
     <*> arbitrary
     <*> arbitrary
     <*> arbitrary

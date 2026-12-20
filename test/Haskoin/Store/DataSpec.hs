@@ -50,7 +50,7 @@ spec = do
     netBinaryLaws (const arbitrary :: NetGen BlockData)
     binaryLaws (arbitrary :: Gen Spender)
     binaryLaws (arbitrary :: Gen Prev)
-    netBinaryLaws arbitraryTxData
+    netBinaryLaws (const arbitraryTxData)
     -- also covered inside the types below, but each has its own cereal and
     -- binary instances
     netBinaryLaws arbitraryBalance
@@ -1086,7 +1086,7 @@ spec = do
         -- OP_HASH256, a push of 32 bytes, OP_EQUAL.
         hashLock = "aa20bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb87"
     it "computes the id, size, weight and witnesses of the transaction" $
-      forAll (arbitraryTxData btc) $ \td ->
+      forAll (arbitraryTxData @'Btc) $ \td ->
         let t = toTransaction td
             len :: Tx 'Btc -> Int
             len = B.length . runPutS . serialize
@@ -1099,11 +1099,11 @@ spec = do
                            ws
                          )
     it "gives the same with the id given" $
-      forAll (arbitraryTxData btc) $ \td ->
+      forAll (arbitraryTxData @'Btc) $ \td ->
         toTransactionWithId (txHash td.tx) td `shouldBe` toTransaction td
     it "counts sizes as serializing does, with large counts and pushes" $
       -- counts and lengths of 253 and more take more than a byte
-      forAll (arbitraryTxData btc) $ \td -> forAll (choose (0, 3)) $ \k ->
+      forAll (arbitraryTxData @'Btc) $ \td -> forAll (choose (0, 3)) $ \k ->
         let big = B.replicate (0xfc + k * 0x100) 0x51
             Tx {..} = td.tx
             grown = case outputs of

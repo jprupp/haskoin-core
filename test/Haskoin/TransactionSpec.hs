@@ -56,25 +56,25 @@ identityTests =
   def
     { readTests =
         [ ReadBox arbitraryTxHash,
-          ReadBox $ arbitraryTx btc,
+          ReadBox $ arbitraryTx @'Btc,
           ReadBox $ arbitraryTxIn btc,
           ReadBox $ arbitraryTxOut btc,
           ReadBox arbitraryOutPoint
         ],
       jsonTests =
         [ JsonBox arbitraryTxHash,
-          JsonBox $ arbitraryTx btc,
-          JsonBox $ arbitraryWitnessTx btc,
-          JsonBox $ arbitraryLegacyTx btc,
+          JsonBox $ arbitraryTx @'Btc,
+          JsonBox $ arbitraryWitnessTx @'Btc,
+          JsonBox $ arbitraryLegacyTx @'Btc,
           JsonBox $ arbitraryTxIn btc,
           JsonBox $ arbitraryTxOut btc,
           JsonBox arbitraryOutPoint
         ],
       serialTests =
         [ SerialBox arbitraryTxHash,
-          SerialBox $ arbitraryTx btc,
-          SerialBox $ arbitraryWitnessTx btc,
-          SerialBox $ arbitraryLegacyTx btc,
+          SerialBox $ arbitraryTx @'Btc,
+          SerialBox $ arbitraryWitnessTx @'Btc,
+          SerialBox $ arbitraryLegacyTx @'Btc,
           SerialBox $ arbitraryTxIn btc,
           SerialBox $ arbitraryTxOut btc,
           SerialBox arbitraryOutPoint
@@ -96,7 +96,7 @@ spec = do
         forAll (arbitrarySatoshi net) $ testBuildAddrTx net addr
     prop "the size guess is at least the virtual size of a signed legacy transaction, with little slack" $
       onEachChain $
-        \net -> forAll (arbitraryAddrOnlyTxFull net) (testGuessSize net)
+        \net -> forAll (arbitraryAddrOnlyTxFull) (testGuessSize net)
     prop "the weight guess is at least the weight of a signed transaction whose inputs have a kind" $
       eachChain $
         \net -> testGuessWeight net False
@@ -130,26 +130,26 @@ spec = do
         `shouldBe` guessTxWeight [InputWitnessPKHash] outs + legacy + 1
     prop "sign and validate transaction" $
       onEachChain $
-        \net -> forAll (arbitrarySigningData net) (testDetSignTx net)
+        \net -> forAll (arbitrarySigningData) (testDetSignTx net)
     prop "sign and validate (nested) transaction" $
       onEachChain $
-        \net -> forAll (arbitrarySigningData net) (testDetSignNestedTx net)
+        \net -> forAll (arbitrarySigningData) (testDetSignNestedTx net)
     prop "merge partially signed transactions" $
       onEachChain $
-        \net -> forAll (arbitraryPartialTxs net) (testMergeTx net)
+        \net -> forAll (arbitraryPartialTxs) (testMergeTx net)
     prop "nosigTxHash does not change when a transaction is signed, whether in the input scripts or in the witness" $
-      onEachChain $ \net -> forAll (arbitrarySigningData net) $ \(tx, sigis, prv) ->
+      onEachChain $ \net -> forAll (arbitrarySigningData) $ \(tx, sigis, prv) ->
         nosigTxHash (either error id (signOn net tx sigis (map (.key) prv))) === nosigTxHash tx
     prop "a transaction is equal to itself with its witness list written another way, and has the same bytes" $
-      forAll (arbitraryTx btc) $ \tx ->
+      forAll (arbitraryTx @'Btc) $ \tx ->
         forAll (arbitraryWitnessSpelling tx) $ \other ->
           (other == tx, compare other tx, compare tx other, hash other == hash tx, runPutS (serialize other))
             === (True, EQ, EQ, True, runPutS (serialize tx))
     prop "decodeLegacyTx reads back a transaction with no inputs" $
-      forAll (arbitraryNoInputTx btc) $ \tx ->
+      forAll (arbitraryNoInputTx @'Btc) $ \tx ->
         decodeLegacyTx (runPutS (serialize tx)) === Right tx
     prop "getNetworkTx reads back a transaction with no inputs on a network without SegWit" $
-      forAll (arbitraryNoInputTx bch) $ \tx ->
+      forAll (arbitraryNoInputTx @'Bch) $ \tx ->
         runGetS (getNetworkTx @'Bch) (runPutS (serialize tx)) === Right tx
   describe "Transaction vectors" $ do
     it "compute txid from tx" $ mapM_ testTxidVector txidVectors
@@ -347,7 +347,7 @@ testGuessSize net tx =
 -- signing data whose inputs all have a kind is generated.
 testGuessWeight :: (KnownNetwork n) => Network n -> Bool -> Property
 testGuessWeight net nested =
-  forAll (arbitrarySigningData net `suchThat` allKnown) $ \(tx, sigis, keys) ->
+  forAll (arbitrarySigningData `suchThat` allKnown) $ \(tx, sigis, keys) ->
     let signed = either error id (sign net tx sigis (map (.key) keys))
         kinds = mapMaybe (sigInputKind nested keys) sigis
         guess = guessTxWeight kinds (map txOutKind tx.outputs)
@@ -1616,7 +1616,7 @@ tokenSigningData = do
   first <- arbitraryTokenSigInput bch
   count <- choose (0, 4)
   others <- vectorOf count (oneof [arbitraryTokenSigInput bch, arbitraryLegacySigInput bch])
-  arbitrarySigningDataOf bch (first : others)
+  arbitrarySigningDataOf @'Bch (first : others)
 
 -- | The coin of a t'SigInput', as 'verifyStdTx' takes it
 tokenCoinOf :: SigInput -> (ScriptOutput, Word64, Maybe TokenData, OutPoint)

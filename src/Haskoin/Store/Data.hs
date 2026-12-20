@@ -248,6 +248,7 @@ import Data.Maybe
     maybeToList,
   )
 import Data.Ord qualified as Ord
+import Data.Proxy (Proxy (..))
 import Data.Sequence qualified as Seq
 import Data.Serialize (Serialize (..))
 import Data.String.Conversions (cs)
@@ -737,23 +738,23 @@ instance (KnownNetwork n) => FromJSON (TokenBalance n) where
 -- 'Nothing' on the other networks, where the byte 0xef that starts a token
 -- prefix is only an undefined opcode, and for a script field whose prefix is
 -- not valid, which consensus keeps out of the chain.
-scriptTokens :: Network n -> ByteString -> Maybe TokenData
-scriptTokens net script
-  | isJust net.cashAddrPrefix = either (const Nothing) fst (splitTokenData script)
+scriptTokens :: (KnownNetwork n) => proxy n -> ByteString -> Maybe TokenData
+scriptTokens p script
+  | isJust (networkOf p).cashAddrPrefix = either (const Nothing) fst (splitTokenData script)
   | otherwise = Nothing
 
 -- | The @token@ field of the JSON of an output: on the Bitcoin Cash networks
 -- only, so that the JSON of the other networks has no such field, and @null@
 -- for an output without tokens.
-tokenPairs :: Network n -> ByteString -> [Pair]
-tokenPairs net script
-  | isJust net.cashAddrPrefix = ["token" .= scriptTokens net script]
+tokenPairs :: (KnownNetwork n) => proxy n -> ByteString -> [Pair]
+tokenPairs p script
+  | isJust (networkOf p).cashAddrPrefix = ["token" .= scriptTokens p script]
   | otherwise = []
 
 -- | 'tokenPairs' as an encoding.
-tokenSeries :: Network n -> ByteString -> A.Series
-tokenSeries net script
-  | isJust net.cashAddrPrefix = "token" `A.pair` toEncoding (scriptTokens net script)
+tokenSeries :: (KnownNetwork n) => proxy n -> ByteString -> A.Series
+tokenSeries p script
+  | isJust (networkOf p).cashAddrPrefix = "token" `A.pair` toEncoding (scriptTokens p script)
   | otherwise = mempty
 
 instance (KnownNetwork n) => ToJSON (Balance n) where
@@ -892,7 +893,7 @@ instance (KnownNetwork n) => ToJSON (Unspent n) where
         "pkscript" .= encodeHex u.script,
         "value" .= u.value
       ]
-        <> tokenPairs (network @n) u.script
+        <> tokenPairs (Proxy @n) u.script
 
   toEncoding u =
     A.pairs $
@@ -903,7 +904,7 @@ instance (KnownNetwork n) => ToJSON (Unspent n) where
           "index" `A.pair` A.word32 u.outpoint.index,
           "pkscript" `A.pair` hexEncoding (B.fromStrict u.script),
           "value" `A.pair` A.word64 u.value,
-          tokenSeries (network @n) u.script
+          tokenSeries (Proxy @n) u.script
         ]
 
 instance (KnownNetwork n) => FromJSON (Unspent n) where
@@ -1098,7 +1099,7 @@ instance (KnownNetwork n) => ToJSON (StoreInput n) where
         "address" .= (toJSON <$> address),
         "witness" .= map encodeHex witness
       ]
-        <> tokenPairs (network @n) pkscript
+        <> tokenPairs (Proxy @n) pkscript
   toJSON StoreCoinbase {..} =
     A.object $
       [ "coinbase" .= True,
@@ -1111,7 +1112,7 @@ instance (KnownNetwork n) => ToJSON (StoreInput n) where
         "address" .= Null,
         "witness" .= map encodeHex witness
       ]
-        <> tokenPairs (network @n) B.empty
+        <> tokenPairs (Proxy @n) B.empty
 
   toEncoding StoreInput {..} =
     A.pairs $
@@ -1125,7 +1126,7 @@ instance (KnownNetwork n) => ToJSON (StoreInput n) where
           "value" `A.pair` A.word64 value,
           "address" `A.pair` maybe A.null_ toEncoding address,
           "witness" `A.pair` A.list (hexEncoding . B.fromStrict) witness,
-          tokenSeries (network @n) pkscript
+          tokenSeries (Proxy @n) pkscript
         ]
   toEncoding StoreCoinbase {..} =
     A.pairs $
@@ -1139,7 +1140,7 @@ instance (KnownNetwork n) => ToJSON (StoreInput n) where
           "value" `A.pair` A.null_,
           "address" `A.pair` A.null_,
           "witness" `A.pair` A.list (hexEncoding . B.fromStrict) witness,
-          tokenSeries (network @n) B.empty
+          tokenSeries (Proxy @n) B.empty
         ]
 
 instance (KnownNetwork n) => FromJSON (StoreInput n) where
@@ -1232,7 +1233,7 @@ instance (KnownNetwork n) => ToJSON (StoreOutput n) where
         "spent" .= isJust o.spender,
         "spender" .= o.spender
       ]
-        <> tokenPairs (network @n) o.script
+        <> tokenPairs (Proxy @n) o.script
 
   toEncoding o =
     A.pairs $
@@ -1242,7 +1243,7 @@ instance (KnownNetwork n) => ToJSON (StoreOutput n) where
           "value" `A.pair` A.word64 o.value,
           "spent" `A.pair` A.bool (isJust o.spender),
           "spender" `A.pair` toEncoding o.spender,
-          tokenSeries (network @n) o.script
+          tokenSeries (Proxy @n) o.script
         ]
 
 instance (KnownNetwork n) => FromJSON (StoreOutput n) where

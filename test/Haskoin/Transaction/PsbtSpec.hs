@@ -1876,21 +1876,21 @@ propertiesSpec :: Spec
 propertiesSpec =
   describe "Any PSBT" $ do
     prop "is read back as it was written" $
-      forAll (arbitraryPsbt btc) $
+      forAll (arbitraryPsbt @'Btc) $
         \psbt -> decodePsbt (encodePsbt psbt) == Right psbt
 
     prop "is read back from its base64 text" $
-      forAll (arbitraryPsbt btc) $
+      forAll (arbitraryPsbt @'Btc) $
         \psbt -> decodePsbtBase64 (encodePsbtBase64 psbt) == Right psbt
 
     prop "combined with itself is itself" $
-      forAll (arbitraryPsbt btc) $
+      forAll (arbitraryPsbt @'Btc) $
         \psbt -> combinePsbt psbt psbt == Right psbt
 
     -- The combiner of BIP 174 keeps every entry that either PSBT has. The
     -- key type 0x7e is one no map knows.
     prop "combined with a copy that has one more entry in every map, in either order, is that copy" $
-      forAll (arbitraryPsbt btc) $ \psbt ->
+      forAll (arbitraryPsbt @'Btc) $ \psbt ->
         let oneMore = Map.insert (Key 0x7e "combiner test") "one more entry"
             copy = Psbt psbt.version psbt.unsignedTx (oneMore psbt.globals) (oneMore <$> psbt.inputs) (oneMore <$> psbt.outputs)
          in combinePsbt psbt copy == Right copy && combinePsbt copy psbt == Right copy

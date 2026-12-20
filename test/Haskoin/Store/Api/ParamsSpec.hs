@@ -1,7 +1,9 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | The codecs of "Haskoin.Store.Api.Params" hold to the 'Param' instances
@@ -41,8 +43,8 @@ spec = do
     agree "blocks" (const (Agree blockHashesCodec (listOf arbitraryBlockHash)))
     agree "txid" (const (Agree txHashCodec arbitraryTxHash))
     agree "txids" (const (Agree txHashesCodec (listOf arbitraryTxHash)))
-    agree "address" (\net -> Agree (addressCodec net) arbitraryAddress)
-    agree "addresses" (\net -> Agree (addressesCodec net) (listOf arbitraryAddress))
+    agree "address" (\(_ :: Network n) -> Agree (addressCodec @n) arbitraryAddress)
+    agree "addresses" (\(_ :: Network n) -> Agree (addressesCodec @n) (listOf arbitraryAddress))
     agree "xpub" (\net -> Agree (xPubCodec net) arbitraryXPubKey)
     agree "derive" (\net -> Agree (deriveCodec net) (elements [minBound .. maxBound]))
     agree "start" (const (Agree startCodec arbitraryStart))
@@ -84,13 +86,13 @@ spec = do
       startCodec.parse "1230768001" `shouldBe` Right (StartParamTime 1230768001)
     it "refuse a value that the network cannot write, saying why" $ do
       let segwit = WitnessPubKeyAddress (ripemd160 B.empty) :: Address 'Btc
-      (addressCodec btc).refuse segwit `shouldBe` Nothing
+      (addressCodec @'Btc).refuse segwit `shouldBe` Nothing
       (deriveCodec bch).refuse DeriveP2WPKH `shouldBe` Just "bch has no SegWit addresses"
       startCodec.refuse (StartParamHeight 1230768001) `shouldBe` Just "a height above 1230768000 reads as a time"
     it "refuse an empty list that the server would refuse, and its items' refusals" $ do
       txHashesCodec.refuse [] `shouldBe` Just "an empty list, which the server refuses"
       heightsCodec.refuse (HeightsParam []) `shouldBe` Just "an empty list, which the server refuses"
-      (addressesCodec btc).refuse [] `shouldBe` Just "an empty list, which the server refuses"
+      (addressesCodec @'Btc).refuse [] `shouldBe` Just "an empty list, which the server refuses"
 
   -- the store's own readers (its readNat, readBounded and the hash of
   -- hashtoaddress), whose law is stated here

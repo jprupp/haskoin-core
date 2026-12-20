@@ -59,7 +59,6 @@ import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
 import Data.Aeson.KeyMap qualified as KM
 import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Json
   ( addressPattern,
     addressSchema,
@@ -129,15 +128,15 @@ binfoTxIdJson =
 -- true, only when the addresses are in CashAddr; without it, on every
 -- network of Bitcoin Cash, they are in the legacy form of Base58. Both are
 -- strings to the schema.
-binfoMultiAddrJson :: (KnownNetwork n) => Network n -> Json (BinfoMultiAddr n)
-binfoMultiAddrJson net =
-  networked "BinfoMultiAddr" schema net
+binfoMultiAddrJson :: forall n. (KnownNetwork n) => Json (BinfoMultiAddr n)
+binfoMultiAddrJson =
+  networked "BinfoMultiAddr" schema
   where
     schema =
       object
-        [ field "addresses" (array (binfoBalanceJson net).schema),
+        [ field "addresses" (array (binfoBalanceJson @n).schema),
           field "wallet" binfoWalletJson.schema,
-          field "txs" (array (binfoTxJson net).schema),
+          field "txs" (array (binfoTxJson @n).schema),
           field "info" binfoInfoJson.schema,
           field "recommend_include_fee" boolean,
           optionalField "cash_addr" (constant (Bool True))
@@ -146,9 +145,9 @@ binfoMultiAddrJson net =
 -- | The answer of @\/blockchain\/rawaddr\/:addr@: @hash160@ is @null@ for
 -- an extended public key, and for an address that pays to no hash of 160
 -- bits.
-binfoRawAddrJson :: (KnownNetwork n) => Network n -> Json (BinfoRawAddr n)
-binfoRawAddrJson net =
-  networked "BinfoRawAddr" schema net
+binfoRawAddrJson :: forall n. (KnownNetwork n) => Json (BinfoRawAddr n)
+binfoRawAddrJson =
+  networked "BinfoRawAddr" schema
   where
     schema =
       object
@@ -159,7 +158,7 @@ binfoRawAddrJson net =
           field "total_received" word64Schema,
           field "total_sent" int64Schema,
           field "final_balance" word64Schema,
-          field "txs" (array (binfoTxJson net).schema)
+          field "txs" (array (binfoTxJson @n).schema)
         ]
 
 -- | A balance of @\/blockchain\/balance@.
@@ -174,7 +173,7 @@ binfoShortBalJson =
 
 -- | The balance of an address, or of an extended public key with its last
 -- indices, in @\/blockchain\/multiaddr@.
-binfoBalanceJson :: (KnownNetwork n) => Network n -> Json (BinfoBalance n)
+binfoBalanceJson :: (KnownNetwork n) => Json (BinfoBalance n)
 binfoBalanceJson =
   networked "BinfoBalance" $
     anyOf
@@ -209,9 +208,9 @@ binfoWalletJson =
 -- | An unspent output of @\/blockchain\/unspent@; @value_hex@ is the amount
 -- in big-endian hexadecimal without leading zeros, as Blockchain.info writes
 -- it, and @tx_hash@ the transaction id in its byte order.
-binfoUnspentJson :: (KnownNetwork n) => Network n -> Json (BinfoUnspent n)
-binfoUnspentJson net =
-  networked "BinfoUnspent" schema net
+binfoUnspentJson :: forall n. (KnownNetwork n) => Json (BinfoUnspent n)
+binfoUnspentJson =
+  networked "BinfoUnspent" schema
   where
     schema =
       object
@@ -223,28 +222,27 @@ binfoUnspentJson net =
           field "value_hex" (lengthBetween (Just 2) (Just 18) hexSchema),
           field "confirmations" int32Schema,
           field "tx_index" binfoTxIdJson.schema,
-          optionalField "xpub" (binfoXPubPathJson net).schema
+          optionalField "xpub" (binfoXPubPathJson @n).schema
         ]
 
 -- | The answer of @\/blockchain\/unspent@; @notice@ is always empty.
-binfoUnspentsJson :: (KnownNetwork n) => Network n -> Json (BinfoUnspents n)
-binfoUnspentsJson net =
+binfoUnspentsJson :: forall n. (KnownNetwork n) => Json (BinfoUnspents n)
+binfoUnspentsJson =
   networked
     "BinfoUnspents"
-    (object [field "notice" (constant (String "")), field "unspent_outputs" (array (binfoUnspentJson net).schema)])
-    net
+    (object [field "notice" (constant (String "")), field "unspent_outputs" (array (binfoUnspentJson @n).schema)])
 
 -- | A block in the format of Blockchain.info.
-binfoBlockJson :: (KnownNetwork n) => Network n -> Json (BinfoBlock n)
-binfoBlockJson net =
-  networked "BinfoBlock" (object (binfoBlockFields <> [field "tx" (array (binfoTxJson net).schema)])) net
+binfoBlockJson :: forall n. (KnownNetwork n) => Json (BinfoBlock n)
+binfoBlockJson =
+  networked "BinfoBlock" (object (binfoBlockFields <> [field "tx" (array (binfoTxJson @n).schema)]))
 
 -- | A block of Blockchain.info without its transactions, its last field:
 -- the head of a block whose transactions are streamed after it (warpy's
 -- @Headed@), so that the two write the bytes of 'binfoBlockJson'. Read,
 -- the block has no transaction.
-binfoBlockHeadJson :: (KnownNetwork n) => Network n -> Json (BinfoBlock n)
-binfoBlockHeadJson _ =
+binfoBlockHeadJson :: (KnownNetwork n) => Json (BinfoBlock n)
+binfoBlockHeadJson =
   jsonOf "BinfoBlockHead" (object binfoBlockFields) (E.pairs . binfoBlockHead) (parseJSON . noTx)
   where
     noTx = \case
@@ -272,11 +270,11 @@ binfoBlockFields =
   ]
 
 -- | Blocks under @blocks@, as a list of blocks is written.
-binfoBlocksJson :: (KnownNetwork n) => Network n -> Json [BinfoBlock n]
-binfoBlocksJson net =
+binfoBlocksJson :: forall n. (KnownNetwork n) => Json [BinfoBlock n]
+binfoBlocksJson =
   jsonOf
     "BinfoBlocks"
-    (object [field "blocks" (array (binfoBlockJson net).schema)])
+    (object [field "blocks" (array (binfoBlockJson @n).schema)])
     (\bs -> E.pairs (E.pair "blocks" (E.list toEncoding bs)))
     (A.withObject "blocks" (\o -> o A..: "blocks"))
 
@@ -284,9 +282,9 @@ binfoBlocksJson net =
 -- @balance@, the change of the balance of the addresses asked about and the
 -- balance after it, are written together or not at all; @rbf@ is written,
 -- and true, only for a transaction that can be replaced.
-binfoTxJson :: (KnownNetwork n) => Network n -> Json (BinfoTx n)
-binfoTxJson net =
-  networked "BinfoTx" schema net
+binfoTxJson :: forall n. (KnownNetwork n) => Json (BinfoTx n)
+binfoTxJson =
+  networked "BinfoTx" schema
   where
     schema =
       anyOf
@@ -311,15 +309,15 @@ binfoTxJson net =
         field "time" word64Schema,
         field "block_index" (nullable word32Schema),
         field "block_height" (nullable word32Schema),
-        field "inputs" (array (binfoTxInputJson net).schema),
-        field "out" (array (binfoTxOutputJson net).schema)
+        field "inputs" (array (binfoTxInputJson @n).schema),
+        field "out" (array (binfoTxOutputJson @n).schema)
       ]
 
 -- | An input, with the output that it spends; @witness@ is the serialized
 -- witness stack.
-binfoTxInputJson :: (KnownNetwork n) => Network n -> Json (BinfoTxInput n)
-binfoTxInputJson net =
-  networked "BinfoTxInput" schema net
+binfoTxInputJson :: forall n. (KnownNetwork n) => Json (BinfoTxInput n)
+binfoTxInputJson =
+  networked "BinfoTxInput" schema
   where
     schema =
       object
@@ -327,14 +325,14 @@ binfoTxInputJson net =
           field "witness" hexSchema,
           field "script" hexSchema,
           field "index" word32Schema,
-          field "prev_out" (binfoTxOutputJson net).schema
+          field "prev_out" (binfoTxOutputJson @n).schema
         ]
 
 -- | An output; @addr@ is left out for an output without an address, and
 -- @xpub@ for one whose address belongs to no key asked about.
-binfoTxOutputJson :: (KnownNetwork n) => Network n -> Json (BinfoTxOutput n)
-binfoTxOutputJson net =
-  networked "BinfoTxOutput" schema net
+binfoTxOutputJson :: forall n. (KnownNetwork n) => Json (BinfoTxOutput n)
+binfoTxOutputJson =
+  networked "BinfoTxOutput" schema
   where
     schema =
       object
@@ -346,7 +344,7 @@ binfoTxOutputJson net =
           field "tx_index" binfoTxIdJson.schema,
           field "script" hexSchema,
           optionalField "addr" addressSchema,
-          optionalField "xpub" (binfoXPubPathJson net).schema
+          optionalField "xpub" (binfoXPubPathJson @n).schema
         ]
 
 -- | An input that spends an output.
@@ -356,7 +354,7 @@ binfoSpenderJson =
 
 -- | The extended public key that an address belongs to, and its path, such
 -- as @M\/0\/3@.
-binfoXPubPathJson :: (KnownNetwork n) => Network n -> Json (BinfoXPubPath n)
+binfoXPubPathJson :: (KnownNetwork n) => Json (BinfoXPubPath n)
 binfoXPubPathJson =
   networked "BinfoXPubPath" $
     object
@@ -431,5 +429,5 @@ binfoHeaderJson =
       ]
 
 -- | The answer of @\/blockchain\/unconfirmed-transactions@.
-binfoMempoolJson :: (KnownNetwork n) => Network n -> Json (BinfoMempool n)
-binfoMempoolJson net = networked "BinfoMempool" (object [field "txs" (array (binfoTxJson net).schema)]) net
+binfoMempoolJson :: forall n. (KnownNetwork n) => Json (BinfoMempool n)
+binfoMempoolJson = networked "BinfoMempool" (object [field "txs" (array (binfoTxJson @n).schema)])

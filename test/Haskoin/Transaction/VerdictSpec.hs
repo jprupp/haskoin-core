@@ -4,6 +4,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 
 module Haskoin.Transaction.VerdictSpec (spec) where
@@ -63,9 +64,9 @@ verdictsOf _ locked tx =
 -- input, and whether it says verified of every other input, which are as
 -- the signer wrote them. 'verifyStdTx' gets every coin that it can take: a
 -- script that is no standard output cannot be given to it.
-answersFor :: (KnownNetwork n) => Network n -> Spelling -> (Bool, InputVerdict, Bool) -> Property
-answersFor net spelling expected =
-  forAll (arbitraryRespelled net spelling) $ \r -> answers r === expected
+answersFor :: forall n. (KnownNetwork n) => Network n -> Spelling -> (Bool, InputVerdict, Bool) -> Property
+answersFor _ spelling expected =
+  forAll (arbitraryRespelled @n spelling) $ \r -> answers r === expected
   where
     answers r = case splitAt r.index (judgeInputs r.tx (map Just r.coins)) of
       (before, verdict : after) ->
@@ -1217,7 +1218,7 @@ spec = do
 
   describe "judgeInputs on signed transactions" $
     prop "never says forged of an input that verifies" $
-      onEachChain $ \net -> forAll (arbitrarySigningData net) $ \(tx, sigis, keys) ->
+      onEachChain $ \(_ :: Network n) -> forAll (arbitrarySigningData @n) $ \(tx, sigis, keys) ->
         case signTx tx sigis (map (.key) keys) of
           Left _ -> property True
           Right signed ->

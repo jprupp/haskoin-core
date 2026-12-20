@@ -82,13 +82,13 @@ spec :: Spec
 spec = describe "The examples of the reference" $ do
   it "read back with their codecs on each chain" $
     sequence_ $
-      chains $ \net -> do
+      chains $ \(net :: Network n) -> do
         (net.name, readsBack blockHashCodec (exampleBlockHash net)) `shouldBe` (net.name, True)
         (net.name, readsBack txHashCodec (exampleTxHash net)) `shouldBe` (net.name, True)
-        (net.name, readsBack (addressCodec net) exampleAddress) `shouldBe` (net.name, True)
-        (net.name, readsBack (addressesCodec net) [exampleAddress]) `shouldBe` (net.name, True)
+        (net.name, readsBack (addressCodec @n) exampleAddress) `shouldBe` (net.name, True)
+        (net.name, readsBack (addressesCodec @n) [exampleAddress]) `shouldBe` (net.name, True)
         (net.name, readsBack (xPubCodec net) exampleXPub) `shouldBe` (net.name, True)
-        (net.name, readsBack (binfoAddrsCodec net) [BinfoAddr exampleAddress]) `shouldBe` (net.name, True)
+        (net.name, readsBack (binfoAddrsCodec @n) [BinfoAddr exampleAddress]) `shouldBe` (net.name, True)
         (net.name, readsBack binfoTxIdCodec (BinfoTxIdHash (exampleTxHash net))) `shouldBe` (net.name, True)
   it "are made of the constants of the network" $ do
     blockHashToHex (exampleBlockHash btc)

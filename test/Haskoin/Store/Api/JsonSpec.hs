@@ -15,6 +15,7 @@ import Chains
 import Data.Aeson qualified as A
 import Data.Aeson.Encoding qualified as E
 import Data.ByteString.Builder qualified as B
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Binfo (binfoBlockForm, binfoBlockParts, binfoBlocksOfParts)
 import Haskoin.Store.Api.Json
 import Haskoin.Store.Api.Json.Binfo
@@ -40,10 +41,12 @@ spec = do
       (genericResultJson "NullableBooleanResult" (nullableJson booleanJson))
       A.toEncoding
       (GenericResult <$> arbitrary)
-    netCodecWith $ \net -> Codec (rawResultJson "RawBlock") A.toEncoding (RawResult <$> arbitraryBlock net)
-    netCodecWith $ \net -> Codec (rawResultJson "RawTx") A.toEncoding (RawResult <$> arbitraryTx net)
-    netCodecWith $ \net -> Codec (rawResultListJson "RawBlocks") A.toEncoding (RawResultList <$> small (arbitraryBlock net))
-    netCodecWith $ \net -> Codec (rawResultListJson "RawTxs") A.toEncoding (RawResultList <$> small (arbitraryTx net))
+    netCodecWith $ \(_ :: Network n) -> Codec (rawResultJson "RawBlock") A.toEncoding (RawResult <$> arbitraryBlock @n)
+    netCodecWith $ \(_ :: Network n) -> Codec (rawResultJson "RawTx") A.toEncoding (RawResult <$> arbitraryTx @n)
+    netCodecWith $ \(_ :: Network n) ->
+      Codec (rawResultListJson "RawBlocks") A.toEncoding (RawResultList <$> small (arbitraryBlock @n))
+    netCodecWith $ \(_ :: Network n) ->
+      Codec (rawResultListJson "RawTxs") A.toEncoding (RawResultList <$> small (arbitraryTx @n))
     codecLaws blockRefJson A.toEncoding arbitrary
     codecLaws txRefJson A.toEncoding arbitrary
     codecLaws spenderJson A.toEncoding arbitrary
@@ -87,7 +90,7 @@ spec = do
     netCodecLaws eventCommandJson arbitraryEventCommand
     netCodecWith $ \net ->
       Codec
-        (serialListJson (transactionJson net))
+        (serialListJson (transactionJson))
         (E.list A.toEncoding . (.get))
         (SerialList <$> small (arbitraryTransaction net))
 
@@ -110,25 +113,28 @@ spec = do
     -- the blocks in the field blocks, as the instance of a list of them
     -- wrote them before the networks were types
     netCodecWith $ \net ->
-      Codec (binfoBlocksJson net) (\bs -> E.pairs (E.pair "blocks" (E.list A.toEncoding bs))) (small (arbitraryBinfoBlock net))
+      Codec
+        binfoBlocksJson
+        (\bs -> E.pairs (E.pair "blocks" (E.list A.toEncoding bs)))
+        (small (arbitraryBinfoBlock net))
     -- the head of a block has no transactions: they are streamed after it
     netCodecWith $ \net ->
-      Codec (binfoBlockHeadJson net) (E.pairs . binfoBlockHead) (binfoBlockWithTxs [] <$> arbitraryBinfoBlock net)
+      Codec (binfoBlockHeadJson) (E.pairs . binfoBlockHead) (binfoBlockWithTxs [] <$> arbitraryBinfoBlock net)
     describe "a block of Blockchain.info streamed in parts" $ do
       prop "has the bytes of the block written whole" $ eachChain $ \net ->
         forAll (arbitraryBinfoBlock net) $ \b ->
-          (B.toLazyByteString <$> written (binfoBlockForm net) (binfoBlockParts b))
+          (B.toLazyByteString <$> written (binfoBlockForm) (binfoBlockParts b))
             === Right (E.encodingToLazyByteString (A.toEncoding b))
       prop "and blocks in a field, those of the list written whole" $ eachChain $ \net ->
         forAll (small (arbitraryBinfoBlock net)) $ \bs ->
           ( B.toLazyByteString
-              <$> written (InField "blocks" (ArrayOfParts (binfoBlockForm net))) (concatMap binfoBlockParts bs)
+              <$> written (InField "blocks" (ArrayOfParts (binfoBlockForm))) (concatMap binfoBlockParts bs)
           )
-            === Right (encodeJson (binfoBlocksJson net) bs)
+            === Right (encodeJson (binfoBlocksJson) bs)
       prop "is read back to the same blocks" $ eachChain $ \net ->
         forAll (small (arbitraryBinfoBlock net)) $ \bs ->
-          let form = FormJson (InField "blocks" (ArrayOfParts (binfoBlockForm net)))
-           in (wholeItems form (encodeJson (binfoBlocksJson net) bs) >>= binfoBlocksOfParts) === Right bs
+          let form = FormJson (InField "blocks" (ArrayOfParts (binfoBlockForm)))
+           in (wholeItems form (encodeJson (binfoBlocksJson) bs) >>= binfoBlocksOfParts) === Right bs
     netCodecLaws binfoTxJson arbitraryBinfoTx
     netCodecLaws binfoTxInputJson arbitraryBinfoTxInput
     netCodecLaws binfoTxOutputJson arbitraryBinfoTxOutput

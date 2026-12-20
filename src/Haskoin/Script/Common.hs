@@ -6,6 +6,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -62,7 +63,8 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word8)
 import GHC.Generics (Generic)
-import Haskoin.Network.Data (ChainFamily (..), Network)
+import Haskoin.Network.Constants (KnownNetwork, networkOf)
+import Haskoin.Network.Data (ChainFamily (..))
 import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding)
 
 -- | Data type representing a transaction script. Scripts are defined as lists
@@ -400,8 +402,8 @@ pattern OP_RSHIFTBIN = OP_RSHIFT
 -- 'Show' cannot depend on the network, so it prints the name of the
 -- constructor, which is the Bitcoin name for the twelve bytes but 0xba. Use
 -- this function to show an opcode to a user.
-opName :: Network n -> ScriptOp -> Text
-opName net op = case op of
+opName :: forall n proxy. (KnownNetwork n) => proxy n -> ScriptOp -> Text
+opName p op = case op of
   OP_PUSHDATA _ OPCODE -> "OP_UNKNOWN"
   OP_PUSHDATA _ OPDATA1 -> "OP_PUSHDATA1"
   OP_PUSHDATA _ OPDATA2 -> "OP_PUSHDATA2"
@@ -418,7 +420,7 @@ opName net op = case op of
     | bitcoinCashOnly -> "OP_UNKNOWN"
     | otherwise -> T.pack (show op)
   where
-    bitcoinCash = net.chain == BitcoinCash
+    bitcoinCash = (networkOf p).chain == BitcoinCash
     bitcoinCashNames =
       [ (OP_BEGIN, "OP_BEGIN"),
         (OP_UNTIL, "OP_UNTIL"),
@@ -450,7 +452,7 @@ opName net op = case op of
       | b == 0xef, bitcoinCash = "SPECIAL_TOKEN_PREFIX"
       | Right named <- runGetS deserialize (B.singleton b),
         named /= OP_INVALIDOPCODE b =
-          opName net named
+          opName p named
       | otherwise = "OP_UNKNOWN"
 
 instance Serial ScriptOp where

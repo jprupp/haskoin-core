@@ -19,15 +19,14 @@
 -- A call is 'storeCall', with an endpoint value and its input:
 --
 -- @
--- Right store <- 'newStoreClient' ('storeConfig' bch \"https:\/\/api.haskoin.com\/\")
--- r <- 'storeCall' store (getAddrBalance store.network) (GetAddrBalance addr)
+-- Right store <- 'newStoreClient' ('storeConfig' \@'Bch \"https:\/\/api.haskoin.com\/\")
+-- r <- 'storeCall' store (getAddrBalance \@'Bch) (GetAddrBalance addr)
 -- @
 --
 -- What this module adds is what is particular to this API:
 --
 -- * __The context of the endpoints__, gathered once in a t'StoreClient':
---   the network, which most endpoints take because their codecs depend on
---   it, the limits of the server that the documentation of a page states,
+--   the limits of the server that the documentation of a page states,
 --   and warpy's client with the errors of the API ('storeErrors'). The
 --   base URL of a store names the network: @https:\/\/api.haskoin.com\/bch@.
 --
@@ -96,7 +95,7 @@ import Data.Aeson.Encoding qualified as E
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Net, Network)
 import Haskoin.Store.Api.Common (ApiLimits, unknownLimits)
 import Haskoin.Store.Api.Errors (ApiError, storeErrors)
@@ -138,9 +137,7 @@ type StoreFailure = Failure ApiError
 
 -- | Where a store is, and how to reach it.
 data StoreConfig (n :: Net) = StoreConfig
-  { -- | the network of the store
-    network :: !(Network n),
-    -- | the base URL of the API of the network, its name included:
+  { -- | the base URL of the API of the network, its name included:
     -- @https:\/\/api.haskoin.com\/bch@ ('storeConfig' makes it)
     url :: !Text,
     -- | a Unix socket that every request goes to, in place of the host of
@@ -161,14 +158,13 @@ data StoreConfig (n :: Net) = StoreConfig
 
 -- | The configuration of a store at the base URL of its API, without the
 -- name of the network, which this adds:
--- @storeConfig bch \"https:\/\/api.haskoin.com\/\"@ is the API at
+-- @storeConfig \@'Bch \"https:\/\/api.haskoin.com\/\"@ is the API at
 -- @https:\/\/api.haskoin.com\/bch@. Default settings, no socket, limits
 -- not known, no recovery.
-storeConfig :: Network n -> Text -> StoreConfig n
-storeConfig net base =
+storeConfig :: forall n. (KnownNetwork n) => Text -> StoreConfig n
+storeConfig base =
   StoreConfig
-    { network = net,
-      url = base <> T.pack net.name,
+    { url = base <> T.pack (network :: Network n).name,
       socket = Nothing,
       settings = defaultTransportSettings,
       limits = unknownLimits,
@@ -177,8 +173,7 @@ storeConfig net base =
 
 -- | A client of a store, with the context that its endpoints take.
 data StoreClient (n :: Net) = StoreClient
-  { network :: !(Network n),
-    limits :: !ApiLimits,
+  { limits :: !ApiLimits,
     -- | warpy's client, which 'Warpy.Client.call' takes; a call made with
     -- it directly sends one request whatever 'recovering' says
     client :: !(Client ApiError),
@@ -193,7 +188,7 @@ newStoreClient cfg = do
   t <- case cfg.socket of
     Nothing -> newTransport cfg.settings cfg.url
     Just file -> unixTransport cfg.settings file cfg.url
-  return $ fmap (\tr -> StoreClient cfg.network cfg.limits (Client tr storeErrors) (notRepeated <$> cfg.recovery)) t
+  return $ fmap (\tr -> StoreClient cfg.limits (Client tr storeErrors) (notRepeated <$> cfg.recovery)) t
   where
     notRepeated r = r {repeatable = False}
 
@@ -313,7 +308,7 @@ chunksOf n xs
 -- to over @wss:\/\/@.
 storeEvents ::
   (KnownNetwork n) => StoreClient n -> EventsRequest n -> (Event -> IO Bool) -> IO (Either StoreFailure ())
-storeEvents sc req onEvent = storeConnect sc (eventsSocket sc.network) req loop
+storeEvents sc req onEvent = storeConnect sc eventsSocket req loop
   where
     loop ch =
       ch.receive >>= \case
@@ -338,7 +333,7 @@ storeEventLines sc req onEvent = storeEach sc lenient req (maybe (return True) o
   where
     -- 'getEvents', whose lines are read as events or as nothing
     lenient =
-      get "The events, as lines of JSON" (eventsRequest sc.network) $
+      get "The events, as lines of JSON" eventsRequest $
         withContentType "application/json" (jsonLines anyEvent)
     anyEvent =
       jsonOf

@@ -2,6 +2,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
 -- Module      : Haskoin.Util.Arbitrary.Script
@@ -20,7 +21,7 @@ import Data.ByteString qualified as B
 import Data.Maybe
 import Data.Word
 import Haskoin.Crypto.Keys.Common
-import Haskoin.Network.Data
+import Haskoin.Network.Constants (KnownNetwork, networkOf)
 import Haskoin.Script
 import Haskoin.Transaction.Common
 import Haskoin.Util
@@ -238,11 +239,11 @@ arbitrarySigHash = fromIntegral <$> (arbitrary :: Gen Word32)
 -- | Arbitrary valid t'SigHash'. On a network with a fork id, the
 -- 'SIGHASH_FORKID' flag is always set, since every signature there must
 -- carry it.
-arbitraryValidSigHash :: Network n -> Gen SigHash
-arbitraryValidSigHash net = do
+arbitraryValidSigHash :: forall n proxy. (KnownNetwork n) => proxy n -> Gen SigHash
+arbitraryValidSigHash p = do
   sh <- elements [sigHashAll, sigHashNone, sigHashSingle]
   let f1
-        | isJust net.sigHashForkId = setForkIdFlag
+        | isJust (networkOf p).sigHashForkId = setForkIdFlag
         | otherwise = id
   f2 <- elements [id, setAnyoneCanPay]
   return $ f1 $ f2 sh
@@ -262,8 +263,8 @@ arbitrarySigHashFlag =
 -- | Arbitrary message hash, private key and corresponding t'TxSignature'. The
 -- signature is generated deterministically using a random message and a random
 -- private key.
-arbitraryTxSignature :: Network n -> Gen (TxHash, SecKey, TxSignature)
-arbitraryTxSignature net = do
+arbitraryTxSignature :: forall n proxy. (KnownNetwork n) => proxy n -> Gen (TxHash, SecKey, TxSignature)
+arbitraryTxSignature p = do
   (m, key, sig) <- arbitrarySignature
   sh <- (fromIntegral <$> (arbitrary :: Gen Word8)) `suchThat` filterBad
   let txsig = TxSignature sig sh
@@ -272,15 +273,15 @@ arbitraryTxSignature net = do
     filterBad sh =
       not $
         isSigHashUnknown sh
-          || isNothing net.sigHashForkId && hasForkIdFlag sh
-          || isJust net.sigHashForkId && not (hasForkIdFlag sh)
+          || isNothing (networkOf p).sigHashForkId && hasForkIdFlag sh
+          || isJust (networkOf p).sigHashForkId && not (hasForkIdFlag sh)
 
 -- | Arbitrary transaction signature that could also be empty.
-arbitraryTxSignatureEmpty :: Network n -> Gen TxSignature
-arbitraryTxSignatureEmpty net =
+arbitraryTxSignatureEmpty :: forall n proxy. (KnownNetwork n) => proxy n -> Gen TxSignature
+arbitraryTxSignatureEmpty p =
   frequency
     [ (1, return TxSignatureEmpty),
-      (10, lst3 <$> arbitraryTxSignature net)
+      (10, lst3 <$> arbitraryTxSignature p)
     ]
 
 -- | Arbitrary m of n parameters, with n up to 'maxMultisigKeys'. Such a
@@ -325,8 +326,8 @@ arbitraryP2SHMSParamC = do
 -- | Arbitrary 'ScriptOutput' of any kind that the network has. On a network
 -- with SegWit, Taproot outputs come from 'arbitraryTaprootOutput', since
 -- 'arbitraryWitOutput' almost never draws one.
-arbitraryScriptOutput :: Network n -> Gen ScriptOutput
-arbitraryScriptOutput net =
+arbitraryScriptOutput :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptOutput
+arbitraryScriptOutput p =
   oneof $
     [ arbitraryPKOutput,
       arbitraryPKHashOutput,
@@ -334,7 +335,7 @@ arbitraryScriptOutput net =
       arbitrarySHOutput,
       arbitraryDCOutput
     ]
-      ++ ( if net.segWit
+      ++ ( if (networkOf p).segWit
              then
                [ arbitraryWPKHashOutput,
                  arbitraryWSHOutput,
@@ -345,7 +346,7 @@ arbitraryScriptOutput net =
          )
       -- Pay-to-script-hash with a 256-bit hash exists on the networks that
       -- have CashAddr.
-      ++ [arbitrarySH32Output | isJust net.cashAddrPrefix]
+      ++ [arbitrarySH32Output | isJust (networkOf p).cashAddrPrefix]
 
 -- | Arbitrary 'ScriptOutput' of type 'PayPK'
 arbitraryPKOutput :: Gen ScriptOutput
@@ -423,15 +424,15 @@ arbitraryDCOutput = DataCarrier <$> listOf arbitraryBS
 
 -- | Arbitrary 'ScriptInput'. A nested witness input is only drawn on a
 -- network that has SegWit.
-arbitraryScriptInput :: Network n -> Gen ScriptInput
-arbitraryScriptInput net =
+arbitraryScriptInput :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitraryScriptInput p =
   oneof $
-    [ arbitraryPKInput net,
-      arbitraryPKHashInput net,
-      arbitraryMSInput net,
-      arbitrarySHInput net
+    [ arbitraryPKInput p,
+      arbitraryPKHashInput p,
+      arbitraryMSInput p,
+      arbitrarySHInput p
     ]
-      ++ [arbitraryNestedWitnessInput | net.segWit]
+      ++ [arbitraryNestedWitnessInput | (networkOf p).segWit]
 
 -- | Arbitrary 'ScriptInput' of type 'NestedWitnessInput', wrapping a
 -- 'PayWitnessPKHash' or a 'PayWitnessScriptHash'.
@@ -440,63 +441,63 @@ arbitraryNestedWitnessInput =
   NestedWitnessInput <$> oneof [arbitraryWPKHashOutput, arbitraryWSHOutput]
 
 -- | Arbitrary 'ScriptInput' of type 'SpendPK'.
-arbitraryPKInput :: Network n -> Gen ScriptInput
-arbitraryPKInput net = RegularInput . SpendPK <$> arbitraryTxSignatureEmpty net
+arbitraryPKInput :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitraryPKInput p = RegularInput . SpendPK <$> arbitraryTxSignatureEmpty p
 
 -- | Arbitrary 'ScriptInput' of type 'SpendPKHash'.
-arbitraryPKHashInput :: Network n -> Gen ScriptInput
-arbitraryPKHashInput net = do
-  sig <- arbitraryTxSignatureEmpty net
+arbitraryPKHashInput :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitraryPKHashInput p = do
+  sig <- arbitraryTxSignatureEmpty p
   key <- snd <$> arbitraryKeyPair
   return $ RegularInput $ SpendPKHash sig key
 
 -- | Like above but only compressed.
-arbitraryPKHashInputFullC :: Network n -> Gen ScriptInput
-arbitraryPKHashInputFullC net = do
-  sig <- lst3 <$> arbitraryTxSignature net
+arbitraryPKHashInputFullC :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitraryPKHashInputFullC p = do
+  sig <- lst3 <$> arbitraryTxSignature p
   key <- fmap snd $ arbitraryKeyPair `suchThat` ((.compress) . snd)
   return $ RegularInput $ SpendPKHash sig key
 
 -- | Arbitrary 'ScriptInput' of type 'SpendMulSig'.
-arbitraryMSInput :: Network n -> Gen ScriptInput
-arbitraryMSInput net = do
+arbitraryMSInput :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitraryMSInput p = do
   m <- fst <$> arbitraryMSParam
-  sigs <- vectorOf m (arbitraryTxSignatureEmpty net)
+  sigs <- vectorOf m (arbitraryTxSignatureEmpty p)
   return $ RegularInput $ SpendMulSig sigs
 
 -- | Arbitrary 'ScriptInput' of type 'ScriptHashInput', whose input fits its
 -- redeem script: a 'SpendPK' for a 'PayPK', a 'SpendPKHash' for a
 -- 'PayPKHash', a 'SpendMulSig' for a 'PayMulSig'.
-arbitrarySHInput :: Network n -> Gen ScriptInput
-arbitrarySHInput net =
+arbitrarySHInput :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitrarySHInput p =
   oneof
     [ do
-        sig <- arbitraryTxSignatureEmpty net
+        sig <- arbitraryTxSignatureEmpty p
         ScriptHashInput (SpendPK sig) <$> arbitraryPKOutput,
       do
-        sig <- arbitraryTxSignatureEmpty net
+        sig <- arbitraryTxSignatureEmpty p
         key <- snd <$> arbitraryKeyPair
         ScriptHashInput (SpendPKHash sig key) <$> arbitraryPKHashOutput,
-      arbitraryMulSigSHInput net
+      arbitraryMulSigSHInput p
     ]
 
 -- | Arbitrary 'ScriptInput' of type 'ScriptHashInput' containing a
 -- 'RedeemScript' of type 'PayMulSig' and an input of type 'SpendMulSig'. The
 -- redeem script is at most 520 bytes long, as a pay-to-script-hash redeem
 -- script must be.
-arbitraryMulSigSHInput :: Network n -> Gen ScriptInput
-arbitraryMulSigSHInput net = do
+arbitraryMulSigSHInput :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitraryMulSigSHInput p = do
   (keys, m) <- p2shMultisig
-  sigs <- vectorOf m (arbitraryTxSignatureEmpty net)
+  sigs <- vectorOf m (arbitraryTxSignatureEmpty p)
   return $ ScriptHashInput (SpendMulSig sigs) (PayMulSig keys m)
 
 -- | Arbitrary 'ScriptInput' of type 'ScriptHashInput' containing a
 -- 'RedeemScript' of type 'PayMulSig' and an input of type 'SpendMulSig',
 -- only using compressed keys, with no empty signatures.
-arbitraryMulSigSHInputFullC :: Network n -> Gen ScriptInput
-arbitraryMulSigSHInputFullC net = do
+arbitraryMulSigSHInputFullC :: forall n proxy. (KnownNetwork n) => proxy n -> Gen ScriptInput
+arbitraryMulSigSHInputFullC p = do
   (keys, m) <- p2shMultisigC
-  sigs <- map lst3 <$> vectorOf m (arbitraryTxSignature net)
+  sigs <- map lst3 <$> vectorOf m (arbitraryTxSignature p)
   return $ ScriptHashInput (SpendMulSig sigs) (PayMulSig keys m)
 
 -- | Arbitrary valid t'TokenData'. The amounts cover every size of compact

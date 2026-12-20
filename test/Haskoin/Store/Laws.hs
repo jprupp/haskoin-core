@@ -173,10 +173,10 @@ netCodecLaws ::
     forall n. Show (f n),
     forall n. (KnownNetwork n) => ToJSON (f n)
   ) =>
-  (forall n. (KnownNetwork n) => Network n -> Json (f n)) ->
+  (forall n. (KnownNetwork n) => Json (f n)) ->
   NetGen f ->
   Spec
-netCodecLaws j g = netCodecWith (\net -> Codec (j net) A.toEncoding (g net))
+netCodecLaws j g = netCodecWith (\(net :: Network n) -> Codec (j @n) A.toEncoding (g net))
 
 -- | A codec, the store's encoder of its type, and a generator: one law of
 -- 'codecLaws'.

@@ -1,8 +1,10 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | Inputs that broke the package, each held here by the input that showed
@@ -56,7 +58,7 @@ failed = either (const True) (const False)
 -- | A server on a Unix socket of a folder of its own that answers one
 -- request with these pieces, a moment apart, and closes. The action is given
 -- a client of it, for a network.
-serving :: [B.ByteString] -> ((forall n. Network n -> IO (StoreClient n)) -> IO a) -> IO a
+serving :: [B.ByteString] -> ((forall n. (KnownNetwork n) => Network n -> IO (StoreClient n)) -> IO a) -> IO a
 serving pieces go =
   withSystemTempDirectory "haskoin-store-" $ \dir -> do
     let path = dir <> "/server.sock"
@@ -76,15 +78,15 @@ serving pieces go =
 
 -- | A client of a server that is not there: a Unix socket in a folder of
 -- its own, that nothing listens on.
-nowhere :: ((forall n. Network n -> IO (StoreClient n)) -> IO a) -> IO a
+nowhere :: ((forall n. (KnownNetwork n) => Network n -> IO (StoreClient n)) -> IO a) -> IO a
 nowhere go =
   withSystemTempDirectory "haskoin-store-" $ \dir ->
     go (clientAt (dir <> "/nothing.sock"))
 
 -- | A client of the store on a network that talks through a Unix socket.
-clientAt :: FilePath -> Network n -> IO (StoreClient n)
-clientAt path net =
-  newStoreClient (storeConfig net "http://localhost/") {socket = Just path}
+clientAt :: forall n proxy. (KnownNetwork n) => FilePath -> proxy n -> IO (StoreClient n)
+clientAt path _ =
+  newStoreClient (storeConfig @n "http://localhost/") {socket = Just path}
     >>= either (fail . show) return
 
 -- | The head of a response whose body comes in chunks.
@@ -114,7 +116,7 @@ spec = do
       parse (A.object ["error" A..= ("user-error" :: Text), "message" A..= (5 :: Int)])
         `shouldBe` Right (UserError "5")
     it "refuse bytes after a raw value" $ do
-      tx <- generate (arbitraryTx btc)
+      tx <- generate (arbitraryTx @'Btc)
       let good = A.toJSON (RawResult tx)
           hex = case good of
             A.Object o | Just (A.String t) <- KeyMap.lookup "result" o -> t
@@ -159,7 +161,7 @@ spec = do
       parseBinfoDate "01-01-1960" `shouldBe` Nothing
       parseBinfoDate "01-01-2020" `shouldBe` Just (BinfoDate 1577836800)
     it "do not wrap around when one is taken from a smaller one" $ do
-      td <- generate (arbitraryTxData btc)
+      td <- generate (arbitraryTxData @'Btc)
       txDataFee td {prevs = IntMap.empty} `shouldBe` 0
       let far = BlocksHealth {headers = Just 3000000000, blocks = 10, maxLag = 2, age = 0, maxAge = Just 60}
       blocksLag far `shouldBe` Just 2999999990
@@ -175,7 +177,7 @@ spec = do
 
   describe "Client" $ do
     let segwit = fromJust (textToAddr "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4") :: Address 'Btc
-        balance sc = storeCall sc (getAddrBalance sc.network) (GetAddrBalance segwit)
+        balance sc = storeCall sc getAddrBalance (GetAddrBalance segwit)
         unreached (Left (Unreachable _)) = True
         unreached _ = False
     it "answers a failure, and throws nothing, when there is no server" $ nowhere $ \conf -> do
@@ -186,7 +188,7 @@ spec = do
       e `shouldSatisfy` unreached
     it "ends a batch of size zero" $ nowhere $ \conf -> do
       sc <- conf btc
-      r <- storeBatch sc 0 (getTxs sc.network) (GetTxs [TxHash (sha256 ("a" :: B.ByteString))])
+      r <- storeBatch sc 0 (getTxs @'Btc) (GetTxs [TxHash (sha256 ("a" :: B.ByteString))])
       r `shouldSatisfy` unreached
     it "reads an error that comes in pieces" $ do
       let body = BL.toStrict (A.encode ThingNotFound)

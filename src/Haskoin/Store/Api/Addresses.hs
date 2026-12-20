@@ -46,7 +46,6 @@ where
 
 import Haskoin.Address (Address)
 import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Common
   ( ApiLimits (..),
     addressWithExample,
@@ -68,14 +67,14 @@ import Warpy.Stream (Stream)
 
 -- | @GET \/address\/:address\/transactions@: the transactions of an
 -- address, newest first, a page at a time.
-getAddrTxs :: (KnownNetwork n) => Network n -> ApiLimits -> Endpoint (GetAddrTxs n) (Stream TxRef)
-getAddrTxs net lims =
+getAddrTxs :: (KnownNetwork n) => ApiLimits -> Endpoint (GetAddrTxs n) (Stream TxRef)
+getAddrTxs lims =
   documented getAddressTxsDoc $
     get
       "The transactions of an address"
       ( segment "address"
           *> ( GetAddrTxs
-                 <$> address net (\(GetAddrTxs a _) -> a)
+                 <$> address (\(GetAddrTxs a _) -> a)
                  <* segment "transactions"
                  <*> within (\(GetAddrTxs _ l) -> l) (pageRequest lims False)
              )
@@ -84,53 +83,53 @@ getAddrTxs net lims =
 
 -- | @GET \/address\/:address\/transactions\/full@: the transactions of an
 -- address, whole.
-getAddrTxsFull :: (KnownNetwork n) => Network n -> ApiLimits -> Endpoint (GetAddrTxsFull n) (Stream (Transaction n))
-getAddrTxsFull net lims =
+getAddrTxsFull :: (KnownNetwork n) => ApiLimits -> Endpoint (GetAddrTxsFull n) (Stream (Transaction n))
+getAddrTxsFull lims =
   documented getAddressTxsFullDoc $
     get
       "The transactions of an address, whole"
       ( segment "address"
           *> ( GetAddrTxsFull
-                 <$> address net (\(GetAddrTxsFull a _) -> a)
+                 <$> address (\(GetAddrTxsFull a _) -> a)
                  <* path "transactions/full"
                  <*> within (\(GetAddrTxsFull _ l) -> l) (pageRequest lims True)
              )
       )
-      (listAnswer (transactionJson net))
+      (listAnswer transactionJson)
 
 -- | @GET \/address\/:address\/balance@: the balance of an address.
-getAddrBalance :: (KnownNetwork n) => Network n -> Endpoint (GetAddrBalance n) (Balance n)
-getAddrBalance net =
+getAddrBalance :: (KnownNetwork n) => Endpoint (GetAddrBalance n) (Balance n)
+getAddrBalance =
   documented getBalanceDoc $
     get
       "The balance of an address"
-      (segment "address" *> (GetAddrBalance <$> address net (\(GetAddrBalance a) -> a)) <* segment "balance")
-      (jsonAnswer (balanceJson net))
+      (segment "address" *> (GetAddrBalance <$> address (\(GetAddrBalance a) -> a)) <* segment "balance")
+      (jsonAnswer balanceJson)
 
 -- | @GET \/address\/:address\/unspent@: the unspent outputs of an address.
-getAddrUnspent :: (KnownNetwork n) => Network n -> ApiLimits -> Endpoint (GetAddrUnspent n) (Stream (Unspent n))
-getAddrUnspent net lims =
+getAddrUnspent :: (KnownNetwork n) => ApiLimits -> Endpoint (GetAddrUnspent n) (Stream (Unspent n))
+getAddrUnspent lims =
   documented getAddressUnspentDoc $
     get
       "The unspent outputs of an address"
       ( segment "address"
           *> ( GetAddrUnspent
-                 <$> address net (\(GetAddrUnspent a _) -> a)
+                 <$> address (\(GetAddrUnspent a _) -> a)
                  <* segment "unspent"
                  <*> within (\(GetAddrUnspent _ l) -> l) (pageRequest lims False)
              )
       )
-      (listAnswer (unspentJson net))
+      (listAnswer unspentJson)
 
 -- | @GET \/address\/transactions@: the transactions of several addresses.
-getAddrsTxs :: (KnownNetwork n) => Network n -> ApiLimits -> Endpoint (GetAddrsTxs n) (Stream TxRef)
-getAddrsTxs net lims =
+getAddrsTxs :: (KnownNetwork n) => ApiLimits -> Endpoint (GetAddrsTxs n) (Stream TxRef)
+getAddrsTxs lims =
   alsoPost . documented getMultipleAddressTxsDoc $
     get
       "The transactions of several addresses"
       ( path "address/transactions"
           *> ( GetAddrsTxs
-                 <$> addresses net (\(GetAddrsTxs as _) -> as)
+                 <$> addresses (\(GetAddrsTxs as _) -> as)
                  <*> within (\(GetAddrsTxs _ l) -> l) (pageRequest lims False)
              )
       )
@@ -138,58 +137,58 @@ getAddrsTxs net lims =
 
 -- | @GET \/address\/transactions\/full@: the transactions of several
 -- addresses, whole.
-getAddrsTxsFull :: (KnownNetwork n) => Network n -> ApiLimits -> Endpoint (GetAddrsTxsFull n) (Stream (Transaction n))
-getAddrsTxsFull net lims =
+getAddrsTxsFull :: (KnownNetwork n) => ApiLimits -> Endpoint (GetAddrsTxsFull n) (Stream (Transaction n))
+getAddrsTxsFull lims =
   alsoPost . documented getMultipleAddressTxsFullDoc $
     get
       "The transactions of several addresses, whole"
       ( path "address/transactions/full"
           *> ( GetAddrsTxsFull
-                 <$> addresses net (\(GetAddrsTxsFull as _) -> as)
+                 <$> addresses (\(GetAddrsTxsFull as _) -> as)
                  <*> within (\(GetAddrsTxsFull _ l) -> l) (pageRequest lims True)
              )
       )
-      (listAnswer (transactionJson net))
+      (listAnswer transactionJson)
 
 -- | @GET \/address\/balances@: the balances of several addresses.
-getAddrsBalance :: (KnownNetwork n) => Network n -> Endpoint (GetAddrsBalance n) (Stream (Balance n))
-getAddrsBalance net =
+getAddrsBalance :: (KnownNetwork n) => Endpoint (GetAddrsBalance n) (Stream (Balance n))
+getAddrsBalance =
   alsoPost . documented getMultipleAddressBalancesDoc $
     get
       "The balances of several addresses"
-      (path "address/balances" *> (GetAddrsBalance <$> addresses net (\(GetAddrsBalance as) -> as)))
-      (listAnswer (balanceJson net))
+      (path "address/balances" *> (GetAddrsBalance <$> addresses (\(GetAddrsBalance as) -> as)))
+      (listAnswer balanceJson)
 
 -- | @GET \/address\/unspent@: the unspent outputs of several addresses.
-getAddrsUnspent :: (KnownNetwork n) => Network n -> ApiLimits -> Endpoint (GetAddrsUnspent n) (Stream (Unspent n))
-getAddrsUnspent net lims =
+getAddrsUnspent :: (KnownNetwork n) => ApiLimits -> Endpoint (GetAddrsUnspent n) (Stream (Unspent n))
+getAddrsUnspent lims =
   alsoPost . documented getMultipleAddressUnspentDoc $
     get
       "The unspent outputs of several addresses"
       ( path "address/unspent"
           *> ( GetAddrsUnspent
-                 <$> addresses net (\(GetAddrsUnspent as _) -> as)
+                 <$> addresses (\(GetAddrsUnspent as _) -> as)
                  <*> within (\(GetAddrsUnspent _ l) -> l) (pageRequest lims False)
              )
       )
-      (listAnswer (unspentJson net))
+      (listAnswer unspentJson)
 
 -- | @GET \/address\/:address\/tokens@: the balances of the tokens that an
 -- address holds, one for each category.
-getAddrTokens :: (KnownNetwork n) => Network n -> Endpoint (GetAddrTokens n) (Stream (TokenBalance n))
-getAddrTokens net =
+getAddrTokens :: (KnownNetwork n) => Endpoint (GetAddrTokens n) (Stream (TokenBalance n))
+getAddrTokens =
   documented getAddressTokensDoc $
     get
       "The tokens of an address"
-      (segment "address" *> (GetAddrTokens <$> address net (\(GetAddrTokens a) -> a)) <* segment "tokens")
-      (listAnswer (tokenBalanceJson net))
+      (segment "address" *> (GetAddrTokens <$> address (\(GetAddrTokens a) -> a)) <* segment "tokens")
+      (listAnswer tokenBalanceJson)
 
 -- | @GET \/token\/:category\/holders@: the addresses that hold tokens of a
 -- category now. An address that once held the category and holds nothing of
 -- it any more is not listed. It takes a limit and an offset, which count
 -- holders, and no start.
-getTokenHolders :: (KnownNetwork n) => Network n -> Endpoint GetTokenHolders (Stream (TokenBalance n))
-getTokenHolders net =
+getTokenHolders :: (KnownNetwork n) => Endpoint GetTokenHolders (Stream (TokenBalance n))
+getTokenHolders =
   documented getTokenHoldersDoc $
     get
       "The holders of the tokens of a category"
@@ -204,12 +203,12 @@ getTokenHolders net =
                    offsetCodec
              )
       )
-      (listAnswer (tokenBalanceJson net))
+      (listAnswer tokenBalanceJson)
 
 -- | @GET \/token\/:category\/unspent@: the unspent outputs that hold tokens
 -- of a category.
-getTokenUnspent :: (KnownNetwork n) => Network n -> ApiLimits -> Endpoint GetTokenUnspent (Stream (Unspent n))
-getTokenUnspent net lims =
+getTokenUnspent :: (KnownNetwork n) => ApiLimits -> Endpoint GetTokenUnspent (Stream (Unspent n))
+getTokenUnspent lims =
   documented getTokenUnspentDoc $
     get
       "The unspent outputs of the tokens of a category"
@@ -220,7 +219,7 @@ getTokenUnspent net lims =
                  <*> within (\(GetTokenUnspent _ l) -> l) (pageRequest lims False)
              )
       )
-      (listAnswer (unspentJson net))
+      (listAnswer unspentJson)
 
 -- | @GET \/token\/:category\/transactions@: the transactions of the tokens
 -- of a category.
@@ -239,12 +238,12 @@ getTokenTxs lims =
       (listAnswer txRefJson)
 
 -- | An address in the path, with its words.
-address :: (KnownNetwork n) => Network n -> (i -> Address n) -> Request i (Address n)
-address net sel = explained addressParamDoc (\c -> capture "address" c sel) (addressWithExample net)
+address :: (KnownNetwork n) => (i -> Address n) -> Request i (Address n)
+address sel = explained addressParamDoc (\c -> capture "address" c sel) addressWithExample
 
 -- | Addresses in the query, with their words.
-addresses :: (KnownNetwork n) => Network n -> (i -> [Address n]) -> Request i [Address n]
-addresses net sel = explained addressesParamDoc (\c -> required "addresses" c sel) (addressesWithExample net)
+addresses :: (KnownNetwork n) => (i -> [Address n]) -> Request i [Address n]
+addresses sel = explained addressesParamDoc (\c -> required "addresses" c sel) addressesWithExample
 
 -- | The category of tokens in the path, with its words, and no example: no
 -- category is on every network, and the reader types one.

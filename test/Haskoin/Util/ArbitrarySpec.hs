@@ -109,27 +109,27 @@ transactionSpec :: Spec
 transactionSpec = do
   describe "arbitraryTx" $ do
     prop "makes transactions with a witness and transactions without one" $
-      makesEach 30 (witnessKind <$> arbitraryTx btc) ["with a witness", "without a witness"]
+      makesEach 30 (witnessKind <$> arbitraryTx @'Btc) ["with a witness", "without a witness"]
     prop "writes the witness list of some transactions another way than a read gives it" $
-      checkCoverage . forAll (arbitraryTx btc) $ \tx ->
+      checkCoverage . forAll (arbitraryTx @'Btc) $ \tx ->
         cover 3 (otherSpelling tx) "another spelling" True
   describe "arbitraryWitnessTx" $
     prop "makes only transactions with a witness" $
-      forAll (arbitraryWitnessTx btc) hasWitness
+      forAll (arbitraryWitnessTx @'Btc) hasWitness
   describe "arbitraryLegacyTx" $
     prop "makes no transaction with a witness" $
-      forAll (arbitraryLegacyTx btc) (not . hasWitness)
+      forAll (arbitraryLegacyTx @'Btc) (not . hasWitness)
   describe "arbitraryNetworkTx" $ do
     prop "makes transactions with a witness and without one on a network with SegWit" $
-      makesEach 30 (witnessKind <$> arbitraryNetworkTx btc) ["with a witness", "without a witness"]
+      makesEach 30 (witnessKind <$> arbitraryNetworkTx @'Btc) ["with a witness", "without a witness"]
     prop "makes no transaction with a witness on a network without SegWit" $
-      forAll (arbitraryNetworkTx bch) (not . hasWitness)
+      forAll (arbitraryNetworkTx @'Bch) (not . hasWitness)
   describe "arbitraryBlock" $ do
     prop "makes blocks that hold a transaction with a witness on a network with SegWit" $
-      checkCoverage . forAll (arbitraryBlock btc) $ \block ->
+      checkCoverage . forAll (arbitraryBlock @'Btc) $ \block ->
         cover 30 (any hasWitness block.txs) "a transaction with a witness" True
     prop "makes no block that holds a transaction with a witness on a network without SegWit" $
-      forAll (arbitraryBlock bch) $
+      forAll (arbitraryBlock @'Bch) $
         \block -> not (any hasWitness block.txs)
 
 -- | Each of the kinds is at least the given percentage of what the

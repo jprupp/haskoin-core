@@ -5,6 +5,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | The examples of the clients of a node against a running node, in two
 -- lists. 'nodeClientsSpec' runs on both Bitcoin Core and Bitcoin Cash
@@ -45,6 +46,7 @@ import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq
 import Haskoin.Block.Common (BlockHash, headerHash, hexToBlockHash)
+import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, txHash)
 import Haskoin.Util.Helpers (decodeHex)
@@ -91,7 +93,7 @@ endpointFor = \case
 
 -- | The examples of every node, for a node that has mined 101 blocks to its
 -- wallet: each checks what differs between the nodes.
-nodeClientsSpec :: SpecWith (NodeUnderTest n)
+nodeClientsSpec :: forall n. (KnownNetwork n) => SpecWith (NodeUnderTest n)
 nodeClientsSpec = do
   -- the warnings of getblockchaininfo are a list on Core, a text on
   -- Bitcoin Cash Node
@@ -120,7 +122,7 @@ nodeClientsSpec = do
     call rpc (sendRawTransaction tx) `shouldReturn` Right (txHash tx)
     pool <- ok n (call rpc getRawMempool)
     pool `shouldSatisfy` elem (txHash tx)
-    back <- ok n (call rpc (getRawTransaction n.net (txHash tx)))
+    back <- ok n (call rpc (getRawTransaction @n (txHash tx)))
     txHash back `shouldBe` txHash tx
     entry <- ok n (call rpc (getMempoolEntry (txHash tx)))
     entry.size `shouldSatisfy` sizeOf n.kind
@@ -295,11 +297,18 @@ firstBlock = \case
 
 -- | Run the ZeroMQ client on a thread, its events in a channel, for an
 -- action.
-withListener :: NodeUnderTest n -> Address -> [Topic] -> (Chan (ZmqEvent n) -> IO a) -> IO a
-withListener n address topics act = do
+withListener ::
+  forall n a.
+  (KnownNetwork n) =>
+  NodeUnderTest n ->
+  Address ->
+  [Topic] ->
+  (Chan (ZmqEvent n) -> IO a) ->
+  IO a
+withListener _ address topics act = do
   events <- newChan
   bracket
-    (forkIO (zmqConnect n.net (endpointFor address) topics (writeChan events) >>= writeChan events . Ended))
+    (forkIO (zmqConnect @n (endpointFor address) topics (writeChan events) >>= writeChan events . Ended))
     killThread
     (const (act events))
 

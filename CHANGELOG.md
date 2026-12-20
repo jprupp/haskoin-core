@@ -70,7 +70,33 @@ Cash. `toTransaction`, `toInput`, `toOutput` and `parseBinfoAddr` take no
 network argument. The `Param` class of `Haskoin.Store.WebCommon` takes the
 network as its first parameter, and the request types that hold addresses
 (`GetAddrTxs n`, `PostTx n`, ...) take it too. The client is `StoreClient n`,
-from `storeConfig net url`.
+from `storeConfig @n url`: `StoreConfig` and `StoreClient` hold no network.
+
+**These functions lost their `Network n` argument.** `KnownNetwork n` gives
+the network, and a `proxy n` stands for it where `n` appears nowhere else in
+the type, so a `Network n` or a `Proxy n` both do. Only the functions that
+read the time of faster blocks still take a `Network n`.
+
+- The endpoints of `Haskoin.Store.Api.*`, the Blockchain.info and query
+  endpoints included, take no argument (`getBlock @'Btc`): `getAddrTxs`,
+  `getAddrBalance`, `getBlock`, `getBlocks`, `getTx`, `getTxs`, `postTx`,
+  `getEvents`, `getBinfoMultiAddr`, `getBinfoBalance`, `Q.getAddressHash` and
+  the rest. `getTxAfter`, `getXPub`, `getXPubTxs`, `getBlockRaw`,
+  `getBinfoBlocksDay`, `binfoApi`, `queryApi`, `storeApi`, `storeOpenApi` and
+  the codecs of a parameter whose type holds no network (`xPubCodec`,
+  `deriveCodec`, `blockHashWithExample` and the like) take a `proxy n`.
+- The JSON codecs of `Haskoin.Store.Api.Json` and `.Json.Binfo`
+  (`blockDataJson`, `transactionJson`, ...) take no argument; so do
+  `addressCodec`, `addressesCodec` and `binfoAddrsCodec`.
+- The methods of `Param` take a `proxy n`: `encodeParam` and `parseParam`.
+- `scriptTokens`, `tokenPairs`, `tokenSeries` and `opName` take a `proxy n`.
+- `decodeNotice`, `zmqConnect`, `zmqFollow` and `getRawTransaction` take
+  none: `zmqConnect @'Bch`.
+- The generators of `Haskoin.Util.Arbitrary` that make a value of the
+  network (`arbitraryTx`, `arbitraryBlock`, `arbitraryPsbt`,
+  `arbitrarySigningData` and the others) take none; those that give a
+  script, input or signature (`arbitraryScriptOutput`, `arbitraryTxSignature`,
+  `arbitrarySigInput` and the others) take a `proxy n`.
 
 ## [4.0.0] - 2026-12-17
 

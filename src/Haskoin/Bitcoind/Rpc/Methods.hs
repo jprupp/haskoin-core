@@ -2,6 +2,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
 -- Module      : Haskoin.Bitcoind.Rpc.Methods
@@ -77,6 +78,7 @@ import Data.Word (Word64)
 import Haskoin.Bitcoind.Rpc.Answers
 import Haskoin.Bitcoind.Rpc.Protocol (Method, method)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight, blockHashToHex)
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx, txHashToHex)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
@@ -143,13 +145,13 @@ getMempoolEntry h = method "getmempoolentry" [txArg h] readMempoolEntry
 -- | @getrawtransaction@ at verbosity 0: a transaction of the mempool, or
 -- of a block when the node keeps @-txindex@, read by the rules of the
 -- network. One that the node does not have is its error -5.
-getRawTransaction :: Network n -> TxHash -> Method (Tx n)
-getRawTransaction net h = method "getrawtransaction" [txArg h] $ \v -> do
+getRawTransaction :: forall n. (KnownNetwork n) => TxHash -> Method (Tx n)
+getRawTransaction h = method "getrawtransaction" [txArg h] $ \v -> do
   bytes <- readHex v
   either (Left . T.pack) Right (txDecoder bytes)
   where
     txDecoder bytes
-      | net.segWit = decodeTx bytes
+      | (network :: Network n).segWit = decodeTx bytes
       | otherwise = decodeLegacyTx bytes
 
 -- | @sendrawtransaction@ with the node's own check of the fee: the

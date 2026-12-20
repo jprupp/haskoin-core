@@ -92,7 +92,7 @@ import Haskoin.Block
   )
 import Haskoin.Crypto (Hash256)
 import Haskoin.Crypto.Keys
-import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Constants (KnownNetwork, networkOf)
 import Haskoin.Network.Data
 import Haskoin.Store.Data qualified as Store
 import Haskoin.Transaction
@@ -308,15 +308,16 @@ data GetDbStats = GetDbStats
 -- specs hold them to this class.
 class Param (n :: Net) a where
   -- | Name of the parameter in URLs. The first argument names the network,
-  -- as t'Network' @n@ or @'Data.Proxy.Proxy' n@ does.
+  -- as t'Network' @n@ or @'Data.Proxy.Proxy' n@ does; a value of the network
+  -- is read from its 'KnownNetwork' instance.
   proxyLabel :: proxy n -> Proxy a -> Text
 
   -- | Encode a value as one or more strings. A list parameter is sent as
   -- comma-separated values.
-  encodeParam :: Network n -> a -> Maybe [Text]
+  encodeParam :: proxy n -> a -> Maybe [Text]
 
   -- | Parse a value from one or more strings.
-  parseParam :: Network n -> [Text] -> Maybe a
+  parseParam :: proxy n -> [Text] -> Maybe a
 
 instance (KnownNetwork n) => Param n (Address n) where
   proxyLabel _ _ = "address"
@@ -456,22 +457,22 @@ instance Param n TimeParam where
   parseParam _net [s] = TimeParam <$> bounded s
   parseParam _net _ = Nothing
 
-instance Param n XPubKey where
+instance (KnownNetwork n) => Param n XPubKey where
   proxyLabel _ = const "xpub"
-  encodeParam net p = Just [xPubExport net p]
-  parseParam net [s] = xPubImport net s
-  parseParam _net _ = Nothing
+  encodeParam p x = Just [xPubExport (networkOf p) x]
+  parseParam p [s] = xPubImport (networkOf p) s
+  parseParam _ _ = Nothing
 
-instance Param n Store.DeriveType where
+instance (KnownNetwork n) => Param n Store.DeriveType where
   proxyLabel _ = const "derive"
-  encodeParam net p = do
-    guard (net.segWit || p == Store.DeriveNormal)
-    Just [Store.deriveTypeToText p]
-  parseParam net d = do
+  encodeParam p d = do
+    guard ((networkOf p).segWit || d == Store.DeriveNormal)
+    Just [Store.deriveTypeToText d]
+  parseParam p d = do
     res <- case d of
       [x] -> Store.textToDeriveType x
       _ -> Nothing
-    guard (net.segWit || res == Store.DeriveNormal)
+    guard ((networkOf p).segWit || res == Store.DeriveNormal)
     return res
 
 -- | Leave out the transaction hashes of a block, except that of the coinbase

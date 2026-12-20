@@ -78,7 +78,7 @@ identityTests =
     }
 
 -- | A signature of a transaction on a network, with that network.
-signatureOn :: Network n -> Gen (Network n, TxSignature)
+signatureOn :: (KnownNetwork n) => Network n -> Gen (Network n, TxSignature)
 signatureOn n = (\(_, _, ts) -> (n, ts)) <$> arbitraryTxSignature n
 
 spec :: Spec
@@ -1140,7 +1140,7 @@ props net = do
   sigHashSpec net
   txSigHashSpec net
 
-standardSpec :: Network n -> Spec
+standardSpec :: (KnownNetwork n) => Network n -> Spec
 standardSpec net = do
   prop "has decodeOutput . encodeOutput identity" $
     forAll (arbitraryScriptOutput net) $ \so ->
@@ -1445,11 +1445,11 @@ sigHashSpec net = do
     then
       it "can produce the sighash one" $
         property $
-          forAll (arbitraryTx net) $
+          forAll (arbitraryTx @n) $
             forAll arbitraryScript . testSigHashOne net
     else it "never produces the sighash one, since the fork id digest has no such case" $
       property $
-        forAll (arbitraryTx net) $ \tx ->
+        forAll (arbitraryTx @n) $ \tx ->
           forAll arbitraryScript $ \s ->
             not (null tx.inputs) ==>
               txSigHash tx s 0 (length tx.inputs - 1) (setForkIdFlag sigHashSingle)

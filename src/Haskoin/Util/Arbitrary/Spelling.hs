@@ -4,6 +4,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -52,6 +53,7 @@ import Data.Bytes.Get (runGetS)
 import Data.Bytes.Put (runPutS)
 import Data.Bytes.Serial (deserialize, serialize)
 import Data.Maybe (fromMaybe)
+import Data.Proxy (Proxy (..))
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash (addressHash)
 import Haskoin.Crypto.Keys.Common
@@ -132,11 +134,11 @@ data Respelled n = Respelled
 --
 -- The call is an error for a spelling that the network does not have: see
 -- 'Spelling'.
-arbitraryRespelled :: (KnownNetwork n) => Network n -> Spelling -> Gen (Respelled n)
-arbitraryRespelled net spelling = do
-  made <- recipe net spelling
+arbitraryRespelled :: forall n. (KnownNetwork n) => Spelling -> Gen (Respelled n)
+arbitraryRespelled spelling = do
+  made <- recipe spelling
   others <- resize 3 (listOf other)
-  (unsigned, sigis, keys) <- arbitrarySigningDataOf net (made.coin : others)
+  (unsigned, sigis, keys) <- arbitrarySigningDataOf (made.coin : others)
   nestings <- vectorOf (length sigis) arbitrary
   let goal = (fst made.coin).outpoint
       spent =
@@ -152,8 +154,8 @@ arbitraryRespelled net spelling = do
     -- A Taproot signature covers the script of every coin spent, so it
     -- would not stand a coin whose script changes after the signing
     other
-      | spelling == UnsignedScript = arbitrarySigInput net `suchThat` (not . isTaprootKey . (.script) . fst)
-      | otherwise = arbitrarySigInput net
+      | spelling == UnsignedScript = arbitrarySigInput (Proxy @n) `suchThat` (not . isTaprootKey . (.script) . fst)
+      | otherwise = arbitrarySigInput (Proxy @n)
     isTaprootKey = \case
       PayWitness 1 _ -> True
       _ -> False
@@ -181,46 +183,54 @@ data Recipe n = Recipe
     change :: Respelled n -> Gen (Respelled n)
   }
 
-recipe :: (KnownNetwork n) => Network n -> Spelling -> Gen (Recipe n)
-recipe net = \case
+recipe :: forall n. (KnownNetwork n) => Spelling -> Gen (Recipe n)
+recipe = \case
   LongPush ->
-    Recipe <$> arbitraryLegacySigInput net <*> pure False <*> pure (onInputScript longerPush)
+    Recipe <$> arbitraryLegacySigInput (Proxy @n) <*> pure False <*> pure (onInputScript longerPush)
   LongProgramPush ->
     Recipe <$> witnessInput <*> pure True <*> pure (onInputScript longerPush)
   HighS ->
     Recipe
-      <$> oneof (arbitraryLegacySigInput net : [witnessInput | net.segWit])
+      <$> oneof (arbitraryLegacySigInput (Proxy @n) : [witnessInput | (network :: Network n).segWit])
       <*> arbitrary
       <*> pure (return . withHighS)
   HybridKey -> do
     secret <- arbitraryPrivateKey
     let shown = hybridKey (derivePubKey secret.key)
-    coin <- keyHashCoin (PayPKHash (addressHash shown) : [PayWitnessPKHash (addressHash shown) | net.segWit])
+    coin <-
+      keyHashCoin
+        (PayPKHash (addressHash shown) : [PayWitnessPKHash (addressHash shown) | (network :: Network n).segWit])
     return (Recipe (coin, []) False (return . signedShowing coin secret shown))
   UncompressedKey -> do
     secret <- (\k -> wrapSecKey False k.key) <$> arbitraryPrivateKey
-    coin <- keyHashCoin [PayWitnessPKHash (addressHash (encodeSerial (derivePublicKey secret))) | net.segWit]
+    coin <-
+      keyHashCoin
+        [PayWitnessPKHash (addressHash (encodeSerial (derivePublicKey secret))) | (network :: Network n).segWit]
     nested <- arbitrary
     return (Recipe (coin, []) nested (return . signedBy (coin, nested) secret))
   UncommittedScript ->
     Recipe
-      <$> oneof (arbitrarySHSigInput net : [arbitraryWSHSigInput net | net.segWit])
+      <$> oneof (arbitrarySHSigInput (Proxy @n) : [arbitraryWSHSigInput (Proxy @n) | (network :: Network n).segWit])
       <*> arbitrary
       <*> pure (onShownScript longerPush)
   UnsignedScript ->
     Recipe
-      <$> oneof [wrapKey <$> arbitraryPKSigInput net, wrapKey <$> arbitraryPKHashSigInput net, bareMultisig]
+      <$> oneof
+        [ wrapKey <$> arbitraryPKSigInput (Proxy @n),
+          wrapKey <$> arbitraryPKHashSigInput (Proxy @n),
+          bareMultisig
+        ]
       <*> pure False
       <*> pure (onCoinScript longerPush)
   where
-    bareMultisig = arbitraryMSSigInput net
+    bareMultisig = arbitraryMSSigInput (Proxy @n)
     witnessInput
-      | net.segWit = arbitraryWitnessSigInput net
+      | (network :: Network n).segWit = arbitraryWitnessSigInput (Proxy @n)
       | otherwise = error "arbitraryRespelled: this network has no SegWit"
     keyHashCoin [] = error "arbitraryRespelled: this network has no SegWit"
     keyHashCoin scripts = do
       script <- elements scripts
-      (value, outpoint, sighash) <- arbitraryInputStuff net
+      (value, outpoint, sighash) <- arbitraryInputStuff (Proxy @n)
       return SigInput {script, value, tokens = Nothing, outpoint, sighash, redeem = Nothing}
 
 -- | The script with one of its pushes of data written by a longer opcode

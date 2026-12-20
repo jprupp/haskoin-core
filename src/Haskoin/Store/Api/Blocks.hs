@@ -37,9 +37,10 @@ module Haskoin.Store.Api.Blocks
 where
 
 import Data.ByteString (ByteString)
+import Data.Proxy (Proxy (..))
 import Haskoin.Block (Block)
 import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Network)
+import Haskoin.Network.Data (Net)
 import Haskoin.Store.Api.Common
   ( blockHashWithExample,
     blockHashesWithExample,
@@ -62,16 +63,16 @@ import Warpy.Response (jsonStream)
 import Warpy.Stream (JsonForm (..), Stream)
 
 -- | @GET \/block\/best@: the best block.
-getBlockBest :: (KnownNetwork n) => Network n -> Endpoint GetBlockBest (BlockData n)
-getBlockBest net =
+getBlockBest :: (KnownNetwork n) => Endpoint GetBlockBest (BlockData n)
+getBlockBest =
   documented getBlockHeadDoc $
     get
       "The best block"
       (path "block/best" *> (GetBlockBest <$> noTxRequest (\(GetBlockBest t) -> t)))
-      (jsonAnswer (blockDataJson net))
+      (jsonAnswer blockDataJson)
 
 -- | @GET \/block\/best\/raw@: the best block, serialized.
-getBlockBestRaw :: forall n. Network n -> Endpoint GetBlockBestRaw (Stream ByteString)
+getBlockBestRaw :: forall (n :: Net) proxy. proxy n -> Endpoint GetBlockBestRaw (Stream ByteString)
 getBlockBestRaw _ =
   documented getRawBlockHeadDoc $
     get
@@ -80,17 +81,17 @@ getBlockBestRaw _ =
       (rawAnswer (rawResultJson @(Block n) "RawBlock"))
 
 -- | @GET \/block\/latest@: the newest blocks.
-getBlockLatest :: (KnownNetwork n) => Network n -> Endpoint GetBlockLatest (Stream (BlockData n))
-getBlockLatest net =
+getBlockLatest :: (KnownNetwork n) => Endpoint GetBlockLatest (Stream (BlockData n))
+getBlockLatest =
   documented getLatestBlocksDoc $
     get
       "The newest blocks"
       (path "block/latest" *> (GetBlockLatest <$> noTxRequest (\(GetBlockLatest t) -> t)))
-      (listAnswer (blockDataJson net))
+      (listAnswer blockDataJson)
 
 -- | @GET \/block\/:block@: a block by hash.
-getBlock :: (KnownNetwork n) => Network n -> Endpoint GetBlock (BlockData n)
-getBlock net =
+getBlock :: forall n. (KnownNetwork n) => Endpoint GetBlock (BlockData n)
+getBlock =
   documented getBlockDoc $
     get
       "A block by hash"
@@ -99,15 +100,15 @@ getBlock net =
                  <$> explained
                    blockParamDoc
                    (\c -> capture "block" c (\(GetBlock h _) -> h))
-                   (blockHashWithExample net)
+                   (blockHashWithExample (Proxy @n))
                  <*> noTxRequest (\(GetBlock _ t) -> t)
              )
       )
-      (jsonAnswer (blockDataJson net))
+      (jsonAnswer blockDataJson)
 
 -- | @GET \/block\/:block\/raw@: a block by hash, serialized.
-getBlockRaw :: forall n. Network n -> Endpoint GetBlockRaw (Stream ByteString)
-getBlockRaw net =
+getBlockRaw :: forall n proxy. (KnownNetwork n) => proxy n -> Endpoint GetBlockRaw (Stream ByteString)
+getBlockRaw p =
   documented getRawBlockDoc $
     get
       "A block by hash, serialized"
@@ -116,7 +117,7 @@ getBlockRaw net =
                  <$> explained
                    blockParamDoc
                    (\c -> capture "block" c (\(GetBlockRaw h) -> h))
-                   (blockHashWithExample net)
+                   (blockHashWithExample p)
              )
           <* segment "raw"
       )
@@ -124,8 +125,8 @@ getBlockRaw net =
 
 -- | @GET \/blocks@: blocks by hash; also under @POST@, with the hashes in a
 -- form.
-getBlocks :: (KnownNetwork n) => Network n -> Endpoint GetBlocks (Stream (BlockData n))
-getBlocks net =
+getBlocks :: forall n. (KnownNetwork n) => Endpoint GetBlocks (Stream (BlockData n))
+getBlocks =
   alsoPost . documented getBlocksDoc $
     get
       "Blocks by hash"
@@ -134,16 +135,16 @@ getBlocks net =
                  <$> explained
                    blocksParamDoc
                    (\c -> required "blocks" c (\(GetBlocks hs _) -> hs))
-                   (blockHashesWithExample net)
+                   (blockHashesWithExample (Proxy @n))
                  <*> noTxRequest (\(GetBlocks _ t) -> t)
              )
       )
-      (listAnswer (blockDataJson net))
+      (listAnswer blockDataJson)
 
 -- | @GET \/block\/height\/:height@: the blocks at a height, those of other
 -- chains included.
-getBlockHeight :: (KnownNetwork n) => Network n -> Endpoint GetBlockHeight (Stream (BlockData n))
-getBlockHeight net =
+getBlockHeight :: (KnownNetwork n) => Endpoint GetBlockHeight (Stream (BlockData n))
+getBlockHeight =
   documented getBlocksAtHeightDoc $
     get
       "Blocks at a height"
@@ -156,7 +157,7 @@ getBlockHeight net =
                  <*> noTxRequest (\(GetBlockHeight _ t) -> t)
              )
       )
-      (listAnswer (blockDataJson net))
+      (listAnswer blockDataJson)
 
 -- | @GET \/block\/height\/:height\/raw@: the blocks at a height, serialized.
 getBlockHeightRaw :: forall n. Endpoint GetBlockHeightRaw (Stream (Block n))
@@ -176,28 +177,31 @@ getBlockHeightRaw =
       (jsonStream (rawResultListJson @(Block n) "RawBlocks") (ArrayOf (serialHexJson "RawBlockHex")))
 
 -- | @GET \/block\/time\/:time@: the last block mined at or before a time.
-getBlockTime :: (KnownNetwork n) => Network n -> Endpoint GetBlockTime (BlockData n)
-getBlockTime net =
+getBlockTime :: forall n. (KnownNetwork n) => Endpoint GetBlockTime (BlockData n)
+getBlockTime =
   documented getBlockAtTimeDoc $
     get
       "The block of a time"
       ( path "block/time"
           *> ( GetBlockTime
-                 <$> explained timeParamDoc (\c -> capture "time" c (\(GetBlockTime u _) -> u)) (timeWithExample net)
+                 <$> explained
+                   timeParamDoc
+                   (\c -> capture "time" c (\(GetBlockTime u _) -> u))
+                   (timeWithExample (Proxy @n))
                  <*> noTxRequest (\(GetBlockTime _ t) -> t)
              )
       )
-      (jsonAnswer (blockDataJson net))
+      (jsonAnswer blockDataJson)
 
 -- | @GET \/block\/time\/:time\/raw@: the block of a time, serialized.
-getBlockTimeRaw :: forall n. Network n -> Endpoint GetBlockTimeRaw (Stream ByteString)
-getBlockTimeRaw net =
+getBlockTimeRaw :: forall n proxy. (KnownNetwork n) => proxy n -> Endpoint GetBlockTimeRaw (Stream ByteString)
+getBlockTimeRaw p =
   documented getRawBlockAtTimeDoc $
     get
       "The block of a time, serialized"
       ( path "block/time"
           *> ( GetBlockTimeRaw
-                 <$> explained timeParamDoc (\c -> capture "time" c (\(GetBlockTimeRaw u) -> u)) (timeWithExample net)
+                 <$> explained timeParamDoc (\c -> capture "time" c (\(GetBlockTimeRaw u) -> u)) (timeWithExample p)
              )
           <* segment "raw"
       )
@@ -205,29 +209,32 @@ getBlockTimeRaw net =
 
 -- | @GET \/block\/mtp\/:time@: the last block whose median time past is at
 -- or before a time.
-getBlockMTP :: (KnownNetwork n) => Network n -> Endpoint GetBlockMTP (BlockData n)
-getBlockMTP net =
+getBlockMTP :: forall n. (KnownNetwork n) => Endpoint GetBlockMTP (BlockData n)
+getBlockMTP =
   documented getBlockMTPDoc $
     get
       "The block of a median time past"
       ( path "block/mtp"
           *> ( GetBlockMTP
-                 <$> explained timeParamDoc (\c -> capture "time" c (\(GetBlockMTP u _) -> u)) (timeWithExample net)
+                 <$> explained
+                   timeParamDoc
+                   (\c -> capture "time" c (\(GetBlockMTP u _) -> u))
+                   (timeWithExample (Proxy @n))
                  <*> noTxRequest (\(GetBlockMTP _ t) -> t)
              )
       )
-      (jsonAnswer (blockDataJson net))
+      (jsonAnswer blockDataJson)
 
 -- | @GET \/block\/mtp\/:time\/raw@: the block of a median time past,
 -- serialized.
-getBlockMTPRaw :: forall n. Network n -> Endpoint GetBlockMTPRaw (Stream ByteString)
-getBlockMTPRaw net =
+getBlockMTPRaw :: forall n proxy. (KnownNetwork n) => proxy n -> Endpoint GetBlockMTPRaw (Stream ByteString)
+getBlockMTPRaw p =
   documented getRawBlockMTPDoc $
     get
       "The block of a median time past, serialized"
       ( path "block/mtp"
           *> ( GetBlockMTPRaw
-                 <$> explained timeParamDoc (\c -> capture "time" c (\(GetBlockMTPRaw u) -> u)) (timeWithExample net)
+                 <$> explained timeParamDoc (\c -> capture "time" c (\(GetBlockMTPRaw u) -> u)) (timeWithExample p)
              )
           <* segment "raw"
       )
@@ -235,8 +242,8 @@ getBlockMTPRaw net =
 
 -- | @GET \/block\/heights@: the blocks at several heights; also under
 -- @POST@, with the heights in a form.
-getBlockHeights :: (KnownNetwork n) => Network n -> Endpoint GetBlockHeights (Stream (BlockData n))
-getBlockHeights net =
+getBlockHeights :: (KnownNetwork n) => Endpoint GetBlockHeights (Stream (BlockData n))
+getBlockHeights =
   alsoPost . documented getBlocksAtHeightsDoc $
     get
       "Blocks at several heights"
@@ -249,4 +256,4 @@ getBlockHeights net =
                  <*> noTxRequest (\(GetBlockHeights _ t) -> t)
              )
       )
-      (listAnswer (blockDataJson net))
+      (listAnswer blockDataJson)
