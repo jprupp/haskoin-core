@@ -533,7 +533,10 @@ setInputSequence i sequence' psbt = do
     _ -> Left ("The PSBT has no input " <> show i)
   when (hasSignatures input) $
     Left ("Input " <> show i <> " is signed already: its sequence may not change")
-  let inputs = [if j == i then insertPlainField sequenceType (word32le sequence'.get) m else m | (j, m) <- zip [0 ..] psbt.inputs]
+  let inputs =
+        [ if j == i then insertPlainField sequenceType (word32le sequence'.get) m else m
+        | (j, m) <- zip [0 ..] psbt.inputs
+        ]
   tx <- transactionOf psbt.globals inputs psbt.outputs
   return $ Psbt Version2 tx psbt.globals inputs psbt.outputs
 

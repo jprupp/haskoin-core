@@ -515,16 +515,19 @@ version2Spec =
       map (.sequence) updated.unsignedTx.inputs `shouldBe` [Sequence 1]
       Map.lookup (Key 0x10 "") (inputAt 0 updated) `shouldBe` Just (hexBytes "01000000")
       setInputSequence 1 (Sequence 1) built `shouldBe` Left "The PSBT has no input 1"
-      setInputSequence 0 (Sequence 1) (psbtOf emptyTx) `shouldBe` Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
+      setInputSequence 0 (Sequence 1) (psbtOf emptyTx)
+        `shouldBe` Left "The sequences of a PSBT of version 0 are in its unsigned transaction, which is fixed"
       -- A signature commits to the sequence of its input
-      setInputSequence 0 (Sequence 1) (withInputs [insertFinalScriptSig "\x00" (inputAt 0 built)] built) `shouldBe` Left "Input 0 is signed already: its sequence may not change"
+      setInputSequence 0 (Sequence 1) (withInputs [insertFinalScriptSig "\x00" (inputAt 0 built)] built)
+        `shouldBe` Left "Input 0 is signed already: its sequence may not change"
 
     -- The id of its transaction with the sequence of its input at 0: the
     -- same whatever the sequence. A PSBT of version 0 is identified by
     -- its transaction as it is, with the sequence 0xfffffffd here.
     it "is identified by its transaction with every sequence at 0" $ do
       psbtId built `shouldBe` "79dd9a151a6cfc0dc3b7779a697817a80544e2c9dc0cfb399ecc7fa3b4da8f2c"
-      (psbtId <$> setInputSequence 0 (Sequence 1) built) `shouldBe` Right "79dd9a151a6cfc0dc3b7779a697817a80544e2c9dc0cfb399ecc7fa3b4da8f2c"
+      (psbtId <$> setInputSequence 0 (Sequence 1) built)
+        `shouldBe` Right "79dd9a151a6cfc0dc3b7779a697817a80544e2c9dc0cfb399ecc7fa3b4da8f2c"
       psbtId (withVersion Version0 built) `shouldBe` "7ca9f2c2ff60a7a3f7efdaa703bfb23b9415639e07b71e194bafb4d592e2c405"
 
     it "combines with the same PSBT whose sequence an updater changed, and keeps the sequence of the first" $ do
@@ -825,7 +828,13 @@ spendingPsbt :: ScriptOutput -> (Psbt n, [(ScriptOutput, Word64, Maybe TokenData
 spendingPsbt coinScript =
   (Psbt Version0 tx Map.empty [input] [Map.empty, Map.empty], [(coinScript, 200000000, Nothing, outpoint)])
   where
-    parent = Tx 1 [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence] [TxOut 200000000 (encodeSerial coinScript)] [] noLockTime
+    parent =
+      Tx
+        1
+        [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence]
+        [TxOut 200000000 (encodeSerial coinScript)]
+        []
+        noLockTime
     outpoint = OutPoint (txHash parent) 0
     tx =
       Tx
@@ -1494,8 +1503,22 @@ signerChecksSpec =
       \its index, signs the input that has one, and signs both on SegWit coins"
       $ do
         let witnessCoin = TxOut 200000000 (encodeSerial (PayWitnessPKHash (addressHash (encodeSerial public))))
-            parentOf c = Tx 1 [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence] [c, c] [] noLockTime
-            spendingBoth p = Tx 2 [TxIn (OutPoint (txHash p) 0) "" (Sequence 0xfffffffe), TxIn (OutPoint (txHash p) 1) "" (Sequence 0xfffffffe)] [TxOut 399999000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")] [] noLockTime
+            parentOf c =
+              Tx
+                1
+                [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence]
+                [c, c]
+                []
+                noLockTime
+            spendingBoth p =
+              Tx
+                2
+                [ TxIn (OutPoint (txHash p) 0) "" (Sequence 0xfffffffe),
+                  TxIn (OutPoint (txHash p) 1) "" (Sequence 0xfffffffe)
+                ]
+                [TxOut 399999000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")]
+                []
+                noLockTime
             askingSingle p = recordOf public (insertSigHashType sigHashSingle (insertNonWitnessUtxo p Map.empty))
             spendPsbt p = Psbt Version0 (spendingBoth p) Map.empty [askingSingle p, askingSingle p] [Map.empty]
             acceptingSingle = signer {acceptedSigHashes = [sigHashSingle]}
@@ -1549,7 +1572,12 @@ signerChecksSpec =
           op0 = OutPoint (txHash parent2) 0
           op1 = OutPoint (txHash parent2) 1
           tx =
-            Tx 2 [TxIn op0 "" (Sequence 0xfffffffe), TxIn op1 "" (Sequence 0xfffffffe)] psbt.unsignedTx.outputs [] noLockTime
+            Tx
+              2
+              [TxIn op0 "" (Sequence 0xfffffffe), TxIn op1 "" (Sequence 0xfffffffe)]
+              psbt.unsignedTx.outputs
+              []
+              noLockTime
           both = Psbt Version0 tx Map.empty [recordOf public (insertNonWitnessUtxo parent2 Map.empty), insertNonWitnessUtxo parent2 Map.empty] [Map.empty, Map.empty]
       s <- expectRight (signPsbt @'Btc signer both)
       map hasPartialSignatures s.inputs `shouldBe` [True, False]
@@ -1585,7 +1613,10 @@ signerChecksSpec =
         leftAlone (withSig "\x30\x45\xaa\x01" (insertNonWitnessUtxo parent Map.empty))
         leftAlone (withSig signature (insertSigHashType sigHashNone (insertNonWitnessUtxo parent Map.empty)))
         -- The signature of the same key on another transaction
-        let sameKeyOther = withInputs [recordOf public (insertNonWitnessUtxo parent Map.empty)] (Psbt Version0 (Tx 2 psbt.unsignedTx.inputs [] [] noLockTime) Map.empty psbt.inputs [])
+        let sameKeyOther =
+              withInputs
+                [recordOf public (insertNonWitnessUtxo parent Map.empty)]
+                (Psbt Version0 (Tx 2 psbt.unsignedTx.inputs [] [] noLockTime) Map.empty psbt.inputs [])
         elsewhere <- expectRight (signPsbt @'Btc signer sameKeyOther)
         foreignSig <- case either error id (partialSignatures (inputAt 0 elsewhere)) of
           [(_, sig)] -> return sig
@@ -2267,7 +2298,12 @@ spendingCoins coins outputs = Psbt Version0 tx Map.empty (input <$ coins) (Map.e
     funding = TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence
     parent = Tx 1 [funding] coins [] noLockTime
     tx =
-      Tx 2 [TxIn (OutPoint (txHash parent) i) "" (Sequence 0xfffffffe) | (i, _) <- zip [0 ..] coins] outputs [] noLockTime
+      Tx
+        2
+        [TxIn (OutPoint (txHash parent) i) "" (Sequence 0xfffffffe) | (i, _) <- zip [0 ..] coins]
+        outputs
+        []
+        noLockTime
     input = insertNonWitnessUtxo parent Map.empty
 
 signerScopeSpec :: Spec
@@ -2478,7 +2514,10 @@ signerScopeSpec =
       let keyPathCoin = forceRight (taprootScriptOutput (TaprootOutput public.point Nothing))
           both = spendingTwo ownScript (encodeSerial keyPathCoin)
           third =
-            TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 0) "" (Sequence 0xfffffffe)
+            TxIn
+              (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 0)
+              ""
+              (Sequence 0xfffffffe)
           tx = Tx 2 (both.unsignedTx.inputs <> [third]) both.unsignedTx.outputs [] noLockTime
           ownTaproot = insertInputTapInternalKey public.point (inputAt 1 both)
           waiting = Psbt Version0 tx Map.empty [inputAt 0 both, ownTaproot, Map.empty] both.outputs

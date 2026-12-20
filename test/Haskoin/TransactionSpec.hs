@@ -862,7 +862,12 @@ bytesSpec =
 
     it "write an empty stack for an input that the witness list leaves out" $ do
       let tx =
-            Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut 1 "\x51"] [["ab"]] noLockTime
+            Tx
+              1
+              [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence]
+              [TxOut 1 "\x51"]
+              [["ab"]]
+              noLockTime
           input n = "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" <> n <> "00" <> "ffffffff"
       -- version, marker and flag, two inputs, one output of 1 satoshi to
       -- OP_1, the stack of one item "ab", the empty stack, lock time
@@ -980,7 +985,13 @@ equalitySpec =
 
     it "a set holds one transaction for the ways to write its witness" $ do
       Set.size (Set.fromList [one [] noLockTime, one [[]] noLockTime, one [[], []] noLockTime]) `shouldBe` 1
-      Set.size (Set.fromList [two [["ab"]] noLockTime, two [["ab"], []] noLockTime, two [["ab"], [], ["cd"]] noLockTime])
+      Set.size
+        ( Set.fromList
+            [ two [["ab"]] noLockTime,
+              two [["ab"], []] noLockTime,
+              two [["ab"], [], ["cd"]] noLockTime
+            ]
+        )
         `shouldBe` 1
       Set.size (Set.fromList [one [] noLockTime, one [["ab"]] noLockTime]) `shouldBe` 2
 
@@ -1302,8 +1313,20 @@ verificationSpec =
           tx = buildTx ops [(PayPKHash h, 150000)]
           one = "0100000000000000000000000000000000000000000000000000000000000000" :: Hash256
           overOne = marshal btc (RegularInput (SpendPKHash (TxSignature (signHash k.key one) sigHashSingle) p))
-          spent = Tx tx.version [TxIn (coinOf 0) "" finalSequence, TxIn (coinOf 1) overOne finalSequence] tx.outputs [] tx.locktime
-          spentFirst = Tx tx.version [TxIn (coinOf 0) overOne finalSequence, TxIn (coinOf 1) "" finalSequence] tx.outputs [] tx.locktime
+          spent =
+            Tx
+              tx.version
+              [TxIn (coinOf 0) "" finalSequence, TxIn (coinOf 1) overOne finalSequence]
+              tx.outputs
+              []
+              tx.locktime
+          spentFirst =
+            Tx
+              tx.version
+              [TxIn (coinOf 0) overOne finalSequence, TxIn (coinOf 1) "" finalSequence]
+              tx.outputs
+              []
+              tx.locktime
       verifyStdInput @'Btc spent [(PayPKHash h, 100000, Nothing, coinOf 1)] 1 `shouldBe` True
       -- The same signature on input 0, which has an output, does not verify
       verifyStdInput @'Btc spentFirst [(PayPKHash h, 100000, Nothing, coinOf 0)] 0 `shouldBe` False

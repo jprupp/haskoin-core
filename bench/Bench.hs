@@ -497,7 +497,10 @@ blockTransactions = map transaction [1 .. fromIntegral blockSize]
     -- one to three seeds, all different from those of every other transaction
     seeds k = [1000 * k + i | i <- [1 .. 1 + k `mod` 3]]
     input size seed =
-      TxIn (OutPoint (TxHash (doubleSHA256 (bytes seed 32))) (index seed)) (bytes (seed + 500) size) (Sequence 0xfffffffd)
+      TxIn
+        (OutPoint (TxHash (doubleSHA256 (bytes seed 32))) (index seed))
+        (bytes (seed + 500) size)
+        (Sequence 0xfffffffd)
     index :: Word64 -> Word32
     index seed = fromIntegral (seed `mod` 4)
     outputs k = concat (replicate (fromIntegral (1 + k `mod` 2)) (pair k))
