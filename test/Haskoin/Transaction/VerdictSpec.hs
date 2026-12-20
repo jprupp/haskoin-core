@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -33,22 +34,22 @@ hex :: Text -> ByteString
 hex = fromJust . decodeHex
 
 -- | The transaction of these bytes.
-txOf :: Text -> Tx
+txOf :: Text -> Tx n
 txOf = either error id . runGetS deserialize . hex
 
 -- | The answer of 'judgeInputs' for a transaction whose one input spends a
 -- coin of 1,000,000 with this script.
-judged :: Network -> ByteString -> Tx -> [InputVerdict]
+judged :: Network n -> ByteString -> Tx n -> [InputVerdict]
 judged net locked tx = judgeInputs net tx [Just (TxOut 1000000 locked)]
 
 -- | The answers of 'verifyStdTx' and of 'judgeInputs' for such a
 -- transaction. The script of the coin must be a standard output.
-verdicts :: Network -> ByteString -> Tx -> (Bool, [InputVerdict])
+verdicts :: Network n -> ByteString -> Tx n -> (Bool, [InputVerdict])
 verdicts net locked = verdictsOf net [locked]
 
 -- | The same answers for a transaction of several inputs, which spend coins
 -- of 1,000,000 with these scripts, in order.
-verdictsOf :: Network -> [ByteString] -> Tx -> (Bool, [InputVerdict])
+verdictsOf :: Network n -> [ByteString] -> Tx n -> (Bool, [InputVerdict])
 verdictsOf net locked tx =
   ( verifyStdTx
       net
@@ -62,7 +63,7 @@ verdictsOf net locked tx =
 -- input, and whether it says verified of every other input, which are as
 -- the signer wrote them. 'verifyStdTx' gets every coin that it can take: a
 -- script that is no standard output cannot be given to it.
-answersFor :: Network -> Spelling -> (Bool, InputVerdict, Bool) -> Property
+answersFor :: (KnownNetwork n) => Network n -> Spelling -> (Bool, InputVerdict, Bool) -> Property
 answersFor net spelling expected =
   forAll (arbitraryRespelled net spelling) $ \r -> answers r === expected
   where
@@ -104,7 +105,7 @@ coin :: OutPoint
 coin = OutPoint "0101010101010101010101010101010101010101010101010101010101010101" 0
 
 -- | A transaction that spends the coin and pays most of 100,000.
-spending :: ByteString -> [ByteString] -> Tx
+spending :: ByteString -> [ByteString] -> Tx n
 spending inputScript witness =
   Tx
     { version = 2,
@@ -119,7 +120,7 @@ pushing :: [ByteString] -> ByteString
 pushing = runPutS . serialize . Script . map opPushData
 
 -- | Pay one satoshi less: what was signed is no longer what is there.
-tampered :: Tx -> Tx
+tampered :: Tx n -> Tx n
 tampered tx = tx {C.outputs = [TxOut (o.value - 1) o.script | o <- tx.outputs]}
 
 ecdsa :: SecKey -> Word8 -> Either String Hash256 -> ByteString
@@ -196,13 +197,13 @@ spec = do
     it "says forged of a Taproot signature that the key of the coin made for another input" $ do
       let out = TxOut value (encodeSerial (PayWitness 1 (B.drop 1 pub)))
           one = spending "" []
-          two = one {C.inputs = one.inputs <> [TxIn (OutPoint coin.hash 1) "" maxBound]} :: Tx
+          two = one {C.inputs = one.inputs <> [TxIn (OutPoint coin.hash 1) "" maxBound]} :: Tx 'Btc
           signInput i s tx = signTaprootInput tx [out, out] i sigHashDefault s
           signBoth s = signInput 0 s two >>= signInput 1 s
           negated = fromJust (secKey . (.get) =<< tweakNegate =<< tweak k.get)
       -- the secret of the key with an even y, whichever of the two it is
       signed : _ <- return (rights (map signBoth [k, negated]))
-      let exchanged = signed {witness = reverse signed.witness} :: Tx
+      let exchanged = signed {witness = reverse signed.witness} :: Tx 'Btc
       judgeInputs btc signed [Just out, Just out] `shouldBe` [InputVerified, InputVerified]
       judgeInputs btc exchanged [Just out, Just out] `shouldBe` [InputForged, InputForged]
     it "leaves a hash type other than all, and a script, to a node" $ do
@@ -864,7 +865,7 @@ spec = do
                           control = [],
                           opaqueScript = Nothing
                         }
-               in unsigned {witness = [either error id (encodeTaprootWitness path)]} :: Tx
+               in unsigned {witness = [either error id (encodeTaprootWitness path)]} :: Tx 'Btc
         (k1, k2, k3) = (secret 11, secret 12, secret 13)
         secrets = [k1, k2, k3]
         (tree, out, sign, spendWith) = multisigCoin OP_2 secrets
@@ -1158,7 +1159,7 @@ spec = do
     -- 341), so no block holds this one.
     it "do not verify a Taproot input with an annex that its signature does not cover" $ do
       stack : _ <- return taprootKeySpend.witness
-      let withAnnex = taprootKeySpend {witness = [stack <> ["\x50hello"]]} :: Tx
+      let withAnnex = taprootKeySpend {witness = [stack <> ["\x50hello"]]} :: Tx 'BtcRegTest
       verdicts btcRegTest taprootKeyCoin withAnnex `shouldBe` (False, [InputUndecided])
     -- No node takes a signature that does not verify, in any form
     it "say forged of a coin of one key spent in such a form with a signature that does not verify" $ do
@@ -1215,8 +1216,8 @@ spec = do
 
   describe "judgeInputs on signed transactions" $
     prop "never says forged of an input that verifies" $
-      onEachChain arbitrarySigningData $ \net (tx, sigis, keys) ->
-        case signTx net tx sigis (map (.key) keys) of
+      onEachChain $ \net -> forAll (arbitrarySigningData net) $ \(tx, sigis, keys) ->
+        case signTx tx sigis (map (.key) keys) of
           Left _ -> property True
           Right signed ->
             let prevOf i = lookup i.outpoint [(s.outpoint, TxOut s.value (encodeSerial s.script)) | s <- sigis]

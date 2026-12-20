@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
@@ -87,7 +88,7 @@ spec = do
         encodeHex (exportXOnlyPubKey (derivePubKey secret)) `shouldBe` internalKey
         encodeHex (exportXOnlyPubKey (either error id (taprootOutputKey output))) `shouldBe` outputKey
         encodeHex (encodeSerial (either error id (taprootScriptOutput output))) `shouldBe` "5120" <> outputKey
-        (addrToText btc =<< outputAddress btc (either error id (taprootScriptOutput output))) `shouldBe` Just address
+        (addrToText <$> outputAddress @'Btc (either error id (taprootScriptOutput output))) `shouldBe` Just address
         -- The output secret key signs for the output key
         fmap (encodeHex . exportXOnlyPubKey . derivePubKey) (taprootOutputSecKey secret Nothing) `shouldBe` Just outputKey
 
@@ -138,7 +139,7 @@ spec = do
             | (i, (so, v, _, op)) <- zip [0 ..] coins,
               i `notElem` map (.index) noTree
             ]
-      signed <- expectRight (signTx btc tx (sigInputs <> others) (map (.internalSecret) noTree))
+      signed <- expectRight (signTx tx (sigInputs <> others) (map (.internalSecret) noTree))
       forM_ noTree $ \c -> do
         sigHex : _ <- return c.witness
         (signed.witness !! c.index) `shouldBe` [hexBytes sigHex]
@@ -153,7 +154,7 @@ spec = do
           wrong = SigInput coinScript 100001 Nothing outpoint sigHashDefault Nothing
           verifies parameters =
             (\tx -> verifyStdTx btc tx [(coinScript, 100000, Nothing, outpoint)])
-              <$> signTx btc (buildTx [outpoint] [(coinScript, 99000)]) parameters [secret]
+              <$> signTx (buildTx [outpoint] [(coinScript, 99000)]) parameters [secret]
       verifies [right, wrong] `shouldBe` Right True
       verifies [wrong, right] `shouldBe` Right False
 
@@ -580,7 +581,7 @@ spec = do
       verifyStdTx btc tx (coinOfTx tx "5120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d21") `shouldBe` False
     it "refuses a Taproot input that has an input script" $ do
       let tx = txOf keyPathAnnexTx
-          withScript = tx {C.inputs = [TxIn i.outpoint "\x51" i.sequence | i <- tx.inputs]} :: Tx
+          withScript = tx {C.inputs = [TxIn i.outpoint "\x51" i.sequence | i <- tx.inputs]} :: Tx 'Btc
       verifyStdTx btc withScript (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
 
     -- BIP 342 defines the rules of leaf version 0xc0 only. A leaf of another
@@ -793,9 +794,9 @@ sharedHashesCostSpec =
           funding = "1111111111111111111111111111111111111111111111111111111111111111"
           outpoints = [OutPoint funding i | i <- [1 .. fromIntegral count]]
           -- 1000 coins of 100,000 satoshi pay 200,000 outputs of 400
-          unsigned = buildTx outpoints (replicate payments (coinScript, 400))
+          unsigned = buildTx outpoints (replicate payments (coinScript, 400)) :: Tx 'Btc
           sigInputs = [SigInput coinScript 100000 Nothing outpoint sigHashDefault Nothing | outpoint <- outpoints]
-          signed = either error id (signTx btc unsigned sigInputs [secret])
+          signed = either error id (signTx unsigned sigInputs [secret])
           -- The PSBT of the transaction: each input has its coin and the
           -- internal key of the coin
           psbt =
@@ -820,7 +821,7 @@ sharedHashesCostSpec =
 
       it "signTx signs every input with a signature of 64 bytes" $ do
         let signatureSizes = map (map BS.length) . (.witness)
-            signatures = signatureSizes <$> signTx btc unsigned sigInputs [secret]
+            signatures = signatureSizes <$> signTx unsigned sigInputs [secret]
         answers (sizeOf unsigned) signatures (Right (replicate count [64]))
           `shouldReturn` Just True
 
@@ -852,12 +853,12 @@ scriptOf = either error id . runGetS deserialize . hexBytes
 
 -- | The coin of 100,000 satoshi that the first input of a transaction
 -- spends, with the output script given in hex
-oneCoin :: Tx -> Text -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]
+oneCoin :: Tx n -> Text -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]
 oneCoin tx script = case tx.inputs of
   input : _ -> [(either error id (decodeSerial (hexBytes script)), 100000, Nothing, input.outpoint)]
   [] -> error "oneCoin: the transaction has no input"
 
-txOf :: Text -> Tx
+txOf :: Text -> Tx n
 txOf = either error id . S.decode . hexBytes
 
 -- | multi_a(2,A,B,C,D) of BIP 387: <A> OP_CHECKSIG <B> OP_CHECKSIGADD <C>
@@ -978,7 +979,8 @@ testAddress testData =
   computedAddress @?= (Just . spkeAddress . tspkExpected) testData
   where
     computedAddress =
-      (addrToText btc <=< outputAddress btc <=< eitherToMaybe)
+      fmap addrToText
+        . (outputAddress @'Btc <=< eitherToMaybe)
         . taprootScriptOutput
         $ tspkGiven testData
 
@@ -1055,10 +1057,10 @@ testScriptPubKeyParseJSON = withObject "TestScriptPubKey" $ \obj -> do
 -- | The keyPathSpending vector: the unsigned transaction, the outputs it
 -- spends, one case per Taproot input, and the fully signed transaction
 data KeyPathVector = KeyPathVector
-  { unsignedTx :: Tx,
+  { unsignedTx :: Tx 'Btc,
     spent :: [TxOut],
     cases :: [KeyPathCase],
-    signedTx :: Tx
+    signedTx :: Tx 'Btc
   }
 
 data KeyPathCase = KeyPathCase

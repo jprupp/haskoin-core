@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -29,6 +30,7 @@ import Data.Word (Word64)
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants (bchRegTest)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Script
 import Haskoin.Transaction
 import Haskoin.Util (encodeHex, encodeSerial)
@@ -141,8 +143,8 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
       let outpoint = OutPoint (txHash genesis) 0
           sigInput = SigInput coin 100000 (Just both) outpoint sigHashAll (Just multisig)
           unsigned = either error id (buildTokenTx bchRegTest [outpoint] [(payTo two, 90000, Just both)])
-          signedBy :: (PrivateKey, PublicKey) -> Tx
-          signedBy (k, _) = either error id (signTx bchRegTest unsigned [sigInput] [k.key])
+          signedBy :: (PrivateKey, PublicKey) -> Tx 'BchRegTest
+          signedBy (k, _) = either error id (signTx unsigned [sigInput] [k.key])
           coins = [(coin, 100000, Just both, outpoint)]
       merged <- either fail return (mergeTxs bchRegTest [signedBy one, signedBy three] coins)
       verifyStdTx bchRegTest merged coins `shouldBe` True
@@ -163,7 +165,7 @@ signingSpec = describe "Coins with tokens signed by the library, on Bitcoin Cash
           unsigned = either error id (buildTokenTx bchRegTest [outpoint] [(payTo two, 90000, Just fungible)])
           (withTokens, _) = tokenCoin one outpoint 100000 fungible sigHashAll
           without = withTokens {tokens = Nothing}
-          signedWith s = either error id (signTx bchRegTest unsigned [s] [secretOne])
+          signedWith s = either error id (signTx unsigned [s] [secretOne])
       -- The digest of the node commits to the tokens of the coin, so the
       -- signature fails, and a failed signature that is not empty fails
       -- the script (SCRIPT_VERIFY_NULLFAIL, ScriptErrorString); 16 is
@@ -213,7 +215,7 @@ unparseableSpec =
               unparseable = "\xef\x01" <> encodeSerial (payTo one)
               unsigned = Tx 2 [TxIn coinbase "" maxBound] [TxOut (value - 10000) unparseable] [] 0
           maker <-
-            either fail return (signTx bchRegTest unsigned [fst (plainCoin one coinbase value sigHashAll)] [secretOne])
+            either fail return (signTx unsigned [fst (plainCoin one coinbase value sigHashAll)] [secretOne])
           accepted node maker `shouldReturn` Right ()
           send node maker
           -- past block 200, CashTokens are active for the next block
@@ -254,7 +256,7 @@ payTo (_, p) = PayPKHash (addressHash (encodeSerial p))
 
 -- | The regtest address of a key
 addressOf :: PublicKey -> Text
-addressOf p = fromMaybe (error "no address") (addrToText bchRegTest (pubKeyAddr p))
+addressOf p = addrToText (pubKeyAddr p :: Address 'BchRegTest)
 
 -- | A P2PKH coin of a key without tokens, and one with tokens
 plainCoin :: (PrivateKey, PublicKey) -> OutPoint -> Word64 -> SigHash -> (SigInput, PrivateKey)
@@ -265,10 +267,10 @@ tokenCoin k outpoint value t sh = (SigInput (payTo k) value (Just t) outpoint sh
 
 -- | Sign the transaction with the keys of its coins, check that the
 -- library verifies it, and that the node takes it, and send it
-sendSigned :: Node -> [(SigInput, PrivateKey)] -> Either String Tx -> IO Tx
+sendSigned :: Node -> [(SigInput, PrivateKey)] -> Either String (Tx 'BchRegTest) -> IO (Tx 'BchRegTest)
 sendSigned node coins built = do
   unsigned <- either fail return built
-  tx <- either fail return (signTx bchRegTest unsigned (map fst coins) (map ((.key) . snd) coins))
+  tx <- either fail return (signTx unsigned (map fst coins) (map ((.key) . snd) coins))
   verifyStdTx bchRegTest tx [(s.script, s.value, s.tokens, s.outpoint) | (s, _) <- coins] `shouldBe` True
   accepted node tx `shouldReturn` Right ()
   send node tx
@@ -276,7 +278,7 @@ sendSigned node coins built = do
 
 -- | What @testmempoolaccept@ says of the transaction: taken, or the reason
 -- that the node gives to refuse it
-accepted :: Node -> Tx -> IO (Either Text ())
+accepted :: Node -> Tx 'BchRegTest -> IO (Either Text ())
 accepted node tx = do
   answer <- rpc node "testmempoolaccept" [Array (pure (String (hexOf tx)))]
   result <- case answer of
@@ -285,7 +287,7 @@ accepted node tx = do
   allowed <- at "allowed" result
   if allowed == Bool True then return (Right ()) else Left <$> textAt "reject-reason" result
 
-send :: Node -> Tx -> IO ()
+send :: Node -> Tx 'BchRegTest -> IO ()
 send node tx = void (rpc node "sendrawtransaction" [String (hexOf tx)])
 
 -- | Mine one block to the first key, with the transactions of the mempool
@@ -307,5 +309,5 @@ parsed v = case fromJSON v of
   Success a -> return a
   Error e -> fail ("the node wrote tokens the library does not read: " <> e <> ": " <> show v)
 
-hexOf :: Tx -> Text
+hexOf :: Tx n -> Text
 hexOf = encodeHex . encodeSerial

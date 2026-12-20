@@ -250,6 +250,8 @@ test-suite spec
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      BitcoinCashNode
+      BitcoinCore
       Chains
       Haskoin.Address.Bech32Spec
       Haskoin.Address.CashAddrSpec
@@ -266,12 +268,19 @@ test-suite spec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
       Haskoin.ScriptSpec
+      Haskoin.Transaction.BchnTokensSpec
+      Haskoin.Transaction.PsbtSpec
+      Haskoin.Transaction.TaprootSpec
+      Haskoin.Transaction.VerdictSpec
       Haskoin.TransactionSpec
       Haskoin.Util.Arbitrary.UtilSpec
       Haskoin.Util.ArbitrarySpec
       Haskoin.Util.DirectSpec
       Haskoin.UtilSpec
+      Nodes
+      RpcHttp
       SpecHook
+      TestFlake
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded

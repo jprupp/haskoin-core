@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
@@ -107,7 +108,7 @@ fingerprintOf :: Text -> Fingerprint
 fingerprintOf = forceRight . textToFingerprint
 
 -- | The PSBT of a vector, which must decode
-psbtOfVector :: Vector -> IO Psbt
+psbtOfVector :: Vector -> IO (Psbt n)
 psbtOfVector v = expectRight (decodePsbt (bytesOf v))
 
 -- | The secret keys 1, 2 and 3 of the signer tests. Their public keys are
@@ -122,16 +123,16 @@ compressedKey :: SecKey -> PublicKey
 compressedKey secret = PublicKey (derivePubKey secret) True
 
 -- | The map of the input, or of the output, at the index
-inputAt, outputAt :: Int -> Psbt -> PsbtMap
+inputAt, outputAt :: Int -> Psbt n -> PsbtMap
 inputAt i psbt = psbt.inputs !! i
 outputAt i psbt = psbt.outputs !! i
 
 -- | A PSBT with the maps of its inputs replaced
-withInputs :: [PsbtMap] -> Psbt -> Psbt
+withInputs :: [PsbtMap] -> Psbt n -> Psbt n
 withInputs inputs psbt = Psbt psbt.version psbt.unsignedTx psbt.globals inputs psbt.outputs
 
 -- | The PSBT with the flags given in its global map
-withFlags :: Modifiable -> Psbt -> Psbt
+withFlags :: Modifiable -> Psbt n -> Psbt n
 withFlags flags psbt = Psbt psbt.version psbt.unsignedTx (insertTxModifiable flags psbt.globals) psbt.inputs psbt.outputs
 
 spec :: Spec
@@ -549,7 +550,7 @@ version2Spec =
 
 -- | A transaction with nothing in it: version 0, no input, no output, lock
 -- time 0, which is "0000000000000000000000" over ten bytes
-emptyTx :: Tx
+emptyTx :: Tx n
 emptyTx = Tx 0 [] [] [] 0
 
 -- | The global map of the PSBT of 'emptyTx': the key of the unsigned
@@ -805,7 +806,7 @@ fieldsSpec vectors =
 -- two outputs, as a PSBT with the coin on its input: the whole previous
 -- transaction, or the output alone for a Taproot coin, whose signature
 -- commits to the output of every input (BIP 341)
-spendingPsbt :: ScriptOutput -> (Psbt, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)])
+spendingPsbt :: ScriptOutput -> (Psbt n, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)])
 spendingPsbt coinScript =
   (Psbt Version0 tx Map.empty [input] [Map.empty, Map.empty], [(coinScript, 200000000, Nothing, outpoint)])
   where
@@ -842,7 +843,7 @@ keysSigner keys =
 -- | Whether the transaction of the PSBT, once signed with the keys and
 -- finalized, verifies against the coins it spends
 signsAndVerifies ::
-  Network -> [PrivateKey] -> (Psbt, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]) -> Either String Bool
+  Network n -> [PrivateKey] -> (Psbt n, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]) -> Either String Bool
 signsAndVerifies net keys (psbt, coins) = do
   signed <- signPsbt net (keysSigner keys) psbt
   final <- finalizePsbt net signed
@@ -961,15 +962,15 @@ signingSpec =
 -- finalization and the transaction it gives: read from a file of the
 -- repository, or made by a node of Bitcoin Core as the tests run
 -- ('coreComplexSpec')
-data Complex = Complex
-  { initialPsbt :: Psbt,
-    signedPsbts :: [Psbt],
-    combinedPsbt :: Psbt,
-    completePsbt :: Psbt,
-    finalTx :: Tx
+data Complex n = Complex
+  { initialPsbt :: Psbt n,
+    signedPsbts :: [Psbt n],
+    combinedPsbt :: Psbt n,
+    completePsbt :: Psbt n,
+    finalTx :: Tx n
   }
 
-instance Json.FromJSON Complex where
+instance Json.FromJSON (Complex n) where
   parseJSON = Json.withObject "complex" $ \o ->
     Complex
       <$> psbtAt o "initial_psbt"
@@ -985,21 +986,21 @@ complexSpec = do
   -- data/complex_psbt.json is the file of an older Bitcoin Core, in
   -- version 0. Each wallet finalized the coins it could complete alone.
   describe "The PSBT of nine coins of every kind, which twelve wallets of Bitcoin Core signed one at a time" $ do
-    complex <- runIO (readTestFile "complex_psbt.json" :: IO Complex)
+    complex <- runIO (readTestFile "complex_psbt.json" :: IO (Complex 'Btc))
     before (return complex) complexChecks
 
   -- data/psbt_complex_core32.json is the file of Bitcoin Core 32.1, in
   -- version 2. The wallets signed with finalize=false, so that the
   -- combination holds partial signatures only.
   describe "The PSBT of nine coins of every kind, which twelve wallets of Bitcoin Core 32.1 signed without finalizing" $ do
-    complex <- runIO (readTestFile "psbt_complex_core32.json" :: IO Complex)
+    complex <- runIO (readTestFile "psbt_complex_core32.json" :: IO (Complex 'Btc))
     before (return complex) $ do
       version2Combination
       complexChecks
 
 -- | The combination of PSBTs that Bitcoin Core 32.1 signed without
 -- finalizing them
-version2Combination :: SpecWith Complex
+version2Combination :: SpecWith (Complex 'Btc)
 version2Combination =
   it "is a version 2 PSBT whose combination has no final input" $ \complex -> do
     complex.combinedPsbt.version `shouldBe` Version2
@@ -1011,7 +1012,7 @@ version2Combination =
 -- | What holds for both files, and for what a node makes as the tests run:
 -- the library combines, finalizes and extracts what Bitcoin Core combined,
 -- finalized and extracted
-complexChecks :: SpecWith Complex
+complexChecks :: SpecWith (Complex 'Btc)
 complexChecks = do
   -- The PSBT Core created has no entry that a signed one lacks
   it "adds nothing to a signed PSBT when the PSBT Core created is combined with it" $ \complex ->
@@ -1105,7 +1106,7 @@ coreDerivationSpec =
           chainKey <- either fail return (pubSubKey account chain)
           ours <- either fail return (derive chainKey (idx 0))
           (name, fromNode)
-            `shouldBe` (name, Json.toJSON [addrToText btcRegTest a | (a, _, _) <- take count ours])
+            `shouldBe` (name, Json.toJSON [addrToText a | (a, _, _) <- take count ours])
   where
     count = 5 :: Int
     -- account keys of BIP 86 on a test network, m/86'/1'/0', of three seeds
@@ -1200,7 +1201,7 @@ coreComplexSpec =
 -- signs it without finalizing, and Bitcoin Core combines, finalizes and
 -- extracts. The transaction pays almost all of the change in fees, which
 -- does not matter, since it is never sent.
-complexOfNode :: Node -> IO Complex
+complexOfNode :: Node -> IO (Complex n)
 complexOfNode node = do
   _ <- rpc node "createwallet" [Json.String "miner"]
   miner <- text =<< walletRpc node "miner" "getnewaddress" []
@@ -1321,10 +1322,10 @@ firstText v =
     first' : _ -> text first'
     [] -> fail "An empty list"
 
-fromBase64 :: Text -> IO Psbt
+fromBase64 :: Text -> IO (Psbt n)
 fromBase64 = either fail return . decodePsbtBase64 . encodeUtf8
 
-toBase64 :: Psbt -> Text
+toBase64 :: Psbt n -> Text
 toBase64 = decodeUtf8 . encodePsbtBase64
 
 {- The files of Bitcoin Core 32.1 -}
@@ -1333,15 +1334,15 @@ toBase64 = decodeUtf8 . encodePsbtBase64
 -- walletcreatefundedpsbt gives it in version 0 and in version 2, the
 -- version 2 one signed by walletprocesspsbt without finalizing, then
 -- finalized, and the transaction finalizepsbt extracts
-data Core32 = Core32
-  { preparedV0 :: Psbt,
-    preparedV2 :: Psbt,
-    signedV2 :: Psbt,
-    finalizedV2 :: Psbt,
-    extractedTx :: Tx
+data Core32 n = Core32
+  { preparedV0 :: Psbt n,
+    preparedV2 :: Psbt n,
+    signedV2 :: Psbt n,
+    finalizedV2 :: Psbt n,
+    extractedTx :: Tx n
   }
 
-instance Json.FromJSON Core32 where
+instance Json.FromJSON (Core32 n) where
   parseJSON = Json.withObject "core32" $ \o ->
     Core32
       <$> psbtAt o "prepared_v0"
@@ -1355,7 +1356,7 @@ instance Json.FromJSON Core32 where
 core32Spec :: Spec
 core32Spec =
   describe "The files of Bitcoin Core 32.1, which writes version 2 unless asked for version 0" $ do
-    core <- runIO (readTestFile "psbt_core32.json" :: IO Core32)
+    core <- runIO (readTestFile "psbt_core32.json" :: IO (Core32 'Btc))
     it "are the same payment in both versions: the version 2 file is the version 0 file converted, and back" $ do
       core.preparedV2.version `shouldBe` Version2
       core.preparedV2.unsignedTx `shouldBe` core.preparedV0.unsignedTx
@@ -2194,7 +2195,7 @@ decoderChecksSpec =
 -- | A transaction that spends the two outputs of a previous transaction
 -- paying the two scripts, as a PSBT with that previous transaction on both
 -- inputs. Each output holds 2 BTC.
-spendingTwo :: ByteString -> ByteString -> Psbt
+spendingTwo :: ByteString -> ByteString -> Psbt n
 spendingTwo scriptA scriptB =
   spendingCoins
     [TxOut 200000000 scriptA, TxOut 200000000 scriptB]
@@ -2203,7 +2204,7 @@ spendingTwo scriptA scriptB =
 -- | The outputs of one previous transaction as coins, each spent by an
 -- input of a transaction with the outputs given, as a PSBT with the
 -- previous transaction on every input
-spendingCoins :: [TxOut] -> [TxOut] -> Psbt
+spendingCoins :: [TxOut] -> [TxOut] -> Psbt n
 spendingCoins coins outputs = Psbt Version0 tx Map.empty (input <$ coins) (Map.empty <$ outputs)
   where
     funding = TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" 0xffffffff
@@ -2265,9 +2266,19 @@ signerScopeSpec =
       (signatureCounts =<< signPsbt btc signer (withInputs (insertInputRedeemScript redeem <$> nested.inputs) nested)) `shouldBe` Right [1]
 
     -- 0x41 is SIGHASH_ALL (0x01) with SIGHASH_FORKID (0x40)
-    it "on the Bitcoin Cash networks, signs an input that asks for no sighash type with SIGHASH_ALL and the fork id flag" $
-      forM_ [bch, bchTest3, bchTest4, bchChip, bchRegTest] $ \net ->
-        (map (B.last . snd) <$> (partialSignatures . inputAt 0 =<< signPsbt net signer psbt)) `shouldBe` Right [0x41]
+    it
+      "on the Bitcoin Cash networks, signs an input that asks for no sighash type \
+      \with SIGHASH_ALL and the fork id flag"
+      $ forM_
+        [ someNetwork bch,
+          someNetwork bchTest3,
+          someNetwork bchTest4,
+          someNetwork bchChip,
+          someNetwork bchRegTest
+        ]
+      $ \sn -> withNetwork sn $ \p ->
+        (map (B.last . snd) <$> (partialSignatures . inputAt 0 =<< signPsbt (networkOf p) signer psbt))
+          `shouldBe` Right [0x41]
 
     -- Input 0 is a coin of key 1. Input 1 is a P2WSH coin of someone else,
     -- whose witness script is <key 2> OP_CHECKSIGVERIFY <144>
@@ -2705,7 +2716,12 @@ inputByInputSpec =
       $ do
         let (raw, _) = spendingPsbt (PayWitness 1 (exportXOnlyPubKey public.point))
         signPsbt bch signer raw `shouldBe` Right raw
-        signedOnBitcoin <- expectRight (signPsbt btc signer raw)
+        -- The same maps on Bitcoin Cash, with the key path signature that
+        -- the signer of Bitcoin wrote
+        s <- expectRight (signPsbt btc signer raw)
+        let t = s.unsignedTx
+            onCash = Tx t.version t.inputs t.outputs t.witness t.locktime
+            signedOnBitcoin = Psbt s.version onCash s.globals s.inputs s.outputs
         finalizePsbt bch signedOnBitcoin `shouldBe` Right signedOnBitcoin
 
     {- The finalizer -}
@@ -2926,7 +2942,7 @@ inputByInputSpec =
 {- The checks on Taproot signatures -}
 
 -- | The PSBT with each of its input maps changed
-onInputs :: (PsbtMap -> PsbtMap) -> Psbt -> Psbt
+onInputs :: (PsbtMap -> PsbtMap) -> Psbt n -> Psbt n
 onInputs f psbt = withInputs (f <$> psbt.inputs) psbt
 
 -- | The map with the entries of one key type changed
@@ -3132,7 +3148,7 @@ secretOf i = fromString (replicate (64 - length digits) '0' <> digits)
 -- at the depth given, so they are a power of two. The internal key of the
 -- coin is the point G. The input has the coin, and each leaf that the test
 -- keeps, with the control block of its place in the tree.
-spendingTree :: (Script -> Bool) -> Word8 -> [Script] -> Psbt
+spendingTree :: (Script -> Bool) -> Word8 -> [Script] -> Psbt n
 spendingTree kept depth scripts = onInputs (\m -> foldr insertTapLeafScript m leaves) psbt
   where
     internal = derivePubKey secretOne
@@ -3162,7 +3178,7 @@ taprootCostSpec =
         derivation = Derivation (fingerprintOf "d90c6a4f") "m/86'/0'/0'/0/0"
         -- Whether the work leaves the PSBT as it is, when it answers within
         -- the seconds. The PSBT is built before the time starts.
-        leavesAlone :: Int -> (Psbt -> Either String Psbt) -> Psbt -> IO (Maybe Bool)
+        leavesAlone :: Int -> (Psbt n -> Either String (Psbt n)) -> Psbt n -> IO (Maybe Bool)
         leavesAlone seconds work psbt = do
           _ <- evaluate (B.length (encodePsbt psbt))
           timeout (seconds * 1000000) (evaluate (work psbt == Right psbt))
