@@ -735,7 +735,7 @@ taprootTxHashes tx spent = do
         inputs = V.fromList (zip tx.inputs spent),
         outputs = V.fromList tx.outputs,
         shaPrevouts = sha256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
-        shaAmounts = sha256 (encodeDirect (mapM_ (putWord64le . (.value)) spent)),
+        shaAmounts = sha256 (encodeDirect (mapM_ (putWord64le . (.value.get)) spent)),
         shaScriptPubKeys = sha256 (encodeDirect (mapM_ (putVarIntBytes . (.script)) spent)),
         shaSequences = sha256 (encodeDirect (mapM_ (putWord32le . (.sequence.get)) tx.inputs)),
         shaOutputs = sha256 (encodeDirect (mapM_ serialize tx.outputs))
@@ -781,7 +781,7 @@ taprootSigHashWith hashes i sh annexM leafM = do
     if anyoneCanPay sh
       then do
         serialize input.outpoint
-        putWord64le coin.value
+        putWord64le coin.value.get
         putVarIntBytes coin.script
         putWord32le input.sequence.get
       else putWord32le (fromIntegral i)

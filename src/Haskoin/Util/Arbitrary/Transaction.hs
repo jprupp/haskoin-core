@@ -23,7 +23,7 @@ import Data.List (dropWhileEnd, findIndex, nub, nubBy, permutations)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Proxy (Proxy (..))
-import Data.Word (Word32, Word64)
+import Data.Word (Word32)
 import Haskoin.Address
 import Haskoin.Crypto.Hash (addressHash)
 import Haskoin.Crypto.Keys.Common
@@ -41,7 +41,7 @@ import Test.QuickCheck
 
 -- | A coin for testing: its value, and the kind of input it is spent with.
 data TestCoin = TestCoin
-  { getTestCoin :: Word64,
+  { getTestCoin :: Satoshi,
     getTestCoinKind :: InputKind
   }
   deriving (Eq, Show)
@@ -66,14 +66,14 @@ arbitraryLockTime = LockTime <$> arbitrary
 arbitrarySequence :: Gen Sequence
 arbitrarySequence = Sequence <$> arbitrary
 
--- | Arbitrary amount of Satoshi as 'Word64' (Between 1 and 21e14), spent
+-- | Arbitrary amount of t'Satoshi' (between 1 and 21e14), spent
 -- with an arbitrary kind of input. A third of the amounts are below 10,000
 -- satoshi, near the fees and the dust thresholds, a third below one coin,
 -- and a third anywhere up to the 21 million coins.
 arbitrarySatoshi :: forall n proxy. (KnownNetwork n) => proxy n -> Gen TestCoin
 arbitrarySatoshi p = TestCoin <$> amount <*> arbitraryInputKind
   where
-    amount = oneof [choose (1, 10000), choose (1, 100000000), choose (1, (networkOf p).maxSatoshi)]
+    amount = Satoshi <$> oneof [choose (1, 10000), choose (1, 100000000), choose (1, (networkOf p).maxSatoshi.get)]
 
 -- | Arbitrary kind of input that can exist. A SegWit multisig has
 -- parameters from 'arbitraryMSParam', up to 20 keys. A pay-to-script-hash
@@ -314,7 +314,7 @@ arbitraryAnyInputOf keyPair p pkh = do
   return (SigInput out val Nothing op sh Nothing, k)
 
 -- | Arbitrary value, out point and sighash for an input.
-arbitraryInputStuff :: forall n proxy. (KnownNetwork n) => proxy n -> Gen (Word64, OutPoint, SigHash)
+arbitraryInputStuff :: forall n proxy. (KnownNetwork n) => proxy n -> Gen (Satoshi, OutPoint, SigHash)
 arbitraryInputStuff p = do
   val <- getTestCoin <$> arbitrarySatoshi p
   op <- arbitraryOutPoint
@@ -414,7 +414,7 @@ arbitrarySigningDataOf sigis = do
   -- its index, so every input gets an output when one asks for it
   no <- choose (if any (isSigHashSingle . (.sighash) . fst) uSigis then length uSigis else 1, 5)
   inps <- forM uSigis $ \(s, _) -> TxIn s.outpoint BS.empty <$> arbitrarySequence
-  outs <- arbitraryOutputsWithin (Proxy @n) (sum (map ((.value) . fst) uSigis)) no
+  outs <- arbitraryOutputsWithin (Proxy @n) (mconcat (map ((.value) . fst) uSigis)) no
   l <- arbitraryLockTime
   perm <- choose (0, length inps - 1)
   let tx = Tx v (permutationAt "arbitrarySigningDataOf" perm inps) outs [] l
@@ -422,11 +422,11 @@ arbitrarySigningDataOf sigis = do
   return (tx, map fst uSigis, keys)
 
 -- | Arbitrary outputs whose values add up to at most the amount given
-arbitraryOutputsWithin :: forall n proxy. (KnownNetwork n) => proxy n -> Word64 -> Int -> Gen [TxOut]
+arbitraryOutputsWithin :: forall n proxy. (KnownNetwork n) => proxy n -> Satoshi -> Int -> Gen [TxOut]
 arbitraryOutputsWithin p budget count =
   vectorOf count $
     TxOut
-      <$> choose (0, budget `div` fromIntegral count)
+      <$> (Satoshi <$> choose (0, budget.get `div` fromIntegral count))
       <*> (encodeSerial <$> arbitraryScriptOutput p)
 
 -- | Arbitrary transaction with empty inputs.
@@ -446,11 +446,12 @@ arbitraryEmptyTx = do
 arbitraryPartialTxs ::
   forall n.
   (KnownNetwork n) =>
-  Gen ([Tx n], [(ScriptOutput, Word64, OutPoint, Int, Int)])
+  Gen ([Tx n], [(ScriptOutput, Satoshi, OutPoint, Int, Int)])
 arbitraryPartialTxs = do
   empty <- arbitraryEmptyTx @n
   coins <- forM (map (.outpoint) empty.inputs) $ \op -> (,) op <$> arbitraryData
-  outs <- arbitraryOutputsWithin (Proxy @n) (sum [val | (_, (_, val, _, _, _, _)) <- coins]) (length empty.outputs)
+  let held = mconcat [val | (_, (_, val, _, _, _, _)) <- coins]
+  outs <- arbitraryOutputsWithin (Proxy @n) held (length empty.outputs)
   let tx = Tx empty.version empty.inputs outs [] empty.locktime
   res <-
     forM coins $ \(op, (so, val, rdmM, prvs, m, n)) -> do

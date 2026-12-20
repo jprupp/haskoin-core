@@ -534,16 +534,16 @@ data Balance (n :: Net) = Balance
   { -- | address balance
     address :: !(Address n),
     -- | confirmed balance
-    confirmed :: !Word64,
+    confirmed :: !Satoshi,
     -- | unconfirmed balance
-    unconfirmed :: !Word64,
+    unconfirmed :: !Satoshi,
     -- | number of unspent outputs
     utxo :: !Word64,
     -- | number of transactions
     txs :: !Word64,
     -- | total amount from all outputs in this address, including unconfirmed
     -- and spent ones
-    received :: !Word64
+    received :: !Satoshi
   }
   deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
 
@@ -552,19 +552,19 @@ instance (KnownNetwork n) => Serial (Balance n) where
   {-# INLINEABLE deserialize #-}
   serialize b = do
     serialize b.address
-    putWord64be b.confirmed
-    putWord64be b.unconfirmed
+    putWord64be b.confirmed.get
+    putWord64be b.unconfirmed.get
     putWord64be b.utxo
     putWord64be b.txs
-    putWord64be b.received
+    putWord64be b.received.get
 
   deserialize = do
     address <- deserialize
-    conf <- getWord64be
-    unconfirmed <- getWord64be
+    conf <- Satoshi <$> getWord64be
+    unconfirmed <- Satoshi <$> getWord64be
     utxo <- getWord64be
     txs <- getWord64be
-    received <- getWord64be
+    received <- Satoshi <$> getWord64be
     return Balance {confirmed = conf, ..}
 
 instance (KnownNetwork n) => Binary (Balance n) where
@@ -580,22 +580,22 @@ zeroBalance :: Address n -> Balance n
 zeroBalance a =
   Balance
     { address = a,
-      confirmed = 0,
-      unconfirmed = 0,
+      confirmed = Satoshi 0,
+      unconfirmed = Satoshi 0,
       utxo = 0,
       txs = 0,
-      received = 0
+      received = Satoshi 0
     }
 
 -- | Whether a balance is that of an address that was never used.
 nullBalance :: Balance n -> Bool
 nullBalance
   Balance
-    { confirmed = 0,
-      unconfirmed = 0,
+    { confirmed = Satoshi 0,
+      unconfirmed = Satoshi 0,
       utxo = 0,
       txs = 0,
-      received = 0
+      received = Satoshi 0
     } = True
 nullBalance _ = False
 
@@ -632,9 +632,9 @@ data TokenBalance (n :: Net) = TokenBalance
     -- | category of the tokens
     category :: !TxHash,
     -- | fungible tokens in outputs in blocks that are not being spent
-    confirmedTokens :: !Word64,
+    confirmedTokens :: !TokenAmount,
     -- | fungible tokens that the mempool adds, as in t'Balance'
-    unconfirmedTokens :: !Word64,
+    unconfirmedTokens :: !TokenAmount,
     -- | number of non-fungible tokens, counting the mempool
     nfts :: !Word64,
     -- | number of unspent outputs that hold tokens of the category, counting
@@ -645,7 +645,7 @@ data TokenBalance (n :: Net) = TokenBalance
     tokenTxs :: !Word64,
     -- | fungible tokens of the category that all the outputs of the address
     -- ever received, counting the mempool and spent outputs
-    receivedTokens :: !Word64
+    receivedTokens :: !TokenAmount
   }
   deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
 
@@ -655,22 +655,22 @@ instance (KnownNetwork n) => Serial (TokenBalance n) where
   serialize b = do
     serialize b.address
     serialize b.category
-    putWord64be b.confirmedTokens
-    putWord64be b.unconfirmedTokens
+    putWord64be b.confirmedTokens.get
+    putWord64be b.unconfirmedTokens.get
     putWord64be b.nfts
     putWord64be b.tokenUtxo
     putWord64be b.tokenTxs
-    putWord64be b.receivedTokens
+    putWord64be b.receivedTokens.get
 
   deserialize = do
     address <- deserialize
     category <- deserialize
-    confirmedTokens <- getWord64be
-    unconfirmedTokens <- getWord64be
+    confirmedTokens <- TokenAmount <$> getWord64be
+    unconfirmedTokens <- TokenAmount <$> getWord64be
     nfts <- getWord64be
     tokenUtxo <- getWord64be
     tokenTxs <- getWord64be
-    receivedTokens <- getWord64be
+    receivedTokens <- TokenAmount <$> getWord64be
     return TokenBalance {..}
 
 instance (KnownNetwork n) => Binary (TokenBalance n) where
@@ -686,12 +686,12 @@ instance (KnownNetwork n) => ToJSON (TokenBalance n) where
     A.object
       [ "address" .= toJSON b.address,
         "category" .= b.category,
-        "confirmed" .= show b.confirmedTokens,
-        "unconfirmed" .= show b.unconfirmedTokens,
+        "confirmed" .= show b.confirmedTokens.get,
+        "unconfirmed" .= show b.unconfirmedTokens.get,
         "nfts" .= b.nfts,
         "utxo" .= b.tokenUtxo,
         "txs" .= b.tokenTxs,
-        "received" .= show b.receivedTokens
+        "received" .= show b.receivedTokens.get
       ]
 
   toEncoding b =
@@ -699,12 +699,12 @@ instance (KnownNetwork n) => ToJSON (TokenBalance n) where
       mconcat
         [ "address" `A.pair` toEncoding b.address,
           "category" `A.pair` toEncoding b.category,
-          "confirmed" `A.pair` A.string (show b.confirmedTokens),
-          "unconfirmed" `A.pair` A.string (show b.unconfirmedTokens),
+          "confirmed" `A.pair` A.string (show b.confirmedTokens.get),
+          "unconfirmed" `A.pair` A.string (show b.unconfirmedTokens.get),
           "nfts" `A.pair` A.word64 b.nfts,
           "utxo" `A.pair` A.word64 b.tokenUtxo,
           "txs" `A.pair` A.word64 b.tokenTxs,
-          "received" `A.pair` A.string (show b.receivedTokens)
+          "received" `A.pair` A.string (show b.receivedTokens.get)
         ]
 
 instance (KnownNetwork n) => FromJSON (TokenBalance n) where
@@ -722,10 +722,13 @@ instance (KnownNetwork n) => FromJSON (TokenBalance n) where
     where
       -- what an address holds of a category is at most its whole supply,
       -- which CashTokens bounds by 'maxTokenAmount'
-      held = maybe (fail "Not a token amount up to 9223372036854775807") return . countText maxTokenAmount
+      held =
+        maybe (fail "Not a token amount up to 9223372036854775807") return
+          . fmap TokenAmount
+          . countText maxTokenAmount.get
       -- what it ever received counts tokens again each time they come
       -- back, and has only the bound of its type
-      count = maybe (fail "Not a count of tokens of 64 bits") return . countText maxBound
+      count = maybe (fail "Not a count of tokens of 64 bits") return . fmap TokenAmount . countText maxBound
 
 -- | The tokens that the script field of an output holds (CashTokens), on the
 -- Bitcoin Cash networks.
@@ -772,11 +775,11 @@ instance (KnownNetwork n) => ToJSON (Balance n) where
     A.pairs $
       mconcat
         [ "address" `A.pair` toEncoding b.address,
-          "confirmed" `A.pair` A.word64 b.confirmed,
-          "unconfirmed" `A.pair` A.word64 b.unconfirmed,
+          "confirmed" `A.pair` A.word64 b.confirmed.get,
+          "unconfirmed" `A.pair` A.word64 b.unconfirmed.get,
           "utxo" `A.pair` A.word64 b.utxo,
           "txs" `A.pair` A.word64 b.txs,
-          "received" `A.pair` A.word64 b.received
+          "received" `A.pair` A.word64 b.received.get
         ]
 
 instance (KnownNetwork n) => FromJSON (Balance n) where
@@ -797,7 +800,7 @@ data Unspent (n :: Net) = Unspent
     -- | the output
     outpoint :: !OutPoint,
     -- | amount in satoshi
-    value :: !Word64,
+    value :: !Satoshi,
     -- | output script
     script :: !ByteString,
     -- | address of the output script, if it has one
@@ -811,14 +814,14 @@ instance (KnownNetwork n) => Serial (Unspent n) where
   serialize u = do
     serialize u.block
     serialize u.outpoint
-    putWord64be u.value
+    putWord64be u.value.get
     putLengthBytes u.script
     putMaybe serialize u.address
 
   deserialize = do
     block <- deserialize
     outpoint <- deserialize
-    value <- getWord64be
+    value <- Satoshi <$> getWord64be
     script <- getLengthBytes
     address <- getMaybe deserialize
     return Unspent {..}
@@ -903,7 +906,7 @@ instance (KnownNetwork n) => ToJSON (Unspent n) where
           "txid" `A.pair` toEncoding u.outpoint.hash,
           "index" `A.pair` A.word32 u.outpoint.index,
           "pkscript" `A.pair` hexEncoding (B.fromStrict u.script),
-          "value" `A.pair` A.word64 u.value,
+          "value" `A.pair` A.word64 u.value.get,
           tokenSeries (Proxy @n) u.script
         ]
 
@@ -937,11 +940,11 @@ data BlockData (n :: Net) = BlockData
     -- | block transactions
     txs :: ![TxHash],
     -- | sum of all transaction outputs
-    outputs :: !Word64,
+    outputs :: !Satoshi,
     -- | sum of all transaction fee
-    fee :: !Word64,
+    fee :: !Satoshi,
     -- | block subsidy
-    subsidy :: !Word64
+    subsidy :: !Satoshi
   }
   deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
 
@@ -956,9 +959,9 @@ instance Serial (BlockData n) where
     putWord32be b.size
     putWord32be b.weight
     putList serialize b.txs
-    putWord64be b.outputs
-    putWord64be b.fee
-    putWord64be b.subsidy
+    putWord64be b.outputs.get
+    putWord64be b.fee.get
+    putWord64be b.subsidy.get
 
   deserialize = do
     height <- getWord32be
@@ -968,9 +971,9 @@ instance Serial (BlockData n) where
     size <- getWord32be
     weight <- getWord32be
     txs <- getList deserialize
-    outputs <- getWord64be
-    fee <- getWord64be
-    subsidy <- getWord64be
+    outputs <- Satoshi <$> getWord64be
+    fee <- Satoshi <$> getWord64be
+    subsidy <- Satoshi <$> getWord64be
     return BlockData {..}
 
 instance Serialize (BlockData n) where
@@ -1038,9 +1041,9 @@ instance (KnownNetwork n) => ToJSON (BlockData n) where
           "size" `A.pair` A.word32 b.size,
           "tx" `A.pair` A.list toEncoding b.txs,
           "merkle" `A.pair` toEncoding (TxHash b.header.merkle),
-          "subsidy" `A.pair` A.word64 b.subsidy,
-          "fees" `A.pair` A.word64 b.fee,
-          "outputs" `A.pair` A.word64 b.outputs,
+          "subsidy" `A.pair` A.word64 b.subsidy.get,
+          "fees" `A.pair` A.word64 b.fee.get,
+          "outputs" `A.pair` A.word64 b.outputs.get,
           "work" `A.pair` A.integer b.work,
           bool mempty ("weight" `A.pair` A.word32 b.weight) (network @n).segWit
         ]
@@ -1069,7 +1072,7 @@ data StoreInput (n :: Net)
         -- | script of the output spent
         pkscript :: !ByteString,
         -- | amount of the output spent, in satoshi
-        value :: !Word64,
+        value :: !Satoshi,
         -- | witness stack
         witness :: !WitnessStack,
         -- | address of the output spent, if it has one
@@ -1131,7 +1134,7 @@ instance (KnownNetwork n) => ToJSON (StoreInput n) where
           "sigscript" `A.pair` hexEncoding (B.fromStrict script),
           "sequence" `A.pair` A.word32 sequence.get,
           "pkscript" `A.pair` hexEncoding (B.fromStrict pkscript),
-          "value" `A.pair` A.word64 value,
+          "value" `A.pair` A.word64 value.get,
           "address" `A.pair` maybe A.null_ toEncoding address,
           "witness" `A.pair` A.list (hexEncoding . B.fromStrict) witness,
           tokenSeries (Proxy @n) pkscript
@@ -1222,7 +1225,7 @@ instance FromJSON Spender where
 -- | Output information.
 data StoreOutput (n :: Net) = StoreOutput
   { -- | amount in satoshi
-    value :: !Word64,
+    value :: !Satoshi,
     -- | output script
     script :: !ByteString,
     -- | input that spends it, if spent
@@ -1248,7 +1251,7 @@ instance (KnownNetwork n) => ToJSON (StoreOutput n) where
       mconcat
         [ "address" `A.pair` maybe A.null_ toEncoding o.address,
           "pkscript" `A.pair` hexEncoding (B.fromStrict o.script),
-          "value" `A.pair` A.word64 o.value,
+          "value" `A.pair` A.word64 o.value.get,
           "spent" `A.pair` A.bool (isJust o.spender),
           "spender" `A.pair` toEncoding o.spender,
           tokenSeries (Proxy @n) o.script
@@ -1270,7 +1273,7 @@ data Prev = Prev
   { -- | output script
     script :: !ByteString,
     -- | amount in satoshi
-    value :: !Word64
+    value :: !Satoshi
   }
   deriving (Show, Eq, Ord, Generic, Hashable, NFData)
 
@@ -1279,10 +1282,10 @@ instance Serial Prev where
   {-# INLINEABLE deserialize #-}
   serialize p = do
     putLengthBytes p.script
-    putWord64be p.value
+    putWord64be p.value.get
   deserialize = do
     script <- getLengthBytes
-    value <- getWord64be
+    value <- Satoshi <$> getWord64be
     return Prev {..}
 
 instance Binary Prev where
@@ -1417,20 +1420,20 @@ whole = runGetS $ do
 
 -- | A difference that stops at zero. Amounts are unsigned, and one taken
 -- from a smaller one would wrap around to a number near 2^64.
-minus :: Word64 -> Word64 -> Word64
-minus a b = if a >= b then a - b else 0
+minus :: Satoshi -> Satoshi -> Satoshi
+minus a b = if a >= b then Satoshi (a.get - b.get) else Satoshi 0
 
 -- | Fee of a transaction: inputs minus outputs, or zero for a coinbase, and
 -- for a transaction whose outputs are worth more than the inputs that the
 -- store has for it.
-txDataFee :: TxData n -> Word64
+txDataFee :: TxData n -> Satoshi
 txDataFee t =
   if isCoinbaseTx t.tx
-    then 0
+    then Satoshi 0
     else inputs `minus` outputs
   where
-    inputs = sum $ map (.value) $ IntMap.elems t.prevs
-    outputs = sum $ map (.value) t.tx.outputs
+    inputs = mconcat $ map (.value) $ IntMap.elems t.prevs
+    outputs = mconcat $ map (.value) t.tx.outputs
 
 -- | Build the API form of a stored transaction. The network decides which
 -- output scripts have an address. A SegWit-shaped script has none on Bitcoin
@@ -1460,16 +1463,16 @@ toTransactionWithId txid t =
       weight = fromIntegral (witless * 3 + full),
       fee =
         if any isCoinbase ins
-          then 0
+          then Satoshi 0
           else inv `minus` outv
     }
   where
     (full, witless) = txSizes t.tx
     ins = zipWith3 f [0 ..] t.tx.inputs (t.tx.witness <> repeat [])
     -- read only without a coinbase input, which spends no value
-    inv = sum [v | StoreInput {value = v} <- ins]
+    inv = mconcat [v | StoreInput {value = v} <- ins]
     outs = zipWith g [0 ..] t.tx.outputs
-    outv = sum $ map (.value) outs
+    outv = mconcat $ map (.value) outs
     f n i w = toInput i (IntMap.lookup n t.prevs) w
     g n o = toOutput o $ IntMap.lookup n t.spenders
 
@@ -1522,7 +1525,7 @@ data Transaction (n :: Net) = Transaction
     -- | transaction weight
     weight :: !Word32,
     -- | fees that this transaction pays (0 for coinbase)
-    fee :: !Word64
+    fee :: !Satoshi
   }
   deriving (Show, Eq, Generic, Hashable, NFData)
 
@@ -1588,7 +1591,7 @@ instance (KnownNetwork n) => ToJSON (Transaction n) where
           "size" `A.pair` A.word32 t.size,
           "version" `A.pair` A.word32 t.version,
           "locktime" `A.pair` A.word32 t.locktime.get,
-          "fee" `A.pair` A.word64 t.fee,
+          "fee" `A.pair` A.word64 t.fee.get,
           "inputs" `A.pair` A.list toEncoding t.inputs,
           "outputs" `A.pair` A.list toEncoding t.outputs,
           "block" `A.pair` toEncoding t.block,
@@ -1697,11 +1700,11 @@ instance (KnownNetwork n) => FromJSON (XPubUnspent n) where
 -- | Summary of the balances of an extended public key.
 data XPubSummary = XPubSummary
   { -- | confirmed balance in satoshi
-    confirmed :: !Word64,
+    confirmed :: !Satoshi,
     -- | unconfirmed balance in satoshi
-    unconfirmed :: !Word64,
+    unconfirmed :: !Satoshi,
     -- | total received by external addresses, in satoshi
-    received :: !Word64,
+    received :: !Satoshi,
     -- | number of unspent outputs
     utxo :: !Word64,
     -- | index of the last used external address
@@ -1733,9 +1736,9 @@ instance ToJSON XPubSummary where
         [ A.pair "balance" $
             A.pairs $
               mconcat
-                [ "confirmed" `A.pair` A.word64 s.confirmed,
-                  "unconfirmed" `A.pair` A.word64 s.unconfirmed,
-                  "received" `A.pair` A.word64 s.received,
+                [ "confirmed" `A.pair` A.word64 s.confirmed.get,
+                  "unconfirmed" `A.pair` A.word64 s.unconfirmed.get,
+                  "received" `A.pair` A.word64 s.received.get,
                   "utxo" `A.pair` A.word64 s.utxo
                 ],
           A.pair "indices" $
@@ -4234,13 +4237,13 @@ data BinfoRawAddr (n :: Net) = BinfoRawAddr
   { -- | address or xpub
     address :: !(BinfoAddr n),
     -- | balance in satoshi
-    balance :: !Word64,
+    balance :: !Satoshi,
     -- | number of transactions
     ntx :: !Word64,
     -- | number of unspent outputs
     utxo :: !Word64,
     -- | total received in satoshi
-    received :: !Word64,
+    received :: !Satoshi,
     -- | total sent in satoshi
     sent :: !Int64,
     -- | page of transactions, newest first
@@ -4277,9 +4280,9 @@ instance (KnownNetwork n) => ToJSON (BinfoRawAddr n) where
           "address" `A.pair` address,
           "n_tx" `A.pair` A.word64 r.ntx,
           "n_unredeemed" `A.pair` A.word64 r.utxo,
-          "total_received" `A.pair` A.word64 r.received,
+          "total_received" `A.pair` A.word64 r.received.get,
           "total_sent" `A.pair` A.int64 r.sent,
-          "final_balance" `A.pair` A.word64 r.balance,
+          "final_balance" `A.pair` A.word64 r.balance.get,
           "txs" `A.pair` A.list toEncoding r.txs
         ]
     where
@@ -4310,11 +4313,11 @@ instance (KnownNetwork n) => FromJSON (BinfoRawAddr n) where
 -- | Balance of an address or xpub in @\/blockchain\/balance@.
 data BinfoShortBal = BinfoShortBal
   { -- | balance in satoshi
-    final :: !Word64,
+    final :: !Satoshi,
     -- | number of transactions
     ntx :: !Word64,
     -- | total received in satoshi
-    received :: !Word64
+    received :: !Satoshi
   }
   deriving (Eq, Show, Read, Generic, NFData)
 
@@ -4328,9 +4331,9 @@ instance ToJSON BinfoShortBal where
   toEncoding b =
     A.pairs $
       mconcat
-        [ "final_balance" `A.pair` A.word64 b.final,
+        [ "final_balance" `A.pair` A.word64 b.final.get,
           "n_tx" `A.pair` A.word64 b.ntx,
-          "total_received" `A.pair` A.word64 b.received
+          "total_received" `A.pair` A.word64 b.received.get
         ]
 
 instance FromJSON BinfoShortBal where
@@ -4350,11 +4353,11 @@ data BinfoBalance (n :: Net)
         -- | number of transactions
         txs :: !Word64,
         -- | total received in satoshi
-        received :: !Word64,
+        received :: !Satoshi,
         -- | total sent in satoshi
-        sent :: !Word64,
+        sent :: !Satoshi,
         -- | balance in satoshi
-        balance :: !Word64
+        balance :: !Satoshi
       }
   | -- | balance of an xpub
     BinfoXPubBalance
@@ -4363,11 +4366,11 @@ data BinfoBalance (n :: Net)
         -- | number of transactions
         txs :: !Word64,
         -- | total received in satoshi
-        received :: !Word64,
+        received :: !Satoshi,
         -- | total sent in satoshi
-        sent :: !Word64,
+        sent :: !Satoshi,
         -- | balance in satoshi
-        balance :: !Word64,
+        balance :: !Satoshi,
         -- | index of the last used external address
         external :: !Word32,
         -- | index of the last used change address
@@ -4399,10 +4402,10 @@ instance (KnownNetwork n) => MarshalJSON BinfoAddrForm (BinfoBalance n) where
     A.pairs $
       mconcat
         [ "address" `A.pair` binfoAddressEncoding form b.address,
-          "final_balance" `A.pair` A.word64 b.balance,
+          "final_balance" `A.pair` A.word64 b.balance.get,
           "n_tx" `A.pair` A.word64 b.txs,
-          "total_received" `A.pair` A.word64 b.received,
-          "total_sent" `A.pair` A.word64 b.sent
+          "total_received" `A.pair` A.word64 b.received.get,
+          "total_sent" `A.pair` A.word64 b.sent.get
         ]
   marshalEncoding _ b@BinfoXPubBalance {} =
     A.pairs $
@@ -4410,10 +4413,10 @@ instance (KnownNetwork n) => MarshalJSON BinfoAddrForm (BinfoBalance n) where
         [ "address" `A.pair` marshalEncoding (network @n) b.xpub,
           "change_index" `A.pair` A.word32 b.change,
           "account_index" `A.pair` A.word32 b.external,
-          "final_balance" `A.pair` A.word64 b.balance,
+          "final_balance" `A.pair` A.word64 b.balance.get,
           "n_tx" `A.pair` A.word64 b.txs,
-          "total_received" `A.pair` A.word64 b.received,
-          "total_sent" `A.pair` A.word64 b.sent
+          "total_received" `A.pair` A.word64 b.received.get,
+          "total_sent" `A.pair` A.word64 b.sent.get
         ]
 
   unmarshalValue _ = parseJSON
@@ -4446,15 +4449,15 @@ instance (KnownNetwork n) => FromJSON (BinfoBalance n) where
 -- | Totals of all addresses and xpubs in @\/blockchain\/multiaddr@.
 data BinfoWallet = BinfoWallet
   { -- | balance in satoshi
-    balance :: !Word64,
+    balance :: !Satoshi,
     -- | number of transactions
     txs :: !Word64,
     -- | number of transactions that pass the filter
     filtered :: !Word64,
     -- | total received in satoshi
-    received :: !Word64,
+    received :: !Satoshi,
     -- | total sent in satoshi
-    sent :: !Word64
+    sent :: !Satoshi
   }
   deriving (Eq, Show, Generic, NFData)
 
@@ -4470,11 +4473,11 @@ instance ToJSON BinfoWallet where
   toEncoding w =
     A.pairs $
       mconcat
-        [ "final_balance" `A.pair` A.word64 w.balance,
+        [ "final_balance" `A.pair` A.word64 w.balance.get,
           "n_tx" `A.pair` A.word64 w.txs,
           "n_tx_filtered" `A.pair` A.word64 w.filtered,
-          "total_received" `A.pair` A.word64 w.received,
-          "total_sent" `A.pair` A.word64 w.sent
+          "total_received" `A.pair` A.word64 w.received.get,
+          "total_sent" `A.pair` A.word64 w.sent.get
         ]
 
 instance FromJSON BinfoWallet where
@@ -4488,8 +4491,8 @@ instance FromJSON BinfoWallet where
       return BinfoWallet {..}
 
 -- | Amount as a big-endian hex string without leading zeros, as Blockchain.info shows values of unspent outputs.
-binfoHexValue :: Word64 -> Text
-binfoHexValue w64 =
+binfoHexValue :: Satoshi -> Text
+binfoHexValue (Satoshi w64) =
   encodeHex $
     if B.null bs || B.head bs `testBit` 7
       then B.cons 0x00 bs
@@ -4509,7 +4512,7 @@ data BinfoUnspent (n :: Net) = BinfoUnspent
     -- | output script
     script :: !ByteString,
     -- | amount in satoshi
-    value :: !Word64,
+    value :: !Satoshi,
     -- | number of confirmations; @0@ if unconfirmed
     confirmations :: !Int32,
     -- | identifier of the transaction
@@ -4542,7 +4545,7 @@ instance (KnownNetwork n) => ToJSON (BinfoUnspent n) where
           "tx_hash" `A.pair` hexEncoding (runPutL (serialize u.txid.get)),
           "tx_output_n" `A.pair` A.word32 u.index,
           "script" `A.pair` hexEncoding (B.fromStrict u.script),
-          "value" `A.pair` A.word64 u.value,
+          "value" `A.pair` A.word64 u.value.get,
           "value_hex" `A.pair` A.text (binfoHexValue u.value),
           "confirmations" `A.pair` A.int32 u.confirmations,
           "tx_index" `A.pair` toEncoding u.txidx,
@@ -4603,7 +4606,7 @@ data BinfoBlock (n :: Net) = BinfoBlock
     -- | hashes of the children of the block
     next :: ![BlockHash],
     -- | total fees in satoshi
-    fee :: !Word64,
+    fee :: !Satoshi,
     -- | nonce
     nonce :: !Word32,
     -- | number of transactions
@@ -4636,7 +4639,7 @@ binfoBlockHead b =
       "time" `A.pair` A.word32 b.timestamp,
       "bits" `A.pair` A.word32 b.bits,
       "next_block" `A.pair` toEncoding b.next,
-      "fee" `A.pair` A.word64 b.fee,
+      "fee" `A.pair` A.word64 b.fee.get,
       "nonce" `A.pair` A.word32 b.nonce,
       "n_tx" `A.pair` A.word32 b.ntx,
       "size" `A.pair` A.word32 b.size,
@@ -4710,7 +4713,7 @@ data BinfoTx (n :: Net) = BinfoTx
     -- | weight
     weight :: !Word32,
     -- | fee in satoshi
-    fee :: !Word64,
+    fee :: !Satoshi,
     -- | IP address of the peer that relayed it (@relayed_by@). Kept so
     -- that the JSON stays that of Blockchain.info, whose clients read it.
     -- 'toBinfoTx' always writes @0.0.0.0@: the store does not keep which
@@ -4779,7 +4782,7 @@ instance (KnownNetwork n) => MarshalJSON BinfoAddrForm (BinfoTx n) where
           "vout_sz" `A.pair` A.word32 t.outputCount,
           "size" `A.pair` A.word32 t.size,
           "weight" `A.pair` A.word32 t.weight,
-          "fee" `A.pair` A.word64 t.fee,
+          "fee" `A.pair` A.word64 t.fee.get,
           "relayed_by" `A.pair` A.text (T.decodeUtf8Lenient t.relayed),
           "lock_time" `A.pair` A.word32 t.locktime.get,
           "tx_index" `A.pair` toEncoding t.index,
@@ -4895,7 +4898,7 @@ data BinfoTxOutput (n :: Net) = BinfoTxOutput
     -- | whether it is spent
     spent :: !Bool,
     -- | amount in satoshi
-    value :: !Word64,
+    value :: !Satoshi,
     -- | index of the output
     index :: !Word32,
     -- | identifier of its transaction
@@ -4935,7 +4938,7 @@ instance (KnownNetwork n) => MarshalJSON BinfoAddrForm (BinfoTxOutput n) where
       mconcat $
         [ "type" `A.pair` A.int o.typ,
           "spent" `A.pair` A.bool o.spent,
-          "value" `A.pair` A.word64 o.value,
+          "value" `A.pair` A.word64 o.value.get,
           "spending_outpoints" `A.pair` A.list toEncoding o.spenders,
           "n" `A.pair` A.word32 o.index,
           "tx_index" `A.pair` toEncoding o.txidx,
@@ -5408,15 +5411,15 @@ toBinfoAddrs onlyAddrs onlyXpubs xpubTxs =
       let f x =
             case x.path of
               [0, _] -> x.balance.received
-              _ -> 0
-          g x = x.balance.confirmed + x.balance.unconfirmed
+              _ -> Satoshi 0
+          g x = x.balance.confirmed <> x.balance.unconfirmed
           i m x =
             case x.path of
               [m', n] | m == m' -> n + 1
               _ -> 0
-          received = sum $ map f xs
-          bal = sum $ map g xs
-          sent = if bal <= received then received - bal else 0
+          received = mconcat $ map f xs
+          bal = mconcat $ map g xs
+          sent = received `minus` bal
           count = HashMap.lookupDefault 0 k xpubTxs
           ax = foldl Ord.max 0 $ map (i 0) xs
           cx = foldl Ord.max 0 $ map (i 1) xs
@@ -5433,7 +5436,7 @@ toBinfoAddrs onlyAddrs onlyXpubs xpubTxs =
     addrBals =
       let f Balance {confirmed = conf, ..} =
             let sent = received `minus` balance
-                balance = conf + unconfirmed
+                balance = conf <> unconfirmed
              in BinfoAddrBalance {..}
        in map f $ HashMap.elems onlyAddrs
 
@@ -5535,7 +5538,7 @@ getTxResult aset t =
         Nothing -> 0
         Just a ->
           if testAddr a
-            then negate $ fromIntegral value
+            then negate $ fromIntegral value.get
             else 0
     testAddr a = HashSet.member a aset
     outputSum = sum $ map outValue t.outputs
@@ -5544,7 +5547,7 @@ getTxResult aset t =
         Nothing -> 0
         Just a ->
           if testAddr a
-            then fromIntegral value
+            then fromIntegral value.get
             else 0
 
 -- | Output in the Blockchain.info format, or 'Nothing' if it is pruned.
@@ -5598,7 +5601,7 @@ inputToBinfoTxOutput numtxid abook t n i =
       txidx = encodeBinfoTxId numtxid i.outpoint.hash,
       value =
         case i of
-          StoreCoinbase {} -> 0
+          StoreCoinbase {} -> Satoshi 0
           StoreInput {value} -> value,
       script =
         case i of

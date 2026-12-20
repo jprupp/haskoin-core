@@ -511,11 +511,12 @@ arbitraryTokenData = do
         [ choose (1, 0xfc),
           choose (0xfd, 0xffff),
           choose (0x10000, 0xffffffff),
-          choose (0x100000000, maxTokenAmount)
+          choose (0x100000000, maxTokenAmount.get)
         ]
-  amount <- case nft of
-    Nothing -> oneof amounts
-    Just _ -> oneof (return 0 : amounts)
+  amount <-
+    TokenAmount <$> case nft of
+      Nothing -> oneof amounts
+      Just _ -> oneof (return 0 : amounts)
   return TokenData {category = category, amount = amount, nft = nft}
 
 -- | Arbitrary t'NFToken', with or without a commitment.

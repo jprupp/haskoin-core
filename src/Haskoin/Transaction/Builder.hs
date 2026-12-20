@@ -104,7 +104,7 @@ import Haskoin.Util
 -- say how it is spent. The value and the kind of input are used in coin
 -- selection algorithms, to reach the amount and to estimate the fee.
 class Coin c where
-  coinValue :: c -> Word64
+  coinValue :: c -> Satoshi
   coinInputKind :: c -> InputKind
 
 -- | The weight above which nodes do not relay a transaction: the
@@ -148,7 +148,7 @@ maxTxSize _
 chooseCoins ::
   (Coin c) =>
   -- | value to send
-  Word64 ->
+  Satoshi ->
   -- | fee per virtual byte
   Word64 ->
   -- | outputs of the transaction, including the change
@@ -158,7 +158,7 @@ chooseCoins ::
   -- | list of ordered coins to choose from
   [c] ->
   -- | coin selection and change
-  Either String ([c], Word64)
+  Either String ([c], Satoshi)
 chooseCoins target fee outputs continue coins =
   runIdentity . runConduit $
     sourceList coins .| chooseCoinsSink target fee outputs continue
@@ -170,7 +170,7 @@ chooseCoins target fee outputs continue coins =
 chooseCoinsSink ::
   (Monad m, Coin c) =>
   -- | value to send
-  Word64 ->
+  Satoshi ->
   -- | fee per virtual byte
   Word64 ->
   -- | outputs of the transaction, including the change
@@ -178,9 +178,9 @@ chooseCoinsSink ::
   -- | try to find better solution
   Bool ->
   -- | coin selection and change
-  ConduitT c Void m (Either String ([c], Word64))
+  ConduitT c Void m (Either String ([c], Satoshi))
 chooseCoinsSink target fee outputs continue
-  | target == 0 = return $ Left "chooseCoins: Target must be > 0"
+  | target.get == 0 = return $ Left "chooseCoins: Target must be > 0"
   | Left e <- mapM_ checkOutputKind outputs = return $ Left ("chooseCoins: " <> e)
   | otherwise = go emptySelection Nothing
   where
@@ -188,7 +188,7 @@ chooseCoinsSink target fee outputs continue
     -- What the coins of a selection must reach: the target and the fee of
     -- the transaction they make. Amounts are added as unbounded integers,
     -- so that no sum wraps around.
-    goal sel = toInteger target + toInteger fee * toInteger ((selectionWeight outputBytes sel + 3) `div` 4)
+    goal sel = toInteger target.get + toInteger fee * toInteger ((selectionWeight outputBytes sel + 3) `div` 4)
     go sel previous =
       await >>= \case
         Nothing -> return $ maybe (Left "chooseCoins: No solution found") solution previous
@@ -207,7 +207,7 @@ chooseCoinsSink target fee outputs continue
             | otherwise -> return $ maybe (Left "chooseCoins: No solution found") solution previous
     solution sel
       | change > toInteger (maxBound :: Word64) = Left "chooseCoins: The change does not fit in 64 bits"
-      | otherwise = Right (sel.coins, fromInteger change)
+      | otherwise = Right (sel.coins, Satoshi (fromInteger change))
       where
         change = sel.total - goal sel
     tooHeavy =
@@ -243,7 +243,7 @@ addCoin coin sel = do
     Selection
       { coins = coin : sel.coins,
         count = sel.count + 1,
-        total = sel.total + toInteger (coinValue coin),
+        total = sel.total + toInteger (coinValue coin).get,
         baseBytes = sel.baseBytes + base,
         stackBytes = sel.stackBytes + max 1 stack,
         hasStack = sel.hasStack || stack > 0
@@ -378,7 +378,7 @@ guessTxSize inputs outputs = (guessTxWeight inputs outputs + 3) `div` 4
 -- inputs and outputs of the transaction. Fails for a kind of input or
 -- output that cannot exist, see 'InputKind', and for a fee that does not
 -- fit in 64 bits.
-guessTxFee :: Word64 -> [InputKind] -> [OutputKind] -> Either String Word64
+guessTxFee :: Word64 -> [InputKind] -> [OutputKind] -> Either String Satoshi
 guessTxFee feeRate inputs outputs = do
   mapM_ (prefixed . checkInputKind) inputs
   mapM_ (prefixed . checkOutputKind) outputs
@@ -386,7 +386,7 @@ guessTxFee feeRate inputs outputs = do
   let fee = toInteger feeRate * toInteger (guessTxSize inputs outputs)
   when (fee > toInteger (maxBound :: Word64)) $
     Left "guessTxFee: The fee does not fit in 64 bits"
-  return (fromInteger fee)
+  return (Satoshi (fromInteger fee))
   where
     prefixed = either (Left . ("guessTxFee: " <>)) Right
 
@@ -405,8 +405,8 @@ guessTxFee feeRate inputs outputs = do
 -- witness program of another version this is more than Bitcoin Core asks,
 -- which is the safe side. A data carrier output is never dust, whatever
 -- this function says of its size.
-dustThreshold :: OutputKind -> Word64
-dustThreshold kind = 3 * fromIntegral (outputSize kind + spendSize)
+dustThreshold :: OutputKind -> Satoshi
+dustThreshold kind = Satoshi (3 * fromIntegral (outputSize kind + spendSize))
   where
     spendSize = case kind of
       OutputWitnessPKHash -> witnessSpend
@@ -499,7 +499,7 @@ varIntSize n
 -- transaction with either, and so does 'verifyStdTx' for the second.
 --
 -- Nothing is added for change: what the outputs do not spend is the fee.
-buildAddrTx :: forall n. (KnownNetwork n) => [OutPoint] -> [(Text, Word64)] -> Either String (Tx n)
+buildAddrTx :: forall n. (KnownNetwork n) => [OutPoint] -> [(Text, Satoshi)] -> Either String (Tx n)
 buildAddrTx ops rcps = do
   when (any ((> net.maxSatoshi) . snd) rcps) $
     Left $
@@ -517,7 +517,7 @@ buildAddrTx ops rcps = do
 -- and a list of 'ScriptOutput' and amounts as outputs. It has no network
 -- to check against, so it builds what it is given, whatever the amounts.
 -- 'buildAddrTx' refuses an amount above the maximum of its network.
-buildTx :: [OutPoint] -> [(ScriptOutput, Word64)] -> Tx n
+buildTx :: [OutPoint] -> [(ScriptOutput, Satoshi)] -> Tx n
 buildTx ops rcpts =
   Tx 1 (toIn <$> ops) (toOut <$> rcpts) [] noLockTime
   where
@@ -549,7 +549,7 @@ buildTokenTx ::
   (KnownNetwork n) =>
   [OutPoint] ->
   -- | each output: its locking script, its value and its tokens
-  [(ScriptOutput, Word64, Maybe TokenData)] ->
+  [(ScriptOutput, Satoshi, Maybe TokenData)] ->
   Either String (Tx n)
 buildTokenTx ops rcpts = do
   outs <- mapM toOut rcpts
@@ -596,12 +596,12 @@ buildTokenTx ops rcpts = do
 --
 -- Example: P2WPKH
 --
--- > sigIn = SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing
+-- > sigIn = SigInput (PayWitnessPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing
 -- > signedTx = signTx (unsignedTx :: Tx 'Btc) [sigIn] [key]
 --
 -- Example: P2SH-P2WSH multisig
 --
--- > sigIn = SigInput (PayWitnessScriptHash h) 100000 Nothing op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
+-- > sigIn = SigInput (PayWitnessScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just $ PayMulSig [p1,p2,p3] 2)
 -- > signedTx = signNestedWitnessTx (unsignedTx :: Tx 'Btc) [sigIn] [k1,k3]
 signTx ::
   (KnownNetwork n) =>
@@ -677,7 +677,7 @@ mergeTxs ::
   (KnownNetwork n) =>
   [Tx n] ->
   -- | the coins: script without the token prefix, value, tokens, outpoint
-  [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] ->
+  [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)] ->
   Either String (Tx n)
 mergeTxs txs os = case txs of
   [] -> Left "Transaction list is empty"
@@ -728,7 +728,7 @@ mergeTxInput ::
   Tx n ->
   -- | the coin (script without the token prefix, value, tokens) and the
   -- index of its input
-  ((ScriptOutput, Word64, Maybe TokenData), Int) ->
+  ((ScriptOutput, Satoshi, Maybe TokenData), Int) ->
   Either String (Tx n)
 mergeTxInput txs tx ((so, val, tokens), i) = do
   when (isNothing net.sigHashForkId && isJust tokens) $
@@ -760,7 +760,7 @@ mergeScripts ::
   (KnownNetwork n) =>
   TxSigHashes n ->
   ScriptOutput ->
-  Word64 ->
+  Satoshi ->
   Maybe TokenData ->
   Int ->
   [B.ByteString] ->
@@ -850,16 +850,16 @@ mergeScripts sigHashes so val tokens i scripts = do
 -- legacy input of Bitcoin is the exception: its digest hashes a copy of
 -- the whole transaction, in Bitcoin Core too.
 verifyStdTx ::
-  (KnownNetwork n) => Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> Bool
+  (KnownNetwork n) => Tx n -> [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)] -> Bool
 verifyStdTx tx coins =
   not (null tx.inputs)
     && Map.size (Map.fromList [(i.outpoint, ()) | i <- tx.inputs]) == length tx.inputs
     && all (verifyInput spent) [0 .. length tx.inputs - 1]
-    && maybe False (\outs -> toSpend <= sum (fmap (\(_, v, _) -> toInteger v) outs)) (sequence spent.coins)
+    && maybe False (\outs -> toSpend <= sum (fmap (\(_, v, _) -> toInteger v.get) outs)) (sequence spent.coins)
   where
     -- The coins are looked up once for the whole transaction
     spent = spentCoins tx coins
-    toSpend = sum (map (toInteger . (.value)) tx.outputs)
+    toSpend = sum (map (toInteger . (.value.get)) tx.outputs)
 
 -- | The coin of each input of a transaction, what each input gives to
 -- spend it, and the hashes that the digests of its inputs share.
@@ -871,7 +871,7 @@ verifyStdTx tx coins =
 data SpentCoins n = SpentCoins
   { -- | the coin of each input, in order, when it is among those given:
     -- its script without the token prefix, its value and its tokens
-    coins :: Vector (Maybe (ScriptOutput, Word64, Maybe TokenData)),
+    coins :: Vector (Maybe (ScriptOutput, Satoshi, Maybe TokenData)),
     -- | the input script and the witness stack of each input, in order
     spends :: Vector (B.ByteString, WitnessStack),
     -- | the hashes of the BIP 143 digests: SegWit version 0, and every
@@ -882,7 +882,7 @@ data SpentCoins n = SpentCoins
     taproot :: Maybe TaprootTxHashes
   }
 
-spentCoins :: Tx n -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] -> SpentCoins n
+spentCoins :: Tx n -> [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)] -> SpentCoins n
 spentCoins tx given =
   SpentCoins
     { coins = V.fromList found,
@@ -996,7 +996,7 @@ verifyStdInput ::
   forall n.
   (KnownNetwork n) =>
   Tx n ->
-  [(ScriptOutput, Word64, Maybe TokenData, OutPoint)] ->
+  [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)] ->
   Int ->
   Bool
 verifyStdInput tx coins = verifyInput (spentCoins tx coins)
@@ -1056,7 +1056,7 @@ verifyInput spent i = case coin of
       -- With exactly r items, r of them verify only when none is empty
       length sigs == r && countMulSig' hashfun pubs sigs == r
 
-    verifyLegacyInput :: ScriptOutput -> Word64 -> ScriptInput -> Bool
+    verifyLegacyInput :: ScriptOutput -> Satoshi -> ScriptInput -> Bool
     verifyLegacyInput so val si = case (so, si) of
       (PayPK pub, RegularInput (SpendPK (TxSignature sig sh))) ->
         checkSig (theTxSigHash so val sh Nothing) sig pub.point
@@ -1072,7 +1072,7 @@ verifyInput spent i = case coin of
     -- A signature of a SegWit version 0 input verifies against a
     -- compressed key only: WITNESS_PUBKEYTYPE of the relay policy.
     verifySegwitInput ::
-      ScriptOutput -> Word64 -> (Maybe ScriptOutput, SimpleInput) -> Bool
+      ScriptOutput -> Satoshi -> (Maybe ScriptOutput, SimpleInput) -> Bool
     verifySegwitInput so val (rdm, si) = case (so, rdm, si) of
       ( PayWitnessPKHash h,
         Nothing,
@@ -1119,7 +1119,7 @@ verifyInput spent i = case coin of
       _ -> False
 
     verifyNestedInput ::
-      ScriptOutput -> ScriptOutput -> Word64 -> (Maybe RedeemScript, SimpleInput) -> Bool
+      ScriptOutput -> ScriptOutput -> Satoshi -> (Maybe RedeemScript, SimpleInput) -> Bool
     verifyNestedInput so so' val x = case so of
       PayScriptHash h -> payToScriptAddress so' == Right (p2shAddr h) && verifySegwitInput so' val x
       _ -> False
@@ -1324,7 +1324,7 @@ judgeInputs tx given = zipWith judge [0 ..] decoded
     -- holds no valid prefix (@HasUnparseableTokenData@ of Bitcoin Cash Node)
     badPrefix = V.fromList [forked && unparseable o | o <- prevs]
     unparseable = maybe False (\o -> hasTokenPrefix o.script && isLeft (splitTokenData o.script))
-    judge :: Int -> Maybe (ScriptOutput, Word64, Maybe TokenData) -> InputVerdict
+    judge :: Int -> Maybe (ScriptOutput, Satoshi, Maybe TokenData) -> InputVerdict
     judge i _ | badPrefix V.!? i == Just True = InputBadTokenPrefix
     judge _ Nothing = InputUndecided
     judge i (Just (so, val, tokens))
@@ -1510,7 +1510,7 @@ countMulSig ::
   (KnownNetwork n) =>
   Tx n ->
   Script ->
-  Word64 ->
+  Satoshi ->
   -- | tokens of the coin, on Bitcoin Cash
   Maybe TokenData ->
   Int ->

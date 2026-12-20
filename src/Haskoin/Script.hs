@@ -1,3 +1,5 @@
+{-# LANGUAGE DuplicateRecordFields #-}
+
 -- |
 -- Module      : Haskoin.Script
 -- Copyright   : No rights reserved

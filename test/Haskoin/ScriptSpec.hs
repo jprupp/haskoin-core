@@ -198,8 +198,8 @@ bip143Key =
     hex "619c335025c7f4012e556c2a58b2506e30b8511b53ade95ea316fd8c3286feb9"
 
 -- | The value of the output that the second input spends: 6 BTC.
-bip143Value :: Word64
-bip143Value = 600000000
+bip143Value :: Satoshi
+bip143Value = Satoshi 600000000
 
 -- | The digest BIP 143 gives for that input with SIGHASH_ALL.
 bip143Digest :: Hash256
@@ -1194,7 +1194,7 @@ scriptSpec net =
         let scriptSig = parseScript siStr
             scriptPubKey = parseScript soStr
             out = decodeSerial scriptPubKey
-            sat = val * 100000000
+            sat = Satoshi (val * 100000000)
             tx = spendTx scriptPubKey sat scriptSig
         input : _ <- return tx.inputs
         let ver o = verifyStdInput @n tx [(o, sat, Nothing, input.outpoint)] 0
@@ -1237,7 +1237,7 @@ forkIdScriptSpec net =
       length vectors `shouldBe` 3
       forM_ vectors $ \(valsBTC, siStr, soStr, _, res, _) -> do
         [valBTC] <- return valsBTC
-        let val = valBTC * 100000000
+        let val = Satoshi (valBTC * 100000000)
             scriptSig = parseScript siStr
             scriptPubKey = parseScript soStr
             out = decodeSerial scriptPubKey
@@ -1249,7 +1249,7 @@ forkIdScriptSpec net =
           "OK" -> valid `shouldBe` True
           _ -> valid `shouldBe` False
 
-creditTx :: ByteString -> Word64 -> Tx n
+creditTx :: ByteString -> Satoshi -> Tx n
 creditTx scriptPubKey val =
   Tx 1 [txI] [txO] [] noLockTime
   where
@@ -1261,7 +1261,7 @@ creditTx scriptPubKey val =
           sequence = finalSequence
         }
 
-spendTx :: forall n. ByteString -> Word64 -> ByteString -> Tx n
+spendTx :: forall n. ByteString -> Satoshi -> ByteString -> Tx n
 spendTx scriptPubKey val scriptSig =
   Tx 1 [txI] [txO] [] noLockTime
   where
@@ -1353,7 +1353,7 @@ txSigHashSpec net =
                 =<< decodeHex (cs resStr)
         -- A vector that did not decode would compare Nothing with Nothing
         res `shouldSatisfy` isJust
-        eitherToMaybe (txSigHash @n tx s 0 i sh) `shouldBe` res
+        eitherToMaybe (txSigHash @n tx s (Satoshi 0) i sh) `shouldBe` res
 
 -- | A vector of data/bchn_token_sighash.json: its id, the transaction,
 -- the outputs that its inputs spend, and the index of the input
@@ -1433,7 +1433,7 @@ txSigHashForkIdSpec net =
             sh = fromIntegral shI
             res = eitherToMaybe . runGetS deserialize =<< decodeHex (cs resStr)
         res `shouldSatisfy` isJust
-        eitherToMaybe (txSigHashForkId @n tx s val i sh) `shouldBe` res
+        eitherToMaybe (txSigHashForkId @n tx s (Satoshi val) i sh) `shouldBe` res
 
 sigHashSpec :: forall n. (KnownNetwork n) => Network n -> Spec
 sigHashSpec net = do
@@ -1453,7 +1453,7 @@ sigHashSpec net = do
         forAll (arbitraryTx @n) $ \tx ->
           forAll arbitraryScript $ \s ->
             not (null tx.inputs) ==>
-              txSigHash tx s 0 (length tx.inputs - 1) (setForkIdFlag sigHashSingle)
+              txSigHash tx s (Satoshi 0) (length tx.inputs - 1) (setForkIdFlag sigHashSingle)
                 `shouldSatisfy` \res -> isRight res && res /= Right sigHashOne
 
 -- | The digest that the legacy algorithm gives for SIGHASH_SINGLE without a
@@ -1468,7 +1468,7 @@ testSigHashOne _ tx s val acp =
       then res `shouldBe` Right sigHashOne
       else res `shouldNotBe` Right sigHashOne
   where
-    res = txSigHash tx s val (length tx.inputs - 1) (f sigHashSingle)
+    res = txSigHash tx s (Satoshi val) (length tx.inputs - 1) (f sigHashSingle)
     f =
       if acp
         then setAnyoneCanPay

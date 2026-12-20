@@ -567,7 +567,7 @@ withInputFields input =
 -- its amount and its script
 withOutputFields :: TxOut -> PsbtMap -> PsbtMap
 withOutputFields output =
-  insertPlainField amountType (word64le output.value)
+  insertPlainField amountType (word64le output.value.get)
     . insertPlainField outScriptType output.script
 
 {- The types of the spec -}
@@ -961,7 +961,7 @@ transactionOf globals inputs outputs = do
     let place = "Output " <> show i
     value <- requiredField place "amount" amountType decodeWord64le m
     script <- requiredField place "script" outScriptType Right m
-    return (TxOut value script)
+    return (TxOut (Satoshi value) script)
   return (Tx version txInputs txOutputs [] locktime)
 
 -- | The lock time of a PSBT of version 2, as BIP 370 determines it. An
@@ -2545,26 +2545,26 @@ inputCoins psbt = map (fmap (\(output, witnessOnly) -> InputCoin output (not wit
 -- signs, and with which type, is not in the PSBT. A caller that knows it
 -- adds up the amounts of 'inputCoins'. A caller that does not attaches the
 -- previous transactions ('insertNonWitnessUtxo') and asks again.
-psbtFee :: forall n. (KnownNetwork n) => Psbt n -> Either String Word64
+psbtFee :: forall n. (KnownNetwork n) => Psbt n -> Either String Satoshi
 psbtFee psbt = do
   forM_ (sameCoin (map (.outpoint) tx.inputs)) $ \(i, j) ->
     Left ("Inputs " <> show i <> " and " <> show j <> " spend the same coin")
   coins <- inputCoins psbt
   amounts <- zipWithM checkedAmount [0 ..] coins
-  let held = sum (map toInteger amounts)
-      paid = sum (map (toInteger . (.value)) tx.outputs)
-  when (held > toInteger net.maxSatoshi) $
+  let held = sum (map (toInteger . (.get)) amounts)
+      paid = sum (map (toInteger . (.value.get)) tx.outputs)
+  when (held > toInteger net.maxSatoshi.get) $
     Left ("The coins hold more than " <> show net.maxSatoshi <> " satoshi, the most that the network has")
   when (paid > held) $ Left "The outputs pay more than the coins hold"
   -- At most @maxSatoshi@, which fits
-  return (fromInteger (held - paid))
+  return (Satoshi (fromInteger (held - paid)))
   where
     net = network :: Network n
     tx = psbt.unsignedTx
 
 -- | The amount of the coin of an input, when the previous transaction of
 -- the input gives it
-checkedAmount :: Int -> Maybe InputCoin -> Either String Word64
+checkedAmount :: Int -> Maybe InputCoin -> Either String Satoshi
 checkedAmount i coinM = case coinM of
   Nothing -> Left ("Input " <> show i <> " has no coin")
   Just found

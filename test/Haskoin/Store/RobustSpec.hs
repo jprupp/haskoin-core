@@ -162,7 +162,7 @@ spec = do
       parseBinfoDate "01-01-2020" `shouldBe` Just (BinfoDate 1577836800)
     it "do not wrap around when one is taken from a smaller one" $ do
       td <- generate (arbitraryTxData @'Btc)
-      txDataFee td {prevs = IntMap.empty} `shouldBe` 0
+      txDataFee td {prevs = IntMap.empty} `shouldBe` (Satoshi 0)
       let far = BlocksHealth {headers = Just 3000000000, blocks = 10, maxLag = 2, age = 0, maxAge = Just 60}
       blocksLag far `shouldBe` Just 2999999990
       (blocksCheck far).status `shouldBe` Failing

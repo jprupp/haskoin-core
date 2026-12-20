@@ -19,7 +19,7 @@ import Data.Bytes.Serial (deserialize, serialize)
 import Data.Either (rights)
 import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
-import Data.Word (Word16, Word64, Word8)
+import Data.Word (Word16, Word8)
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -42,7 +42,7 @@ txOf = either error id . runGetS deserialize . hex
 -- | The answer of 'judgeInputs' for a transaction whose one input spends a
 -- coin of 1,000,000 with this script.
 judged :: (KnownNetwork n) => Network n -> ByteString -> Tx n -> [InputVerdict]
-judged _ locked tx = judgeInputs tx [Just (TxOut 1000000 locked)]
+judged _ locked tx = judgeInputs tx [Just (TxOut (Satoshi 1000000) locked)]
 
 -- | The answers of 'verifyStdTx' and of 'judgeInputs' for such a
 -- transaction. The script of the coin must be a standard output.
@@ -55,8 +55,8 @@ verdictsOf :: (KnownNetwork n) => Network n -> [ByteString] -> Tx n -> (Bool, [I
 verdictsOf _ locked tx =
   ( verifyStdTx
       tx
-      [(either error id (decodeSerial l), 1000000, Nothing, i.outpoint) | (l, i) <- zip locked tx.inputs],
-    judgeInputs tx [Just (TxOut 1000000 l) | l <- locked]
+      [(either error id (decodeSerial l), Satoshi 1000000, Nothing, i.outpoint) | (l, i) <- zip locked tx.inputs],
+    judgeInputs tx [Just (TxOut (Satoshi 1000000) l) | l <- locked]
   )
 
 -- | Every signed transaction with one input in this spelling gets these
@@ -111,7 +111,7 @@ spending inputScript witness =
   Tx
     { version = 2,
       inputs = [TxIn coin inputScript finalSequence],
-      outputs = [TxOut 90000 (B.replicate 25 0x51)],
+      outputs = [TxOut (Satoshi 90000) (B.replicate 25 0x51)],
       witness = [witness | not (null witness)],
       locktime = noLockTime
     }
@@ -122,7 +122,7 @@ pushing = runPutS . serialize . Script . map opPushData
 
 -- | Pay one satoshi less: what was signed is no longer what is there.
 tampered :: Tx n -> Tx n
-tampered tx = tx {C.outputs = [TxOut (o.value - 1) o.script | o <- tx.outputs]}
+tampered tx = tx {C.outputs = [TxOut (Satoshi (o.value.get - 1)) o.script | o <- tx.outputs]}
 
 ecdsa :: SecKey -> Word8 -> Either String Hash256 -> ByteString
 ecdsa k hashType = either error (\h -> exportSig (signHash k h) <> B.singleton hashType)
@@ -152,7 +152,7 @@ spec = do
   let k = secret 7
       pub = pubBytes k
       h160 = addressHash pub
-      value = 100000 :: Word64
+      value = Satoshi 100000
       prev so = Just (TxOut value (encodeSerial so))
       pkhScript = either error id (encodeOutput (PayPKHash h160))
       three :: (KnownNetwork n) => Network n -> Tx n -> Maybe TxOut -> Expectation
@@ -324,7 +324,7 @@ spec = do
           Tx
             { version = 2,
               inputs = [TxIn (OutPoint funding n) inputScript finalSequence],
-              outputs = [TxOut 998000 (hex "001479b000887626b294a914501a4cd226b58b235983")],
+              outputs = [TxOut (Satoshi 998000) (hex "001479b000887626b294a914501a4cd226b58b235983")],
               witness = [[""] <> sigs <> [witnessScript]],
               locktime = noLockTime
             }
@@ -787,7 +787,14 @@ spec = do
             \839d26c4c906a737a4f2f29dd79effffffff01806de729010000003eeff28fd1\
             \cdb4293ae6bb76e580c5a3469fb926690471f3ffb798ef0acda988652510fde8\
             \0376a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac00000000"
-        coinbase = TxOut 5000000000 (fromJust (decodeHex "76a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac"))
+        coinbase =
+          TxOut
+            (Satoshi 5000000000)
+            ( fromJust
+                ( decodeHex
+                    "76a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac"
+                )
+            )
     it "verifies its Schnorr signature of a coin without tokens" $ do
       judgeInputs @'BchRegTest genesis [Just coinbase] `shouldBe` [InputVerified]
       judgeInputs @'BchRegTest (tampered genesis) [Just coinbase] `shouldBe` [InputForged]

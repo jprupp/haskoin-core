@@ -273,7 +273,7 @@ txSigHash ::
   -- | script from output being spent
   Script ->
   -- | value of output being spent
-  Word64 ->
+  Satoshi ->
   -- | index of input being signed
   Int ->
   -- | what to sign
@@ -296,7 +296,7 @@ txSigHashWith ::
   -- | script from output being spent
   Script ->
   -- | value of output being spent
-  Word64 ->
+  Satoshi ->
   -- | index of input being signed
   Int ->
   -- | what to sign
@@ -361,7 +361,7 @@ buildOutputs txos i sh
       o : _ -> return $ buffer ++ [o]
       [] -> Nothing
   where
-    buffer = replicate i $ TxOut maxBound B.empty
+    buffer = replicate i $ TxOut (Satoshi maxBound) B.empty
 
 -- | Compute the digest of BIP 143, used for SegWit version 0 inputs on
 -- Bitcoin and, with the fork id of the network, for every input on Bitcoin
@@ -420,7 +420,7 @@ txSigHashForkId ::
   -- | script from output being spent
   Script ->
   -- | value of output being spent
-  Word64 ->
+  Satoshi ->
   -- | index of input being signed
   Int ->
   -- | what to sign
@@ -440,7 +440,7 @@ txSigHashForkIdWith ::
   -- | script from output being spent
   Script ->
   -- | value of output being spent
-  Word64 ->
+  Satoshi ->
   -- | index of input being signed
   Int ->
   -- | what to sign
@@ -512,7 +512,7 @@ txSigHashCashToken ::
   -- | script from output being spent, without the prefix
   Script ->
   -- | value of output being spent
-  Word64 ->
+  Satoshi ->
   -- | index of input being signed
   Int ->
   -- | what to sign
@@ -533,7 +533,7 @@ txSigHashCashTokenWith ::
   -- | script from output being spent, without the prefix
   Script ->
   -- | value of output being spent
-  Word64 ->
+  Satoshi ->
   -- | index of input being signed
   Int ->
   -- | what to sign
@@ -558,7 +558,7 @@ txSigHashCashTokenWith hashes prefix out v i sh = do
     serialize input.outpoint
     putByteString prefix
     putScript out
-    putWord64le v
+    putWord64le v.get
     putWord32le input.sequence.get
     serialize hashOutputs
     putWord32le hashes.tx.locktime.get

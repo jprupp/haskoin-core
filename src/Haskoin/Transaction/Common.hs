@@ -2,6 +2,7 @@
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingStrategies #-}
+{-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE ImportQualifiedPost #-}
@@ -51,6 +52,9 @@ module Haskoin.Transaction.Common
     parseLegacyTx,
     nullOutPoint,
 
+    -- * Amounts
+    Satoshi (..),
+
     -- * Lock times and sequences
     LockTime (..),
     LockTimeView (..),
@@ -84,6 +88,7 @@ import Data.Bytes.Serial
 import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)
+import Data.Monoid (Sum (..))
 import Data.Proxy (Proxy (..))
 import Data.Serialize (Serialize (..))
 import Data.String (IsString, fromString)
@@ -232,6 +237,30 @@ type WitnessStack = [WitnessStackItem]
 
 -- | Witness stack item for SegWit transactions.
 type WitnessStackItem = ByteString
+
+-- | An amount of the coin of the chain, in satoshi (10^-8 of a coin): the
+-- value of an output, a fee, a balance. A type of its own so that an
+-- amount cannot be passed where a CashToken amount, a height, a time or a
+-- count is wanted, nor the other way round.
+--
+-- The raw number is the field @get@, which the serializers write as it is;
+-- 'Show', 'Read' and the JSON forms are the bare number. Amounts compare
+-- with 'Ord' and add with '<>' (and 'mconcat' sums a list, 'mempty' is
+-- zero). The sum wraps around past 2^64 - 1 like a 'Word64': no amount on
+-- a chain comes near it, as no network has more than @maxSatoshi@, but a
+-- sum of untrusted values can. There is no 'Num': a product of amounts, or
+-- an amount times an amount, means nothing, and a difference that could
+-- fall below zero is written out with @get@ where it is taken.
+newtype Satoshi = Satoshi {get :: Word64}
+  deriving (Eq, Ord, Generic)
+  deriving newtype (Hashable, NFData, ToJSON, FromJSON)
+  deriving (Semigroup, Monoid) via (Sum Word64)
+
+instance Show Satoshi where
+  showsPrec d a = showsPrec d a.get
+
+instance Read Satoshi where
+  readPrec = Satoshi <$> readPrec
 
 -- | The lock time of a transaction (@nLockTime@): the four bytes that hold
 -- either a block height or a Unix time, told apart by their value. A value
@@ -809,18 +838,18 @@ instance ToJSON TxIn where
 -- | Data type representing a transaction output.
 data TxOut = TxOut
   { -- | value of the output, in satoshi
-    value :: !Word64,
+    value :: !Satoshi,
     -- | pubkey script
     script :: !ByteString
   }
   deriving (Eq, Show, Read, Ord, Generic, Hashable, NFData)
 
 instance Serial TxOut where
-  deserialize = TxOut <$> getWord64le <*> getVarIntBytes
+  deserialize = TxOut <$> (Satoshi <$> getWord64le) <*> getVarIntBytes
   {-# INLINEABLE deserialize #-}
 
   serialize (TxOut o s) = do
-    putWord64le o
+    putWord64le o.get
     putVarIntBytes s
   {-# INLINEABLE serialize #-}
 
@@ -849,7 +878,7 @@ instance ToJSON TxOut where
   toEncoding (TxOut o s) =
     pairs $
       mconcat
-        [ "value" `E.pair` E.word64 o,
+        [ "value" `E.pair` E.word64 o.get,
           "outputscript" `E.pair` hexEncoding (BL.fromStrict s)
         ]
 

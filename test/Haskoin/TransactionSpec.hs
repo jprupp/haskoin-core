@@ -146,12 +146,22 @@ spec = do
       let selections = [[i] | i <- inputKinds] <> [[i, j] | i <- inputKinds, j <- inputKinds]
           cases = [(kinds, o) | kinds <- selections, o <- outputKinds]
       forM_ cases $ \(kinds, o) -> do
-        let coins = map (TestCoin 60000000) kinds
-            target = if length kinds == 1 then 1000 else 100000000
-            fee = 7 * fromIntegral ((guessTxWeight kinds [o] + 3) `div` 4)
+        let coins = map (TestCoin (Satoshi 60000000)) kinds
+            target = if length kinds == 1 then Satoshi 1000 else Satoshi 100000000
+            fee = 7 * fromIntegral ((guessTxWeight kinds [o] + 3) `div` 4) :: Word64
         -- the coins chosen, in any order, and the change
         (kinds, o, fmap (\(chosen, change) -> (length chosen, change)) (chooseCoins target 7 [o] True coins))
-          `shouldBe` (kinds, o, Right (length coins, 60000000 * fromIntegral (length kinds) - target - fee))
+          `shouldBe` ( kinds,
+                       o,
+                       Right
+                         ( length coins,
+                           Satoshi
+                             ( 60000000 * fromIntegral (length kinds)
+                                 - target.get
+                                 - fee
+                             )
+                         )
+                     )
       sort (nub [guessTxWeight kinds [o] `mod` 4 | (kinds, o) <- cases]) `shouldBe` [0, 1, 2, 3]
     it "the weight guess counts one byte for the empty witness of an input without one, beside a SegWit input" $ do
       let outs = [OutputPKHash]
@@ -217,6 +227,13 @@ spec = do
       (read "688792", read "4294967294") `shouldBe` (LockTime 688792, Sequence 0xfffffffe)
       (encode (LockTime 688792), encode (Sequence 0)) `shouldBe` ("688792", "0")
       (decode "688792", decode "4294967294") `shouldBe` (Just (LockTime 688792), Just (Sequence 0xfffffffe))
+    it "an amount shows, reads, encodes in JSON and serializes as its number" $ do
+      (show (Satoshi 5000000000), read "21") `shouldBe` ("5000000000", Satoshi 21)
+      (encode (Satoshi 2100000000000000), decode "0") `shouldBe` ("2100000000000000", Just (Satoshi 0))
+      encodeHex (runPutS (serialize (TxOut (Satoshi 0x0102030405060708) ""))) `shouldBe` "080706050403020100"
+    prop "amounts add with <> and mconcat as Word64 does, wrapping past its maximum" $ \a b ->
+      (Satoshi a <> Satoshi b, mconcat [Satoshi a, mempty, Satoshi b], compare (Satoshi a) (Satoshi b))
+        === (Satoshi (a + b), Satoshi (a + b), compare a b)
     it "inputs sort by their sequence as a number, after their outpoint and script" $
       sort [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 0) "" (Sequence 1)]
         `shouldBe` [TxIn (coinAt 0) "" (Sequence 1), TxIn (coinAt 0) "" finalSequence]
@@ -316,7 +333,7 @@ testPKHashVector (is, os, res) =
     (Right res)
     (encodeHex . runPutS . serialize <$> txE)
   where
-    txE = buildAddrTx @'Btc (map f is) os
+    txE = buildAddrTx @'Btc (map f is) (map (fmap Satoshi) os)
     f (tid, ix) = OutPoint (fromJust $ hexToTxHash tid) ix
 
 pkHashVectors :: [([(Text, Word32)], [(Text, Word64)], Text)]
@@ -501,14 +518,14 @@ outputKinds =
 
 testChooseCoins :: [TestCoin] -> [OutputKind] -> Word64 -> Word64 -> Property
 testChooseCoins coins outs target byteFee =
-  case chooseCoins target byteFee outs True coins of
+  case chooseCoins (Satoshi target) byteFee outs True coins of
     Right (chosen, change) ->
       (value chosen, weight chosen <= maxStandardTxWeight)
-        === (toInteger target + toInteger change + fee chosen, True)
+        === (toInteger target + toInteger change.get + fee chosen, True)
     Left _ ->
       property $ target == 0 || not (any covers (takeWhile ((<= maxStandardTxWeight) . weight) (drop 1 (inits coins))))
   where
-    value = sum . map (toInteger . coinValue)
+    value = sum . map (toInteger . (.get) . coinValue)
     weight cns = guessTxWeight (map coinInputKind cns) outs
     -- The fee rate times the virtual size, which is the weight over four, rounded up
     fee cns = toInteger byteFee * toInteger ((weight cns + 3) `div` 4)
@@ -548,7 +565,7 @@ testDetSignNestedTx net (tx, sigis, prv) =
       | isSegwit s = (either error id (toP2SH =<< encodeOutput s), v, t, o)
       | otherwise = (s, v, t, o)
 
-testMergeTx :: (KnownNetwork n) => Network n -> ([Tx n], [(ScriptOutput, Word64, OutPoint, Int, Int)]) -> Bool
+testMergeTx :: (KnownNetwork n) => Network n -> ([Tx n], [(ScriptOutput, Satoshi, OutPoint, Int, Int)]) -> Bool
 testMergeTx net (txs, os) =
   and
     [ isRight mergeRes,
@@ -726,12 +743,13 @@ cashWitnessSpec =
       let out = "e803000000000000" <> "00"
           twoOutputs = "01000000" <> "00" <> "02" <> out <> out <> "00000000"
       parseTxOn @'Bch ("01000000" <> "00" <> "00" <> "00000000") `shouldBe` Right (Tx 1 [] [] [] noLockTime)
-      parseTxOn @'Bch twoOutputs `shouldBe` Right (Tx 1 [] [TxOut 1000 "", TxOut 1000 ""] [] noLockTime)
+      parseTxOn @'Bch twoOutputs
+        `shouldBe` Right (Tx 1 [] [TxOut (Satoshi 1000) "", TxOut (Satoshi 1000) ""] [] noLockTime)
       parseTx twoOutputs `shouldSatisfy` either ("Unknown transaction optional data" `isInfixOf`) (const False)
 
     it "decodeTx refuses a transaction with no inputs and one output, and names the function that reads it" $ do
-      let noInput =
-            Tx 2 [] [TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")] [] noLockTime :: Tx 'Bch
+      let script = hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"
+          noInput = Tx 2 [] [TxOut (Satoshi 1000) script] [] noLockTime :: Tx 'Bch
           bytes = encodeTx noInput
       decodeTx @'Bch bytes `shouldSatisfy` either ("decodeLegacyTx" `isInfixOf`) (const False)
       decodeTx @'Bch bytes `shouldSatisfy` either (not . isPrefixOf "Read in the extended format") (const False)
@@ -775,7 +793,13 @@ bytesSpec =
     -- the marker of BIP 144 and the output count for its flags, and so does
     -- decodeTx: it then looks for 0xe8 inputs.
     it "decodeTx does not read a transaction with no inputs and one output, and names the function that does" $ do
-      let noInput = Tx 2 [] [TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")] [] noLockTime
+      let noInput =
+            Tx
+              2
+              []
+              [TxOut (Satoshi 1000) (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")]
+              []
+              noLockTime
           bytes = hexBytes "020000000001e8030000000000001600145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c00000000"
       runPutS (serialize @(Tx 'Btc) noInput) `shouldBe` bytes
       decodeTx @'Btc bytes
@@ -798,7 +822,7 @@ bytesSpec =
 
     it "decodeLegacyTx reads a transaction with no inputs" $ do
       let noInput outputs = Tx 2 [] outputs [] noLockTime
-          out = TxOut 1000 (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")
+          out = TxOut (Satoshi 1000) (hexBytes "00145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c")
           outHex = "e8030000000000001600145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"
           bytes outputs = hexBytes ("02000000" <> "00" <> outputs <> "00000000")
       decodeLegacyTx (bytes ("01" <> outHex)) `shouldBe` Right (noInput [out])
@@ -866,7 +890,7 @@ bytesSpec =
             Tx
               1
               [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence]
-              [TxOut 1 "\x51"]
+              [TxOut (Satoshi 1) "\x51"]
               [["ab"]]
               noLockTime
           input n = "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" <> n <> "00" <> "ffffffff"
@@ -888,8 +912,8 @@ bytesSpec =
     -- leaves out gets its empty stack, and a list of empty stacks is no
     -- witness. The form made as a value and the form written directly agree.
     it "the JSON form of a transaction writes one witness stack per input, or none" $ do
-      let one = Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut 1 "\x51"]
-          two = Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut 1 "\x51"]
+      let one = Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut (Satoshi 1) "\x51"]
+          two = Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut (Satoshi 1) "\x51"]
           written tx = (.witness) <$> (decode (encode tx) :: Maybe (Tx 'Btc))
           asValue tx = (.witness) <$> (decode (encode (toJSON tx)) :: Maybe (Tx 'Btc))
       written (one [["ab"], ["cd"]] noLockTime) `shouldBe` Just [["ab"]]
@@ -903,7 +927,7 @@ bytesSpec =
     -- bytes. Each input without a script is 41 bytes, and the output of an
     -- empty script 9: 4 + 3 + 253 × 41 + 1 + 9 + 4 = 10394 bytes.
     it "write and read a count of 253 inputs in three bytes" $ do
-      let tx = Tx 1 [TxIn (coinAt i) "" finalSequence | i <- [0 .. 252]] [TxOut 1 ""] [] noLockTime
+      let tx = Tx 1 [TxIn (coinAt i) "" finalSequence | i <- [0 .. 252]] [TxOut (Satoshi 1) ""] [] noLockTime
           bytes = runPutS (serialize @(Tx 'Btc) tx)
       B.length bytes `shouldBe` 10394
       encodeHex (B.take 3 (B.drop 4 bytes)) `shouldBe` "fdfd00"
@@ -920,7 +944,8 @@ bytesSpec =
 
     it "the JSON form of an output refuses a negative amount" $ do
       (eitherDecode "{\"value\":-1,\"outputscript\":\"\"}" :: Either String TxOut) `shouldSatisfy` isLeft
-      (eitherDecode "{\"value\":5000000000,\"outputscript\":\"51\"}" :: Either String TxOut) `shouldBe` Right (TxOut 5000000000 "\x51")
+      (eitherDecode "{\"value\":5000000000,\"outputscript\":\"51\"}" :: Either String TxOut)
+        `shouldBe` Right (TxOut (Satoshi 5000000000) "\x51")
 
 {- Equality -}
 
@@ -930,8 +955,8 @@ bytesSpec =
 equalitySpec :: Spec
 equalitySpec =
   describe "Transaction equality" $ do
-    let one = Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut 1 "\x51"]
-        two = Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut 1 "\x51"]
+    let one = Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut (Satoshi 1) "\x51"]
+        two = Tx 1 [TxIn (coinAt 0) "" finalSequence, TxIn (coinAt 1) "" finalSequence] [TxOut (Satoshi 1) "\x51"]
 
     it "a transaction without witness is equal to itself with a list of empty stacks" $ do
       one [[]] noLockTime `shouldBe` one [] noLockTime
@@ -952,9 +977,10 @@ equalitySpec =
       two [["ab"]] noLockTime `shouldNotBe` two [["ab"], ["cd"]] noLockTime
 
     it "transactions that differ in the version, an input, an output or the lock time are not equal" $ do
-      one [] noLockTime `shouldNotBe` Tx 2 [TxIn (coinAt 0) "" finalSequence] [TxOut 1 "\x51"] [] noLockTime
-      one [] noLockTime `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" (Sequence 0xfffffffe)] [TxOut 1 "\x51"] [] noLockTime
-      one [] noLockTime `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut 2 "\x51"] [] noLockTime
+      one [] noLockTime `shouldNotBe` Tx 2 [TxIn (coinAt 0) "" finalSequence] [TxOut (Satoshi 1) "\x51"] [] noLockTime
+      one [] noLockTime
+        `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" (Sequence 0xfffffffe)] [TxOut (Satoshi 1) "\x51"] [] noLockTime
+      one [] noLockTime `shouldNotBe` Tx 1 [TxIn (coinAt 0) "" finalSequence] [TxOut (Satoshi 2) "\x51"] [] noLockTime
       one [] noLockTime `shouldNotBe` one [] (LockTime 1)
       one [] noLockTime `shouldNotBe` two [] noLockTime
 
@@ -1087,15 +1113,15 @@ sizeSpec =
       guessTxWeight [InputPKHash, InputPKHash] [OutputPKHash] `shouldBe` 1360
 
     it "charges the fee rate per virtual byte" $ do
-      guessTxFee 10 [InputPKHash] [OutputPKHash] `shouldBe` Right 1920
-      guessTxFee 10 [InputWitnessPKHash] [OutputWitnessPKHash] `shouldBe` Right 1100
-      guessTxFee 0 [InputPKHash] [OutputPKHash] `shouldBe` Right 0
+      guessTxFee 10 [InputPKHash] [OutputPKHash] `shouldBe` Right (Satoshi 1920)
+      guessTxFee 10 [InputWitnessPKHash] [OutputWitnessPKHash] `shouldBe` Right (Satoshi 1100)
+      guessTxFee 0 [InputPKHash] [OutputPKHash] `shouldBe` Right (Satoshi 0)
 
     -- 192 bytes at 2^58 satoshi per byte is three times 2^64
     it "refuses a fee that does not fit in 64 bits" $ do
       guessTxFee 288230376151711744 [InputPKHash] [OutputPKHash] `shouldBe` Left "guessTxFee: The fee does not fit in 64 bits"
       -- 192 × 96076792050570581 = 2^64 - 64, the largest multiple of 192 below 2^64
-      guessTxFee 96076792050570581 [InputPKHash] [OutputPKHash] `shouldBe` Right 18446744073709551552
+      guessTxFee 96076792050570581 [InputPKHash] [OutputPKHash] `shouldBe` Right (Satoshi 18446744073709551552)
       guessTxFee 96076792050570582 [InputPKHash] [OutputPKHash] `shouldBe` Left "guessTxFee: The fee does not fit in 64 bits"
 
     it "refuses a kind of input or output that cannot exist" $ do
@@ -1105,7 +1131,7 @@ sizeSpec =
       guessTxFee 1 [InputWitnessMulSig 0 2] [OutputPKHash] `shouldBe` Left "guessTxFee: The input kind InputWitnessMulSig 0 2 is not valid: m of n needs 1 <= m <= n <= 20"
       guessTxFee 1 [InputNestedWitnessMulSig 1 21] [OutputPKHash] `shouldBe` Left "guessTxFee: The input kind InputNestedWitnessMulSig 1 21 is not valid: m of n needs 1 <= m <= n <= 20"
       guessTxFee 1 [InputPKHash] [OutputScript (-1)] `shouldBe` Left "guessTxFee: The output kind OutputScript (-1) is not valid: a script has from 0 to 10000 bytes"
-      chooseCoins 1000 1 [OutputPKHash] False [TestCoin 100000 (InputMulSig (-30) 2)]
+      chooseCoins (Satoshi 1000) 1 [OutputPKHash] False [TestCoin (Satoshi 100000) (InputMulSig (-30) 2)]
         `shouldBe` Left "chooseCoins: The input kind InputMulSig (-30) 2 is not valid: m of n needs 1 <= m <= n <= 15"
 
     -- GetDustThreshold of Bitcoin Core at 3 satoshi per byte: the output
@@ -1113,30 +1139,30 @@ sizeSpec =
     -- and 67 with one
     it "gives the dust threshold of each kind of output" $ do
       -- (34 + 148) × 3
-      dustThreshold OutputPKHash `shouldBe` 546
+      dustThreshold OutputPKHash `shouldBe` (Satoshi 546)
       -- (32 + 148) × 3
-      dustThreshold OutputScriptHash `shouldBe` 540
+      dustThreshold OutputScriptHash `shouldBe` (Satoshi 540)
       -- (31 + 67) × 3
-      dustThreshold OutputWitnessPKHash `shouldBe` 294
+      dustThreshold OutputWitnessPKHash `shouldBe` (Satoshi 294)
       -- (43 + 67) × 3
-      dustThreshold OutputWitnessScriptHash `shouldBe` 330
-      dustThreshold OutputTaproot `shouldBe` 330
+      dustThreshold OutputWitnessScriptHash `shouldBe` (Satoshi 330)
+      dustThreshold OutputTaproot `shouldBe` (Satoshi 330)
       -- a bare 1-of-1 multisig: (46 + 148) × 3
-      dustThreshold (OutputScript 37) `shouldBe` 582
+      dustThreshold (OutputScript 37) `shouldBe` (Satoshi 582)
 
     it "is at least the virtual size of a signed P2WPKH spend, and of a Taproot key path spend" $ do
       let (k, p) = fixedKey 1
           h = fromJust (addressHash160 (pubKeyAddr p))
           op = OutPoint (fromJust (hexToTxHash genesisTxId)) 0
-          witnessTx = buildTx [op] [(PayWitnessPKHash h, 90000)]
+          witnessTx = buildTx [op] [(PayWitnessPKHash h, Satoshi 90000)]
           taprootOutput = either error id (taprootScriptOutput (TaprootOutput p.point Nothing))
-          taprootTx = buildTx [op] [(taprootOutput, 90000)]
+          taprootTx = buildTx [op] [(taprootOutput, Satoshi 90000)]
       signedWitness <-
         either fail return $
-          signOn btc witnessTx [SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing] [k.key]
+          signOn btc witnessTx [SigInput (PayWitnessPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing] [k.key]
       signedTaproot <-
         either fail return $
-          signOn btc taprootTx [SigInput taprootOutput 100000 Nothing op sigHashDefault Nothing] [k.key]
+          signOn btc taprootTx [SigInput taprootOutput (Satoshi 100000) Nothing op sigHashDefault Nothing] [k.key]
       -- 82 bytes without witness. The witness: marker and flag 2, count 1,
       -- the signature with its hash type after its length, 72 or 73, and
       -- the key after its length 34: 437 or 438 units, 110 virtual bytes
@@ -1155,9 +1181,11 @@ coinSelectionSpec =
     -- virtual bytes, 2260 satoshi at 10 satoshi per virtual byte. The first
     -- coin covers 60000 + 2260, with 37740 of change.
     it "selects the first coins that cover the target and the fee of the transaction they make" $ do
-      let coins = [TestCoin 100000 InputPKHash, TestCoin 50000 InputPKHash]
-      chooseCoins 60000 10 [OutputPKHash, OutputPKHash] False coins `shouldBe` Right ([TestCoin 100000 InputPKHash], 37740)
-      chooseCoins 60000 10 [OutputPKHash, OutputPKHash] True coins `shouldBe` Right ([TestCoin 100000 InputPKHash], 37740)
+      let coins = [TestCoin (Satoshi 100000) InputPKHash, TestCoin (Satoshi 50000) InputPKHash]
+      chooseCoins (Satoshi 60000) 10 [OutputPKHash, OutputPKHash] False coins
+        `shouldBe` Right ([TestCoin (Satoshi 100000) InputPKHash], Satoshi 37740)
+      chooseCoins (Satoshi 60000) 10 [OutputPKHash, OutputPKHash] True coins
+        `shouldBe` Right ([TestCoin (Satoshi 100000) InputPKHash], Satoshi 37740)
 
     -- Two P2WPKH inputs and one P2WPKH output: 8 + 1 + 82 + 1 + 31 = 123
     -- bytes without witness, 2 + 216 with it: 710 units, 178 virtual
@@ -1165,51 +1193,104 @@ coinSelectionSpec =
     -- one input (8 + 1 + 41 + 1 + 31 = 82, 2 + 108: 438 units, 110 bytes,
     -- 1100 satoshi), both together do, with 90000 - 60000 - 1780 of change.
     it "adds coins until they cover the target and the fee, which grows with them" $ do
-      let coins = [TestCoin 50000 InputWitnessPKHash, TestCoin 40000 InputWitnessPKHash]
-      chooseCoins 60000 10 [OutputWitnessPKHash] False coins `shouldBe` Right ([TestCoin 40000 InputWitnessPKHash, TestCoin 50000 InputWitnessPKHash], 28220)
+      let coins = [TestCoin (Satoshi 50000) InputWitnessPKHash, TestCoin (Satoshi 40000) InputWitnessPKHash]
+      chooseCoins (Satoshi 60000) 10 [OutputWitnessPKHash] False coins
+        `shouldBe` Right
+          ([TestCoin (Satoshi 40000) InputWitnessPKHash, TestCoin (Satoshi 50000) InputWitnessPKHash], Satoshi 28220)
 
     it "looks for a smaller solution after the first when asked to continue" $ do
-      let coins = [TestCoin 30000 InputPKHash, TestCoin 40000 InputPKHash, TestCoin 65000 InputPKHash]
+      let coins =
+            [ TestCoin (Satoshi 30000) InputPKHash,
+              TestCoin (Satoshi 40000) InputPKHash,
+              TestCoin
+                ( Satoshi
+                    65000
+                )
+                InputPKHash
+            ]
       -- 30000 + 40000 covers 60000 + 10 × (8 + 1 + 296 + 1 + 34) = 60000 + 3400; then 65000 alone covers 60000 + 1920, and is smaller
-      chooseCoins 60000 10 [OutputPKHash] False coins `shouldBe` Right ([TestCoin 40000 InputPKHash, TestCoin 30000 InputPKHash], 6600)
-      chooseCoins 60000 10 [OutputPKHash] True coins `shouldBe` Right ([TestCoin 65000 InputPKHash], 3080)
+      chooseCoins (Satoshi 60000) 10 [OutputPKHash] False coins
+        `shouldBe` Right ([TestCoin (Satoshi 40000) InputPKHash, TestCoin (Satoshi 30000) InputPKHash], Satoshi 6600)
+      chooseCoins (Satoshi 60000) 10 [OutputPKHash] True coins
+        `shouldBe` Right ([TestCoin (Satoshi 65000) InputPKHash], Satoshi 3080)
 
     -- One P2PKH input and one P2PKH output are 192 bytes: 1920 satoshi
     it "selects a coin that covers the target and the fee exactly, with no change" $
-      chooseCoins 98080 10 [OutputPKHash] False [TestCoin 100000 InputPKHash] `shouldBe` Right ([TestCoin 100000 InputPKHash], 0)
+      chooseCoins (Satoshi 98080) 10 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
+        `shouldBe` Right ([TestCoin (Satoshi 100000) InputPKHash], Satoshi 0)
 
     -- With no fee, each coin alone covers the target, and the second is no
     -- smaller than the first
     it "keeps the first solution when a later one is not smaller" $
-      chooseCoins 60000 0 [OutputPKHash] True [TestCoin 70000 InputPKHash, TestCoin 70000 InputWitnessPKHash]
-        `shouldBe` Right ([TestCoin 70000 InputPKHash], 10000)
+      chooseCoins
+        (Satoshi 60000)
+        0
+        [OutputPKHash]
+        True
+        [ TestCoin (Satoshi 70000) InputPKHash,
+          TestCoin
+            ( Satoshi
+                70000
+            )
+            InputWitnessPKHash
+        ]
+        `shouldBe` Right ([TestCoin (Satoshi 70000) InputPKHash], Satoshi 10000)
 
     -- 2^64 - 101 plus the fee of 192 is above 2^64, and must not wrap
     -- around to 91
     it "refuses a target that the coins cannot cover, even when target and fee add up to more than 2^64" $ do
-      chooseCoins 18446744073709551515 1 [OutputPKHash] False [TestCoin 1000 InputPKHash] `shouldBe` Left "chooseCoins: No solution found"
+      chooseCoins (Satoshi 18446744073709551515) 1 [OutputPKHash] False [TestCoin (Satoshi 1000) InputPKHash]
+        `shouldBe` Left "chooseCoins: No solution found"
       -- 192 bytes at 2^58 satoshi per byte is three times 2^64
-      chooseCoins 60000 288230376151711744 [OutputPKHash] False [TestCoin 100000 InputPKHash] `shouldBe` Left "chooseCoins: No solution found"
+      chooseCoins (Satoshi 60000) 288230376151711744 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
+        `shouldBe` Left "chooseCoins: No solution found"
 
     -- 1 + (2^64 - 1) = 2^64 covers 5 with 2^64 - 5 of change
     it "adds coin values without wrapping around" $
-      chooseCoins 5 0 [OutputPKHash] False [TestCoin 1 InputPKHash, TestCoin 18446744073709551615 InputPKHash]
-        `shouldBe` Right ([TestCoin 18446744073709551615 InputPKHash, TestCoin 1 InputPKHash], 18446744073709551611)
+      chooseCoins
+        (Satoshi 5)
+        0
+        [OutputPKHash]
+        False
+        [ TestCoin (Satoshi 1) InputPKHash,
+          TestCoin
+            ( Satoshi
+                18446744073709551615
+            )
+            InputPKHash
+        ]
+        `shouldBe` Right
+          ( [TestCoin (Satoshi 18446744073709551615) InputPKHash, TestCoin (Satoshi 1) InputPKHash],
+            Satoshi 18446744073709551611
+          )
 
     -- k P2WPKH inputs and one P2WPKH output, for k from 253: 4 × (8 + 3 +
     -- 41 k + 1 + 31) + 2 + 108 k = 174 + 272 k weight units. 1469 inputs
     -- are 399742 units, 99936 virtual bytes, and 1470 are 400014, above the
     -- 400000 that nodes relay.
     it "selects up to the standard transaction weight and no further" $ do
-      let coins = replicate 2000 (TestCoin 10000 InputWitnessPKHash)
+      let coins = replicate 2000 (TestCoin (Satoshi 10000) InputWitnessPKHash)
       -- 1469 coins hold 14690000, less 99936 of fee at 1 satoshi per byte
-      fmap (\(chosen, change) -> (length chosen, change)) (chooseCoins 14590064 1 [OutputWitnessPKHash] False coins) `shouldBe` Right (1469, 0)
-      chooseCoins 14590065 1 [OutputWitnessPKHash] False coins `shouldBe` Left "chooseCoins: The selection exceeds the standard transaction weight of 400000"
+      fmap
+        (\(chosen, change) -> (length chosen, change))
+        ( chooseCoins
+            (Satoshi 14590064)
+            1
+            [OutputWitnessPKHash]
+            False
+            coins
+        )
+        `shouldBe` Right (1469, Satoshi 0)
+      chooseCoins (Satoshi 14590065) 1 [OutputWitnessPKHash] False coins
+        `shouldBe` Left "chooseCoins: The selection exceeds the standard transaction weight of 400000"
 
     it "refuses a target of zero and reports when the coins do not suffice" $ do
-      chooseCoins 0 10 [OutputPKHash] False [TestCoin 100000 InputPKHash] `shouldBe` Left "chooseCoins: Target must be > 0"
-      chooseCoins 100000 10 [OutputPKHash] False [TestCoin 100000 InputPKHash] `shouldBe` Left "chooseCoins: No solution found"
-      chooseCoins 1 10 [OutputPKHash] False ([] :: [TestCoin]) `shouldBe` Left "chooseCoins: No solution found"
+      chooseCoins (Satoshi 0) 10 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
+        `shouldBe` Left "chooseCoins: Target must be > 0"
+      chooseCoins (Satoshi 100000) 10 [OutputPKHash] False [TestCoin (Satoshi 100000) InputPKHash]
+        `shouldBe` Left "chooseCoins: No solution found"
+      chooseCoins (Satoshi 1) 10 [OutputPKHash] False ([] :: [TestCoin])
+        `shouldBe` Left "chooseCoins: No solution found"
 
 {- Building -}
 
@@ -1220,14 +1301,14 @@ buildSpec =
     -- AmountFromValue of Bitcoin Core refuses an amount out of range when
     -- createrawtransaction builds a transaction
     it "refuses an amount above the 21 million coins that can exist" $ do
-      buildAddrTx @'Btc [coinAt 0] [(address, 2100000000000000)] `shouldSatisfy` isRight
-      buildAddrTx @'Btc [coinAt 0] [(address, 2100000000000001)]
+      buildAddrTx @'Btc [coinAt 0] [(address, Satoshi 2100000000000000)] `shouldSatisfy` isRight
+      buildAddrTx @'Btc [coinAt 0] [(address, Satoshi 2100000000000001)]
         `shouldBe` Left "buildAddrTx: An amount is above the maximum of 2100000000000000 satoshi"
-      buildAddrTx @'Btc [coinAt 0] [(address, 18446744073709551615)]
+      buildAddrTx @'Btc [coinAt 0] [(address, Satoshi 18446744073709551615)]
         `shouldBe` Left "buildAddrTx: An amount is above the maximum of 2100000000000000 satoshi"
 
     it "refuses an address of another network" $
-      buildAddrTx @'Bch [coinAt 0] [("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", 1000)]
+      buildAddrTx @'Bch [coinAt 0] [("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", Satoshi 1000)]
         `shouldBe` Left "buildAddrTx: Invalid address bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 
 {- Verification -}
@@ -1242,33 +1323,41 @@ verificationSpec =
       let h = fromJust (addressHash160 (pubKeyAddr p))
           otherHash = fromJust (addressHash160 (pubKeyAddr other))
           op = coinOf 0
-          tx = buildTx [op] [(PayPKHash h, 90000)]
+          tx = buildTx [op] [(PayPKHash h, Satoshi 90000)]
       signed <-
-        either fail return (signOn btc tx [SigInput (PayPKHash h) 100000 Nothing op sigHashAll Nothing] [k.key])
-      verifyStdTx @'Btc signed [(PayPKHash h, 100000, Nothing, op)] `shouldBe` True
-      verifyStdTx @'Btc signed {witness = [["junk"]]} [(PayPKHash h, 100000, Nothing, op)] `shouldBe` False
-      verifyStdTx @'Btc signed [(PayPKHash otherHash, 100000, Nothing, op)] `shouldBe` False
+        either
+          fail
+          return
+          ( signOn
+              btc
+              tx
+              [SigInput (PayPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing]
+              [k.key]
+          )
+      verifyStdTx @'Btc signed [(PayPKHash h, Satoshi 100000, Nothing, op)] `shouldBe` True
+      verifyStdTx @'Btc signed {witness = [["junk"]]} [(PayPKHash h, Satoshi 100000, Nothing, op)] `shouldBe` False
+      verifyStdTx @'Btc signed [(PayPKHash otherHash, Satoshi 100000, Nothing, op)] `shouldBe` False
       -- The legacy digest does not commit to the amount, but the outputs may not spend more than the coin
-      verifyStdTx @'Btc signed [(PayPKHash h, 89999, Nothing, op)] `shouldBe` False
-      verifyStdTx @'Btc signed [(PayPKHash h, 100000, Nothing, coinOf 1)] `shouldBe` False
+      verifyStdTx @'Btc signed [(PayPKHash h, Satoshi 89999, Nothing, op)] `shouldBe` False
+      verifyStdTx @'Btc signed [(PayPKHash h, Satoshi 100000, Nothing, coinOf 1)] `shouldBe` False
       verifyStdTx @'Btc signed [] `shouldBe` False
-      verifyStdInput @'Btc signed [(PayPKHash h, 100000, Nothing, op)] 0 `shouldBe` True
-      verifyStdInput @'Btc signed [(PayPKHash h, 100000, Nothing, op)] 1 `shouldBe` False
-      verifyStdInput @'Btc signed [(PayPKHash h, 100000, Nothing, op)] (-1) `shouldBe` False
+      verifyStdInput @'Btc signed [(PayPKHash h, Satoshi 100000, Nothing, op)] 0 `shouldBe` True
+      verifyStdInput @'Btc signed [(PayPKHash h, Satoshi 100000, Nothing, op)] 1 `shouldBe` False
+      verifyStdInput @'Btc signed [(PayPKHash h, Satoshi 100000, Nothing, op)] (-1) `shouldBe` False
 
     it "refuses a transaction without inputs, and the outputs of a transaction spending more than its coins" $ do
       let (k, p) = fixedKey 1
       let h = fromJust (addressHash160 (pubKeyAddr p))
           ops = [coinOf 0, coinOf 1]
-          tx = buildTx ops [(PayPKHash h, 150000)]
-          sigis = [SigInput (PayPKHash h) 100000 Nothing op sigHashAll Nothing | op <- ops]
-          coins = [(PayPKHash h, 100000, Nothing, op) | op <- ops]
+          tx = buildTx ops [(PayPKHash h, Satoshi 150000)]
+          sigis = [SigInput (PayPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing | op <- ops]
+          coins = [(PayPKHash h, Satoshi 100000, Nothing, op) | op <- ops]
       signed <- either fail return (signOn btc tx sigis [k.key])
       verifyStdTx @'Btc signed coins `shouldBe` True
       verifyStdTx @'Btc signed (take 1 coins) `shouldBe` False
-      verifyStdTx @'Btc (buildTx [] [(PayPKHash h, 1)]) [] `shouldBe` False
+      verifyStdTx @'Btc (buildTx [] [(PayPKHash h, Satoshi 1)]) [] `shouldBe` False
       -- The same coins hold less than the outputs spend
-      verifyStdTx @'Btc signed [(PayPKHash h, 70000, Nothing, op) | op <- ops] `shouldBe` False
+      verifyStdTx @'Btc signed [(PayPKHash h, Satoshi 70000, Nothing, op) | op <- ops] `shouldBe` False
 
     -- Bitcoin Core signs no input with SIGHASH_SINGLE that has no output at
     -- its index, whatever the coin (SignTransaction: "Only sign
@@ -1277,12 +1366,12 @@ verificationSpec =
     it "signs SIGHASH_SINGLE on an input with an output at its index, and refuses it on an input without one" $ do
       let (k, p) = fixedKey 1
       let h = fromJust (addressHash160 (pubKeyAddr p))
-          tx = buildTx [coinOf 0, coinOf 1] [(PayPKHash h, 150000)]
-          single coin op = SigInput coin 100000 Nothing op sigHashSingle Nothing
+          tx = buildTx [coinOf 0, coinOf 1] [(PayPKHash h, Satoshi 150000)]
+          single coin op = SigInput coin (Satoshi 100000) Nothing op sigHashSingle Nothing
           noOutput = Left "signInput: SIGHASH_SINGLE without an output at the input index"
       forM_ [PayPKHash h, PayWitnessPKHash h] $ \coin -> do
         signedFirst <- either fail return (signOn btc tx [single coin (coinOf 0)] [k.key])
-        verifyStdInput @'Btc signedFirst [(coin, 100000, Nothing, coinOf 0)] 0 `shouldBe` True
+        verifyStdInput @'Btc signedFirst [(coin, Satoshi 100000, Nothing, coinOf 0)] 0 `shouldBe` True
         signOn btc tx [single coin (coinOf 1)] [k.key] `shouldBe` noOutput
       -- A SegWit coin nested in P2SH, and a coin of Bitcoin Cash, whose
       -- digest is the one of BIP 143 too
@@ -1296,8 +1385,8 @@ verificationSpec =
     it "makeSignature refuses SIGHASH_SINGLE without an output on a legacy input, and signs a SegWit input" $ do
       let (k, p) = fixedKey 1
       let h = fromJust (addressHash160 (pubKeyAddr p))
-          tx = buildTx [coinOf 0, coinOf 1] [(PayPKHash h, 150000)]
-          single coin = SigInput coin 100000 Nothing (coinOf 1) sigHashSingle Nothing
+          tx = buildTx [coinOf 0, coinOf 1] [(PayPKHash h, Satoshi 150000)]
+          single coin = SigInput coin (Satoshi 100000) Nothing (coinOf 1) sigHashSingle Nothing
       makeSignature @'Btc tx 1 (single (PayPKHash h)) k
         `shouldBe` Left "makeSignature: SIGHASH_SINGLE without an output at the input index"
       let hashOf (TxSignature _ sh) = Just sh
@@ -1311,7 +1400,7 @@ verificationSpec =
       let (k, p) = fixedKey 1
       let h = fromJust (addressHash160 (pubKeyAddr p))
           ops = [coinOf 0, coinOf 1]
-          tx = buildTx ops [(PayPKHash h, 150000)]
+          tx = buildTx ops [(PayPKHash h, Satoshi 150000)]
           one = "0100000000000000000000000000000000000000000000000000000000000000" :: Hash256
           overOne = marshal btc (RegularInput (SpendPKHash (TxSignature (signHash k.key one) sigHashSingle) p))
           spent =
@@ -1328,22 +1417,37 @@ verificationSpec =
               tx.outputs
               []
               tx.locktime
-      verifyStdInput @'Btc spent [(PayPKHash h, 100000, Nothing, coinOf 1)] 1 `shouldBe` True
+      verifyStdInput @'Btc spent [(PayPKHash h, Satoshi 100000, Nothing, coinOf 1)] 1 `shouldBe` True
       -- The same signature on input 0, which has an output, does not verify
-      verifyStdInput @'Btc spentFirst [(PayPKHash h, 100000, Nothing, coinOf 0)] 0 `shouldBe` False
+      verifyStdInput @'Btc spentFirst [(PayPKHash h, Satoshi 100000, Nothing, coinOf 0)] 0 `shouldBe` False
 
     it "refuses a SegWit input with a non-empty input script and a wrong amount" $ do
       let (k, p) = fixedKey 1
       let h = fromJust (addressHash160 (pubKeyAddr p))
           op = coinOf 0
-          tx = buildTx [op] [(PayWitnessPKHash h, 90000)]
+          tx = buildTx [op] [(PayWitnessPKHash h, Satoshi 90000)]
       signed <-
-        either fail return (signOn btc tx [SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing] [k.key])
-      verifyStdTx @'Btc signed [(PayWitnessPKHash h, 100000, Nothing, op)] `shouldBe` True
+        either
+          fail
+          return
+          ( signOn
+              btc
+              tx
+              [ SigInput
+                  (PayWitnessPKHash h)
+                  (Satoshi 100000)
+                  Nothing
+                  op
+                  sigHashAll
+                  Nothing
+              ]
+              [k.key]
+          )
+      verifyStdTx @'Btc signed [(PayWitnessPKHash h, Satoshi 100000, Nothing, op)] `shouldBe` True
       -- The BIP 143 digest commits to the amount
-      verifyStdTx @'Btc signed [(PayWitnessPKHash h, 100001, Nothing, op)] `shouldBe` False
+      verifyStdTx @'Btc signed [(PayWitnessPKHash h, Satoshi 100001, Nothing, op)] `shouldBe` False
       let pushed = Tx signed.version [TxIn op "\x51" i.sequence | i <- signed.inputs] signed.outputs signed.witness signed.locktime
-      verifyStdTx @'Btc pushed [(PayWitnessPKHash h, 100000, Nothing, op)] `shouldBe` False
+      verifyStdTx @'Btc pushed [(PayWitnessPKHash h, Satoshi 100000, Nothing, op)] `shouldBe` False
 
 {- Merging -}
 
@@ -1357,9 +1461,9 @@ mergeSpec =
           so = PayScriptHash (fromJust (either (const Nothing) addressHash160 (payToScriptAddress ms)))
           op0 = OutPoint (fromJust (hexToTxHash genesisTxId)) 0
           ops = [op0, OutPoint (fromJust (hexToTxHash genesisTxId)) 1]
-          tx = buildTx ops [(PayPKHash (fromJust (addressHash160 (pubKeyAddr p1))), 90000)]
-          coins = [(so, 100000, Nothing, op) | op <- ops]
-          sigi = SigInput so 100000 Nothing op0 sigHashAll (Just ms)
+          tx = buildTx ops [(PayPKHash (fromJust (addressHash160 (pubKeyAddr p1))), Satoshi 90000)]
+          coins = [(so, Satoshi 100000, Nothing, op) | op <- ops]
+          sigi = SigInput so (Satoshi 100000) Nothing op0 sigHashAll (Just ms)
       a <- either fail return (signOn btc tx [sigi] [k1.key])
       b <- either fail return (signOn btc tx [sigi] [k2.key])
       merged <- either fail return (mergeTxs @'Btc [a, b] coins)
@@ -1367,7 +1471,7 @@ mergeSpec =
       verifyStdInput @'Btc merged coins 0 `shouldBe` True
       verifyStdTx @'Btc merged coins `shouldBe` False
       -- The second input signed by both completes the transaction
-      let sigi2 = SigInput so 100000 Nothing (ops !! 1) sigHashAll (Just ms)
+      let sigi2 = SigInput so (Satoshi 100000) Nothing (ops !! 1) sigHashAll (Just ms)
       c <- either fail return (signOn btc tx [sigi2] [k1.key])
       d <- either fail return (signOn btc tx [sigi2] [k2.key])
       complete <- either fail return (mergeTxs @'Btc [a, b, c, d] coins)
@@ -1380,14 +1484,22 @@ mergeSpec =
           ms = PayMulSig [p1, p2] 2
           so = either error id (toP2SH =<< encodeOutput ms)
           wpkh = PayWitnessPKHash (keyHash p3)
-          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), 150000)]
-          msSigi = SigInput so 100000 Nothing (coinAt 0) sigHashAll (Just ms)
-          coins = [(so, 100000, Nothing, coinAt 0), (wpkh, 100000, Nothing, coinAt 1)]
+          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), Satoshi 150000)]
+          msSigi = SigInput so (Satoshi 100000) Nothing (coinAt 0) sigHashAll (Just ms)
+          coins = [(so, Satoshi 100000, Nothing, coinAt 0), (wpkh, Satoshi 100000, Nothing, coinAt 1)]
       withSegwit <-
-        either fail return (signOn btc tx [SigInput wpkh 100000 Nothing (coinAt 1) sigHashAll Nothing] [k3.key])
+        either
+          fail
+          return
+          ( signOn
+              btc
+              tx
+              [SigInput wpkh (Satoshi 100000) Nothing (coinAt 1) sigHashAll Nothing]
+              [k3.key]
+          )
       a <- either fail return (signOn btc withSegwit [msSigi] [k1.key])
       b <- either fail return (signOn btc withSegwit [msSigi] [k2.key])
-      merged <- either fail return (mergeTxs @'Btc [a, b] [(so, 100000, Nothing, coinAt 0)])
+      merged <- either fail return (mergeTxs @'Btc [a, b] [(so, Satoshi 100000, Nothing, coinAt 0)])
       merged.witness `shouldBe` withSegwit.witness
       verifyStdTx @'Btc merged coins `shouldBe` True
 
@@ -1397,9 +1509,9 @@ mergeSpec =
       let (k1, p1) = fixedKey 1
           (k2, p2) = fixedKey 2
           ms = PayMulSig [p1, p2] 2
-          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), 150000)]
-          sigis = [SigInput ms 100000 Nothing (coinAt i) sigHashAll Nothing | i <- [0, 1]]
-          coins = [(ms, 100000, Nothing, coinAt 0), (ms, 100000, Nothing, coinAt 1)]
+          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), Satoshi 150000)]
+          sigis = [SigInput ms (Satoshi 100000) Nothing (coinAt i) sigHashAll Nothing | i <- [0, 1]]
+          coins = [(ms, Satoshi 100000, Nothing, coinAt 0), (ms, Satoshi 100000, Nothing, coinAt 1)]
       a <- either fail return (signOn btc tx sigis [k1.key])
       b <- either fail return (signOn btc tx sigis [k2.key])
       a.witness `shouldBe` []
@@ -1411,21 +1523,23 @@ mergeSpec =
           ms = PayMulSig [p1] 1
           tx = buildTx [coinAt 0] []
           short = buildTx [] []
-      mergeTxInput @'Btc [tx] tx ((ms, 100000, Nothing), 3) `shouldBe` Left "mergeTxInput: input index out of range"
-      mergeTxInput @'Btc [tx] tx ((ms, 100000, Nothing), -1) `shouldBe` Left "mergeTxInput: input index out of range"
-      mergeTxInput @'Btc [tx, short] tx ((ms, 100000, Nothing), 0)
+      mergeTxInput @'Btc [tx] tx ((ms, Satoshi 100000, Nothing), 3)
+        `shouldBe` Left "mergeTxInput: input index out of range"
+      mergeTxInput @'Btc [tx] tx ((ms, Satoshi 100000, Nothing), -1)
+        `shouldBe` Left "mergeTxInput: input index out of range"
+      mergeTxInput @'Btc [tx, short] tx ((ms, Satoshi 100000, Nothing), 0)
         `shouldBe` Left "mergeTxInput: input index out of range"
 
     it "mergeTxInput merges the signatures of one input, and leaves the other inputs as they are" $ do
       let (k1, p1) = fixedKey 1
           (k2, p2) = fixedKey 2
           ms = PayMulSig [p1, p2] 2
-          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), 150000)]
-          sigis = [SigInput ms 100000 Nothing (coinAt i) sigHashAll Nothing | i <- [0, 1]]
-          coins = [(ms, 100000, Nothing, coinAt 0), (ms, 100000, Nothing, coinAt 1)]
+          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), Satoshi 150000)]
+          sigis = [SigInput ms (Satoshi 100000) Nothing (coinAt i) sigHashAll Nothing | i <- [0, 1]]
+          coins = [(ms, Satoshi 100000, Nothing, coinAt 0), (ms, Satoshi 100000, Nothing, coinAt 1)]
       a <- either fail return (signOn btc tx sigis [k1.key])
       b <- either fail return (signOn btc tx sigis [k2.key])
-      merged <- either fail return (mergeTxInput @'Btc [a, b] a ((ms, 100000, Nothing), 1))
+      merged <- either fail return (mergeTxInput @'Btc [a, b] a ((ms, Satoshi 100000, Nothing), 1))
       verifyStdInput @'Btc merged coins 1 `shouldBe` True
       mergedIn : _ <- return merged.inputs
       firstIn : _ <- return a.inputs
@@ -1436,9 +1550,18 @@ mergeSpec =
       let (k1, p1) = fixedKey 1
           (_, p2) = fixedKey 2
           ms = PayMulSig [p1, p2] 2
-          tx = buildTx [coinAt 0] [(PayPKHash (keyHash p1), 90000)]
-      a <- either fail return (signOn btc tx [SigInput ms 100000 Nothing (coinAt 0) sigHashAll Nothing] [k1.key])
-      mergeTxInput @'Btc [tx, tx] a ((ms, 100000, Nothing), 0) `shouldBe` Right a
+          tx = buildTx [coinAt 0] [(PayPKHash (keyHash p1), Satoshi 90000)]
+      a <-
+        either
+          fail
+          return
+          ( signOn
+              btc
+              tx
+              [SigInput ms (Satoshi 100000) Nothing (coinAt 0) sigHashAll Nothing]
+              [k1.key]
+          )
+      mergeTxInput @'Btc [tx, tx] a ((ms, Satoshi 100000, Nothing), 0) `shouldBe` Right a
 
     it "finds the coin of each input by its outpoint, whatever the order of the coins" $ do
       let (k1, p1) = fixedKey 1
@@ -1447,9 +1570,13 @@ mergeSpec =
           -- Each input has a multisig of its own, so the coin of the other does not merge it
           ms0 = PayMulSig [p1, p2] 2
           ms1 = PayMulSig [p1, p3] 2
-          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), 150000)]
-          sigis = [SigInput ms 100000 Nothing (coinAt i) sigHashAll Nothing | (ms, i) <- [(ms0, 0), (ms1, 1)]]
-          coins = [(ms1, 100000, Nothing, coinAt 1), (ms0, 100000, Nothing, coinAt 0)]
+          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), Satoshi 150000)]
+          sigis =
+            [ SigInput ms (Satoshi 100000) Nothing (coinAt i) sigHashAll Nothing
+            | (ms, i) <-
+                [(ms0, 0), (ms1, 1)]
+            ]
+          coins = [(ms1, Satoshi 100000, Nothing, coinAt 1), (ms0, Satoshi 100000, Nothing, coinAt 0)]
       a <- either fail return (signOn btc tx sigis [k1.key])
       b <- either fail return (signOn btc tx sigis [k2.key, k3.key])
       merged <- either fail return (mergeTxs @'Btc [a, b] coins)
@@ -1461,19 +1588,27 @@ mergeSpec =
           (k3, p3) = fixedKey 3
           ms = PayMulSig [p1, p2] 2
           pkh = PayPKHash (keyHash p3)
-          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), 150000)]
-          msSigi = SigInput ms 100000 Nothing (coinAt 0) sigHashAll Nothing
-          coins = [(ms, 100000, Nothing, coinAt 0), (pkh, 100000, Nothing, coinAt 1)]
+          tx = buildTx [coinAt 0, coinAt 1] [(PayPKHash (keyHash p1), Satoshi 150000)]
+          msSigi = SigInput ms (Satoshi 100000) Nothing (coinAt 0) sigHashAll Nothing
+          coins = [(ms, Satoshi 100000, Nothing, coinAt 0), (pkh, Satoshi 100000, Nothing, coinAt 1)]
       -- The second input is signed before the cosigners take their copies
       withKey <-
-        either fail return (signOn btc tx [SigInput pkh 100000 Nothing (coinAt 1) sigHashAll Nothing] [k3.key])
+        either
+          fail
+          return
+          ( signOn
+              btc
+              tx
+              [SigInput pkh (Satoshi 100000) Nothing (coinAt 1) sigHashAll Nothing]
+              [k3.key]
+          )
       a <- either fail return (signOn btc withKey [msSigi] [k1.key])
       b <- either fail return (signOn btc withKey [msSigi] [k2.key])
-      merged <- either fail return (mergeTxs @'Btc [a, b] [(ms, 100000, Nothing, coinAt 0)])
+      merged <- either fail return (mergeTxs @'Btc [a, b] [(ms, Satoshi 100000, Nothing, coinAt 0)])
       (merged.inputs !! 1).script `shouldBe` (withKey.inputs !! 1).script
       verifyStdTx @'Btc merged coins `shouldBe` True
       -- A copy with another script in the second input
-      mergeTxs @'Btc [a, withInputScript b 1 "\x51"] [(ms, 100000, Nothing, coinAt 0)]
+      mergeTxs @'Btc [a, withInputScript b 1 "\x51"] [(ms, Satoshi 100000, Nothing, coinAt 0)]
         `shouldBe` Left "Transactions do not match"
 
     it "refuses to merge inputs that carry different redeem scripts" $ do
@@ -1483,14 +1618,15 @@ mergeSpec =
           msA = PayMulSig [p1, p2] 2
           msB = PayMulSig [p1, p2, p3] 2
           hashOf ms = either error id (toP2SH =<< encodeOutput ms)
-          tx = buildTx [coinAt 0] [(PayPKHash (keyHash p1), 90000)]
+          tx = buildTx [coinAt 0] [(PayPKHash (keyHash p1), Satoshi 90000)]
       a <-
         either fail return $
-          signOn btc tx [SigInput (hashOf msA) 100000 Nothing (coinAt 0) sigHashAll (Just msA)] [k1.key]
+          signOn btc tx [SigInput (hashOf msA) (Satoshi 100000) Nothing (coinAt 0) sigHashAll (Just msA)] [k1.key]
       b <-
         either fail return $
-          signOn btc tx [SigInput (hashOf msB) 100000 Nothing (coinAt 0) sigHashAll (Just msB)] [k2.key]
-      mergeTxs @'Btc [a, b] [(hashOf msA, 100000, Nothing, coinAt 0)] `shouldBe` Left "Redeem scripts do not match"
+          signOn btc tx [SigInput (hashOf msB) (Satoshi 100000) Nothing (coinAt 0) sigHashAll (Just msB)] [k2.key]
+      mergeTxs @'Btc [a, b] [(hashOf msA, Satoshi 100000, Nothing, coinAt 0)]
+        `shouldBe` Left "Redeem scripts do not match"
 
     it "countMulSig counts the signatures that verify, in key order" $ do
       let (k1, p1) = fixedKey 1
@@ -1499,10 +1635,25 @@ mergeSpec =
       let ms = PayMulSig [p1, p2, p3] 2
           msScript = either error id (encodeOutput ms)
           op = OutPoint (fromJust (hexToTxHash genesisTxId)) 0
-          tx = buildTx [op] [(PayPKHash (fromJust (addressHash160 (pubKeyAddr p1))), 90000)]
+          tx = buildTx [op] [(PayPKHash (fromJust (addressHash160 (pubKeyAddr p1))), Satoshi 90000)]
           sigOf k =
-            TxSignature (signHash k.key (either error id (txSigHash @'Btc tx msScript 100000 0 sigHashAll))) sigHashAll
-          count = countMulSig @'Btc tx msScript 100000 Nothing 0 (map (.point) [p1, p2, p3])
+            TxSignature
+              ( signHash
+                  k.key
+                  ( either
+                      error
+                      id
+                      ( txSigHash @'Btc
+                          tx
+                          msScript
+                          (Satoshi 100000)
+                          0
+                          sigHashAll
+                      )
+                  )
+              )
+              sigHashAll
+          count = countMulSig @'Btc tx msScript (Satoshi 100000) Nothing 0 (map (.point) [p1, p2, p3])
       count [sigOf k1, sigOf k3] `shouldBe` 2
       count [sigOf k1, sigOf k2, sigOf k3] `shouldBe` 3
       -- The count is not a verdict: verifyStdInput refuses this input
@@ -1518,19 +1669,27 @@ mergeSpec =
           tx = buildTx [op] []
           sig = TxSignature (signHash k.key (sha256 ("digest" :: ByteString))) sigHashAll
           h = fromJust (addressHash160 (pubKeyAddr p))
-      buildInput @'Btc tx 1 (PayPKHash h) 1 Nothing Nothing sig p `shouldBe` Left "buildInput: Invalid input index"
+      buildInput @'Btc tx 1 (PayPKHash h) (Satoshi 1) Nothing Nothing sig p
+        `shouldBe` Left "buildInput: Invalid input index"
       let taproot = either error id (taprootScriptOutput (TaprootOutput p.point Nothing))
-      buildInput @'Btc tx 0 taproot 1 Nothing Nothing sig p
+      buildInput @'Btc tx 0 taproot (Satoshi 1) Nothing Nothing sig p
         `shouldBe` Left "buildInput: a Taproot input has no input script"
-      buildInput @'Btc tx 0 (PayPKHash h) 1 Nothing (Just (PayPK p)) sig p
+      buildInput @'Btc tx 0 (PayPKHash h) (Satoshi 1) Nothing (Just (PayPK p)) sig p
         `shouldBe` Left "buildInput: Invalid output/redeem script combination"
-      buildInput @'Btc tx 0 (PayPKHash h) 1 Nothing Nothing sig p `shouldBe` Right (RegularInput (SpendPKHash sig p))
+      buildInput @'Btc tx 0 (PayPKHash h) (Satoshi 1) Nothing Nothing sig p
+        `shouldBe` Right (RegularInput (SpendPKHash sig p))
 
     it "refuses an empty list and transactions that differ" $ do
       mergeTxs @'Btc [] [] `shouldBe` Left "Transaction list is empty"
       let op = OutPoint (fromJust (hexToTxHash genesisTxId)) 0
           one = buildTx [op] []
-          other = buildTx [op] [(PayPK (PublicKey (derivePubKey (fromJust (secKey (B.replicate 32 1)))) True), 1)]
+          other =
+            buildTx
+              [op]
+              [ ( PayPK (PublicKey (derivePubKey (fromJust (secKey (B.replicate 32 1)))) True),
+                  Satoshi 1
+                )
+              ]
       mergeTxs @'Btc [one] [] `shouldBe` Right one
       mergeTxs @'Btc [one, other] [] `shouldBe` Left "Transactions do not match"
 
@@ -1543,19 +1702,19 @@ taprootSigningSpec =
     it "signs with the internal key of an output without script tree, as BIP 86 spends, and with the output key itself" $ do
       let (k, p) = fixedKey 1
       let so = either error id (taprootScriptOutput (TaprootOutput p.point Nothing))
-          tx = buildTx [op] [(so, 90000)]
-          sigi = SigInput so 100000 Nothing op sigHashDefault Nothing
+          tx = buildTx [op] [(so, Satoshi 90000)]
+          sigi = SigInput so (Satoshi 100000) Nothing op sigHashDefault Nothing
           tweaked = fromJust (taprootOutputSecKey k.key Nothing)
       byInternal <- either fail return (signOn btc tx [sigi] [k.key])
       byOutput <- either fail return (signOn btc tx [sigi] [tweaked])
       byInternal `shouldBe` byOutput
       map length byInternal.witness `shouldBe` [1]
       map (map B.length . take 1) byInternal.witness `shouldBe` [[64]]
-      verifyStdTx @'Btc byInternal [(so, 100000, Nothing, op)] `shouldBe` True
+      verifyStdTx @'Btc byInternal [(so, Satoshi 100000, Nothing, op)] `shouldBe` True
       -- A signature with a hash type is 65 bytes and verifies as well
       withType <- either fail return (signOn btc tx [sigi {sighash = setAnyoneCanPay sigHashAll}] [k.key])
       map (map B.length . take 1) withType.witness `shouldBe` [[65]]
-      verifyStdTx @'Btc withType [(so, 100000, Nothing, op)] `shouldBe` True
+      verifyStdTx @'Btc withType [(so, Satoshi 100000, Nothing, op)] `shouldBe` True
       -- Another key does not sign
       let (other, _) = fixedKey 2
       fmap (.witness) (signOn btc tx [sigi] [other.key]) `shouldBe` Right []
@@ -1564,20 +1723,27 @@ taprootSigningSpec =
       let (k, p) = fixedKey 1
       let so = either error id (taprootScriptOutput (TaprootOutput p.point Nothing))
           other = OutPoint (fromJust (hexToTxHash genesisTxId)) 1
-          tx = buildTx [op, other] [(so, 90000)]
-          sigi = SigInput so 100000 Nothing op sigHashDefault Nothing
+          tx = buildTx [op, other] [(so, Satoshi 90000)]
+          sigi = SigInput so (Satoshi 100000) Nothing op sigHashDefault Nothing
       signOn btc tx [sigi] [k.key] `shouldBe` Left "signTx: a Taproot signature needs the output every input spends"
       signInput @'Btc tx 0 sigi k `shouldBe` Left "signInput: a Taproot input is signed with signTaprootInput"
-      signTaprootInput tx [TxOut 100000 (encodeSerial so)] 0 sigHashDefault k.key `shouldBe` Left "taprootSigHash: one spent output per input is required"
-      signTaprootInput tx [TxOut 100000 (encodeSerial so), TxOut 1 ""] 0 (setForkIdFlag sigHashAll) k.key `shouldBe` Left "taprootSigHash: invalid hash type 65"
+      signTaprootInput tx [TxOut (Satoshi 100000) (encodeSerial so)] 0 sigHashDefault k.key
+        `shouldBe` Left "taprootSigHash: one spent output per input is required"
+      signTaprootInput
+        tx
+        [TxOut (Satoshi 100000) (encodeSerial so), TxOut (Satoshi 1) ""]
+        0
+        (setForkIdFlag sigHashAll)
+        k.key
+        `shouldBe` Left "taprootSigHash: invalid hash type 65"
 
     it "refuses to sign a Taproot input of a transaction whose witness list does not match its inputs" $ do
       let (k, p) = fixedKey 1
           so = either error id (taprootScriptOutput (TaprootOutput p.point Nothing))
           tweaked = fromJust (taprootOutputSecKey k.key Nothing)
-          two = buildTx [op, coinAt 1] [(so, 190000)]
-          sigis = [SigInput so 100000 Nothing outpoint sigHashDefault Nothing | outpoint <- [op, coinAt 1]]
-          spent = replicate 2 (TxOut 100000 (encodeSerial so))
+          two = buildTx [op, coinAt 1] [(so, Satoshi 190000)]
+          sigis = [SigInput so (Satoshi 100000) Nothing outpoint sigHashDefault Nothing | outpoint <- [op, coinAt 1]]
+          spent = replicate 2 (TxOut (Satoshi 100000) (encodeSerial so))
           wrongCount = Left "signTaprootInput: Invalid number of witness stacks"
       -- One stack for two inputs
       signOn btc (withWitness two [[]]) sigis [k.key] `shouldBe` wrongCount
@@ -1679,10 +1845,11 @@ sharedHashesCostSpec =
           h = keyHash public
           outpoints = map coinAt [1 .. fromIntegral count]
           -- 1000 coins of 100,000 satoshi pay 200,000 outputs of 400
-          unsigned = buildTx outpoints (replicate 200000 (PayPKHash h, 400))
-          sigInputs coin = [SigInput coin 100000 Nothing outpoint sigHashAll Nothing | outpoint <- outpoints]
-          coins coin = [(coin, 100000, Nothing, outpoint) | outpoint <- outpoints]
-          spent coin = replicate count (Just (TxOut 100000 (encodeSerial coin)))
+          unsigned = buildTx outpoints (replicate 200000 (PayPKHash h, Satoshi 400))
+          sigInputs coin =
+            [SigInput coin (Satoshi 100000) Nothing outpoint sigHashAll Nothing | outpoint <- outpoints]
+          coins coin = [(coin, Satoshi 100000, Nothing, outpoint) | outpoint <- outpoints]
+          spent coin = replicate count (Just (TxOut (Satoshi 100000) (encodeSerial coin)))
           signedOn net coin = either error id (signOn net unsigned (sigInputs coin) [key.key])
           -- On Bitcoin the coins are P2WPKH, on Bitcoin Cash P2PKH
           witnessCoin = PayWitnessPKHash h
@@ -1690,12 +1857,12 @@ sharedHashesCostSpec =
           signed = signedOn btc witnessCoin
           cashSigned = signedOn bch cashCoin
           -- The same coins of Bitcoin Cash, each with 100 fungible tokens
-          tokens = TokenData (txHash unsigned) 100 Nothing
+          tokens = TokenData (txHash unsigned) (TokenAmount 100) Nothing
           tokenSigned =
             either error id (signOn bch unsigned [s {tokens = Just tokens} | s <- sigInputs cashCoin] [key.key])
-          tokenCoins = [(cashCoin, 100000, Just tokens, outpoint) | outpoint <- outpoints]
+          tokenCoins = [(cashCoin, Satoshi 100000, Just tokens, outpoint) | outpoint <- outpoints]
           tokenPrefix = fromMaybe (error "tokens that are not valid") (encodeTokenPrefix tokens)
-          tokenSpent = replicate count (Just (TxOut 100000 (tokenPrefix <> encodeSerial cashCoin)))
+          tokenSpent = replicate count (Just (TxOut (Satoshi 100000) (tokenPrefix <> encodeSerial cashCoin)))
           -- Two cosigners of Bitcoin Cash each sign a copy for coins of
           -- the multisig 2 of 2
           (key2, public2) = fixedKey 2
@@ -1705,7 +1872,7 @@ sharedHashesCostSpec =
           -- The PSBT of the transaction: each input has its coin
           psbt =
             let empty = psbtOf unsigned
-                input = insertWitnessUtxo (TxOut 100000 (encodeSerial witnessCoin)) Map.empty
+                input = insertWitnessUtxo (TxOut (Satoshi 100000) (encodeSerial witnessCoin)) Map.empty
              in Psbt empty.version empty.unsignedTx empty.globals (replicate count input) empty.outputs
           signer = (keySigner key.key) {requirePreviousTx = False}
           signedPsbt = either error id (signPsbt @'Btc signer psbt)
@@ -1723,7 +1890,7 @@ sharedHashesCostSpec =
         let hashes = txSigHashes unsigned
             digests = do
               code <- encodeOutput cashCoin
-              mapM (\i -> txSigHashForkIdWith @'Btc hashes code 100000 i sigHashAll) [0 .. count - 1]
+              mapM (\i -> txSigHashForkIdWith @'Btc hashes code (Satoshi 100000) i sigHashAll) [0 .. count - 1]
         answers (sizeOf unsigned) (Set.size . Set.fromList <$> digests) (Right count) `shouldReturn` Just True
 
       it "signTx gives every SegWit input a signature that ends with the hash type 0x01, and the key of 33 bytes" $ do
@@ -1790,7 +1957,7 @@ tokenSigningData = do
   arbitrarySigningDataOf @'Bch (first : others)
 
 -- | The coin of a t'SigInput', as 'verifyStdTx' takes it
-tokenCoinOf :: SigInput -> (ScriptOutput, Word64, Maybe TokenData, OutPoint)
+tokenCoinOf :: SigInput -> (ScriptOutput, Satoshi, Maybe TokenData, OutPoint)
 tokenCoinOf s = (s.script, s.value, s.tokens, s.outpoint)
 
 -- | The t'SigInput' of the input at the index
@@ -1837,8 +2004,8 @@ tokenSigningSpec =
     it "signTx refuses a coin with tokens on Bitcoin, also when no key signs it" $ do
       let (key, public) = fixedKey 1
           coin = PayPKHash (keyHash public)
-          tx = buildTx [coinAt 0] [(coin, 90000)]
-          sigi = SigInput coin 100000 (Just someTokens) (coinAt 0) sigHashAll Nothing
+          tx = buildTx [coinAt 0] [(coin, Satoshi 90000)]
+          sigi = SigInput coin (Satoshi 100000) (Just someTokens) (coinAt 0) sigHashAll Nothing
           refusal = Left "a coin with tokens on a network without a fork id: tokens exist only on Bitcoin Cash"
       signOn btc tx [sigi] [key.key] `shouldBe` refusal
       signOn btc tx [sigi] [] `shouldBe` refusal
@@ -1846,15 +2013,16 @@ tokenSigningSpec =
     it "signTx refuses tokens that no output can hold: no fungible tokens and no NFT" $ do
       let (key, public) = fixedKey 1
           coin = PayPKHash (keyHash public)
-          tx = buildTx [coinAt 0] [(coin, 90000)]
-          none = someTokens {amount = 0, nft = Nothing}
-          sigi = SigInput coin 100000 (Just none) (coinAt 0) sigHashAll Nothing
+          tx = buildTx [coinAt 0] [(coin, Satoshi 90000)]
+          none = someTokens {amount = TokenAmount 0, nft = Nothing}
+          sigi = SigInput coin (Satoshi 100000) (Just none) (coinAt 0) sigHashAll Nothing
       signOn bch tx [sigi] [key.key]
         `shouldBe` Left "makeSigHash: the tokens of the coin are not valid (validTokenData)"
 
     it "the JSON of a SigInput holds its tokens, and a SigInput without the key tokens is refused" $ do
       let (_, public) = fixedKey 1
-          sigi = SigInput (PayPKHash (keyHash public)) 100000 (Just someTokens) (coinAt 0) sigHashAll Nothing
+          sigi =
+            SigInput (PayPKHash (keyHash public)) (Satoshi 100000) (Just someTokens) (coinAt 0) sigHashAll Nothing
       eitherDecode (encode sigi) `shouldBe` Right sigi
       eitherDecode (encode sigi {tokens = Nothing}) `shouldBe` Right sigi {tokens = Nothing}
       case toJSON sigi of
@@ -1868,8 +2036,8 @@ tokenSigningSpec =
           (k2, p2) = fixedKey 2
           ms = PayMulSig [p1, p2] 2
           so = PayScriptHash (fromJust (either (const Nothing) addressHash160 (payToScriptAddress ms)))
-          tx = buildTx [coinAt 0] [(PayPKHash (keyHash p1), 90000)]
-          sigi = SigInput so 100000 (Just someTokens) (coinAt 0) sigHashAll (Just ms)
+          tx = buildTx [coinAt 0] [(PayPKHash (keyHash p1), Satoshi 90000)]
+          sigi = SigInput so (Satoshi 100000) (Just someTokens) (coinAt 0) sigHashAll (Just ms)
           coins = [tokenCoinOf sigi]
       a <- either fail return (signOn bch tx [sigi] [k1.key])
       b <- either fail return (signOn bch tx [sigi] [k2.key])
@@ -1885,22 +2053,23 @@ tokenSigningSpec =
     it "buildTokenTx writes the token prefix before the script of an output, and refuses it on Bitcoin" $ do
       let (_, public) = fixedKey 1
           coin = PayPKHash (keyHash public)
-          outputs = [(coin, 1000, Just someTokens), (coin, 2000, Nothing)]
+          outputs = [(coin, Satoshi 1000, Just someTokens), (coin, Satoshi 2000, Nothing)]
       tx <- either fail return (buildTokenTx @'Bch [coinAt 0] outputs)
       map (splitTokenData . (.script)) tx.outputs
         `shouldBe` [Right (Just someTokens, encodeSerial coin), Right (Nothing, encodeSerial coin)]
-      map (.value) tx.outputs `shouldBe` [1000, 2000]
-      buildTokenTx @'Bch [coinAt 0] [(coin, 1000, Nothing)] `shouldBe` Right (buildTx [coinAt 0] [(coin, 1000)])
+      map (.value) tx.outputs `shouldBe` [Satoshi 1000, Satoshi 2000]
+      buildTokenTx @'Bch [coinAt 0] [(coin, Satoshi 1000, Nothing)]
+        `shouldBe` Right (buildTx [coinAt 0] [(coin, Satoshi 1000)])
       buildTokenTx @'Btc [coinAt 0] outputs
         `shouldBe` Left "buildTokenTx: an output with tokens on a network without a fork id"
-      buildTokenTx @'Bch [coinAt 0] [(coin, 1000, Just someTokens {amount = 0, nft = Nothing})]
+      buildTokenTx @'Bch [coinAt 0] [(coin, Satoshi 1000, Just someTokens {amount = TokenAmount 0, nft = Nothing})]
         `shouldBe` Left "buildTokenTx: tokens that are not valid (validTokenData)"
   where
     -- 100 fungible tokens and a mutable NFT with a commitment of two bytes
     someTokens =
       TokenData
         { category = "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389",
-          amount = 100,
+          amount = TokenAmount 100,
           nft = Just NFToken {capability = MutableCapability, commitment = "\x01\x02"}
         }
 
@@ -1909,7 +2078,7 @@ genesisSpec =
   describe "Genesis coinbases" $ do
     it "genesisCoinbase builds a version 1 transaction with one null input and one output of 50 BTC" $ do
       let tx = genesisCoinbase "in" "out"
-      tx `shouldBe` Tx 1 [TxIn nullOutPoint "in" finalSequence] [TxOut 5000000000 "out"] [] noLockTime
+      tx `shouldBe` Tx 1 [TxIn nullOutPoint "in" finalSequence] [TxOut (Satoshi 5000000000) "out"] [] noLockTime
       nullOutPoint `shouldBe` OutPoint "0000000000000000000000000000000000000000000000000000000000000000" 0xffffffff
     it "the mainnet coinbase has the id of the genesis block's only transaction" $
       txHashToHex (txHash mainnetGenesisTx) `shouldBe` "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
@@ -1921,7 +2090,7 @@ genesisSpec =
 -- | The vectors of data/core_signed_txs.json: the kind of coin, the signed
 -- transaction in hex, and the output script in hex and the amount of the
 -- coin that each of its two inputs spends
-coreSignedVectors :: IO [(String, Text, Text, Word64)]
+coreSignedVectors :: IO [(String, Text, Text, Satoshi)]
 coreSignedVectors = readTestFileParser file "core_signed_txs.json"
   where
     file = withObject "file" $ \o -> o .: "vectors" >>= mapM vector
@@ -1951,7 +2120,7 @@ coreSignedSpec =
     it "refuses the 43 SegWit and Taproot spends of the file when the coin is given with one satoshi more" $ do
       vectors <- filter commitsToAmount <$> coreSignedVectors
       length vectors `shouldBe` 43
-      [kindOf v | v <- vectors, verdict (+ 1) v /= Right False] `shouldBe` []
+      [kindOf v | v <- vectors, verdict (\a -> Satoshi (a.get + 1)) v /= Right False] `shouldBe` []
 
 {- Inputs that no block can contain -}
 
@@ -1966,13 +2135,13 @@ consensusSpec =
         (k3, p3) = fixedKey 3
         (k4, _) = fixedKey 4
         op = coinAt 0
-        tx = buildTx [op] [(PayPKHash (keyHash p1), 90000)]
+        tx = buildTx [op] [(PayPKHash (keyHash p1), Satoshi 90000)]
         ms = PayMulSig [p1, p2, p3] 2
         msScript = either error id (encodeOutput ms)
         -- The digest that a signature of the bare and the pay-to-script-hash
         -- form signs, and the BIP 143 digest of the witness form
-        legacyDigest = either error id (txSigHash @'Btc tx msScript 100000 0 sigHashAll)
-        witnessDigest = either error id (txSigHashForkId @'Btc tx msScript 100000 0 sigHashAll)
+        legacyDigest = either error id (txSigHash @'Btc tx msScript (Satoshi 100000) 0 sigHashAll)
+        witnessDigest = either error id (txSigHashForkId @'Btc tx msScript (Satoshi 100000) 0 sigHashAll)
         sig digest k = TxSignature (signHash k.key digest) sigHashAll
         p2sh = either error id (toP2SH msScript)
         p2wsh = either error id (toP2WSH msScript)
@@ -1980,9 +2149,9 @@ consensusSpec =
         hashed items = withInputScript tx 0 (marshal btc (ScriptHashInput (SpendMulSig items) ms))
         inWitness items = withWitness tx [simpleInputStack btc (SpendMulSig items) <> [runPutS (serialize msScript)]]
         verdicts itemsOf =
-          ( verifyStdInput @'Btc (bare (itemsOf legacyDigest)) [(ms, 100000, Nothing, op)] 0,
-            verifyStdInput @'Btc (hashed (itemsOf legacyDigest)) [(p2sh, 100000, Nothing, op)] 0,
-            verifyStdInput @'Btc (inWitness (itemsOf witnessDigest)) [(p2wsh, 100000, Nothing, op)] 0
+          ( verifyStdInput @'Btc (bare (itemsOf legacyDigest)) [(ms, Satoshi 100000, Nothing, op)] 0,
+            verifyStdInput @'Btc (hashed (itemsOf legacyDigest)) [(p2sh, Satoshi 100000, Nothing, op)] 0,
+            verifyStdInput @'Btc (inWitness (itemsOf witnessDigest)) [(p2wsh, Satoshi 100000, Nothing, op)] 0
           )
 
     it "accepts a 2-of-3 multisig input with the signatures of two of its keys, in key order" $ do
@@ -2017,30 +2186,42 @@ consensusSpec =
     it "refuses a P2SH-P2WPKH input whose script pushes the program with OP_PUSHDATA1" $ do
       let h = keyHash p1
           coin = either error id (toP2SH =<< encodeOutput (PayWitnessPKHash h))
-          sigi = SigInput (PayWitnessPKHash h) 100000 Nothing op sigHashAll Nothing
+          sigi = SigInput (PayWitnessPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing
           program = B.pack [0x00, 0x14] <> runPutS (serialize h)
       signed <- either fail return (signNestedOn btc tx [sigi] [k1.key])
       signedIn : _ <- return signed.inputs
       signedIn.script `shouldBe` B.singleton 0x16 <> program
-      verifyStdInput @'Btc signed [(coin, 100000, Nothing, op)] 0 `shouldBe` True
-      verifyStdInput @'Btc (withInputScript signed 0 (B.pack [0x4c, 0x16] <> program)) [(coin, 100000, Nothing, op)] 0
+      verifyStdInput @'Btc signed [(coin, Satoshi 100000, Nothing, op)] 0 `shouldBe` True
+      verifyStdInput @'Btc
+        (withInputScript signed 0 (B.pack [0x4c, 0x16] <> program))
+        [(coin, Satoshi 100000, Nothing, op)]
+        0
         `shouldBe` False
 
     it "refuses a Taproot input that has an input script" $ do
       let so = either error id (taprootScriptOutput (TaprootOutput p1.point Nothing))
-      signed <- either fail return (signOn btc tx [SigInput so 100000 Nothing op sigHashDefault Nothing] [k1.key])
-      verifyStdInput @'Btc signed [(so, 100000, Nothing, op)] 0 `shouldBe` True
-      verifyStdInput @'Btc (withInputScript signed 0 "\x51") [(so, 100000, Nothing, op)] 0 `shouldBe` False
+      signed <-
+        either
+          fail
+          return
+          ( signOn
+              btc
+              tx
+              [SigInput so (Satoshi 100000) Nothing op sigHashDefault Nothing]
+              [k1.key]
+          )
+      verifyStdInput @'Btc signed [(so, Satoshi 100000, Nothing, op)] 0 `shouldBe` True
+      verifyStdInput @'Btc (withInputScript signed 0 "\x51") [(so, Satoshi 100000, Nothing, op)] 0 `shouldBe` False
 
     -- CheckTransaction of Bitcoin Core: bad-txns-inputs-duplicate
     it "refuses a transaction that lists the same outpoint twice" $ do
       let h = keyHash p1
-          twice = buildTx [op, op] [(PayPKHash h, 90000)]
-          sigi = SigInput (PayPKHash h) 100000 Nothing op sigHashAll Nothing
+          twice = buildTx [op, op] [(PayPKHash h, Satoshi 90000)]
+          sigi = SigInput (PayPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing
       signed <- either fail return (signOn btc twice [sigi, sigi] [k1.key])
       map (B.null . (.script)) signed.inputs `shouldBe` [False, False]
-      verifyStdTx @'Btc signed [(PayPKHash h, 100000, Nothing, op)] `shouldBe` False
-      verifyStdTx @'Btc signed [(PayPKHash h, 100000, Nothing, op), (PayPKHash h, 100000, Nothing, op)]
+      verifyStdTx @'Btc signed [(PayPKHash h, Satoshi 100000, Nothing, op)] `shouldBe` False
+      verifyStdTx @'Btc signed (replicate 2 (PayPKHash h, Satoshi 100000, Nothing, op))
         `shouldBe` False
 
     it "refuses a transaction with no inputs and no outputs" $
@@ -2048,22 +2229,23 @@ consensusSpec =
 
     it "accepts outputs that spend exactly what the coins hold, and refuses one satoshi more" $ do
       let h = keyHash p1
-          sigi = SigInput (PayPKHash h) 100000 Nothing op sigHashAll Nothing
-          exact = buildTx [op] [(PayPKHash h, 100000)]
-          over = buildTx [op] [(PayPKHash h, 100001)]
+          sigi = SigInput (PayPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing
+          exact = buildTx [op] [(PayPKHash h, Satoshi 100000)]
+          over = buildTx [op] [(PayPKHash h, Satoshi 100001)]
       signedExact <- either fail return (signOn btc exact [sigi] [k1.key])
       signedOver <- either fail return (signOn btc over [sigi] [k1.key])
-      verifyStdTx @'Btc signedExact [(PayPKHash h, 100000, Nothing, op)] `shouldBe` True
-      verifyStdTx @'Btc signedOver [(PayPKHash h, 100000, Nothing, op)] `shouldBe` False
+      verifyStdTx @'Btc signedExact [(PayPKHash h, Satoshi 100000, Nothing, op)] `shouldBe` True
+      verifyStdTx @'Btc signedOver [(PayPKHash h, Satoshi 100000, Nothing, op)] `shouldBe` False
 
     -- Bitcoin Cash has no SegWit, so a witness program is no template there
     it "refuses a witness spend on a network without SegWit" $ do
       let h = keyHash p1
           forkId = setForkIdFlag sigHashAll
           code = either error id (encodeOutput (PayPKHash h))
-          digest = either error id (txSigHashForkId @'Bch tx code 100000 0 forkId)
+          digest = either error id (txSigHashForkId @'Bch tx code (Satoshi 100000) 0 forkId)
           stack = [encodeTxSig bch (TxSignature (signHash k1.key digest) forkId), encodeSerial p1]
-      verifyStdInput @'Bch (withWitness tx [stack]) [(PayWitnessPKHash h, 100000, Nothing, op)] 0 `shouldBe` False
+      verifyStdInput @'Bch (withWitness tx [stack]) [(PayWitnessPKHash h, Satoshi 100000, Nothing, op)] 0
+        `shouldBe` False
 
 {- A coin spent with a key or a script that is not its own -}
 
@@ -2077,10 +2259,10 @@ thiefSpec =
         h1 = keyHash p1
         h2 = keyHash p2
         op = coinAt 0
-        tx = buildTx [op] [(PayPKHash h1, 90000)]
+        tx = buildTx [op] [(PayPKHash h1, Satoshi 90000)]
         script = either error id . encodeOutput
-        legacy code = either error id (txSigHash @'Btc tx (script code) 100000 0 sigHashAll)
-        bip143 code = either error id (txSigHashForkId @'Btc tx (script code) 100000 0 sigHashAll)
+        legacy code = either error id (txSigHash @'Btc tx (script code) (Satoshi 100000) 0 sigHashAll)
+        bip143 code = either error id (txSigHashForkId @'Btc tx (script code) (Satoshi 100000) 0 sigHashAll)
         sig digest k = TxSignature (signHash k.key digest) sigHashAll
         owner sigi = either error id (signOn btc tx [sigi] [k1.key])
         ownerNested sigi = either error id (signNestedOn btc tx [sigi] [k1.key])
@@ -2088,26 +2270,32 @@ thiefSpec =
     it "refuses a P2PKH coin spent with another key" $ do
       let coin = PayPKHash h1
           thief = withInputScript tx 0 (marshal btc (RegularInput (SpendPKHash (sig (legacy coin) k2) p2)))
-      verifyStdInput @'Btc (owner (SigInput coin 100000 Nothing op sigHashAll Nothing)) [(coin, 100000, Nothing, op)] 0
+      verifyStdInput @'Btc
+        (owner (SigInput coin (Satoshi 100000) Nothing op sigHashAll Nothing))
+        [(coin, Satoshi 100000, Nothing, op)]
+        0
         `shouldBe` True
-      verifyStdInput @'Btc thief [(coin, 100000, Nothing, op)] 0 `shouldBe` False
+      verifyStdInput @'Btc thief [(coin, Satoshi 100000, Nothing, op)] 0 `shouldBe` False
 
     it "refuses a P2SH coin spent with another redeem script" $ do
       let coin = either error id (toP2SH (script (PayPK p1)))
           thief = withInputScript tx 0 (marshal btc (ScriptHashInput (SpendPK (sig (legacy (PayPK p2)) k2)) (PayPK p2)))
       verifyStdInput @'Btc
-        (owner (SigInput coin 100000 Nothing op sigHashAll (Just (PayPK p1))))
-        [(coin, 100000, Nothing, op)]
+        (owner (SigInput coin (Satoshi 100000) Nothing op sigHashAll (Just (PayPK p1))))
+        [(coin, Satoshi 100000, Nothing, op)]
         0
         `shouldBe` True
-      verifyStdInput @'Btc thief [(coin, 100000, Nothing, op)] 0 `shouldBe` False
+      verifyStdInput @'Btc thief [(coin, Satoshi 100000, Nothing, op)] 0 `shouldBe` False
 
     it "refuses a P2WPKH coin spent with another key" $ do
       let coin = PayWitnessPKHash h1
           thief = withWitness tx [[encodeTxSig btc (sig (bip143 (PayPKHash h1)) k2), encodeSerial p2]]
-      verifyStdInput @'Btc (owner (SigInput coin 100000 Nothing op sigHashAll Nothing)) [(coin, 100000, Nothing, op)] 0
+      verifyStdInput @'Btc
+        (owner (SigInput coin (Satoshi 100000) Nothing op sigHashAll Nothing))
+        [(coin, Satoshi 100000, Nothing, op)]
+        0
         `shouldBe` True
-      verifyStdInput @'Btc thief [(coin, 100000, Nothing, op)] 0 `shouldBe` False
+      verifyStdInput @'Btc thief [(coin, Satoshi 100000, Nothing, op)] 0 `shouldBe` False
 
     it "refuses a P2WSH coin spent with another witness script" $ do
       let own = PayMulSig [p1] 1
@@ -2115,11 +2303,11 @@ thiefSpec =
           coin = either error id (toP2WSH (script own))
           thief = withWitness tx [["", encodeTxSig btc (sig (bip143 other) k2), runPutS (serialize (script other))]]
       verifyStdInput @'Btc
-        (owner (SigInput coin 100000 Nothing op sigHashAll (Just own)))
-        [(coin, 100000, Nothing, op)]
+        (owner (SigInput coin (Satoshi 100000) Nothing op sigHashAll (Just own)))
+        [(coin, Satoshi 100000, Nothing, op)]
         0
         `shouldBe` True
-      verifyStdInput @'Btc thief [(coin, 100000, Nothing, op)] 0 `shouldBe` False
+      verifyStdInput @'Btc thief [(coin, Satoshi 100000, Nothing, op)] 0 `shouldBe` False
 
     it "refuses a P2SH-P2WPKH coin spent with the program of another key" $ do
       let coin = either error id (toP2SH (script (PayWitnessPKHash h1)))
@@ -2128,11 +2316,11 @@ thiefSpec =
               (withInputScript tx 0 (marshal btc (NestedWitnessInput (PayWitnessPKHash h2))))
               [[encodeTxSig btc (sig (bip143 (PayPKHash h2)) k2), encodeSerial p2]]
       verifyStdInput @'Btc
-        (ownerNested (SigInput (PayWitnessPKHash h1) 100000 Nothing op sigHashAll Nothing))
-        [(coin, 100000, Nothing, op)]
+        (ownerNested (SigInput (PayWitnessPKHash h1) (Satoshi 100000) Nothing op sigHashAll Nothing))
+        [(coin, Satoshi 100000, Nothing, op)]
         0
         `shouldBe` True
-      verifyStdInput @'Btc thief [(coin, 100000, Nothing, op)] 0 `shouldBe` False
+      verifyStdInput @'Btc thief [(coin, Satoshi 100000, Nothing, op)] 0 `shouldBe` False
 
 {- What the signer refuses -}
 
@@ -2145,8 +2333,8 @@ signerSpec =
         h1 = keyHash p1
         op = coinAt 0
         -- Two outputs, so that SIGHASH_SINGLE has one at the index of the input
-        tx = buildTx [op] [(PayPKHash h1, 50000), (PayPKHash h1, 40000)]
-        signWith net coin sh = signOn net tx [SigInput coin 100000 Nothing op sh Nothing] [k1.key]
+        tx = buildTx [op] [(PayPKHash h1, Satoshi 50000), (PayPKHash h1, Satoshi 40000)]
+        signWith net coin sh = signOn net tx [SigInput coin (Satoshi 100000) Nothing op sh Nothing] [k1.key]
 
     it "signs the six hash types that a node accepts" $
       forM_ [0x01, 0x02, 0x03, 0x81, 0x82, 0x83] $ \sh -> do
@@ -2188,7 +2376,7 @@ signerSpec =
       let rdm = PayMulSig [snd (fixedKey n) | n <- [1 .. 16]] 1
           -- OP_1, 16 keys of 34 bytes with their push, OP_16, OP_CHECKMULTISIG: 547 bytes
           h = addressHash (runPutS (serialize (either error id (encodeOutput rdm))))
-      signOn btc tx [SigInput (PayScriptHash h) 100000 Nothing op sigHashAll (Just rdm)] [k1.key]
+      signOn btc tx [SigInput (PayScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just rdm)] [k1.key]
         `shouldBe` Left "The redeem script is 547 bytes long, and a pay-to-script-hash redeem script can have at most 520"
 
     it "refuses a redeem script over 520 bytes on Bitcoin Cash too, where nodes accept more" $ do
@@ -2196,7 +2384,7 @@ signerSpec =
       -- May 2025. The library keeps the limit of Bitcoin on every network.
       let rdm = PayMulSig [snd (fixedKey n) | n <- [1 .. 16]] 1
           h = addressHash (runPutS (serialize (either error id (encodeOutput rdm))))
-      signOn bch tx [SigInput (PayScriptHash h) 100000 Nothing op sigHashAll (Just rdm)] [k1.key]
+      signOn bch tx [SigInput (PayScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just rdm)] [k1.key]
         `shouldBe` Left
           "The redeem script is 547 bytes long, \
           \and a pay-to-script-hash redeem script can have at most 520"
@@ -2205,20 +2393,45 @@ signerSpec =
       let rdm = DataCarrier [B.replicate 10000 0]
           -- OP_RETURN, OP_PUSHDATA2 with its two length bytes, 10000 bytes: 10004
           h = sha256 (runPutS (serialize (either error id (encodeOutput rdm))))
-      makeSignature @'Btc tx 0 (SigInput (PayWitnessScriptHash h) 100000 Nothing op sigHashAll (Just rdm)) k1
+          sigi = SigInput (PayWitnessScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just rdm)
+      makeSignature @'Btc tx 0 sigi k1
         `shouldBe` Left "The witness script is 10004 bytes long, and a pay-to-witness-script-hash witness script can have at most 10000"
 
     it "refuses a redeem script or a witness script that does not hash to the coin, and a coin without its script" $ do
       let other = "0000000000000000000000000000000000000000" :: Hash160
           other32 = "0000000000000000000000000000000000000000000000000000000000000000" :: Hash256
           rdm = PayPK p1
-      makeSignature @'Btc tx 0 (SigInput (PayScriptHash other) 100000 Nothing op sigHashAll (Just rdm)) k1
+      makeSignature @'Btc tx 0 (SigInput (PayScriptHash other) (Satoshi 100000) Nothing op sigHashAll (Just rdm)) k1
         `shouldBe` Left "makeSignature: the redeem script does not hash to the coin"
-      makeSignature @'Btc tx 0 (SigInput (PayWitnessScriptHash other32) 100000 Nothing op sigHashAll (Just rdm)) k1
+      makeSignature @'Btc
+        tx
+        0
+        ( SigInput
+            (PayWitnessScriptHash other32)
+            (Satoshi 100000)
+            Nothing
+            op
+            sigHashAll
+            ( Just
+                rdm
+            )
+        )
+        k1
         `shouldBe` Left "makeSignature: the witness script does not hash to the coin"
-      makeSignature @'Btc tx 0 (SigInput (PayScriptHash other) 100000 Nothing op sigHashAll Nothing) k1
+      makeSignature @'Btc tx 0 (SigInput (PayScriptHash other) (Satoshi 100000) Nothing op sigHashAll Nothing) k1
         `shouldBe` Left "makeSignature: a pay-to-script-hash coin needs its redeem script"
-      makeSignature @'Btc tx 0 (SigInput (PayWitnessScriptHash other32) 100000 Nothing op sigHashAll Nothing) k1
+      makeSignature @'Btc
+        tx
+        0
+        ( SigInput
+            (PayWitnessScriptHash other32)
+            (Satoshi 100000)
+            Nothing
+            op
+            sigHashAll
+            Nothing
+        )
+        k1
         `shouldBe` Left "makeSignature: a pay-to-witness-script-hash coin needs its witness script"
 
     -- SCRIPT_VERIFY_WITNESS_PUBKEYTYPE of Bitcoin Core: no node relays a
@@ -2227,16 +2440,18 @@ signerSpec =
       let hu = keyHash p1u
           refusal = Left "sigKeys: a SegWit input is signed with a compressed key only, and this coin pays to an uncompressed key"
           wsh rdm = PayWitnessScriptHash (sha256 (runPutS (serialize (either error id (encodeOutput rdm)))))
-      signOn btc tx [SigInput (PayWitnessPKHash hu) 100000 Nothing op sigHashAll Nothing] [k1.key] `shouldBe` refusal
-      signNestedOn btc tx [SigInput (PayWitnessPKHash hu) 100000 Nothing op sigHashAll Nothing] [k1.key]
+      signOn btc tx [SigInput (PayWitnessPKHash hu) (Satoshi 100000) Nothing op sigHashAll Nothing] [k1.key]
         `shouldBe` refusal
-      signOn btc tx [SigInput (wsh (PayPK p1u)) 100000 Nothing op sigHashAll (Just (PayPK p1u))] [k1.key]
+      signNestedOn btc tx [SigInput (PayWitnessPKHash hu) (Satoshi 100000) Nothing op sigHashAll Nothing] [k1.key]
+        `shouldBe` refusal
+      signOn btc tx [SigInput (wsh (PayPK p1u)) (Satoshi 100000) Nothing op sigHashAll (Just (PayPK p1u))] [k1.key]
         `shouldBe` refusal
       let multisig = PayMulSig [p1u] 1
-      signOn btc tx [SigInput (wsh multisig) 100000 Nothing op sigHashAll (Just multisig)] [k1.key]
+      signOn btc tx [SigInput (wsh multisig) (Satoshi 100000) Nothing op sigHashAll (Just multisig)] [k1.key]
         `shouldBe` refusal
       -- The same key signs a legacy coin in its uncompressed form
-      signOn btc tx [SigInput (PayPKHash hu) 100000 Nothing op sigHashAll Nothing] [k1.key] `shouldSatisfy` isRight
+      signOn btc tx [SigInput (PayPKHash hu) (Satoshi 100000) Nothing op sigHashAll Nothing] [k1.key]
+        `shouldSatisfy` isRight
 
     -- A block accepts such a spend, so one who knows what it does can still
     -- make it, with the key in the form to use. Nodes do not relay it, so
@@ -2244,43 +2459,47 @@ signerSpec =
     -- the same input is forged.
     it "signInput signs a SegWit coin with the uncompressed key it is given" $ do
       let hu = keyHash p1u
-          sigi = SigInput (PayWitnessPKHash hu) 100000 Nothing op sigHashAll Nothing
-          coinOf = [Just (TxOut 100000 (encodeSerial (PayWitnessPKHash hu)))]
-          paysLess = signed' {C.outputs = [TxOut (o.value - 1) o.script | o <- signed'.outputs]} :: Tx 'Btc
+          sigi = SigInput (PayWitnessPKHash hu) (Satoshi 100000) Nothing op sigHashAll Nothing
+          coinOf = [Just (TxOut (Satoshi 100000) (encodeSerial (PayWitnessPKHash hu)))]
+          paysLess =
+            signed' {C.outputs = [TxOut (Satoshi (o.value.get - 1)) o.script | o <- signed'.outputs]} ::
+              Tx
+                'Btc
           signed' = either error id (signInput @'Btc tx 0 sigi k1u)
       map (map B.length) signed'.witness `shouldSatisfy` (\w -> map (drop 1) w == [[65]])
-      verifyStdInput @'Btc signed' [(PayWitnessPKHash hu, 100000, Nothing, op)] 0 `shouldBe` False
+      verifyStdInput @'Btc signed' [(PayWitnessPKHash hu, Satoshi 100000, Nothing, op)] 0 `shouldBe` False
       judgeInputs @'Btc signed' coinOf `shouldBe` [InputUndecided]
       judgeInputs @'Btc paysLess coinOf `shouldBe` [InputForged]
 
     it "refuses to sign a SegWit or a Taproot coin on a network without SegWit" $ do
       let so = either error id (taprootScriptOutput (TaprootOutput p1.point Nothing))
       signWith bch (PayWitnessPKHash h1) sigHashAll `shouldBe` Left "makeSignature: this network has no SegWit"
-      signOn bch tx [SigInput so 100000 Nothing op sigHashDefault Nothing] [k1.key]
+      signOn bch tx [SigInput so (Satoshi 100000) Nothing op sigHashDefault Nothing] [k1.key]
         `shouldBe` Left "signTx: this network has no Taproot"
 
     it "signInput refuses a key that is not a key of the coin" $ do
-      signInput @'Btc tx 0 (SigInput (PayPKHash h1) 100000 Nothing op sigHashAll Nothing) k2
+      signInput @'Btc tx 0 (SigInput (PayPKHash h1) (Satoshi 100000) Nothing op sigHashAll Nothing) k2
         `shouldBe` Left "signInput: the key is not a key of the coin"
-      signInput @'Btc tx 0 (SigInput (PayWitnessPKHash h1) 100000 Nothing op sigHashAll Nothing) k2
+      signInput @'Btc tx 0 (SigInput (PayWitnessPKHash h1) (Satoshi 100000) Nothing op sigHashAll Nothing) k2
         `shouldBe` Left "signInput: the key is not a key of the coin"
-      signInput @'Btc tx 0 (SigInput (PayMulSig [p1] 1) 100000 Nothing op sigHashAll Nothing) k2
+      signInput @'Btc tx 0 (SigInput (PayMulSig [p1] 1) (Satoshi 100000) Nothing op sigHashAll Nothing) k2
         `shouldBe` Left "signInput: the key is not a key of the coin"
-      signInput @'Btc tx 0 (SigInput (PayPKHash h1) 100000 Nothing op sigHashAll Nothing) k1 `shouldSatisfy` isRight
+      signInput @'Btc tx 0 (SigInput (PayPKHash h1) (Satoshi 100000) Nothing op sigHashAll Nothing) k1
+        `shouldSatisfy` isRight
 
     it "signTaprootInput refuses a key that is not the key of the output, and an output that is not Taproot" $ do
       let so = either error id (taprootScriptOutput (TaprootOutput p1.point Nothing))
-          spent = [TxOut 100000 (encodeSerial so)]
+          spent = [TxOut (Satoshi 100000) (encodeSerial so)]
           tweaked = fromJust (taprootOutputSecKey k1.key Nothing)
       -- The internal key is not the key of the output: its tweak is
       signTaprootInput tx spent 0 sigHashDefault k1.key `shouldBe` Left "signTaprootInput: the key is not the key of the output"
       signTaprootInput tx spent 0 sigHashDefault tweaked `shouldSatisfy` isRight
-      signTaprootInput tx [TxOut 100000 (encodeSerial (PayWitnessPKHash h1))] 0 sigHashDefault tweaked
+      signTaprootInput tx [TxOut (Satoshi 100000) (encodeSerial (PayWitnessPKHash h1))] 0 sigHashDefault tweaked
         `shouldBe` Left "signTaprootInput: the output spent is not a Taproot output"
 
     it "signs a legacy input without a change of the witness list of the transaction" $ do
-      let two = buildTx [op, coinAt 1] [(PayPKHash h1, 90000)]
-          sigi = SigInput (PayPKHash h1) 100000 Nothing (coinAt 1) sigHashAll Nothing
+      let two = buildTx [op, coinAt 1] [(PayPKHash h1, Satoshi 90000)]
+          sigi = SigInput (PayPKHash h1) (Satoshi 100000) Nothing (coinAt 1) sigHashAll Nothing
       -- A transaction without witness stays without
       fmap (.witness) (signInput @'Btc two 1 sigi k1) `shouldBe` Right []
       fmap (.witness) (signOn btc two [sigi] [k1.key]) `shouldBe` Right []
@@ -2289,12 +2508,16 @@ signerSpec =
       fmap (.witness) (signOn btc (withWitness two [[]]) [sigi] [k1.key]) `shouldBe` Right [[]]
 
     it "refuses to sign a SegWit input of a transaction whose witness list does not match its inputs" $ do
-      let two = buildTx [op, coinAt 1] [(PayPKHash h1, 90000)]
-          sigi = SigInput (PayWitnessPKHash h1) 100000 Nothing (coinAt 1) sigHashAll Nothing
+      let two = buildTx [op, coinAt 1] [(PayPKHash h1, Satoshi 90000)]
+          sigi = SigInput (PayWitnessPKHash h1) (Satoshi 100000) Nothing (coinAt 1) sigHashAll Nothing
           ms = PayMulSig [p1] 1
           wsh = either error id (toP2WSH =<< encodeOutput ms)
       signOn btc (withWitness two [[]]) [sigi] [k1.key] `shouldBe` Left "Invalid number of witness stacks"
-      signOn btc (withWitness two [[]]) [SigInput wsh 100000 Nothing (coinAt 1) sigHashAll (Just ms)] [k1.key]
+      signOn
+        btc
+        (withWitness two [[]])
+        [SigInput wsh (Satoshi 100000) Nothing (coinAt 1) sigHashAll (Just ms)]
+        [k1.key]
         `shouldBe` Left "Invalid number of witness stacks"
       signOn btc two [sigi] [k1.key] `shouldSatisfy` isRight
 
