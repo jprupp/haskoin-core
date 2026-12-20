@@ -752,7 +752,8 @@ legacyAddress version hash =
 -- | HASH160 of a public key in its serialized form, compressed or not as
 -- the key says: the hash of a pay-to-public-key-hash address
 -- ('pubKeyAddr'), and for a compressed key of its P2WPKH and nested
--- P2SH-P2WPKH addresses. For an extended key, @xPubKeyHash@ of
+-- P2SH-P2WPKH addresses ('fromCompressed' gives the t'PublicKey' of a
+-- t'CompressedKey'). For an extended key, @xPubKeyHash@ of
 -- "Haskoin.Crypto.Keys.Extended".
 pubKeyHash :: PublicKey -> Hash160
 pubKeyHash = addressHash . encodeSerial
@@ -762,22 +763,19 @@ pubKeyAddr :: PublicKey -> Address n
 pubKeyAddr = p2pkhAddr . pubKeyHash
 
 -- | Obtain a SegWit pay-to-witness-public-key-hash (P2WPKH) address from a
--- public key. Returns 'Nothing' for an uncompressed key. BIP-143 makes witness
--- spends with uncompressed keys non-standard, so coins sent to such an address
--- could not be spent through the normal network.
-pubKeyWitnessAddr :: (ChainOf n ~ 'Bitcoin) => PublicKey -> Maybe (Address n)
-pubKeyWitnessAddr pk = do
-  guard pk.compress
-  return . p2wpkhAddr $ pubKeyHash pk
+-- compressed public key. The key is a t'CompressedKey', so the address of
+-- an uncompressed key cannot be built: BIP 143 makes witness spends with
+-- uncompressed keys non-standard, so coins sent to such an address could
+-- not be spent through the normal network. 'toCompressed' gives the key of
+-- a t'PublicKey' whose flag is run-time data, or 'Nothing'.
+pubKeyWitnessAddr :: (ChainOf n ~ 'Bitcoin) => CompressedKey -> Address n
+pubKeyWitnessAddr = p2wpkhAddr . pubKeyHash . fromCompressed
 
--- | Obtain a backwards-compatible SegWit P2SH-P2WPKH address from a public key.
--- Returns 'Nothing' for an uncompressed key, for the same reason as
--- 'pubKeyWitnessAddr'. Bitcoin only, for the reason that 'p2shP2wpkhAddr'
--- gives.
-pubKeyCompatWitnessAddr :: (ChainOf n ~ 'Bitcoin) => PublicKey -> Maybe (Address n)
-pubKeyCompatWitnessAddr pk = do
-  guard pk.compress
-  return $ p2shP2wpkhAddr (pubKeyHash pk)
+-- | Obtain a backwards-compatible SegWit P2SH-P2WPKH address from a
+-- compressed public key, for the same reason as 'pubKeyWitnessAddr'.
+-- Bitcoin only, for the reason that 'p2shP2wpkhAddr' gives.
+pubKeyCompatWitnessAddr :: (ChainOf n ~ 'Bitcoin) => CompressedKey -> Address n
+pubKeyCompatWitnessAddr = p2shP2wpkhAddr . pubKeyHash . fromCompressed
 
 -- | Obtain a standard pay-to-public-key-hash (P2PKH) address from a 'Hash160'.
 p2pkhAddr :: Hash160 -> Address n

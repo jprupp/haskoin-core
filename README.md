@@ -358,6 +358,10 @@ print (toWif btc private)
 print (addrToText @'Btc (pubKeyAddr public))
 -- => "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
 
+-- A SegWit address takes a CompressedKey: toCompressed refuses an uncompressed key.
+print (addrToText @'Btc . pubKeyWitnessAddr <$> toCompressed public)
+-- => Just "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+
 -- Sign and verify a hash.
 let digest = doubleSHA256 bytes
     signature = signHash secret digest
