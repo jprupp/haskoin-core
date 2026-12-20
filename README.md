@@ -805,7 +805,7 @@ Bugs in code that handles keys can lose money. Try your program on regtest or a
 test network before you use it on mainnet.
 
 - **Randomness.** Create keys and mnemonics with a cryptographic source, such as
-  `getEntropy` from the entropy package. Never use `System.Random`.
+  `getRandomBytes` of `Crypto.Random` in crypton. Never use `System.Random`.
 - **Secrets in logs.** `PrivateKey` and `XPrvKey` show as `<redacted>` and have no
   `Read` instance. `toWif` and `xPrvExport` write a key out on purpose. A bare
   `SecKey`, such as the `key` field of a `PrivateKey`, shows as `SecKey <redacted>` too. The

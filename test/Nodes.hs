@@ -75,10 +75,9 @@ import Control.Monad (unless)
 import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Lens (key)
-import Data.Base64.Types (extractBase64)
+import Data.ByteArray.Encoding (Base (Base64), convertToBase)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Base64 (encodeBase64')
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
 import Data.List (isInfixOf)
@@ -475,7 +474,7 @@ call node path method params = do
     payload =
       BL.toStrict . encode $
         object ["jsonrpc" .= ("1.0" :: Text), "id" .= ("test" :: Text), "method" .= method, "params" .= params]
-    authorization = "Basic " <> extractBase64 (encodeBase64' ("test:" <> C.pack node.secret))
+    authorization = "Basic " <> convertToBase Base64 ("test:" <> C.pack node.secret)
     request =
       mconcat
         [ "POST " <> encodeUtf8 path <> " HTTP/1.1\r\n",
