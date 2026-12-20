@@ -138,8 +138,10 @@ This program turns a mnemonic into the first receiving address of a BIP-84
 wallet.
 
 ```haskell
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 
 module Main (main) where
 
@@ -160,12 +162,12 @@ main = do
   -- The remaining steps only need the public key.
   receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
   (address, _publicKey) <- either fail pure (deriveWitnessAddr receiving (idx 0))
-  print (addrToText btc address)
-  -- => Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+  print (addrToText @'Btc address)
+  -- => "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 ```
 
-The address is the one that [BIP-84](https://github.com/bitcoin/bips/blob/master/bip-0084.mediawiki)
-publishes for this mnemonic.
+`@'Btc` names the network: Bitcoin mainnet (see [Networks](#networks)). The address is the one that
+[BIP-84](https://github.com/bitcoin/bips/blob/master/bip-0084.mediawiki) publishes for this mnemonic.
 
 ## Concepts
 
@@ -182,24 +184,53 @@ nothing to create or pass around.
 
 ### Networks
 
-A `Network` is a record of the parameters of one chain. Functions that depend on
-the chain take one as their first argument.
+The network is a type. Each chain is a constructor of `Net`, which you write with `DataKinds`, as `'Btc`. A type that
+depends on the chain carries it: `Address 'Btc`, `Tx 'Bch`, `Block 'BtcTest4`. An address of Bitcoin Cash does not
+fit where one of Bitcoin is expected, and the compiler says so.
 
-| Value        | Chain                 | Name for `netByName` |
-| ------------ | --------------------- | -------------------- |
-| `btc`        | Bitcoin mainnet       | `btc`                |
-| `btcTest`    | Bitcoin testnet3      | `btctest`            |
-| `btcTest4`   | Bitcoin testnet4      | `btctest4`           |
-| `btcRegTest` | Bitcoin regtest       | `btcreg`             |
-| `bch`        | Bitcoin Cash mainnet  | `bch`                |
-| `bchTest3`   | Bitcoin Cash testnet3 | `bchtest3`           |
-| `bchTest4`   | Bitcoin Cash testnet4 | `bchtest4`           |
-| `bchChip`    | Bitcoin Cash chipnet  | `bchchip`            |
-| `bchRegTest` | Bitcoin Cash regtest  | `bchreg`             |
+| Type          | Chain                 | Name for `netByName` | Record       |
+| ------------- | --------------------- | -------------------- | ------------ |
+| `'Btc`        | Bitcoin mainnet       | `btc`                | `btc`        |
+| `'BtcTest`    | Bitcoin testnet3      | `btctest`            | `btcTest`    |
+| `'BtcTest4`   | Bitcoin testnet4      | `btctest4`           | `btcTest4`   |
+| `'BtcRegTest` | Bitcoin regtest       | `btcreg`             | `btcRegTest` |
+| `'Bch`        | Bitcoin Cash mainnet  | `bch`                | `bch`        |
+| `'BchTest3`   | Bitcoin Cash testnet3 | `bchtest3`           | `bchTest3`   |
+| `'BchTest4`   | Bitcoin Cash testnet4 | `bchtest4`           | `bchTest4`   |
+| `'BchChip`    | Bitcoin Cash chipnet  | `bchchip`            | `bchChip`    |
+| `'BchRegTest` | Bitcoin Cash regtest  | `bchreg`             | `bchRegTest` |
 
-`btcTest`, Bitcoin testnet3, is deprecated: using it gives a warning when you compile. Bitcoin Core has deprecated
-it in favour of testnet4, and will remove it. Use `btcTest4` instead. `btcTest` is still in `allNets` and
-`netByName` finds it; a later major version will remove it. `bchTest3` is not deprecated.
+A function that needs what the chain decides (the prefixes of addresses, SegWit, the fork id) has the constraint
+`KnownNetwork n`. It takes no network argument: you choose `n` with a type application, as in
+`textToAddr @'Btc text`, or by the type of a value you pass it, such as a `Tx 'Btc`. `addrToText` therefore always gives
+a text. A function that makes a SegWit address, such as `xPubWitnessAddr`, needs a chain with SegWit, and does not
+compile for `'Bch`.
+
+A `Network n` is a record of the parameters of one chain. `network @'Btc` gives it, and so does a value such as `btc`.
+You can read it and cannot change it (see [Record fields](#record-fields)); the one setting is
+`setFasterBlocksTime`, for a test network of Bitcoin Cash. Only a few functions take the record as an argument: those
+that read `fasterBlocksTime` (see [Blocks and headers](#blocks-and-headers)), and the ones that encode keys and
+signatures (see [Serialization](#serialization)). A function whose type names `n` nowhere else takes a `proxy n`
+instead, and then `btc` or `bch` works as the argument.
+
+To choose the network at run time, from a flag or a file, look it up by name and open it once, at the top of the
+program. The code inside `withNetwork` works for any network, and has its `KnownNetwork n`:
+
+```haskell
+-- The name and the CashAddr prefix of a network read from a string.
+some <- maybe (fail "unknown network") pure (netByName "bchtest4")
+withNetwork some $ \(net :: Network n) -> do
+  print (net.name, net.cashAddrPrefix)
+  -- => ("bchtest4",Just "bchtest")
+  print (fmap addrToText (textToAddr @n "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"))
+  -- => Nothing
+```
+
+This example needs `ScopedTypeVariables` and `TypeApplications`, which GHC2021 turns on.
+
+`'BtcTest`, Bitcoin testnet3, is deprecated: the value `btcTest` gives a warning when you compile. Bitcoin Core has
+deprecated it in favour of testnet4, and will remove it. Use `'BtcTest4` instead. `'BtcTest` is still in `allNets` and
+`netByName` finds it; a later major version will remove it. `'BchTest3` is not deprecated.
 
 The constants of each network are those of the reference node: Bitcoin Core
 32.1 for Bitcoin and Bitcoin Cash Node 29.2.0 for Bitcoin Cash, which the field
@@ -210,7 +241,7 @@ chain, such as proof of work or activation heights: those are the node's. The
 exception is `fasterBlocksTime`, the median time past from which the blocks of
 Bitcoin Cash are one minute apart (May 2027), since it changes the subsidy that
 a program reading the chain states: see [Blocks and headers](#blocks-and-headers).
-`bchChip` shares the genesis block and the magic of `bchTest4`, so neither tells the two apart:
+`'BchChip` shares the genesis block and the magic of `'BchTest4`, so neither tells the two apart:
 ask a node which chain it runs.
 
 ### Record fields
@@ -223,6 +254,10 @@ print (btc.name, btc.bip44Coin)
 -- => ("btc",0)
 print (map (.value) btc.genesisTx.outputs)
 -- => [5000000000]
+
+-- The record of a network named by its type.
+print ((network :: Network 'Bch).bip44Coin)
+-- => 145
 ```
 
 Many records share field names. `Tx` and `Psbt` both have `inputs`, for example.
@@ -258,9 +293,9 @@ Most types have `Serial` instances, from the
 `Serialize` instances, and `ToJSON` and `FromJSON` instances for JSON. Public
 keys, signatures and output scripts are among them. A type that carries its
 network in its type, such as `Address n`, has those instances for every
-`KnownNetwork n`. The encoding of some other types depends on the network, so
+`KnownNetwork n`. The encoding of some other types depends on the network but does not carry it in the type, so
 they have `Marshal` or `MarshalJSON` instances instead, which take the
-`Network` as their first argument. `XPrvKey`, `XPubKey`, `PrivateKey`,
+`Network n` as their first argument. `XPrvKey`, `XPubKey`, `PrivateKey`,
 `TxSignature` and `ScriptInput` are those.
 
 | Task                | Encode                     | Decode                       |
@@ -295,7 +330,8 @@ straight in. The serialized bytes keep the internal order.
 
 The examples below are fragments of `main` in the [Quick start](#quick-start) program, after the line that makes
 `master`. Paste one in place of the end of `main` to run it. If an example starts with `import` lines, add them to the
-top of the file. A `-- =>` comment shows what the line above it prints. Some examples need
+top of the file. A `-- =>` comment shows what the line above it prints. The Quick start turns on `DataKinds` and
+`TypeApplications`, which the examples use for the network. Some examples need
 `{-# LANGUAGE DuplicateRecordFields #-}`, which lets them build a record by its fields when another record with a
 field of the same name is in scope, and `import Data.Bytes.Put (runPutS)` with `import Data.Bytes.Serial (serialize)`.
 
@@ -319,8 +355,8 @@ print private
 -- => PrivateKey {key = <redacted>, compress = True}
 print (toWif btc private)
 -- => "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
-print (addrToText btc (pubKeyAddr public))
--- => Just "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
+print (addrToText @'Btc (pubKeyAddr public))
+-- => "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
 
 -- Sign and verify a hash.
 let digest = doubleSHA256 bytes
@@ -352,8 +388,8 @@ print (xPubExport btc accountPub)
 -- The account's public key derives all its receiving addresses.
 receiving <- either fail pure (derivePubPath ("m/0" :: SoftPath) accountPub)
 addresses <- either fail pure (map (\(address, _, _) -> address) <$> deriveWitnessAddrs receiving (idx 0))
-print (map (addrToText btc) (take 2 addresses))
--- => [Just "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",Just "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"]
+print (map (addrToText @'Btc) (take 2 addresses))
+-- => ["bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu","bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"]
 ```
 
 Pick the address function that matches the wallet standard:
@@ -366,8 +402,9 @@ Pick the address function that matches the wallet standard:
 | BIP-86   | Taproot               | `m/86'/0'/0'` | `deriveTaprootAddr`       | `deriveTaprootAddrs`       |
 
 A list of addresses runs from the index given to the last, 2^31 - 1, and
-ends there: take the prefix you need. The two functions of BIP-49 take the network
-first, and return `Left` on a network without SegWit. The two functions of BIP-86 give the
+ends there: take the prefix you need. The two functions of BIP-49 take
+the network from the type (`deriveCompatWitnessAddr @'Bch` gives `Left`, as that chain has no SegWit). The functions of
+BIP-84 and BIP-86 do not compile for `'Bch`. The two functions of BIP-86 give the
 Taproot address of a single key, spent by its key path (see [Taproot](#taproot)).
 
 `xPrvExport` and `xPubExport` write the standard `xprv` and `xpub` forms.
@@ -391,19 +428,20 @@ for the child key that BIP-32 calls invalid, which happens less than once in
 ```haskell
 let text = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 
-print (textToAddr btc text)
+print (textToAddr @'Btc text)
 -- => Just (WitnessPubKeyAddress {hash160 = "c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e2"})
 
 -- An address of another network is refused.
-print (textToAddr bch text)
+print (textToAddr @'Bch text)
 -- => Nothing
 
 -- The output script an address pays to.
-print (encodeHex <$> (addressToScriptBS =<< textToAddr btc text))
+print (encodeHex <$> (addressToScriptBS =<< textToAddr @'Btc text))
 -- => Just "0014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e2"
 ```
 
-`textToAddr` and `addrToText` handle every address format of a network.
+`textToAddr` and `addrToText` handle every address format of a network. `textToAddr` gives an `Address n` of the
+network you ask for, and `Nothing` for the text of another one.
 `textToAddr` refuses white space around the address, as `fromWif` does.
 `addrToBase58`, `addrToBech32` and `addrToCash` each write one chosen format.
 
@@ -420,7 +458,7 @@ as a `ScriptOutput`.
 let multisig = sortMulSig (PayMulSig [keyA, keyB] 2)
 
 -- The address can fail, because a P2SH redeem script holds at most 520 bytes.
-print (addrToText btc <$> payToScriptAddress multisig)
+print (addrToText @'Btc <$> payToScriptAddress multisig)
 ```
 
 `payToWitnessScriptAddress` and `payToNestedScriptAddress` give the P2WSH and
@@ -434,7 +472,7 @@ reference node of a network prints: see `Haskoin.Script`.
 ```haskell
 -- The key at m/84'/0'/0'/0/0 and its address.
 key <- either fail pure (derivePath ("m/84'/0'/0'/0/0" :: DerivPath) master)
-let address = xPubWitnessAddr (deriveXPubKey key)
+let address = xPubWitnessAddr @'Btc (deriveXPubKey key)
 
 -- The coin to spend, and the transaction that paid it. Both are made up.
 -- The coin holds 100,000 satoshi.
@@ -447,16 +485,16 @@ let amount = 100000
 -- Pay 99,000 satoshi. The 1,000 satoshi left over are the fee.
 unsigned <-
   either fail pure $
-    buildAddrTx btc [coin] [("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g", 99000)]
+    buildAddrTx @'Btc [coin] [("bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g", 99000)]
 
 -- SigInput describes the coin: its script, its amount, its tokens (none:
 -- tokens exist only on Bitcoin Cash), the outpoint, the hash type, and the
 -- redeem script.
 signed <-
   either fail pure $
-    signTx btc unsigned [SigInput coinScript amount Nothing coin sigHashAll Nothing] [key.key]
+    signTx unsigned [SigInput coinScript amount Nothing coin sigHashAll Nothing] [key.key]
 
-print (verifyStdTx btc signed [(coinScript, amount, Nothing, coin)])
+print (verifyStdTx signed [(coinScript, amount, Nothing, coin)])
 -- => True
 print (txVirtualSize signed)
 -- => 110
@@ -520,10 +558,10 @@ let shared = encodePsbtBase64 updated
 
 -- Signer: read the text, and sign every input the keys can sign.
 received <- either fail pure (decodePsbtBase64 shared)
-signedPsbt <- either fail pure (signPsbt btc (keySigner key.key) received)
+signedPsbt <- either fail pure (signPsbt (keySigner key.key) received)
 
 -- Finalizer and extractor: check the signatures and build the transaction.
-finalized <- either fail pure (finalizePsbt btc signedPsbt)
+finalized <- either fail pure (finalizePsbt signedPsbt)
 extracted <- either fail pure (psbtTransaction finalized)
 
 -- RFC 6979 signatures are deterministic, so this is the same transaction.
@@ -562,18 +600,18 @@ let internalKey = (deriveXPubKey key).key
 -- Nothing means that the output has no script tree.
 output <- either fail pure (taprootScriptOutput (TaprootOutput internalKey Nothing))
 
-print (addrToText btc =<< outputAddress btc output)
+print (addrToText @'Btc <$> outputAddress output)
 -- => Just "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
 
 -- Spend a made-up coin of 100,000 satoshi by its key path.
 let coin = OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0
-    unsigned = buildTx [coin] [(output, 99000)]
+    unsigned = buildTx @'Btc [coin] [(output, 99000)]
 
 signed <-
   either fail pure $
-    signTx btc unsigned [SigInput output 100000 Nothing coin sigHashDefault Nothing] [key.key]
+    signTx unsigned [SigInput output 100000 Nothing coin sigHashDefault Nothing] [key.key]
 
-print (verifyStdTx btc signed [(output, 100000, Nothing, coin)])
+print (verifyStdTx signed [(output, 100000, Nothing, coin)])
 -- => True
 ```
 
@@ -590,27 +628,26 @@ spent; `taprootOutputKey` and `taprootScriptOutput` give `Left` for a tree that 
 
 ### Bitcoin Cash
 
-Pass `bch` wherever the examples above pass `btc`. A few things differ.
+Use `'Bch` wherever the examples above use `'Btc`. A few things differ.
 
 ```haskell
 -- The BIP-44 coin type of Bitcoin Cash is 145.
 key <- either fail pure (derivePath ("m/44'/145'/0'/0/0" :: DerivPath) master)
-let address = xPubAddr (deriveXPubKey key)
+let address = xPubAddr @'Bch (deriveXPubKey key)
 
 -- addrToText writes CashAddr on Bitcoin Cash, and textToAddr reads both forms.
-print (addrToText bch address)
--- => Just "bitcoincash:qqyx49mu0kkn9ftfj6hje6g2wfer34yfnq5tahq3q6"
-print (addrToBase58 bch address)
+print (addrToText address)
+-- => "bitcoincash:qqyx49mu0kkn9ftfj6hje6g2wfer34yfnq5tahq3q6"
+print (addrToBase58 address)
 -- => Just "1mW6fDEMjKrDHvLvoEsaeLxSCzZBf3Bfg"
-
--- SegWit addresses do not exist on Bitcoin Cash.
-print (addrToText bch (xPubWitnessAddr (deriveXPubKey key)))
--- => Nothing
 ```
 
+SegWit addresses do not exist on Bitcoin Cash, so the functions that make one, such as `xPubWitnessAddr`, do not
+compile for `'Bch`.
+
 - **Nested SegWit.** A nested SegWit address is an ordinary P2SH address, so it has a valid text on Bitcoin
-  Cash, but any miner can take the coins sent to it. The functions that make one take the network and give
-  no address where it has no SegWit.
+  Cash, but any miner can take the coins sent to it. The functions that make one take the network from
+  the type and give no address where it has no SegWit.
 - **Redeem scripts.** A P2SH redeem script holds at most 520 bytes in this library, on every network, although
   Bitcoin Cash allows more since May 2025. A longer script, such as a multisig of 16 to 20 keys, gets no address
   and its coins are not signed or verified here.
@@ -644,9 +681,9 @@ field <-
     \76a9146e0810ceea13412b73feb41566a3d2d0ce54e10188ac"
 
 -- The address is that of the locking script, in its plain form.
-let address = either error id (scriptToAddressBS bch field)
-print (addrToText bch address)
--- => Just "bitcoincash:qphqsyxwagf5z2mnl66p2e4r6tgvu48pqyhmvay0uy"
+let address = either error id (scriptToAddressBS @'Bch field)
+print (addrToText address)
+-- => "bitcoincash:qphqsyxwagf5z2mnl66p2e4r6tgvu48pqyhmvay0uy"
 
 -- The tokens.
 let tokens = either error fst (splitTokenData field)
@@ -677,7 +714,7 @@ print (blockSubsidy btc Nothing 840000)
 -- => 312500000
 
 -- The Merkle root of the genesis block is its one transaction's id.
-print (buildMerkleRoot (map txHash (genesisBlock btc).txs) == Right btc.genesisHeader.merkle)
+print (buildMerkleRoot (map txHash (genesisBlock @'Btc).txs) == Right btc.genesisHeader.merkle)
 -- => True
 ```
 
@@ -690,8 +727,8 @@ checks no proof of work: a program that needs a chain asks a node for it.
 From May 2027 the blocks of Bitcoin Cash are one minute apart instead of ten (CHIP-2025-03 "Faster Blocks").
 What was counted in blocks is then counted in *ticks*, seconds of the target time between blocks, so that the
 subsidy halves at the same ticks as before. `blockSubsidy`, `blockTicks` and `blockInterval` of
-`Haskoin.Network.Ticks` take the network and the height at which a chain switched, which `fasterBlocksHeight`
-finds; the module header explains how.
+`Haskoin.Network.Ticks` take the `Network n` record, since they read `fasterBlocksTime`, and the height at which a
+chain switched, which `fasterBlocksHeight` finds; the module header explains how.
 
 ### Talking to a full node
 
@@ -723,7 +760,7 @@ let node = RpcConfig (TcpEndpoint "127.0.0.1" 8332) (CookieFile "/var/lib/bitcoi
         (_, Right (BlockHashNotice h)) -> call node (getBlockRaw h) >>= either failed (print . B.length)
         _ -> pure ()
       Ended _ -> pure ()
-_ <- zmqFollow btc (TcpEndpoint "127.0.0.1" 28332) [HashBlock, HashTx] stopAfter onEvent
+_ <- zmqFollow @'Btc (TcpEndpoint "127.0.0.1" 28332) [HashBlock, HashTx] stopAfter onEvent
 ```
 
 Each RPC method is a typed value, run alone with `call` or with others in one request with `runBatch`; any other
@@ -753,9 +790,9 @@ import Haskoin.Store.Api.Client
 import Haskoin.Store.WebCommon (GetAddrBalance (..))
 
 -- the requests go to https://api.haskoin.com/btc/...
-Right store <- newStoreClient (storeConfig btc "https://api.haskoin.com/")
-addr <- maybe (fail "not an address") pure (textToAddr btc "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
-balance <- storeCall store (getAddrBalance store.network) (GetAddrBalance addr)
+Right store <- newStoreClient (storeConfig @'Btc "https://api.haskoin.com/")
+addr <- maybe (fail "not an address") pure (textToAddr @'Btc "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
+balance <- storeCall store getAddrBalance (GetAddrBalance addr)
 ```
 
 The client appends the name of the network to the host, as in the layout of api.haskoin.com. `storeBatch` splits a
@@ -769,7 +806,7 @@ fit but a check is degraded, `h.text` for people, and `h.checks`. The header of 
 rules for clients. The JSON of every type, for a client in another language, is in
 [`swagger.yaml`](https://github.com/jprupp/haskoin-store/blob/master/swagger.yaml) in the haskoin-store repository.
 
-On Bitcoin Cash an output can hold tokens: `scriptTokens net script` reads them from the script of a
+On Bitcoin Cash an output can hold tokens: `scriptTokens btc script` reads them from the script of a
 `StoreOutput`, a `StoreInput` or an `Unspent`, and the token requests are `GetAddrTokens`, `GetTokenHolders`,
 `GetTokenUnspent` and `GetTokenTxs`.
 
@@ -873,7 +910,7 @@ haskell-dev docs                                # build the documentation and ch
 run the test again alone with `--seed` and `--match` on its path.
 
 A property of the tests runs 10 random cases, not the 100 of QuickCheck (`test/SpecHook.hs`), and a behaviour
-that takes a network runs on one network of each chain, `btc` and `bch` (`test/Chains.hs`). The tests state the
+that depends on the network runs on one network of each chain, `'Btc` and `'Bch` (`test/Chains.hs`). The tests state the
 edges as examples: the boundaries, each kind of value with code of its own, the vectors of the specifications and
 of the reference nodes, which are in `data/`. The tests use [hspec](https://hspec.github.io/). When you add a
 kind of value to a generator of `Haskoin.Util.Arbitrary`, add it to the list in
