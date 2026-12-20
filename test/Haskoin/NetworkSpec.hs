@@ -22,7 +22,7 @@ import Data.Maybe (fromJust, isJust)
 import Data.Sequence qualified as S
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Word (Word32, Word64)
+import Data.Word (Word32)
 import Haskoin.Address
 import Haskoin.Block
 import Haskoin.Crypto hiding (msg)
@@ -80,7 +80,7 @@ txPaying scripts =
               sequence = finalSequence
             }
         ],
-      outputs = [TxOut {value = 1000, script = s} | s <- scripts],
+      outputs = [TxOut {value = Satoshi 1000, script = s} | s <- scripts],
       witness = [],
       locktime = noLockTime
     }
@@ -405,8 +405,10 @@ relevantTx =
             }
         ],
       outputs =
-        [ TxOut {value = 100000000, script = fromJust $ decodeHex "76a91403f47604ea2736334151081e13265b4fe38e6fa888ac"},
-          TxOut {value = 107980000, script = fromJust $ decodeHex "76a91481cc186a2f4a69f633ed4bf10ef4a78be13effdd88ac"}
+        [ TxOut {value = Satoshi 100000000, script = fromJust $ decodeHex
+          "76a91403f47604ea2736334151081e13265b4fe38e6fa888ac"},
+          TxOut {value = Satoshi 107980000, script = fromJust $ decodeHex
+            "76a91481cc186a2f4a69f633ed4bf10ef4a78be13effdd88ac"}
         ],
       witness = [],
       locktime = noLockTime
@@ -425,7 +427,8 @@ unrelatedTx =
             }
         ],
       outputs =
-        [ TxOut {value = 12600000, script = fromJust $ decodeHex "76a9148fef3b7051de8cc44e966159e7ea37f4520187e888ac"}
+        [ TxOut {value = Satoshi 12600000, script = fromJust $ decodeHex
+          "76a9148fef3b7051de8cc44e966159e7ea37f4520187e888ac"}
         ],
       witness = [],
       locktime = noLockTime
@@ -479,8 +482,8 @@ constantsSpec = describe "network constants" $ do
   -- The specs run a behaviour on btc and bch only (test/Chains.hs): these
   -- two examples are what lets them leave the seven other networks out.
   it "gives Bitcoin its switches and Bitcoin Cash its own" $ do
-    switches (someNetwork btc) `shouldBe` (Bitcoin, True, True, False, Nothing, False, 2100000000000000)
-    switches (someNetwork bch) `shouldBe` (BitcoinCash, False, False, True, Just 0, True, 2100000000000000)
+    switches (someNetwork btc) `shouldBe` (Bitcoin, True, True, False, Nothing, False, Satoshi 2100000000000000)
+    switches (someNetwork bch) `shouldBe` (BitcoinCash, False, False, True, Just 0, True, Satoshi 2100000000000000)
   it "gives every network the switches of the main network of its chain" $
     forM_ allNets $ \n -> do
       let mainNet = if n.chain == Bitcoin then someNetwork btc else someNetwork bch
@@ -499,7 +502,7 @@ constantsSpec = describe "network constants" $ do
       ]
     -- what the code branches on: the chain, SegWit, a Bech32 prefix, a
     -- CashAddr prefix, the fork id, the one-minute blocks, and the coins
-    switches :: SomeNetwork -> (ChainFamily, Bool, Bool, Bool, Maybe Word32, Bool, Word64)
+    switches :: SomeNetwork -> (ChainFamily, Bool, Bool, Bool, Maybe Word32, Bool, Satoshi)
     switches n =
       ( n.chain,
         n.segWit,

@@ -75,7 +75,7 @@ instance Arbitrary BinfoHeight where
       ]
 
 instance Arbitrary Prev where
-  arbitrary = Prev <$> arbitraryBS1 <*> arbitrary
+  arbitrary = Prev <$> arbitraryBS1 <*> genSatoshi
 
 arbitraryTxData :: (KnownNetwork n) => Gen (TxData n)
 arbitraryTxData =
@@ -102,7 +102,7 @@ arbitraryStoreInput net = do
           <*> (Sequence <$> arbitrary)
           <*> arbitraryBS1
           <*> arbitraryBS1
-          <*> arbitrary
+          <*> genSatoshi
           <*> listOf arbitraryBS1
           <*> arbitraryMaybe arbitraryAddress
       ]
@@ -120,7 +120,7 @@ instance Arbitrary Spender where
 arbitraryStoreOutput :: (KnownNetwork n) => Network n -> Gen (StoreOutput n)
 arbitraryStoreOutput _ =
   StoreOutput
-    <$> arbitrary
+    <$> genSatoshi
     <*> arbitraryBS1
     <*> arbitrary
     <*> arbitraryMaybe arbitraryAddress
@@ -139,7 +139,7 @@ arbitraryTransaction net =
     <*> arbitraryTxHash
     <*> arbitrary
     <*> arbitrary
-    <*> arbitrary
+    <*> genSatoshi
 
 instance Arbitrary DatabaseWrites where
   arbitrary = arbitraryBoundedEnum
@@ -325,11 +325,11 @@ arbitraryBalance :: (KnownNetwork n) => Network n -> Gen (Balance n)
 arbitraryBalance _ =
   Balance
     <$> arbitraryAddress
+    <*> genSatoshi
+    <*> genSatoshi
     <*> arbitrary
     <*> arbitrary
-    <*> arbitrary
-    <*> arbitrary
-    <*> arbitrary
+    <*> genSatoshi
 
 arbitraryTokenBalance :: (KnownNetwork n) => Network n -> Gen (TokenBalance n)
 arbitraryTokenBalance _ =
@@ -341,18 +341,19 @@ arbitraryTokenBalance _ =
     <*> arbitrary
     <*> arbitrary
     <*> arbitrary
-    <*> arbitrary
+    <*> genTokenAmount
   where
     -- an address holds at most the whole supply of a category, and the
     -- parser refuses more; the bounds themselves too
-    held = oneof [choose (0, maxTokenAmount), elements [0, maxTokenAmount]]
+    held = TokenAmount <$> oneof [choose (0, bound), elements [0, bound]]
+    bound = maxTokenAmount.get
 
 arbitraryUnspent :: (KnownNetwork n) => Network n -> Gen (Unspent n)
 arbitraryUnspent _ =
   Unspent
     <$> arbitrary
     <*> arbitraryOutPoint
-    <*> arbitrary
+    <*> genSatoshi
     <*> arbitraryBS1
     <*> arbitraryMaybe arbitraryAddress
 
@@ -366,9 +367,9 @@ instance Arbitrary (BlockData n) where
       <*> arbitrary
       <*> arbitrary
       <*> listOf1 arbitraryTxHash
-      <*> arbitrary
-      <*> arbitrary
-      <*> arbitrary
+      <*> genSatoshi
+      <*> genSatoshi
+      <*> genSatoshi
 
 arbitraryBlockData :: Network n -> Gen (BlockData n)
 arbitraryBlockData net = do
@@ -393,9 +394,9 @@ arbitraryXPubUnspent net = XPubUnspent <$> arbitraryUnspent net <*> arbitrary
 instance Arbitrary XPubSummary where
   arbitrary =
     XPubSummary
-      <$> arbitrary
-      <*> arbitrary
-      <*> arbitrary
+      <$> genSatoshi
+      <*> genSatoshi
+      <*> genSatoshi
       <*> arbitrary
       <*> arbitrary
       <*> arbitrary
@@ -472,16 +473,16 @@ arbitraryBinfoRawAddr net = do
       [ BinfoAddr <$> arbitraryAddress,
         BinfoXpub <$> arbitraryXPubKey
       ]
-  balance <- arbitrary
+  balance <- genSatoshi
   ntx <- arbitrary
   utxo <- arbitrary
-  received <- arbitrary
+  received <- genSatoshi
   sent <- arbitrary
   txs <- small (arbitraryBinfoTx net)
   return $ BinfoRawAddr {..}
 
 instance Arbitrary BinfoShortBal where
-  arbitrary = BinfoShortBal <$> arbitrary <*> arbitrary <*> arbitrary
+  arbitrary = BinfoShortBal <$> genSatoshi <*> arbitrary <*> genSatoshi
 
 arbitraryBinfoBalance :: (KnownNetwork n) => Network n -> Gen (BinfoBalance n)
 arbitraryBinfoBalance _ = binfoBalanceOf arbitraryAddress
@@ -491,9 +492,9 @@ binfoBalanceOf :: Gen (Address n) -> Gen (BinfoBalance n)
 binfoBalanceOf addrs = do
   address <- addrs
   txs <- arbitrary
-  received <- arbitrary
-  sent <- arbitrary
-  balance <- arbitrary
+  received <- genSatoshi
+  sent <- genSatoshi
+  balance <- genSatoshi
   xpub <- arbitraryXPubKey
   external <- arbitrary
   change <- arbitrary
@@ -501,11 +502,11 @@ binfoBalanceOf addrs = do
 
 instance Arbitrary BinfoWallet where
   arbitrary = do
-    balance <- arbitrary
+    balance <- genSatoshi
     txs <- arbitrary
     filtered <- arbitrary
-    received <- arbitrary
-    sent <- arbitrary
+    received <- genSatoshi
+    sent <- genSatoshi
     return BinfoWallet {..}
 
 arbitraryBinfoBlock :: (KnownNetwork n) => Network n -> Gen (BinfoBlock n)
@@ -518,7 +519,7 @@ arbitraryBinfoBlock net = do
   bits <- arbitrary
   next <- small arbitraryBlockHash
   ntx <- arbitrary
-  fee <- arbitrary
+  fee <- genSatoshi
   nonce <- arbitrary
   size <- arbitrary
   index <- arbitrary
@@ -542,7 +543,7 @@ binfoTxOf addrs = do
       outputCount = fromIntegral $ length outputs
   size <- arbitrary
   weight <- arbitrary
-  fee <- arbitrary
+  fee <- genSatoshi
   relayed <- cs <$> listOf arbitraryUnicodeChar
   locktime <- LockTime <$> arbitrary
   index <- arbitrary
@@ -575,7 +576,7 @@ binfoTxOutputOf :: Gen (Address n) -> Gen (BinfoTxOutput n)
 binfoTxOutputOf addrs = do
   typ <- arbitrary
   spent <- arbitrary
-  value <- arbitrary
+  value <- genSatoshi
   index <- arbitrary
   txidx <- arbitrary
   script <- B.pack <$> listOf arbitrary
@@ -657,7 +658,7 @@ arbitraryBinfoUnspent net = do
   txid <- arbitraryTxHash
   index <- arbitrary
   script <- B.pack <$> listOf arbitrary
-  value <- arbitrary
+  value <- genSatoshi
   confirmations <- arbitrary
   txidx <- arbitrary
   xpub <- arbitraryMaybe $ arbitraryBinfoXPubPath net
@@ -679,3 +680,11 @@ instance Arbitrary BinfoHeader where
 arbitraryBinfoMempool :: (KnownNetwork n) => Network n -> Gen (BinfoMempool n)
 arbitraryBinfoMempool net =
   BinfoMempool <$> small (arbitraryBinfoTx net)
+
+-- | An amount of satoshi of any size.
+genSatoshi :: Gen Satoshi
+genSatoshi = Satoshi <$> arbitrary
+
+-- | An amount of tokens of any size.
+genTokenAmount :: Gen TokenAmount
+genTokenAmount = TokenAmount <$> arbitrary

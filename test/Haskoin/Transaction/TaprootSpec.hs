@@ -33,7 +33,7 @@ import Data.Serialize qualified as S
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word32, Word8)
 import Haskoin hiding (sig)
 import Haskoin.Transaction.Common qualified as C
 import Haskoin.Transaction.Taproot qualified as T
@@ -120,7 +120,7 @@ spec = do
 
     it "the fully signed transaction of the vector does not verify when a Taproot coin is given a wrong amount" $ do
       let coins =
-            [ (so, if i == (0 :: Int) then v + 1 else v, t, op)
+            [ (so, if i == (0 :: Int) then Satoshi (v.get + 1) else v, t, op)
             | (i, (so, v, t, op)) <- zip [0 ..] (coinsOf testKeyPath)
             ]
       verifyStdTx @'Btc testKeyPath.signedTx coins `shouldBe` False
@@ -150,11 +150,11 @@ spec = do
       let secret = (fst bip86Key).key
           coinScript = either error id (taprootScriptOutput (TaprootOutput (derivePubKey secret) Nothing))
           outpoint = OutPoint "1111111111111111111111111111111111111111111111111111111111111111" 0
-          right = SigInput coinScript 100000 Nothing outpoint sigHashDefault Nothing
-          wrong = SigInput coinScript 100001 Nothing outpoint sigHashDefault Nothing
+          right = SigInput coinScript (Satoshi 100000) Nothing outpoint sigHashDefault Nothing
+          wrong = SigInput coinScript (Satoshi 100001) Nothing outpoint sigHashDefault Nothing
           verifies parameters =
-            (\tx -> verifyStdTx @'Btc tx [(coinScript, 100000, Nothing, outpoint)])
-              <$> signTx (buildTx [outpoint] [(coinScript, 99000)]) parameters [secret]
+            (\tx -> verifyStdTx @'Btc tx [(coinScript, Satoshi 100000, Nothing, outpoint)])
+              <$> signTx (buildTx [outpoint] [(coinScript, Satoshi 99000)]) parameters [secret]
       verifies [right, wrong] `shouldBe` Right True
       verifies [wrong, right] `shouldBe` Right False
 
@@ -519,7 +519,7 @@ spec = do
 
   describe "The signature digest, on transactions that Bitcoin Core 32.1 mined on regtest" $ do
     let digestOf tx spent hashType annex leaf = fmap (encodeHex . runPutS . serialize) (taprootSigHash tx spent 0 hashType annex leaf)
-        coin = TxOut 100000 . hexBytes
+        coin = TxOut (Satoshi 100000) . hexBytes
         digest32 = fromJust . digestFromByteString @SHA256 . hexBytes
     it "of a key path spend with an annex commits to the annex with its length" $
       digestOf (txOf keyPathAnnexTx) [coin "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04"] sigHashDefault (Just (hexBytes "5068656c6c6f")) Nothing
@@ -563,7 +563,7 @@ spec = do
     it "verifies two key path inputs signed with ANYONECANPAY, whose sequence numbers are not 0xffffffff" $ do
       let tx = txOf anyoneCanPayTx
           script = either error id (decodeSerial (hexBytes anyoneCanPayCoin))
-      verifyStdTx @'Btc tx [(script, 100000, Nothing, input.outpoint) | input <- tx.inputs] `shouldBe` True
+      verifyStdTx @'Btc tx [(script, Satoshi 100000, Nothing, input.outpoint) | input <- tx.inputs] `shouldBe` True
     -- Bitcoin Core 32.1 mined these two spends on regtest, and does not
     -- relay a Taproot input with an annex: "bad-witness-nonstandard". The
     -- tests of 'taprootSigHash' above state the digests of their signatures.
@@ -599,14 +599,15 @@ spec = do
           spendWith version = do
             let output = TaprootOutput internal (Just (MASTLeaf version leafScript))
                 coinScript = either error id (taprootScriptOutput output)
-                unsigned = buildTx [outpoint] [(coinScript, 99000)]
-            digest <- taprootSigHash unsigned [TxOut 100000 (encodeSerial coinScript)] 0 sigHashDefault Nothing (Just (leafHash version leafScript, 0xffffffff))
+                unsigned = buildTx [outpoint] [(coinScript, Satoshi 99000)]
+            digest <- taprootSigHash unsigned [TxOut (Satoshi 100000) (encodeSerial coinScript)] 0 sigHashDefault
+              Nothing (Just (leafHash version leafScript, 0xffffffff))
             signature <- taprootSignature (signSchnorr leafSecret.key (hashToMsg digest)) sigHashDefault
             witness <-
               encodeTaprootWitness . ScriptPathSpend $
                 ScriptPathData {annex = Nothing, stack = [encodeTaprootSig signature], script = leafScript, extIsOdd = odd (keyParity (either error id (taprootOutputKey output))), leafVersion = version, internalKey = internal, control = [], opaqueScript = Nothing}
             let withWitness = Tx unsigned.version unsigned.inputs unsigned.outputs [witness] unsigned.locktime
-            return (verifyStdTx @'Btc withWitness [(coinScript, 100000, Nothing, outpoint)])
+            return (verifyStdTx @'Btc withWitness [(coinScript, Satoshi 100000, Nothing, outpoint)])
       spendWith 0xc0 `shouldBe` Right True
       spendWith 0xc2 `shouldBe` Right False
 
@@ -794,12 +795,13 @@ sharedHashesCostSpec =
           secret = (fst bip86Key).key
           internal = derivePubKey secret
           coinScript = either error id (taprootScriptOutput (TaprootOutput internal Nothing))
-          coin = TxOut 100000 (encodeSerial coinScript)
+          coin = TxOut (Satoshi 100000) (encodeSerial coinScript)
           funding = "1111111111111111111111111111111111111111111111111111111111111111"
           outpoints = [OutPoint funding i | i <- [1 .. fromIntegral count]]
           -- 1000 coins of 100,000 satoshi pay 200,000 outputs of 400
-          unsigned = buildTx outpoints (replicate payments (coinScript, 400)) :: Tx 'Btc
-          sigInputs = [SigInput coinScript 100000 Nothing outpoint sigHashDefault Nothing | outpoint <- outpoints]
+          unsigned = buildTx outpoints (replicate payments (coinScript, Satoshi 400)) :: Tx 'Btc
+          sigInputs = [SigInput coinScript (Satoshi 100000) Nothing outpoint sigHashDefault Nothing | outpoint
+            <- outpoints]
           signed = either error id (signTx unsigned sigInputs [secret])
           -- The PSBT of the transaction: each input has its coin and the
           -- internal key of the coin
@@ -830,7 +832,8 @@ sharedHashesCostSpec =
           `shouldReturn` Just True
 
       it "verifyStdTx verifies the signed transaction" $
-        answers (sizeOf signed) (verifyStdTx @'Btc signed [(coinScript, 100000, Nothing, o) | o <- outpoints]) True
+        answers (sizeOf signed) (verifyStdTx @'Btc signed [(coinScript, Satoshi 100000, Nothing, o) | o
+          <- outpoints]) True
           `shouldReturn` Just True
 
       it "judgeInputs says of every input of the signed transaction that it is verified" $
@@ -860,9 +863,9 @@ scriptOf = either error id . runGetS deserialize . hexBytes
 
 -- | The coin of 100,000 satoshi that the first input of a transaction
 -- spends, with the output script given in hex
-oneCoin :: Tx n -> Text -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]
+oneCoin :: Tx n -> Text -> [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)]
 oneCoin tx script = case tx.inputs of
-  input : _ -> [(either error id (decodeSerial (hexBytes script)), 100000, Nothing, input.outpoint)]
+  input : _ -> [(either error id (decodeSerial (hexBytes script)), Satoshi 100000, Nothing, input.outpoint)]
   [] -> error "oneCoin: the transaction has no input"
 
 txOf :: Text -> Tx 'Btc
@@ -921,7 +924,7 @@ hexBytes = fromJust . decodeHex
 expectRight :: Either String a -> IO a
 expectRight = either fail return
 
-coinsOf :: KeyPathVector -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]
+coinsOf :: KeyPathVector -> [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)]
 coinsOf v =
   [ (either error id (decodeSerial coin.script), coin.value, Nothing, input.outpoint)
   | (input, coin) <- zip v.unsignedTx.inputs v.spent

@@ -325,8 +325,8 @@ transactions =
   where
     input seed script = TxIn (OutPoint (TxHash (doubleSHA256 (bytes seed 32))) 1) script finalSequence
     outputs =
-      [ TxOut 5000000000 (hex "76a914" <> bytes 42 20 <> hex "88ac"),
-        TxOut 123456 (hex "0020" <> bytes 43 32)
+      [ TxOut (Satoshi 5000000000) (hex "76a914" <> bytes 42 20 <> hex "88ac"),
+        TxOut (Satoshi 123456) (hex "0020" <> bytes 43 32)
       ]
     -- a signature and a public key
     witness seed = [bytes seed 72, bytes (seed + 100) 33]
@@ -409,7 +409,7 @@ serialBenchmarks =
     codec "VarInt of 1 byte" (VarInt 107),
     codec "VarInt of 3 bytes" (VarInt 3000),
     codec "OutPoint" outpoint,
-    codec "TxOut" (TxOut 123456 (hex "0020" <> bytes 43 32)),
+    codec "TxOut" (TxOut (Satoshi 123456) (hex "0020" <> bytes 43 32)),
     codec "TxIn" (TxIn outpoint (bytes 72 107) finalSequence),
     codec "BlockHeader" blockHeader,
     codec "Address, P2PKH" (PubKeyAddress (addressHash (bytes 73 33)) :: Address 'Btc),
@@ -505,8 +505,8 @@ blockTransactions = map transaction [1 .. fromIntegral blockSize]
     index seed = fromIntegral (seed `mod` 4)
     outputs k = concat (replicate (fromIntegral (1 + k `mod` 2)) (pair k))
     pair k =
-      [ TxOut (1000 + k) (hex "0014" <> bytes (k + 1) 20),
-        TxOut (5000000 + k) (hex "5120" <> bytes (k + 2) 32)
+      [ TxOut (Satoshi (1000 + k)) (hex "0014" <> bytes (k + 1) 20),
+        TxOut (Satoshi (5000000 + k)) (hex "5120" <> bytes (k + 2) 32)
       ]
     witness seed = [bytes (seed + 600) 72, bytes (seed + 700) 33]
 

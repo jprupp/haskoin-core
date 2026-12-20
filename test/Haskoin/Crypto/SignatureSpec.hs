@@ -402,8 +402,8 @@ testBip143p2wpkh =
         [a, b] -> Right (a, b)
         _ -> Left "the transaction does not have two inputs"
       h <- parsed (addressHash160 (pubKeyWitnessAddr @'Btc (CompressedKey (derivePubKey key1))))
-      let sigIn0 = SigInput (PayPK (toPubKey key0)) 625000000 Nothing op0 sigHashAll Nothing
-          sigIn1 = SigInput (PayWitnessPKHash h) 600000000 Nothing op1 sigHashAll Nothing
+      let sigIn0 = SigInput (PayPK (toPubKey key0)) (Satoshi 625000000) Nothing op0 sigHashAll Nothing
+          sigIn1 = SigInput (PayWitnessPKHash h) (Satoshi 600000000) Nothing op1 sigHashAll Nothing
       signTx unsignedTx [sigIn0, sigIn1] [key0, key1]
 
 -- Reproduce the P2SH-P2WPKH example from BIP 143
@@ -447,7 +447,7 @@ testBip143p2shp2wpkh =
             "eb696a065ef48a2192da5b28b694f87544b30fae8327c4510137a922f32c6dcf"
       op0 <- firstOutpoint unsignedTx
       h <- parsed (addressHash160 (pubKeyWitnessAddr @'Btc (CompressedKey (derivePubKey key0))))
-      let sigIn0 = SigInput (PayWitnessPKHash h) 1000000000 Nothing op0 sigHashAll Nothing
+      let sigIn0 = SigInput (PayWitnessPKHash h) (Satoshi 1000000000) Nothing op0 sigHashAll Nothing
       signNestedWitnessTx unsignedTx [sigIn0] [key0]
 
 -- P2WSH multisig example (tested against bitcoin-core 0.19.0.1)
@@ -501,7 +501,7 @@ testP2WSHMulsig =
             ]
       let rdm = PayMulSig (toPubKey <$> keys) 2
       out <- toP2WSH =<< encodeOutput rdm
-      let sigIn = SigInput out 100000000 Nothing op0 sigHashAll (Just rdm)
+      let sigIn = SigInput out (Satoshi 100000000) Nothing op0 sigHashAll (Just rdm)
       signTx unsignedTx [sigIn] (take 2 keys)
 
 -- Reproduce the P2SH-P2WSH multisig example from BIP 143
@@ -591,7 +591,7 @@ testBip143p2shp2wpkhMulsig =
       keys <- parsed (traverse secHexKey rawKeys)
       let rdm = PayMulSig (toPubKey <$> keys) 6
       out <- toP2WSH =<< encodeOutput rdm
-      let sigIn sh = SigInput out 987654321 Nothing op0 sh (Just rdm)
+      let sigIn sh = SigInput out (Satoshi 987654321) Nothing op0 sh (Just rdm)
           sigHashesA = [sigHashAll, sigHashNone, sigHashSingle]
           sigHashesB = setAnyoneCanPay <$> sigHashesA
           sigIns = sigIn <$> (sigHashesA <> sigHashesB)

@@ -37,7 +37,7 @@ import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word32, Word8)
 import Haskoin.Address (addrToText)
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
@@ -245,8 +245,8 @@ vectors370Spec vectors = do
         `shouldBe` Tx
           2
           [TxIn (OutPoint "c85f81844094f9f0eec1e41f8d63e0a99e9f73dc725d7319871c9c4121d90a0b" 0) "" finalSequence]
-          [ TxOut 800000000 (hexBytes "0014c430f64c4756da310dbd1a085572ef299926272c"),
-            TxOut 199998859 (hexBytes "00144dd193ac964a56ac1b9e1cca8454fe2f474f8513")
+          [ TxOut (Satoshi 800000000) (hexBytes "0014c430f64c4756da310dbd1a085572ef299926272c"),
+            TxOut (Satoshi 199998859) (hexBytes "00144dd193ac964a56ac1b9e1cca8454fe2f474f8513")
           ]
           []
           noLockTime
@@ -450,7 +450,7 @@ replaceable :: Sequence
 replaceable = Sequence 0xfffffffd
 
 paidOutput :: TxOut
-paidOutput = TxOut 800000000 (hexBytes "0014c430f64c4756da310dbd1a085572ef299926272c")
+paidOutput = TxOut (Satoshi 800000000) (hexBytes "0014c430f64c4756da310dbd1a085572ef299926272c")
 
 version2Spec :: Spec
 version2Spec =
@@ -719,7 +719,7 @@ fieldsSpec vectors =
     -- The second input of the vector spends 1 BTC at a P2SH address
     it "read the output an input spends when the PSBT has it alone, and write it under the type 0x01" $ do
       psbt <- psbtOfVector @'Btc (vectors.valid !! 1)
-      let coin = TxOut 100000000 (hexBytes "a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")
+      let coin = TxOut (Satoshi 100000000) (hexBytes "a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")
       mapM witnessUtxo psbt.inputs `shouldBe` Right [Nothing, Just coin]
       Map.toList (insertWitnessUtxo coin Map.empty) `shouldBe` [(Key 0x01 "", hexBytes "00e1f5050000000017a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")]
 
@@ -824,15 +824,15 @@ fieldsSpec vectors =
 -- two outputs, as a PSBT with the coin on its input: the whole previous
 -- transaction, or the output alone for a Taproot coin, whose signature
 -- commits to the output of every input (BIP 341)
-spendingPsbt :: ScriptOutput -> (Psbt n, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)])
+spendingPsbt :: ScriptOutput -> (Psbt n, [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)])
 spendingPsbt coinScript =
-  (Psbt Version0 tx Map.empty [input] [Map.empty, Map.empty], [(coinScript, 200000000, Nothing, outpoint)])
+  (Psbt Version0 tx Map.empty [input] [Map.empty, Map.empty], [(coinScript, Satoshi 200000000, Nothing, outpoint)])
   where
     parent =
       Tx
         1
         [TxIn (OutPoint "e567952fb6cc33857f392efa3a46c995a28f69cca4bb1b37e0204dab1ec7a389" 1) "" finalSequence]
-        [TxOut 200000000 (encodeSerial coinScript)]
+        [TxOut (Satoshi 200000000) (encodeSerial coinScript)]
         []
         noLockTime
     outpoint = OutPoint (txHash parent) 0
@@ -840,13 +840,13 @@ spendingPsbt coinScript =
       Tx
         2
         [TxIn outpoint "" (Sequence 0xfffffffe)]
-        [ TxOut 99999699 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac"),
-          TxOut 100000000 (hexBytes "a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")
+        [ TxOut (Satoshi 99999699) (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac"),
+          TxOut (Satoshi 100000000) (hexBytes "a9143545e6e33b832c47050f24d3eeb93c9c03948bc787")
         ]
         []
         (LockTime 1257139)
     input = case coinScript of
-      PayWitness 1 _ -> insertWitnessUtxo (TxOut 200000000 (encodeSerial coinScript)) Map.empty
+      PayWitness 1 _ -> insertWitnessUtxo (TxOut (Satoshi 200000000) (encodeSerial coinScript)) Map.empty
       _ -> insertNonWitnessUtxo parent Map.empty
 
 -- | A derivation record of a key, which a signer needs: the fingerprint
@@ -870,7 +870,7 @@ signsAndVerifies ::
   (KnownNetwork n) =>
   Network n ->
   [PrivateKey] ->
-  (Psbt n, [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]) ->
+  (Psbt n, [(ScriptOutput, Satoshi, Maybe TokenData, OutPoint)]) ->
   Either String Bool
 signsAndVerifies _ keys (psbt, coins) = do
   signed <- signPsbt (keysSigner keys) psbt
@@ -1411,7 +1411,7 @@ core32Spec =
       tx <- expectRight (psbtTransaction final)
       final.version `shouldBe` Version2
       let spent = OutPoint "fede72ccadbf9f16f826e3078578b0660526a37b48d4f894ab26f4cf5a95e89c" 0
-      verifyStdTx @'Btc tx [(coin, 5000000000, Nothing, spent)] `shouldBe` True
+      verifyStdTx @'Btc tx [(coin, Satoshi 5000000000, Nothing, spent)] `shouldBe` True
 
 {- The checks of the signer and the finalizer -}
 
@@ -1444,10 +1444,10 @@ signerChecksSpec =
     -- The coin holds 200,000,000. Bitcoin Core takes the previous
     -- transaction and does not read the witness output then.
     it "takes the coin from the previous transaction, and does not look at a witness output beside it" $ do
-      let claiming = insertWitnessUtxo (TxOut 1 coin.script) (insertNonWitnessUtxo parent Map.empty)
+      let claiming = insertWitnessUtxo (TxOut (Satoshi 1) coin.script) (insertNonWitnessUtxo parent Map.empty)
       (signatureCount =<< signed (insertWitnessUtxo coin (insertNonWitnessUtxo parent Map.empty))) `shouldBe` Right 1
       (signatureCount =<< signed claiming) `shouldBe` Right 1
-      inputCoins @'Btc (withInput claiming) `shouldBe` Right [Just (InputCoin (TxOut 200000000 coin.script) True)]
+      inputCoins @'Btc (withInput claiming) `shouldBe` Right [Just (InputCoin (TxOut (Satoshi 200000000) coin.script) True)]
 
     it "refuses a sighash type no node accepts, and one whose fork id flag does not fit the network" $ do
       signed (insertSigHashType 0 (insertNonWitnessUtxo parent Map.empty)) `shouldBe` Left "Input 0: the sighash type 0 is not one a node accepts"
@@ -1465,7 +1465,7 @@ signerChecksSpec =
     -- which carries the coin as an output with its tokens; the PSBT of
     -- BIP 174 that the library reads is not exchanged with it.
     it "leaves alone a coin of Bitcoin Cash that holds tokens: signs it not, and finalizes no signature of it" $ do
-      let tokens = TokenData (txHash parent) 100 Nothing
+      let tokens = TokenData (txHash parent) (TokenAmount 100) Nothing
           prefix = fromJust (encodeTokenPrefix tokens)
           tokenParent = Tx parent.version parent.inputs [TxOut coin.value (prefix <> coin.script)] [] parent.locktime
           unsigned = psbt.unsignedTx
@@ -1502,7 +1502,8 @@ signerChecksSpec =
       "adds no SIGHASH_SINGLE signature to a legacy input that has no output at \
       \its index, signs the input that has one, and signs both on SegWit coins"
       $ do
-        let witnessCoin = TxOut 200000000 (encodeSerial (PayWitnessPKHash (addressHash (encodeSerial public))))
+        let witnessCoin = TxOut (Satoshi 200000000) (encodeSerial (PayWitnessPKHash (addressHash (encodeSerial
+              public))))
             parentOf c =
               Tx
                 1
@@ -1516,7 +1517,7 @@ signerChecksSpec =
                 [ TxIn (OutPoint (txHash p) 0) "" (Sequence 0xfffffffe),
                   TxIn (OutPoint (txHash p) 1) "" (Sequence 0xfffffffe)
                 ]
-                [TxOut 399999000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")]
+                [TxOut (Satoshi 399999000) (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")]
                 []
                 noLockTime
             askingSingle p = recordOf public (insertSigHashType sigHashSingle (insertNonWitnessUtxo p Map.empty))
@@ -1567,7 +1568,7 @@ signerChecksSpec =
           `shouldBe` Right 0
 
     it "leaves an input whose coin script is not standard as it is, and signs the others" $ do
-      let weird = TxOut 1000 (runPutS (serialize (Script [OP_1])))
+      let weird = TxOut (Satoshi 1000) (runPutS (serialize (Script [OP_1])))
           parent2 = Tx 1 parent.inputs [coin, weird] [] noLockTime
           op0 = OutPoint (txHash parent2) 0
           op1 = OutPoint (txHash parent2) 1
@@ -1783,7 +1784,8 @@ taprootSpec vectors =
       finalScriptWitness (inputAt 0 final) `shouldBe` Right (Just [hexBytes sigHex])
       Map.keys (inputAt 0 final) `shouldBe` [Key 0x01 "", Key 0x08 ""]
       tx <- expectRight (psbtTransaction final)
-      let coin = TxOut 5000000000 (hexBytes "51205a2c2cf5b52cf31f83ad2e8da63ff03183ecd8f609c7510ae8a48e03910a0757")
+      let coin = TxOut (Satoshi 5000000000) (hexBytes
+            "51205a2c2cf5b52cf31f83ad2e8da63ff03183ecd8f609c7510ae8a48e03910a0757")
       input : _ <- return tx.inputs
       verifyStdTx @'Btc tx [(either error id (decodeSerial coin.script), coin.value, Nothing, input.outpoint)]
         `shouldBe` True
@@ -1854,7 +1856,8 @@ taprootSpec vectors =
         witness <- expectRight (finalScriptWitness (inputAt 0 final))
         fmap (map B.length) witness `shouldBe` Just [64, 34, 65]
         tx <- expectRight (psbtTransaction final)
-        let coin = TxOut 5000000000 (hexBytes "5120c2247efbfd92ac47f6f40b8d42d169175a19fa9fa10e4a25d7f35eb4dd85b692")
+        let coin = TxOut (Satoshi 5000000000) (hexBytes
+              "5120c2247efbfd92ac47f6f40b8d42d169175a19fa9fa10e4a25d7f35eb4dd85b692")
         input : _ <- return tx.inputs
         verifyStdTx @'Btc tx [(either error id (decodeSerial coin.script), coin.value, Nothing, input.outpoint)]
           `shouldBe` True
@@ -2286,8 +2289,8 @@ decoderChecksSpec =
 spendingTwo :: ByteString -> ByteString -> Psbt n
 spendingTwo scriptA scriptB =
   spendingCoins
-    [TxOut 200000000 scriptA, TxOut 200000000 scriptB]
-    [TxOut 399990000 (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")]
+    [TxOut (Satoshi 200000000) scriptA, TxOut (Satoshi 200000000) scriptB]
+    [TxOut (Satoshi 399990000) (hexBytes "76a914d0c59903c5bac2868760e90fd521a4665aa7652088ac")]
 
 -- | The outputs of one previous transaction as coins, each spent by an
 -- input of a transaction with the outputs given, as a PSBT with the
@@ -2431,7 +2434,7 @@ signerScopeSpec =
     -- not read.
     it "the finalizer leaves alone such a multisig coin that holds a signature over the bytes of its script" $ do
       let both = spendingTwo ownScript (runPutS (serialize longPushes))
-          digest = forceRight (txSigHash @'Btc both.unsignedTx longPushes 200000000 1 sigHashAll)
+          digest = forceRight (txSigHash @'Btc both.unsignedTx longPushes (Satoshi 200000000) 1 sigHashAll)
           signature = encodeTxSig btc (TxSignature (signHash secretOne digest) sigHashAll)
           withSignature = withInputs [inputAt 0 both, insertPartialSignature public signature (inputAt 1 both)] both
       finalizePsbt @'Btc withSignature `shouldBe` Right withSignature
@@ -2441,7 +2444,8 @@ signerScopeSpec =
     -- unsigned and signs the others.
     it "leaves alone a legacy coin known from its witness output only when it holds no key for it, and signs its own input" $ do
       let both = spendingTwo ownScript otherScript
-          witnessOnly = withInputs [inputAt 0 both, insertWitnessUtxo (TxOut 200000000 otherScript) Map.empty] both
+          witnessOnly = withInputs [inputAt 0 both, insertWitnessUtxo (TxOut (Satoshi 200000000) otherScript)
+            Map.empty] both
       (signatureCounts =<< signPsbt @'Btc signer witnessOnly) `shouldBe` Right [1, 0]
 
     -- Input 0 is a coin of key 1. Input 1 is a Taproot coin of someone
@@ -2554,7 +2558,7 @@ signerScopeSpec =
       let uncompressed = PublicKey public.point False
           (p2wpkh, _) = spendingPsbt (PayWitnessPKHash (addressHash (encodeSerial uncompressed)))
           scriptCode = forceRight (encodeOutput (PayPKHash (addressHash (encodeSerial uncompressed))))
-          digest = forceRight (txSigHashForkId @'Btc p2wpkh.unsignedTx scriptCode 200000000 0 sigHashAll)
+          digest = forceRight (txSigHashForkId @'Btc p2wpkh.unsignedTx scriptCode (Satoshi 200000000) 0 sigHashAll)
           signature = encodeTxSig btc (TxSignature (signHash secretOne digest) sigHashAll)
           claimed = withInputs (insertPartialSignature uncompressed signature <$> p2wpkh.inputs) p2wpkh
       finalizePsbt @'Btc claimed `shouldBe` Right claimed
@@ -2701,7 +2705,7 @@ inputByInputSpec =
       \and leaves its coin known from its witness output only"
       $ do
         let both = spendingTwo (encodeSerial ownWpkh) (encodeSerial ownWpkh)
-            witnessOutputOnly = insertWitnessUtxo (TxOut 200000000 (encodeSerial ownWpkh)) Map.empty
+            witnessOutputOnly = insertWitnessUtxo (TxOut (Satoshi 200000000) (encodeSerial ownWpkh)) Map.empty
             mixed = withInputs [inputAt 0 both, witnessOutputOnly] both
         signed <- expectRight (signPsbt @'Btc signer mixed)
         signatureCounts signed `shouldBe` Right [1, 0]
@@ -2745,8 +2749,9 @@ inputByInputSpec =
       let (psbt, _) = spendingPsbt ownWpkh
           trusting = signer {requirePreviousTx = False}
           claiming amount = withInputs [insertWitnessUtxo (TxOut amount (encodeSerial ownWpkh)) Map.empty] psbt
-      (signatureCounts =<< signPsbt @'Btc trusting (claiming 2100000000000000)) `shouldBe` Right [1]
-      signPsbt @'Btc trusting (claiming 2100000000000001) `shouldBe` Right (claiming 2100000000000001)
+      (signatureCounts =<< signPsbt @'Btc trusting (claiming (Satoshi 2100000000000000))) `shouldBe` Right [1]
+      signPsbt @'Btc trusting (claiming (Satoshi 2100000000000001))
+        `shouldBe` Right (claiming (Satoshi 2100000000000001))
 
     -- 4c is OP_PUSHDATA1 without its length: a script that does not parse
     it "the signer refuses a sighash type that it does not accept on an input whose coin script does not parse" $ do
@@ -3355,25 +3360,25 @@ coinsSpec =
     -- The coin holds 200,000,000 satoshi and the outputs pay 99,999,699 and
     -- 100,000,000: 200,000,000 − 199,999,699 = 301
     it "gives the fee when every coin comes from its previous transaction" $
-      psbtFee @'Btc psbt `shouldBe` Right 301
+      psbtFee @'Btc psbt `shouldBe` Right (Satoshi 301)
 
     it "gives no fee when the amount of a coin is only a claim, when a coin is missing, or when the outputs pay more than the coins hold" $ do
       psbtFee @'Btc witnessOnly
         `shouldBe` Left "Input 0: the coin is given as a witness output only, so its amount is not checked"
       psbtFee @'Btc (withInputs [Map.empty] psbt) `shouldBe` Left "Input 0 has no coin"
       -- The same transaction with one more output of 302 satoshi
-      psbtFee @'Btc (payingAlso 302) `shouldBe` Left "The outputs pay more than the coins hold"
+      psbtFee @'Btc (payingAlso (Satoshi 302)) `shouldBe` Left "The outputs pay more than the coins hold"
 
     -- The same transaction with one more output of 301 satoshi, which is
     -- all that the two other outputs leave: 199,999,699 + 301 = 200,000,000
     it "gives a fee of 0 when the outputs pay all that the coins hold" $
-      psbtFee @'Btc (payingAlso 301) `shouldBe` Right 0
+      psbtFee @'Btc (payingAlso (Satoshi 301)) `shouldBe` Right (Satoshi 0)
 
     -- Two outputs of one previous transaction are two coins. Each holds
     -- 200,000,000 satoshi, and the output pays 399,990,000:
     -- 2 × 200,000,000 − 399,990,000 = 10,000
     it "gives the fee of two coins that are outputs of one previous transaction" $
-      psbtFee @'Btc (spendingTwo "" "") `shouldBe` Right 10000
+      psbtFee @'Btc (spendingTwo "" "") `shouldBe` Right (Satoshi 10000)
 
     -- The wallet of Bitcoin Core writes such a PSBT when every input spends
     -- a Taproot coin. The amount is a claim until the user signs.
@@ -3392,19 +3397,23 @@ coinsSpec =
     -- 21,000,000 BTC × 100,000,000 = 2,100,000,000,000,000 satoshi is the
     -- most that Bitcoin has, and Bitcoin Core shows a fee up to that amount
     it "gives the fee of a coin that holds 21,000,000 BTC, all there is" $
-      psbtFee @'Btc (spendingCoins [TxOut 2100000000000000 ""] [TxOut 0 ""]) `shouldBe` Right 2100000000000000
+      psbtFee @'Btc (spendingCoins [TxOut (Satoshi 2100000000000000) ""] [TxOut (Satoshi 0) ""])
+        `shouldBe` Right (Satoshi 2100000000000000)
 
     it "gives no fee when a coin holds one satoshi more than 21,000,000 BTC" $
-      psbtFee @'Btc (spendingCoins [TxOut 2100000000000001 ""] [TxOut 0 ""]) `shouldBe` Left overTheLimit
+      psbtFee @'Btc (spendingCoins [TxOut (Satoshi 2100000000000001) ""] [TxOut (Satoshi 0) ""])
+        `shouldBe` Left overTheLimit
 
     -- 2 × 20,000,000 BTC = 40,000,000 BTC
     it "gives no fee when two coins of 20,000,000 BTC hold more than 21,000,000 BTC together" $
-      psbtFee @'Btc (spendingCoins [TxOut 2000000000000000 "", TxOut 2000000000000000 ""] [TxOut 0 ""])
+      psbtFee @'Btc (spendingCoins [TxOut (Satoshi 2000000000000000) "", TxOut (Satoshi 2000000000000000) ""] [TxOut
+        (Satoshi 0) ""])
         `shouldBe` Left overTheLimit
 
     -- 2 × 9,223,372,036,854,775,808 = 2^64, which is 0 in 64 bits
     it "gives no fee when the amounts of two coins add up to 2^64" $
-      psbtFee @'Btc (spendingCoins [TxOut 9223372036854775808 "", TxOut 9223372036854775808 ""] [TxOut 0 ""])
+      psbtFee @'Btc (spendingCoins [TxOut (Satoshi 9223372036854775808) "", TxOut (Satoshi 9223372036854775808) ""]
+        [TxOut (Satoshi 0) ""])
         `shouldBe` Left overTheLimit
 
     -- BIP 174: "The Signer may choose to fail to sign a segwit input if a
@@ -3431,7 +3440,8 @@ coinsSpec =
       \states the amounts without the previous transactions"
       $ do
         let both = spendingTwo (encodeSerial program) (encodeSerial program)
-            claimed = withInputs [insertWitnessUtxo (TxOut 500000000 (encodeSerial program)) Map.empty, insertWitnessUtxo (TxOut 2000000000 (encodeSerial program)) Map.empty] both
+            claimed = withInputs [insertWitnessUtxo (TxOut (Satoshi 500000000) (encodeSerial program)) Map.empty,
+              insertWitnessUtxo (TxOut (Satoshi 2000000000) (encodeSerial program)) Map.empty] both
         signPsbt @'Btc signer claimed `shouldBe` Right claimed
 
     -- A Taproot signature commits to the amount of every coin (BIP 341)

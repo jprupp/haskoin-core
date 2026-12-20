@@ -1,3 +1,4 @@
+{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -48,20 +49,20 @@ spec = do
       splitTokenData p2pkh `shouldBe` Right (Nothing, p2pkh)
     it "reads the prefix of output 4 of the example transaction" $ do
       let field = fromJust (decodeHex (prefixHex <> p2pkhHex))
-      splitTokenData field `shouldBe` Right (Just (TokenData category 110830 Nothing), p2pkh)
+      splitTokenData field `shouldBe` Right (Just (TokenData category (TokenAmount 110830) Nothing), p2pkh)
   describe "encodeTokenPrefix" $ do
     it "refuses data without tokens" $
-      encodeTokenPrefix (TokenData category 0 Nothing) `shouldSatisfy` isNothing
+      encodeTokenPrefix (TokenData category (TokenAmount 0) Nothing) `shouldSatisfy` isNothing
     it "refuses an amount above the maximum" $
-      encodeTokenPrefix (TokenData category (maxTokenAmount + 1) Nothing)
+      encodeTokenPrefix (TokenData category (TokenAmount (maxTokenAmount.get + 1)) Nothing)
         `shouldSatisfy` isNothing
     it "writes an NFT without a commitment or an amount" $ do
-      let t = TokenData category 0 (Just (NFToken MintingCapability ""))
+      let t = TokenData category (TokenAmount 0) (Just (NFToken MintingCapability ""))
       -- the prefix byte and the category, then the flags: NFT and minting
       fmap encodeHex (encodeTokenPrefix t) `shouldBe` Just (T.take 66 prefixHex <> "22")
   describe "JSON" $ do
     it "takes the amount as a number too" $
-      eitherDecode (tokenJson "110830") `shouldBe` Right (TokenData category 110830 Nothing)
+      eitherDecode (tokenJson "110830") `shouldBe` Right (TokenData category (TokenAmount 110830) Nothing)
     it "refuses data without tokens" $
       (eitherDecode (tokenJson "\"0\"") :: Either String TokenData) `shouldSatisfy` isLeft
     it "refuses a negative amount" $

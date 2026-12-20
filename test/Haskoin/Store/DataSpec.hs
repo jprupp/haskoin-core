@@ -122,8 +122,8 @@ spec = do
         multiAddr :: Address n -> Bool -> BinfoMultiAddr n
         multiAddr a cashAddr =
           BinfoMultiAddr
-            { addresses = [BinfoAddrBalance a 1 2 1 1],
-              wallet = BinfoWallet 1 1 1 2 1,
+            { addresses = [BinfoAddrBalance a 1 (Satoshi 2) (Satoshi 1) (Satoshi 1)],
+              wallet = BinfoWallet (Satoshi 1) 1 1 (Satoshi 2) (Satoshi 1),
               txs = [],
               info = BinfoInfo 0 1 def def (BinfoBlockInfo (BlockHash (sha256 B.empty)) 1 1 1),
               recommendFee = True,
@@ -142,12 +142,12 @@ spec = do
           TokenBalance
             { address = PubKeyAddress (ripemd160 B.empty) :: Address 'Btc,
               category = TxHash (sha256 B.empty),
-              confirmedTokens = 0,
-              unconfirmedTokens = 0,
+              confirmedTokens = TokenAmount 0,
+              unconfirmedTokens = TokenAmount 0,
               nfts = 0,
               tokenUtxo = 0,
               tokenTxs = 0,
-              receivedTokens = 0
+              receivedTokens = TokenAmount 0
             }
         with key v = case A.toJSON balance of
           A.Object o -> A.Object (KeyMap.insert key (A.String v) o)
@@ -155,8 +155,8 @@ spec = do
         readWith key v = parseMaybe A.parseJSON (with key v) :: Maybe (TokenBalance 'Btc)
     it "reads amounts written as the encoder writes them, up to their bounds" $ do
       (.confirmedTokens) <$> readWith "confirmed" "9223372036854775807" `shouldBe` Just maxTokenAmount
-      (.unconfirmedTokens) <$> readWith "unconfirmed" "0" `shouldBe` Just 0
-      (.receivedTokens) <$> readWith "received" "18446744073709551615" `shouldBe` Just maxBound
+      (.unconfirmedTokens) <$> readWith "unconfirmed" "0" `shouldBe` Just (TokenAmount 0)
+      (.receivedTokens) <$> readWith "received" "18446744073709551615" `shouldBe` Just (TokenAmount maxBound)
     it "refuses a sign, spaces, a plus, a zero in front, and a number out of range" $
       forM_ ["confirmed", "unconfirmed", "received"] $ \key ->
         forM_ ["-1", "-0", " 1", "1 ", "+1", "01", "00", "", "1e3", "0x10", "1.0", "18446744073709551616"] $ \v ->
@@ -164,7 +164,7 @@ spec = do
     it "refuses an amount held above the supply that CashTokens allows" $ do
       readWith "confirmed" "9223372036854775808" `shouldBe` Nothing
       readWith "unconfirmed" "9223372036854775808" `shouldBe` Nothing
-      (.receivedTokens) <$> readWith "received" "9223372036854775808" `shouldBe` Just 9223372036854775808
+      (.receivedTokens) <$> readWith "received" "9223372036854775808" `shouldBe` Just (TokenAmount 9223372036854775808)
 
   describe "Health check" $ do
     let nodeUp =
@@ -917,12 +917,13 @@ spec = do
       ("{\"block\":{\"height\":100,\"position\":2},\"txid\":\"" <> txidHex <> "\"}")
       ("01ffffff9bfffffffd" <> txidRaw)
     it "Balance" $
-      A.toJSON (Balance burn 1 2 3 4 5)
+      A.toJSON (Balance burn (Satoshi 1) (Satoshi 2) 3 4 (Satoshi 5))
         `shouldBe` json
           "{\"address\":\"1111111111111111111114oLvT2\",\"confirmed\":1,\
           \\"unconfirmed\":2,\"utxo\":3,\"txs\":4,\"received\":5}"
     it "XPubSummary" $
-      A.toJSON XPubSummary {confirmed = 1, unconfirmed = 2, received = 3, utxo = 4, change = 5, external = 6}
+      A.toJSON XPubSummary {confirmed = Satoshi 1, unconfirmed = Satoshi 2, received = Satoshi 3, utxo = 4, change
+        = 5, external = 6}
         `shouldBe` json
           "{\"balance\":{\"confirmed\":1,\"unconfirmed\":2,\"received\":3,\"utxo\":4},\
           \\"indices\":{\"change\":5,\"external\":6}}"
@@ -955,7 +956,7 @@ spec = do
       encodeBinfoTxId False h `shouldBe` BinfoTxIdHash h
       encodeBinfoTxId True h `shouldBe` BinfoTxIdIndex 8011147086339971
     it "writes values as signed big-endian hexadecimal" $
-      map binfoHexValue [0, 1, 127, 128, 255, 256, 65535]
+      map binfoHexValue [Satoshi 0, Satoshi 1, Satoshi 127, Satoshi 128, Satoshi 255, Satoshi 256, Satoshi 65535]
         `shouldBe` ["00", "01", "7f", "0080", "00ff", "0100", "00ffff"]
     it "reads addresses and xpubs separated by bars or commas" $
       forAll (vectorOf 3 (arbitraryAddress @'Btc)) $ \as ->
@@ -974,13 +975,14 @@ spec = do
           [a1, a2, a3] ->
             let bal a r c = (zeroBalance a) {received = r, confirmed = c, txs = 1}
                 xbals =
-                  [ XPubBal [0, 4] (bal a1 100 60),
-                    XPubBal [0, 1] (bal a2 50 0),
-                    XPubBal [1, 2] (bal a3 30 30)
+                  [ XPubBal [0, 4] (bal a1 (Satoshi 100) (Satoshi 60)),
+                    XPubBal [0, 1] (bal a2 (Satoshi 50) (Satoshi 0)),
+                    XPubBal [1, 2] (bal a3 (Satoshi 30) (Satoshi 30))
                   ]
              in case toBinfoAddrs HashMap.empty (HashMap.singleton x xbals) (HashMap.singleton x 7) of
                   [BinfoXPubBalance {..}] ->
-                    (external, change, received, balance, sent, txs) `shouldBe` (5, 3, 150, 90, 60, 7)
+                    (external, change, received, balance, sent, txs)
+                      `shouldBe` (5, 3, Satoshi 150, Satoshi 90, Satoshi 60, 7)
                   bs -> expectationFailure ("not the balance of one xpub: " <> show bs)
           _ -> discard
 
@@ -988,7 +990,8 @@ spec = do
     it "are null only when nothing ever touched the address" $
       forAll (arbitraryBalance btc) $ \b ->
         nullBalance b
-          === (b.confirmed == 0 && b.unconfirmed == 0 && b.utxo == 0 && b.txs == 0 && b.received == 0)
+          === (b.confirmed == (Satoshi 0) && b.unconfirmed == (Satoshi 0) && b.utxo == 0 && b.txs == 0 && b.received
+            == Satoshi 0)
           .&&. nullBalance (zeroBalance b.address)
 
   describe "Tokens" $ do
@@ -1001,7 +1004,7 @@ spec = do
     it "are in the JSON of an output on Bitcoin Cash, with null for none" $
       forAll arbitraryTokenData $ \t ->
         let script = fromMaybe B.empty (encodeTokenPrefix t) <> "\x51"
-            out s = StoreOutput {value = 1, script = s, spender = Nothing, address = Nothing}
+            out s = StoreOutput {value = Satoshi 1, script = s, spender = Nothing, address = Nothing}
             field :: (KnownNetwork n) => Network n -> B.ByteString -> Maybe Value
             field net s = case A.toJSON (out s `asNet` net) of
               A.Object o -> KeyMap.lookup "token" o
@@ -1056,7 +1059,7 @@ spec = do
                     Unspent
                       { block = MemRef 0,
                         outpoint = OutPoint (TxHash z) 0,
-                        value = 1,
+                        value = Satoshi 1,
                         script = runPutS (serialize script),
                         address = Nothing
                       }
@@ -1067,7 +1070,7 @@ spec = do
     let outputJson :: (KnownNetwork n) => Network n -> Text -> [Value]
         outputJson net scriptHex =
           let script = fromJust (decodeHex scriptHex)
-              tx = Tx 2 [TxIn (OutPoint (TxHash z) 0) "" finalSequence] [TxOut 1000 script] [] noLockTime
+              tx = Tx 2 [TxIn (OutPoint (TxHash z) 0) "" finalSequence] [TxOut (Satoshi 1000) script] [] noLockTime
               td =
                 TxData
                   { block = MemRef 0,
