@@ -1109,7 +1109,10 @@ txSignatureSpec = do
   it "does not read an ECDSA signature of 64 bytes on Bitcoin Cash, where a node reads a Schnorr signature" $
     -- r and s take 29 bytes each: 6 + 29 + 29 = 64
     decodeTxSig bch (hex (shortDerHex <> "41"))
-      `shouldSatisfy` failsWith "Failed reading: Non-canonical signature: a signature of 64 bytes is a Schnorr signature on this network"
+      `shouldSatisfy` failsWith
+        ( "Failed reading: Non-canonical signature: "
+            <> "a signature of 64 bytes is a Schnorr signature on this network"
+        )
   it "reads an ECDSA signature of 64 bytes on Bitcoin, where a block may hold it" $
     decodeTxSig btc (hex (shortDerHex <> "01")) `shouldSatisfy` isRight
   it "does not read SIGHASH_UTXOS on Bitcoin Cash, which the digest does not support" $

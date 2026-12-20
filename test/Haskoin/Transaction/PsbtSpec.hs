@@ -3349,7 +3349,10 @@ taprootCostSpec =
     it "the signer leaves alone one leaf at 4096 places, whose record lists 262144 other leaves" $ do
       let own = keyLeaf secretTwo
           beside i = Script [opPushData (encodeSerial i), OP_DROP]
-          others = [fromJust (digestFromByteString (B.replicate 28 0 <> encodeSerial i)) | i <- [1 .. 262144 :: Word32]]
+          others =
+            [ fromJust (digestFromByteString (B.replicate 28 0 <> encodeSerial i))
+            | i <- [1 .. 262144 :: Word32]
+            ]
           record = insertInputTapDerivation (derivePubKey secretTwo) (TapDerivation others derivation)
           scripts = concat [[own, beside i] | i <- [1 .. 4096 :: Word32]]
       leavesAlone 3 (signPsbt @'Btc (keySigner secretThree)) (onInputs record (spendingTree (== own) 13 scripts))

@@ -1574,13 +1574,15 @@ segwitSpec =
 
     it "a witness program encodes to its stack, with the script last for P2WSH" $ do
       toWitnessStack btc (P2WPKH (WitnessProgramPKH sig p)) `shouldBe` [sigBytes, keyBytes]
-      toWitnessStack btc (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript)) `shouldBe` ["", sigBytes, runPut (put multisigScript)]
+      toWitnessStack btc (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript))
+        `shouldBe` ["", sigBytes, runPut (put multisigScript)]
       toWitnessStack btc EmptyWitnessProgram `shouldBe` []
 
     it "a witness is read against the output it spends" $ do
       viewWitnessProgram btc (PayWitnessPKHash h) [sigBytes, keyBytes] `shouldBe` Right (P2WPKH (WitnessProgramPKH sig p))
       viewWitnessProgram btc (PayWitnessPKHash h) [sigBytes] `shouldBe` Left "viewWitnessProgram: Invalid witness program"
-      viewWitnessProgram btc wsh ["", sigBytes, runPut (put multisigScript)] `shouldBe` Right (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript))
+      viewWitnessProgram btc wsh ["", sigBytes, runPut (put multisigScript)]
+        `shouldBe` Right (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript))
       viewWitnessProgram btc (PayPKHash h) [] `shouldBe` Right EmptyWitnessProgram
       viewWitnessProgram btc (PayPKHash h) [sigBytes] `shouldBe` Left "viewWitnessProgram: Invalid witness program"
 

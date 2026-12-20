@@ -236,7 +236,9 @@ spec = do
     it "refuses a serialized zero key" $
       (runGet get (B.replicate 33 0) :: Either String PrivateKey) `shouldSatisfy` isLeft
     it "refuses the curve order n as a serialized key" $
-      (runGet get (hex "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd036414101") :: Either String PrivateKey)
+      ( runGet get (hex ("fffffffffffffffffffffffffffffffe" <> "baaedce6af48a03bbfd25e8cd036414101")) ::
+          Either String PrivateKey
+      )
         `shouldSatisfy` either ("curve order" `isInfixOf`) (const False)
   describe "Showing a private key" $ do
     -- The secret of key 1 must not appear in the text

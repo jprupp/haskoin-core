@@ -5,7 +5,8 @@ slow, how to build and compare the benchmarks, and how to test a cost.
 
 - `runPut` of persist allocates a 64 KiB chunk and shrinks it to the exact size (read in the source of
   persist 1.0.0.0), so a tiny value costs about 400 ns, as the benchmark showed. A hash of a transaction
-  or a header pays it: write one buffer for a whole message, not a `runPut` for each field. No sized put exists in persist 1.0.
+  or a header pays it: write one buffer for a whole message, not a `runPut` for each field.
+  No sized put exists in persist 1.0.
 - The release build of the benchmarks, apart from `haskell-dev`:
   `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`; `stack bench` runs them.
   Git ignores that folder; `stack sdist` takes the same `--work-dir`. Under

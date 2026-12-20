@@ -515,7 +515,8 @@ spec = do
       filter (not . snd) (map verdict spends) `shouldBe` []
 
   describe "The signature digest, on transactions that Bitcoin Core 32.1 mined on regtest" $ do
-    let digestOf tx spent hashType annex leaf = fmap (encodeHex . runPut . put) (taprootSigHash tx spent 0 hashType annex leaf)
+    let digestOf tx spent hashType annex leaf =
+          fmap (encodeHex . runPut . put) (taprootSigHash tx spent 0 hashType annex leaf)
         coin = TxOut (Satoshi 100000) . hexBytes
         digest32 = fromJust . digestFromByteString @SHA256 . hexBytes
     it "of a key path spend with an annex commits to the annex with its length" $

@@ -402,14 +402,19 @@ spec =
         runGet getInteger "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80" `shouldBe` Right (-0x80000001)
       it "putIntMap and getIntMap write the pairs in key order after their count" $ do
         let m = IntMap.fromList [(2, 20), (1, 10 :: Word8)]
-        runPut (putIntMap (put @Word8 . fromIntegral) (put @Word8) m) `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x02\x14"
-        runGet (getIntMap (fromIntegral <$> get @Word8) (get @Word8)) "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x02\x14" `shouldBe` Right m
+        let bytes = "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x02\x14"
+        runPut (putIntMap (put @Word8 . fromIntegral) (put @Word8) m) `shouldBe` bytes
+        runGet (getIntMap (fromIntegral <$> get @Word8) (get @Word8)) bytes `shouldBe` Right m
       it "getIntMap refuses keys that are not in ascending order, such as a key given twice" $ do
         -- two pairs with the key 1
-        runGet (getIntMap (fromIntegral <$> get @Word8) (get @Word8)) "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x01\x0b"
+        runGet
+          (getIntMap (fromIntegral <$> get @Word8) (get @Word8))
+          "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x01\x0b"
           `shouldSatisfy` either ("ascending" `isInfixOf`) (const False)
         -- the keys 2 then 1
-        runGet (getIntMap (fromIntegral <$> get @Word8) (get @Word8)) "\x00\x00\x00\x00\x00\x00\x00\x02\x02\x14\x01\x0a"
+        runGet
+          (getIntMap (fromIntegral <$> get @Word8) (get @Word8))
+          "\x00\x00\x00\x00\x00\x00\x00\x02\x02\x14\x01\x0a"
           `shouldSatisfy` either ("ascending" `isInfixOf`) (const False)
 
     describe "Marshalling" $ do
