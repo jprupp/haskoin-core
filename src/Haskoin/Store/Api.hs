@@ -83,7 +83,7 @@ storeApi p lims binfo =
     document (getBlockRaw p),
     document (getBlocks @n),
     document (getBlockHeight @n),
-    document getBlockHeightRaw,
+    document (getBlockHeightRaw @n),
     document (getBlockTime @n),
     document (getBlockTimeRaw p),
     document (getBlockMTP @n),

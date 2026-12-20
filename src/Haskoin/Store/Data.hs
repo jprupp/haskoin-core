@@ -1334,7 +1334,7 @@ data TxData (n :: Net) = TxData
   }
   deriving (Show, Eq, Ord, Generic, NFData)
 
-instance Serial (TxData n) where
+instance (KnownNetwork n) => Serial (TxData n) where
   {-# INLINEABLE serialize #-}
   {-# INLINEABLE deserialize #-}
   serialize t = do
@@ -1355,11 +1355,11 @@ instance Serial (TxData n) where
     spenders <- getIntMap (fromIntegral <$> getWord64be) deserialize
     return TxData {..}
 
-instance Serialize (TxData n) where
+instance (KnownNetwork n) => Serialize (TxData n) where
   put x = putDirect (serialize x)
   get = getDirect deserialize
 
-instance Binary (TxData n) where
+instance (KnownNetwork n) => Binary (TxData n) where
   put = serialize
   get = deserialize
 

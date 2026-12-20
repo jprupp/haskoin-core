@@ -122,16 +122,20 @@ arbitraryTxIn p =
     <*> (marshal (networkOf p) <$> arbitraryScriptInput p)
     <*> arbitrary
 
--- | Arbitrary transaction. Can be regular or with witnesses.
+-- | Arbitrary transaction that the network reads: with or without a
+-- witness on a network with SegWit, without one on another, whose readers
+-- refuse a witness ('arbitraryWitnessTx' makes one there).
 arbitraryTx :: forall n. (KnownNetwork n) => Gen (Tx n)
-arbitraryTx =
-  oneof [arbitraryLegacyTx @n, arbitraryWitnessTx @n]
+arbitraryTx
+  | (network :: Network n).segWit = oneof [arbitraryLegacyTx @n, arbitraryWitnessTx @n]
+  | otherwise = arbitraryLegacyTx @n
 
 -- | Arbitrary regular transaction.
 arbitraryLegacyTx :: forall n. (KnownNetwork n) => Gen (Tx n)
 arbitraryLegacyTx = arbitraryWLTx False
 
--- | Arbitrary witness transaction (witness data is fake). At least one
+-- | Arbitrary witness transaction (witness data is fake), on any network,
+-- though one without SegWit does not read it back. At least one
 -- input has a witness item, since a transaction whose stacks are all
 -- empty has no witness.
 arbitraryWitnessTx :: forall n. (KnownNetwork n) => Gen (Tx n)

@@ -310,4 +310,4 @@ parsed v = case fromJSON v of
   Error e -> fail ("the node wrote tokens the library does not read: " <> e <> ": " <> show v)
 
 hexOf :: Tx n -> Text
-hexOf = encodeHex . encodeSerial
+hexOf = encodeHex . encodeTx

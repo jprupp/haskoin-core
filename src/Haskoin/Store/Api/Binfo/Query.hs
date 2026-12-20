@@ -254,12 +254,12 @@ getAddressFirstSeen =
 
 -- | A transaction serialized in hexadecimal, as @\/blockchain\/rawtx@
 -- answers it with @format=hex@.
-txHexCodec :: Codec (Tx n)
+txHexCodec :: (KnownNetwork n) => Codec (Tx n)
 txHexCodec = serialHex "TxHex" "A transaction, serialized in hexadecimal"
 
 -- | A block serialized in hexadecimal, as @\/blockchain\/rawblock@ answers
 -- it with @format=hex@.
-blockHexCodec :: Codec (Block n)
+blockHexCodec :: (KnownNetwork n) => Codec (Block n)
 blockHexCodec = serialHex "BlockHex" "A block, serialized in hexadecimal"
 
 -- | A serialized value in hexadecimal, read whole.

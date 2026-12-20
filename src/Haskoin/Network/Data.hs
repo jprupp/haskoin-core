@@ -28,6 +28,9 @@
 -- a record and cannot build or change one: the type is exported without its
 -- constructor. A function that needs what the type decides asks for the
 -- constraint, and takes no record.
+-- Its superclass @t'Haskoin.Network.Kind.KnownChain' n@ gives the chain
+-- alone, for the modules that the records are built from, such as the
+-- reader of transactions, which refuses a witness on Bitcoin Cash.
 --
 -- The one exception is @fasterBlocksTime@, which a node of a test network
 -- takes from a flag: 'setFasterBlocksTime' changes it, on Bitcoin Cash only.
@@ -49,6 +52,9 @@ module Haskoin.Network.Data
     Net (..),
     ChainFamily (..),
     ChainOf,
+    SChain (..),
+    KnownChain (..),
+    chainSegWit,
     bitcoinOnly,
     bitcoinCashOnly,
   )

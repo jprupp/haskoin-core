@@ -165,12 +165,12 @@ spec = do
         encodeSerial tx `shouldBe` runPutS (serialize tx)
         decodeSerial (runPutS (serialize tx)) `shouldBe` Right tx
         decodeTx (runPutS (serialize tx)) `shouldBe` Right tx
-        decodeTx (runPutS (serialize tx) <> B.singleton 0) `shouldBe` Left trailing
+        decodeTx @'Btc (runPutS (serialize tx) <> B.singleton 0) `shouldBe` Left trailing
     -- a script that kept its bytes would keep a whole block in memory
     prop "a transaction read from bytes holds none of them: its scripts and witness items are copies" $
       forAll (arbitraryTx @'Btc) $ \tx -> do
         let bytes = runPutS (serialize tx)
-        forM_ [decodeTx bytes, Cereal.decode bytes, decodeSerial bytes] $ \result -> do
+        forM_ [decodeTx @'Btc bytes, Cereal.decode bytes, decodeSerial bytes] $ \result -> do
           decoded <- either fail return result
           filterM (inMemoryOf bytes) (scriptsAndItems decoded) `shouldReturn` []
     prop "encodeSerial and decodeSerial of an outpoint, compiled for it" $

@@ -321,7 +321,7 @@ txSigHashWith hashes out v i sh
       -- When SigSingle and input index > outputs, then sign integer 1
       return . fromMaybe one $ do
         newOut <- buildOutputs tx.outputs i sh
-        let newTx = Tx tx.version newIn newOut [] tx.locktime
+        let newTx = Tx tx.version newIn newOut [] tx.locktime :: Tx n
         return . doubleSHA256 $ encodeDirect $ do
           serialize newTx
           putWord32le $ fromIntegral sh

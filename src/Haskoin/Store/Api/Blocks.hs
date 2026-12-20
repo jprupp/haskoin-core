@@ -72,7 +72,7 @@ getBlockBest =
       (jsonAnswer blockDataJson)
 
 -- | @GET \/block\/best\/raw@: the best block, serialized.
-getBlockBestRaw :: forall (n :: Net) proxy. proxy n -> Endpoint GetBlockBestRaw (Stream ByteString)
+getBlockBestRaw :: forall (n :: Net) proxy. (KnownNetwork n) => proxy n -> Endpoint GetBlockBestRaw (Stream ByteString)
 getBlockBestRaw _ =
   documented getRawBlockHeadDoc $
     get
@@ -160,7 +160,7 @@ getBlockHeight =
       (listAnswer blockDataJson)
 
 -- | @GET \/block\/height\/:height\/raw@: the blocks at a height, serialized.
-getBlockHeightRaw :: forall n. Endpoint GetBlockHeightRaw (Stream (Block n))
+getBlockHeightRaw :: forall n. (KnownNetwork n) => Endpoint GetBlockHeightRaw (Stream (Block n))
 getBlockHeightRaw =
   documented getRawBlocksAtHeightDoc $
     get

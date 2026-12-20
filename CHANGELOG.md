@@ -56,6 +56,33 @@ its chain does not have cannot be built.
 - A call where nothing fixes the network needs it named, as in
   `textToAddr @'Btc`.
 
+**Bitcoin Cash transactions have no witness.** On a network without SegWit
+every reader of `Tx n` refuses a witness, as Bitcoin Cash Node does: the
+bytes of BIP 144 (a zero and a one after the version) fail with "Witness
+marker and flags after the version, on a network without SegWit", and JSON
+whose `witnessdata` holds an item fails too. Other bytes read as before, in
+the old format; a transaction with no inputs and one output, which the
+marker and flags spell, reads with `decodeLegacyTx`. Bitcoin reads exactly
+what it read before. Writing does not change: a `Tx 'Bch` built by hand
+with a witness is still written in the extended format, which no reader of
+that network takes back (the signers never put a witness on one).
+
+- The class `KnownChain n` of `Haskoin.Network.Kind` (also in
+  `Haskoin.Network.Data`) gives the chain of `n` as an `SChain (ChainOf n)`
+  (`SBitcoin` or `SBitcoinCash`); `chainSegWit` says whether it has SegWit.
+  It is a superclass of `KnownNetwork`, so any `KnownNetwork n` has it.
+- The instances `Serial`, `Binary`, `Serialize`, `FromJSON` and `IsString`
+  of `Tx n`, and `Serial`, `Binary`, `Serialize` and `FromJSON` of
+  `Block n`, need `KnownChain n`; so does `decodeTx`. The `Serial`,
+  `Binary` and `Serialize` instances of `TxData n`, `decodePsbt`,
+  `decodePsbtBase64`, `getBlockBestRaw`, `getBlockHeightRaw`, `txHexCodec`
+  and `blockHexCodec` need `KnownNetwork n`.
+- `encodeTx` writes a transaction with no constraint, for code that only
+  writes one.
+- `arbitraryTx` makes no witness on a network without SegWit, as
+  `arbitraryNetworkTx` did (now the same generator); `arbitraryWitnessTx`
+  still makes one on any network, for tests of the refusal.
+
 **Store types take their network as a type.** Every type of
 `Haskoin.Store.Data` that holds an address, a transaction or a block takes
 the network as a type parameter (`Balance n`, `Transaction n`,

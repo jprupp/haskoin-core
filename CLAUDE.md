@@ -143,6 +143,9 @@ Read a file before any work on what its line names.
   fields of the hidden `Haskoin.Network.Internal`, read as `net.name` through `HasField`. In Haddock
   write `@name@`, not `'name'`, which is out of scope. A function whose `n` is only in its network
   argument takes `proxy n` with `KnownNetwork n`; only readers of `fasterBlocksTime` take a record.
+- Reading a `Tx n` or `Block n` (`Serial`, `decodeTx`, `FromJSON`, a literal) needs `KnownChain n`, since Bitcoin
+  Cash refuses a witness; writing does not: code that only writes uses `encodeTx`. "Ambiguous type variable"
+  at a read in a spec: name the network, `decodeTx @'Btc`.
 - "Non type-variable argument in the constraint: HasField": a local function
   without a signature uses `x.field` on its argument. Give it a signature, or
   write the expression where it is used.
