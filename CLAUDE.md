@@ -132,6 +132,8 @@ Read a file before any work on what its line names.
   `test/BitcoinCashNode.hs`): it needs testbed, which the library must not.
   `test/TestFlake.hs` copies the flake's files for Podman. Users: `PsbtSpec`,
   `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
+- A newtype with a field `get` (`LockTime`, `Satoshi`, `TokenAmount`) that an umbrella module re-exports beside
+  another one needs `DuplicateRecordFields` in the umbrella (`Haskoin.Script`), or the export list fails.
 - A new module: `hpack` writes `haskoin-core.cabal` again in the Nix shell,
   without a build. The file is tracked, so it is part of the change.
 - A change of a function that a README example calls: nothing compiles
