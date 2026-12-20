@@ -3,11 +3,9 @@
 The speed and the allocation of the library: what makes the release build
 slow, how to build and compare the benchmarks, and how to test a cost.
 
-- A function that calls `decodeDirect` (or `wholeTx`) without its bytes
-  argument, and is not `INLINE`, is far slower on the release build. Write
-  `f bytes = ... bytes`.
-- `encodeDirect (serialize x)` where the `serialize` of x's type is not `INLINEABLE` allocates twice what
-  `runPutS` does. Add the pragma, and check with the bench group `serial`.
+- `runPut` of persist allocates a 64 KiB chunk and shrinks it to the exact size (read in the source of
+  persist 1.0.0.0), so a tiny value costs about 400 ns, as the benchmark showed. A hash of a transaction
+  or a header pays it: write one buffer for a whole message, not a `runPut` for each field. No sized put exists in persist 1.0.
 - The release build of the benchmarks, apart from `haskell-dev`:
   `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`; `stack bench` runs them.
   Git ignores that folder; `stack sdist` takes the same `--work-dir`. Under

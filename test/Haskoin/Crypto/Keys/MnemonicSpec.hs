@@ -7,13 +7,12 @@ import Control.DeepSeq (NFData, force)
 import Control.Exception (evaluate)
 import Control.Monad (forM_, zipWithM_)
 import Crypto.Hash (SHA256 (..), hashWith)
-import Data.Bits (shiftR, (.&.))
+import Data.Bits (FiniteBits, finiteBitSize, shiftR, (.&.))
 import Data.ByteString qualified as BS
 import Data.Either (fromRight)
 import Data.List (isPrefixOf)
 import Data.Map.Strict qualified as M
 import Data.Maybe (fromJust)
-import Data.Serialize (Serialize, encode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as E
@@ -667,7 +666,11 @@ trezorVectors =
     )
   ]
 
-binWordsToBS :: (Serialize a) => [a] -> BS.ByteString
+-- | The bytes of a word, most significant first.
+encode :: (Integral a, FiniteBits a) => a -> BS.ByteString
+encode x = BS.pack [fromIntegral (x `shiftR` s) | s <- reverse [0, 8 .. finiteBitSize x - 8]]
+
+binWordsToBS :: (Integral a, FiniteBits a) => [a] -> BS.ByteString
 binWordsToBS = foldr f BS.empty
   where
     f b a = a `BS.append` encode b

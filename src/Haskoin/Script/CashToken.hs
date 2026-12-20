@@ -10,6 +10,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -96,20 +97,15 @@ import Data.Aeson
     (.=),
   )
 import Data.Aeson.Types (Parser)
-import Data.Binary (Binary (..))
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get (MonadGet (getByteString, getWord8, remaining))
-import Data.Bytes.Put (MonadPut (putByteString, putWord8), runPutS)
-import Data.Bytes.Serial (Serial (..))
 import Data.Char (isDigit, ord)
 import Data.Hashable (Hashable)
 import Data.Maybe (isJust)
 import Data.Monoid (Sum (..))
+import Data.Persist (Persist (..), getByteString, putByteString, remaining, runGet, runPut)
 import Data.Scientific (toBoundedInteger)
-import Data.Serialize (Serialize (..))
-import Data.Serialize qualified as S
 import Data.Text qualified as T
 import Data.Word (Word64, Word8)
 import GHC.Generics (Generic)
@@ -210,7 +206,7 @@ hasTokenPrefix bytes = case B.uncons bytes of
 splitTokenData :: ByteString -> Either String (Maybe TokenData, ByteString)
 splitTokenData bytes
   | hasTokenPrefix bytes = do
-      (t, rest) <- S.runGetState deserialize bytes 0
+      (t, rest) <- runGet ((,) <$> get <*> (remaining >>= getByteString)) bytes
       return (Just t, rest)
   | otherwise = Right (Nothing, bytes)
 
@@ -220,7 +216,7 @@ splitTokenData bytes
 -- no valid prefix.
 encodeTokenPrefix :: TokenData -> Maybe ByteString
 encodeTokenPrefix t
-  | validTokenData t = Just (runPutS (serialize t))
+  | validTokenData t = Just (runPut (put t))
   | otherwise = Nothing
 
 -- | Flag bits of the prefix.
@@ -233,11 +229,11 @@ amountBit = 0x10
 -- | The binary form is the token prefix, @tokenPrefixByte@ included, as it
 -- is on the wire. Writing a value that 'validTokenData' refuses gives bytes
 -- that do not read back: use 'encodeTokenPrefix' to be told.
-instance Serial TokenData where
-  serialize t = do
-    putWord8 tokenPrefixByte
-    serialize t.category
-    putWord8 flags
+instance Persist TokenData where
+  put t = do
+    put @Word8 tokenPrefixByte
+    put t.category
+    put @Word8 flags
     unless (B.null commitment) $ do
       putVarInt (B.length commitment)
       putByteString commitment
@@ -251,11 +247,11 @@ instance Serial TokenData where
           .|. maybe 0 (fromIntegral . fromEnum . (.capability)) t.nft
       bit c b = if c then b else 0
 
-  deserialize = do
-    b <- getWord8
+  get = do
+    b <- get @Word8
     unless (b == tokenPrefixByte) $ invalid "does not start with 0xef"
-    category <- deserialize
-    flags <- getWord8
+    category <- get
+    flags <- get @Word8
     let hasCommitment = flags .&. commitmentBit /= 0
         hasNft = flags .&. nftBit /= 0
         hasAmount = flags .&. amountBit /= 0
@@ -272,7 +268,7 @@ instance Serial TokenData where
     commitment <-
       if hasCommitment
         then do
-          VarInt n <- deserialize
+          VarInt n <- get
           when (n == 0) $ invalid "commitment length must be greater than 0"
           left <- remaining
           when (n > fromIntegral left) $ invalid "commitment is too short"
@@ -281,7 +277,7 @@ instance Serial TokenData where
     amount <-
       if hasAmount
         then do
-          VarInt n <- deserialize
+          VarInt n <- get
           when (n == 0) $ invalid "amount must be greater than 0"
           when (n > maxTokenAmount.get) $ invalid "amount is too large"
           return (TokenAmount n)
@@ -292,14 +288,6 @@ instance Serial TokenData where
     return TokenData {category, amount, nft}
     where
       invalid msg = fail ("Invalid token prefix: " <> msg)
-
-instance Serialize TokenData where
-  put = serialize
-  get = deserialize
-
-instance Binary TokenData where
-  put = serialize
-  get = deserialize
 
 -- | The names of the CashTokens specification and of the RPC of Bitcoin Cash
 -- Node: @none@, @mutable@, @minting@.

@@ -45,7 +45,6 @@ import Crypto.Hash (Context, RIPEMD160 (..), SHA256 (..), hashWith)
 import Crypto.Hash.IO (hashInternalContextSize, hashInternalFinalize, hashInternalInit, hashInternalUpdate)
 import Data.Aeson (ToJSON (toEncoding))
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, unsafeToEncoding)
-import Data.Binary qualified as Binary
 import Data.Bits (shiftR, xor)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
@@ -55,14 +54,11 @@ import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as Short
 import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
-import Data.Bytes.Get (isEmpty, runGetS)
-import Data.Bytes.Put (runPutL, runPutS)
-import Data.Bytes.Serial (Serial (deserialize, serialize))
 import Data.Char (chr)
 import Data.Either (isRight)
 import Data.List (intercalate)
 import Data.Maybe (fromMaybe)
-import Data.Serialize qualified as Cereal
+import Data.Persist (Persist (..), runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64, Word8)
@@ -212,11 +208,11 @@ hexEncodingPlain b = unsafeToEncoding (char7 '"' <> hexBuilderPlain b <> char7 '
 -- it and write its hex. The hex is 'encodeHex', so
 -- this measures what the serializing and the reversing cost.
 txHashToHexPlain :: TxHash -> Text
-txHashToHexPlain (TxHash h) = encodeHex (B.reverse (runPutS (serialize h)))
+txHashToHexPlain (TxHash h) = encodeHex (B.reverse (runPut (put h)))
 
 -- | 'blockHashToHex' by a plain method.
 blockHashToHexPlain :: BlockHash -> Text
-blockHashToHexPlain (BlockHash h) = encodeHex (B.reverse (runPutS (serialize h)))
+blockHashToHexPlain (BlockHash h) = encodeHex (B.reverse (runPut (put h)))
 
 txid :: TxHash
 txid = TxHash (doubleSHA256 (bytes 6 250))
@@ -295,9 +291,9 @@ scriptToAddressBSPlain _ =
 -- for any monad, through the dictionary of its class. The pragma keeps GHC
 -- from making a copy of this function for the one type it is used at here,
 -- which would measure a parser that the plain method does not have.
-unmarshalPlain :: (Serial a) => ByteString -> Either String a
-unmarshalPlain = runGetS $ do
-  value <- deserialize
+unmarshalPlain :: (Persist a) => ByteString -> Either String a
+unmarshalPlain = runGet $ do
+  value <- get
   done <- isEmpty
   unless done $ fail "unmarshal: bytes left over after the value"
   return value
@@ -348,7 +344,7 @@ jsonBenchmarks =
 
 -- | The JSON encoding of 'TxHash' by a plain method.
 txHashEncodingPlain :: TxHash -> Encoding
-txHashEncodingPlain = hexEncodingPlain . L.reverse . runPutL . serialize
+txHashEncodingPlain = hexEncodingPlain . L.reverse . runPutLazy . put
 
 -- Base58
 
@@ -392,11 +388,10 @@ encodeBase58Plain bs = T.replicate (B.length zeros) "1" <> digits
 -- imports a block.
 --
 -- Each type is measured through the entry points that such a server calls:
--- @encode@ and @decode@ of cereal, and 'runPutS' with 'serialize' and
--- 'runGetS' with 'deserialize' of the bytes package. They give the same
--- bytes, but they reach the code of the library by different doors, and one
--- may be fast while the other is not. A transaction is measured through
--- binary too.
+-- 'runPut' with 'put' and 'runGet' with 'get' of persist, and 'encodeSerial'
+-- and 'decodeSerial' of the library. They give the same bytes, but they
+-- reach the code of the library by different doors, and one may be fast
+-- while the other is not.
 --
 -- Run these with @+RTS -T@ to see the memory allocated by each: the time
 -- of an encoder of a few bytes is mostly the time that it takes to allocate.
@@ -415,7 +410,7 @@ serialBenchmarks =
     codec "Address, P2PKH" (PubKeyAddress (addressHash (bytes 73 33)) :: Address 'Btc),
     codec "Address, P2WSH" (WitnessScriptAddress (sha256 (bytes 74 33)) :: Address 'Btc),
     bgroup "Tx" $
-      [ bgroup name (codecs tx <> binaryCodecs tx)
+      [ bgroup name (codecs tx)
       | (name, tx) <- take 2 transactions
       ],
     codec ("Block of " <> show blockSize <> " transactions") block,
@@ -426,7 +421,7 @@ serialBenchmarks =
             bench "txWitnessHash" (nf txWitnessHash tx),
             bench "txWeight" (nf txWeight tx),
             -- what is left of the two above once the bytes are written
-            bench "doubleSHA256 of its bytes" (nf doubleSHA256 (runPutS (serialize tx)))
+            bench "doubleSHA256 of its bytes" (nf doubleSHA256 (runPut (put tx)))
           ]
       | (name, tx) <- take 2 transactions
       ]
@@ -437,8 +432,8 @@ serialBenchmarks =
   where
     outpoint = OutPoint txid 1
 
--- | A value written and read through cereal and through the bytes package.
-codec :: (Serial a, Cereal.Serialize a, NFData a, Eq a) => String -> a -> Benchmark
+-- | A value written and read through persist.
+codec :: (Persist a, NFData a, Eq a) => String -> a -> Benchmark
 codec name x = bgroup name (codecs x)
 {-# INLINE codec #-}
 
@@ -448,29 +443,18 @@ codec name x = bgroup name (codecs x)
 -- file would have.
 --
 -- Each decoder is first checked to read the value back: see 'expecting'.
-codecs :: forall a. (Serial a, Cereal.Serialize a, NFData a, Eq a) => a -> [Benchmark]
+codecs :: forall a. (Persist a, NFData a, Eq a) => a -> [Benchmark]
 codecs x =
-  [ bench "cereal encode" (nf Cereal.encode x),
-    decoder "cereal decode" Cereal.decode,
-    bench "runPutS serialize" (nf (runPutS . serialize) x),
-    decoder "runGetS deserialize" (runGetS deserialize),
+  [ bench "runPut put" (nf (runPut . put) x),
+    decoder "runGet get" (runGet get),
     bench "encodeSerial" (nf encodeSerial x),
     decoder "decodeSerial" decodeSerial
   ]
   where
     decoder :: String -> (ByteString -> Either String a) -> Benchmark
     decoder name decode = env (expecting name (Right x) decode encoded) (bench name . nf decode)
-    encoded = runPutS (serialize x)
+    encoded = runPut (put x)
 {-# INLINE codecs #-}
-
--- | A value written and read through binary, which works on lazy bytes.
-binaryCodecs :: forall a. (Binary.Binary a, NFData a, Eq a) => a -> [Benchmark]
-binaryCodecs x =
-  [ bench "binary encode" (nf Binary.encode x),
-    env (expecting "binary decode" x Binary.decode (Binary.encode x)) $
-      bench "binary decode" . nf (Binary.decode :: L.ByteString -> a)
-  ]
-{-# INLINE binaryCodecs #-}
 
 blockHeader :: BlockHeader
 blockHeader = BlockHeader 1 blockid (doubleSHA256 (bytes 50 64)) 1231006505 0x1d00ffff 2083236893
@@ -523,7 +507,7 @@ merkleBenchmarks =
   where
     pair = (sha256 (B.pack [1]), sha256 (B.pack [2]))
     txids = [TxHash (sha256 (B.pack [fromIntegral i, fromIntegral (i `shiftR` 8)])) | i <- [0 .. 1999 :: Int]]
-    hashPairAsInPlain a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
+    hashPairAsInPlain a b = doubleSHA256 (runPut (put a) <> runPut (put b))
 
 -- SHA-256
 

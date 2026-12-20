@@ -18,19 +18,15 @@ import Control.Exception (evaluate)
 import Control.Monad (forM_, guard)
 import Data.Aeson (Value (Object), decode, eitherDecode, encode, toJSON, withObject, (.:))
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Binary qualified as Bin
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either
 import Data.Hashable (hash)
 import Data.List (find, isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
-import Data.Serialize qualified as S
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.String.Conversions
@@ -109,9 +105,8 @@ spec = do
     prop "a wtxid is written in binary, JSON, hex, Show and Read as a txid of the same hash is" $
       forAll arbitraryHash256 $ \h -> do
         let (t, w) = (TxHash h, WTxHash h)
-        runPutS (serialize w) `shouldBe` runPutS (serialize t)
-        S.encode w `shouldBe` S.encode t
-        Bin.encode w `shouldBe` Bin.encode t
+        runPut (put w) `shouldBe` runPut (put t)
+        encodeSerial w `shouldBe` encodeSerial t
         encode w `shouldBe` encode t
         encode (toJSON w) `shouldBe` encode (toJSON t)
         hash w `shouldBe` hash t
@@ -119,7 +114,7 @@ spec = do
         show w `shouldBe` show t
         (read (show t) :: WTxHash) `shouldBe` w
         hexToWTxHash (txHashToHex t) `shouldBe` Just w
-        (runGetS deserialize (runPutS (serialize t)) :: Either String WTxHash) `shouldBe` Right w
+        (runGet get (runPut (put t)) :: Either String WTxHash) `shouldBe` Right w
         (decode (encode t) :: Maybe WTxHash) `shouldBe` Just w
     prop "building address tx" $
       onEachChain $ \net -> forAll arbitraryAddress $ \addr ->
@@ -153,14 +148,14 @@ spec = do
     prop "a transaction is equal to itself with its witness list written another way, and has the same bytes" $
       forAll (arbitraryTx @'Btc) $ \tx ->
         forAll (arbitraryWitnessSpelling tx) $ \other ->
-          (other == tx, compare other tx, compare tx other, hash other == hash tx, runPutS (serialize other))
-            === (True, EQ, EQ, True, runPutS (serialize tx))
+          (other == tx, compare other tx, compare tx other, hash other == hash tx, runPut (put other))
+            === (True, EQ, EQ, True, runPut (put tx))
     prop "decodeLegacyTx reads back a transaction with no inputs" $
       forAll (arbitraryNoInputTx @'Btc) $ \tx ->
-        decodeLegacyTx (runPutS (serialize tx)) === Right tx
+        decodeLegacyTx (runPut (put tx)) === Right tx
     prop "getNetworkTx reads back a transaction with no inputs on a network without SegWit" $
       forAll (arbitraryNoInputTx @'Bch) $ \tx ->
-        runGetS (getNetworkTx @'Bch) (runPutS (serialize tx)) === Right tx
+        runGet (getNetworkTx @'Bch) (runPut (put tx)) === Right tx
   describe "Lock times and sequences" $ do
     it "a lock time of 0 is none, one below 500000000 a height, and one from 500000000 a time" $
       map (lockTimeView . LockTime) [0, 1, 499999999, 500000000, maxBound]
@@ -200,7 +195,7 @@ spec = do
     it "an amount shows, reads, encodes in JSON and serializes as its number" $ do
       (show (Satoshi 5000000000), read "21") `shouldBe` ("5000000000", Satoshi 21)
       (encode (Satoshi 2100000000000000), decode "0") `shouldBe` ("2100000000000000", Just (Satoshi 0))
-      encodeHex (runPutS (serialize (TxOut (Satoshi 0x0102030405060708) ""))) `shouldBe` "080706050403020100"
+      encodeHex (runPut (put (TxOut (Satoshi 0x0102030405060708) ""))) `shouldBe` "080706050403020100"
     prop "amounts add with <> and mconcat as Word64 does, wrapping past its maximum" $ \a b ->
       (Satoshi a <> Satoshi b, mconcat [Satoshi a, mempty, Satoshi b], compare (Satoshi a) (Satoshi b))
         === (Satoshi (a + b), Satoshi (a + b), compare a b)
@@ -235,7 +230,7 @@ testTxidVector :: (Text, Text) -> Assertion
 testTxidVector (tid, tx) =
   assertEqual "txid" (Just tid) (txHashToHex . txHash <$> txM)
   where
-    txM = eitherToMaybe . runGetS (deserialize @(Tx 'Btc)) =<< decodeHex tx
+    txM = eitherToMaybe . runGet (get @(Tx 'Btc)) =<< decodeHex tx
 
 txidVectors :: [(Text, Text)]
 txidVectors =
@@ -300,7 +295,7 @@ testPKHashVector (is, os, res) =
   assertEqual
     "Build PKHash Tx"
     (Right res)
-    (encodeHex . runPutS . serialize <$> txE)
+    (encodeHex . runPut . put <$> txE)
   where
     txE = buildAddrTx @'Btc (map f is) (map (fmap Satoshi) os)
     f (tid, ix) = OutPoint (fromJust $ hexToTxHash tid) ix
@@ -540,7 +535,7 @@ parseTx = parseTxOn
 
 -- | A transaction of the network asked for, from its bytes in hex.
 parseTxOn :: (KnownNetwork n) => Text -> Either String (Tx n)
-parseTxOn = runGetS deserialize . hexBytes
+parseTxOn = runGet get . hexBytes
 
 -- | The key pair whose secret key is the number given, in compressed form.
 -- Tests use these fixed keys, so that a failure can be run again.
@@ -580,7 +575,7 @@ idsSpec :: Spec
 idsSpec =
   describe "Transaction ids" $ do
     it "hexToTxHash reads 32 bytes of hex in display order, in either case" $ do
-      fmap (encodeHex . runPutS . serialize) (hexToTxHash genesisTxId)
+      fmap (encodeHex . runPut . put) (hexToTxHash genesisTxId)
         `shouldBe` Just "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a"
       hexToTxHash "4A5E1E4BAAB89F3A32518A88C31BC87F618F76673E2CC77AB2127B7AFDEDA33B" `shouldBe` hexToTxHash genesisTxId
       fmap txHashToHex (hexToTxHash genesisTxId) `shouldBe` Just genesisTxId
@@ -654,9 +649,9 @@ cashWitnessSpec =
     it "is refused in a block, which Bitcoin reads" $ do
       header <- generate arbitraryBlockHeader
       tx <- either fail return (parseTx bip143SignedTx)
-      let bytes = runPutS (serialize (Block header [cashOf tx]))
-      fmap (.txs) (runGetS (deserialize @(Block 'Btc)) bytes) `shouldBe` Right [tx]
-      runGetS (deserialize @(Block 'Bch)) bytes `shouldSatisfy` refused
+      let bytes = runPut (put (Block header [cashOf tx]))
+      fmap (.txs) (runGet (get @(Block 'Btc)) bytes) `shouldBe` Right [tx]
+      runGet (get @(Block 'Bch)) bytes `shouldSatisfy` refused
 
     -- A zero after the version is an input count of zero: Bitcoin Cash
     -- Node reads the rest in the old format, and so does this reader,
@@ -723,12 +718,12 @@ bytesSpec =
               []
               noLockTime
           bytes = hexBytes "020000000001e8030000000000001600145c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c00000000"
-      runPutS (serialize @(Tx 'Btc) noInput) `shouldBe` bytes
+      runPut (put @(Tx 'Btc) noInput) `shouldBe` bytes
       decodeTx @'Btc bytes
         `shouldSatisfy` either
           ( isPrefixOf
               "Read in the extended format of BIP 144, since the byte after the version is zero \
-              \(decodeLegacyTx reads a transaction with no inputs): too few bytes"
+              \(decodeLegacyTx reads a transaction with no inputs): LengthException"
           )
           (const False)
 
@@ -784,15 +779,15 @@ bytesSpec =
       hasWitness tx `shouldBe` False
       hasWitness tx {witness = [[]]} `shouldBe` False
       hasWitness tx {witness = [["x"]]} `shouldBe` True
-      encodeHex (runPutS (serialize @(Tx 'Btc) tx {witness = [[]]})) `shouldBe` legacy
-      runGetS (deserialize @(Tx 'Btc)) (runPutS (serialize @(Tx 'Btc) tx {witness = [[]]})) `shouldBe` Right tx
+      encodeHex (runPut (put @(Tx 'Btc) tx {witness = [[]]})) `shouldBe` legacy
+      runGet (get @(Tx 'Btc)) (runPut (put @(Tx 'Btc) tx {witness = [[]]})) `shouldBe` Right tx
       (txWitnessHash tx {witness = [[]]}).get `shouldBe` (txHash tx).get
 
     it "write one witness stack per input" $ do
       let legacy = oneInputTx
       tx <- either fail return (parseTx legacy)
       -- A second stack has no input to go with, so its bytes are not written
-      fmap (.witness) (decodeTx @'Btc (runPutS (serialize @(Tx 'Btc) tx {witness = [["ab"], ["cd"]]})))
+      fmap (.witness) (decodeTx @'Btc (runPut (put @(Tx 'Btc) tx {witness = [["ab"], ["cd"]]})))
         `shouldBe` Right [["ab"]]
 
     -- Only an input has a witness. A stack beyond the inputs is not part of
@@ -802,7 +797,7 @@ bytesSpec =
       tx <- either fail return (parseTx legacy)
       let beyond = withWitness tx [[], ["ab"]]
       hasWitness beyond `shouldBe` False
-      encodeHex (runPutS (serialize @(Tx 'Btc) beyond)) `shouldBe` legacy
+      encodeHex (runPut (put @(Tx 'Btc) beyond)) `shouldBe` legacy
       (txWitnessHash beyond).get `shouldBe` (txHash tx).get
       -- 85 bytes, four weight units each
       txWeight beyond `shouldBe` 340
@@ -818,7 +813,7 @@ bytesSpec =
           input n = "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a" <> n <> "00" <> "ffffffff"
       -- version, marker and flag, two inputs, one output of 1 satoshi to
       -- OP_1, the stack of one item "ab", the empty stack, lock time
-      encodeHex (runPutS (serialize @(Tx 'Btc) tx))
+      encodeHex (runPut (put @(Tx 'Btc) tx))
         `shouldBe` "01000000" <> "0001" <> "02" <> input "00000000" <> input "01000000" <> "01" <> "0100000000000000" <> "0151" <> "0102" <> "6162" <> "00" <> "00000000"
 
     it "the JSON form of a transaction has one witness stack per input, or none" $ do
@@ -850,10 +845,10 @@ bytesSpec =
     -- empty script 9: 4 + 3 + 253 × 41 + 1 + 9 + 4 = 10394 bytes.
     it "write and read a count of 253 inputs in three bytes" $ do
       let tx = Tx 1 [TxIn (coinAt i) "" finalSequence | i <- [0 .. 252]] [TxOut (Satoshi 1) ""] [] noLockTime
-          bytes = runPutS (serialize @(Tx 'Btc) tx)
+          bytes = runPut (put @(Tx 'Btc) tx)
       B.length bytes `shouldBe` 10394
       encodeHex (B.take 3 (B.drop 4 bytes)) `shouldBe` "fdfd00"
-      fmap (length . (.inputs)) (runGetS deserialize bytes :: Either String (Tx 'Btc)) `shouldBe` Right 253
+      fmap (length . (.inputs)) (runGet get bytes :: Either String (Tx 'Btc)) `shouldBe` Right 253
 
     it "give the weight and the virtual size of BIP 141: the BIP 143 example and the genesis coinbase" $ do
       tx <- either fail return (parseTx bip143SignedTx)
@@ -1579,13 +1574,13 @@ segwitSpec =
 
     it "a witness program encodes to its stack, with the script last for P2WSH" $ do
       toWitnessStack btc (P2WPKH (WitnessProgramPKH sig p)) `shouldBe` [sigBytes, keyBytes]
-      toWitnessStack btc (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript)) `shouldBe` ["", sigBytes, runPutS (serialize multisigScript)]
+      toWitnessStack btc (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript)) `shouldBe` ["", sigBytes, runPut (put multisigScript)]
       toWitnessStack btc EmptyWitnessProgram `shouldBe` []
 
     it "a witness is read against the output it spends" $ do
       viewWitnessProgram btc (PayWitnessPKHash h) [sigBytes, keyBytes] `shouldBe` Right (P2WPKH (WitnessProgramPKH sig p))
       viewWitnessProgram btc (PayWitnessPKHash h) [sigBytes] `shouldBe` Left "viewWitnessProgram: Invalid witness program"
-      viewWitnessProgram btc wsh ["", sigBytes, runPutS (serialize multisigScript)] `shouldBe` Right (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript))
+      viewWitnessProgram btc wsh ["", sigBytes, runPut (put multisigScript)] `shouldBe` Right (P2WSH (WitnessProgramSH ["", sigBytes] multisigScript))
       viewWitnessProgram btc (PayPKHash h) [] `shouldBe` Right EmptyWitnessProgram
       viewWitnessProgram btc (PayPKHash h) [sigBytes] `shouldBe` Left "viewWitnessProgram: Invalid witness program"
 
@@ -1947,7 +1942,7 @@ consensusSpec =
         p2wsh = either error id (toP2WSH msScript)
         bare items = withInputScript tx 0 (marshal btc (RegularInput (SpendMulSig items)))
         hashed items = withInputScript tx 0 (marshal btc (ScriptHashInput (SpendMulSig items) ms))
-        inWitness items = withWitness tx [simpleInputStack btc (SpendMulSig items) <> [runPutS (serialize msScript)]]
+        inWitness items = withWitness tx [simpleInputStack btc (SpendMulSig items) <> [runPut (put msScript)]]
         verdicts itemsOf =
           ( verifyStdInput @'Btc (bare (itemsOf legacyDigest)) [(ms, Satoshi 100000, Nothing, op)] 0,
             verifyStdInput @'Btc (hashed (itemsOf legacyDigest)) [(p2sh, Satoshi 100000, Nothing, op)] 0,
@@ -1987,7 +1982,7 @@ consensusSpec =
       let h = keyHash p1
           coin = either error id (toP2SH =<< encodeOutput (PayWitnessPKHash h))
           sigi = SigInput (PayWitnessPKHash h) (Satoshi 100000) Nothing op sigHashAll Nothing
-          program = B.pack [0x00, 0x14] <> runPutS (serialize h)
+          program = B.pack [0x00, 0x14] <> runPut (put h)
       signed <- either fail return (signNestedOn btc tx [sigi] [k1.key])
       signedIn : _ <- return signed.inputs
       signedIn.script `shouldBe` B.singleton 0x16 <> program
@@ -2101,7 +2096,7 @@ thiefSpec =
       let own = PayMulSig [p1] 1
           other = PayMulSig [p2] 1
           coin = either error id (toP2WSH (script own))
-          thief = withWitness tx [["", encodeTxSig btc (sig (bip143 other) k2), runPutS (serialize (script other))]]
+          thief = withWitness tx [["", encodeTxSig btc (sig (bip143 other) k2), runPut (put (script other))]]
       verifyStdInput @'Btc
         (owner (SigInput coin (Satoshi 100000) Nothing op sigHashAll (Just own)))
         [(coin, Satoshi 100000, Nothing, op)]
@@ -2175,7 +2170,7 @@ signerSpec =
     it "refuses a pay-to-script-hash coin whose redeem script is over 520 bytes" $ do
       let rdm = PayMulSig [snd (fixedKey n) | n <- [1 .. 16]] 1
           -- OP_1, 16 keys of 34 bytes with their push, OP_16, OP_CHECKMULTISIG: 547 bytes
-          h = addressHash (runPutS (serialize (either error id (encodeOutput rdm))))
+          h = addressHash (runPut (put (either error id (encodeOutput rdm))))
       signOn btc tx [SigInput (PayScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just rdm)] [k1.key]
         `shouldBe` Left "The redeem script is 547 bytes long, and a pay-to-script-hash redeem script can have at most 520"
 
@@ -2183,7 +2178,7 @@ signerSpec =
       -- Bitcoin Cash Node spends a redeem script of up to 9997 bytes since
       -- May 2025. The library keeps the limit of Bitcoin on every network.
       let rdm = PayMulSig [snd (fixedKey n) | n <- [1 .. 16]] 1
-          h = addressHash (runPutS (serialize (either error id (encodeOutput rdm))))
+          h = addressHash (runPut (put (either error id (encodeOutput rdm))))
       signOn bch tx [SigInput (PayScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just rdm)] [k1.key]
         `shouldBe` Left
           "The redeem script is 547 bytes long, \
@@ -2192,7 +2187,7 @@ signerSpec =
     it "refuses a pay-to-witness-script-hash coin whose witness script is over 10000 bytes" $ do
       let rdm = DataCarrier [B.replicate 10000 0]
           -- OP_RETURN, OP_PUSHDATA2 with its two length bytes, 10000 bytes: 10004
-          h = sha256 (runPutS (serialize (either error id (encodeOutput rdm))))
+          h = sha256 (runPut (put (either error id (encodeOutput rdm))))
           sigi = SigInput (PayWitnessScriptHash h) (Satoshi 100000) Nothing op sigHashAll (Just rdm)
       makeSignature @'Btc tx 0 sigi k1
         `shouldBe` Left "The witness script is 10004 bytes long, and a pay-to-witness-script-hash witness script can have at most 10000"
@@ -2239,7 +2234,7 @@ signerSpec =
     it "signTx refuses a SegWit coin of an uncompressed key, native, in a witness script or nested" $ do
       let hu = keyHash p1u
           refusal = Left "sigKeys: a SegWit input is signed with a compressed key only, and this coin pays to an uncompressed key"
-          wsh rdm = PayWitnessScriptHash (sha256 (runPutS (serialize (either error id (encodeOutput rdm)))))
+          wsh rdm = PayWitnessScriptHash (sha256 (runPut (put (either error id (encodeOutput rdm)))))
       signOn btc tx [SigInput (PayWitnessPKHash hu) (Satoshi 100000) Nothing op sigHashAll Nothing] [k1.key]
         `shouldBe` refusal
       signNestedOn btc tx [SigInput (PayWitnessPKHash hu) (Satoshi 100000) Nothing op sigHashAll Nothing] [k1.key]

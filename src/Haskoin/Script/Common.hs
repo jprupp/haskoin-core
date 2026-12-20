@@ -7,6 +7,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -50,22 +51,18 @@ where
 import Control.DeepSeq
 import Control.Monad
 import Data.Aeson
-import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Hashable
 import Data.Maybe (fromMaybe, isJust)
-import Data.Serialize (Serialize (..))
+import Data.Persist (Persist (..), getByteString, getLE, putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Word (Word8)
+import Data.Word (Word16, Word32, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Network.Constants (KnownNetwork, networkOf)
 import Haskoin.Network.Data (ChainFamily (..))
-import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding)
+import Haskoin.Util.Helpers (decodeHex, encodeHex, hexEncoding, isEmpty)
 
 -- | Data type representing a transaction script. Scripts are defined as lists
 -- of script operators 'ScriptOp'. Scripts are used to:
@@ -86,33 +83,25 @@ newtype Script = Script
 instance FromJSON Script where
   parseJSON = withText "script" $ \t -> do
     bs <- maybe mzero return (decodeHex t)
-    either fail return (runGetS deserialize bs)
+    either fail return (runGet get bs)
 
 instance ToJSON Script where
-  toJSON = String . encodeHex . runPutS . serialize
-  toEncoding = hexEncoding . runPutL . serialize
+  toJSON = String . encodeHex . runPut . put
+  toEncoding = hexEncoding . runPutLazy . put
 
-instance Serial Script where
-  {-# INLINEABLE serialize #-}
-  {-# INLINEABLE deserialize #-}
-  deserialize =
+instance Persist Script where
+  {-# INLINEABLE put #-}
+  {-# INLINEABLE get #-}
+  get =
     Script <$> getScriptOps
     where
       getScriptOps = do
         empty <- isEmpty
         if empty
           then return []
-          else (:) <$> deserialize <*> getScriptOps
+          else (:) <$> get <*> getScriptOps
 
-  serialize (Script ops) = forM_ ops serialize
-
-instance Binary Script where
-  put = serialize
-  get = deserialize
-
-instance Serialize Script where
-  put = serialize
-  get = deserialize
+  put (Script ops) = forM_ ops put
 
 -- | Data type representing the type of an OP_PUSHDATA opcode.
 data PushDataType
@@ -436,8 +425,8 @@ opName p op = case op of
       ]
     -- The opcodes from 0xbb on, which Bitcoin Core does not define.
     -- Every opcode writes its byte first: an empty write is a broken
-    -- invariant of 'serialize', not an opcode of Bitcoin.
-    bitcoinCashOnly = case B.uncons (runPutS (serialize op)) of
+    -- invariant of @put@, not an opcode of Bitcoin.
+    bitcoinCashOnly = case B.uncons (runPut (put op)) of
       Just (b, _) -> b >= 0xbb
       Nothing -> error ("opName: the opcode " <> show op <> " wrote no byte")
     -- A byte without a constructor. One built by hand for a byte that has
@@ -450,15 +439,15 @@ opName p op = case op of
       | b == 0x4e = "OP_PUSHDATA4"
       | b == 0xff, not bitcoinCash = "OP_INVALIDOPCODE"
       | b == 0xef, bitcoinCash = "SPECIAL_TOKEN_PREFIX"
-      | Right named <- runGetS deserialize (B.singleton b),
+      | Right named <- runGet get (B.singleton b),
         named /= OP_INVALIDOPCODE b =
           opName p named
       | otherwise = "OP_UNKNOWN"
 
-instance Serial ScriptOp where
-  {-# INLINEABLE serialize #-}
-  {-# INLINEABLE deserialize #-}
-  deserialize = go . fromIntegral =<< getWord8
+instance Persist ScriptOp where
+  {-# INLINEABLE put #-}
+  {-# INLINEABLE get #-}
+  get = go . fromIntegral =<< get @Word8
     where
       go op
         | op == 0x00 = return OP_0
@@ -466,15 +455,15 @@ instance Serial ScriptOp where
             payload <- getByteString (fromIntegral op)
             return $ OP_PUSHDATA payload OPCODE
         | op == 0x4c = do
-            len <- getWord8
+            len <- get @Word8
             payload <- getByteString (fromIntegral len)
             return $ OP_PUSHDATA payload OPDATA1
         | op == 0x4d = do
-            len <- getWord16le
+            len <- getLE @Word16
             payload <- getByteString (fromIntegral len)
             return $ OP_PUSHDATA payload OPDATA2
         | op == 0x4e = do
-            len <- getWord32le
+            len <- getLE @Word32
             payload <- getByteString (fromIntegral len)
             return $ OP_PUSHDATA payload OPDATA4
         | op == 0x4f = return OP_1NEGATE
@@ -624,188 +613,180 @@ instance Serial ScriptOp where
         | op == 0xfe = return OP_PUBKEY
         | otherwise = return $ OP_INVALIDOPCODE op
 
-  serialize op = case op of
+  put op = case op of
     (OP_PUSHDATA payload optype) -> do
       let len = B.length payload
       case optype of
         OPCODE -> do
           unless (len <= 0x4b) $
             error "OP_PUSHDATA OPCODE: Payload size too big"
-          putWord8 $ fromIntegral len
+          put @Word8 $ fromIntegral len
         OPDATA1 -> do
           unless (len <= 0xff) $
             error "OP_PUSHDATA OPDATA1: Payload size too big"
-          putWord8 0x4c
-          putWord8 $ fromIntegral len
+          put @Word8 0x4c
+          put @Word8 $ fromIntegral len
         OPDATA2 -> do
           unless (len <= 0xffff) $
             error "OP_PUSHDATA OPDATA2: Payload size too big"
-          putWord8 0x4d
-          putWord16le $ fromIntegral len
+          put @Word8 0x4d
+          putLE @Word16 $ fromIntegral len
         OPDATA4 -> do
           unless (len <= 0xffffffff) $
             error "OP_PUSHDATA OPDATA4: Payload size too big"
-          putWord8 0x4e
-          putWord32le $ fromIntegral len
+          put @Word8 0x4e
+          putLE @Word32 $ fromIntegral len
       putByteString payload
 
     -- Constants
-    OP_0 -> putWord8 0x00
-    OP_1NEGATE -> putWord8 0x4f
-    OP_RESERVED -> putWord8 0x50
-    OP_1 -> putWord8 0x51
-    OP_2 -> putWord8 0x52
-    OP_3 -> putWord8 0x53
-    OP_4 -> putWord8 0x54
-    OP_5 -> putWord8 0x55
-    OP_6 -> putWord8 0x56
-    OP_7 -> putWord8 0x57
-    OP_8 -> putWord8 0x58
-    OP_9 -> putWord8 0x59
-    OP_10 -> putWord8 0x5a
-    OP_11 -> putWord8 0x5b
-    OP_12 -> putWord8 0x5c
-    OP_13 -> putWord8 0x5d
-    OP_14 -> putWord8 0x5e
-    OP_15 -> putWord8 0x5f
-    OP_16 -> putWord8 0x60
+    OP_0 -> put @Word8 0x00
+    OP_1NEGATE -> put @Word8 0x4f
+    OP_RESERVED -> put @Word8 0x50
+    OP_1 -> put @Word8 0x51
+    OP_2 -> put @Word8 0x52
+    OP_3 -> put @Word8 0x53
+    OP_4 -> put @Word8 0x54
+    OP_5 -> put @Word8 0x55
+    OP_6 -> put @Word8 0x56
+    OP_7 -> put @Word8 0x57
+    OP_8 -> put @Word8 0x58
+    OP_9 -> put @Word8 0x59
+    OP_10 -> put @Word8 0x5a
+    OP_11 -> put @Word8 0x5b
+    OP_12 -> put @Word8 0x5c
+    OP_13 -> put @Word8 0x5d
+    OP_14 -> put @Word8 0x5e
+    OP_15 -> put @Word8 0x5f
+    OP_16 -> put @Word8 0x60
     -- Crypto Constants
-    OP_PUBKEY -> putWord8 0xfe
-    OP_PUBKEYHASH -> putWord8 0xfd
+    OP_PUBKEY -> put @Word8 0xfe
+    OP_PUBKEYHASH -> put @Word8 0xfd
     -- Invalid Opcodes
-    (OP_INVALIDOPCODE x) -> putWord8 x
+    (OP_INVALIDOPCODE x) -> put @Word8 x
     -- Flow Control
-    OP_NOP -> putWord8 0x61
-    OP_VER -> putWord8 0x62
-    OP_IF -> putWord8 0x63
-    OP_NOTIF -> putWord8 0x64
-    OP_VERIF -> putWord8 0x65
-    OP_VERNOTIF -> putWord8 0x66
-    OP_ELSE -> putWord8 0x67
-    OP_ENDIF -> putWord8 0x68
-    OP_VERIFY -> putWord8 0x69
-    OP_RETURN -> putWord8 0x6a
+    OP_NOP -> put @Word8 0x61
+    OP_VER -> put @Word8 0x62
+    OP_IF -> put @Word8 0x63
+    OP_NOTIF -> put @Word8 0x64
+    OP_VERIF -> put @Word8 0x65
+    OP_VERNOTIF -> put @Word8 0x66
+    OP_ELSE -> put @Word8 0x67
+    OP_ENDIF -> put @Word8 0x68
+    OP_VERIFY -> put @Word8 0x69
+    OP_RETURN -> put @Word8 0x6a
     -- Stack Operations
-    OP_TOALTSTACK -> putWord8 0x6b
-    OP_FROMALTSTACK -> putWord8 0x6c
-    OP_2DROP -> putWord8 0x6d
-    OP_2DUP -> putWord8 0x6e
-    OP_3DUP -> putWord8 0x6f
-    OP_2OVER -> putWord8 0x70
-    OP_2ROT -> putWord8 0x71
-    OP_2SWAP -> putWord8 0x72
-    OP_IFDUP -> putWord8 0x73
-    OP_DEPTH -> putWord8 0x74
-    OP_DROP -> putWord8 0x75
-    OP_DUP -> putWord8 0x76
-    OP_NIP -> putWord8 0x77
-    OP_OVER -> putWord8 0x78
-    OP_PICK -> putWord8 0x79
-    OP_ROLL -> putWord8 0x7a
-    OP_ROT -> putWord8 0x7b
-    OP_SWAP -> putWord8 0x7c
-    OP_TUCK -> putWord8 0x7d
+    OP_TOALTSTACK -> put @Word8 0x6b
+    OP_FROMALTSTACK -> put @Word8 0x6c
+    OP_2DROP -> put @Word8 0x6d
+    OP_2DUP -> put @Word8 0x6e
+    OP_3DUP -> put @Word8 0x6f
+    OP_2OVER -> put @Word8 0x70
+    OP_2ROT -> put @Word8 0x71
+    OP_2SWAP -> put @Word8 0x72
+    OP_IFDUP -> put @Word8 0x73
+    OP_DEPTH -> put @Word8 0x74
+    OP_DROP -> put @Word8 0x75
+    OP_DUP -> put @Word8 0x76
+    OP_NIP -> put @Word8 0x77
+    OP_OVER -> put @Word8 0x78
+    OP_PICK -> put @Word8 0x79
+    OP_ROLL -> put @Word8 0x7a
+    OP_ROT -> put @Word8 0x7b
+    OP_SWAP -> put @Word8 0x7c
+    OP_TUCK -> put @Word8 0x7d
     -- Splice
-    OP_CAT -> putWord8 0x7e
-    OP_SUBSTR -> putWord8 0x7f
-    OP_LEFT -> putWord8 0x80
-    OP_RIGHT -> putWord8 0x81
-    OP_SIZE -> putWord8 0x82
+    OP_CAT -> put @Word8 0x7e
+    OP_SUBSTR -> put @Word8 0x7f
+    OP_LEFT -> put @Word8 0x80
+    OP_RIGHT -> put @Word8 0x81
+    OP_SIZE -> put @Word8 0x82
     -- Bitwise Logic
-    OP_INVERT -> putWord8 0x83
-    OP_AND -> putWord8 0x84
-    OP_OR -> putWord8 0x85
-    OP_XOR -> putWord8 0x86
-    OP_EQUAL -> putWord8 0x87
-    OP_EQUALVERIFY -> putWord8 0x88
-    OP_RESERVED1 -> putWord8 0x89
-    OP_RESERVED2 -> putWord8 0x8a
+    OP_INVERT -> put @Word8 0x83
+    OP_AND -> put @Word8 0x84
+    OP_OR -> put @Word8 0x85
+    OP_XOR -> put @Word8 0x86
+    OP_EQUAL -> put @Word8 0x87
+    OP_EQUALVERIFY -> put @Word8 0x88
+    OP_RESERVED1 -> put @Word8 0x89
+    OP_RESERVED2 -> put @Word8 0x8a
     -- Arithmetic
-    OP_1ADD -> putWord8 0x8b
-    OP_1SUB -> putWord8 0x8c
-    OP_2MUL -> putWord8 0x8d
-    OP_2DIV -> putWord8 0x8e
-    OP_NEGATE -> putWord8 0x8f
-    OP_ABS -> putWord8 0x90
-    OP_NOT -> putWord8 0x91
-    OP_0NOTEQUAL -> putWord8 0x92
-    OP_ADD -> putWord8 0x93
-    OP_SUB -> putWord8 0x94
-    OP_MUL -> putWord8 0x95
-    OP_DIV -> putWord8 0x96
-    OP_MOD -> putWord8 0x97
-    OP_LSHIFT -> putWord8 0x98
-    OP_RSHIFT -> putWord8 0x99
-    OP_BOOLAND -> putWord8 0x9a
-    OP_BOOLOR -> putWord8 0x9b
-    OP_NUMEQUAL -> putWord8 0x9c
-    OP_NUMEQUALVERIFY -> putWord8 0x9d
-    OP_NUMNOTEQUAL -> putWord8 0x9e
-    OP_LESSTHAN -> putWord8 0x9f
-    OP_GREATERTHAN -> putWord8 0xa0
-    OP_LESSTHANOREQUAL -> putWord8 0xa1
-    OP_GREATERTHANOREQUAL -> putWord8 0xa2
-    OP_MIN -> putWord8 0xa3
-    OP_MAX -> putWord8 0xa4
-    OP_WITHIN -> putWord8 0xa5
+    OP_1ADD -> put @Word8 0x8b
+    OP_1SUB -> put @Word8 0x8c
+    OP_2MUL -> put @Word8 0x8d
+    OP_2DIV -> put @Word8 0x8e
+    OP_NEGATE -> put @Word8 0x8f
+    OP_ABS -> put @Word8 0x90
+    OP_NOT -> put @Word8 0x91
+    OP_0NOTEQUAL -> put @Word8 0x92
+    OP_ADD -> put @Word8 0x93
+    OP_SUB -> put @Word8 0x94
+    OP_MUL -> put @Word8 0x95
+    OP_DIV -> put @Word8 0x96
+    OP_MOD -> put @Word8 0x97
+    OP_LSHIFT -> put @Word8 0x98
+    OP_RSHIFT -> put @Word8 0x99
+    OP_BOOLAND -> put @Word8 0x9a
+    OP_BOOLOR -> put @Word8 0x9b
+    OP_NUMEQUAL -> put @Word8 0x9c
+    OP_NUMEQUALVERIFY -> put @Word8 0x9d
+    OP_NUMNOTEQUAL -> put @Word8 0x9e
+    OP_LESSTHAN -> put @Word8 0x9f
+    OP_GREATERTHAN -> put @Word8 0xa0
+    OP_LESSTHANOREQUAL -> put @Word8 0xa1
+    OP_GREATERTHANOREQUAL -> put @Word8 0xa2
+    OP_MIN -> put @Word8 0xa3
+    OP_MAX -> put @Word8 0xa4
+    OP_WITHIN -> put @Word8 0xa5
     -- Crypto
-    OP_RIPEMD160 -> putWord8 0xa6
-    OP_SHA1 -> putWord8 0xa7
-    OP_SHA256 -> putWord8 0xa8
-    OP_HASH160 -> putWord8 0xa9
-    OP_HASH256 -> putWord8 0xaa
-    OP_CODESEPARATOR -> putWord8 0xab
-    OP_CHECKSIG -> putWord8 0xac
-    OP_CHECKSIGVERIFY -> putWord8 0xad
-    OP_CHECKMULTISIG -> putWord8 0xae
-    OP_CHECKMULTISIGVERIFY -> putWord8 0xaf
+    OP_RIPEMD160 -> put @Word8 0xa6
+    OP_SHA1 -> put @Word8 0xa7
+    OP_SHA256 -> put @Word8 0xa8
+    OP_HASH160 -> put @Word8 0xa9
+    OP_HASH256 -> put @Word8 0xaa
+    OP_CODESEPARATOR -> put @Word8 0xab
+    OP_CHECKSIG -> put @Word8 0xac
+    OP_CHECKSIGVERIFY -> put @Word8 0xad
+    OP_CHECKMULTISIG -> put @Word8 0xae
+    OP_CHECKMULTISIGVERIFY -> put @Word8 0xaf
     -- More NOPs
-    OP_NOP1 -> putWord8 0xb0
-    OP_CHECKLOCKTIMEVERIFY -> putWord8 0xb1
-    OP_CHECKSEQUENCEVERIFY -> putWord8 0xb2
-    OP_NOP4 -> putWord8 0xb3
-    OP_NOP5 -> putWord8 0xb4
-    OP_NOP6 -> putWord8 0xb5
-    OP_NOP7 -> putWord8 0xb6
-    OP_NOP8 -> putWord8 0xb7
-    OP_NOP9 -> putWord8 0xb8
-    OP_NOP10 -> putWord8 0xb9
+    OP_NOP1 -> put @Word8 0xb0
+    OP_CHECKLOCKTIMEVERIFY -> put @Word8 0xb1
+    OP_CHECKSEQUENCEVERIFY -> put @Word8 0xb2
+    OP_NOP4 -> put @Word8 0xb3
+    OP_NOP5 -> put @Word8 0xb4
+    OP_NOP6 -> put @Word8 0xb5
+    OP_NOP7 -> put @Word8 0xb6
+    OP_NOP8 -> put @Word8 0xb7
+    OP_NOP9 -> put @Word8 0xb8
+    OP_NOP10 -> put @Word8 0xb9
     -- Bitcoin Cash only
-    OP_CHECKDATASIG -> putWord8 0xba
-    OP_CHECKDATASIGVERIFY -> putWord8 0xbb
+    OP_CHECKDATASIG -> put @Word8 0xba
+    OP_CHECKDATASIGVERIFY -> put @Word8 0xbb
     -- Bitcoin Cash only
-    OP_REVERSEBYTES -> putWord8 0xbc
+    OP_REVERSEBYTES -> put @Word8 0xbc
     -- Bitcoin Cash only: introspection
-    OP_INPUTINDEX -> putWord8 0xc0
-    OP_ACTIVEBYTECODE -> putWord8 0xc1
-    OP_TXVERSION -> putWord8 0xc2
-    OP_TXINPUTCOUNT -> putWord8 0xc3
-    OP_TXOUTPUTCOUNT -> putWord8 0xc4
-    OP_TXLOCKTIME -> putWord8 0xc5
-    OP_UTXOVALUE -> putWord8 0xc6
-    OP_UTXOBYTECODE -> putWord8 0xc7
-    OP_OUTPOINTTXHASH -> putWord8 0xc8
-    OP_OUTPOINTINDEX -> putWord8 0xc9
-    OP_INPUTBYTECODE -> putWord8 0xca
-    OP_INPUTSEQUENCENUMBER -> putWord8 0xcb
-    OP_OUTPUTVALUE -> putWord8 0xcc
-    OP_OUTPUTBYTECODE -> putWord8 0xcd
-    OP_UTXOTOKENCATEGORY -> putWord8 0xce
-    OP_UTXOTOKENCOMMITMENT -> putWord8 0xcf
-    OP_UTXOTOKENAMOUNT -> putWord8 0xd0
-    OP_OUTPUTTOKENCATEGORY -> putWord8 0xd1
-    OP_OUTPUTTOKENCOMMITMENT -> putWord8 0xd2
-    OP_OUTPUTTOKENAMOUNT -> putWord8 0xd3
-    OP_RESERVED3 -> putWord8 0xd4
-    OP_RESERVED4 -> putWord8 0xd5
-
-instance Binary ScriptOp where
-  put = serialize
-  get = deserialize
-
-instance Serialize ScriptOp where
-  put = serialize
-  get = deserialize
+    OP_INPUTINDEX -> put @Word8 0xc0
+    OP_ACTIVEBYTECODE -> put @Word8 0xc1
+    OP_TXVERSION -> put @Word8 0xc2
+    OP_TXINPUTCOUNT -> put @Word8 0xc3
+    OP_TXOUTPUTCOUNT -> put @Word8 0xc4
+    OP_TXLOCKTIME -> put @Word8 0xc5
+    OP_UTXOVALUE -> put @Word8 0xc6
+    OP_UTXOBYTECODE -> put @Word8 0xc7
+    OP_OUTPOINTTXHASH -> put @Word8 0xc8
+    OP_OUTPOINTINDEX -> put @Word8 0xc9
+    OP_INPUTBYTECODE -> put @Word8 0xca
+    OP_INPUTSEQUENCENUMBER -> put @Word8 0xcb
+    OP_OUTPUTVALUE -> put @Word8 0xcc
+    OP_OUTPUTBYTECODE -> put @Word8 0xcd
+    OP_UTXOTOKENCATEGORY -> put @Word8 0xce
+    OP_UTXOTOKENCOMMITMENT -> put @Word8 0xcf
+    OP_UTXOTOKENAMOUNT -> put @Word8 0xd0
+    OP_OUTPUTTOKENCATEGORY -> put @Word8 0xd1
+    OP_OUTPUTTOKENCOMMITMENT -> put @Word8 0xd2
+    OP_OUTPUTTOKENAMOUNT -> put @Word8 0xd3
+    OP_RESERVED3 -> put @Word8 0xd4
+    OP_RESERVED4 -> put @Word8 0xd5
 
 -- | Check whether opcode is only data: 'OP_PUSHDATA', 'OP_0', 'OP_1NEGATE' or
 -- one of 'OP_1' to 'OP_16'.

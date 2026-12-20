@@ -7,6 +7,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -53,23 +54,17 @@ module Haskoin.Network.Bloom
   )
 where
 
-import Control.Applicative ((<|>))
 import Control.DeepSeq
 import Control.Monad (guard, when)
-import Data.Binary (Binary (..))
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Foldable qualified as F
 import Data.Hash.Murmur (murmur3)
 import Data.Maybe (fromMaybe)
+import Data.Persist (Get, Persist (..), getByteString, getLE, putLE, runGet)
 import Data.Proxy (Proxy (..))
 import Data.Sequence qualified as S
-import Data.Serialize (Serialize (..))
-import Data.Serialize qualified as Ser
 import Data.Word
 import GHC.Generics (Generic)
 import Haskoin.Network.Common
@@ -78,6 +73,7 @@ import Haskoin.Network.Data (ChainFamily (..), Network)
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common
+import Haskoin.Util.Helpers (isEmpty, tryGet)
 import Haskoin.Util.Marshal (encodeSerial)
 
 -- | Largest filter that a node takes, in bytes. 20,000 items with fp rate
@@ -114,25 +110,17 @@ data BloomFlags
 
 -- | Only the two low bits of the flags byte count, as with the
 -- @BLOOM_UPDATE_MASK@ of Bitcoin Core. The value 3 means no update.
-instance Serial BloomFlags where
-  deserialize = go . (.&. 3) =<< getWord8
+instance Persist BloomFlags where
+  get = go . (.&. 3) =<< get @Word8
     where
       go 1 = return BloomUpdateAll
       go 2 = return BloomUpdateP2PubKeyOnly
       go _ = return BloomUpdateNone
 
-  serialize f = putWord8 $ case f of
+  put f = put @Word8 $ case f of
     BloomUpdateNone -> 0
     BloomUpdateAll -> 1
     BloomUpdateP2PubKeyOnly -> 2
-
-instance Binary BloomFlags where
-  get = deserialize
-  put = serialize
-
-instance Serialize BloomFlags where
-  get = deserialize
-  put = serialize
 
 -- | A bloom filter is a probabilistic data structure that a client sends to
 -- a server to filter the set of transactions that it hears of. Bloom
@@ -154,33 +142,25 @@ data BloomFilter = BloomFilter
 
 -- | A filter with more than 'maxBloomSize' bytes or more than 'maxHashFuncs'
 -- hash functions fails the parse, as Bitcoin Core refuses such a filter.
-instance Serial BloomFilter where
-  deserialize = do
-    VarInt len <- deserialize
+instance Persist BloomFilter where
+  get = do
+    VarInt len <- get
     when (len > fromIntegral maxBloomSize) $
       fail ("Bloom filter of " ++ show len ++ " bytes is too large")
     bytes <- getByteString (fromIntegral len)
-    functions <- getWord32le
+    functions <- getLE @Word32
     when (functions > maxHashFuncs) $
       fail ("Bloom filter with " ++ show functions ++ " hash functions has too many")
-    tweak <- getWord32le
-    flags <- deserialize
+    tweak <- getLE @Word32
+    flags <- get
     return BloomFilter {array = S.fromList (BS.unpack bytes), ..}
 
-  serialize BloomFilter {..} = do
+  put BloomFilter {..} = do
     putVarInt $ S.length array
-    mapM_ putWord8 (F.toList array)
-    putWord32le functions
-    putWord32le tweak
-    serialize flags
-
-instance Binary BloomFilter where
-  put = serialize
-  get = deserialize
-
-instance Serialize BloomFilter where
-  put = serialize
-  get = deserialize
+    mapM_ (put @Word8) (F.toList array)
+    putLE @Word32 functions
+    putLE @Word32 tweak
+    put flags
 
 -- | Build a bloom filter that will provide the given false positive rate when
 -- the given number of elements have been inserted. The size is capped at
@@ -287,15 +267,15 @@ bloomContains b bs
 -- scan stops at the first byte sequence that is not a valid operation, as
 -- @GetOp@ does in Bitcoin Core, and keeps the elements found before it.
 scriptPushData :: ByteString -> [ByteString]
-scriptPushData = either (const []) id . runGetS pushes
+scriptPushData = either (const []) id . runGet pushes
   where
-    pushes :: Ser.Get [ByteString]
+    pushes :: Get [ByteString]
     pushes = do
       done <- isEmpty
       if done
         then return []
         else do
-          op <- (Just <$> deserialize) <|> return Nothing
+          op <- tryGet get
           case op of
             Nothing -> return []
             Just (OP_PUSHDATA d _)
@@ -430,7 +410,7 @@ paysToKeys net script = payToPubkey || multisig
         | size <- [65, 33]
         ]
     multisig =
-      case runGetS deserialize script :: Either String Script of
+      case runGet get script :: Either String Script of
         Right (Script (m : rest)) ->
           case span isKey rest of
             (keys, [n, OP_CHECKMULTISIG]) -> fromMaybe False $ do

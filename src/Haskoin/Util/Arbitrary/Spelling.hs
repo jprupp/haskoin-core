@@ -49,10 +49,8 @@ import Control.Applicative ((<|>))
 import Crypto.Secp256k1
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (deserialize, serialize)
 import Data.Maybe (fromMaybe)
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.Proxy (Proxy (..))
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash (addressHash)
@@ -345,10 +343,10 @@ withWitness items r = r {tx = r.tx {witness = updateIndex r.index stacks (const 
       | otherwise = r.tx.witness
 
 scriptOps :: ByteString -> [ScriptOp]
-scriptOps bytes = (orError (runGetS deserialize bytes) :: Script).ops
+scriptOps bytes = (orError (runGet get bytes) :: Script).ops
 
 scriptBytes :: [ScriptOp] -> ByteString
-scriptBytes = runPutS . serialize . Script
+scriptBytes = runPut . put . Script
 
 -- | The generators only take apart what the signer just made.
 orError :: Either String a -> a

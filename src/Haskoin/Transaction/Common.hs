@@ -73,24 +73,20 @@ module Haskoin.Transaction.Common
 where
 
 import Control.DeepSeq
-import Control.Monad (guard, liftM2, mzero, replicateM, unless, when, (<=<))
+import Control.Monad (guard, mzero, replicateM, unless, when, (<=<))
 import Data.Aeson as A
 import Data.Aeson.Encoding qualified as E
 import Data.Bifunctor (first)
-import Data.Binary (Binary (..))
 import Data.Bits (setBit, testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)
 import Data.Monoid (Sum (..))
+import Data.Persist (Get, Persist (..), Put, getLE, putLE, runGet, runPut)
 import Data.Proxy (Proxy (..))
-import Data.Serialize (Serialize (..))
 import Data.String (IsString, fromString)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -99,9 +95,9 @@ import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
 import Haskoin.Network.Common
 import Haskoin.Network.Kind (KnownChain, Net, chainSegWit)
-import Haskoin.Util.Direct (decodeDirect, encodeDirect, getDirect, putDirect, sizeDirect)
 import Haskoin.Util.Helpers
-import Text.Read as R
+import Text.Read (readPrec)
+import Text.Read qualified as R
 
 -- | The transaction id of 'txHash': the hash of a transaction without its
 -- witness, which outpoints, blocks and the API use to name a transaction.
@@ -112,19 +108,11 @@ newtype TxHash = TxHash {get :: Hash256}
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
 
-instance Serial TxHash where
-  serialize (TxHash h) = serialize h
-  {-# INLINE serialize #-}
-  deserialize = TxHash <$> deserialize
-  {-# INLINE deserialize #-}
-
-instance Serialize TxHash where
-  put = serialize
-  get = deserialize
-
-instance Binary TxHash where
-  put = serialize
-  get = deserialize
+instance Persist TxHash where
+  put (TxHash h) = put h
+  {-# INLINE put #-}
+  get = TxHash <$> get
+  {-# INLINE get #-}
 
 instance Show TxHash where
   showsPrec _ = shows . txHashToHex
@@ -160,19 +148,11 @@ newtype WTxHash = WTxHash {get :: Hash256}
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
 
-instance Serial WTxHash where
-  serialize (WTxHash h) = serialize h
-  {-# INLINE serialize #-}
-  deserialize = WTxHash <$> deserialize
-  {-# INLINE deserialize #-}
-
-instance Serialize WTxHash where
-  put = serialize
-  get = deserialize
-
-instance Binary WTxHash where
-  put = serialize
-  get = deserialize
+instance Persist WTxHash where
+  put (WTxHash h) = put h
+  {-# INLINE put #-}
+  get = WTxHash <$> get
+  {-# INLINE get #-}
 
 instance Show WTxHash where
   showsPrec _ = shows . wtxHashToHex
@@ -211,7 +191,7 @@ hexToWTxHash hex = (\(TxHash h) -> WTxHash h) <$> hexToTxHash hex
 -- signatures go in the input scripts or in the witness.
 nosigTxHash :: Tx n -> TxHash
 nosigTxHash Tx {..} =
-  TxHash (doubleSHA256 (encodeDirect (putTx tx)))
+  TxHash (doubleSHA256 (runPut (putTx tx)))
   where
     tx = Tx {inputs = map clr inputs, witness = [], ..}
     clr (TxIn o _ s) = TxIn o B.empty s
@@ -226,7 +206,7 @@ hexToTxHash :: Text -> Maybe TxHash
 hexToTxHash hex = do
   bs <- B.reverse <$> decodeHex hex
   guard (B.length bs == 32)
-  h <- either (const Nothing) Just (runGetS deserialize bs)
+  h <- either (const Nothing) Just (runGet get bs)
   return $ TxHash h
 
 -- | Witness data for SegWit transactions: one witness stack per input.
@@ -411,7 +391,7 @@ relativeTime n = Sequence (setBit (fromIntegral n) 22)
 -- It is nominal, so 'Data.Coerce.coerce' cannot move a transaction to
 -- another network. It is also a phantom: no field holds the network. A
 -- record update keeps whatever index its result is given, and the decoders
--- ('Serial', 'Serialize', 'decodeTx', 'FromJSON', 'IsString',
+-- ('Persist', 'decodeTx', 'FromJSON', 'IsString',
 -- 'Haskoin.Transaction.Psbt.decodePsbt',
 -- 'Haskoin.Transaction.Builder.buildTx') give the network that the caller's
 -- type asks for. So a program fixes the network with a type signature where
@@ -422,7 +402,7 @@ relativeTime n = Sequence (setBit (fromIntegral n) 22)
 -- BIP 144 and a JSON object whose @witnessdata@ holds an item fail to read,
 -- and the bytes of a transaction without a witness read as before, the same
 -- as on Bitcoin. A transaction with a witness can still be built by hand
--- for Bitcoin Cash: 'serialize' then writes the extended format, which no
+-- for Bitcoin Cash: @put@ then writes the extended format, which no
 -- decoder of that network reads back, and Bitcoin Cash Node does not either.
 -- The signers of the library never put a witness on a Bitcoin Cash
 -- transaction.
@@ -473,19 +453,40 @@ witnessStacks tx
 -- | Compute transaction hash: the transaction id, which leaves the witness
 -- out.
 txHash :: Tx n -> TxHash
-txHash tx = TxHash (doubleSHA256 (encodeDirect (putLegacyTx tx)))
+txHash tx = TxHash (doubleSHA256 (runPut (putLegacyTx tx)))
 
 -- | The witness transaction id of BIP 141: the hash of the transaction with
 -- its witness, as @GetWitnessHash@ gives it in Bitcoin Core. When the
 -- transaction has no witness, its field @get@ is that of 'txHash'.
 txWitnessHash :: Tx n -> WTxHash
-txWitnessHash tx = WTxHash (doubleSHA256 (encodeDirect (putTx tx)))
+txWitnessHash tx = WTxHash (doubleSHA256 (runPut (putTx tx)))
 
 -- | The weight of the transaction in weight units, as BIP 141 defines it:
 -- three times the size without the witness, plus the size with it. The
 -- sizes are counted, and the transaction is not written to get them.
 txWeight :: Tx n -> Int
-txWeight tx = 3 * sizeDirect (putLegacyTx tx) + sizeDirect (putTx tx)
+txWeight tx = 3 * legacySize + totalSize
+  where
+    legacySize =
+      4
+        + varIntSize (length tx.inputs)
+        + sum (inputSize <$> tx.inputs)
+        + varIntSize (length tx.outputs)
+        + sum (outputSize <$> tx.outputs)
+        + 4
+    totalSize
+      | hasWitness tx = legacySize + 2 + sum (stackSize <$> take (length tx.inputs) (tx.witness ++ repeat []))
+      | otherwise = legacySize
+    inputSize (TxIn _ s _) = 36 + bytesSize s + 4
+    outputSize (TxOut _ s) = 8 + bytesSize s
+    stackSize stack = varIntSize (length stack) + sum (bytesSize <$> stack)
+    bytesSize b = varIntSize (B.length b) + B.length b
+    varIntSize :: Int -> Int
+    varIntSize n
+      | n < 0xfd = 1
+      | n <= 0xffff = 3
+      | n <= 0xffffffff = 5
+      | otherwise = 9
 
 -- | The virtual size of the transaction in virtual bytes, as BIP 141
 -- defines it: the weight divided by four, rounded up. Fees are charged by
@@ -507,7 +508,7 @@ hasWitness :: Tx n -> Bool
 hasWitness tx = any (not . null) (take (length tx.inputs) tx.witness)
 
 -- | Read a transaction from bytes that hold the transaction and nothing
--- else, as @DecodeHexTx@ requires in Bitcoin Core. 'deserialize' reads a
+-- else, as @DecodeHexTx@ requires in Bitcoin Core. @get@ reads a
 -- transaction from the front of a longer input, as a block needs it to,
 -- and so it does not notice bytes that follow. Use this function for a
 -- transaction that arrives on its own.
@@ -515,8 +516,8 @@ hasWitness tx = any (not . null) (take (length tx.inputs) tx.witness)
 -- __A transaction with no inputs.__ The bytes are read as Bitcoin Core
 -- reads a transaction in a block or its mempool: a zero after the version
 -- is the marker of BIP 144, and not an input count. So this
--- function and 'deserialize' do not read back a transaction with no inputs
--- that has outputs, which 'serialize' writes: with one output the answer
+-- function and @get@ do not read back a transaction with no inputs
+-- that has outputs, which @put@ writes: with one output the answer
 -- is 'Left', or in rare cases another transaction, and with more a 'Left'.
 -- Such a transaction is not valid, but a program may hand one to a funder,
 -- as with @fundrawtransaction@ of Bitcoin Core. Read it with
@@ -533,7 +534,7 @@ hasWitness tx = any (not . null) (take (length tx.inputs) tx.witness)
 -- reads: read that with 'decodeLegacyTx', as on Bitcoin. A zero followed by
 -- any other byte is a transaction with no inputs, and reads as one.
 decodeTx :: forall n. (KnownChain n) => ByteString -> Either String (Tx n)
-decodeTx bytes = first extended (wholeTx deserialize bytes)
+decodeTx bytes = first extended (wholeTx get bytes)
   where
     extended reason
       | chainSegWit (Proxy @n) && zeroAfterVersion && notRead =
@@ -543,7 +544,7 @@ decodeTx bytes = first extended (wholeTx deserialize bytes)
       | otherwise = reason
     zeroAfterVersion = B.take 1 (B.drop 4 bytes) == B.singleton 0x00
     -- Bytes left over after a transaction are another fault
-    notRead = isLeft (decodeDirect deserialize bytes :: Either String (Tx n))
+    notRead = isLeft (runGet get bytes :: Either String (Tx n))
 
 -- | Read a transaction in the format without the marker, flags and
 -- witness of BIP 144, from bytes that hold the transaction and nothing
@@ -556,29 +557,23 @@ decodeTx bytes = first extended (wholeTx deserialize bytes)
 decodeLegacyTx :: ByteString -> Either String (Tx n)
 decodeLegacyTx bytes = wholeTx parseLegacyTx bytes
 
--- | The bytes of a transaction, as 'serialize' writes them: the extended
+-- | The bytes of a transaction, as @put@ writes them: the extended
 -- format of BIP 144 when an input has a witness, the format without it
 -- otherwise. The bytes are the same on every network, so this function
--- does not ask for the network, as 'serialize' does through its instance:
+-- does not ask for the network, as @put@ does through its instance:
 -- use it where a program writes a transaction whose network it does not
 -- know.
 encodeTx :: Tx n -> ByteString
-encodeTx tx = encodeDirect (putTx tx)
+encodeTx tx = runPut (putTx tx)
 
 -- | Run a reader of a transaction on bytes that must hold the transaction
--- and nothing else. It is inlined with both arguments, as 'decodeDirect'
--- is, so that the reader is compiled for the monad that reads the bytes
--- where they are: write a caller with its bytes, and not point-free.
-wholeTx :: forall n. (forall m. (MonadGet m) => m (Tx n)) -> ByteString -> Either String (Tx n)
-wholeTx reader bytes = decodeDirect whole bytes
-  where
-    whole :: (MonadGet m) => m (Tx n)
-    whole = do
-      tx <- reader
-      done <- isEmpty
-      unless done $ fail "Trailing bytes after transaction"
-      return tx
-{-# INLINE wholeTx #-}
+-- and nothing else.
+wholeTx :: Get (Tx n) -> ByteString -> Either String (Tx n)
+wholeTx reader = runGet $ do
+  tx <- reader
+  done <- isEmpty
+  unless done $ fail "Trailing bytes after transaction"
+  return tx
 
 -- | A transaction from its hex. The hex must hold the transaction and
 -- nothing else, as @DecodeHexTx@ requires in Bitcoin Core.
@@ -590,29 +585,17 @@ instance (KnownChain n) => IsString (Tx n) where
 
 -- | The bytes of the network: the extended format of BIP 144 on a network
 -- with SegWit, the format without it elsewhere ('decodeTx').
-instance (KnownChain n) => Serial (Tx n) where
-  deserialize
+instance (KnownChain n) => Persist (Tx n) where
+  get
     | chainSegWit (Proxy @n) = parseSegWitTx
     | otherwise = parseCashTx
-  {-# INLINEABLE deserialize #-}
-  serialize = putTx
-  {-# INLINEABLE serialize #-}
-
-instance (KnownChain n) => Binary (Tx n) where
-  put = serialize
-  get = deserialize
-
--- | Through cereal a transaction is written and read on a buffer directly,
--- with the functions of "Haskoin.Util.Direct", and not through the builder
--- and the continuations of cereal. The bytes and the errors are those of
--- the 'Serial' instance.
-instance (KnownChain n) => Serialize (Tx n) where
-  put tx = putDirect (serialize tx)
-  get = getDirect deserialize
+  {-# INLINEABLE get #-}
+  put = putTx
+  {-# INLINEABLE put #-}
 
 -- | A transaction as Bitcoin Core reads it: in the extended format of
 -- BIP 144 when the byte after the version is zero.
-parseSegWitTx :: (MonadGet m) => m (Tx n)
+parseSegWitTx :: Get (Tx n)
 parseSegWitTx = do
   flags <- lookAhead witnessFlags
   case flags of
@@ -626,7 +609,7 @@ parseSegWitTx = do
 -- marker, as Bitcoin Cash Node reads it, except that the marker and flags
 -- of a witness fail the read instead of reading as a transaction with no
 -- inputs and one output.
-parseCashTx :: (MonadGet m) => m (Tx n)
+parseCashTx :: Get (Tx n)
 parseCashTx = do
   flags <- lookAhead witnessFlags
   when (flags == Just 0x01) $
@@ -636,40 +619,40 @@ parseCashTx = do
   parseLegacyTx
 {-# INLINEABLE parseCashTx #-}
 
--- | The bytes of 'serialize', which are the same on every network: the
+-- | The bytes of @put@, which are the same on every network: the
 -- extended format of BIP 144 when an input has a witness, the format
 -- without it otherwise.
-putTx :: (MonadPut m) => Tx n -> m ()
+putTx :: Tx n -> Put ()
 putTx tx
   | hasWitness tx = putWitnessTx tx
   | otherwise = putLegacyTx tx
 {-# INLINEABLE putTx #-}
 
-putInOut :: (MonadPut m) => Tx n -> m ()
+putInOut :: Tx n -> Put ()
 putInOut tx = do
-  putVarIntList serialize tx.inputs
-  putVarIntList serialize tx.outputs
+  putVarIntList put tx.inputs
+  putVarIntList put tx.outputs
 {-# INLINEABLE putInOut #-}
 
 -- | Non-SegWit transaction serializer.
-putLegacyTx :: (MonadPut m) => Tx n -> m ()
+putLegacyTx :: Tx n -> Put ()
 putLegacyTx tx = do
-  putWord32le tx.version
+  putLE @Word32 tx.version
   putInOut tx
-  putWord32le tx.locktime.get
+  putLE @Word32 tx.locktime.get
 {-# INLINEABLE putLegacyTx #-}
 
 -- | Witness transaction serializer. One stack is written per input: an
 -- input without a stack gets an empty one, and stacks beyond the inputs
 -- are not written.
-putWitnessTx :: (MonadPut m) => Tx n -> m ()
+putWitnessTx :: Tx n -> Put ()
 putWitnessTx tx = do
-  putWord32le tx.version
-  putWord8 0x00
-  putWord8 0x01
+  putLE @Word32 tx.version
+  put @Word8 0x00
+  put @Word8 0x01
   putInOut tx
   putWitnessData $ take n (tx.witness ++ repeat [])
-  putWord32le tx.locktime.get
+  putLE @Word32 tx.locktime.get
   where
     n = length tx.inputs
 {-# INLINEABLE putWitnessTx #-}
@@ -680,58 +663,58 @@ putWitnessTx tx = do
 -- no flags. Only the flags 0x01, the witness, and 0x00, which Bitcoin Core
 -- reads as a transaction with no inputs and no outputs, are known; any other
 -- value fails the parse there with "Unknown transaction optional data".
-witnessFlags :: (MonadGet m) => m (Maybe Word8)
+witnessFlags :: Get (Maybe Word8)
 witnessFlags = do
-  _ <- getWord32le
-  marker <- getWord8
+  _ <- getLE @Word32
+  marker <- get @Word8
   if marker == 0x00
-    then Just <$> getWord8
+    then Just <$> get @Word8
     else return Nothing
 {-# INLINEABLE witnessFlags #-}
 
 -- | Non-SegWit transaction deserializer: the format without the
 -- marker, flags and witness of BIP 144. Use it where the bytes are known
 -- to be in that format, as the unsigned transaction of a PSBT is. There a
--- transaction with no inputs reads as such, whereas 'deserialize' reads
+-- transaction with no inputs reads as such, whereas @get@ reads
 -- the byte after an empty input list as the flags of BIP 144, as Bitcoin
 -- Core does when it allows a witness. Every count is bounded by
 -- 'maxListSize', as @ReadCompactSize@ bounds it in Bitcoin Core.
 -- 'decodeLegacyTx' runs it on bytes that hold a transaction and nothing
 -- else.
-parseLegacyTx :: (MonadGet m) => m (Tx n)
+parseLegacyTx :: Get (Tx n)
 parseLegacyTx = do
-  version <- getWord32le
-  inputs <- getVarIntList deserialize
-  outputs <- getVarIntList deserialize
-  locktime <- LockTime <$> getWord32le
+  version <- getLE @Word32
+  inputs <- getVarIntList get
+  outputs <- getVarIntList get
+  locktime <- LockTime <$> getLE @Word32
   return Tx {witness = [], ..}
 {-# INLINEABLE parseLegacyTx #-}
 
 -- | Witness transaction deserializer. A transaction with the witness marker
 -- must have a witness: one whose stacks are all empty fails, as it does in
 -- Bitcoin Core ("Superfluous witness record").
-parseWitnessTx :: (MonadGet m) => m (Tx n)
+parseWitnessTx :: Get (Tx n)
 parseWitnessTx = do
-  version <- getWord32le
-  m <- getWord8
-  f <- getWord8
+  version <- getLE @Word32
+  m <- get @Word8
+  f <- get @Word8
   unless (m == 0x00 && f == 0x01) $ fail "Not a witness transaction"
-  inputs <- getVarIntList deserialize
-  outputs <- getVarIntList deserialize
+  inputs <- getVarIntList get
+  outputs <- getVarIntList get
   witness <- parseWitnessData $ length inputs
   unless (any (not . null) witness) $
     fail "Superfluous witness record"
-  locktime <- LockTime <$> getWord32le
+  locktime <- LockTime <$> getLE @Word32
   return Tx {..}
 {-# INLINEABLE parseWitnessTx #-}
 
 -- | Witness data deserializer. Requires count of inputs.
-parseWitnessData :: (MonadGet m) => Int -> m WitnessData
+parseWitnessData :: Int -> Get WitnessData
 parseWitnessData n = replicateM n (getVarIntList getVarIntBytes)
 {-# INLINEABLE parseWitnessData #-}
 
 -- | Witness data serializer.
-putWitnessData :: (MonadPut m) => WitnessData -> m ()
+putWitnessData :: WitnessData -> Put ()
 putWitnessData = mapM_ (putVarIntList putVarIntBytes)
 {-# INLINEABLE putWitnessData #-}
 
@@ -793,24 +776,16 @@ data TxIn = TxIn
 instance Ord TxIn where
   compare a b = compare (a.outpoint, a.script, a.sequence.get) (b.outpoint, b.script, b.sequence.get)
 
-instance Serial TxIn where
-  deserialize =
-    TxIn <$> deserialize <*> getVarIntBytes <*> (Sequence <$> getWord32le)
-  {-# INLINEABLE deserialize #-}
+instance Persist TxIn where
+  get =
+    TxIn <$> get <*> getVarIntBytes <*> (Sequence <$> getLE @Word32)
+  {-# INLINEABLE get #-}
 
-  serialize (TxIn o s q) = do
-    serialize o
+  put (TxIn o s q) = do
+    put o
     putVarIntBytes s
-    putWord32le q.get
-  {-# INLINEABLE serialize #-}
-
-instance Binary TxIn where
-  get = deserialize
-  put = serialize
-
-instance Serialize TxIn where
-  get = getDirect deserialize
-  put x = putDirect (serialize x)
+    putLE @Word32 q.get
+  {-# INLINEABLE put #-}
 
 instance FromJSON TxIn where
   parseJSON =
@@ -844,25 +819,14 @@ data TxOut = TxOut
   }
   deriving (Eq, Show, Read, Ord, Generic, Hashable, NFData)
 
-instance Serial TxOut where
-  deserialize = TxOut <$> (Satoshi <$> getWord64le) <*> getVarIntBytes
-  {-# INLINEABLE deserialize #-}
+instance Persist TxOut where
+  get = TxOut <$> (Satoshi <$> getLE @Word64) <*> getVarIntBytes
+  {-# INLINEABLE get #-}
 
-  serialize (TxOut o s) = do
-    putWord64le o.get
+  put (TxOut o s) = do
+    putLE @Word64 o.get
     putVarIntBytes s
-  {-# INLINEABLE serialize #-}
-
-instance Binary TxOut where
-  put = serialize
-  get = deserialize
-
--- | Read on a buffer directly, like a transaction. Written through the
--- builder of cereal, as a value of two or three fields needs no buffer of
--- its own.
-instance Serialize TxOut where
-  put = serialize
-  get = getDirect deserialize
+  {-# INLINEABLE put #-}
 
 instance FromJSON TxOut where
   parseJSON =
@@ -891,23 +855,14 @@ data OutPoint = OutPoint
   }
   deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
 
-instance Serial OutPoint where
-  deserialize = do
-    (h, i) <- liftM2 (,) deserialize getWord32le
+instance Persist OutPoint where
+  get = do
+    h <- get
+    i <- getLE @Word32
     return $ OutPoint h i
-  {-# INLINEABLE deserialize #-}
-  serialize (OutPoint h i) = serialize h >> putWord32le i
-  {-# INLINEABLE serialize #-}
-
-instance Binary OutPoint where
-  put = serialize
-  get = deserialize
-
--- | Read on a buffer directly, and written through the builder of cereal,
--- like a t'TxOut'.
-instance Serialize OutPoint where
-  put = serialize
-  get = getDirect deserialize
+  {-# INLINEABLE get #-}
+  put (OutPoint h i) = put h >> putLE @Word32 i
+  {-# INLINEABLE put #-}
 
 instance FromJSON OutPoint where
   parseJSON =

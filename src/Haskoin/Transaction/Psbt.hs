@@ -223,8 +223,8 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (comparing)
+import Data.Persist (Persist (..), putLE, runPut)
 import Data.Proxy (Proxy (..))
-import Data.Serialize qualified as S
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash (Hash160, addressHash, doubleSHA256, ripemd160, sha256)
@@ -558,7 +558,7 @@ withCounts inputCount outputCount =
 -- sequence
 withInputFields :: TxIn -> PsbtMap -> PsbtMap
 withInputFields input =
-  insertPlainField prevTxidType (S.encode input.outpoint.hash)
+  insertPlainField prevTxidType (encodeSerial input.outpoint.hash)
     . insertPlainField outputIndexType (word32le input.outpoint.index)
     . insertPlainField sequenceType (word32le input.sequence.get)
 
@@ -676,15 +676,15 @@ sized bytes = compactSize (fromIntegral (B.length bytes)) <> bytes
 
 -- | A compact size integer, in its shortest form
 compactSize :: Word64 -> ByteString
-compactSize = S.encode . VarInt
+compactSize = encodeSerial . VarInt
 
 -- | A 32-bit integer, little-endian
 word32le :: Word32 -> ByteString
-word32le = S.runPut . S.putWord32le
+word32le = runPut . putLE @Word32
 
 -- | A 64-bit integer, little-endian
 word64le :: Word64 -> ByteString
-word64le = S.runPut . S.putWord64le
+word64le = runPut . putLE @Word64
 
 -- | The PSBT the bytes hold, or why they hold none: not a PSBT, or one that
 -- breaks the spec.
@@ -1003,10 +1003,10 @@ optionalField :: String -> Word8 -> (ByteString -> Either String a) -> PsbtMap -
 optionalField name t decode = traverse (first ((name <> " ") <>) . decode) . plainField t
 
 -- | A value decoded from all the bytes given, or a refusal naming it
-decodeFully :: (S.Serialize a) => String -> ByteString -> Either String a
-decodeFully what bytes = case S.runGetState S.get bytes 0 of
-  Right (a, rest) | B.null rest -> Right a
-  _ -> Left (what <> " does not decode")
+decodeFully :: (Persist a) => String -> ByteString -> Either String a
+decodeFully what bytes = case decodeSerial bytes of
+  Right a -> Right a
+  Left _ -> Left (what <> " does not decode")
 
 -- | A sentence that starts with the words given
 capital :: String -> String
@@ -1218,10 +1218,10 @@ inputFields _ =
       (inDerivationType, Field PublicKeyData [Version0, Version2] (const derivationValue)),
       (finalScriptSigType, plain anyValue),
       (finalScriptWitnessType, plain witnessValue),
-      (ripemd160Type, preimageOf 20 (S.encode . ripemd160)),
-      (sha256Type, preimageOf 32 (S.encode . sha256)),
-      (hash160Type, preimageOf 20 (S.encode . addressHash)),
-      (hash256Type, preimageOf 32 (S.encode . doubleSHA256)),
+      (ripemd160Type, preimageOf 20 (encodeSerial . ripemd160)),
+      (sha256Type, preimageOf 32 (encodeSerial . sha256)),
+      (hash160Type, preimageOf 20 (encodeSerial . addressHash)),
+      (hash256Type, preimageOf 32 (encodeSerial . doubleSHA256)),
       (tapKeySigType, plain tapSigValue),
       (tapScriptSigType, Field KeyAndLeafData [Version0, Version2] (const tapSigValue)),
       (tapLeafScriptType, Field ControlBlockData [Version0, Version2] (const leafScriptValue)),
@@ -1394,7 +1394,7 @@ data Derivation = Derivation
 
 encodeDerivation :: Derivation -> ByteString
 encodeDerivation derivation =
-  S.encode derivation.fingerprint <> B.concat (word32le <$> pathToList derivation.path)
+  encodeSerial derivation.fingerprint <> B.concat (word32le <$> pathToList derivation.path)
 
 -- | A derivation: four bytes of fingerprint, then four per index of the
 -- path, little-endian
@@ -1496,7 +1496,7 @@ witnessUtxo = traverse (first ("The witness output " <>) . decodeTxOut) . plainF
 -- for every SegWit coin; for Taproot it is enough, as the digest of BIP 341 commits to every amount.
 -- Replaces the output already there.
 insertWitnessUtxo :: TxOut -> PsbtMap -> PsbtMap
-insertWitnessUtxo = insertPlainField witnessUtxoType . S.encode
+insertWitnessUtxo = insertPlainField witnessUtxoType . encodeSerial
 
 -- | The signatures of the input that are not final, by the public key each
 -- is of, in the order of the map: PSBT_IN_PARTIAL_SIG. A signature is as
@@ -1540,7 +1540,7 @@ scriptField :: Word8 -> String -> PsbtMap -> Either String (Maybe Script)
 scriptField t what = traverse (first ((what <> " ") <>) . decodeScript) . plainField t
 
 insertScriptField :: Word8 -> Script -> PsbtMap -> PsbtMap
-insertScriptField t = insertPlainField t . S.encode
+insertScriptField t = insertPlainField t . encodeSerial
 
 -- | The redeem script of the P2SH coin an input spends:
 -- PSBT_IN_REDEEM_SCRIPT
@@ -1667,7 +1667,7 @@ tapLeafScriptEntries m =
 -- use. Replaces the record of the same control block.
 insertTapLeafScript :: TapLeafScript -> PsbtMap -> PsbtMap
 insertTapLeafScript leaf =
-  Map.insert (Key tapLeafScriptType leaf.controlBlock) (S.encode leaf.script <> B.singleton leaf.leafVersion)
+  Map.insert (Key tapLeafScriptType leaf.controlBlock) (encodeSerial leaf.script <> B.singleton leaf.leafVersion)
 
 -- | How an x-only key of a Taproot input or output derives, and the
 -- leaves it appears in: the value of PSBT_IN_TAP_BIP32_DERIVATION and
@@ -1778,7 +1778,7 @@ insertOutputTapTree :: [TapLeaf] -> PsbtMap -> PsbtMap
 insertOutputTapTree leaves = insertPlainField outTapTreeType (B.concat (encodeLeaf <$> leaves))
   where
     encodeLeaf :: TapLeaf -> ByteString
-    encodeLeaf leaf = B.pack [leaf.depth, leaf.version] <> sized (S.encode leaf.script)
+    encodeLeaf leaf = B.pack [leaf.depth, leaf.version] <> sized (encodeSerial leaf.script)
 
 -- | A script tree: for each leaf, its depth, its leaf version and its
 -- script after its length
@@ -2861,9 +2861,9 @@ finalEcdsa sigHashes i input m coin witnessOnly sighash = do
         PayPK _ -> map snd used
         PayMulSig _ _ -> B.empty : map snd used
         _ -> concat [[signature, encodeSerial public] | (public, signature) <- used]
-      redeemItem = S.encode <$> maybeToList spend.redeemScript
-      witnessItem = S.encode <$> maybeToList spend.witnessScript
-      pushes = S.encode . Script . map opPushData
+      redeemItem = encodeSerial <$> maybeToList spend.redeemScript
+      witnessItem = encodeSerial <$> maybeToList spend.witnessScript
+      pushes = encodeSerial . Script . map opPushData
   return $
     if witnessCoin
       then (pushes redeemItem, items <> witnessItem)

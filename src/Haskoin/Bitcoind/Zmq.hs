@@ -143,7 +143,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Serialize (Serialize, decode)
+import Data.Persist (Persist)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1)
@@ -155,6 +155,7 @@ import Haskoin.Block.Common (BlockHash)
 import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx)
+import Haskoin.Util.Marshal (decodeSerial)
 import Network.Socket (Socket, close)
 import Network.Socket.ByteString (sendAll)
 import Text.Read (readMaybe)
@@ -352,9 +353,9 @@ decodeNotice t body = case t of
 
 -- | A hash of 32 bytes in the order in which people write it, the reverse
 -- of its bytes in a block.
-written :: (Serialize a) => ByteString -> Either Text a
+written :: (Persist a) => ByteString -> Either Text a
 written bytes
-  | B.length bytes == 32 = either (Left . T.pack) Right (decode (B.reverse bytes))
+  | B.length bytes == 32 = either (Left . T.pack) Right (decodeSerial (B.reverse bytes))
   | otherwise = Left ("a hash of " <> T.pack (show (B.length bytes)) <> " bytes")
 
 -- | How a connection ended.

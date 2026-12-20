@@ -69,7 +69,6 @@ import Data.Aeson qualified as A
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Scientific (Scientific, toBoundedInteger)
-import Data.Serialize (decode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
@@ -80,6 +79,7 @@ import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx, encodeTx, txHashToHex)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
+import Haskoin.Util.Marshal (decodeSerial)
 
 -- | @getblockchaininfo@: the state of the chain of the node.
 getBlockchainInfo :: Method ChainInfo
@@ -104,7 +104,7 @@ getBlockHeader :: BlockHash -> Method BlockHeader
 getBlockHeader h = method "getblockheader" [hashArg h, Bool False] $ \v -> do
   bytes <- readHex v
   if B.length bytes == 80
-    then either (Left . T.pack) Right (decode bytes)
+    then either (Left . T.pack) Right (decodeSerial bytes)
     else Left ("a header of " <> T.pack (show (B.length bytes)) <> " bytes")
 
 -- | @getblockheader@ with @verbose@ true: where a block is in the chain of

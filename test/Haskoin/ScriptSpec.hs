@@ -16,14 +16,12 @@ import Data.Aeson.Types as A (parseMaybe)
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either
 import Data.Foldable (toList)
 import Data.List
 import Data.Maybe
+import Data.Persist (Persist (..), getLE, runGet, runPut)
 import Data.String
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -42,7 +40,7 @@ import Test.HUnit as HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
 import Test.QuickCheck hiding (label, (.&.))
-import Text.Read
+import Text.Read (readMaybe)
 
 identityTests :: IdentityTests
 identityTests =
@@ -187,7 +185,7 @@ bip143OneOutputTx =
 bip143ScriptCode :: Script
 bip143ScriptCode =
   either error id $
-    runGetS deserialize $
+    runGet get $
       hex "76a9141d0f172a0ecb48aee1be1f2687d2963ae33f71a188ac"
 
 -- | The private key of that input in BIP 143. Its public key hashes to
@@ -356,22 +354,22 @@ opcodeSpec :: Spec
 opcodeSpec = do
   it "reads every byte from 0x4f to 0xff as one opcode that writes back to that byte" $
     forM_ [0x4f .. 0xff] $ \b ->
-      (b, fmap (runPutS . serialize) (runGetS deserialize (B.singleton b) :: Either String ScriptOp))
+      (b, fmap (runPut . put) (runGet get (B.singleton b) :: Either String ScriptOp))
         `shouldBe` (b, Right (B.singleton b))
   it "names the opcodes of the specification" $
     forM_ namedOpcodes $ \(b, op) -> do
-      (b, runGetS deserialize (B.singleton b)) `shouldBe` (b, Right op)
-      (b, runPutS (serialize op)) `shouldBe` (b, B.singleton b)
+      (b, runGet get (B.singleton b)) `shouldBe` (b, Right op)
+      (b, runPut (put op)) `shouldBe` (b, B.singleton b)
   it "reads the byte 0x00 as OP_0" $
-    runGetS deserialize (B.singleton 0x00) `shouldBe` Right OP_0
+    runGet get (B.singleton 0x00) `shouldBe` Right OP_0
   it "calls opcode 0xba OP_CHECKSIGADD too, as Tapscript does" $ do
     OP_CHECKSIGADD `shouldBe` OP_CHECKDATASIG
-    runPutS (serialize OP_CHECKSIGADD) `shouldBe` B.singleton 0xba
+    runPut (put OP_CHECKSIGADD) `shouldBe` B.singleton 0xba
     (case OP_CHECKDATASIG of OP_CHECKSIGADD -> True; _ -> False) `shouldBe` True
   it "calls the twelve bytes that Bitcoin Cash renamed by both names" $
     forM_ bitcoinCashNames $ \(b, op, alias) -> do
       (b, alias) `shouldBe` (b, op)
-      (b, runPutS (serialize alias)) `shouldBe` (b, B.singleton b)
+      (b, runPut (put alias)) `shouldBe` (b, B.singleton b)
   it "names opcodes as the reference node of each network does" $
     forM_ opNames $ \(op, core, bchn) -> do
       -- one network of each chain: the name reads the fork id of the network
@@ -383,9 +381,9 @@ opcodeSpec = do
     readMaybe "OP_DUP" `shouldBe` Just OP_DUP
     readMaybe "OP_FOO" `shouldBe` (Nothing :: Maybe ScriptOp)
   it "writes a script as the bytes of its opcodes and reads them back" $ do
-    runPutS (serialize (Script [OP_1, OP_2, OP_ADD])) `shouldBe` hex "515293"
-    runGetS deserialize (hex "515293") `shouldBe` Right (Script [OP_1, OP_2, OP_ADD])
-    runGetS deserialize B.empty `shouldBe` Right (Script [])
+    runPut (put (Script [OP_1, OP_2, OP_ADD])) `shouldBe` hex "515293"
+    runGet get (hex "515293") `shouldBe` Right (Script [OP_1, OP_2, OP_ADD])
+    runGet get B.empty `shouldBe` Right (Script [])
   it "serializes a script to JSON as its hex and reads it back" $ do
     A.encode (Script [OP_1, OP_2, OP_ADD]) `shouldBe` "\"515293\""
     A.decode "\"515293\"" `shouldBe` Just (Script [OP_1, OP_2, OP_ADD])
@@ -394,48 +392,48 @@ opcodeSpec = do
     A.decode "515293" `shouldBe` (Nothing :: Maybe Script)
   describe "push data wire format" $ do
     it "writes data of 1 to 75 bytes after the byte of its length" $ do
-      runPutS (serialize (OP_PUSHDATA (hex "aa") OPCODE)) `shouldBe` hex "01aa"
-      runPutS (serialize (OP_PUSHDATA (B.replicate 75 0xcc) OPCODE))
+      runPut (put (OP_PUSHDATA (hex "aa") OPCODE)) `shouldBe` hex "01aa"
+      runPut (put (OP_PUSHDATA (B.replicate 75 0xcc) OPCODE))
         `shouldBe` B.singleton 0x4b <> B.replicate 75 0xcc
     it "writes data of 76 to 255 bytes after 0x4c and one length byte" $ do
-      runPutS (serialize (OP_PUSHDATA (B.replicate 76 0xcc) OPDATA1))
+      runPut (put (OP_PUSHDATA (B.replicate 76 0xcc) OPDATA1))
         `shouldBe` hex "4c4c" <> B.replicate 76 0xcc
-      runPutS (serialize (OP_PUSHDATA (B.replicate 255 0xcc) OPDATA1))
+      runPut (put (OP_PUSHDATA (B.replicate 255 0xcc) OPDATA1))
         `shouldBe` hex "4cff" <> B.replicate 255 0xcc
     it "writes data of 256 to 65535 bytes after 0x4d and two length bytes, little endian" $ do
-      runPutS (serialize (OP_PUSHDATA (B.replicate 256 0xcc) OPDATA2))
+      runPut (put (OP_PUSHDATA (B.replicate 256 0xcc) OPDATA2))
         `shouldBe` hex "4d0001" <> B.replicate 256 0xcc
-      runPutS (serialize (OP_PUSHDATA (B.replicate 65535 0xcc) OPDATA2))
+      runPut (put (OP_PUSHDATA (B.replicate 65535 0xcc) OPDATA2))
         `shouldBe` hex "4dffff" <> B.replicate 65535 0xcc
     it "writes data of 65536 bytes or more after 0x4e and four length bytes, little endian" $
-      runPutS (serialize (OP_PUSHDATA (B.replicate 65536 0xcc) OPDATA4))
+      runPut (put (OP_PUSHDATA (B.replicate 65536 0xcc) OPDATA4))
         `shouldBe` hex "4e00000100" <> B.replicate 65536 0xcc
     it "reads each push type back with its payload" $ do
-      runGetS deserialize (hex "01aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPCODE)
-      runGetS deserialize (hex "4c4c" <> B.replicate 76 0xcc)
+      runGet get (hex "01aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPCODE)
+      runGet get (hex "4c4c" <> B.replicate 76 0xcc)
         `shouldBe` Right (OP_PUSHDATA (B.replicate 76 0xcc) OPDATA1)
-      runGetS deserialize (hex "4d0001" <> B.replicate 256 0xcc)
+      runGet get (hex "4d0001" <> B.replicate 256 0xcc)
         `shouldBe` Right (OP_PUSHDATA (B.replicate 256 0xcc) OPDATA2)
-      runGetS deserialize (hex "4e00000100" <> B.replicate 65536 0xcc)
+      runGet get (hex "4e00000100" <> B.replicate 65536 0xcc)
         `shouldBe` Right (OP_PUSHDATA (B.replicate 65536 0xcc) OPDATA4)
     it "keeps a push that uses a longer type than its data needs" $ do
-      runGetS deserialize (hex "4c01aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPDATA1)
-      runGetS deserialize (hex "4d0100aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPDATA2)
-      runGetS deserialize (hex "4e01000000aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPDATA4)
-      runGetS deserialize (hex "4c00") `shouldBe` Right (OP_PUSHDATA "" OPDATA1)
-      runPutS (serialize (OP_PUSHDATA (hex "aa") OPDATA1)) `shouldBe` hex "4c01aa"
-      runPutS (serialize (OP_PUSHDATA (hex "aa") OPDATA2)) `shouldBe` hex "4d0100aa"
-      runPutS (serialize (OP_PUSHDATA (hex "aa") OPDATA4)) `shouldBe` hex "4e01000000aa"
+      runGet get (hex "4c01aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPDATA1)
+      runGet get (hex "4d0100aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPDATA2)
+      runGet get (hex "4e01000000aa") `shouldBe` Right (OP_PUSHDATA (hex "aa") OPDATA4)
+      runGet get (hex "4c00") `shouldBe` Right (OP_PUSHDATA "" OPDATA1)
+      runPut (put (OP_PUSHDATA (hex "aa") OPDATA1)) `shouldBe` hex "4c01aa"
+      runPut (put (OP_PUSHDATA (hex "aa") OPDATA2)) `shouldBe` hex "4d0100aa"
+      runPut (put (OP_PUSHDATA (hex "aa") OPDATA4)) `shouldBe` hex "4e01000000aa"
     it "fails to read a push whose data is missing" $ do
-      runGetS deserialize (hex "4c") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
-      runGetS deserialize (hex "02aa") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
-      runGetS deserialize (hex "4d0500aa") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
-      runGetS deserialize (hex "4e01000000") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
-      runGetS deserialize (hex "514c") `shouldSatisfy` (isLeft :: Either String Script -> Bool)
+      runGet get (hex "4c") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
+      runGet get (hex "02aa") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
+      runGet get (hex "4d0500aa") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
+      runGet get (hex "4e01000000") `shouldSatisfy` (isLeft :: Either String ScriptOp -> Bool)
+      runGet get (hex "514c") `shouldSatisfy` (isLeft :: Either String Script -> Bool)
     it "fails to write a push whose payload does not fit its type" $ do
-      evaluate (runPutS (serialize (OP_PUSHDATA (B.replicate 76 0) OPCODE))) `shouldThrow` anyErrorCall
-      evaluate (runPutS (serialize (OP_PUSHDATA (B.replicate 256 0) OPDATA1))) `shouldThrow` anyErrorCall
-      evaluate (runPutS (serialize (OP_PUSHDATA (B.replicate 65536 0) OPDATA2))) `shouldThrow` anyErrorCall
+      evaluate (runPut (put (OP_PUSHDATA (B.replicate 76 0) OPCODE))) `shouldThrow` anyErrorCall
+      evaluate (runPut (put (OP_PUSHDATA (B.replicate 256 0) OPDATA1))) `shouldThrow` anyErrorCall
+      evaluate (runPut (put (OP_PUSHDATA (B.replicate 65536 0) OPDATA2))) `shouldThrow` anyErrorCall
 
 pushSpec :: Spec
 pushSpec = do
@@ -495,7 +493,7 @@ pushSpec = do
           OP_PUSHDATA (B.replicate 256 0) OPDATA2,
           OP_PUSHDATA (B.replicate 65536 0) OPDATA4
         ]
-      $ \op -> (B.length (runPutS (serialize op)), isMinimalPush op) `shouldSatisfy` snd
+      $ \op -> (B.length (runPut (put op)), isMinimalPush op) `shouldSatisfy` snd
     it "is false for a longer encoding of the same data"
       $ forM_
         [ OP_PUSHDATA "" OPCODE,
@@ -505,7 +503,7 @@ pushSpec = do
           OP_PUSHDATA (B.replicate 255 0) OPDATA2,
           OP_PUSHDATA (B.replicate 256 0) OPDATA4
         ]
-      $ \op -> (B.length (runPutS (serialize op)), isMinimalPush op) `shouldSatisfy` (not . snd)
+      $ \op -> (B.length (runPut (put op)), isMinimalPush op) `shouldSatisfy` (not . snd)
     it "is false for an opcode that pushes nothing" $
       isMinimalPush OP_DUP `shouldBe` False
 
@@ -640,7 +638,7 @@ outputSpec :: Spec
 outputSpec = do
   let g = gKey
       decodeHexOutput = decodeSerial . hex :: Text -> Either String ScriptOutput
-      encodeHexOutput = fmap (encodeHex . runPutS . serialize) . encodeOutput
+      encodeHexOutput = fmap (encodeHex . runPut . put) . encodeOutput
   it "decodes the standard output templates" $
     forM_ standardOutputs $ \(name, h, out) ->
       (name, decodeHexOutput h) `shouldBe` (name, Right out)
@@ -762,7 +760,7 @@ outputSpec = do
   where
     bip143WitnessScript =
       either error id $
-        runGetS deserialize $
+        runGet get $
           hex
             "21026dccc749adc2a9d0d89497ac511f760f45c47dc5ed9cf352a58ac706453880aead\
             \ab210255a9626aebf5e29c0e6538428ba0d1dcf6ca98ffdf086aa8ced5e0d0215ea465ac"
@@ -1091,11 +1089,11 @@ txSignatureSpec = do
     -- accepts it. decodeStrictSig reads it, decodeTxSig does not.
     let highS = "3026020101022100fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140"
     decodeTxSig btc (hex (highS <> "01"))
-      `shouldBe` Left "Failed reading: Non-canonical signature: S value is unnecessarily high\nEmpty call stack\n"
+      `shouldSatisfy` failsWith "Failed reading: Non-canonical signature: S value is unnecessarily high"
     isJust (decodeStrictSig (hex highS)) `shouldBe` True
   it "names the rule when it rejects an undefined hash type byte, the STRICTENC rule" $
     decodeTxSig btc (hex (sigDerHex <> "04"))
-      `shouldBe` Left "Failed reading: Non-canonical signature: unknown hashtype byte\nEmpty call stack\n"
+      `shouldSatisfy` failsWith "Failed reading: Non-canonical signature: unknown hashtype byte"
   it "rejects a signature whose r is padded with a zero byte, the DERSIG rule of BIP 66" $
     -- 02 02 00 01 is the integer 1 with a needless leading zero
     decodeTxSig btc (hex "300702020001020101" <> "\x01") `shouldSatisfy` isLeft
@@ -1111,15 +1109,13 @@ txSignatureSpec = do
   it "does not read an ECDSA signature of 64 bytes on Bitcoin Cash, where a node reads a Schnorr signature" $
     -- r and s take 29 bytes each: 6 + 29 + 29 = 64
     decodeTxSig bch (hex (shortDerHex <> "41"))
-      `shouldBe` Left
-        "Failed reading: Non-canonical signature: a signature of 64 bytes is a Schnorr signature on this network\n\
-        \Empty call stack\n"
+      `shouldSatisfy` failsWith "Failed reading: Non-canonical signature: a signature of 64 bytes is a Schnorr signature on this network"
   it "reads an ECDSA signature of 64 bytes on Bitcoin, where a block may hold it" $
     decodeTxSig btc (hex (shortDerHex <> "01")) `shouldSatisfy` isRight
   it "does not read SIGHASH_UTXOS on Bitcoin Cash, which the digest does not support" $
     -- 0x61 is SIGHASH_ALL with SIGHASH_UTXOS and SIGHASH_FORKID
     decodeTxSig bch (hex (sigDerHex <> "61"))
-      `shouldBe` Left "Failed reading: Non-canonical signature: unknown hashtype byte\nEmpty call stack\n"
+      `shouldSatisfy` failsWith "Failed reading: Non-canonical signature: unknown hashtype byte"
   it "rejects a signature without a hash type byte" $
     decodeTxSig btc (hex sigDerHex) `shouldSatisfy` isLeft
   it "rejects a signature that is not strict DER" $
@@ -1205,7 +1201,7 @@ scriptSpec net =
         -- tells such a refusal from an unrelated one.
         when (res `elem` encodingErrors) $
           assertBool (desc <> ": the input is not in the relay form") $
-            isLeft (decodeInput net =<< runGetS deserialize scriptSig)
+            isLeft (decodeInput net =<< runGet get scriptSig)
   where
     -- The results of Bitcoin Core that name a rule on the form of an input,
     -- and NONSTRICT, which this file uses for a form only consensus accepts
@@ -1257,7 +1253,7 @@ creditTx scriptPubKey val =
     txI =
       TxIn
         { outpoint = nullOutPoint,
-          script = runPutS $ serialize $ Script [OP_0, OP_0],
+          script = runPut $ put $ Script [OP_0, OP_0],
           sequence = finalSequence
         }
 
@@ -1284,7 +1280,7 @@ parseScript str =
 
 replaceToken :: String -> String
 replaceToken str = case readMaybe $ "OP_" <> str of
-  Just opcode -> "0x" <> cs (encodeHex $ runPutS $ serialize (opcode :: ScriptOp))
+  Just opcode -> "0x" <> cs (encodeHex $ runPut $ put (opcode :: ScriptOp))
   _ -> str
 
 strictSigSpec :: Network n -> Spec
@@ -1346,10 +1342,10 @@ txSigHashSpec net =
         let tx = fromString txStr
             s =
               fromMaybe (error $ "Could not decode script: " <> cs scpStr) $
-                eitherToMaybe . runGetS deserialize =<< decodeHex (cs scpStr)
+                eitherToMaybe . runGet get =<< decodeHex (cs scpStr)
             sh = fromIntegral shI
             res =
-              eitherToMaybe . runGetS deserialize . B.reverse
+              eitherToMaybe . runGet get . B.reverse
                 =<< decodeHex (cs resStr)
         -- A vector that did not decode would compare Nothing with Nothing
         res `shouldSatisfy` isJust
@@ -1372,7 +1368,7 @@ tokenVectors = readTestFileParser (A.withArray "vectors" (mapM oneVector . toLis
       [A.String ident, _, _, _, A.String txHex, A.String coinsHex, index] ->
         TokenVector ident
           <$> bytesOf (decodeTx . hex) txHex
-          <*> bytesOf (runGetS (getVarIntList deserialize) . hex) coinsHex
+          <*> bytesOf (runGet (getVarIntList get) . hex) coinsHex
           <*> A.parseJSON index
       _ -> fail "a vector has seven fields"
     bytesOf f = either fail return . f
@@ -1392,7 +1388,7 @@ cashTokenVectorSpec = do
           (preimage, code) = case pushes of
             [p, _, redeem] -> (p, either error id (decodeSerial redeem))
             _ -> error "the unlocking script of a vector pushes the preimage, the signature and the redeem script"
-          sh = fromIntegral (either error id (runGetS getWord32le (B.drop (B.length preimage - 4) preimage)))
+          sh = fromIntegral (either error id (runGet (getLE @Word32) (B.drop (B.length preimage - 4) preimage)))
           coin = coins !! i
           (tokens, _) = either error id (splitTokenData coin.script)
           prefix = maybe (error "the coin of the vector has no tokens") (fromJust . encodeTokenPrefix) tokens
@@ -1429,9 +1425,9 @@ txSigHashForkIdSpec net =
         let tx = fromString txStr
             s =
               fromMaybe (error $ "Could not decode script: " <> cs scpStr) $
-                eitherToMaybe . runGetS deserialize =<< decodeHex (cs scpStr)
+                eitherToMaybe . runGet get =<< decodeHex (cs scpStr)
             sh = fromIntegral shI
-            res = eitherToMaybe . runGetS deserialize =<< decodeHex (cs resStr)
+            res = eitherToMaybe . runGet get =<< decodeHex (cs resStr)
         res `shouldSatisfy` isJust
         eitherToMaybe (txSigHashForkId @n tx s (Satoshi val) i sh) `shouldBe` res
 
@@ -1487,7 +1483,7 @@ runMulSigVector (a, ops) = assertBool "multisig vector" $ Just a == b
   where
     s = do
       s' <- decodeHex ops
-      eitherToMaybe $ runGetS deserialize s'
+      eitherToMaybe $ runGet get s'
     b = do
       o <- s
       d <- eitherToMaybe $ decodeOutput o
@@ -1535,7 +1531,7 @@ scriptSigSignatures =
 
 encodeScriptVector :: Assertion
 encodeScriptVector =
-  assertEqual "Encode script" res (encodeHex $ runPutS $ serialize s)
+  assertEqual "Encode script" res (encodeHex $ runPut $ put s)
   where
     res =
       "514104cc71eb30d653c0c3163990c47b976f3fb3f37cccdcbedb169a1dfef58b\
@@ -1560,3 +1556,7 @@ encodeScriptVector =
           OP_CHECKMULTISIG
         ]
     d = fromJust . decodeHex
+
+-- | A read that fails with a message that holds the text given.
+failsWith :: Text -> Either String a -> Bool
+failsWith needle = either (T.isInfixOf needle . T.pack) (const False)

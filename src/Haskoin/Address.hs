@@ -13,6 +13,7 @@
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE StandaloneDeriving #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -97,22 +98,18 @@ import Control.Monad (guard, mfilter, when, (<=<))
 import Crypto.Secp256k1 (PubKey, exportXOnlyPubKey)
 import Data.Aeson (FromJSON (..), ToJSON (..), Value (String), withText)
 import Data.Aeson.Encoding (text)
-import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get (MonadGet (getByteString, getWord64be, getWord8), runGetS)
-import Data.Bytes.Put (MonadPut (putByteString, putWord64be, putWord8), runPutS)
-import Data.Bytes.Serial (Serial (..))
 import Data.Hashable (Hashable (hashWithSalt))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust)
+import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString, runGet, runPut)
 import Data.Proxy (Proxy (..))
 import Data.Semigroup (Max (..), sconcat)
-import Data.Serialize (Serialize (..))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Word (Word8)
+import Data.Word (Word64, Word8)
 import GHC.Read (expectP)
 import Haskoin.Address.Base58
 import Haskoin.Address.Bech32
@@ -125,7 +122,6 @@ import Haskoin.Script.CashToken (hasTokenPrefix, splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Script.Standard
 import Haskoin.Util
-import Haskoin.Util.Direct (getDirect)
 import Text.Read
   ( Lexeme (Ident, Punc),
     Read (readListPrec, readPrec),
@@ -324,7 +320,7 @@ tokenPubKeyType, tokenScriptType :: Word8
 tokenPubKeyType = 2
 tokenScriptType = 3
 
--- | Binary serialization for 'Address' type is not standard.
+-- | Binary form of the 'Address' type is not standard.
 -- Do not expect other other software to understand these.
 -- Use text format or output scripts for exchange.
 --
@@ -332,36 +328,36 @@ tokenScriptType = 3
 -- reading it as an address of the wrong chain fails on a kind that the
 -- chain does not have, but reading a Bitcoin address as one of testnet
 -- does not.
-instance (KnownNetwork n) => Serial (Address n) where
-  serialize a = do
-    putWord8 (addressTag a)
+instance (KnownNetwork n) => Persist (Address n) where
+  put a = do
+    put @Word8 (addressTag a)
     case a of
-      PubKeyAddress k -> serialize k
-      ScriptAddress s -> serialize s
-      WitnessPubKeyAddress h -> serialize h
-      WitnessScriptAddress s -> serialize s
+      PubKeyAddress k -> put k
+      ScriptAddress s -> put s
+      WitnessPubKeyAddress h -> put h
+      WitnessScriptAddress s -> put s
       OtherWitnessAddress v d -> do
-        putWord8 v
+        put @Word8 v
         putSized d
-      Script32Address s -> serialize s
+      Script32Address s -> put s
       OtherCashAddress v d -> do
-        putWord8 v
+        put @Word8 v
         putSized d
-  {-# INLINEABLE serialize #-}
+  {-# INLINEABLE put #-}
 
-  deserialize =
-    getWord8 >>= \case
-      0x00 -> PubKeyAddress <$> deserialize
-      0x01 -> ScriptAddress <$> deserialize
-      0x02 -> bitcoin $ WitnessPubKeyAddress <$> deserialize
-      0x03 -> bitcoin $ WitnessScriptAddress <$> deserialize
+  get =
+    get @Word8 >>= \case
+      0x00 -> PubKeyAddress <$> get
+      0x01 -> ScriptAddress <$> get
+      0x02 -> bitcoin $ WitnessPubKeyAddress <$> get
+      0x03 -> bitcoin $ WitnessScriptAddress <$> get
       0x04 -> bitcoin $ do
-        v <- getWord8
+        v <- get @Word8
         d <- getSized maxWitnessProgramLength
         checked "SegWit" (witnessAddress v d)
-      0x05 -> bitcoinCash $ Script32Address <$> deserialize
+      0x05 -> bitcoinCash $ Script32Address <$> get
       0x06 -> bitcoinCash $ do
-        v <- getWord8
+        v <- get @Word8
         d <- getSized (getMax (sconcat (NE.map Max cashAddrHashLengths)))
         checked "CashAddr" (cashAddress v d)
       b ->
@@ -371,41 +367,29 @@ instance (KnownNetwork n) => Serial (Address n) where
     where
       checked kind = maybe (fail ("Invalid " <> kind <> " address")) return
       net = network :: Network n
-      bitcoin :: (MonadGet m) => ((ChainOf n ~ 'Bitcoin) => m (Address n)) -> m (Address n)
+      bitcoin :: ((ChainOf n ~ 'Bitcoin) => Get (Address n)) -> Get (Address n)
       bitcoin m = onChain net m (fail ("No SegWit address on " <> net.name))
-      bitcoinCash :: (MonadGet m) => ((ChainOf n ~ 'BitcoinCash) => m (Address n)) -> m (Address n)
+      bitcoinCash :: ((ChainOf n ~ 'BitcoinCash) => Get (Address n)) -> Get (Address n)
       bitcoinCash m = onChain net (fail ("No CashAddr address of this kind on " <> net.name)) m
-  {-# INLINEABLE deserialize #-}
+  {-# INLINEABLE get #-}
 
 -- | Write bytes behind their length. The length is a 64-bit word, as the
 -- serialisation format fixes.
-putSized :: (MonadPut m) => ByteString -> m ()
+putSized :: ByteString -> Put ()
 putSized d = do
-  putWord64be (fromIntegral (B.length d))
+  putBE @Word64 (fromIntegral (B.length d))
   putByteString d
 {-# INLINEABLE putSized #-}
 
 -- | Read bytes written by 'putSized'. The length is checked against a maximum
 -- while it is still a 64-bit word, so a corrupt or hostile length can neither
 -- overflow an 'Int' nor ask for a huge allocation.
-getSized :: (MonadGet m) => Int -> m ByteString
+getSized :: Int -> Get ByteString
 getSized maxLen = do
-  n <- getWord64be
+  n <- getBE @Word64
   when (n > fromIntegral maxLen) $ fail "Address payload too long"
   getByteString (fromIntegral n)
 {-# INLINEABLE getSized #-}
-
--- | Through cereal an address is read on a buffer directly, with
--- 'getDirect': an index of the chain has an address in the key of every
--- output and of every balance. It is written through the builder of cereal,
--- which costs less for a tag and a hash than a buffer of their own.
-instance (KnownNetwork n) => Serialize (Address n) where
-  put = serialize
-  get = getDirect deserialize
-
-instance (KnownNetwork n) => Binary (Address n) where
-  put = serialize
-  get = deserialize
 
 -- | The text of the address as a JSON string.
 instance (KnownNetwork n) => ToJSON (Address n) where
@@ -550,8 +534,8 @@ plainAddress = \case
   a -> a
 
 -- | Read a hash from bytes of the right length.
-decodeHash :: (Serial a) => ByteString -> Maybe a
-decodeHash = eitherToMaybe . runGetS deserialize
+decodeHash :: (Persist a) => ByteString -> Maybe a
+decodeHash = eitherToMaybe . runGet get
 
 -- | The 160-bit hash an address pays to, if it pays to one. Token-aware
 -- CashAddr addresses pay to the same hash as their plain counterparts.
@@ -600,8 +584,8 @@ addressBytes = \case
   OtherCashAddress _ b -> b
 
 -- | Raw bytes of a hash.
-hashBytes :: (Serial a) => a -> ByteString
-hashBytes = runPutS . serialize
+hashBytes :: (Persist a) => a -> ByteString
+hashBytes = runPut . put
 
 -- | Convert address to human-readable string: CashAddr on Bitcoin Cash, and
 -- 'Base58' or t'Bech32' on Bitcoin. Total: every address of the type has a
@@ -628,8 +612,8 @@ invariant kind = \case
   Nothing -> error ("Haskoin.Address: invalid " <> kind <> " address")
 
 -- | The legacy text of a version byte and a hash.
-legacyText :: (Serial h) => Word8 -> h -> Base58
-legacyText pfx h = encodeBase58Check . runPutS $ putWord8 pfx >> serialize h
+legacyText :: (Persist h) => Word8 -> h -> Base58
+legacyText pfx h = encodeBase58Check . runPut $ put @Word8 pfx >> put h
 
 -- | Encode an address in the legacy 'Base58' format of the network: a P2PKH
 -- or a P2SH address on every network, and a P2SH32 address on the Bitcoin
@@ -911,7 +895,7 @@ addressToScript addr =
 
 -- | Encode address as output script in 'ByteString' form.
 addressToScriptBS :: Address n -> Maybe ByteString
-addressToScriptBS addr = (runPutS . serialize) <$> addressToScript addr
+addressToScriptBS addr = (runPut . put) <$> addressToScript addr
 
 -- | Decode an output script into the 'Address' it has on a network, if it
 -- has one there. See 'outputAddress'.
@@ -993,8 +977,8 @@ scriptToAddressBS' bytes
     at = B.indexMaybe bytes
     witness :: ((ChainOf n ~ 'Bitcoin) => Maybe (Address n)) -> Maybe (Address n)
     witness a = onChain (network :: Network n) a Nothing
-    hash :: (Serial h) => Int -> Int -> Maybe h
-    hash from size = eitherToMaybe (runGetS deserialize (B.take size (B.drop from bytes)))
+    hash :: (Persist h) => Int -> Int -> Maybe h
+    hash from size = eitherToMaybe (runGet get (B.take size (B.drop from bytes)))
     standard
       -- OP_DUP OP_HASH160, a push of 20 bytes, OP_EQUALVERIFY OP_CHECKSIG
       | len == 25,

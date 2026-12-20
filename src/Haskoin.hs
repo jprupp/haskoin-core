@@ -16,7 +16,7 @@
 --
 -- It does not export the modules that a program needs only now and then.
 -- Import each of these on its own: "Haskoin.Crypto.Keys.Slip39",
--- "Haskoin.Crypto.Hash.Kernel", "Haskoin.Util.Direct", the modules under
+-- "Haskoin.Crypto.Hash.Kernel", the modules under
 -- @Haskoin.Bitcoind@.
 module Haskoin
   ( module Address,

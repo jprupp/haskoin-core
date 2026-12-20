@@ -18,18 +18,15 @@ import Control.Monad (forM, forM_, void, (<=<))
 import Crypto.Hash (Digest, SHA256, digestFromByteString)
 import Data.Aeson
 import Data.Aeson.Types
+import Data.Bits (shiftR, (.&.), (.|.))
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Put (putByteString, putWord8, runPutS)
-import Data.Bytes.Serial (deserialize, serialize)
-import Data.Bytes.VarInt qualified as Base128
 import Data.Default (def)
 import Data.Either (isLeft, isRight)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, isJust, isNothing)
-import Data.Serialize qualified as S
+import Data.Persist (Persist (..), Put, putByteString, runGet, runPut)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified
@@ -42,7 +39,7 @@ import System.Timeout (timeout)
 import Test.HUnit (assertBool, (@?=))
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
-import Test.QuickCheck hiding (witness)
+import Test.QuickCheck hiding (witness, (.&.))
 
 spec :: Spec
 spec = do
@@ -102,7 +99,7 @@ spec = do
         let tweaked = fromJust (taprootOutputSecKey c.internalSecret (MASTCommitment <$> c.merkleRoot))
         tweaked `shouldBe` fromJust (secKey (hexBytes c.tweakedSecret))
         digest <- expectRight (taprootSigHash testKeyPath.unsignedTx testKeyPath.spent c.index c.hashType Nothing Nothing)
-        encodeHex (runPutS (serialize digest)) `shouldBe` c.sigHash
+        encodeHex (runPut (put digest)) `shouldBe` c.sigHash
         -- The signature of the vector was made with 32 zero bytes of
         -- auxiliary randomness, as signSchnorr signs
         sigHex : _ <- return c.witness
@@ -112,7 +109,7 @@ spec = do
     it "the digest of each input of the vector, from the hashes that its inputs share" $ do
       hashes <- expectRight (taprootTxHashes testKeyPath.unsignedTx testKeyPath.spent)
       forM_ testKeyPath.cases $ \c ->
-        fmap (encodeHex . runPutS . serialize) (taprootSigHashWith hashes c.index c.hashType Nothing Nothing)
+        fmap (encodeHex . runPut . put) (taprootSigHashWith hashes c.index c.hashType Nothing Nothing)
           `shouldBe` Right c.sigHash
 
     it "the fully signed transaction of the vector verifies against the coins it spends" $
@@ -197,7 +194,7 @@ spec = do
     it "taprootSigHash commits to the annex and to the leaf of a script path spend" $ do
       let tx = testKeyPath.unsignedTx
           spent = testKeyPath.spent
-          digest annex lf = fmap (encodeHex . runPutS . serialize) (taprootSigHash tx spent 0 sigHashDefault annex lf)
+          digest annex lf = fmap (encodeHex . runPut . put) (taprootSigHash tx spent 0 sigHashDefault annex lf)
           leaf = leafHash tapscriptLeafVersion (Script [OP_1])
       digest Nothing Nothing `shouldNotBe` digest (Just "\x50") Nothing
       digest Nothing Nothing `shouldNotBe` digest Nothing (Just (leaf, 0xffffffff))
@@ -254,7 +251,7 @@ spec = do
           other -> error ("TaprootSpec: the tree has " <> show (length other) <> " leaves, not two")
         spend = ScriptPathData {annex = Nothing, stack = ["aa", "bbbb"], script = leaf, extIsOdd = odd (keyParity outputKey), leafVersion = tapscriptLeafVersion, internalKey, control = proof, opaqueScript = Nothing}
         control = encodeControlBlock (tapscriptLeafVersion + keyParity outputKey) internalKey proof
-        scriptBytes = runPutS (serialize leaf)
+        scriptBytes = runPut (put leaf)
 
     it "a key path spend is one signature, with the annex after it when there is one" $ do
       encodeTaprootWitness (KeyPathSpend "sig" Nothing) `shouldBe` Right ["sig"]
@@ -374,7 +371,7 @@ spec = do
       tapTreeFromLeaves [leafOf 1 a, leafOf 1 b, leafOf 1 c] `shouldBe` Nothing
 
   describe "X-only keys" $ do
-    it "serialize to the x coordinate, and read back as the point of even y" $ do
+    it "put to the x coordinate, and read back as the point of even y" $ do
       let (_, p) = bip86Key
           x = exportXOnlyPubKey p.point
       encodeSerial (XOnlyPubKey p.point) `shouldBe` x
@@ -484,7 +481,7 @@ spec = do
       forAll (arbitraryMAST True) $ \tree ->
         let (paths, root) = referenceTree tree
          in ( BA.convert (mastCommitment tree) :: ByteString,
-              [(runPutS (serialize script), map BA.convert proof) | (_, script, proof) <- getMerkleProofs tree]
+              [(runPut (put script), map BA.convert proof) | (_, script, proof) <- getMerkleProofs tree]
             )
               === (root, paths)
     prop "gives each leaf a proof of as many hashes as the leaf is deep, which verifies against the output key" $
@@ -518,7 +515,7 @@ spec = do
       filter (not . snd) (map verdict spends) `shouldBe` []
 
   describe "The signature digest, on transactions that Bitcoin Core 32.1 mined on regtest" $ do
-    let digestOf tx spent hashType annex leaf = fmap (encodeHex . runPutS . serialize) (taprootSigHash tx spent 0 hashType annex leaf)
+    let digestOf tx spent hashType annex leaf = fmap (encodeHex . runPut . put) (taprootSigHash tx spent 0 hashType annex leaf)
         coin = TxOut (Satoshi 100000) . hexBytes
         digest32 = fromJust . digestFromByteString @SHA256 . hexBytes
     it "of a key path spend with an annex commits to the annex with its length" $
@@ -551,7 +548,7 @@ spec = do
     it "of an input signed with ANYONECANPAY commits to the sequence number of that input" $ do
       let spent = replicate 2 (coin anyoneCanPayCoin)
           digestAt i hashType =
-            encodeHex . runPutS . serialize <$> taprootSigHash (txOf anyoneCanPayTx) spent i hashType Nothing Nothing
+            encodeHex . runPut . put <$> taprootSigHash (txOf anyoneCanPayTx) spent i hashType Nothing Nothing
       digestAt 0 0x81 `shouldBe` Right "0055ae93be20be76bdd1aebf526c2184fc92aeedb8107141cf08a7d153bd63f1"
       digestAt 1 0x83 `shouldBe` Right "01b065079f55a45bd2b76aaf8650277f1818442b8fca98e205b0e31bd2517be5"
 
@@ -715,16 +712,24 @@ bip86Vectors =
 -- | The leaf hash as versions up to 1.5.1 computed it: the script length is
 -- the base-128 varint of the bytes package, where BIP 341 has a CompactSize.
 -- The two are the same byte for a length below 128 only.
+-- | A number in base 128, least significant group first, with the high bit
+-- set on every byte but the last: the way the reference of this test wrote the
+-- length of a script in a leaf.
+putBase128 :: Int -> Put ()
+putBase128 n
+  | n < 0x80 = put @Word8 (fromIntegral n)
+  | otherwise = put @Word8 (fromIntegral (n .&. 0x7f) .|. 0x80) >> putBase128 (n `shiftR` 7)
+
 leafHashBefore152 :: Word8 -> Script -> Digest SHA256
 leafHashBefore152 version script =
-  case digestFromByteString (runPutS (serialize (taggedHash "TapLeaf" leaf))) of
+  case digestFromByteString (runPut (put (taggedHash "TapLeaf" leaf))) of
     Just digest -> digest
     Nothing -> error "leafHashBefore152: a tagged hash that is not 32 bytes"
   where
-    bytes = runPutS (serialize script)
-    leaf = runPutS $ do
-      putWord8 version
-      serialize (Base128.VarInt (BS.length bytes))
+    bytes = runPut (put script)
+    leaf = runPut $ do
+      put @Word8 version
+      putBase128 (BS.length bytes)
       putByteString bytes
 
 -- | @taproot_tree_helper@ of BIP 341, written from the text of the BIP with
@@ -733,7 +738,7 @@ leafHashBefore152 version script =
 referenceTree :: MAST -> ([(ByteString, [ByteString])], ByteString)
 referenceTree = \case
   MASTLeaf version script ->
-    let bytes = runPutS (serialize script)
+    let bytes = runPut (put script)
      in ([(bytes, [])], tagged "TapLeaf" (BS.singleton version <> compactSize (BS.length bytes) <> bytes))
   MASTBranch l r ->
     let (left, leftHash) = referenceTree l
@@ -743,7 +748,7 @@ referenceTree = \case
         )
   MASTCommitment commitment -> ([], BA.convert commitment)
   where
-    hash32 = runPutS . serialize . sha256
+    hash32 = runPut . put . sha256
     tagged tag message = hash32 (hash32 tag <> hash32 tag <> message)
     compactSize :: Int -> ByteString
     compactSize n
@@ -876,7 +881,7 @@ digestHex :: Digest SHA256 -> Text
 digestHex = encodeHex . BA.convert
 
 scriptOf :: Text -> Script
-scriptOf = either error id . runGetS deserialize . hexBytes
+scriptOf = either error id . runGet get . hexBytes
 
 -- | The coin of 100,000 satoshi that the first input of a transaction
 -- spends, with the output script given in hex
@@ -886,7 +891,7 @@ oneCoin tx script = case tx.inputs of
   [] -> error "oneCoin: the transaction has no input"
 
 txOf :: Text -> Tx 'Btc
-txOf = either error id . S.decode . hexBytes
+txOf = either error id . decodeSerial . hexBytes
 
 -- | multi_a(2,A,B,C,D) of BIP 387: <A> OP_CHECKSIG <B> OP_CHECKSIGADD <C>
 -- OP_CHECKSIGADD <D> OP_CHECKSIGADD OP_2 OP_NUMEQUAL
@@ -1038,7 +1043,7 @@ spkGivenParseJSON = withObject "SpkGiven" $ \obj -> do
       parseJSON v >>= \case
         [v1, v2] -> MASTBranch <$> parseScriptTree v1 <*> parseScriptTree v2
         _ -> fail "ScriptTree branch"
-    hexScript = either fail pure . runGetS deserialize <=< jsonHex
+    hexScript = either fail pure . runGet get <=< jsonHex
 
 data SpkIntermediary = SpkIntermediary
   { spkiLeafHashes :: Maybe [ByteString],
@@ -1105,7 +1110,7 @@ keyPathParseJSON :: Value -> Parser KeyPathVector
 keyPathParseJSON = withObject "keyPathSpending" $ \obj -> do
   given <- obj .: "given"
   rawTx <- given .: "rawUnsignedTx" >>= jsonHex
-  tx <- either fail return (S.decode rawTx)
+  tx <- either fail return (decodeSerial rawTx)
   utxos <- given .: "utxosSpent"
   spent <- forM utxos $ \u -> TxOut <$> u .: "amountSats" <*> (u .: "scriptPubKey" >>= jsonHex)
   inputCases <- obj .: "inputSpending"
@@ -1126,7 +1131,7 @@ keyPathParseJSON = withObject "keyPathSpending" $ \obj -> do
       <*> e .: "witness"
   aux <- obj .: "auxiliary"
   signedRaw <- aux .: "fullySignedTx" >>= jsonHex
-  signed <- either fail return (S.decode signedRaw)
+  signed <- either fail return (decodeSerial signedRaw)
   return (KeyPathVector tx spent cases signed)
 
 data TestVector = TestVector

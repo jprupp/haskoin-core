@@ -13,11 +13,9 @@ import Chains
 import Crypto.Secp256k1 hiding (sig)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (deserialize, serialize)
 import Data.Either (rights)
 import Data.Maybe (fromJust, mapMaybe)
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Word (Word16, Word8)
 import Haskoin.Crypto hiding (sig)
@@ -37,7 +35,7 @@ hex = fromJust . decodeHex
 
 -- | The transaction of these bytes.
 txOf :: (KnownNetwork n) => Text -> Tx n
-txOf = either error id . runGetS deserialize . hex
+txOf = either error id . runGet get . hex
 
 -- | The answer of 'judgeInputs' for a transaction whose one input spends a
 -- coin of 1,000,000 with this script.
@@ -118,7 +116,7 @@ spending inputScript witness =
 
 -- | An input script that pushes these items.
 pushing :: [ByteString] -> ByteString
-pushing = runPutS . serialize . Script . map opPushData
+pushing = runPut . put . Script . map opPushData
 
 -- | Pay one satoshi less: what was signed is no longer what is there.
 tampered :: Tx n -> Tx n
@@ -140,7 +138,7 @@ cashSchnorr k h = foldr const B.empty (mapMaybe attempt [1 ..]) -- the list is i
       r <- derivePubKey <$> secKey (word256 nonce)
       let (x, y) = B.splitAt 32 (B.drop 1 (exportPubKey False r))
           square = powMod (bsToInteger y) ((p - 1) `div` 2) == 1
-          e = bsToInteger (runPutS (serialize (sha256 (x <> pubBytes k <> runPutS (serialize h))))) `mod` n
+          e = bsToInteger (runPut (put (sha256 (x <> pubBytes k <> runPut (put h))))) `mod` n
       if square then Just (x <> word256 ((nonce + e * d) `mod` n)) else Nothing
     powMod _ 0 = 1 :: Integer
     powMod b i
@@ -177,7 +175,7 @@ spec = do
     it "says forged of an empty item where the key goes, pushed by OP_0" $ do
       let unsigned = spending "" []
           sig = ecdsa k 0x01 (txSigHash @'Btc unsigned pkhScript value 0 sigHashAll)
-          inputScript = runPutS (serialize (Script [opPushData sig, OP_0]))
+          inputScript = runPut (put (Script [opPushData sig, OP_0]))
       judgeInputs @'Btc (spending inputScript []) [prev (PayPKHash h160)] `shouldBe` [InputForged]
     it "does the same for a witness key hash, plain and nested" $ do
       let unsigned = spending "" []
@@ -687,7 +685,7 @@ spec = do
     it "on Bitcoin, do not verify a key that is not pushed by the shortest push either" $ do
       let sig = ecdsa k 0x01 (txSigHash @'Btc (spending "" []) pkhScript value 0 sigHashAll)
           -- the key after OP_PUSHDATA1 and its length
-          tx = spending (runPutS (serialize (Script [opPushData sig, OP_PUSHDATA pub OPDATA1]))) []
+          tx = spending (runPut (put (Script [opPushData sig, OP_PUSHDATA pub OPDATA1]))) []
       verifyStdTx @'Btc tx [(PayPKHash h160, value, Nothing, coin)] `shouldBe` False
       judgeInputs @'Btc tx [prev (PayPKHash h160)] `shouldBe` [InputUndecided]
 
@@ -819,7 +817,7 @@ spec = do
         sign s = cashSchnorr s digest <> B.singleton 0x41
         -- the field of bits is a small number, pushed by its own opcode
         spendWith bits sigs =
-          spending (runPutS (serialize (Script ([bits] <> map opPushData (sigs <> [redeem]))))) []
+          spending (runPut (put (Script ([bits] <> map opPushData (sigs <> [redeem]))))) []
         verdict tx = judgeInputs @'Bch tx [locked]
     it "verifies the signatures of the keys that the bits name, in the order of the keys" $ do
       verdict (spendWith OP_5 [sign k1, sign k3]) `shouldBe` [InputVerified]

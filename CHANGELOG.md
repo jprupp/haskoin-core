@@ -161,6 +161,30 @@ no longer be added to each other, or passed one for the other, by mistake.
   `receivedTokens`). `getTestCoin`, `arbitraryOutputsWithin` and
   `arbitraryPartialTxs` use `Satoshi`.
 
+**One binary encoding: persist.** `Data.Persist` (the `persist` package) is the
+only binary serializer of the library. Every type that had `Serial`, `Binary`
+and `Serialize` instances has one `Persist` instance, which writes the same
+bytes.
+
+- The `Serial`, `Binary` and `Serialize` instances are gone, and with them the
+  dependencies on `bytes`, `binary` and `cereal`. Write `runPut (put x)` and
+  `runGet get bytes`, or `encodeSerial` and `decodeSerial`, which stay.
+- `put` and `get` of persist write a `Word16`, `Word32` and `Word64` in
+  little-endian; use `putBE` and `getBE` for the big-endian form that the
+  `Serial` instances of the library wrote. A list, a string or a `ByteString`
+  of persist has a length of an `Int` in little-endian: the instances of the
+  library keep their old bytes, and so do `getList`, `putList`, `getMaybe`
+  and the other helpers of `Haskoin.Util`.
+- The errors of a failed read have the text of persist, for example
+  `Failed reading: ...` and `LengthException`, not that of cereal.
+- `Haskoin.Util.Direct` (`encodeDirect`, `decodeDirect`, `sizeDirect`,
+  `putDirect`, `getDirect`) is removed: a `Persist` instance is the one
+  serializer, and it writes through the buffer of persist. `Haskoin.Util`
+  has `isEmpty`, `lookAhead`, `tryGet`, `getShortBytes` and `putShortBytes`
+  for what persist does not offer.
+- `customCerealID` of the test helpers is `customPersistID`; `SerialBox`
+  asks for a `Persist` instance only.
+
 ### Removed
 
 - `Haskoin.Store.*` moved to haskoin-client

@@ -13,16 +13,14 @@ module Haskoin.NetworkSpec (spec) where
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Default (def)
 import Data.List (isInfixOf, nub)
 import Data.Maybe (fromJust, isJust)
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.Sequence qualified as S
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Word (Word32)
+import Data.Word (Word32, Word8)
 import Haskoin.Address
 import Haskoin.Block
 import Haskoin.Crypto hiding (msg)
@@ -40,12 +38,12 @@ hex :: Text -> ByteString
 hex = fromJust . decodeHex
 
 -- | Hex of the serialization of a value.
-hexOf :: (Serial a) => a -> Text
-hexOf = encodeHex . runPutS . serialize
+hexOf :: (Persist a) => a -> Text
+hexOf = encodeHex . runPut . put
 
 -- | Parse bytes as a value.
-parse :: (Serial a) => ByteString -> Either String a
-parse = runGetS deserialize
+parse :: (Persist a) => ByteString -> Either String a
+parse = runGet get
 
 -- | The parse must fail and the error must mention the given words.
 failsWith :: (Show a) => Either String a -> String -> Expectation
@@ -88,7 +86,7 @@ txPaying scripts =
 -- | The bytes of the outpoint of an output of a transaction, as inserted in
 -- a bloom filter.
 outpointBytes :: Tx n -> Word32 -> ByteString
-outpointBytes tx i = runPutS $ serialize $ OutPoint (txHash tx) i
+outpointBytes tx i = runPut $ put $ OutPoint (txHash tx) i
 
 -- Identity tests --------------------------------------------------------------
 
@@ -149,7 +147,7 @@ varIntSpec = describe "VarInt" $ do
   it "refuses a nine-byte encoding of a value below 0x100000000" $
     (parse (hex "ff0100000000000000") :: Either String VarInt) `failsWith` "non-canonical"
   it "writes an Int with putVarInt like a VarInt" $
-    encodeHex (runPutS (putVarInt (300 :: Int))) `shouldBe` "fd2c01"
+    encodeHex (runPut (putVarInt (300 :: Int))) `shouldBe` "fd2c01"
 
 -- Lists and byte strings -----------------------------------------------------
 
@@ -166,18 +164,18 @@ listSpec = describe "lists and byte strings" $ do
     -- 0x02000001 is one above the limit
     (parse (hex "fe01000002") :: Either String VarString) `failsWith` "Byte count too large"
   it "writes bytes with their count" $
-    encodeHex (runPutS (putVarIntBytes "abc")) `shouldBe` "03616263"
+    encodeHex (runPut (putVarIntBytes "abc")) `shouldBe` "03616263"
   it "reads a list with its count" $
-    runGetS (getVarIntList getWord8) (hex "020102") `shouldBe` Right [1, 2]
+    runGet (getVarIntList (get @Word8)) (hex "020102") `shouldBe` Right [1, 2]
   it "writes a list with its count" $
-    encodeHex (runPutS (putVarIntList putWord8 [1, 2])) `shouldBe` "020102"
+    encodeHex (runPut (putVarIntList (put @Word8) [1, 2])) `shouldBe` "020102"
   it "writes the count of a list of 253 elements in three bytes" $
     -- 253 = 0xfd is the first count that does not fit one byte
-    B.take 4 (runPutS (putVarIntList putWord8 (replicate 253 7))) `shouldBe` hex "fdfd0007"
+    B.take 4 (runPut (putVarIntList (put @Word8) (replicate 253 7))) `shouldBe` hex "fdfd0007"
   it "reads a list of 253 elements" $
-    fmap length (runGetS (getVarIntList getWord8) (hex "fdfd00" <> B.replicate 253 7)) `shouldBe` Right 253
+    fmap length (runGet (getVarIntList (get @Word8)) (hex "fdfd00" <> B.replicate 253 7)) `shouldBe` Right 253
   it "refuses a list count above the limit" $
-    runGetS (getVarIntList getWord8) (hex "fe01000002") `failsWith` "List count too large"
+    runGet (getVarIntList (get @Word8)) (hex "fe01000002") `failsWith` "List count too large"
 
 -- Bloom filters ---------------------------------------------------------------
 
@@ -266,16 +264,16 @@ bloomSpec = describe "bloom filters" $ do
       -- 36000 bytes and 50 hash functions. Only sizes are compared: showing
       -- two filters of this size in a failure report needs gigabytes.
       let f = BloomFilter (S.replicate 36000 0x55) 50 0 BloomUpdateAll
-          result = parse (runPutS (serialize f)) :: Either String BloomFilter
+          result = parse (runPut (put f)) :: Either String BloomFilter
        in do
             fmap (\g -> (S.length g.array, g.functions, g.tweak, g.flags)) result
               `shouldBe` Right (36000, 50, 0, BloomUpdateAll)
             fmap (== f) result `shouldBe` Right True
     it "refuses a filter of 36001 bytes" $
-      (parse (runPutS (serialize (BloomFilter (S.replicate 36001 0) 1 0 BloomUpdateAll))) :: Either String BloomFilter)
+      (parse (runPut (put (BloomFilter (S.replicate 36001 0) 1 0 BloomUpdateAll))) :: Either String BloomFilter)
         `failsWith` "too large"
     it "refuses a filter with 51 hash functions" $
-      (parse (runPutS (serialize (BloomFilter (S.replicate 1 0) 51 0 BloomUpdateAll))) :: Either String BloomFilter)
+      (parse (runPut (put (BloomFilter (S.replicate 1 0) 51 0 BloomUpdateAll))) :: Either String BloomFilter)
         `failsWith` "too many"
     it "refuses a filter that announces 2^64 - 1 bytes" $
       -- the count is above the 36000 bytes a filter may have
@@ -341,7 +339,7 @@ bloomFilter n x = do
   bloomContains f1 v2 `shouldBe` False
   bloomContains f3 v3 `shouldBe` True
   bloomContains f4 v4 `shouldBe` True
-  runPutS (serialize f4) `shouldBe` bs
+  runPut (put f4) `shouldBe` bs
   where
     f0 = bloomCreate 3 0.01 n BloomUpdateAll
     f1 = bloomInsert f0 v1
@@ -361,11 +359,11 @@ bloomFilter2 = bloomFilter 2147483649 "03ce4299050000000100008001"
 
 bloomFilter3 :: Expectation
 bloomFilter3 =
-  runPutS (serialize f2) `shouldBe` bs
+  runPut (put f2) `shouldBe` bs
   where
     f0 = bloomCreate 2 0.001 0 BloomUpdateAll
     f1 = bloomInsert f0 $ encodeSerial p
-    f2 = bloomInsert f1 $ runPutS $ serialize $ fromJust $ addressHash160 $ pubKeyAddr p
+    f2 = bloomInsert f1 $ runPut $ put $ fromJust $ addressHash160 $ pubKeyAddr p
     k = fromJust $ fromWif btc "5Kg1gnAjaLfKiwhhPpGS3QfRg2m6awQvaj98JCZBZQ5SuS2F15C"
     p = derivePublicKey k
     bs = hex "038fc16b080000000000000001"
@@ -550,9 +548,9 @@ witnessFormatSpec = describe "transaction format per network" $ do
             <> "0101ab"
             <> "00000000"
   it "reads a transaction in the old format only on a network without SegWit" $ do
-    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx @'Btc) witnessTx)
+    fmap (\t -> (length t.inputs, t.witness)) (runGet (getNetworkTx @'Btc) witnessTx)
       `shouldBe` Right (1, [[hex "ab"]])
-    fmap (\t -> (length t.inputs, t.witness)) (runGetS (getNetworkTx @'Bch) witnessTx) `shouldBe` Right (0, [])
+    fmap (\t -> (length t.inputs, t.witness)) (runGet (getNetworkTx @'Bch) witnessTx) `shouldBe` Right (0, [])
   it "reads an empty witness item as an empty byte string" $
     -- one input with a witness stack of three empty items
     let tx3 =

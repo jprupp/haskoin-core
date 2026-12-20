@@ -49,9 +49,8 @@ module Haskoin.Network.Constants
   )
 where
 
-import Data.Bytes.Get (MonadGet)
-import Data.Bytes.Serial (deserialize)
 import Data.List (find)
+import Data.Persist (Get, Persist (..))
 import Data.Text (Text)
 import Data.Word (Word32, Word8)
 import GHC.Records (HasField (..))
@@ -199,13 +198,13 @@ onChain _ onBitcoin onBitcoinCash = case (network :: Network n).params of
 -- the marker byte as an input count of zero, and so does this function.
 -- Reading only that format there also means that bytes from elsewhere cannot
 -- make a program build witness stacks for Bitcoin Cash. It differs from
--- 'deserialize' on one input only: on Bitcoin Cash a zero and a one after
+-- @get@ on one input only: on Bitcoin Cash a zero and a one after
 -- the version read here as a transaction with no inputs and one output, as
--- the node reads them, where 'deserialize' refuses them as the marker and
+-- the node reads them, where @get@ refuses them as the marker and
 -- flags of a witness.
-getNetworkTx :: forall n m. (KnownNetwork n, MonadGet m) => m (Tx n)
+getNetworkTx :: forall n. (KnownNetwork n) => Get (Tx n)
 getNetworkTx
-  | (network :: Network n).segWit = deserialize
+  | (network :: Network n).segWit = get
   | otherwise = parseLegacyTx
 {-# INLINE getNetworkTx #-}
 

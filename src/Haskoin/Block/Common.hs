@@ -7,6 +7,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RoleAnnotations #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -36,15 +37,11 @@ import Control.DeepSeq
 import Control.Monad
 import Data.Aeson
 import Data.Aeson.Encoding
-import Data.Binary (Binary (..))
 import Data.Bits
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Hashable
 import Data.Maybe
-import Data.Serialize (Serialize (..))
+import Data.Persist (Persist (..), getLE, putLE, runGet, runPut)
 import Data.String
 import Data.String.Conversions
 import Data.Text (Text)
@@ -54,7 +51,6 @@ import Haskoin.Crypto.Hash
 import Haskoin.Network.Common
 import Haskoin.Network.Kind (KnownChain, Net)
 import Haskoin.Transaction.Common
-import Haskoin.Util.Direct (encodeDirect, getDirect, putDirect)
 import Haskoin.Util.Helpers
 import Text.Read qualified as R
 
@@ -73,26 +69,16 @@ data Block (n :: Net) = Block
   }
   deriving (Eq, Show, Read, Generic, Hashable, NFData)
 
-instance (KnownChain n) => Serial (Block n) where
-  deserialize = do
-    header <- deserialize
-    txs <- getVarIntList deserialize
+instance (KnownChain n) => Persist (Block n) where
+  get = do
+    header <- get
+    txs <- getVarIntList get
     return $ Block header txs
-  {-# INLINEABLE deserialize #-}
-  serialize (Block h txs) = do
-    serialize h
-    putVarIntList serialize txs
-  {-# INLINEABLE serialize #-}
-
--- | Through cereal a block is written and read on a buffer directly, like
--- its transactions: see the instance of t'Tx'.
-instance (KnownChain n) => Serialize (Block n) where
-  get = getDirect deserialize
-  put b = putDirect (serialize b)
-
-instance (KnownChain n) => Binary (Block n) where
-  get = deserialize
-  put = serialize
+  {-# INLINEABLE get #-}
+  put (Block h txs) = do
+    put h
+    putVarIntList put txs
+  {-# INLINEABLE put #-}
 
 instance ToJSON (Block n) where
   toJSON (Block h t) =
@@ -116,19 +102,11 @@ newtype BlockHash = BlockHash {get :: Hash256}
 -- | The instance is written out so that it can be inlined: one derived from
 -- that of 'Hash256' has no code that GHC can see from another module, so a
 -- block hash would be read through a dictionary.
-instance Serial BlockHash where
-  serialize (BlockHash h) = serialize h
-  {-# INLINE serialize #-}
-  deserialize = BlockHash <$> deserialize
-  {-# INLINE deserialize #-}
-
-instance Serialize BlockHash where
-  put = serialize
-  get = deserialize
-
-instance Binary BlockHash where
-  put = serialize
-  get = deserialize
+instance Persist BlockHash where
+  put (BlockHash h) = put h
+  {-# INLINE put #-}
+  get = BlockHash <$> get
+  {-# INLINE get #-}
 
 instance Show BlockHash where
   showsPrec _ = shows . blockHashToHex
@@ -178,7 +156,7 @@ hexToReversedHash :: Text -> Maybe Hash256
 hexToReversedHash hex = do
   bs <- decodeHex hex
   guard (B.length bs == 32)
-  eitherToMaybe $ runGetS deserialize $ B.reverse bs
+  eitherToMaybe $ runGet get $ B.reverse bs
 
 -- | The header of a t'Block': its summary, 80 bytes serialized. The hash of
 -- a block is the hash of its header.
@@ -241,14 +219,14 @@ instance FromJSON BlockHeader where
     where
       merkleRoot = maybe (fail "Invalid Merkle root") return . hexToReversedHash
 
-instance Serial BlockHeader where
-  deserialize = do
-    v <- getWord32le
-    p <- deserialize
-    m <- deserialize
-    t <- getWord32le
-    b <- getWord32le
-    n <- getWord32le
+instance Persist BlockHeader where
+  get = do
+    v <- getLE @Word32
+    p <- get
+    m <- get
+    t <- getLE @Word32
+    b <- getLE @Word32
+    n <- getLE @Word32
     return
       BlockHeader
         { version = v,
@@ -258,27 +236,19 @@ instance Serial BlockHeader where
           bits = b,
           nonce = n
         }
-  {-# INLINEABLE deserialize #-}
-  serialize (BlockHeader v p m bt bb n) = do
-    putWord32le v
-    serialize p
-    serialize m
-    putWord32le bt
-    putWord32le bb
-    putWord32le n
-  {-# INLINEABLE serialize #-}
-
-instance Binary BlockHeader where
-  put = serialize
-  get = deserialize
-
-instance Serialize BlockHeader where
-  put h = putDirect (serialize h)
-  get = getDirect deserialize
+  {-# INLINEABLE get #-}
+  put (BlockHeader v p m bt bb n) = do
+    putLE @Word32 v
+    put p
+    put m
+    putLE @Word32 bt
+    putLE @Word32 bb
+    putLE @Word32 n
+  {-# INLINEABLE put #-}
 
 -- | Compute hash of t'BlockHeader'.
 headerHash :: BlockHeader -> BlockHash
-headerHash h = BlockHash (doubleSHA256 (encodeDirect (serialize h)))
+headerHash h = BlockHash (doubleSHA256 (runPut (put h)))
 
 -- | Decode the compact number used in the difficulty target of a block.
 --

@@ -19,14 +19,12 @@ import Data.Aeson as A
 import Data.Bits ((.&.))
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy.Char8 qualified as B8
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Ord (comparing)
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.String (fromString)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -617,13 +615,13 @@ spec = do
     it "listToPath reads the hard bit back" $
       listToPath [0x80000001, 2] `shouldBe` (Deriv :| idx 1 :/ idx 2)
     it "serializes a path as a count and its indices with the hard bit" $
-      runPutS (serialize (Deriv :| idx 1 :/ idx 2 :: DerivPath))
+      runPut (put (Deriv :| idx 1 :/ idx 2 :: DerivPath))
         `shouldBe` hex "0000000000000002" <> hex "80000001" <> hex "00000002"
     it "binary hard path refuses a soft segment" $
-      (runGetS deserialize (hex "0000000000000001" <> hex "00000001") :: Either String HardPath)
+      (runGet get (hex "0000000000000001" <> hex "00000001") :: Either String HardPath)
         `shouldSatisfy` isLeft
     it "binary soft path refuses a hardened segment" $
-      (runGetS deserialize (hex "0000000000000001" <> hex "80000001") :: Either String SoftPath)
+      (runGet get (hex "0000000000000001" <> hex "80000001") :: Either String SoftPath)
         `shouldSatisfy` isLeft
   describe "Path order" $ do
     -- Each pair is given smaller first, and compared in both directions:
@@ -1193,8 +1191,8 @@ vectorSpec mTxt vecTxt =
 runVector :: XPrvKey -> TestVector -> Assertion
 runVector m v = do
   prvID <- maybe (assertFailure "empty test vector") return (listToMaybe v)
-  assertBool "xPrvID" $ encodeHex ((runPutS . serialize) (xPrvID m)) == prvID
-  assertBool "xPrvFP" $ encodeHex ((runPutS . serialize) (xPrvFP m)) == v !! 1
+  assertBool "xPrvID" $ encodeHex ((runPut . put) (xPrvID m)) == prvID
+  assertBool "xPrvFP" $ encodeHex ((runPut . put) (xPrvFP m)) == v !! 1
   assertBool "xPrvAddr" $
     addrToText @'Btc (xPubAddr $ deriveXPubKey m) == v !! 2
   assertBool "bip44Addr" $
@@ -1204,7 +1202,7 @@ runVector m v = do
   assertBool "xPrvWIF" $ xPrvWif btc m == v !! 5
   assertBool "pubKey" $
     encodeHex (exportPubKey True (deriveXPubKey m).key) == v !! 6
-  assertBool "chain code" $ encodeHex (runPutS (serialize m.chain)) == v !! 7
+  assertBool "chain code" $ encodeHex (runPut (put m.chain)) == v !! 7
   assertBool "Hex PubKey" $
     encodeHex (marshal btc (deriveXPubKey m)) == v !! 8
   assertBool "Hex PrvKey" $ encodeHex (marshal btc m) == v !! 9

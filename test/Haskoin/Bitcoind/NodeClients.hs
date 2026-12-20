@@ -38,7 +38,6 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as B
-import Data.Serialize (decode)
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Clock (getMonotonicTime)
@@ -50,6 +49,7 @@ import Haskoin.Network.Constants (KnownNetwork)
 import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, txHash)
 import Haskoin.Util.Helpers (decodeHex)
+import Haskoin.Util.Marshal (decodeSerial)
 import Nodes (Node (..), Where (..), rpcConfig)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -191,7 +191,7 @@ nodeClientsSpec = do
       Received m -> either (const False) p m.notice
       _ -> False
     rawBlockOf h = \case
-      RawBlockNotice raw -> fmap headerHash (decode (B.take 80 raw)) == Right h
+      RawBlockNotice raw -> fmap headerHash (decodeSerial (B.take 80 raw)) == Right h
       _ -> False
     noWarnings = \case
       BitcoinCore -> CoreWarnings []
@@ -218,7 +218,7 @@ sameOnEveryNodeSpec = do
     byHeight `shouldBe` Right tip
     fmap headerHash header `shouldBe` Right tip
     fmap (\i -> (i.height, i.confirmations, i.next)) info `shouldBe` Right (height, 1, Nothing)
-    fmap (fmap headerHash . decode . B.take 80) raw `shouldBe` Right (Right tip)
+    fmap (fmap headerHash . decodeSerial . B.take 80) raw `shouldBe` Right (Right tip)
     missing `shouldSatisfy` nodeError (-8)
   it "makes 200 calls within the cost limit" $ \n -> do
     -- An answer ends by its Content-Length: if the end of the connection

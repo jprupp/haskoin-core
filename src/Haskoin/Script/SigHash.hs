@@ -11,6 +11,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -68,11 +69,9 @@ import Data.Bits
 import Data.Bool (bool)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Hashable
 import Data.Maybe
+import Data.Persist (Persist (..), putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Scientific
 import Data.Vector (Vector)
 import Data.Vector qualified as V
@@ -87,7 +86,6 @@ import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common
 import Haskoin.Util
-import Haskoin.Util.Direct (encodeDirect)
 
 -- | Constant representing a SIGHASH flag that controls what is being signed.
 data SigHashFlag
@@ -322,9 +320,9 @@ txSigHashWith hashes out v i sh
       return . fromMaybe one $ do
         newOut <- buildOutputs tx.outputs i sh
         let newTx = Tx tx.version newIn newOut [] tx.locktime :: Tx n
-        return . doubleSHA256 $ encodeDirect $ do
-          serialize newTx
-          putWord32le $ fromIntegral sh
+        return . doubleSHA256 $ runPut $ do
+          put newTx
+          putLE @Word32 $ fromIntegral sh
     tx = hashes.tx
     fout = Script $ filter (/= OP_CODESEPARATOR) out.ops
     one = "0100000000000000000000000000000000000000000000000000000000000000"
@@ -551,18 +549,18 @@ txSigHashCashTokenWith hashes prefix out v i sh = do
         Left "txSigHashForkId: SIGHASH_FORKID is required on this network"
       when (sh .&. sigHashUtxos /= 0) $
         Left "txSigHashForkId: SIGHASH_UTXOS needs the coin of every input, which this digest does not have"
-  return . doubleSHA256 $ encodeDirect $ do
-    putWord32le hashes.tx.version
-    serialize hashPrevouts
-    serialize hashSequence
-    serialize input.outpoint
+  return . doubleSHA256 $ runPut $ do
+    putLE @Word32 hashes.tx.version
+    put hashPrevouts
+    put hashSequence
+    put input.outpoint
     putByteString prefix
     putScript out
-    putWord64le v.get
-    putWord32le input.sequence.get
-    serialize hashOutputs
-    putWord32le hashes.tx.locktime.get
-    putWord32le $ fromIntegral hashType
+    putLE @Word64 v.get
+    putLE @Word32 input.sequence.get
+    put hashOutputs
+    putLE @Word32 hashes.tx.locktime.get
+    putLE @Word32 $ fromIntegral hashType
   where
     net = network :: Network n
     hashType = case net.sigHashForkId of
@@ -625,9 +623,9 @@ txSigHashes tx =
     { tx = tx,
       inputs = V.fromList tx.inputs,
       outputs = V.fromList tx.outputs,
-      hashPrevouts = doubleSHA256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
-      hashSequence = doubleSHA256 (encodeDirect (mapM_ (putWord32le . (.sequence.get)) tx.inputs)),
-      hashOutputs = doubleSHA256 (encodeDirect (mapM_ serialize tx.outputs))
+      hashPrevouts = doubleSHA256 (runPut (mapM_ (put . (.outpoint)) tx.inputs)),
+      hashSequence = doubleSHA256 (runPut (mapM_ (putLE @Word32 . (.sequence.get)) tx.inputs)),
+      hashOutputs = doubleSHA256 (runPut (mapM_ put tx.outputs))
     }
 
 -- | The transaction that the hashes were made from
@@ -707,20 +705,20 @@ data TxSignature
 instance Marshal (Network n) TxSignature where
   marshalPut _ TxSignatureEmpty = return ()
   marshalPut _ (TxSignature sig (SigHash n)) = do
-    serialize sig
-    putWord8 (fromIntegral n)
+    put sig
+    put @Word8 (fromIntegral n)
 
   marshalGet net =
     bool readSig empty =<< isEmpty
     where
       empty = return TxSignatureEmpty
       readSig = do
-        sig <- deserialize
+        sig <- get
         unless (isCanonicalHalfOrder sig) $
           fail "Non-canonical signature: S value is unnecessarily high"
         when (isJust net.sigHashForkId && isCashSchnorrLength sig) $
           fail "Non-canonical signature: a signature of 64 bytes is a Schnorr signature on this network"
-        sh <- fromIntegral <$> getWord8
+        sh <- fromIntegral <$> get @Word8
         when (isSigHashUnknown sh) $
           fail "Non-canonical signature: unknown hashtype byte"
         when (isNothing net.sigHashForkId && hasForkIdFlag sh) $
@@ -731,7 +729,7 @@ instance Marshal (Network n) TxSignature where
 
 instance MarshalJSON (Network n) TxSignature where
   marshalValue net = String . encodeHex . encodeTxSig net
-  marshalEncoding s = hexEncoding . runPutL . marshalPut s
+  marshalEncoding s = hexEncoding . runPutLazy . marshalPut s
   unmarshalValue net =
     withText "TxSignature" $ \t ->
       case decodeHex t of
@@ -743,7 +741,7 @@ instance MarshalJSON (Network n) TxSignature where
 -- | Serialize a signature with its hash type byte. 'TxSignatureEmpty' is the
 -- empty string.
 encodeTxSig :: Network n -> TxSignature -> ByteString
-encodeTxSig net = runPutS . marshalPut net
+encodeTxSig net = runPut . marshalPut net
 
 -- | Parse a signature with its hash type byte, under the rules listed at
 -- t'TxSignature': strict DER, a low S, a defined hash type, the fork id
@@ -753,7 +751,7 @@ encodeTxSig net = runPutS . marshalPut net
 -- not decode.
 decodeTxSig :: Network n -> ByteString -> Either String TxSignature
 decodeTxSig net =
-  runGetS $ do
+  runGet $ do
     sig <- marshalGet net
     e <- isEmpty
     unless e $

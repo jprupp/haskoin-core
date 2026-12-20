@@ -60,15 +60,11 @@ import Control.Applicative ((<|>))
 import Control.DeepSeq
 import Control.Monad (guard, unless)
 import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), withText)
-import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Function (on)
 import Data.List (sortBy)
-import Data.Serialize (Serialize (..))
+import Data.Persist (Persist (..), runGet, runPut, runPutLazy)
 import Data.Word (Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
@@ -119,7 +115,7 @@ instance FromJSON ScriptOutput where
 instance ToJSON ScriptOutput where
   toJSON = String . encodeHex . encodeSerial
 
-  toEncoding = hexEncoding . runPutL . serialize
+  toEncoding = hexEncoding . runPutLazy . put
 
 -- | Is script a pay-to-public-key output?
 isPayPK :: ScriptOutput -> Bool
@@ -271,26 +267,26 @@ decodeOutput s = case s.ops of
   -- Pay to PubKey Hash
   [OP_DUP, OP_HASH160, OP_PUSHDATA bs OPCODE, OP_EQUALVERIFY, OP_CHECKSIG]
     | B.length bs == 20 ->
-        PayPKHash <$> runGetS deserialize bs
+        PayPKHash <$> runGet get bs
     | otherwise ->
         Left "decodeOutput: public key hash must be 20 bytes long"
   -- Pay to Script Hash
   [OP_HASH160, OP_PUSHDATA bs OPCODE, OP_EQUAL]
     | B.length bs == 20 ->
-        PayScriptHash <$> runGetS deserialize bs
+        PayScriptHash <$> runGet get bs
     | otherwise ->
         Left "decodeOutput: script hash must be 20 bytes long"
   -- Pay to 256-bit Script Hash
   [OP_HASH256, OP_PUSHDATA bs OPCODE, OP_EQUAL]
     | B.length bs == 32 ->
-        PayScript32Hash <$> runGetS deserialize bs
+        PayScript32Hash <$> runGet get bs
     | otherwise ->
         Left "decodeOutput: script hash must be 32 bytes long"
   -- Witness programs
   [ver, OP_PUSHDATA bs OPCODE]
     | Just 0 <- opWitnessVersion ver -> case B.length bs of
-        20 -> PayWitnessPKHash <$> runGetS deserialize bs
-        32 -> PayWitnessScriptHash <$> runGetS deserialize bs
+        20 -> PayWitnessPKHash <$> runGet get bs
+        32 -> PayWitnessScriptHash <$> runGet get bs
         _ -> Left "decodeOutput: version 0 segwit must be 20 or 32 bytes long"
     | Just wv <- opWitnessVersion ver,
       B.length bs >= minWitnessProgramLength,
@@ -335,7 +331,7 @@ encodeOutput s =
       Right
         [ OP_DUP,
           OP_HASH160,
-          opPushData $ runPutS $ serialize h,
+          opPushData $ runPut $ put h,
           OP_EQUALVERIFY,
           OP_CHECKSIG
         ]
@@ -354,15 +350,15 @@ encodeOutput s =
         n = length ps
     -- Pay to Script Hash Address
     (PayScriptHash h) ->
-      Right [OP_HASH160, opPushData $ runPutS $ serialize h, OP_EQUAL]
+      Right [OP_HASH160, opPushData $ runPut $ put h, OP_EQUAL]
     -- Pay to 256-bit Script Hash Address
     (PayScript32Hash h) ->
-      Right [OP_HASH256, opPushData $ runPutS $ serialize h, OP_EQUAL]
+      Right [OP_HASH256, opPushData $ runPut $ put h, OP_EQUAL]
     -- Pay to Witness PubKey Hash Address
     (PayWitnessPKHash h) ->
-      Right [OP_0, opPushData $ runPutS $ serialize h]
+      Right [OP_0, opPushData $ runPut $ put h]
     (PayWitnessScriptHash h) ->
-      Right [OP_0, opPushData $ runPutS $ serialize h]
+      Right [OP_0, opPushData $ runPut $ put h]
     (PayWitness v h)
       | v == 0 ->
           Left "encodeOutput: a version 0 witness output is PayWitnessPKHash or PayWitnessScriptHash"
@@ -376,25 +372,17 @@ encodeOutput s =
     (DataCarrier ds) -> Right $ OP_RETURN : map opPushData ds
 
 -- | The t'Script' of a 'ScriptOutput' is the binary form. Writing a value that
--- 'encodeOutput' rejects fails with an 'error' call, since 'serialize'
+-- 'encodeOutput' rejects fails with an 'error' call, since @put@
 -- cannot report a failure.
-instance Serial ScriptOutput where
-  {-# INLINEABLE serialize #-}
-  {-# INLINEABLE deserialize #-}
-  deserialize = do
-    script <- deserialize
+instance Persist ScriptOutput where
+  {-# INLINEABLE put #-}
+  {-# INLINEABLE get #-}
+  get = do
+    script <- get
     case decodeOutput script of
       Left e -> fail e
       Right o -> return o
-  serialize = either error serialize . encodeOutput
-
-instance Binary ScriptOutput where
-  put = serialize
-  get = deserialize
-
-instance Serialize ScriptOutput where
-  put = serialize
-  get = deserialize
+  put = either error put . encodeOutput
 
 -- | The pay-to-script-hash output of a redeem script. Fails for a script
 -- longer than 'maxRedeemScriptSize' bytes, which could never be spent on
@@ -422,7 +410,7 @@ p2shScriptHash script
           <> show maxRedeemScriptSize
   | otherwise = Right (addressHash bytes)
   where
-    bytes = runPutS (serialize script)
+    bytes = runPut (put script)
     size = B.length bytes
 
 -- | The hash that a pay-to-witness-script-hash output commits to: SHA256 of
@@ -438,7 +426,7 @@ p2wshScriptHash script
           <> show maxWitnessScriptSize
   | otherwise = Right (sha256 bytes)
   where
-    bytes = runPutS (serialize script)
+    bytes = runPut (put script)
     size = B.length bytes
 
 -- | Match @[OP_M, PubKey1, ..., PubKeyN, OP_N, OP_CHECKMULTISIG]@ with M and N
@@ -653,7 +641,7 @@ decodeInput net s@(Script ops) =
         _ -> Nothing
     -- The redeem script, written back, gives the bytes that were pushed.
     canonical rdm bs =
-      fmap (runPutS . serialize) (encodeOutput rdm) == Right bs
+      fmap (runPut . put) (encodeOutput rdm) == Right bs
     -- A witness program is 22 or 34 bytes, so its only valid push is the
     -- direct one.
     nested pushType rdm = do
@@ -663,10 +651,10 @@ decodeInput net s@(Script ops) =
 
 instance Marshal (Network n) ScriptInput where
   marshalGet net =
-    deserialize >>= either fail return . decodeInput net
+    get >>= either fail return . decodeInput net
 
   marshalPut net =
-    serialize . encodeInput net
+    put . encodeInput net
 
 -- | Encode a standard input into a script.
 encodeInput :: Network n -> ScriptInput -> Script

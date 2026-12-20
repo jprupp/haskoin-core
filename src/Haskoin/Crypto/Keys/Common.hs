@@ -8,6 +8,7 @@
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 {-# OPTIONS_GHC -fno-warn-orphans #-}
 
@@ -55,15 +56,12 @@ import Data.Aeson
     withText,
   )
 import Data.Aeson.Encoding (text)
-import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Hashable
-import Data.Serialize (Serialize (..))
+import Data.Persist (Persist (..), getByteString, putByteString, runGet, runPut, runPutLazy)
 import Data.Text qualified as T
+import Data.Word (Word8)
 import GHC.Generics (Generic)
 import Haskoin.Address.Base58
 import Haskoin.Crypto.Hash
@@ -78,9 +76,9 @@ data PublicKey = PublicKey
   deriving (Generic, Show, Read, Hashable, Eq, NFData)
 
 instance ToJSON PublicKey where
-  toJSON = String . encodeHex . runPutS . serialize
+  toJSON = String . encodeHex . runPut . put
 
-  toEncoding = hexEncoding . runPutL . serialize
+  toEncoding = hexEncoding . runPutLazy . put
 
 instance FromJSON PublicKey where
   parseJSON =
@@ -88,13 +86,13 @@ instance FromJSON PublicKey where
       bs <- maybe (fail "Expected hex public key") return $ decodeHex t
       either fail return $ decodePubKey bs
 
-instance Serial PublicKey where
-  {-# INLINEABLE serialize #-}
-  {-# INLINEABLE deserialize #-}
-  deserialize = do
+instance Persist PublicKey where
+  {-# INLINEABLE put #-}
+  {-# INLINEABLE get #-}
+  get = do
     c <-
       lookAhead $
-        getWord8 >>= \case
+        get @Word8 >>= \case
           0x02 -> return True
           0x03 -> return True
           0x04 -> return False
@@ -104,16 +102,8 @@ instance Serial PublicKey where
       Nothing -> fail "Could not decode public key"
       Just k -> return $ PublicKey k c
 
-  serialize pk =
+  put pk =
     putByteString $ exportPubKey pk.compress pk.point
-
-instance Binary PublicKey where
-  put = serialize
-  get = deserialize
-
-instance Serialize PublicKey where
-  put = serialize
-  get = deserialize
 
 -- | Wrap a public key from secp256k1 library adding information about compression.
 wrapPubKey :: Bool -> PubKey -> PublicKey
@@ -122,7 +112,7 @@ wrapPubKey c p = PublicKey p c
 -- | Decode a public key from bytes that must hold the key and nothing else:
 -- 33 bytes starting with 0x02 or 0x03, or 65 bytes starting with 0x04. A key
 -- pushed in a script, a witness or a PSBT record is the whole item, so use
--- this function, or 'decodeSerial', for those. 'deserialize' reads a key from the
+-- this function, or 'decodeSerial', for those. @get@ reads a key from the
 -- start of a longer stream and leaves the rest.
 --
 -- A hybrid key, 65 bytes starting with 0x06 or 0x07, is refused. On Bitcoin,
@@ -134,8 +124,8 @@ wrapPubKey c p = PublicKey p c
 -- Bitcoin Cash can hold, and 'importPubKey', which takes a hybrid key, reads
 -- more.
 decodePubKey :: ByteString -> Either String PublicKey
-decodePubKey = runGetS $ do
-  k <- deserialize
+decodePubKey = runGet $ do
+  k <- get
   done <- isEmpty
   unless done $ fail "Trailing bytes after public key"
   return k
@@ -186,7 +176,7 @@ derivePublicKey (PrivateKey d c) = PublicKey (derivePubKey d) c
 -- | Tweak a public key.
 tweakPubKey :: PubKey -> Hash256 -> Maybe PubKey
 tweakPubKey p =
-  tweakAddPubKey p <=< tweak . runPutS . serialize
+  tweakAddPubKey p <=< tweak . runPut . put
 
 -- | Elliptic curve private key type with expected public key compression
 -- information. Compression information is stored in private key WIF formats and
@@ -216,13 +206,17 @@ instance Show PrivateKey where
         . shows p.compress
         . showString "}"
 
-instance Serial PrivateKey where
-  serialize p = do
+instance Persist PrivateKey where
+  put p = do
     putByteString p.key.get
-    serialize p.compress
-  deserialize = do
+    put @Word8 (if p.compress then 1 else 0)
+  get = do
     bs <- getByteString 32
-    c <- deserialize
+    c <-
+      get @Word8 >>= \case
+        0 -> return False
+        1 -> return True
+        _ -> fail "Invalid Bool"
     case decodeSecKey bs of
       Nothing -> fail "Secret key is zero or not below the curve order"
       Just k -> return PrivateKey {key = k, compress = c}
@@ -252,7 +246,7 @@ decodeSecKey = secKey
 -- | Tweak a private key.
 tweakSecKey :: SecKey -> Hash256 -> Maybe SecKey
 tweakSecKey k =
-  tweakAddSecKey k <=< tweak . runPutS . serialize
+  tweakAddSecKey k <=< tweak . runPut . put
 
 -- | Decode a Casascius mini private key, as the Bitcoin wiki describes the
 -- format (<https://en.bitcoin.it/wiki/Mini_private_key_format>):
@@ -271,9 +265,9 @@ fromMiniKey bs = do
   guard (BS.take 1 bs == BS.singleton letterS)
   guard (BS.all (`BS.elem` base58Alphabet) bs)
   guard (BS.take 1 checkHash == BS.singleton 0x00)
-  wrapSecKey False <$> (decodeSecKey . runPutS . serialize . sha256) bs
+  wrapSecKey False <$> (decodeSecKey . runPut . put . sha256) bs
   where
-    checkHash = runPutS $ serialize $ sha256 $ bs `BS.append` "?"
+    checkHash = runPut $ put $ sha256 $ bs `BS.append` "?"
     letterS = 0x53
     base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
