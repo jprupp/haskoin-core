@@ -167,7 +167,7 @@ no longer be added to each other, or passed one for the other, by mistake.
   It keeps `warpy` for the JSON-RPC client of a node, and no longer depends
   on `time` and `unordered-containers`; its tests no longer depend on
   `warpy`, `warpy-server`, `warp`, `wai`, `yaml`, `http-types`, `time` and
-  `unordered-containers`, and run without `-threaded`.
+  `unordered-containers`.
 
 ## [4.0.0] - 2026-12-17
 

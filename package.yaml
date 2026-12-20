@@ -97,6 +97,9 @@ tests:
   spec:
     main: Spec.hs
     source-dirs: test
+    # the threaded runtime, on which the spec that counts the threads left by
+    # the calls of the RPC client passes, and the ZeroMQ subscriber runs
+    ghc-options: -threaded
     when:
       - condition: false
         other-modules: Paths_haskoin_core

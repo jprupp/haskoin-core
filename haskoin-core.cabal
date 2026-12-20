@@ -264,7 +264,7 @@ test-suite spec
       TestFlake
   hs-source-dirs:
       test
-  ghc-options: -Wall -Wcompat -Wredundant-constraints
+  ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded
   build-depends:
       HUnit >=1.6.0.0 && <1.7
     , QuickCheck >=2.13.2 && <2.18
