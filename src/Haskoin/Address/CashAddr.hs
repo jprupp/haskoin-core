@@ -2,6 +2,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -50,6 +51,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word64, Word8)
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Network)
 import Haskoin.Util.Helpers (convertBits)
 
@@ -109,15 +111,15 @@ base32values dat = do
 singleCase :: Text -> Bool
 singleCase t = T.all isAscii t && (T.toUpper t == t || T.toLower t == t)
 
--- | High-Level: decode 'CashAddr' string if it is valid for the
--- provided 'Network'. Prefix may be omitted from the string.
+-- | High-Level: decode 'CashAddr' string if it is valid on the network of
+-- the proxy (a t'Network' will do). Prefix may be omitted from the string.
 --
 -- A string longer than the prefix of the network, the colon and 112
 -- characters is refused before any other work. No
 -- valid address is longer, since the largest hash the format has is 64 bytes.
-cashAddrDecode :: Network n -> CashAddr -> Maybe (CashVersion, ByteString)
-cashAddrDecode net ca = do
-  epfx <- net.cashAddrPrefix
+cashAddrDecode :: forall n proxy. (KnownNetwork n) => proxy n -> CashAddr -> Maybe (CashVersion, ByteString)
+cashAddrDecode _ ca = do
+  epfx <- (network :: Network n).cashAddrPrefix
   guard (T.length ca <= T.length epfx + 1 + maxCashAddrDataLength)
   guard (singleCase ca)
   let (cpfx, cdat) = T.breakOnEnd ":" (T.toLower ca)
@@ -126,11 +128,11 @@ cashAddrDecode net ca = do
   guard (dpfx == epfx)
   return (ver, bs)
 
--- | High-Level: encode 'CashAddr' string for the provided network and hash.
+-- | High-Level: encode 'CashAddr' string for the network of the proxy and a hash.
 -- Fails if the 'CashVersion' or length of hash 'ByteString' is invalid.
-cashAddrEncode :: Network n -> CashVersion -> ByteString -> Maybe CashAddr
-cashAddrEncode net cv bs = do
-  pfx <- net.cashAddrPrefix
+cashAddrEncode :: forall n proxy. (KnownNetwork n) => proxy n -> CashVersion -> ByteString -> Maybe CashAddr
+cashAddrEncode _ cv bs = do
+  pfx <- (network :: Network n).cashAddrPrefix
   cash32encodeType pfx cv bs
 
 -- | Mid-Level: decode 'CashAddr' string containing arbitrary prefix, plus a

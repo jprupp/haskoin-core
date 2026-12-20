@@ -97,7 +97,7 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Net, Network (..))
+import Haskoin.Network.Data (Net, Network)
 import Haskoin.Store.Api.Common (ApiLimits, unknownLimits)
 import Haskoin.Store.Api.Errors (ApiError, storeErrors)
 import Haskoin.Store.Api.Events (EventsRequest, eventsRequest, eventsSocket)

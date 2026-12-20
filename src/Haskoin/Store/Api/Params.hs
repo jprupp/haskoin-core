@@ -114,7 +114,7 @@ import Haskoin.Address (Address, addrToText, pubKeyAddr, textToAddr)
 import Haskoin.Block (BlockHash, BlockHeader (..), blockHashToHex, headerHash, hexToBlockHash)
 import Haskoin.Crypto.Keys (PublicKey, XPubKey, deriveXPubKey, makeXPrvKey, xPubExport, xPubImport)
 import Haskoin.Network.Constants (KnownNetwork, btc)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Script (ScriptOutput (..), decodeOutput)
 import Haskoin.Store.Api.Json (base58Pattern)
 import Haskoin.Store.Data

@@ -5,6 +5,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -320,18 +321,18 @@ spec = do
     it "give an error value for the address of a child of a key at depth 255" $ do
       addr (deriveAddr deep (idx 0)) `shouldBe` tooDeep
       addr (deriveWitnessAddr @'Btc deep (idx 0)) `shouldBe` tooDeep
-      addr (deriveCompatWitnessAddr btc deep (idx 0)) `shouldBe` tooDeep
+      addr (deriveCompatWitnessAddr @'Btc deep (idx 0)) `shouldBe` tooDeep
       addr (deriveTaprootAddr @'Btc deep (idx 0)) `shouldBe` tooDeep
     it "give an error value for the address below a path that ends at depth 255" $
       addr (derivePathAddr (atDepth 254 xpub1) (Deriv :/ idx 0) (idx 0)) `shouldBe` tooDeep
     it "give an error value for a list from a key at depth 255" $ do
       firstIndex (deriveAddrs deep (idx 0)) `shouldBe` tooDeep
       firstIndex (deriveWitnessAddrs @'Btc deep (idx 0)) `shouldBe` tooDeep
-      firstIndex (deriveCompatWitnessAddrs btc deep (idx 0)) `shouldBe` tooDeep
+      firstIndex (deriveCompatWitnessAddrs @'Btc deep (idx 0)) `shouldBe` tooDeep
       firstIndex (deriveTaprootAddrs @'Btc deep (idx 0)) `shouldBe` tooDeep
       fmap (map snd . take 1) (pubSubKeys deep (idx 0)) `shouldBe` tooDeep
     it "give an error value for an address of SegWit on a network without it" $
-      addr (deriveCompatWitnessAddr bch xpub1 (idx 0)) `shouldBe` Left "No SegWit address on network bch"
+      addr (deriveCompatWitnessAddr @'Bch xpub1 (idx 0)) `shouldBe` Left "No SegWit address on network bch"
   describe "Child index" $ do
     let m = makeXPrvKey' (fromJust (decodeHex m1))
     it "a hardened child stores its index with the hard bit set" $ do
@@ -432,15 +433,15 @@ spec = do
       addrToText @'Btc (fst (deriveWitnessAddr' xpub2 (idx 0)))
         `shouldBe` "bc1qtfsllr4h4t9rqyxmjl4a5asjzcgt0qykp3q3we"
     it "deriveCompatWitnessAddr gives the wrapped witness address of the child" $
-      (addrToText @'Btc . fst <$> deriveCompatWitnessAddr' btc xpub2 (idx 0))
+      (addrToText @'Btc . fst <$> deriveCompatWitnessAddr' @'Btc xpub2 (idx 0))
         `shouldBe` Just "39cFMGtVaEw6AfksMcaLpu8frZxmqngh8c"
     it "deriveCompatWitnessAddr gives the public key of the child with the address" $
       -- BIP32 vector 2: the public key of child 0 of the master key
-      (encodeHex . exportPubKey True . snd <$> deriveCompatWitnessAddr' btc xpub2 (idx 0))
+      (encodeHex . exportPubKey True . snd <$> deriveCompatWitnessAddr' @'Btc xpub2 (idx 0))
         `shouldBe` Just "02fc9e5af0ac8d9b3cecfe2a888e2117ba3d089d8585886c9c826b6b22a98d12ea"
     it "deriveCompatWitnessAddr gives no address on a network without SegWit" $
-      onNets bchNets $ \net ->
-        (fst <$> deriveCompatWitnessAddr' net xpub2 (idx 0)) `shouldBe` Nothing
+      onNets bchNets $ \(_ :: Network n) ->
+        (fst <$> deriveCompatWitnessAddr' @n xpub2 (idx 0)) `shouldBe` Nothing
     it "deriveAddrs lists children from the start index and ends at the last index" $ do
       map lst3 (take 3 (deriveAddrs' xpub2 (idx 0x7ffffffe)))
         `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
@@ -454,10 +455,10 @@ spec = do
       map addressAndIndex (take 1 (deriveWitnessAddrs' xpub2 (idx 5)))
         `shouldBe` [("bc1q8fjs9hakl9489q0fem0gya4m8yqr4gl32dhjr9", 5)]
     it "deriveCompatWitnessAddrs lists wrapped witness addresses with their index" $
-      (map addressAndIndex . take 1 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 5))
+      (map addressAndIndex . take 1 <$> deriveCompatWitnessAddrs' @'Btc xpub2 (idx 5))
         `shouldBe` Just [("3FzrsDTC8KiEsBeBTrhDnJoJYvkDpWaWR6", 5)]
     it "deriveCompatWitnessAddrs lists children from the start index and ends at the last index" $
-      (map lst3 . take 3 <$> deriveCompatWitnessAddrs' btc xpub2 (idx 0x7ffffffe))
+      (map lst3 . take 3 <$> deriveCompatWitnessAddrs' @'Btc xpub2 (idx 0x7ffffffe))
         `shouldBe` Just [idx 0x7ffffffe, idx 0x7fffffff]
     it "deriveWitnessAddrs and derivePathAddrs end at the last index" $ do
       map lst3 (take 3 (deriveWitnessAddrs' xpub2 (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
@@ -466,8 +467,8 @@ spec = do
     it "deriveCompatWitnessAddrs gives no list on a network without SegWit" $
       -- Only whether there is a list is compared: the list has no end, and
       -- a failure must not print it
-      onNets bchNets $ \net ->
-        isNothing (deriveCompatWitnessAddrs' net xpub2 (idx 5)) `shouldBe` True
+      onNets bchNets $ \(_ :: Network n) ->
+        isNothing (deriveCompatWitnessAddrs' @n xpub2 (idx 5)) `shouldBe` True
     it "prvSubKeys, pubSubKeys and hardSubKeys list children with their index" $ do
       let m = makeXPrvKey' (fromJust (decodeHex m1))
       map snd (take 3 (prvSubKeys' m (idx 0x7ffffffe))) `shouldBe` [idx 0x7ffffffe, idx 0x7fffffff]
@@ -1522,11 +1523,11 @@ deriveAddrs' k = right . deriveAddrs k
 deriveWitnessAddrs' k = right . deriveWitnessAddrs k
 
 -- | 'Nothing' on a network without SegWit, the only failure of these tests.
-deriveCompatWitnessAddr' :: Network n -> XPubKey -> PathIndex -> Maybe (Address n, PubKey)
-deriveCompatWitnessAddr' net k = eitherToMaybe . deriveCompatWitnessAddr net k
+deriveCompatWitnessAddr' :: (KnownNetwork n) => XPubKey -> PathIndex -> Maybe (Address n, PubKey)
+deriveCompatWitnessAddr' k = eitherToMaybe . deriveCompatWitnessAddr k
 
-deriveCompatWitnessAddrs' :: Network n -> XPubKey -> PathIndex -> Maybe [(Address n, PubKey, PathIndex)]
-deriveCompatWitnessAddrs' net k = eitherToMaybe . deriveCompatWitnessAddrs net k
+deriveCompatWitnessAddrs' :: (KnownNetwork n) => XPubKey -> PathIndex -> Maybe [(Address n, PubKey, PathIndex)]
+deriveCompatWitnessAddrs' k = eitherToMaybe . deriveCompatWitnessAddrs k
 
 derivePath' :: DerivPathI t -> XPrvKey -> XPrvKey
 derivePath' p = right . derivePath p

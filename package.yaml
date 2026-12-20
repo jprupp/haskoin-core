@@ -96,6 +96,7 @@ library:
   other-modules:
     - Haskoin.Crypto.Keys.Extended.Internal
     - Haskoin.Crypto.Keys.Extended.PathIndex
+    - Haskoin.Network.Internal
   when:
     - condition: false
       other-modules: Paths_haskoin_core

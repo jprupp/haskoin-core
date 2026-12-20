@@ -171,7 +171,13 @@ type WitnessStackItem = ByteString
 -- (@Net@): its bytes are the same on every network,
 -- but what it spends and pays, and how it is signed, are not. It is
 -- nominal, so 'Data.Coerce.coerce' cannot move a transaction to another
--- network.
+-- network. It is also a phantom: no field holds the network, and nothing
+-- checks it. A record update keeps whatever index its result is given, and
+-- the decoders ('Serial', 'Serialize', 'decodeTx', 'FromJSON', 'IsString',
+-- 'Haskoin.Transaction.Psbt.decodePsbt',
+-- 'Haskoin.Transaction.Builder.buildTx') give the network that the caller's
+-- type asks for. So a program fixes the network with a type signature where
+-- it reads the bytes.
 type role Tx nominal
 
 data Tx (n :: Net) = Tx
@@ -273,7 +279,7 @@ hasWitness tx = any (not . null) (take (length tx.inputs) tx.witness)
 -- read in the extended format.
 --
 -- On a network without SegWit, read a transaction with
--- 'Haskoin.Network.Data.getNetworkTx': Bitcoin Cash Node has the format
+-- 'Haskoin.Network.Constants.getNetworkTx': Bitcoin Cash Node has the format
 -- without the marker only.
 decodeTx :: forall n. ByteString -> Either String (Tx n)
 decodeTx bytes = first extended (wholeTx deserialize bytes)

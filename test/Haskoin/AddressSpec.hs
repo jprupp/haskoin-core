@@ -3,6 +3,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 {-# OPTIONS_GHC -Wno-deprecations #-}
@@ -122,12 +123,12 @@ spec = do
       forAll arbitraryBS $ \bs ->
         decodeBase58Check (encodeBase58Check bs) `shouldBe` Just bs
     prop "textToAddr . addrToText identity" $
-      onEachChain $ \net -> forAll (arbitraryAddress net) $ \a ->
+      onEachChain $ \(net :: Network n) -> forAll (arbitraryAddress @n) $ \a ->
         (fromText net =<< toText net a) `shouldBe` Just a
     prop "an address of a network is the address of its own output script on that network" $
       -- A generic CashAddr is left out. A token-aware one pays the script of
       -- its plain form, and the others have no script. Both have a test below.
-      onEachChain $ \net -> forAll (arbitraryAddress net) $ \a ->
+      onEachChain $ \(net :: Network n) -> forAll (arbitraryAddress @n) $ \a ->
         not (isCashAddress a) ==>
           (scriptAddrOn net =<< maybeToEither "no script" (addressToScriptBS a))
             `shouldBe` Right a
@@ -642,7 +643,7 @@ spec = do
       (tokenAwareAddress =<< tokenAwareAddress (p2sh32 @'Bch))
         `shouldBe` tokenAwareAddress (p2sh32 @'Bch)
     prop "plainAddress undoes tokenAwareAddress" $
-      forAll (arbitraryAddress bch) $ \a ->
+      forAll (arbitraryAddress @'Bch) $ \a ->
         (plainAddress <$> tokenAwareAddress a) `shouldSatisfy` maybe True (== plainAddress a)
   describe "inputAddress" $ do
     it "gives the P2PKH address of the key in a public key hash input" $
@@ -724,7 +725,7 @@ spec = do
     -- Every address has a text form on its own network, so none writes
     -- null: an address of the wrong chain is a type error.
     prop "decodes what it encodes" $
-      onEachChain $ \net -> forAll (arbitraryAddress net) $ \a ->
+      onEachChain $ \(_ :: Network n) -> forAll (arbitraryAddress @n) $ \a ->
         parseMaybe parseJSON (toJSON a) `shouldBe` Just a
   describe "Read" $ do
     it "reads what Show writes for the generic kinds" $ do

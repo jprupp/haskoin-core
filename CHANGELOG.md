@@ -18,12 +18,19 @@ its chain does not have cannot be built.
   `'BchTest3`, `'BchRegTest`) and `ChainFamily` (`'Bitcoin`,
   `'BitcoinCash`), and the type family `ChainOf`.
 - `Network n` is the record of network `n`; `KnownNetwork n` gives it as
-  `network`. The fields that follow from the chain (SegWit, fork id,
-  CashAddr and Bech32 prefixes, the time of faster blocks) are kept in
-  `ChainParams (ChainOf n)`, and `onChain` dispatches on the chain. The old
-  field names still read them. `Network` has no `Read` instance any more.
-- A network chosen at run time is a `SomeNetwork`: `netByName` and `allNets`
-  give them, `withNetwork` opens one, `someNetwork` makes one.
+  `network`, and it is the one source of everything the type decides. The
+  fields that follow from the chain (SegWit, fork id, CashAddr and Bech32
+  prefixes, the time of faster blocks) are kept in `ChainParams (ChainOf n)`,
+  and `onChain` (now in `Haskoin.Network.Constants`) dispatches on the
+  chain. `Network` is read-only: its constructor and fields are not
+  exported, and `net.name`, `net.magic`, `net.segWit` and the other old
+  names still read it. The one value a program may change is the time of
+  faster blocks on Bitcoin Cash, with `setFasterBlocksTime`. `Network` has
+  no `Read` instance any more.
+- A network chosen at run time is a `SomeNetwork`, which holds the record:
+  `netByName` and `allNets` give them, `someNetwork` makes one from a
+  record, and `withNetwork` passes the record to its function, so a changed
+  time of faster blocks survives the trip. `Show` and `Eq` go by name.
 - `Address n`: SegWit and Taproot addresses exist only on Bitcoin, Script32
   and the other CashAddr kinds only on Bitcoin Cash. `addrToText` cannot
   fail and takes no network; `textToAddr`, `scriptToAddress` and
@@ -31,11 +38,21 @@ its chain does not have cannot be built.
   `FromJSON` instances, which replace `addrToJSON`, `addrToEncoding` and
   `addrFromJSON`.
 - `Tx n`, `Block n`, `XKey n`, `Psbt n`, `TxSigHashes n` and `SpentCoins n`
-  carry the network too. `signTx` and `signNestedWitnessTx` take the
-  sighash and the fork id from the type and no network argument;
-  `signInput` takes a `Network n` of the transaction's network.
-  Hashes, headers, scripts and keys stay the same on every network. The
-  binary forms do not change.
+  carry the network too. Hashes, headers, scripts and keys stay the same on
+  every network. The binary forms do not change.
+- Functions that only need what the type decides take no network argument
+  and need `KnownNetwork n`: `signTx`, `signNestedWitnessTx`, `signInput`,
+  `signNestedInput`, `buildAddrTx`, `buildTokenTx`, `mergeTxs`,
+  `verifyStdTx`, `verifyStdInput`, `judgeInputs`, the `txSigHash`,
+  `txSigHashForkId` and `txSigHashCashToken` families, `makeSignature`,
+  `makeSigHash` and their `With` forms, `signPsbt`, `psbtFee`,
+  `finalizePsbt`, `bloomRelevantUpdate`, `deriveCompatWitnessAddr`,
+  `deriveCompatWitnessAddrs`, `getNetworkTx` and `genesisBlock` (the last
+  two now in `Haskoin.Network.Constants`). Where nothing else names the
+  network, `cashAddrDecode`, `cashAddrEncode`, `maxTxSize`,
+  `blockHoldsPushes` and `tickSubsidy` take a proxy of it, so a `Network n`
+  or a `Proxy n` both do. Only the functions that read the time of faster
+  blocks (`Haskoin.Network.Ticks`) still take a `Network n`.
 - A call where nothing fixes the network needs it named, as in
   `textToAddr @'Btc`.
 

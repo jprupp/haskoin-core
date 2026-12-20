@@ -1,8 +1,10 @@
 {-# LANGUAGE GHC2024 #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 module Haskoin.Store.DataSpec (spec) where
@@ -22,7 +24,6 @@ import Data.HashMap.Strict qualified as HashMap
 import Data.IntMap qualified as IntMap
 import Data.List qualified as L
 import Data.Maybe (fromJust, fromMaybe)
-import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
@@ -130,7 +131,7 @@ spec = do
             }
     -- on every network of the chain, and not on mainnet only
     it "writes legacy addresses on every network of Bitcoin Cash when not asked for CashAddr" $
-      forM_ (filter ((== BitcoinCash) . (.chain)) allNets) $ \sn -> withNetwork sn $ \(_ :: Proxy n) -> do
+      forM_ (filter ((== BitcoinCash) . (.chain)) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) -> do
         let a = PubKeyAddress (ripemd160 B.empty) :: Address n
         firstAddress (multiAddr a False) `shouldBe` A.String <$> addrToBase58 a
         firstAddress (multiAddr a True) `shouldBe` Just (A.String (addrToText a))
@@ -957,7 +958,7 @@ spec = do
       map binfoHexValue [0, 1, 127, 128, 255, 256, 65535]
         `shouldBe` ["00", "01", "7f", "0080", "00ff", "0100", "00ffff"]
     it "reads addresses and xpubs separated by bars or commas" $
-      forAll (vectorOf 3 (arbitraryAddress btc)) $ \as ->
+      forAll (vectorOf 3 (arbitraryAddress @'Btc)) $ \as ->
         forAll (arbitraryXPubKey) $ \x ->
           let txt =
                 mconcat [addrToText a <> sep | (a, sep) <- zip as ["|", ",", "|"]]
@@ -969,7 +970,7 @@ spec = do
       parseBinfoAddr @'Btc "" `shouldBe` Just []
     it "gives the next indices of an xpub and counts only payments to it" $
       forAll (arbitraryXPubSpec btc) $ \x ->
-        forAll (vectorOf 3 (arbitraryAddress btc)) $ \as -> case as of
+        forAll (vectorOf 3 (arbitraryAddress @'Btc)) $ \as -> case as of
           [a1, a2, a3] ->
             let bal a r c = (zeroBalance a) {received = r, confirmed = c, txs = 1}
                 xbals =

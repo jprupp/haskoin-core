@@ -45,7 +45,7 @@ import Data.Serialize (Serialize)
 import Data.Serialize qualified as Cereal
 import Data.Text qualified as T
 import Data.Typeable (Typeable, typeRep)
-import Haskoin (KnownNetwork, Network (..), btc)
+import Haskoin (KnownNetwork, Network, btc)
 import Haskoin.Util (decodeSerial, encodeSerial)
 import Test.Hspec (Spec)
 import Test.Hspec.QuickCheck (prop)

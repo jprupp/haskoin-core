@@ -2,6 +2,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeOperators #-}
 
 -- |
@@ -16,7 +17,9 @@
 module Haskoin.Util.Arbitrary.Address where
 
 import qualified Data.ByteString as B
+import Data.Proxy (Proxy (..))
 import Haskoin.Address
+import Haskoin.Network.Constants (KnownNetwork, onChain)
 import Haskoin.Network.Data
 import Haskoin.Util.Arbitrary.Crypto
 import Test.QuickCheck
@@ -47,11 +50,11 @@ arbitraryBitcoinAddress =
       arbitraryWitnessAddress
     ]
 
--- | Arbitrary address that the network given can have: one of
+-- | Arbitrary address that the network of its type can have: one of
 -- 'arbitraryBitcoinCashAddress' on a network of Bitcoin Cash, and one of
 -- 'arbitraryBitcoinAddress' on one of Bitcoin.
-arbitraryAddress :: Network n -> Gen (Address n)
-arbitraryAddress net = onChain net arbitraryBitcoinAddress arbitraryBitcoinCashAddress
+arbitraryAddress :: forall n. (KnownNetwork n) => Gen (Address n)
+arbitraryAddress = onChain (Proxy :: Proxy n) arbitraryBitcoinAddress arbitraryBitcoinCashAddress
 
 -- | Arbitrary pay-to-public-key-hash address.
 arbitraryPubKeyAddress :: Gen (Address n)

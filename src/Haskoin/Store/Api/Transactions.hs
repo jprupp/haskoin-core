@@ -66,8 +66,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address (Address)
 import Haskoin.Block (BlockHash)
-import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Network (..), getNetworkTx)
+import Haskoin.Network.Constants (KnownNetwork (..), getNetworkTx)
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Common
   ( addressesWithExample,
     blockHashWithExample,
@@ -188,7 +188,7 @@ postTx net =
       "Publish a transaction"
       ( segment "transactions"
           *> ( PostTxWith
-                 <$> body (txBody net) (\(PostTxWith tx _) -> tx)
+                 <$> body (txBody) (\(PostTxWith tx _) -> tx)
                  <*> protection net
              )
       )
@@ -286,8 +286,8 @@ publishedJson =
 -- kilobytes, past which the store answers 413. The client refuses a
 -- transaction with witnesses on a network without SegWit, which the store
 -- would not read.
-txBody :: Network n -> BodyCodec (Tx n)
-txBody net =
+txBody :: forall n. (KnownNetwork n) => BodyCodec (Tx n)
+txBody =
   BodyCodec
     { contentType = "text/plain",
       schema = described "A transaction in hexadecimal; white space is ignored" (hexString Nothing),
@@ -300,11 +300,12 @@ txBody net =
           else Nothing
     }
   where
+    net = network :: Network n
     readTx bytes = case decodeHex (T.pack (C.unpack bytes)) of
       Nothing -> Left "Failed to parse request body"
       Just raw -> either (const (Left "Failed to parse request body")) Right (runGetS whole raw)
     whole = do
-      tx <- getNetworkTx net
+      tx <- getNetworkTx
       done <- isEmpty
       if done then return tx else fail "Trailing bytes after transaction"
 

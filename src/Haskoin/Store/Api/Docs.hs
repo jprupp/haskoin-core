@@ -71,13 +71,12 @@ import Data.Aeson qualified as A
 import Data.ByteString.Lazy qualified as L
 import Data.Char (isDigit)
 import Data.Maybe (fromMaybe, listToMaybe)
-import Data.Proxy (Proxy)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Haskoin.Address (Address (..), addrToText, cashAddress, textToAddr, witnessAddress)
-import Haskoin.Network.Constants (KnownNetwork, allNets, networkOf, withNetwork)
-import Haskoin.Network.Data (Network, onChain)
+import Haskoin.Network.Constants (KnownNetwork, allNets, onChain, withNetwork)
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Errors (ApiError (..), storeErrors)
 import Haskoin.Store.Data (Except (..))
 import Network.HTTP.Types (mkStatus, status200)
@@ -197,8 +196,8 @@ answerOf e (st, body) = case (readIt text, [x | Right x <- map readIt others]) o
   where
     (contentType, text) = either ("text/plain; charset=utf-8",) ("application/json",) body
     others = case body of
-      Right _ -> [t | sn <- allNets, Just t <- [withNetwork sn (\p -> translated (networkOf p) text)]]
-      Left _ -> [t | sn <- allNets, let t = withNetwork sn (\p -> translateAddress (networkOf p) text), t /= text]
+      Right _ -> [t | sn <- allNets, Just t <- [withNetwork sn (`translated` text)]]
+      Left _ -> [t | sn <- allNets, let t = withNetwork sn (`translateAddress` text), t /= text]
     readIt t =
       case e.response.receive (mkStatus st "") (Just contentType) (L.fromStrict (TE.encodeUtf8 t)) of
         Nothing -> Left (T.pack (show st) <> ": not an answer of the endpoint")
@@ -232,7 +231,7 @@ translateAddress n = T.intercalate "," . map one . T.splitOn ","
     -- An address of network m, if the string is one, and its text on
     -- network n, if n has that kind of address: the kinds of SegWit are of
     -- Bitcoin alone, P2SH32 and the other CashAddr kinds of Bitcoin Cash.
-    moved :: forall m. (KnownNetwork m) => Proxy m -> Text -> Maybe (Maybe Text)
+    moved :: forall m. (KnownNetwork m) => Network m -> Text -> Maybe (Maybe Text)
     moved _ s = do
       a <- textToAddr s :: Maybe (Address m)
       return (addrToText <$> rebuilt a)

@@ -56,7 +56,7 @@ import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash (addressHash)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Signature (decodeStrictSig)
-import Haskoin.Network.Constants (KnownNetwork)
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Transaction.Builder.Sign
@@ -181,7 +181,7 @@ data Recipe n = Recipe
     change :: Respelled n -> Gen (Respelled n)
   }
 
-recipe :: Network n -> Spelling -> Gen (Recipe n)
+recipe :: (KnownNetwork n) => Network n -> Spelling -> Gen (Recipe n)
 recipe net = \case
   LongPush ->
     Recipe <$> arbitraryLegacySigInput net <*> pure False <*> pure (onInputScript longerPush)
@@ -196,12 +196,12 @@ recipe net = \case
     secret <- arbitraryPrivateKey
     let shown = hybridKey (derivePubKey secret.key)
     coin <- keyHashCoin (PayPKHash (addressHash shown) : [PayWitnessPKHash (addressHash shown) | net.segWit])
-    return (Recipe (coin, []) False (return . signedShowing net coin secret shown))
+    return (Recipe (coin, []) False (return . signedShowing coin secret shown))
   UncompressedKey -> do
     secret <- (\k -> wrapSecKey False k.key) <$> arbitraryPrivateKey
     coin <- keyHashCoin [PayWitnessPKHash (addressHash (encodeSerial (derivePublicKey secret))) | net.segWit]
     nested <- arbitrary
-    return (Recipe (coin, []) nested (return . signedBy net (coin, nested) secret))
+    return (Recipe (coin, []) nested (return . signedBy (coin, nested) secret))
   UncommittedScript ->
     Recipe
       <$> oneof (arbitrarySHSigInput net : [arbitraryWSHSigInput net | net.segWit])
@@ -273,17 +273,18 @@ hybridKey point = B.cons (if even (B.last full) then 0x06 else 0x07) (B.drop 1 f
 
 -- | The input signed by a key, and showing these bytes as that key. The
 -- coin is a key hash or a witness key hash.
-signedShowing :: Network n -> SigInput -> PrivateKey -> ByteString -> Respelled n -> Respelled n
-signedShowing net coin secret shown r
+signedShowing :: forall n. (KnownNetwork n) => SigInput -> PrivateKey -> ByteString -> Respelled n -> Respelled n
+signedShowing coin secret shown r
   | isSegwit coin.script = withWitness [signature, shown] r
   | otherwise = withInputScript (scriptBytes (map opPushData [signature, shown])) r
   where
-    signature = encodeTxSig net (orError (makeSignature net r.tx r.index coin secret))
+    net = network :: Network n
+    signature = encodeTxSig net (orError (makeSignature r.tx r.index coin secret))
 
 -- | The input signed by 'signInput', which signs with the key in the form
 -- that it is given.
-signedBy :: Network n -> (SigInput, Bool) -> PrivateKey -> Respelled n -> Respelled n
-signedBy net coin secret r = r {tx = orError (signInput net r.tx r.index coin secret)}
+signedBy :: forall n. (KnownNetwork n) => (SigInput, Bool) -> PrivateKey -> Respelled n -> Respelled n
+signedBy coin secret r = r {tx = orError (signInput r.tx r.index coin secret)}
 
 -- | Change the first element that the function changes.
 changeFirst :: (a -> Maybe a) -> [a] -> Maybe [a]

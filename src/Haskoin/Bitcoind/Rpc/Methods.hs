@@ -29,7 +29,7 @@
 -- them as they are, and a block of Bitcoin Cash can be large), a header and
 -- a transaction as values. A transaction is read by the rules of the
 -- network: with its witness on Bitcoin, without one on Bitcoin Cash
--- ('Haskoin.Network.Data.getNetworkTx').
+-- ('Haskoin.Network.Constants.getNetworkTx').
 module Haskoin.Bitcoind.Rpc.Methods
   ( -- * Chain
     getBlockchainInfo,
@@ -77,7 +77,7 @@ import Data.Word (Word64)
 import Haskoin.Bitcoind.Rpc.Answers
 import Haskoin.Bitcoind.Rpc.Protocol (Method, method)
 import Haskoin.Block.Common (BlockHash, BlockHeader, BlockHeight, blockHashToHex)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx, txHashToHex)
 import Haskoin.Util.Helpers (decodeHex, encodeHex)
 

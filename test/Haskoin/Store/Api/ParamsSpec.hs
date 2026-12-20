@@ -17,7 +17,6 @@ import Control.Monad (forM_)
 import Data.Aeson (Value (..))
 import Data.ByteString qualified as B
 import Data.Maybe (isNothing)
-import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
@@ -42,8 +41,8 @@ spec = do
     agree "blocks" (const (Agree blockHashesCodec (listOf arbitraryBlockHash)))
     agree "txid" (const (Agree txHashCodec arbitraryTxHash))
     agree "txids" (const (Agree txHashesCodec (listOf arbitraryTxHash)))
-    agree "address" (\net -> Agree (addressCodec net) (arbitraryAddress net))
-    agree "addresses" (\net -> Agree (addressesCodec net) (listOf (arbitraryAddress net)))
+    agree "address" (\net -> Agree (addressCodec net) arbitraryAddress)
+    agree "addresses" (\net -> Agree (addressesCodec net) (listOf arbitraryAddress))
     agree "xpub" (\net -> Agree (xPubCodec net) arbitraryXPubKey)
     agree "derive" (\net -> Agree (deriveCodec net) (elements [minBound .. maxBound]))
     agree "start" (const (Agree startCodec arbitraryStart))
@@ -61,17 +60,17 @@ spec = do
       (deriveCodec btc).parse "segwit" `shouldBe` Right DeriveP2WPKH
       isLeft ((deriveCodec bch).parse "segwit") `shouldBe` True
     it "read and write taproot where there is SegWit, and refuse it elsewhere" $ do
-      forM_ (filter (.segWit) allNets) $ \sn -> withNetwork sn $ \(_ :: Proxy n) -> do
+      forM_ (filter (.segWit) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) -> do
         let net = network :: Network n
         (deriveCodec net).parse "taproot" `shouldBe` Right DeriveP2TR
         (deriveCodec net).render DeriveP2TR `shouldBe` "taproot"
         (deriveCodec net).refuse DeriveP2TR `shouldBe` Nothing
-      forM_ (filter (not . (.segWit)) allNets) $ \sn -> withNetwork sn $ \(_ :: Proxy n) ->
+      forM_ (filter (not . (.segWit)) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) ->
         (deriveCodec (network :: Network n)).parse "taproot" `shouldBe` Left "the network has no SegWit addresses"
       (deriveCodec bch).refuse DeriveP2TR `shouldBe` Just "bch has no SegWit addresses"
       (deriveCodec btc).parse "Taproot" `shouldBe` Left "not legacy, normal, compat, segwit or taproot"
     it "read every kind as legacy on the routes of keys of a network without SegWit" $ do
-      forM_ (filter (not . (.segWit)) allNets) $ \sn -> withNetwork sn $ \(_ :: Proxy n) ->
+      forM_ (filter (not . (.segWit)) allNets) $ \sn -> withNetwork sn $ \(_ :: Network n) ->
         forM_ ["legacy", "normal", "compat", "segwit", "taproot"] $ \t ->
           (xPubDeriveCodec (network :: Network n)).parse t `shouldBe` Right DeriveNormal
       (xPubDeriveCodec bch).parse "p2tr" `shouldBe` Left "not legacy, normal, compat, segwit or taproot: p2tr"

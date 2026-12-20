@@ -952,32 +952,32 @@ sharedHashesSpec :: Spec
 sharedHashesSpec = do
   let hashes = txSigHashes bip143Tx
   it "computes the BIP 143 digests of the P2WPKH example from the hashes that its inputs share" $ do
-    txSigHashForkIdWith btc hashes bip143ScriptCode bip143Value 1 sigHashAll
+    txSigHashForkIdWith @'Btc hashes bip143ScriptCode bip143Value 1 sigHashAll
       `shouldBe` Right bip143Digest
-    txSigHashForkIdWith btc hashes bip143ScriptCode bip143Value 1 (setAnyoneCanPay sigHashAll)
+    txSigHashForkIdWith @'Btc hashes bip143ScriptCode bip143Value 1 (setAnyoneCanPay sigHashAll)
       `shouldBe` Right "fc5b6bbc855883bcfdaefb77071740ccde4929f15e6a13286584e779b2529d91"
   it "computes the fork id digests of Bitcoin Cash for its six hash types from those hashes" $
     forM_ bip143CashDigests $ \(sh, digest) -> do
-      (sh, txSigHashWith bch hashes bip143ScriptCode bip143Value 1 sh) `shouldBe` (sh, Right digest)
-      (sh, txSigHashCashTokenWith bch hashes "" bip143ScriptCode bip143Value 1 sh) `shouldBe` (sh, Right digest)
+      (sh, txSigHashWith @'Bch hashes bip143ScriptCode bip143Value 1 sh) `shouldBe` (sh, Right digest)
+      (sh, txSigHashCashTokenWith @'Bch hashes "" bip143ScriptCode bip143Value 1 sh) `shouldBe` (sh, Right digest)
   it "computes the legacy digest of Bitcoin for the transaction of those hashes" $
-    txSigHashWith btc hashes bip143ScriptCode bip143Value 1 sigHashAll
+    txSigHashWith @'Btc hashes bip143ScriptCode bip143Value 1 sigHashAll
       `shouldBe` Right "c46030820cbc48402a47cc5b5d3d41648f4e3a711f56b804d601d09dc112a6a4"
   it "puts no output in the digest of SIGHASH_SINGLE when the input has no output at its index, from those hashes" $ do
     let oneOutput = txSigHashes bip143OneOutputTx
-    txSigHashForkIdWith btc oneOutput bip143ScriptCode bip143Value 1 sigHashSingle
+    txSigHashForkIdWith @'Btc oneOutput bip143ScriptCode bip143Value 1 sigHashSingle
       `shouldBe` Right "471a6e7963aa0c328ee12392fb1a345148edf326b4223660e1a770fdc2826435"
-    txSigHashForkIdWith btc oneOutput bip143ScriptCode bip143Value 0 sigHashSingle
+    txSigHashForkIdWith @'Btc oneOutput bip143ScriptCode bip143Value 0 sigHashSingle
       `shouldBe` Right "0ef4fc221b524ce37251444160588c6989d6bc88b60c47a6ff7ded04173636c4"
   it "fails with those hashes for an input index the transaction does not have" $ do
-    let legacy i = txSigHashWith btc hashes bip143ScriptCode bip143Value i sigHashAll
-        bip143 i = txSigHashForkIdWith btc hashes bip143ScriptCode bip143Value i sigHashAll
+    let legacy i = txSigHashWith @'Btc hashes bip143ScriptCode bip143Value i sigHashAll
+        bip143 i = txSigHashForkIdWith @'Btc hashes bip143ScriptCode bip143Value i sigHashAll
     legacy 2 `shouldBe` Left "txSigHash: input index out of range"
     legacy (-1) `shouldBe` Left "txSigHash: input index out of range"
     bip143 2 `shouldBe` Left "txSigHashForkId: input index out of range"
     bip143 (-1) `shouldBe` Left "txSigHashForkId: input index out of range"
   it "requires SIGHASH_FORKID on Bitcoin Cash with those hashes" $
-    txSigHashWith bch hashes bip143ScriptCode bip143Value 1 sigHashAll
+    txSigHashWith @'Bch hashes bip143ScriptCode bip143Value 1 sigHashAll
       `shouldBe` Left "txSigHash: SIGHASH_FORKID is required on this network"
   it "gives back the transaction that the hashes were made from" $
     sigHashesTx hashes `shouldBe` bip143Tx
@@ -986,7 +986,7 @@ sharedHashesSpec = do
     let coin = PayWitnessPKHash "1d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
         outpoint = (bip143Tx.inputs !! 1).outpoint
         sigInput = SigInput coin bip143Value Nothing outpoint sigHashAll Nothing
-    fmap (encodeHex . encodeTxSig btc) (makeSignatureWith btc hashes 1 sigInput bip143Key)
+    fmap (encodeHex . encodeTxSig btc) (makeSignatureWith @'Btc hashes 1 sigInput bip143Key)
       `shouldBe` Right
         "304402203609e17b84f6a7d30c80bfa610b5b4542f32a8a0d5447a12fb1366d7f01cc44a\
         \0220573a954c4518331561406f90300e8f3358f51928d43c212a8caed02de67eebee01"
@@ -995,69 +995,69 @@ sharedHashesSpec = do
     let coin = PayPKHash "1d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
         outpoint = (bip143OneOutputTx.inputs !! 1).outpoint
         sigInput = SigInput coin bip143Value Nothing outpoint sigHashSingle Nothing
-    makeSignatureWith btc (txSigHashes bip143OneOutputTx) 1 sigInput bip143Key
+    makeSignatureWith @'Btc (txSigHashes bip143OneOutputTx) 1 sigInput bip143Key
       `shouldBe` Left "makeSignature: SIGHASH_SINGLE without an output at the input index"
 
 digestSpec :: Spec
 digestSpec = do
   it "computes the BIP 143 digest of the P2WPKH example" $
-    txSigHashForkId btc bip143Tx bip143ScriptCode bip143Value 1 sigHashAll
+    txSigHashForkId @'Btc bip143Tx bip143ScriptCode bip143Value 1 sigHashAll
       `shouldBe` Right bip143Digest
   -- The digests below were computed with Python (hashlib) from the text of
   -- BIP 143 and from the legacy algorithm, not with this library.
   it "computes the BIP 143 digest of that input with SIGHASH_ALL and SIGHASH_ANYONECANPAY" $
-    txSigHashForkId btc bip143Tx bip143ScriptCode bip143Value 1 (setAnyoneCanPay sigHashAll)
+    txSigHashForkId @'Btc bip143Tx bip143ScriptCode bip143Value 1 (setAnyoneCanPay sigHashAll)
       `shouldBe` Right "fc5b6bbc855883bcfdaefb77071740ccde4929f15e6a13286584e779b2529d91"
   it "writes the hash type of the BIP 143 digest as four bytes on Bitcoin, as Bitcoin Core does" $
     -- The preimage ends in 01 01 00 00 for the hash type 0x101. A signature
     -- only carries one byte, so no signature matches this digest.
-    txSigHashForkId btc bip143Tx bip143ScriptCode bip143Value 1 0x101
+    txSigHashForkId @'Btc bip143Tx bip143ScriptCode bip143Value 1 0x101
       `shouldBe` Right "991a362ee6f2b8a004118aa1f098165a84df10b434f5d14c9cb18661309423ef"
   it "writes the hash type of the legacy digest as four bytes" $ do
-    txSigHash btc bip143Tx bip143ScriptCode bip143Value 1 sigHashAll
+    txSigHash @'Btc bip143Tx bip143ScriptCode bip143Value 1 sigHashAll
       `shouldBe` Right "c46030820cbc48402a47cc5b5d3d41648f4e3a711f56b804d601d09dc112a6a4"
-    txSigHash btc bip143Tx bip143ScriptCode bip143Value 1 0x101
+    txSigHash @'Btc bip143Tx bip143ScriptCode bip143Value 1 0x101
       `shouldBe` Right "8e4ac2d7b4f759fdd01de9b78a2c46fe361316f397b214c7f0f98f073128aa4c"
   it "computes the fork id digest of Bitcoin Cash for each of its six hash types" $
     -- The fork id of Bitcoin Cash is 0, so the last four bytes of the
     -- preimage are the hash type byte and three zero bytes
     forM_ bip143CashDigests $
       \(sh, digest) ->
-        (sh, txSigHashForkId bch bip143Tx bip143ScriptCode bip143Value 1 sh) `shouldBe` (sh, Right digest)
+        (sh, txSigHashForkId @'Bch bip143Tx bip143ScriptCode bip143Value 1 sh) `shouldBe` (sh, Right digest)
   it "fails for an input index the transaction does not have" $ do
-    txSigHash btc bip143Tx bip143ScriptCode bip143Value 2 sigHashAll `shouldSatisfy` isLeft
-    txSigHash btc bip143Tx bip143ScriptCode bip143Value (-1) sigHashAll `shouldSatisfy` isLeft
-    txSigHashForkId btc bip143Tx bip143ScriptCode bip143Value 2 sigHashAll `shouldSatisfy` isLeft
-    txSigHashForkId btc bip143Tx bip143ScriptCode bip143Value (-1) sigHashAll `shouldSatisfy` isLeft
+    txSigHash @'Btc bip143Tx bip143ScriptCode bip143Value 2 sigHashAll `shouldSatisfy` isLeft
+    txSigHash @'Btc bip143Tx bip143ScriptCode bip143Value (-1) sigHashAll `shouldSatisfy` isLeft
+    txSigHashForkId @'Btc bip143Tx bip143ScriptCode bip143Value 2 sigHashAll `shouldSatisfy` isLeft
+    txSigHashForkId @'Btc bip143Tx bip143ScriptCode bip143Value (-1) sigHashAll `shouldSatisfy` isLeft
   it "removes OP_CODESEPARATOR from the script code of the legacy digest, as SerializeScriptCode of Bitcoin Core does" $
     -- The same digest as for the script code without the opcode
-    txSigHash btc bip143Tx (Script (OP_CODESEPARATOR : bip143ScriptCode.ops)) bip143Value 1 sigHashAll
+    txSigHash @'Btc bip143Tx (Script (OP_CODESEPARATOR : bip143ScriptCode.ops)) bip143Value 1 sigHashAll
       `shouldBe` Right "c46030820cbc48402a47cc5b5d3d41648f4e3a711f56b804d601d09dc112a6a4"
   it "keeps OP_CODESEPARATOR in the script code of the BIP 143 digest" $
     -- The script code is then 26 bytes: ab, then the 25 bytes of the script
-    txSigHashForkId btc bip143Tx (Script (OP_CODESEPARATOR : bip143ScriptCode.ops)) bip143Value 1 sigHashAll
+    txSigHashForkId @'Btc bip143Tx (Script (OP_CODESEPARATOR : bip143ScriptCode.ops)) bip143Value 1 sigHashAll
       `shouldBe` Right "f58633c60526565d17f4a38d202ab3cfc26fb900abd2f49cf2252488b5240964"
   -- BIP 143: hashOutputs is 32 zero bytes when the type is SINGLE and the
   -- input index is not below the number of outputs. The transaction is the
   -- example without its second output, and the digests were computed with
   -- Python (hashlib) from the text of the BIP.
   it "puts no output in the BIP 143 digest of SIGHASH_SINGLE when the input has no output at its index" $ do
-    txSigHashForkId btc bip143OneOutputTx bip143ScriptCode bip143Value 1 sigHashSingle
+    txSigHashForkId @'Btc bip143OneOutputTx bip143ScriptCode bip143Value 1 sigHashSingle
       `shouldBe` Right "471a6e7963aa0c328ee12392fb1a345148edf326b4223660e1a770fdc2826435"
-    txSigHashForkId btc bip143OneOutputTx bip143ScriptCode bip143Value 0 sigHashSingle
+    txSigHashForkId @'Btc bip143OneOutputTx bip143ScriptCode bip143Value 0 sigHashSingle
       `shouldBe` Right "0ef4fc221b524ce37251444160588c6989d6bc88b60c47a6ff7ded04173636c4"
-    txSigHashForkId bch bip143OneOutputTx bip143ScriptCode bip143Value 1 0x43
+    txSigHashForkId @'Bch bip143OneOutputTx bip143ScriptCode bip143Value 1 0x43
       `shouldBe` Right "655196fc3fcfa9cfc37922e03bf9ff86e1ad2892e18065f032b11afd6c9902d0"
   sharedHashesSpec
   it "requires SIGHASH_FORKID on Bitcoin Cash" $
-    txSigHash bch bip143Tx bip143ScriptCode bip143Value 1 sigHashAll `shouldSatisfy` isLeft
+    txSigHash @'Bch bip143Tx bip143ScriptCode bip143Value 1 sigHashAll `shouldSatisfy` isLeft
   it "uses the fork id digest on Bitcoin Cash" $
     -- The digest of the table above for the hash type 0x41
-    txSigHash bch bip143Tx bip143ScriptCode bip143Value 1 (setForkIdFlag sigHashAll)
+    txSigHash @'Bch bip143Tx bip143ScriptCode bip143Value 1 (setForkIdFlag sigHashAll)
       `shouldBe` Right "467f411d178762db122a6aced76370a1c8324355bf0796502bf82eeaeda86a35"
   it "uses the legacy digest on Bitcoin even with the SIGHASH_FORKID flag" $
     -- The legacy digest with the four hash type bytes 41 00 00 00
-    txSigHash btc bip143Tx bip143ScriptCode bip143Value 1 (setForkIdFlag sigHashAll)
+    txSigHash @'Btc bip143Tx bip143ScriptCode bip143Value 1 (setForkIdFlag sigHashAll)
       `shouldBe` Right "5e0f360ad7f9a80982d2529061f963a8afe63dbb010eb01a94abfa4626797129"
 
 {- Transaction signatures -}
@@ -1130,7 +1130,7 @@ txSignatureSpec = do
 
 {- Per-network properties and vectors -}
 
-props :: Network n -> Spec
+props :: (KnownNetwork n) => Network n -> Spec
 props net = do
   standardSpec net
   strictSigSpec net
@@ -1169,7 +1169,7 @@ standardSpec net = do
 -- * One vector, about the fork id flag, is not in Bitcoin Core.
 --
 -- So 45 vectors run: 9 valid spends and 36 refusals.
-scriptSpec :: Network n -> Spec
+scriptSpec :: forall n. (KnownNetwork n) => Network n -> Spec
 scriptSpec net =
   when (net.name == "btc") $
     it "verifies the 45 standard-template vectors selected from script_tests.json of Bitcoin Core" $ do
@@ -1196,7 +1196,7 @@ scriptSpec net =
             sat = val * 100000000
             tx = spendTx scriptPubKey sat scriptSig
         input : _ <- return tx.inputs
-        let ver o = verifyStdInput net tx [(o, sat, Nothing, input.outpoint)] 0
+        let ver o = verifyStdInput @n tx [(o, sat, Nothing, input.outpoint)] 0
             valid = either (const False) ver out
         assertBool desc $ if res == "OK" then valid else not valid
         -- A vector refused for the form of its input, not for a wrong
@@ -1218,7 +1218,7 @@ scriptSpec net =
         "NONSTRICT"
       ]
 
-forkIdScriptSpec :: Network n -> Spec
+forkIdScriptSpec :: forall n. (KnownNetwork n) => Network n -> Spec
 forkIdScriptSpec net =
   when (isJust net.sigHashForkId) $
     it "can verify scripts from forkid_script_tests.json file" $ do
@@ -1242,7 +1242,7 @@ forkIdScriptSpec net =
             out = decodeSerial scriptPubKey
             tx = spendTx scriptPubKey val scriptSig
         input : _ <- return tx.inputs
-        let ver o = verifyStdInput net tx [(o, val, Nothing, input.outpoint)] 0
+        let ver o = verifyStdInput @n tx [(o, val, Nothing, input.outpoint)] 0
             valid = either (const False) ver out
         case res of
           "OK" -> valid `shouldBe` True
@@ -1326,7 +1326,7 @@ strictSigSpec net =
 labelsOf :: [Text] -> [Text]
 labelsOf = drop 1 . scanl (\label x -> if isNothing (decodeHex x) then x else label) ""
 
-txSigHashSpec :: Network n -> Spec
+txSigHashSpec :: forall n. (KnownNetwork n) => Network n -> Spec
 txSigHashSpec net =
   when (net.name == "btc") $
     it "can produce valid sighashes from sighash.json test vectors" $ do
@@ -1352,7 +1352,7 @@ txSigHashSpec net =
                 =<< decodeHex (cs resStr)
         -- A vector that did not decode would compare Nothing with Nothing
         res `shouldSatisfy` isJust
-        eitherToMaybe (txSigHash net tx s 0 i sh) `shouldBe` res
+        eitherToMaybe (txSigHash @n tx s 0 i sh) `shouldBe` res
 
 -- | A vector of data/bchn_token_sighash.json: its id, the transaction,
 -- the outputs that its inputs spend, and the index of the input
@@ -1395,17 +1395,17 @@ cashTokenVectorSpec = do
           coin = coins !! i
           (tokens, _) = either error id (splitTokenData coin.script)
           prefix = maybe (error "the coin of the vector has no tokens") (fromJust . encodeTokenPrefix) tokens
-          digest = txSigHashCashToken bch tx prefix code coin.value i sh
+          digest = txSigHashCashToken @'Bch tx prefix code coin.value i sh
       if sh .&. 0x20 /= 0
         then (ident, digest) `shouldBe` (ident, Left utxosRefused)
         else do
           (ident, digest) `shouldBe` (ident, Right (doubleSHA256 preimage))
           -- Without the tokens, the digest is another one
-          (ident, txSigHashCashToken bch tx "" code coin.value i sh) `shouldNotBe` (ident, digest)
+          (ident, txSigHashCashToken @'Bch tx "" code coin.value i sh) `shouldNotBe` (ident, digest)
   where
     utxosRefused = "txSigHashForkId: SIGHASH_UTXOS needs the coin of every input, which this digest does not have"
 
-txSigHashForkIdSpec :: Network n -> Spec
+txSigHashForkIdSpec :: forall n. (KnownNetwork n) => Network n -> Spec
 txSigHashForkIdSpec net =
   when (net.name == "btc") $
     -- The file holds the thirteen digests of the examples of BIP 143. None
@@ -1432,9 +1432,9 @@ txSigHashForkIdSpec net =
             sh = fromIntegral shI
             res = eitherToMaybe . runGetS deserialize =<< decodeHex (cs resStr)
         res `shouldSatisfy` isJust
-        eitherToMaybe (txSigHashForkId net tx s val i sh) `shouldBe` res
+        eitherToMaybe (txSigHashForkId @n tx s val i sh) `shouldBe` res
 
-sigHashSpec :: Network n -> Spec
+sigHashSpec :: forall n. (KnownNetwork n) => Network n -> Spec
 sigHashSpec net = do
   it "can decodeTxSig . encode a TxSignature" $
     property $
@@ -1452,7 +1452,7 @@ sigHashSpec net = do
         forAll (arbitraryTx net) $ \tx ->
           forAll arbitraryScript $ \s ->
             not (null tx.inputs) ==>
-              txSigHash net tx s 0 (length tx.inputs - 1) (setForkIdFlag sigHashSingle)
+              txSigHash tx s 0 (length tx.inputs - 1) (setForkIdFlag sigHashSingle)
                 `shouldSatisfy` \res -> isRight res && res /= Right sigHashOne
 
 -- | The digest that the legacy algorithm gives for SIGHASH_SINGLE without a
@@ -1460,14 +1460,14 @@ sigHashSpec net = do
 sigHashOne :: Hash256
 sigHashOne = "0100000000000000000000000000000000000000000000000000000000000000"
 
-testSigHashOne :: Network n -> Tx n -> Script -> Word64 -> Bool -> Property
-testSigHashOne net tx s val acp =
+testSigHashOne :: (KnownNetwork n) => Network n -> Tx n -> Script -> Word64 -> Bool -> Property
+testSigHashOne _ tx s val acp =
   not (null tx.inputs) ==>
     if length tx.inputs > length tx.outputs
       then res `shouldBe` Right sigHashOne
       else res `shouldNotBe` Right sigHashOne
   where
-    res = txSigHash net tx s val (length tx.inputs - 1) (f sigHashSingle)
+    res = txSigHash tx s val (length tx.inputs - 1) (f sigHashSingle)
     f =
       if acp
         then setAnyoneCanPay

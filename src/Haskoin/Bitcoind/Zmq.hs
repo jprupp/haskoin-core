@@ -150,7 +150,7 @@ import Haskoin.Bitcoind.Endpoint (Endpoint (..), connectEndpoint, describeEndpoi
 import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
 import Haskoin.Bitcoind.Zmq.Wire
 import Haskoin.Block.Common (BlockHash)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, TxHash, decodeLegacyTx, decodeTx)
 import Network.Socket (Socket, close)
 import Network.Socket.ByteString (sendAll)

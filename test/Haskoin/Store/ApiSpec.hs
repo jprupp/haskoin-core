@@ -97,11 +97,11 @@ spec = do
     trips "GetBlocks" (trip getBlocks (const (GetBlocks <$> listOf1 arbitraryBlockHash <*> noTx)))
     trips "GetBlockHeights" (trip getBlockHeights (const (GetBlockHeights <$> heights <*> noTx)))
     trips "GetTxAfter" (trip getTxAfter (const (GetTxAfter <$> arbitraryTxHash <*> height)))
-    trips "PostTx" (trip postTx (\net -> PostTxWith <$> sendable net <*> maybeOf (listOf (arbitraryAddress net))))
-    trips "GetAddrTxs" (trip (paged getAddrTxs) (\net -> GetAddrTxs <$> arbitraryAddress net <*> limits))
+    trips "PostTx" (trip postTx (\net -> PostTxWith <$> sendable net <*> maybeOf (listOf arbitraryAddress)))
+    trips "GetAddrTxs" (trip (paged getAddrTxs) (\_ -> GetAddrTxs <$> arbitraryAddress <*> limits))
     trips
       "GetAddrsUnspent"
-      (trip (paged getAddrsUnspent) (\net -> GetAddrsUnspent <$> listOf1 (arbitraryAddress net) <*> limits))
+      (trip (paged getAddrsUnspent) (\_ -> GetAddrsUnspent <$> listOf1 arbitraryAddress <*> limits))
     trips "GetTokenHolders" (trip getTokenHolders (const (GetTokenHolders <$> arbitraryTxHash <*> maybeOf limit <*> offset)))
     trips "GetXPubTxs" (trip (paged getXPubTxs) (const (GetXPubTxs <$> arbitraryXPubKey <*> derive <*> limits)))
     trips "GetMempool" (trip (const getMempool) (const (GetMempool <$> maybeOf limit <*> offset)))
@@ -118,13 +118,13 @@ spec = do
     trips "BinfoMempool" (trip getBinfoMempool (const (BinfoMempoolRequest <$> maybeOf nat <*> nat <*> arbitrary)))
     trips "BinfoBlockHeight" (trip getBinfoBlockHeight (const (BinfoBlockHeightRequest <$> arbitrary <*> arbitrary)))
     trips "BinfoBlocksDay" (trip getBinfoBlocksDay (const (BinfoBlocksDayRequest <$> arbitrary)))
-    trips "Q addresstohash" (trip Q.getAddressHash arbitraryAddress)
+    trips "Q addresstohash" (trip Q.getAddressHash (const arbitraryAddress))
     trips "Q hashtoaddress" (trip Q.getHashAddress (const arbitraryHash160))
     trips "Q addrpubkey" (trip Q.getPubKeyAddress (const (snd <$> arbitraryKeyPair)))
     trips "Q hashpubkey" (trip (const Q.getPubKeyHash) (const (T.pack <$> listOf (elements "0123456789abcdef"))))
-    trips "Q txresult" (trip Q.getTxResult (\net -> (,) <$> binfoTxId <*> arbitraryAddress net))
+    trips "Q txresult" (trip Q.getTxResult (\_ -> (,) <$> binfoTxId <*> arbitraryAddress))
     trips "Q txfee" (trip Q.getTxFee (const binfoTxId))
-    trips "Q addressfirstseen" (trip Q.getAddressFirstSeen arbitraryAddress)
+    trips "Q addressfirstseen" (trip Q.getAddressFirstSeen (const arbitraryAddress))
 
   describe "A parameter that does not read is answered in the store's words" $ do
     it "Invalid value for parameter, on the native API" $
@@ -557,13 +557,13 @@ nat :: Gen Natural
 nat = natural
 
 -- | Addresses and extended keys of a network.
-binfoAddrs :: Network n -> Gen [BinfoAddr n]
+binfoAddrs :: (KnownNetwork n) => Network n -> Gen [BinfoAddr n]
 binfoAddrs net = listOf (binfoAddr net)
 
-binfoAddr :: Network n -> Gen (BinfoAddr n)
-binfoAddr net = oneof [BinfoAddr <$> arbitraryAddress net, BinfoXpub <$> arbitraryXPubKey]
+binfoAddr :: (KnownNetwork n) => Network n -> Gen (BinfoAddr n)
+binfoAddr _ = oneof [BinfoAddr <$> arbitraryAddress, BinfoXpub <$> arbitraryXPubKey]
 
-active :: Network n -> Gen (BinfoActive n)
+active :: (KnownNetwork n) => Network n -> Gen (BinfoActive n)
 active net = BinfoActive <$> binfoAddrs net <*> binfoAddrs net <*> binfoAddrs net
 
 binfoTxId :: Gen BinfoTxId
@@ -576,7 +576,7 @@ binfoBlockId = oneof [BinfoBlockHash <$> arbitraryBlockHash, atHeight <$> arbitr
       BinfoHeightAt h -> BinfoBlockIndex h
       BinfoHeightPast d -> BinfoBlockPast d
 
-binfoMultiAddr :: Network n -> Gen (BinfoMultiAddrRequest n)
+binfoMultiAddr :: (KnownNetwork n) => Network n -> Gen (BinfoMultiAddrRequest n)
 binfoMultiAddr net =
   BinfoMultiAddrRequest
     <$> active net
@@ -597,7 +597,7 @@ binfoMultiAddr net =
         BinfoFilterMempool
       ]
 
-binfoRawAddr :: Network n -> Gen (BinfoRawAddrRequest n)
+binfoRawAddr :: (KnownNetwork n) => Network n -> Gen (BinfoRawAddrRequest n)
 binfoRawAddr net =
   BinfoRawAddrRequest
     <$> binfoAddr net
@@ -607,18 +607,18 @@ binfoRawAddr net =
     <*> arbitrary
 
 -- | Days from 1970 to 9999, which the store reads, and some it does not.
-binfoHistory :: Network n -> Gen (BinfoHistoryRequest n)
+binfoHistory :: (KnownNetwork n) => Network n -> Gen (BinfoHistoryRequest n)
 binfoHistory net = BinfoHistoryRequest <$> active net <*> day <*> day <*> maybeOf (pure "USD")
   where
     day = ModifiedJulianDay <$> oneof [choose (40587, 2973483), arbitrary]
 
 -- | What a client of @\/events@ may ask for.
-events :: Network n -> Gen (EventsRequest n)
-events net =
+events :: (KnownNetwork n) => Network n -> Gen (EventsRequest n)
+events _ =
   EventsRequest
     <$> maybeOf (txHashToHex <$> arbitraryTxHash)
     <*> arbitrary
-    <*> listOf (arbitraryAddress net)
+    <*> listOf arbitraryAddress
     <*> maybeOf arbitraryXPubKey
     <*> listOf derive
     <*> maybeOf (encodeHex . B.pack <$> listOf arbitrary)

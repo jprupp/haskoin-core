@@ -200,7 +200,7 @@ genesisSpec = describe "genesis blocks" $ do
   it "builds the genesis block of every network" $
     forM_ allNets $ \sn -> withNetwork sn $ \p -> do
       let net = networkOf p
-      genesisBlock net `shouldBe` Block net.genesisHeader [net.genesisTx]
+      genesisBlock `shouldBe` Block net.genesisHeader [net.genesisTx]
 
 -- | Distinct transaction hashes, for the leaves of a tree.
 merkleLeaves :: [TxHash]
@@ -416,10 +416,10 @@ merkleVectors =
   ]
 
 -- | The subsidy of a block on a chain that did not switch to faster blocks.
-plainSubsidy :: Network n -> BlockHeight -> Word64
+plainSubsidy :: (KnownNetwork n) => Network n -> BlockHeight -> Word64
 plainSubsidy net = blockSubsidy net Nothing
 
-testSubsidy :: Network n -> Assertion
+testSubsidy :: (KnownNetwork n) => Network n -> Assertion
 testSubsidy net = go (2 * 50 * 100 * 1000 * 1000) 0
   where
     go previous_subsidy halvings = do

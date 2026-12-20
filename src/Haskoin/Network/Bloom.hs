@@ -6,6 +6,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE RecordWildCards #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -23,8 +24,8 @@
 -- filter, its serialization and its limits are those of BIP 37 and of the
 -- reference nodes.
 --
--- The match takes the t'Network', because Bitcoin Cash Node does not match
--- as Bitcoin Core does:
+-- The match depends on the network of the transaction's type, because
+-- Bitcoin Cash Node does not match as Bitcoin Core does:
 --
 -- * An output of Bitcoin Cash may carry tokens in front of its locking
 --   script. The node matches the locking script only.
@@ -65,13 +66,15 @@ import Data.Bytes.Serial
 import Data.Foldable qualified as F
 import Data.Hash.Murmur (murmur3)
 import Data.Maybe (fromMaybe)
+import Data.Proxy (Proxy (..))
 import Data.Sequence qualified as S
 import Data.Serialize (Serialize (..))
 import Data.Serialize qualified as Ser
 import Data.Word
 import GHC.Generics (Generic)
 import Haskoin.Network.Common
-import Haskoin.Network.Data (ChainFamily (..), Network (..))
+import Haskoin.Network.Constants (KnownNetwork (..))
+import Haskoin.Network.Data (ChainFamily (..), Network)
 import Haskoin.Script.CashToken (splitTokenData)
 import Haskoin.Script.Common
 import Haskoin.Transaction.Common
@@ -336,36 +339,36 @@ scriptPushData = either (const []) id . runGetS pushes
 -- reads the outputs of the whole block before the inputs, since a
 -- transaction may stand before the one it spends there.
 bloomRelevantUpdate ::
-  -- | the network, which selects the rules of its reference node
-  Network n ->
+  (KnownNetwork n) =>
   -- | Bloom filter
   BloomFilter ->
   -- | transaction to test
   Tx n ->
   -- | the filter, updated, when the transaction is relevant
   Maybe BloomFilter
-bloomRelevantUpdate net b tx
+bloomRelevantUpdate b tx
   | found = Just updated
   | matchInputs b tx = Just b
   | otherwise = Nothing
   where
-    (found, updated) = matchOutputs net b tx
+    (found, updated) = matchOutputs b tx
 
 -- | Does the network follow the rules of Bitcoin Cash Node? It does when its
 -- @chain@ is 'BitcoinCash'.
-cashRules :: Network n -> Bool
-cashRules net = net.chain == BitcoinCash
+cashRules :: forall n proxy. (KnownNetwork n) => proxy n -> Bool
+cashRules _ = (network :: Network n).chain == BitcoinCash
 
 -- | The first half of the match, @MatchAndInsertOutputs@ in Bitcoin Cash
 -- Node: does the filter contain the hash of the transaction, or a data
 -- element of one of its output scripts? The filter comes back with the
 -- outpoints that the flags ask for.
-matchOutputs :: Network n -> BloomFilter -> Tx n -> (Bool, BloomFilter)
-matchOutputs net b tx
+matchOutputs :: forall n. (KnownNetwork n) => BloomFilter -> Tx n -> (Bool, BloomFilter)
+matchOutputs b tx
   -- a shortcut: a filter of no bytes contains every hash and takes no insert
   | S.null b.array = (True, b)
   | otherwise = (hashFound || outputFound, updated)
   where
+    net = Proxy :: Proxy n
     hash = txHash tx
     hashFound = bloomContains b (encodeSerial hash)
     (outputFound, updated) = foldl' step (False, b) (zip [0 ..] tx.outputs)
@@ -400,7 +403,7 @@ matchInputs b tx = any inputMatches tx.inputs
 -- against. On Bitcoin it is the script field. On Bitcoin Cash the token
 -- prefix is taken off, and a field whose prefix is not well formed is all
 -- locking script, as @UnwrapScriptPubKey@ leaves it in Bitcoin Cash Node.
-lockingScript :: Network n -> TxOut -> ByteString
+lockingScript :: (KnownNetwork n) => proxy n -> TxOut -> ByteString
 lockingScript net out
   | cashRules net = either (const out.script) snd (splitTokenData out.script)
   | otherwise = out.script
@@ -414,7 +417,7 @@ lockingScript net out
 -- number above 16 written as a push of one byte, and a key pushed in any
 -- way. Bitcoin Cash Node takes the numbers 'OP_1' to 'OP_16' only, and a key
 -- as a direct push only.
-paysToKeys :: Network n -> ByteString -> Bool
+paysToKeys :: (KnownNetwork n) => proxy n -> ByteString -> Bool
 paysToKeys net script = payToPubkey || multisig
   where
     opCheckSig = 0xac

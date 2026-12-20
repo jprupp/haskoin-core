@@ -143,7 +143,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1)
 import Data.Word (Word16)
 import Haskoin.Bitcoind.Rpc.Answers (NodeKind (..))
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import System.FilePath (isAbsolute, (</>))
 
 -------------------------------------------------------------------------------

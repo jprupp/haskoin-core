@@ -88,7 +88,7 @@ arbitraryTxData net =
     <*> arbitrary
     <*> arbitrary
 
-arbitraryStoreInput :: Network n -> Gen (StoreInput n)
+arbitraryStoreInput :: (KnownNetwork n) => Network n -> Gen (StoreInput n)
 arbitraryStoreInput net = do
   store <-
     oneof
@@ -104,7 +104,7 @@ arbitraryStoreInput net = do
           <*> arbitraryBS1
           <*> arbitrary
           <*> listOf arbitraryBS1
-          <*> arbitraryMaybe (arbitraryAddress net)
+          <*> arbitraryMaybe arbitraryAddress
       ]
   let res
         | net.segWit = store
@@ -117,15 +117,15 @@ arbitraryStoreInput net = do
 instance Arbitrary Spender where
   arbitrary = Spender <$> arbitraryTxHash <*> arbitrary
 
-arbitraryStoreOutput :: Network n -> Gen (StoreOutput n)
-arbitraryStoreOutput net =
+arbitraryStoreOutput :: (KnownNetwork n) => Network n -> Gen (StoreOutput n)
+arbitraryStoreOutput _ =
   StoreOutput
     <$> arbitrary
     <*> arbitraryBS1
     <*> arbitrary
-    <*> arbitraryMaybe (arbitraryAddress net)
+    <*> arbitraryMaybe arbitraryAddress
 
-arbitraryTransaction :: Network n -> Gen (Transaction n)
+arbitraryTransaction :: (KnownNetwork n) => Network n -> Gen (Transaction n)
 arbitraryTransaction net =
   Transaction
     <$> arbitrary
@@ -321,20 +321,20 @@ instance Arbitrary TxId where
 instance Arbitrary TxRef where
   arbitrary = TxRef <$> arbitrary <*> arbitraryTxHash
 
-arbitraryBalance :: Network n -> Gen (Balance n)
-arbitraryBalance net =
+arbitraryBalance :: (KnownNetwork n) => Network n -> Gen (Balance n)
+arbitraryBalance _ =
   Balance
-    <$> arbitraryAddress net
+    <$> arbitraryAddress
     <*> arbitrary
     <*> arbitrary
     <*> arbitrary
     <*> arbitrary
     <*> arbitrary
 
-arbitraryTokenBalance :: Network n -> Gen (TokenBalance n)
-arbitraryTokenBalance net =
+arbitraryTokenBalance :: (KnownNetwork n) => Network n -> Gen (TokenBalance n)
+arbitraryTokenBalance _ =
   TokenBalance
-    <$> arbitraryAddress net
+    <$> arbitraryAddress
     <*> arbitraryTxHash
     <*> held
     <*> held
@@ -347,14 +347,14 @@ arbitraryTokenBalance net =
     -- parser refuses more; the bounds themselves too
     held = oneof [choose (0, maxTokenAmount), elements [0, maxTokenAmount]]
 
-arbitraryUnspent :: Network n -> Gen (Unspent n)
-arbitraryUnspent net =
+arbitraryUnspent :: (KnownNetwork n) => Network n -> Gen (Unspent n)
+arbitraryUnspent _ =
   Unspent
     <$> arbitrary
     <*> arbitraryOutPoint
     <*> arbitrary
     <*> arbitraryBS1
-    <*> arbitraryMaybe (arbitraryAddress net)
+    <*> arbitraryMaybe arbitraryAddress
 
 instance Arbitrary (BlockData n) where
   arbitrary =
@@ -384,10 +384,10 @@ instance (Arbitrary a) => Arbitrary (RawResult a) where
 instance (Arbitrary a) => Arbitrary (RawResultList a) where
   arbitrary = RawResultList <$> arbitrary
 
-arbitraryXPubBal :: Network n -> Gen (XPubBal n)
+arbitraryXPubBal :: (KnownNetwork n) => Network n -> Gen (XPubBal n)
 arbitraryXPubBal net = XPubBal <$> arbitrary <*> arbitraryBalance net
 
-arbitraryXPubUnspent :: Network n -> Gen (XPubUnspent n)
+arbitraryXPubUnspent :: (KnownNetwork n) => Network n -> Gen (XPubUnspent n)
 arbitraryXPubUnspent net = XPubUnspent <$> arbitraryUnspent net <*> arbitrary
 
 instance Arbitrary XPubSummary where
@@ -408,11 +408,11 @@ instance Arbitrary Event where
       ]
 
 -- | A command for the events of a network, of every kind.
-arbitraryEventCommand :: Network n -> Gen (EventCommand n)
+arbitraryEventCommand :: (KnownNetwork n) => Network n -> Gen (EventCommand n)
 arbitraryEventCommand net =
   oneof
-    [ EventWatch <$> listOf (arbitraryAddress net),
-      EventUnwatch <$> listOf (arbitraryAddress net),
+    [ EventWatch <$> listOf arbitraryAddress,
+      EventUnwatch <$> listOf arbitraryAddress,
       EventWatchXPub <$> arbitraryXPubSpec net,
       EventUnwatchXPub <$> arbitraryXPubSpec net,
       EventFilterLoad <$> arbitraryBloomFilter,
@@ -448,7 +448,7 @@ instance Arbitrary BinfoTxId where
         BinfoTxIdIndex <$> arbitrary
       ]
 
-arbitraryBinfoMultiAddr :: Network n -> Gen (BinfoMultiAddr n)
+arbitraryBinfoMultiAddr :: (KnownNetwork n) => Network n -> Gen (BinfoMultiAddr n)
 arbitraryBinfoMultiAddr net = do
   -- on Bitcoin Cash the answer is in CashAddr or in the legacy form, which
   -- has only the addresses of Base58: those of public key and script hashes
@@ -456,7 +456,7 @@ arbitraryBinfoMultiAddr net = do
   let addrs
         | net.chain == BitcoinCash && not cashAddr =
             oneof [arbitraryPubKeyAddress, arbitraryScriptAddress]
-        | otherwise = arbitraryAddress net
+        | otherwise = arbitraryAddress
   b <- binfoBalanceOf addrs
   let addresses = [b]
   wallet <- arbitrary
@@ -465,11 +465,11 @@ arbitraryBinfoMultiAddr net = do
   recommendFee <- arbitrary
   return BinfoMultiAddr {..}
 
-arbitraryBinfoRawAddr :: Network n -> Gen (BinfoRawAddr n)
+arbitraryBinfoRawAddr :: (KnownNetwork n) => Network n -> Gen (BinfoRawAddr n)
 arbitraryBinfoRawAddr net = do
   address <-
     oneof
-      [ BinfoAddr <$> arbitraryAddress net,
+      [ BinfoAddr <$> arbitraryAddress,
         BinfoXpub <$> arbitraryXPubKey
       ]
   balance <- arbitrary
@@ -483,8 +483,8 @@ arbitraryBinfoRawAddr net = do
 instance Arbitrary BinfoShortBal where
   arbitrary = BinfoShortBal <$> arbitrary <*> arbitrary <*> arbitrary
 
-arbitraryBinfoBalance :: Network n -> Gen (BinfoBalance n)
-arbitraryBinfoBalance = binfoBalanceOf . arbitraryAddress
+arbitraryBinfoBalance :: (KnownNetwork n) => Network n -> Gen (BinfoBalance n)
+arbitraryBinfoBalance _ = binfoBalanceOf arbitraryAddress
 
 -- | 'arbitraryBinfoBalance' with addresses of the generator given.
 binfoBalanceOf :: Gen (Address n) -> Gen (BinfoBalance n)
@@ -508,7 +508,7 @@ instance Arbitrary BinfoWallet where
     sent <- arbitrary
     return BinfoWallet {..}
 
-arbitraryBinfoBlock :: Network n -> Gen (BinfoBlock n)
+arbitraryBinfoBlock :: (KnownNetwork n) => Network n -> Gen (BinfoBlock n)
 arbitraryBinfoBlock net = do
   hash <- arbitraryBlockHash
   version <- arbitrary
@@ -528,8 +528,8 @@ arbitraryBinfoBlock net = do
   txs <- small (arbitraryBinfoTx net)
   return BinfoBlock {..}
 
-arbitraryBinfoTx :: Network n -> Gen (BinfoTx n)
-arbitraryBinfoTx = binfoTxOf . arbitraryAddress
+arbitraryBinfoTx :: (KnownNetwork n) => Network n -> Gen (BinfoTx n)
+arbitraryBinfoTx _ = binfoTxOf arbitraryAddress
 
 -- | 'arbitraryBinfoTx' with addresses of the generator given.
 binfoTxOf :: Gen (Address n) -> Gen (BinfoTx n)
@@ -554,8 +554,8 @@ binfoTxOf addrs = do
   balance <- arbitrary
   return BinfoTx {..}
 
-arbitraryBinfoTxInput :: Network n -> Gen (BinfoTxInput n)
-arbitraryBinfoTxInput = binfoTxInputOf . arbitraryAddress
+arbitraryBinfoTxInput :: (KnownNetwork n) => Network n -> Gen (BinfoTxInput n)
+arbitraryBinfoTxInput _ = binfoTxInputOf arbitraryAddress
 
 -- | 'arbitraryBinfoTxInput' with addresses of the generator given.
 binfoTxInputOf :: Gen (Address n) -> Gen (BinfoTxInput n)
@@ -567,8 +567,8 @@ binfoTxInputOf addrs = do
   output <- binfoTxOutputOf addrs
   return BinfoTxInput {..}
 
-arbitraryBinfoTxOutput :: Network n -> Gen (BinfoTxOutput n)
-arbitraryBinfoTxOutput = binfoTxOutputOf . arbitraryAddress
+arbitraryBinfoTxOutput :: (KnownNetwork n) => Network n -> Gen (BinfoTxOutput n)
+arbitraryBinfoTxOutput _ = binfoTxOutputOf arbitraryAddress
 
 -- | 'arbitraryBinfoTxOutput' with addresses of the generator given.
 binfoTxOutputOf :: Gen (Address n) -> Gen (BinfoTxOutput n)
@@ -676,6 +676,6 @@ instance Arbitrary BinfoHeader where
       <*> arbitrary
       <*> arbitrary
 
-arbitraryBinfoMempool :: Network n -> Gen (BinfoMempool n)
+arbitraryBinfoMempool :: (KnownNetwork n) => Network n -> Gen (BinfoMempool n)
 arbitraryBinfoMempool net =
   BinfoMempool <$> small (arbitraryBinfoTx net)

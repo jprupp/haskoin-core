@@ -231,6 +231,7 @@ import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Keys.Extended hiding ((:|))
 import Haskoin.Crypto.Signature (hashToMsg, verifyHashSig)
 import Haskoin.Network.Common (VarInt (..))
+import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data
 import Haskoin.Script.CashToken (TokenData, splitTokenData)
 import Haskoin.Script.Common
@@ -2059,7 +2060,7 @@ xPrvSigner xprv originM =
 --   is provided, no non-witness signature may be created";
 -- * a SegWit version 0 coin known from its witness output only, when the
 --   signer wants the previous transaction ('requirePreviousTx');
--- * a SegWit version 0 coin of more than 'maxSatoshi', which Bitcoin Core
+-- * a SegWit version 0 coin of more than @maxSatoshi@, which Bitcoin Core
 --   does not sign;
 -- * a legacy coin asked to sign SIGHASH_SINGLE with no output at its
 --   index, as 'Haskoin.Transaction.Builder.makeSignature' explains, and a
@@ -2130,8 +2131,8 @@ xPrvSigner xprv originM =
 -- the size of the PSBT, and not with the number of its signatures times
 -- the size of its transaction. A legacy input is the exception: its
 -- digest hashes a copy of the whole transaction, in Bitcoin Core too.
-signPsbt :: Network n -> Signer -> Psbt n -> Either String (Psbt n)
-signPsbt net signer psbt = do
+signPsbt :: forall n. (KnownNetwork n) => Signer -> Psbt n -> Either String (Psbt n)
+signPsbt signer psbt = do
   coins <- spentOutputs psbt
   let hashes = taprootHashes tx coins
       sigHashes = txSigHashes tx
@@ -2147,10 +2148,11 @@ signPsbt net signer psbt = do
         return . fromMaybe (m, []) $
           if isTaprootCoin net coin
             then signTaproot signer hashes i m coin sighash
-            else signEcdsa net signer sigHashes i input m coin witnessOnly sighash
+            else signEcdsa signer sigHashes i input m coin witnessOnly sighash
       _ -> return (m, [])
   return $ foldr afterSignature (Psbt psbt.version tx psbt.globals (fst <$> signed) psbt.outputs) (concatMap snd signed)
   where
+    net = network :: Network n
     tx = psbt.unsignedTx
 
 -- | An input with a signature of each key that the signer holds among
@@ -2158,7 +2160,8 @@ signPsbt net signer psbt = do
 -- type used. 'Nothing' when no signature is added: the input is left as it
 -- is, for each reason that 'signPsbt' lists.
 signEcdsa ::
-  Network n ->
+  forall n.
+  (KnownNetwork n) =>
   Signer ->
   TxSigHashes n ->
   Int ->
@@ -2168,7 +2171,7 @@ signEcdsa ::
   Bool ->
   SigHash ->
   Maybe (PsbtMap, [SigHash])
-signEcdsa net signer sigHashes i input m coin witnessOnly sighash = do
+signEcdsa signer sigHashes i input m coin witnessOnly sighash = do
   spend <- inputSpend net coin m
   let witnessCoin = isSegwit spend.program
   -- BIP 174 has the signer check the scripts that the input provides
@@ -2186,10 +2189,12 @@ signEcdsa net signer sigHashes i input m coin witnessOnly sighash = do
           key.compress || not witnessCoin,
           let public = derivePublicKey key,
           Map.notMember (Key partialSigType (encodeSerial public)) m,
-          Right signature <- [makeSignatureWith net sigHashes i sigInput key]
+          Right signature <- [makeSignatureWith sigHashes i sigInput key]
         ]
   guard (not (null signatures))
   return (foldr (uncurry insertPartialSignature) m signatures, [sighash])
+  where
+    net = network :: Network n
 
 -- | The keys the signer holds among those whose hashes the script that is
 -- signed names. The signer is asked for the key of a derivation record
@@ -2517,10 +2522,10 @@ inputCoins psbt = map (fmap (\(output, witnessOnly) -> InputCoin output (not wit
 -- @analyzepsbt@), and shows a fee that no transaction pays.
 --
 -- __The coins hold no more than there is.__ The coins together must hold
--- no more than the 'maxSatoshi' of the network, as Bitcoin Core shows no
+-- no more than the @maxSatoshi@ of the network, as Bitcoin Core shows no
 -- fee beyond its @MoneyRange@. A node refuses a transaction that spends
 -- more, and the sum of such amounts does not fit the 64 bits of the
--- result. So the fee is never above 'maxSatoshi'.
+-- result. So the fee is never above @maxSatoshi@.
 --
 -- A PSBT whose outputs pay more than its coins hold has no fee.
 --
@@ -2533,8 +2538,8 @@ inputCoins psbt = map (fmap (\(output, witnessOnly) -> InputCoin output (not wit
 -- signs, and with which type, is not in the PSBT. A caller that knows it
 -- adds up the amounts of 'inputCoins'. A caller that does not attaches the
 -- previous transactions ('insertNonWitnessUtxo') and asks again.
-psbtFee :: Network n -> Psbt n -> Either String Word64
-psbtFee net psbt = do
+psbtFee :: forall n. (KnownNetwork n) => Psbt n -> Either String Word64
+psbtFee psbt = do
   forM_ (sameCoin (map (.outpoint) tx.inputs)) $ \(i, j) ->
     Left ("Inputs " <> show i <> " and " <> show j <> " spend the same coin")
   coins <- inputCoins psbt
@@ -2544,9 +2549,10 @@ psbtFee net psbt = do
   when (held > toInteger net.maxSatoshi) $
     Left ("The coins hold more than " <> show net.maxSatoshi <> " satoshi, the most that the network has")
   when (paid > held) $ Left "The outputs pay more than the coins hold"
-  -- At most 'maxSatoshi', which fits
+  -- At most @maxSatoshi@, which fits
   return (fromInteger (held - paid))
   where
+    net = network :: Network n
     tx = psbt.unsignedTx
 
 -- | The amount of the coin of an input, when the previous transaction of
@@ -2768,8 +2774,8 @@ signingInput input output sighash spend =
 -- inputs grows with the size of the PSBT, and not with its square. A
 -- legacy input is the exception: its digest hashes a copy of the whole
 -- transaction, in Bitcoin Core too.
-finalizePsbt :: Network n -> Psbt n -> Either String (Psbt n)
-finalizePsbt net psbt = do
+finalizePsbt :: forall n. (KnownNetwork n) => Psbt n -> Either String (Psbt n)
+finalizePsbt psbt = do
   coins <- spentOutputs psbt
   let hashes = taprootHashes tx coins
       sigHashes = txSigHashes tx
@@ -2785,10 +2791,11 @@ finalizePsbt net psbt = do
               -- type, also for the type 0, which no partial signature has
               | not (signaturesUse sighash m) || (sighashM == Just sigHashDefault && hasPartialSignatures m) = Nothing
               | isTaprootCoin net coin = finalTaproot hashes i m coin
-              | otherwise = finalEcdsa net sigHashes i input m coin witnessOnly sighash
+              | otherwise = finalEcdsa sigHashes i input m coin witnessOnly sighash
         return (maybe m (finalized m) finals)
   return $ Psbt psbt.version tx psbt.globals inputs psbt.outputs
   where
+    net = network :: Network n
     tx = psbt.unsignedTx
     finalized m (scriptSig, stack) =
       foldr ($) (cleared m) $
@@ -2820,8 +2827,10 @@ finalizePsbt net psbt = do
 -- partial signatures that its script takes, when they suffice and each of
 -- them verifies. 'Nothing' leaves the input as it is.
 finalEcdsa ::
-  Network n -> TxSigHashes n -> Int -> TxIn -> PsbtMap -> TxOut -> Bool -> SigHash -> Maybe (ByteString, WitnessStack)
-finalEcdsa net sigHashes i input m coin witnessOnly sighash = do
+  forall n.
+  (KnownNetwork n) =>
+  TxSigHashes n -> Int -> TxIn -> PsbtMap -> TxOut -> Bool -> SigHash -> Maybe (ByteString, WitnessStack)
+finalEcdsa sigHashes i input m coin witnessOnly sighash = do
   spend <- inputSpend net coin m
   -- A PSBT of this library carries no tokens, as in 'signEcdsa'
   guard (isNothing spend.tokens)
@@ -2831,7 +2840,7 @@ finalEcdsa net sigHashes i input m coin witnessOnly sighash = do
   guard (witnessCoin || not witnessOnly)
   used <- usedSignatures spend.naming (namedSignatures m spend.naming)
   digest <-
-    eitherToMaybe (makeSigHashWith net sigHashes i sigInput.script coin.value sigInput.tokens sighash sigInput.redeem)
+    eitherToMaybe (makeSigHashWith sigHashes i sigInput.script coin.value sigInput.tokens sighash sigInput.redeem)
   -- One digest serves every signature: all are of the sighash type, by
   -- 'signaturesUse'
   forM_ used $ \(public, bytes) -> do
@@ -2849,6 +2858,8 @@ finalEcdsa net sigHashes i input m coin witnessOnly sighash = do
     if witnessCoin
       then (pushes redeemItem, items <> witnessItem)
       else (pushes (items <> redeemItem), [])
+  where
+    net = network :: Network n
 
 -- | The signatures that a script takes, among those of the keys it names:
 -- the one of its key, or for a multisig those of its first keys that have

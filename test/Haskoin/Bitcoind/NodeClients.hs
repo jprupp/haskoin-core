@@ -45,7 +45,7 @@ import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq
 import Haskoin.Block.Common (BlockHash, headerHash, hexToBlockHash)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Transaction.Common (Tx, decodeLegacyTx, decodeTx, hexToTxHash, txHash)
 import Haskoin.Util.Helpers (decodeHex)
 import Nodes (Node (..), Where (..), rpcConfig)

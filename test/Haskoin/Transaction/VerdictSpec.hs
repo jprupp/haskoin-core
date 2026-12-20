@@ -4,6 +4,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 
 module Haskoin.Transaction.VerdictSpec (spec) where
 
@@ -39,23 +40,22 @@ txOf = either error id . runGetS deserialize . hex
 
 -- | The answer of 'judgeInputs' for a transaction whose one input spends a
 -- coin of 1,000,000 with this script.
-judged :: Network n -> ByteString -> Tx n -> [InputVerdict]
-judged net locked tx = judgeInputs net tx [Just (TxOut 1000000 locked)]
+judged :: (KnownNetwork n) => Network n -> ByteString -> Tx n -> [InputVerdict]
+judged _ locked tx = judgeInputs tx [Just (TxOut 1000000 locked)]
 
 -- | The answers of 'verifyStdTx' and of 'judgeInputs' for such a
 -- transaction. The script of the coin must be a standard output.
-verdicts :: Network n -> ByteString -> Tx n -> (Bool, [InputVerdict])
+verdicts :: (KnownNetwork n) => Network n -> ByteString -> Tx n -> (Bool, [InputVerdict])
 verdicts net locked = verdictsOf net [locked]
 
 -- | The same answers for a transaction of several inputs, which spend coins
 -- of 1,000,000 with these scripts, in order.
-verdictsOf :: Network n -> [ByteString] -> Tx n -> (Bool, [InputVerdict])
-verdictsOf net locked tx =
+verdictsOf :: (KnownNetwork n) => Network n -> [ByteString] -> Tx n -> (Bool, [InputVerdict])
+verdictsOf _ locked tx =
   ( verifyStdTx
-      net
       tx
       [(either error id (decodeSerial l), 1000000, Nothing, i.outpoint) | (l, i) <- zip locked tx.inputs],
-    judgeInputs net tx [Just (TxOut 1000000 l) | l <- locked]
+    judgeInputs tx [Just (TxOut 1000000 l) | l <- locked]
   )
 
 -- | Every signed transaction with one input in this spelling gets these
@@ -67,9 +67,9 @@ answersFor :: (KnownNetwork n) => Network n -> Spelling -> (Bool, InputVerdict, 
 answersFor net spelling expected =
   forAll (arbitraryRespelled net spelling) $ \r -> answers r === expected
   where
-    answers r = case splitAt r.index (judgeInputs net r.tx (map Just r.coins)) of
+    answers r = case splitAt r.index (judgeInputs r.tx (map Just r.coins)) of
       (before, verdict : after) ->
-        (verifyStdTx net r.tx (coinsOf r), verdict, all (== InputVerified) (before <> after))
+        (verifyStdTx r.tx (coinsOf r), verdict, all (== InputVerified) (before <> after))
       _ -> error "answersFor: no verdict for the input"
     coinsOf r =
       [(so, c.value, Nothing, i.outpoint) | (c, i) <- zip r.coins r.tx.inputs, Right so <- [decodeSerial c.script]]
@@ -154,32 +154,33 @@ spec = do
       value = 100000 :: Word64
       prev so = Just (TxOut value (encodeSerial so))
       pkhScript = either error id (encodeOutput (PayPKHash h160))
-      three net tx prevOut = do
-        judgeInputs net tx [prevOut] `shouldBe` [InputVerified]
-        judgeInputs net (tampered tx) [prevOut] `shouldBe` [InputForged]
-        judgeInputs net tx [Nothing] `shouldBe` [InputUndecided]
+      three :: (KnownNetwork n) => Network n -> Tx n -> Maybe TxOut -> Expectation
+      three _ tx prevOut = do
+        judgeInputs tx [prevOut] `shouldBe` [InputVerified]
+        judgeInputs (tampered tx) [prevOut] `shouldBe` [InputForged]
+        judgeInputs tx [Nothing] `shouldBe` [InputUndecided]
 
   describe "judgeInputs on coins of one key" $ do
     it "tells a key hash input that verifies from a forged one, and from one it cannot see" $ do
       let unsigned = spending "" []
-          sig = ecdsa k 0x01 (txSigHash btc unsigned pkhScript value 0 sigHashAll)
+          sig = ecdsa k 0x01 (txSigHash @'Btc unsigned pkhScript value 0 sigHashAll)
       three btc (spending (pushing [sig, pub]) []) (prev (PayPKHash h160))
     it "says forged of another key than the one the coin names" $ do
       let other = secret 8
           unsigned = spending "" []
-          sig = ecdsa other 0x01 (txSigHash btc unsigned pkhScript value 0 sigHashAll)
-      judgeInputs btc (spending (pushing [sig, pubBytes other]) []) [prev (PayPKHash h160)]
+          sig = ecdsa other 0x01 (txSigHash @'Btc unsigned pkhScript value 0 sigHashAll)
+      judgeInputs @'Btc (spending (pushing [sig, pubBytes other]) []) [prev (PayPKHash h160)]
         `shouldBe` [InputForged]
     -- No key hashes to the hash that the coin names but its key, so the
     -- script fails before the signature is looked at.
     it "says forged of an empty item where the key goes, pushed by OP_0" $ do
       let unsigned = spending "" []
-          sig = ecdsa k 0x01 (txSigHash btc unsigned pkhScript value 0 sigHashAll)
+          sig = ecdsa k 0x01 (txSigHash @'Btc unsigned pkhScript value 0 sigHashAll)
           inputScript = runPutS (serialize (Script [opPushData sig, OP_0]))
-      judgeInputs btc (spending inputScript []) [prev (PayPKHash h160)] `shouldBe` [InputForged]
+      judgeInputs @'Btc (spending inputScript []) [prev (PayPKHash h160)] `shouldBe` [InputForged]
     it "does the same for a witness key hash, plain and nested" $ do
       let unsigned = spending "" []
-          sig = ecdsa k 0x01 (txSigHashForkId btc unsigned pkhScript value 0 sigHashAll)
+          sig = ecdsa k 0x01 (txSigHashForkId @'Btc unsigned pkhScript value 0 sigHashAll)
           program = encodeSerial (PayWitnessPKHash h160)
       three btc (spending "" [sig, pub]) (prev (PayWitnessPKHash h160))
       three btc (spending (pushing [program]) [sig, pub]) (prev (PayScriptHash (addressHash program)))
@@ -204,14 +205,14 @@ spec = do
       -- the secret of the key with an even y, whichever of the two it is
       signed : _ <- return (rights (map signBoth [k, negated]))
       let exchanged = signed {witness = reverse signed.witness} :: Tx 'Btc
-      judgeInputs btc signed [Just out, Just out] `shouldBe` [InputVerified, InputVerified]
-      judgeInputs btc exchanged [Just out, Just out] `shouldBe` [InputForged, InputForged]
+      judgeInputs @'Btc signed [Just out, Just out] `shouldBe` [InputVerified, InputVerified]
+      judgeInputs @'Btc exchanged [Just out, Just out] `shouldBe` [InputForged, InputForged]
     it "leaves a hash type other than all, and a script, to a node" $ do
       let unsigned = spending "" []
-          none = ecdsa k 0x02 (txSigHash btc unsigned pkhScript value 0 sigHashNone)
-      judgeInputs btc (tampered (spending (pushing [none, pub]) [])) [prev (PayPKHash h160)]
+          none = ecdsa k 0x02 (txSigHash @'Btc unsigned pkhScript value 0 sigHashNone)
+      judgeInputs @'Btc (tampered (spending (pushing [none, pub]) [])) [prev (PayPKHash h160)]
         `shouldBe` [InputVerified]
-      judgeInputs btc (spending (pushing ["anything"]) []) [prev (PayScriptHash h160)]
+      judgeInputs @'Btc (spending (pushing ["anything"]) []) [prev (PayScriptHash h160)]
         `shouldBe` [InputUndecided]
 
     -- BIP 141: the input script of a witness program nested in a script
@@ -228,7 +229,7 @@ spec = do
               \882756260220368907754469222876fb2914f4dae1f697b30f7c1a2d1115ae16\
               \122e61ab444601"
           spend push = spending (hex push <> program) [sig, pub]
-          verdict tx = judgeInputs btc tx [locked]
+          verdict tx = judgeInputs @'Btc tx [locked]
       -- the push of 0x16 = 22 bytes
       verdict (spend "16") `shouldBe` [InputVerified]
       -- OP_PUSHDATA1, OP_PUSHDATA2 and OP_PUSHDATA4, with a length of 22
@@ -255,7 +256,7 @@ spec = do
               "3045022053d92d1e62bcca206dd7c77d38678770a59da63dcac8cb937fb29f2d\
               \17e7578c022100e656ae66c626cfd572a508a562747395358e980548ab709182\
               \619cad424c0e1e01"
-          verdict sig = judgeInputs btc (spending (pushing [sig, pub]) []) [locked]
+          verdict sig = judgeInputs @'Btc (spending (pushing [sig, pub]) []) [locked]
       verdict lowS `shouldBe` [InputVerified]
       verdict highS `shouldBe` [InputUndecided]
     it "leaves a hybrid key to a node" $ do
@@ -273,8 +274,8 @@ spec = do
               \95296c8b022014cc18d596e34a5832971472930ecd76a7b10457ddda46d474f6\
               \c6a9f305c7a501"
           spend = spending (pushing [sig, hybrid]) []
-      judgeInputs btc spend [locked] `shouldBe` [InputUndecided]
-      judgeInputs btc (tampered spend) [locked] `shouldBe` [InputForged]
+      judgeInputs @'Btc spend [locked] `shouldBe` [InputUndecided]
+      judgeInputs @'Btc (tampered spend) [locked] `shouldBe` [InputForged]
 
   -- BIP 141: the last item of the witness is the witness script, and
   -- "SHA256 of the witnessScript must match the 32-byte witness program" of
@@ -683,11 +684,11 @@ spec = do
         spendOfEight ("fd9c010181" <> afterBits) `shouldBe` (False, [InputVerified, InputUndecided])
     -- On Bitcoin a block may hold that push, and nodes do not relay it
     it "on Bitcoin, do not verify a key that is not pushed by the shortest push either" $ do
-      let sig = ecdsa k 0x01 (txSigHash btc (spending "" []) pkhScript value 0 sigHashAll)
+      let sig = ecdsa k 0x01 (txSigHash @'Btc (spending "" []) pkhScript value 0 sigHashAll)
           -- the key after OP_PUSHDATA1 and its length
           tx = spending (runPutS (serialize (Script [opPushData sig, OP_PUSHDATA pub OPDATA1]))) []
-      verifyStdTx btc tx [(PayPKHash h160, value, Nothing, coin)] `shouldBe` False
-      judgeInputs btc tx [prev (PayPKHash h160)] `shouldBe` [InputUndecided]
+      verifyStdTx @'Btc tx [(PayPKHash h160, value, Nothing, coin)] `shouldBe` False
+      judgeInputs @'Btc tx [prev (PayPKHash h160)] `shouldBe` [InputUndecided]
 
   -- Transactions that Bitcoin Cash Node 29.2.0 and Bitcoin Core 32.1 judged
   -- on regtest. Each has one input, signed by the key 03974d27...ce40 with a
@@ -746,7 +747,7 @@ spec = do
 
   describe "judgeInputs on Bitcoin Cash" $ do
     let unsigned = spending "" []
-        digest prefix = txSigHashCashToken bch unsigned prefix pkhScript value 0 (setForkIdFlag sigHashAll)
+        digest prefix = txSigHashCashToken @'Bch unsigned prefix pkhScript value 0 (setForkIdFlag sigHashAll)
         tokens = B.singleton 0xef <> B.replicate 32 0xaa <> B.pack [0x10, 0xfd, 0xe8, 0x03]
     it "reads a Schnorr signature" $ do
       let sig = cashSchnorr k (either error id (digest "")) <> B.singleton 0x41
@@ -759,7 +760,7 @@ spec = do
       three bch (spending (pushing [ecdsa k 0x41 (digest tokens), pub]) []) withTokens
       three bch (spending (pushing [cashSchnorr k (either error id (digest tokens)) <> "\x41", pub]) []) withTokens
       -- signed as if the coin held none: not a signature of this coin
-      judgeInputs bch (spending (pushing [ecdsa k 0x41 (digest ""), pub]) []) [withTokens]
+      judgeInputs @'Bch (spending (pushing [ecdsa k 0x41 (digest ""), pub]) []) [withTokens]
         `shouldBe` [InputForged]
 
   describe "judgeInputs on what Bitcoin Cash Node signed" $ do
@@ -787,16 +788,16 @@ spec = do
             \0376a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac00000000"
         coinbase = TxOut 5000000000 (fromJust (decodeHex "76a9145dd6bc82b5a42053b8f7802e68d296ac3578537a88ac"))
     it "verifies its Schnorr signature of a coin without tokens" $ do
-      judgeInputs bchRegTest genesis [Just coinbase] `shouldBe` [InputVerified]
-      judgeInputs bchRegTest (tampered genesis) [Just coinbase] `shouldBe` [InputForged]
+      judgeInputs @'BchRegTest genesis [Just coinbase] `shouldBe` [InputVerified]
+      judgeInputs @'BchRegTest (tampered genesis) [Just coinbase] `shouldBe` [InputForged]
     it "verifies its Schnorr signature of a coin that holds tokens" $ do
       held : _ <- return genesis.outputs
       fmap fst (splitTokenPrefix held.script) `shouldSatisfy` maybe False (not . B.null)
-      judgeInputs bchRegTest spend [Just held] `shouldBe` [InputVerified]
-      judgeInputs bchRegTest (tampered spend) [Just held] `shouldBe` [InputForged]
+      judgeInputs @'BchRegTest spend [Just held] `shouldBe` [InputVerified]
+      judgeInputs @'BchRegTest (tampered spend) [Just held] `shouldBe` [InputForged]
       -- the same coin without its tokens is another coin
       let bare = TxOut held.value (maybe held.script snd (splitTokenPrefix held.script))
-      judgeInputs bchRegTest spend [Just bare] `shouldBe` [InputForged]
+      judgeInputs @'BchRegTest spend [Just bare] `shouldBe` [InputForged]
 
   describe "judgeInputs on a multisig of Bitcoin Cash signed with Schnorr signatures" $ do
     let (k1, k2, k3) = (secret 11, secret 12, secret 13)
@@ -806,12 +807,12 @@ spec = do
         redeem = encodeSerial twoOfThree
         locked = prev (PayScriptHash (addressHash redeem))
         code = either error id (encodeOutput twoOfThree)
-        digest = either error id (txSigHashForkId bch (spending "" []) code value 0 (setForkIdFlag sigHashAll))
+        digest = either error id (txSigHashForkId @'Bch (spending "" []) code value 0 (setForkIdFlag sigHashAll))
         sign s = cashSchnorr s digest <> B.singleton 0x41
         -- the field of bits is a small number, pushed by its own opcode
         spendWith bits sigs =
           spending (runPutS (serialize (Script ([bits] <> map opPushData (sigs <> [redeem]))))) []
-        verdict tx = judgeInputs bch tx [locked]
+        verdict tx = judgeInputs @'Bch tx [locked]
     it "verifies the signatures of the keys that the bits name, in the order of the keys" $ do
       verdict (spendWith OP_5 [sign k1, sign k3]) `shouldBe` [InputVerified]
       verdict (spendWith OP_3 [sign k1, sign k2]) `shouldBe` [InputVerified]
@@ -869,23 +870,23 @@ spec = do
         (k1, k2, k3) = (secret 11, secret 12, secret 13)
         secrets = [k1, k2, k3]
         (tree, out, sign, spendWith) = multisigCoin OP_2 secrets
-        verdict tx = judgeInputs btc tx [Just out]
+        verdict tx = judgeInputs @'Btc tx [Just out]
         -- The spend of a leaf that asks for one signature of this many
         -- keys, signed by the first key: an empty item for each other key,
         -- then the signature. The answers of 'verifyStdInput' and of
         -- 'judgeInputs' for it.
-        oneOf count = (verifyStdInput btc spend [(bigCoin, value, Nothing, coin)] 0, verdictOf)
+        oneOf count = (verifyStdInput @'Btc spend [(bigCoin, value, Nothing, coin)] 0, verdictOf)
           where
             bigCoin = either error id (taprootScriptOutput bigTree)
             keys = map secret [1001 .. 1000 + count]
             (bigTree, bigOut, bigSign, bigSpend) = multisigCoin OP_1 keys
             spend = bigSpend (replicate (fromIntegral count - 1) "" <> [bigSign (secret 1001)])
-            verdictOf = judgeInputs btc spend [Just bigOut]
+            verdictOf = judgeInputs @'Btc spend [Just bigOut]
     it "verifies two signatures of three keys, with an item for each key, the last first" $ do
       verdict (spendWith [sign k3, "", sign k1]) `shouldBe` [InputVerified]
       verdict (spendWith ["", sign k2, sign k1]) `shouldBe` [InputVerified]
       let lastTwo = spendWith [sign k3, sign k2, ""]
-      verifyStdInput btc lastTwo [(either error id (taprootScriptOutput tree), value, Nothing, coin)] 0 `shouldBe` True
+      verifyStdInput @'Btc lastTwo [(either error id (taprootScriptOutput tree), value, Nothing, coin)] 0 `shouldBe` True
     it "does not verify one signature, three, a signature of another key, or one of other outputs" $ do
       verdict (spendWith ["", "", sign k1]) `shouldBe` [InputUndecided]
       verdict (spendWith [sign k3, sign k2, sign k1]) `shouldBe` [InputUndecided]
@@ -1221,8 +1222,8 @@ spec = do
           Left _ -> property True
           Right signed ->
             let prevOf i = lookup i.outpoint [(s.outpoint, TxOut s.value (encodeSerial s.script)) | s <- sigis]
-                judged' = judgeInputs net signed (map prevOf signed.inputs)
+                judged' = judgeInputs signed (map prevOf signed.inputs)
                 coins = [(s.script, s.value, s.tokens, s.outpoint) | s <- sigis]
              in counterexample (show judged') $
                   InputForged `notElem` judged'
-                    && (not (verifyStdTx net signed coins) || all (== InputVerified) judged')
+                    && (not (verifyStdTx signed coins) || all (== InputVerified) judged')

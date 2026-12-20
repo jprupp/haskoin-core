@@ -199,6 +199,7 @@ library
   other-modules:
       Haskoin.Crypto.Keys.Extended.Internal
       Haskoin.Crypto.Keys.Extended.PathIndex
+      Haskoin.Network.Internal
   hs-source-dirs:
       src
   ghc-options: -Wall -Wcompat -Wredundant-constraints

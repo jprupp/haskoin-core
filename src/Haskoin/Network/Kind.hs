@@ -47,7 +47,7 @@ data ChainFamily
   deriving (Eq, Ord, Show, Read, Enum, Bounded, Generic, NFData)
 
 -- | The networks that the library knows. Promoted, it is the kind of the
--- index of 'Haskoin.Network.Data.Network', addresses and transactions; the
+-- index of t'Haskoin.Network.Data.Network', addresses and transactions; the
 -- value of each is in "Haskoin.Network.Constants".
 data Net
   = -- | Bitcoin

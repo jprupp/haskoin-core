@@ -72,7 +72,7 @@ import Haskoin.Address (Address)
 import Haskoin.Block (BlockHash)
 import Haskoin.Crypto.Keys (XPubKey)
 import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Api.Docs (ParamText (..), explained, prose)
 import Haskoin.Store.Api.Docs.Native (heightParamDoc, limitParamDoc, notxParamDoc, offsetParamDoc)
 import Haskoin.Store.Api.Params

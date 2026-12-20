@@ -26,7 +26,7 @@ module Chains
 where
 
 import Haskoin.Network.Constants (KnownNetwork, bch, btc)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Test.QuickCheck
 
 -- | One network of each chain: Bitcoin and Bitcoin Cash. A law over a

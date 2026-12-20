@@ -119,7 +119,7 @@ import Haskoin.Address.Bech32
 import Haskoin.Address.CashAddr
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
-import Haskoin.Network.Constants (KnownNetwork (..))
+import Haskoin.Network.Constants (KnownNetwork (..), onChain)
 import Haskoin.Network.Data
 import Haskoin.Script.CashToken (hasTokenPrefix, splitTokenData)
 import Haskoin.Script.Common

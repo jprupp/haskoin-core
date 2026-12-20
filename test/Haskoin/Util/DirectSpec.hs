@@ -1,8 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ExistentialQuantification #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | "Haskoin.Util.Direct" promises that its functions give what cereal
 -- gives, only faster. The serializers of transactions, blocks, hashes and
@@ -38,7 +40,8 @@ import Data.Word (Word16, Word32, Word64, Word8)
 import Foreign.Ptr (plusPtr)
 import Haskoin.Block
 import Haskoin.Crypto
-import Haskoin.Network.Constants (bch, btc)
+import Haskoin.Network.Constants (btc)
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Transaction
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
@@ -153,8 +156,8 @@ spec = do
         Box (arbitraryTx btc),
         Box arbitraryBlockHeader,
         Box (arbitraryBlock btc),
-        Box (arbitraryAddress btc),
-        Box (arbitraryAddress bch)
+        Box (arbitraryAddress @'Btc),
+        Box (arbitraryAddress @'Bch)
       ]
   describe "Functions that write a value to hash or to measure it" $ do
     prop "encodeSerial and decodeSerial of a transaction, compiled for it" $

@@ -30,7 +30,7 @@ import Data.Text qualified as T
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Constants
-import Haskoin.Network.Data (Net (..), Network (..))
+import Haskoin.Network.Data (Net (..))
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import System.Timeout (timeout)
@@ -130,12 +130,6 @@ spec = do
     it "refuses a WIF whose payload is 34 bytes" $ do
       -- 80, the key 1, then 01 01: 54 characters, more than a WIF can have
       fromWif btc "2SaK6n3GY7WKrHRSyvhrn1k6zdzeAMmNBXH5PtXqoENrdhfi68hfwW" `shouldBe` Nothing
-      -- 00, the key 1, then 01 01: 41 characters, short enough to be read
-      fromWif zeroPrefixNet "111111111111111111111111111111113CytDaQKq" `shouldBe` Nothing
-    it "reads the WIF of a network whose prefix of a secret key is 00" $
-      -- 00, the key 1, then 01: the leading zero bytes make the text short
-      fromWif zeroPrefixNet "11111111111111111111111111111111W3xrUjb"
-        `shouldBe` Just (wrapSecKey True secKey1)
     it "refuses a WIF with white space before or after it" $ do
       -- Bitcoin Core skips white space at both ends, and this library asks
       -- the caller to trim. The uncompressed WIF of key 1 is 51 characters,
@@ -273,12 +267,6 @@ hex = fromJust . decodeHex
 -- | The secret key 1.
 secKey1 :: SecKey
 secKey1 = "0000000000000000000000000000000000000000000000000000000000000001"
-
--- | Bitcoin with the prefix 00 for a secret key, which no network of the
--- library has. The leading zero bytes of a WIF then make its text short
--- enough to pass the bound of 52 characters with a payload of 34 bytes.
-zeroPrefixNet :: Network 'Btc
-zeroPrefixNet = btc {secretPrefix = 0x00}
 
 -- | Public keys of the secret keys 1 and 2, that is G and 2G.
 pubKey1, pubKey2 :: PubKey

@@ -26,8 +26,8 @@ spec :: Spec
 spec = do
   -- each case on a random network: they differ in their address prefixes
   describe "Parameters" $ do
-    roundTrip (RoundTrip . arbitraryAddress)
-    roundTrip (RoundTrip . listOf . arbitraryAddress)
+    roundTrip (\(_ :: Network n) -> RoundTrip (arbitraryAddress @n))
+    roundTrip (\(_ :: Network n) -> RoundTrip (listOf (arbitraryAddress @n)))
     roundTrip (const (RoundTrip (arbitrary :: Gen StartParam)))
     roundTrip (const (RoundTrip (arbitrarySizedNatural :: Gen OffsetParam)))
     roundTrip (const (RoundTrip (arbitrarySizedNatural :: Gen LimitParam)))

@@ -12,6 +12,7 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
@@ -195,6 +196,7 @@ import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Crypto.Keys.Extended.Internal
 import Haskoin.Crypto.Keys.Extended.PathIndex
+import Haskoin.Network.Constants (KnownNetwork (..), onChain)
 import Haskoin.Network.Data
 import Haskoin.Script.Standard
 import Haskoin.Transaction.Taproot (TaprootOutput (..), taprootOutputKey)
@@ -677,10 +679,10 @@ deriveWitnessAddr k i = do
 -- | Derive a backwards-compatible SegWit P2SH-P2WPKH address from an extended
 -- public key and an index. 'Left' as 'deriveAddr' gives it, and on a network
 -- without SegWit, which has no such address ('xPubCompatWitnessAddr').
-deriveCompatWitnessAddr :: Network n -> XPubKey -> PathIndex -> Either String (Address n, PubKey)
-deriveCompatWitnessAddr net k i = do
+deriveCompatWitnessAddr :: (KnownNetwork n) => XPubKey -> PathIndex -> Either String (Address n, PubKey)
+deriveCompatWitnessAddr k i = do
   key <- pubSubKey k i
-  addr <- compatAddr net key
+  addr <- compatAddr key
   return (addr, key.key)
 
 -- | Derive the Taproot address of BIP 86 from an extended public key and an
@@ -695,8 +697,10 @@ deriveTaprootAddr k i = do
 
 -- | The backwards-compatible SegWit address of a key on a network, or
 -- 'Left' on a network without SegWit.
-compatAddr :: Network n -> XPubKey -> Either String (Address n)
-compatAddr net key = onChain net (Right (xPubCompatWitnessAddr key)) (Left (noSegWit net))
+compatAddr :: forall n. (KnownNetwork n) => XPubKey -> Either String (Address n)
+compatAddr key = onChain net (Right (xPubCompatWitnessAddr key)) (Left (noSegWit net))
+  where
+    net = network :: Network n
 
 -- | The error for an address of SegWit on a network without it.
 noSegWit :: Network n -> String
@@ -725,13 +729,13 @@ deriveWitnessAddrs k =
 -- list there, not an empty one, so that a caller cannot take it for a
 -- wallet without addresses.
 deriveCompatWitnessAddrs ::
-  Network n -> XPubKey -> PathIndex -> Either String [(Address n, PubKey, PathIndex)]
-deriveCompatWitnessAddrs net k start = do
+  forall n. (KnownNetwork n) => XPubKey -> PathIndex -> Either String [(Address n, PubKey, PathIndex)]
+deriveCompatWitnessAddrs k start = do
   -- Whether an address exists depends on the network, not on the key. One
   -- check on the parent key therefore covers the whole list, which stays
   -- lazy.
-  _ <- compatAddr net k
-  map (\((a, key), i) -> (a, key, i)) <$> childList k.depth (deriveCompatWitnessAddr net k) start
+  _ <- compatAddr k :: Either String (Address n)
+  map (\((a, key), i) -> (a, key, i)) <$> childList k.depth (deriveCompatWitnessAddr k) start
 
 -- | List of all Taproot addresses of BIP 86 derived from a public key, with
 -- the internal key of each, from an offset index to the last index. Fails

@@ -155,7 +155,7 @@ import Data.Text qualified as T
 import Data.Word (Word32, Word64)
 import Haskoin.Network.Bloom (maxBloomSize, maxFilterAddSize, maxHashFuncs)
 import Haskoin.Network.Constants (KnownNetwork)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Data (Network)
 import Haskoin.Store.Data
   ( Balance,
     BlockData,

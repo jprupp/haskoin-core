@@ -116,14 +116,14 @@ spec = do
           `shouldBe` Right c.sigHash
 
     it "the fully signed transaction of the vector verifies against the coins it spends" $
-      verifyStdTx btc testKeyPath.signedTx (coinsOf testKeyPath) `shouldBe` True
+      verifyStdTx @'Btc testKeyPath.signedTx (coinsOf testKeyPath) `shouldBe` True
 
     it "the fully signed transaction of the vector does not verify when a Taproot coin is given a wrong amount" $ do
       let coins =
             [ (so, if i == (0 :: Int) then v + 1 else v, t, op)
             | (i, (so, v, t, op)) <- zip [0 ..] (coinsOf testKeyPath)
             ]
-      verifyStdTx btc testKeyPath.signedTx coins `shouldBe` False
+      verifyStdTx @'Btc testKeyPath.signedTx coins `shouldBe` False
 
     it "signTx signs the Taproot inputs of the vector by their key path with the internal keys, and the result verifies" $ do
       let tx = testKeyPath.unsignedTx
@@ -153,7 +153,7 @@ spec = do
           right = SigInput coinScript 100000 Nothing outpoint sigHashDefault Nothing
           wrong = SigInput coinScript 100001 Nothing outpoint sigHashDefault Nothing
           verifies parameters =
-            (\tx -> verifyStdTx btc tx [(coinScript, 100000, Nothing, outpoint)])
+            (\tx -> verifyStdTx @'Btc tx [(coinScript, 100000, Nothing, outpoint)])
               <$> signTx (buildTx [outpoint] [(coinScript, 99000)]) parameters [secret]
       verifies [right, wrong] `shouldBe` Right True
       verifies [wrong, right] `shouldBe` Right False
@@ -563,26 +563,26 @@ spec = do
     it "verifies two key path inputs signed with ANYONECANPAY, whose sequence numbers are not 0xffffffff" $ do
       let tx = txOf anyoneCanPayTx
           script = either error id (decodeSerial (hexBytes anyoneCanPayCoin))
-      verifyStdTx btc tx [(script, 100000, Nothing, input.outpoint) | input <- tx.inputs] `shouldBe` True
+      verifyStdTx @'Btc tx [(script, 100000, Nothing, input.outpoint) | input <- tx.inputs] `shouldBe` True
     -- Bitcoin Core 32.1 mined these two spends on regtest, and does not
     -- relay a Taproot input with an annex: "bad-witness-nonstandard". The
     -- tests of 'taprootSigHash' above state the digests of their signatures.
     it "refuses the key path spend with an annex, which nodes do not relay" $ do
       let tx = txOf keyPathAnnexTx
-      verifyStdTx btc tx (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
+      verifyStdTx @'Btc tx (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
     it "refuses the script path spend of a single key leaf with an annex, which nodes do not relay" $ do
       let tx = txOf scriptPathAnnexTx
-      verifyStdTx btc tx (coinOfTx tx "5120a354b6c111a5f8339fd8ea5bc6147f8ca829029188e4d3f7622751417328be18") `shouldBe` False
+      verifyStdTx @'Btc tx (coinOfTx tx "5120a354b6c111a5f8339fd8ea5bc6147f8ca829029188e4d3f7622751417328be18") `shouldBe` False
     -- The witness holds a valid signature of the leaf key over the leaf
     -- "<key> OP_CHECKSIG", and a control block that names the same key as
     -- internal key. The coin's output key does not commit to that leaf.
     it "refuses a script path spend whose leaf the output key of the coin does not commit to" $ do
       let tx = txOf uncommittedLeafTx
-      verifyStdTx btc tx (coinOfTx tx "5120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d21") `shouldBe` False
+      verifyStdTx @'Btc tx (coinOfTx tx "5120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d21") `shouldBe` False
     it "refuses a Taproot input that has an input script" $ do
       let tx = txOf keyPathAnnexTx
           withScript = tx {C.inputs = [TxIn i.outpoint "\x51" i.sequence | i <- tx.inputs]} :: Tx 'Btc
-      verifyStdTx btc withScript (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
+      verifyStdTx @'Btc withScript (coinOfTx tx "512028066f61c28af1ecb48c7948f8b5770838eec15223c8697a8e40510c2c29ea04") `shouldBe` False
 
     -- BIP 342 defines the rules of leaf version 0xc0 only. A leaf of another
     -- version is not a Tapscript, so its key check is not something this
@@ -602,7 +602,7 @@ spec = do
               encodeTaprootWitness . ScriptPathSpend $
                 ScriptPathData {annex = Nothing, stack = [encodeTaprootSig signature], script = leafScript, extIsOdd = odd (keyParity (either error id (taprootOutputKey output))), leafVersion = version, internalKey = internal, control = [], opaqueScript = Nothing}
             let withWitness = Tx unsigned.version unsigned.inputs unsigned.outputs [witness] unsigned.locktime
-            return (verifyStdTx btc withWitness [(coinScript, 100000, Nothing, outpoint)])
+            return (verifyStdTx @'Btc withWitness [(coinScript, 100000, Nothing, outpoint)])
       spendWith 0xc0 `shouldBe` Right True
       spendWith 0xc2 `shouldBe` Right False
 
@@ -803,7 +803,7 @@ sharedHashesCostSpec =
             let empty = psbtOf unsigned
                 input = insertInputTapInternalKey internal (insertWitnessUtxo coin Map.empty)
              in Psbt empty.version empty.unsignedTx empty.globals (replicate count input) empty.outputs
-          signedPsbt = either error id (signPsbt btc (keySigner secret) psbt)
+          signedPsbt = either error id (signPsbt @'Btc (keySigner secret) psbt)
           -- Whether the work gives the answer, when it does within the
           -- limit. What the work starts from is built before the time
           -- starts.
@@ -826,22 +826,22 @@ sharedHashesCostSpec =
           `shouldReturn` Just True
 
       it "verifyStdTx verifies the signed transaction" $
-        answers (sizeOf signed) (verifyStdTx btc signed [(coinScript, 100000, Nothing, o) | o <- outpoints]) True
+        answers (sizeOf signed) (verifyStdTx @'Btc signed [(coinScript, 100000, Nothing, o) | o <- outpoints]) True
           `shouldReturn` Just True
 
       it "judgeInputs says of every input of the signed transaction that it is verified" $
-        answers (sizeOf signed) (judgeInputs btc signed (replicate count (Just coin))) (replicate count InputVerified)
+        answers (sizeOf signed) (judgeInputs @'Btc signed (replicate count (Just coin))) (replicate count InputVerified)
           `shouldReturn` Just True
 
       it "signPsbt adds a key path signature of 64 bytes to every input" $ do
         let signatureSizes = map (fmap (fmap (BS.length . encodeTaprootSig)) . tapKeySig) . (.inputs)
-            signedInputs = signatureSizes <$> signPsbt btc (keySigner secret) psbt
+            signedInputs = signatureSizes <$> signPsbt @'Btc (keySigner secret) psbt
         answers (BS.length (encodePsbt psbt)) signedInputs (Right (replicate count (Right (Just 64))))
           `shouldReturn` Just True
 
       it "finalizePsbt gives every input a final witness of one signature of 64 bytes" $ do
         let witnessSizes = map (fmap (fmap (map BS.length)) . finalScriptWitness) . (.inputs)
-            finalInputs = witnessSizes <$> finalizePsbt btc signedPsbt
+            finalInputs = witnessSizes <$> finalizePsbt @'Btc signedPsbt
         answers (BS.length (encodePsbt signedPsbt)) finalInputs (Right (replicate count (Right (Just [64]))))
           `shouldReturn` Just True
 

@@ -1,5 +1,6 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -82,7 +83,8 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Word (Word32, Word64)
 import Haskoin.Block.Common (BlockHeight)
-import Haskoin.Network.Data (Network (..))
+import Haskoin.Network.Constants (KnownNetwork (..))
+import Haskoin.Network.Data (Network)
 
 -- | The median time past of a block, given the times of the blocks up to
 -- it: the eleven of them, its own included, or all those of the chain
@@ -156,27 +158,27 @@ blockTicks net activation height = case switchOf net activation of
 
 -- | The subsidy of a block, in satoshi, from its tick and its target time
 -- ('blockTicks', 'blockInterval'): @GetBlockSubsidy@ of the specification.
--- The halvings are counted in chunks of 600 ticks, 'halvingInterval' of
+-- The halvings are counted in chunks of 600 ticks, @halvingInterval@ of
 -- them to each halving: a block is in the chunk that ends at or after its
 -- tick, so that the ten blocks of one minute of a chunk are of the same
 -- halving. Fifty coins are halved, then scaled to the target time, in that
 -- order, as the specification fixes it: a block of one minute is worth a
 -- tenth of a block of ten minutes, rounded down. Nothing after 64 halvings.
-tickSubsidy :: Network n -> Word64 -> Word32 -> Word64
-tickSubsidy net tick interval
+tickSubsidy :: forall n proxy. (KnownNetwork n) => proxy n -> Word64 -> Word32 -> Word64
+tickSubsidy _ tick interval
   | halvings >= 64 = 0
   | otherwise = (5000000000 `shiftR` fromIntegral halvings) * fromIntegral interval `div` 600
   where
     chunk = (tick + 599) `div` 600
-    halvings = chunk `div` fromIntegral net.halvingInterval
+    halvings = chunk `div` fromIntegral (network :: Network n).halvingInterval
 
 -- | The subsidy of the block at a height, in satoshi, on a chain that
 -- switched at the height given ('fasterBlocksHeight'). On a chain that has
--- not switched, and on Bitcoin, it is 50 coins halved every 'halvingInterval'
+-- not switched, and on Bitcoin, it is 50 coins halved every @halvingInterval@
 -- blocks, and nothing after 64 halvings, as @GetBlockSubsidy@ of Bitcoin Core
 -- computes it. The network decides: on one without the upgrade
 -- (@fasterBlocksTime@ is 'Nothing') the activation height given is ignored,
 -- for that network has no other subsidy.
-blockSubsidy :: Network n -> Maybe BlockHeight -> BlockHeight -> Word64
+blockSubsidy :: (KnownNetwork n) => Network n -> Maybe BlockHeight -> BlockHeight -> Word64
 blockSubsidy net activation height =
   tickSubsidy net (blockTicks net activation height) (blockInterval net activation height)

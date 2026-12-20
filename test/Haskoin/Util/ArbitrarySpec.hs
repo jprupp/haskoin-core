@@ -1,8 +1,10 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | What the generators of "Haskoin.Util.Arbitrary" make. The properties of
 -- the other specs draw their cases from these generators, and they pass as
@@ -86,7 +88,7 @@ addressSpec :: Spec
 addressSpec =
   describe "arbitraryAddress" $ do
     prop "makes each kind of address of Bitcoin, Taproot among them, and no other" $
-      makesEach 5 (addressKind <$> arbitraryAddress btc) $
+      makesEach 5 (addressKind <$> arbitraryAddress @'Btc) $
         [ "pay to key hash",
           "pay to script hash",
           "witness key hash",
@@ -95,7 +97,7 @@ addressSpec =
           "other witness program"
         ]
     prop "makes each kind of address of Bitcoin Cash, and no other" $
-      makesEach 5 (addressKind <$> arbitraryAddress bch) $
+      makesEach 5 (addressKind <$> arbitraryAddress @'Bch) $
         [ "pay to key hash",
           "pay to script hash",
           "pay to 32-byte script hash",
