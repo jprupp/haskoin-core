@@ -2,6 +2,7 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- | The helpers of "Haskoin.Util": bytes and hex, integers, lists and
 -- templates, bit conversion, JSON options, the serialization helpers and
@@ -18,21 +19,18 @@ import Data.ByteString.Builder (byteStringHex, lazyByteStringHex, toLazyByteStri
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short qualified as SBS
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial (deserialize, serialize)
 import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IntMap qualified as IntMap
 import Data.List (isInfixOf, permutations, subsequences)
 import Data.Maybe
+import Data.Persist (Persist (..), getBE, putLE, runGet, runPut)
 import Data.Sequence qualified as Seq
-import Data.Serialize qualified as S
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
-import Data.Word (Word8)
+import Data.Word (Word16, Word8)
 import Haskoin.Crypto
 import Haskoin.Network.Constants (btc)
 import Haskoin.Util
@@ -307,103 +305,116 @@ spec =
 
     describe "Serialization helpers" $ do
       it "putList and getList write a 64-bit count then the elements" $ do
-        runPutS (putList putWord8 [1, 2]) `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x02"
-        runGetS (getList getWord8) "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x02" `shouldBe` Right [1, 2]
-        runGetS (getList getWord8) "\x00\x00\x00\x00\x00\x00\x00\x00" `shouldBe` Right ([] :: [Word8])
+        runPut (putList (put @Word8) [1, 2]) `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x02"
+        runGet (getList (get @Word8)) "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x02" `shouldBe` Right [1, 2]
+        runGet (getList (get @Word8)) "\x00\x00\x00\x00\x00\x00\x00\x00" `shouldBe` Right ([] :: [Word8])
       it "getList refuses a count that does not fit an Int instead of reading an empty list" $
-        runGetS (getList getWord8) "\xff\xff\xff\xff\xff\xff\xff\xff\x41" `shouldSatisfy` isLeft
+        runGet (getList (get @Word8)) "\xff\xff\xff\xff\xff\xff\xff\xff\x41" `shouldSatisfy` isLeft
       it "putMaybe and getMaybe write a tag byte" $ do
-        runPutS (putMaybe putWord8 Nothing) `shouldBe` "\x00"
-        runPutS (putMaybe putWord8 (Just 7)) `shouldBe` "\x01\x07"
-        runGetS (getMaybe getWord8) "\x01\x07" `shouldBe` Right (Just 7)
-        runGetS (getMaybe getWord8) "\x00" `shouldBe` Right (Nothing :: Maybe Word8)
-        runGetS (getMaybe getWord8) "\x02" `shouldSatisfy` isLeft
+        runPut (putMaybe (put @Word8) Nothing) `shouldBe` "\x00"
+        runPut (putMaybe (put @Word8) (Just 7)) `shouldBe` "\x01\x07"
+        runGet (getMaybe (get @Word8)) "\x01\x07" `shouldBe` Right (Just 7)
+        runGet (getMaybe (get @Word8)) "\x00" `shouldBe` Right (Nothing :: Maybe Word8)
+        runGet (getMaybe (get @Word8)) "\x02" `shouldSatisfy` isLeft
       it "getMaybe refuses a tag byte other than 0 and 1, even with a value after it" $
-        runGetS (getMaybe getWord8) "\x02\x07"
+        runGet (getMaybe (get @Word8)) "\x02\x07"
           `shouldSatisfy` either ("Not a Maybe" `isInfixOf`) (const False)
       it "putLengthBytes and getLengthBytes write a 64-bit length then the bytes" $ do
-        runPutS (putLengthBytes "abc") `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x03\&abc"
-        runGetS getLengthBytes "\x00\x00\x00\x00\x00\x00\x00\x03\&abc" `shouldBe` Right "abc"
-        runGetS getLengthBytes "\xff\xff\xff\xff\xff\xff\xff\xff\x41" `shouldSatisfy` isLeft
-        runGetS getLengthBytes "\x00\x00\x00\x00\x00\x00\x00\x03\&ab" `shouldSatisfy` isLeft
+        runPut (putLengthBytes "abc") `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x03\&abc"
+        runGet getLengthBytes "\x00\x00\x00\x00\x00\x00\x00\x03\&abc" `shouldBe` Right "abc"
+        runGet getLengthBytes "\xff\xff\xff\xff\xff\xff\xff\xff\x41" `shouldSatisfy` isLeft
+        runGet getLengthBytes "\x00\x00\x00\x00\x00\x00\x00\x03\&ab" `shouldSatisfy` isLeft
       it "putInteger writes a 32-bit number after a zero byte, and a wider one with its sign, its length and its bytes" $ do
-        runPutS (putInteger 0) `shouldBe` "\x00\x00\x00\x00\x00"
-        runPutS (putInteger (-1)) `shouldBe` "\x00\xff\xff\xff\xff"
-        runPutS (putInteger 2147483647) `shouldBe` "\x00\x7f\xff\xff\xff"
+        runPut (putInteger 0) `shouldBe` "\x00\x00\x00\x00\x00"
+        runPut (putInteger (-1)) `shouldBe` "\x00\xff\xff\xff\xff"
+        runPut (putInteger 2147483647) `shouldBe` "\x00\x7f\xff\xff\xff"
         -- 2^31: sign 1, four bytes, little-endian
-        runPutS (putInteger 2147483648) `shouldBe` "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
+        runPut (putInteger 2147483648) `shouldBe` "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
         -- -(2^31 + 1): sign 0xff
-        runPutS (putInteger (-2147483649)) `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80"
+        runPut (putInteger (-2147483649)) `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80"
       it "putInteger writes the smallest 32-bit number, -2^31, in the short form" $
-        runPutS (putInteger (-2147483648)) `shouldBe` "\x00\x80\x00\x00\x00"
+        runPut (putInteger (-2147483648)) `shouldBe` "\x00\x80\x00\x00\x00"
       it "putInteger writes a number that is longer than a machine word" $ do
         -- 2^64: nine bytes, least significant first
-        runPutS (putInteger 18446744073709551616)
+        runPut (putInteger 18446744073709551616)
           `shouldBe` "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x09" <> B.replicate 8 0 <> "\x01"
         -- -(2^128 + 1): seventeen bytes
-        runPutS (putInteger (-340282366920938463463374607431768211457))
+        runPut (putInteger (-340282366920938463463374607431768211457))
           `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x11\x01" <> B.replicate 15 0 <> "\x01"
       it "putInteger writes a number of 700,000 bytes in well under two seconds" $ do
         -- 256^700000 - 1: the length 0x0aae60, and every byte is 0xff
         let expected = "\x01\x01\x00\x00\x00\x00\x00\x0a\xae\x60" <> B.replicate 700000 0xff
-        timeout 2000000 (evaluate (runPutS (putInteger (256 ^ (700000 :: Int) - 1)) == expected))
+        timeout 2000000 (evaluate (runPut (putInteger (256 ^ (700000 :: Int) - 1)) == expected))
           `shouldReturn` Just True
       it "getInteger reads both forms back" $ do
-        runGetS getInteger "\x00\xff\xff\xff\xff" `shouldBe` Right (-1)
-        runGetS getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80" `shouldBe` Right 2147483648
-        runGetS getInteger "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80" `shouldBe` Right (-2147483649)
+        runGet getInteger "\x00\xff\xff\xff\xff" `shouldBe` Right (-1)
+        runGet getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80" `shouldBe` Right 2147483648
+        runGet getInteger "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80" `shouldBe` Right (-2147483649)
       -- A number has one encoding, the one putInteger writes. The cases
       -- below are other ways to write a number, which getInteger refuses.
       it "getInteger refuses a tag byte other than 0 and 1" $
         -- tag 2, then sign 0, length 1 and the byte 5
-        runGetS getInteger "\x02\x00\x00\x00\x00\x00\x00\x00\x00\x01\x05"
+        runGet getInteger "\x02\x00\x00\x00\x00\x00\x00\x00\x00\x01\x05"
           `shouldSatisfy` either ("tag" `isInfixOf`) (const False)
       it "getInteger refuses a sign byte other than 0x01 and 0xff" $ do
         -- 2^31 with the sign bytes 0x00 and 0x02
-        runGetS getInteger "\x01\x00\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
+        runGet getInteger "\x01\x00\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
           `shouldSatisfy` either ("sign" `isInfixOf`) (const False)
-        runGetS getInteger "\x01\x02\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
+        runGet getInteger "\x01\x02\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
           `shouldSatisfy` either ("sign" `isInfixOf`) (const False)
       it "getInteger refuses a wide number with zero bytes at its top" $
         -- 2^31 in five bytes, little-endian, the fifth being zero
-        runGetS getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x05\x00\x00\x00\x80\x00"
+        runGet getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x05\x00\x00\x00\x80\x00"
           `shouldSatisfy` either ("shortest" `isInfixOf`) (const False)
       it "getInteger refuses the wide form of a number that fits 32 bits" $ do
         -- 5, and -2^31, which both fit the form with a zero tag
-        runGetS getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x01\x05"
+        runGet getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x01\x05"
           `shouldSatisfy` either ("shortest" `isInfixOf`) (const False)
-        runGetS getInteger "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
+        runGet getInteger "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
           `shouldSatisfy` either ("shortest" `isInfixOf`) (const False)
       it "getInteger refuses a wide number of no bytes" $
-        runGetS getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00"
+        runGet getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00"
           `shouldSatisfy` either ("shortest" `isInfixOf`) (const False)
       it "getInteger reads the smallest 32-bit number, -2^31" $
-        runGetS getInteger "\x00\x80\x00\x00\x00" `shouldBe` Right (-2147483648)
+        runGet getInteger "\x00\x80\x00\x00\x00" `shouldBe` Right (-2147483648)
       it "getInteger reads a number of 200,000 bytes in well under two seconds" $ do
         -- 256^200000 - 1: every byte is 0xff
         let input = "\x01\x01\x00\x00\x00\x00\x00\x03\x0d\x40" <> B.replicate 200000 0xff
             expected = 256 ^ (200000 :: Int) - 1 :: Integer
-        timeout 2000000 (evaluate (runGetS getInteger input == Right expected))
+        timeout 2000000 (evaluate (runGet getInteger input == Right expected))
           `shouldReturn` Just True
-      prop "getInteger . putInteger" $ \i -> runGetS getInteger (runPutS (putInteger i)) === Right (i :: Integer)
+      prop "getInteger . putInteger" $ \i -> runGet getInteger (runPut (putInteger i)) === Right (i :: Integer)
       prop "getInteger . putInteger for wide numbers" $ \(i :: Integer) (k :: Int) ->
-        let n = i * 2 ^ (abs k `mod` 256) in runGetS getInteger (runPutS (putInteger n)) === Right n
-      -- putInteger and getInteger keep the bytes of the Integer instance of
-      -- cereal, so data written with that instance still reads.
-      prop "getInteger reads what the Integer instance of cereal writes" $ \(i :: Integer) (k :: Int) ->
-        let n = i * 2 ^ (abs k `mod` 256) in runGetS getInteger (S.encode n) === Right n
-      prop "putInteger writes what the Integer instance of cereal writes" $ \(i :: Integer) (k :: Int) ->
-        let n = i * 2 ^ (abs k `mod` 256) in runPutS (putInteger n) === S.encode n
+        let n = i * 2 ^ (abs k `mod` 256) in runGet getInteger (runPut (putInteger n)) === Right n
+      -- putInteger and getInteger keep the bytes that the Integer instance
+      -- of cereal wrote, so data written with that instance still reads.
+      it "putInteger writes the bytes that the Integer instance of cereal wrote" $ do
+        runPut (putInteger 7) `shouldBe` "\x00\x00\x00\x00\x07"
+        runPut (putInteger (-1)) `shouldBe` "\x00\xff\xff\xff\xff"
+        runPut (putInteger 0x7fffffff) `shouldBe` "\x00\x7f\xff\xff\xff"
+        let wide = "\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
+        runPut (putInteger 0x80000000) `shouldBe` "\x01\x01" <> wide
+        runPut (putInteger (-0x80000001)) `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80"
+      it "getInteger reads the bytes that the Integer instance of cereal wrote" $ do
+        runGet getInteger "\x00\xff\xff\xff\xfe" `shouldBe` Right (-2)
+        let wide = "\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80"
+        runGet getInteger ("\x01\x01" <> wide) `shouldBe` Right 0x80000000
+        runGet getInteger "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x04\x01\x00\x00\x80" `shouldBe` Right (-0x80000001)
       it "putIntMap and getIntMap write the pairs in key order after their count" $ do
         let m = IntMap.fromList [(2, 20), (1, 10 :: Word8)]
-        runPutS (putIntMap (putWord8 . fromIntegral) putWord8 m) `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x02\x14"
-        runGetS (getIntMap (fromIntegral <$> getWord8) getWord8) "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x02\x14" `shouldBe` Right m
+        let bytes = "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x02\x14"
+        runPut (putIntMap (put @Word8 . fromIntegral) (put @Word8) m) `shouldBe` bytes
+        runGet (getIntMap (fromIntegral <$> get @Word8) (get @Word8)) bytes `shouldBe` Right m
       it "getIntMap refuses keys that are not in ascending order, such as a key given twice" $ do
         -- two pairs with the key 1
-        runGetS (getIntMap (fromIntegral <$> getWord8) getWord8) "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x01\x0b"
+        runGet
+          (getIntMap (fromIntegral <$> get @Word8) (get @Word8))
+          "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x0a\x01\x0b"
           `shouldSatisfy` either ("ascending" `isInfixOf`) (const False)
         -- the keys 2 then 1
-        runGetS (getIntMap (fromIntegral <$> getWord8) getWord8) "\x00\x00\x00\x00\x00\x00\x00\x02\x02\x14\x01\x0a"
+        runGet
+          (getIntMap (fromIntegral <$> get @Word8) (get @Word8))
+          "\x00\x00\x00\x00\x00\x00\x00\x02\x02\x14\x01\x0a"
           `shouldSatisfy` either ("ascending" `isInfixOf`) (const False)
 
     describe "Marshalling" $ do
@@ -422,14 +433,14 @@ spec =
           `shouldSatisfy` either ("bytes left over" `isInfixOf`) (const False)
       it "encodeSerial and decodeSerial round trip" $ do
         decodeSerial (encodeSerial public) `shouldBe` Right public
-        encodeSerial public `shouldBe` runPutS (serialize public)
+        encodeSerial public `shouldBe` runPut (put public)
         (decodeSerial "junk" :: Either String PublicKey) `shouldSatisfy` isLeft
-      it "decodeSerial refuses bytes after the value, which deserialize leaves" $ do
+      it "decodeSerial refuses bytes after the value, which get leaves" $ do
         -- the compressed public key of secret key 1, then one more byte
         let bytes = fromJust (decodeHex "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ff")
         (decodeSerial bytes :: Either String PublicKey)
           `shouldSatisfy` either ("bytes left over" `isInfixOf`) (const False)
-        fmap encodeSerial (runGetS deserialize bytes :: Either String PublicKey) `shouldBe` Right (B.init bytes)
+        fmap encodeSerial (runGet get bytes :: Either String PublicKey) `shouldBe` Right (B.init bytes)
       it "marshalJSON and unmarshalJSON round trip, and refuse what is not the value" $ do
         unmarshalJSON btc (marshalJSON btc xprv) `shouldBe` Just xprv
         (unmarshalJSON btc "\"junk\"" :: Maybe XPrvKey) `shouldBe` Nothing
@@ -440,9 +451,9 @@ spec =
         (decode "{" :: Maybe PublicKey) `shouldBe` Nothing
 
     describe "Test helpers" $ do
-      it "customCerealID tells whether a getter reads what a putter writes" $ do
-        customCerealID S.getWord8 S.putWord8 7 `shouldBe` True
-        customCerealID S.getWord16be S.putWord16le 7 `shouldBe` False
+      it "customPersistID tells whether a getter reads what a putter writes" $ do
+        customPersistID (get @Word8) (put @Word8) 7 `shouldBe` True
+        customPersistID (getBE @Word16) (putLE @Word16) 7 `shouldBe` False
       it "readTestFile reads a JSON file of the data directory" $ do
         value <- readTestFile "sig_strict.json" :: IO Value
         value `shouldSatisfy` \v -> case v of Array _ -> True; _ -> False

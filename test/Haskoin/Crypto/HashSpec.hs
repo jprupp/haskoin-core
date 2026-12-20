@@ -14,10 +14,9 @@ import Data.ByteString.Builder
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.ByteString.Short qualified as Short
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Default (def)
 import Data.Maybe (fromJust)
+import Data.Persist (Persist (..), runPut)
 import Data.String (fromString)
 import Data.String.Conversions
 import Data.Text (Text)
@@ -58,13 +57,13 @@ spec =
           forAll arbitraryHash256 . joinSplit512
       prop "from string Hash512" $
         forAll arbitraryHash512 $ \h ->
-          fromString (cs $ encodeHex $ runPutS $ serialize h) == h
+          fromString (cs $ encodeHex $ runPut $ put h) == h
       prop "from string Hash256" $
         forAll arbitraryHash256 $ \h ->
-          fromString (cs $ encodeHex $ runPutS $ serialize h) == h
+          fromString (cs $ encodeHex $ runPut $ put h) == h
       prop "from string Hash160" $
         forAll arbitraryHash160 $ \h ->
-          fromString (cs $ encodeHex $ runPutS $ serialize h) == h
+          fromString (cs $ encodeHex $ runPut $ put h) == h
     describe "Test Vectors" $ do
       it "Passes RIPEMD160 test vectors" $
         mapM_ (testVector ripemd160 (.get)) ripemd160Vectors
@@ -110,7 +109,7 @@ spec =
           forAll arbitraryBS $ \msg ->
             let tagHash = BA.convert (hashWith SHA256 tag) :: ByteString
                 viaCrypton = BA.convert (hashWith SHA256 (tagHash <> tagHash <> msg)) :: ByteString
-             in runPutS (serialize (taggedHash tag msg)) === viaCrypton
+             in runPut (put (taggedHash tag msg)) === viaCrypton
       it "split512 gives the two halves of a 512-bit hash" $
         -- SHA-512 of "" is cf83e135…d36ce9ce followed by 47d0d13c…f927da3e
         split512 (sha512 ("" :: ByteString))
@@ -142,7 +141,7 @@ spec =
 -- | Hex of the BIP340 tagged hash of a message.
 taggedHex :: ByteString -> ByteString -> Text
 taggedHex tag msg =
-  encodeHex (runPutS (serialize (taggedHash tag msg)))
+  encodeHex (runPut (put (taggedHash tag msg)))
 
 joinSplit512 :: Hash256 -> Hash256 -> Bool
 joinSplit512 a b = split512 (join512 (a, b)) == (a, b)

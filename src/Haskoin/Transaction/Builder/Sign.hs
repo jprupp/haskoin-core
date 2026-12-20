@@ -108,18 +108,6 @@ data SigInput = SigInput
 -- | The key @tokens@ is always written, @null@ for a coin without tokens,
 -- and the parser fails without it: see t'SigInput'.
 instance ToJSON SigInput where
-  toJSON (SigInput s v t o h r) =
-    object $
-      [ "pkscript" .= toJSON s,
-        "value" .= v,
-        "tokens" .= t,
-        "outpoint" .= o,
-        "sighash" .= h
-      ]
-        ++ [ "redeem" .= toJSON red
-           | red <- maybeToList r
-           ]
-
   toEncoding (SigInput s v t o h r) =
     pairs $
       mconcat
@@ -130,6 +118,8 @@ instance ToJSON SigInput where
           "sighash" `pair` toEncoding h,
           maybe mempty (pair "redeem" . toEncoding) r
         ]
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON SigInput where
   parseJSON =

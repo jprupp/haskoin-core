@@ -13,6 +13,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
@@ -154,41 +155,23 @@ import Crypto.Secp256k1
 import Data.Aeson as Aeson
   ( FromJSON,
     ToJSON (..),
-    Value (String),
     parseJSON,
     toJSON,
     withText,
   )
 import Data.Aeson.Encoding (string, text)
 import Data.Bifunctor (first)
-import Data.Binary (Binary (get, put))
 import Data.Bits (shiftL, testBit, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-  ( MonadGet
-      ( getByteString,
-        getWord32be,
-        getWord8
-      ),
-  )
-import Data.Bytes.Put
-  ( MonadPut
-      ( putByteString,
-        putWord32be,
-        putWord8
-      ),
-    runPutS,
-  )
-import Data.Bytes.Serial (Serial (..))
 import Data.Char (isDigit)
 import Data.Hashable (Hashable)
 import Data.Maybe (fromMaybe)
-import Data.Serialize (Serialize (..))
+import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString, runPut)
 import Data.String (IsString, fromString)
 import Data.String.Conversions (cs)
 import Data.Text qualified as Text
-import Data.Word (Word8)
+import Data.Word (Word32, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Address
 import Haskoin.Crypto.Hash
@@ -252,26 +235,24 @@ instance Show XPrvKey where
 
 instance Marshal (Network n) XPrvKey where
   marshalGet net = do
-    ver <- getWord32be
+    ver <- getBE @Word32
     unless (ver == net.xPrvPrefix) $
       fail "Get: Invalid version for extended private key"
-    d <- getWord8
-    p <- deserialize
-    i <- getWord32be
+    d <- get @Word8
+    p <- get
+    i <- getBE @Word32
     checkMasterFields d p i
-    XPrvKey d p i <$> deserialize <*> getPadPrvKey
+    XPrvKey d p i <$> get <*> getPadPrvKey
 
   marshalPut net k = do
-    putWord32be net.xPrvPrefix
-    putWord8 k.depth
-    serialize k.parent
-    putWord32be k.index
-    serialize $ k.chain
+    putBE @Word32 net.xPrvPrefix
+    put @Word8 k.depth
+    put k.parent
+    putBE @Word32 k.index
+    put $ k.chain
     putPadPrvKey k.key
 
 instance MarshalJSON (Network n) XPrvKey where
-  marshalValue net = Aeson.String . xPrvExport net
-
   marshalEncoding net = text . xPrvExport net
 
   unmarshalValue net =
@@ -298,22 +279,22 @@ data XPubKey = XPubKey
 
 instance Marshal (Network n) XPubKey where
   marshalGet net = do
-    ver <- getWord32be
+    ver <- getBE @Word32
     unless (ver == net.xPubPrefix) $
       fail "Get: Invalid version for extended public key"
-    d <- getWord8
-    p <- deserialize
-    i <- getWord32be
+    d <- get @Word8
+    p <- get
+    i <- getBE @Word32
     checkMasterFields d p i
-    XPubKey d p i <$> deserialize <*> getCompressedPubKey
+    XPubKey d p i <$> get <*> getCompressedPubKey
 
   marshalPut net k = do
-    putWord32be net.xPubPrefix
-    putWord8 k.depth
-    serialize k.parent
-    putWord32be k.index
-    serialize k.chain
-    serialize $ wrapPubKey True k.key
+    putBE @Word32 net.xPubPrefix
+    put @Word8 k.depth
+    put k.parent
+    putBE @Word32 k.index
+    put k.chain
+    put $ wrapPubKey True k.key
 
 instance MarshalJSON (Network n) XPubKey where
   unmarshalValue net =
@@ -322,14 +303,12 @@ instance MarshalJSON (Network n) XPubKey where
         Nothing -> fail "could not read xpub"
         Just x -> return x
 
-  marshalValue net = Aeson.String . xPubExport net
-
   marshalEncoding net = text . xPubExport net
 
 -- | Read the public key of an extended key. BIP32 serializes it in 33 bytes,
 -- the compressed form. The 65-byte form is refused, so that an extended key
 -- has one binary form of 78 bytes.
-getCompressedPubKey :: (MonadGet m) => m PubKey
+getCompressedPubKey :: Get PubKey
 getCompressedPubKey = do
   bs <- getByteString 33
   unless (B.take 1 bs `elem` [B.singleton 0x02, B.singleton 0x03]) $
@@ -341,7 +320,7 @@ getCompressedPubKey = do
 -- | A key at depth 0 is a master key. BIP32 requires its parent fingerprint
 -- and child index to be zero; test vector 5 lists keys that break this rule
 -- as invalid.
-checkMasterFields :: (MonadGet m) => Word8 -> Fingerprint -> KeyIndex -> m ()
+checkMasterFields :: Word8 -> Fingerprint -> KeyIndex -> Get ()
 checkMasterFields depth parent index =
   when (depth == 0 && (parent /= Fingerprint 0 || index /= 0)) $
     fail "Extended key at depth 0 must have a zero parent fingerprint and index"
@@ -363,7 +342,7 @@ makeXPrvKey bs
       Left "Invalid seed: its length must be between 16 and 64 bytes"
   | otherwise =
       maybe (Left "Invalid seed") (Right . XPrvKey 0 (Fingerprint 0) 0 c) $
-        decodeSecKey (runPutS (serialize p))
+        decodeSecKey (runPut (put p))
   where
     (p, c) = split512 $ hmac512 "Bitcoin seed" bs
 
@@ -402,8 +381,8 @@ prvSubKey xkey index = do
   where
     child = fromPathIndex index
     pK = (deriveXPubKey xkey).key
-    m = B.append (exportPubKey True pK) (runPutS (serialize child))
-    (a, c) = split512 $ hmac512 (runPutS $ serialize xkey.chain) m
+    m = B.append (exportPubKey True pK) (runPut (putBE @Word32 child))
+    (a, c) = split512 $ hmac512 (runPut $ put xkey.chain) m
 
 -- | Compute a public, soft child key derivation. Given a parent key /M/
 -- and a derivation index /i/, this function will compute @M\/i@.
@@ -425,8 +404,8 @@ pubSubKey xKey index = do
   return $ XPubKey depth (xPubFP xKey) child c pK
   where
     child = fromPathIndex index
-    m = B.append (exportPubKey True xKey.key) (runPutS $ serialize child)
-    (a, c) = split512 $ hmac512 (runPutS $ serialize xKey.chain) m
+    m = B.append (exportPubKey True xKey.key) (runPut $ putBE @Word32 child)
+    (a, c) = split512 $ hmac512 (runPut $ put xKey.chain) m
 
 -- | Compute a hard child key derivation. Hard derivations can only be computed
 -- for private keys. Hard derivations do not allow the parent public key to
@@ -453,8 +432,8 @@ hardSubKey xkey index = do
   return $ XPrvKey depth (xPrvFP xkey) i c k
   where
     i = hardKeyIndex index
-    m = B.append (bsPadPrvKey xkey.key) (runPutS $ serialize i)
-    (a, c) = split512 $ hmac512 (runPutS $ serialize xkey.chain) m
+    m = B.append (bsPadPrvKey xkey.key) (runPut $ putBE @Word32 i)
+    (a, c) = split512 $ hmac512 (runPut $ put xkey.chain) m
 
 -- | The error for a derivation below depth 255.
 depthError :: String
@@ -496,8 +475,8 @@ xPrvID = xPubID . deriveXPubKey
 xPubID :: XPubKey -> Hash160
 xPubID =
   ripemd160
-    . runPutS
-    . serialize
+    . runPut
+    . put
     . sha256
     . exportPubKey True
     . (.key)
@@ -517,8 +496,8 @@ fingerprintOf =
   Fingerprint
     . B.foldl' (\acc b -> acc `shiftL` 8 .|. fromIntegral b) 0
     . B.take 4
-    . runPutS
-    . serialize
+    . runPut
+    . put
 
 -- | Compute a standard P2PKH address for an extended public key.
 xPubAddr :: XPubKey -> Address n
@@ -915,53 +894,29 @@ instance Ord (DerivPathI t) where
       -- Two steps of the same kind sort by their index
       sameKind later iA iB = go $! compare iA iB <> later
 
-instance Serial DerivPath where
-  deserialize = listToPath <$> getList getWord32be
-  serialize = putList putWord32be . pathToList
+instance Persist DerivPath where
+  get = listToPath <$> getList (getBE @Word32)
+  put = putList (putBE @Word32) . pathToList
 
-instance Serialize DerivPath where
-  put = serialize
-  get = deserialize
-
-instance Binary DerivPath where
-  put = serialize
-  get = deserialize
-
-instance Serial HardPath where
-  deserialize =
+instance Persist HardPath where
+  get =
     maybe
       (fail "Could not decode hard path")
       return
       . toHard
       . listToPath
-      =<< getList getWord32be
-  serialize = putList putWord32be . pathToList
+      =<< getList (getBE @Word32)
+  put = putList (putBE @Word32) . pathToList
 
-instance Serialize HardPath where
-  put = serialize
-  get = deserialize
-
-instance Binary HardPath where
-  put = serialize
-  get = deserialize
-
-instance Serial SoftPath where
-  deserialize =
+instance Persist SoftPath where
+  get =
     maybe
       (fail "Could not decode soft path")
       return
       . toSoft
       . listToPath
-      =<< getList getWord32be
-  serialize = putList putWord32be . pathToList
-
-instance Serialize SoftPath where
-  put = serialize
-  get = deserialize
-
-instance Binary SoftPath where
-  put = serialize
-  get = deserialize
+      =<< getList (getBE @Word32)
+  put = putList (putBE @Word32) . pathToList
 
 -- | Get the child numbers of the steps of a derivation path, from the key
 -- down: each a 'KeyIndex', with the hard bit set for a hardened step. That
@@ -1148,16 +1103,16 @@ instance FromJSON SoftPath where
     _ -> mzero
 
 instance ToJSON (DerivPathI t) where
-  toJSON = Aeson.String . cs . pathToStr
   toEncoding = string . pathToStr
 
+  toJSON = encodingToValue . toEncoding
+
 instance ToJSON ParsedPath where
-  toJSON (ParsedPrv p) = Aeson.String . cs . ("m" ++) . pathToStr $ p
-  toJSON (ParsedPub p) = Aeson.String . cs . ("M" ++) . pathToStr $ p
-  toJSON (ParsedEmpty p) = Aeson.String . cs . ("" ++) . pathToStr $ p
   toEncoding (ParsedPrv p) = text . cs . ("m" ++) . pathToStr $ p
   toEncoding (ParsedPub p) = text . cs . ("M" ++) . pathToStr $ p
   toEncoding (ParsedEmpty p) = text . cs . ("" ++) . pathToStr $ p
+
+  toJSON = encodingToValue . toEncoding
 
 {- Parsing derivation paths of the form m/1/2'/3 or M/1/2'/3 -}
 
@@ -1363,9 +1318,9 @@ derivePathMSAddrs keys path m start = do
 {- Utilities for extended keys -}
 
 -- | De-serialize HDW-specific private key.
-getPadPrvKey :: (MonadGet m) => m SecKey
+getPadPrvKey :: Get SecKey
 getPadPrvKey = do
-  pad <- getWord8
+  pad <- get @Word8
   unless (pad == 0x00) $ fail "Private key must be padded with 0x00"
   bs <- getByteString 32
   case decodeSecKey bs of
@@ -1373,8 +1328,8 @@ getPadPrvKey = do
     Just x -> return x
 
 -- | Serialize HDW-specific private key.
-putPadPrvKey :: (MonadPut m) => SecKey -> m ()
-putPadPrvKey p = putWord8 0x00 >> putByteString p.get
+putPadPrvKey :: SecKey -> Put ()
+putPadPrvKey p = put @Word8 0x00 >> putByteString p.get
 
 bsPadPrvKey :: SecKey -> ByteString
-bsPadPrvKey = runPutS . putPadPrvKey
+bsPadPrvKey = runPut . putPadPrvKey

@@ -58,13 +58,12 @@ import Control.Monad (foldM, join, mfilter, unless, when)
 import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (popCount, testBit)
 import Data.ByteString qualified as B
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Serial (deserialize)
 import Data.Either (fromRight, isLeft, rights)
 import Data.List (nub, transpose, zip4)
 import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
+import Data.Persist (Persist (..), runGet)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Vector (Vector)
@@ -1221,13 +1220,13 @@ judgeInputs tx given = zipWith judge [0 ..] decoded
         -- 16 and the byte 0x81 are each pushed by an opcode of their own
         -- ('pushOpData'): the field of bits of a multisig can be any of
         -- the last two.
-        pushes = case runGetS deserialize inp of
+        pushes = case runGet get inp of
           Right (Script ops) | blockHoldsPushes net inp -> mapM pushOpData ops
           _ -> Nothing
         -- the item of an input script that is one push by its length and
         -- nothing else: the only form that a witness program nested in a
         -- script hash may take (BIP 141)
-        onlyPush = case runGetS deserialize inp of
+        onlyPush = case runGet get inp of
           Right (Script [OP_PUSHDATA d OPCODE]) -> Just d
           _ -> Nothing
         legacy sh = Sign.makeSigHashWith spent.sigHashes i so val tokens sh Nothing
@@ -1311,7 +1310,7 @@ judgeInputs tx given = zipWith judge [0 ..] decoded
 -- Bitcoin they are rules of the relay policy: a block may hold a longer
 -- push, and nodes do not relay it.
 minimalPushes :: B.ByteString -> Bool
-minimalPushes script = case runGetS deserialize script of
+minimalPushes script = case runGet get script of
   Right (Script ops) -> all isMinimalPush ops
   Left _ -> False
 

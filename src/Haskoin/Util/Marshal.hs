@@ -6,7 +6,7 @@
 -- Description : Encodings that depend on the network
 --
 -- Most types of this library are written the same way everywhere, and have
--- 'Serial', 'Data.Aeson.ToJSON' and 'Data.Aeson.FromJSON' instances. A few are
+-- 'Persist', 'Data.Aeson.ToJSON' and 'Data.Aeson.FromJSON' instances. A few are
 -- not: an extended key starts with version bytes that differ from one network
 -- to the next, an address has a prefix, and a transaction signature may carry
 -- a fork id. Those types cannot have the ordinary instances, since an instance
@@ -34,96 +34,77 @@ where
 
 import Control.Monad
 import Data.Aeson
-import Data.Aeson.Encoding
 import Data.Aeson.Types
 import Data.ByteString
 import Data.ByteString.Builder
 import Data.ByteString.Lazy qualified as Lazy
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
-import Haskoin.Util.Direct (decodeDirect, encodeDirect)
+import Data.Persist (Get, Persist (..), Put, runGet, runPut, runPutLazy)
+import Haskoin.Util.Helpers (isEmpty)
 
 -- | A binary encoding that needs a parameter, the network in every instance
--- of this library, to be written or read. It is 'Serial' with that parameter
+-- of this library, to be written or read. It is 'Persist' with that parameter
 -- added, and nothing else: an instance writes and reads the bytes an
 -- ordinary serializer would, given the network.
 --
 -- Every method takes the parameter, so a call fixes it without a
 -- functional dependency; there is none, so that one type can have an
--- instance for the network of each index, @Network n@. Use 'Serial' for a
+-- instance for the network of each index, @Network n@. Use 'Persist' for a
 -- type whose bytes are the same on every network, and this class only when
 -- they are not.
 class Marshal s a where
   -- | Write the value for the parameter given.
-  marshalPut :: (MonadPut m) => s -> a -> m ()
+  marshalPut :: s -> a -> Put ()
 
   -- | Read a value for the parameter given, from the start of the input,
   -- leaving what follows it; 'unmarshal' requires that nothing follows.
-  marshalGet :: (MonadGet m) => s -> m a
+  marshalGet :: s -> Get a
 
 -- | The bytes of a value for the parameter given, such as the 78 bytes of an
 -- extended key on a network. 'unmarshal' reads them back.
 marshal :: (Marshal s a) => s -> a -> ByteString
-marshal s = runPutS . marshalPut s
+marshal s = runPut . marshalPut s
 
 -- | Like 'marshal', as lazy bytes, for a value written into a larger lazy
 -- stream.
 marshalLazy :: (Marshal s a) => s -> a -> Lazy.ByteString
-marshalLazy s = runPutL . marshalPut s
+marshalLazy s = runPutLazy . marshalPut s
 
 -- | Read a value from bytes that hold the value and nothing else. Bytes left
 -- over after the value are an error, so that two different byte strings never
 -- read as the same value. To read a value from the start of a longer stream,
 -- run 'marshalGet' yourself.
 unmarshal :: (Marshal s a) => s -> ByteString -> Either String a
-unmarshal s = runGetS (marshalGetAll s)
+unmarshal s = runGet (marshalGetAll s)
 
 -- | Like 'unmarshal', for lazy bytes.
 unmarshalLazy :: (Marshal s a) => s -> Lazy.ByteString -> Either String a
-unmarshalLazy s = runGetS (marshalGetAll s) . Lazy.toStrict
+unmarshalLazy s = runGet (marshalGetAll s) . Lazy.toStrict
 
 -- | Read a value and require that the input ends there.
-marshalGetAll :: (Marshal s a, MonadGet m) => s -> m a
+marshalGetAll :: (Marshal s a) => s -> Get a
 marshalGetAll s = do
   result <- marshalGet s
   done <- isEmpty
   unless done $ fail "unmarshal: bytes left over after the value"
   return result
 
--- | Write a value of an ordinary 'Serial' type to bytes. It is the
+-- | Write a value of an ordinary 'Persist' type to bytes. It is the
 -- counterpart of 'marshal' for the types that need nothing to be read or
--- written, such as public keys, signatures and output scripts. The bytes
--- are those of @'runPutS' . 'serialize'@.
---
--- They are written with 'encodeDirect', into one buffer of their exact
--- length, and the function is inlined where it is called so that GHC
--- compiles the serializer of the type for that. This is the cheapest way
--- to the bytes of a small value: 'runPutS', and @encode@ of cereal, first
--- allocate a buffer of 4 kB whatever the value.
-encodeSerial :: (Serial a) => a -> ByteString
-encodeSerial x = encodeDirect (serialize x)
+-- written, such as public keys, signatures and output scripts. It is
+-- @'runPut' . 'put'@.
+encodeSerial :: (Persist a) => a -> ByteString
+encodeSerial = runPut . put
 {-# INLINE encodeSerial #-}
 
--- | Read a value of an ordinary 'Serial' type from bytes that hold the value
--- and nothing else. It is the counterpart of 'unmarshal' for the types that
--- need nothing to be read, and it keeps the same rule: bytes left over after
--- the value are an error. @'runGetS' 'deserialize'@ does not have that rule
--- and accepts a value followed by junk, so use it only to read from the start
--- of a longer stream.
---
--- The function is inlined where it is called, on purpose. A parser of this
--- library is written for any monad of the 'MonadGet' class. Called from
--- here, behind the 'Serial' dictionary of a type not yet known, it would run
--- every step through the dictionary of the monad. Inlined at a call that
--- names the type, it becomes the parser that GHC compiled for that type and
--- for the one monad used here, which is that of 'decodeDirect': it reads
--- the bytes where they are, and leaves cereal to report the error of bytes
--- that do not parse. 'Haskoin.Address.scriptToAddressBS' relies on this for
--- every script it parses.
-decodeSerial :: (Serial a) => ByteString -> Either String a
-decodeSerial = decodeDirect $ do
-  result <- deserialize
+-- | Read a value of an ordinary 'Persist' type from bytes that hold the
+-- value and nothing else. It is the counterpart of 'unmarshal' for the types
+-- that need nothing to be read, and it keeps the same rule: bytes left over
+-- after the value are an error. @'runGet' 'get'@ does not have that rule and
+-- accepts a value followed by junk, so use it only to read from the start of
+-- a longer stream.
+decodeSerial :: (Persist a) => ByteString -> Either String a
+decodeSerial = runGet $ do
+  result <- get
   done <- isEmpty
   unless done $ fail "decodeSerial: bytes left over after the value"
   return result
@@ -135,17 +116,13 @@ decodeSerial = decodeDirect $ do
 -- added; the ordinary classes cannot be given these types, as an instance
 -- has nowhere to take the network from.
 --
--- 'marshalValue' cannot fail, so a type that has no JSON form on some
+-- 'marshalEncoding' cannot fail, so a type that has no JSON form on some
 -- network does not belong here. An address has no instance: its type holds
 -- its network, so it has plain 'ToJSON' and 'FromJSON' instances.
 class MarshalJSON s a where
-  -- | The JSON value of a value for the parameter given.
-  marshalValue :: s -> a -> Value
-
-  -- | The JSON encoding of a value, written directly. The default goes
-  -- through 'marshalValue'; an instance overrides it only to be faster.
+  -- | The JSON encoding of a value for the parameter given. The JSON is
+  -- written once, here; there is no separate 'Value' writer.
   marshalEncoding :: s -> a -> Encoding
-  marshalEncoding x = value . marshalValue x
 
   -- | Read a value for the parameter given from its JSON value.
   unmarshalValue :: s -> Value -> Parser a

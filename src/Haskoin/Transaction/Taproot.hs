@@ -82,23 +82,18 @@ import Crypto.Secp256k1 hiding (sig)
 import Data.Aeson
   ( FromJSON (parseJSON),
     ToJSON (toEncoding, toJSON),
-    Value (String),
     withText,
   )
-import Data.Binary (Binary (..))
 import Data.Bits ((.&.), (.|.))
 import Data.Bool (bool)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Bytes.Get (getBytes, runGetS)
-import Data.Bytes.Put (putByteString, putWord32le, putWord64le, putWord8, runPutL, runPutS)
-import Data.Bytes.Serial (Serial (..), deserialize, serialize)
 import Data.Maybe (fromMaybe, isJust, maybeToList)
-import Data.Serialize (Serialize (..))
+import Data.Persist (Persist (..), getBytes, putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
-import Data.Word (Word32, Word8)
+import Data.Word (Word32, Word64, Word8)
 import GHC.Records (HasField (..))
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
@@ -108,7 +103,6 @@ import Haskoin.Script.SigHash
 import Haskoin.Script.Standard
 import Haskoin.Transaction.Common
 import Haskoin.Util
-import Haskoin.Util.Direct (encodeDirect)
 
 {- Keys -}
 
@@ -124,24 +118,16 @@ instance Eq XOnlyPubKey where
     where
       f = BS.take 32 . (.get)
 
-instance Serial XOnlyPubKey where
-  {-# INLINEABLE serialize #-}
-  {-# INLINEABLE deserialize #-}
-  serialize (XOnlyPubKey pk) =
+instance Persist XOnlyPubKey where
+  {-# INLINEABLE put #-}
+  {-# INLINEABLE get #-}
+  put (XOnlyPubKey pk) =
     putByteString (exportXOnlyPubKey pk)
 
-  deserialize =
+  get =
     maybe (fail "Not an x-only public key") (pure . XOnlyPubKey)
       . importXOnlyPubKey
       =<< getBytes 32
-
-instance Binary XOnlyPubKey where
-  put = serialize
-  get = deserialize
-
-instance Serialize XOnlyPubKey where
-  put = serialize
-  get = deserialize
 
 instance FromJSON XOnlyPubKey where
   -- The hex must hold the 32 bytes of the key and nothing else. A longer
@@ -152,11 +138,10 @@ instance FromJSON XOnlyPubKey where
       hex = maybe (Left "Unable to decode hex") Right . decodeHex
 
 instance ToJSON XOnlyPubKey where
-  toJSON =
-    String . encodeHex . encodeSerial
-
   toEncoding =
-    hexEncoding . runPutL . serialize
+    hexEncoding . runPutLazy . put
+
+  toJSON = encodingToValue . toEncoding
 
 -- | The parity of the y coordinate of a key: 0 when it is even, 1 when it
 -- is odd. It is the parity bit of a control block.
@@ -231,15 +216,15 @@ hashBranch hashA hashB =
 -- @hash_TapLeaf(v || compact_size(size of s) || s)@, the tagged hash of the
 -- leaf version and the script with its length as a CompactSize.
 leafHash :: TapLeafVersion -> Script -> Digest SHA256
-leafHash leafVersion = leafHashBytes leafVersion . runPutS . serialize
+leafHash leafVersion = leafHashBytes leafVersion . runPut . put
 
 -- | The tapleaf hash of a script given as its bytes, as it is in the
 -- witness of a script path spend. Use this for a script that is not a list
 -- of opcodes, which a t'Script' cannot hold.
 leafHashBytes :: TapLeafVersion -> ByteString -> Digest SHA256
 leafHashBytes leafVersion scriptBytes =
-  tapDigest "TapLeaf" . runPutS $ do
-    putWord8 leafVersion
+  tapDigest "TapLeaf" . runPut $ do
+    put @Word8 leafVersion
     putVarIntBytes scriptBytes
 
 -- | Whether BIP 341 lets every leaf of a tree be spent by its script path,
@@ -382,7 +367,7 @@ taprootCommitment internalKey merkleRoot =
 -- x-only output key of 'taprootOutputKey', which gives no key for a tree
 -- that 'checkTapTree' refuses.
 taprootScriptOutput :: TaprootOutput -> Either String ScriptOutput
-taprootScriptOutput = fmap (PayWitness 0x01 . runPutS . serialize . XOnlyPubKey) . taprootOutputKey
+taprootScriptOutput = fmap (PayWitness 0x01 . runPut . put . XOnlyPubKey) . taprootOutputKey
 
 {- Witnesses -}
 
@@ -422,7 +407,7 @@ data ScriptPathData = ScriptPathData
 -- witness: 'opaqueScript' when there is one, the serialization of @script@
 -- otherwise. The leaf hash is taken on these bytes.
 scriptPathScriptBytes :: ScriptPathData -> ByteString
-scriptPathScriptBytes d = fromMaybe (runPutS (serialize d.script)) d.opaqueScript
+scriptPathScriptBytes d = fromMaybe (runPut (put d.script)) d.opaqueScript
 
 -- | The number of nodes a control block may hold at most, the depth of the
 -- deepest leaf BIP 341 allows
@@ -473,8 +458,8 @@ viewTaprootWitness witnessStack =
       -- The script is kept as opcodes when the bytes are exactly the
       -- serialization of a list of opcodes, and as bytes otherwise, so
       -- that the leaf hash is always the hash of the witness bytes.
-      let (script, opaqueScript) = case runGetS deserialize scriptBytes of
-            Right parsed | runPutS (serialize parsed) == scriptBytes -> (parsed, Nothing)
+      let (script, opaqueScript) = case runGet get scriptBytes of
+            Right parsed | runPut (put parsed) == scriptBytes -> (parsed, Nothing)
             _ -> (Script [], Just scriptBytes)
       pure $
         ScriptPathSpend
@@ -734,11 +719,11 @@ taprootTxHashes tx spent = do
         locktime = tx.locktime,
         inputs = V.fromList (zip tx.inputs spent),
         outputs = V.fromList tx.outputs,
-        shaPrevouts = sha256 (encodeDirect (mapM_ (serialize . (.outpoint)) tx.inputs)),
-        shaAmounts = sha256 (encodeDirect (mapM_ (putWord64le . (.value.get)) spent)),
-        shaScriptPubKeys = sha256 (encodeDirect (mapM_ (putVarIntBytes . (.script)) spent)),
-        shaSequences = sha256 (encodeDirect (mapM_ (putWord32le . (.sequence.get)) tx.inputs)),
-        shaOutputs = sha256 (encodeDirect (mapM_ serialize tx.outputs))
+        shaPrevouts = sha256 (runPut (mapM_ (put . (.outpoint)) tx.inputs)),
+        shaAmounts = sha256 (runPut (mapM_ (putLE @Word64 . (.value.get)) spent)),
+        shaScriptPubKeys = sha256 (runPut (mapM_ (putVarIntBytes . (.script)) spent)),
+        shaSequences = sha256 (runPut (mapM_ (putLE @Word32 . (.sequence.get)) tx.inputs)),
+        shaOutputs = sha256 (runPut (mapM_ put tx.outputs))
       }
 
 -- | The digest of 'taprootSigHash' for one input, from the hashes that the
@@ -768,31 +753,31 @@ taprootSigHashWith hashes i sh annexM leafM = do
       else Right Nothing
   forM_ annexM $ \annex ->
     unless (isAnnex annex) $ Left "taprootSigHash: an annex starts with 0x50"
-  return . taggedHash "TapSighash" $ encodeDirect $ do
-    putWord8 0x00 -- the epoch
-    putWord8 (fromIntegral sh)
-    putWord32le hashes.version
-    putWord32le hashes.locktime.get
+  return . taggedHash "TapSighash" $ runPut $ do
+    put @Word8 0x00 -- the epoch
+    put @Word8 (fromIntegral sh)
+    putLE @Word32 hashes.version
+    putLE @Word32 hashes.locktime.get
     unless (anyoneCanPay sh) $
-      mapM_ serialize [hashes.shaPrevouts, hashes.shaAmounts, hashes.shaScriptPubKeys, hashes.shaSequences]
+      mapM_ put [hashes.shaPrevouts, hashes.shaAmounts, hashes.shaScriptPubKeys, hashes.shaSequences]
     unless (isSigHashNone sh || isSigHashSingle sh) $
-      serialize hashes.shaOutputs
-    putWord8 (bool 0 2 (isJust leafM) .|. bool 0 1 (isJust annexM))
+      put hashes.shaOutputs
+    put @Word8 (bool 0 2 (isJust leafM) .|. bool 0 1 (isJust annexM))
     if anyoneCanPay sh
       then do
-        serialize input.outpoint
-        putWord64le coin.value.get
+        put input.outpoint
+        putLE @Word64 coin.value.get
         putVarIntBytes coin.script
-        putWord32le input.sequence.get
-      else putWord32le (fromIntegral i)
+        putLE @Word32 input.sequence.get
+      else putLE @Word32 (fromIntegral i)
     forM_ annexM $ \annex ->
-      serialize $ sha256 (encodeDirect (putVarIntBytes annex))
+      put $ sha256 (runPut (putVarIntBytes annex))
     forM_ ownOutput $ \output ->
-      serialize $ sha256 (encodeSerial output)
+      put $ sha256 (encodeSerial output)
     forM_ leafM $ \(leaf, codeSeparatorPosition) -> do
       putByteString (BA.convert leaf)
-      putWord8 0x00 -- the key version
-      putWord32le codeSeparatorPosition
+      put @Word8 0x00 -- the key version
+      putLE @Word32 codeSeparatorPosition
   where
     noOutput = "taprootSigHash: SIGHASH_SINGLE without an output at the input index"
 

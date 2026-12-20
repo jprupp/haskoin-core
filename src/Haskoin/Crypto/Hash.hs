@@ -65,7 +65,6 @@ import Control.Monad (forM, forM_, guard)
 import Crypto.Hash
 import Crypto.Hash.IO (hashInternalContextSize, hashInternalFinalize, hashInternalInit, hashInternalUpdate)
 import Crypto.MAC.HMAC (HMAC, hmac)
-import Data.Binary (Binary (..))
 import Data.Bits (shiftL, (.|.))
 import Data.ByteArray (ByteArrayAccess, convert)
 import Data.ByteArray qualified as BA
@@ -74,12 +73,9 @@ import Data.ByteString qualified as B
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
 import Data.ByteString.Short qualified as Short
 import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial (Serial (..))
 import Data.Function (on)
 import Data.Hashable (Hashable)
-import Data.Serialize (Serialize (..))
+import Data.Persist (Persist (..), getBE, putBE)
 import Data.String (IsString, fromString)
 import Data.String.Conversions (cs)
 import Data.Word (Word32, Word8)
@@ -88,7 +84,6 @@ import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import GHC.Generics (Generic)
 import GHC.Records (HasField (..))
 import Haskoin.Crypto.Hash.Kernel qualified as Kernel
-import Haskoin.Util.Direct (getShortBytes, putShortBytes)
 import Haskoin.Util.Helpers
 import System.IO.Unsafe (unsafeDupablePerformIO)
 import Text.Read as R
@@ -100,18 +95,10 @@ newtype CheckSum32 = CheckSum32
   deriving (Eq, Ord, Show, Read, Generic)
   deriving newtype (Hashable, NFData)
 
-instance Serial CheckSum32 where
-  serialize (CheckSum32 c) = putWord32be c
-  {-# INLINEABLE serialize #-}
-  deserialize = CheckSum32 <$> getWord32be
-
-instance Serialize CheckSum32 where
-  put = serialize
-  get = deserialize
-
-instance Binary CheckSum32 where
-  put = serialize
-  get = deserialize
+instance Persist CheckSum32 where
+  put (CheckSum32 c) = putBE @Word32 c
+  {-# INLINEABLE put #-}
+  get = CheckSum32 <$> getBE @Word32
 
 -- | Decode a hex string that must hold exactly the given number of bytes. The
 -- text forms of the hash types use it so that a hash can never have the wrong
@@ -188,57 +175,33 @@ instance IsString Hash512 where
     where
       e = error "Could not decode hash from hex string"
 
-instance Serial Hash512 where
-  deserialize = Hash512 <$> getShortBytes 64
-  {-# INLINE deserialize #-}
-  serialize = putShortBytes . (.get)
-  {-# INLINE serialize #-}
-
-instance Serialize Hash512 where
-  put = serialize
-  get = deserialize
-
-instance Binary Hash512 where
-  put = serialize
-  get = deserialize
+instance Persist Hash512 where
+  get = Hash512 <$> getShortBytes 64
+  {-# INLINE get #-}
+  put = putShortBytes . (.get)
+  {-# INLINE put #-}
 
 instance IsString Hash256 where
   fromString = maybe e (Hash256 . toShort) . decodeHexBytes 32
     where
       e = error "Could not decode hash from hex string"
 
-instance Serial Hash256 where
-  deserialize = Hash256 <$> getShortBytes 32
-  {-# INLINE deserialize #-}
-  serialize = putShortBytes . (.get)
-  {-# INLINE serialize #-}
-
-instance Serialize Hash256 where
-  put = serialize
-  get = deserialize
-
-instance Binary Hash256 where
-  put = serialize
-  get = deserialize
+instance Persist Hash256 where
+  get = Hash256 <$> getShortBytes 32
+  {-# INLINE get #-}
+  put = putShortBytes . (.get)
+  {-# INLINE put #-}
 
 instance IsString Hash160 where
   fromString = maybe e (Hash160 . toShort) . decodeHexBytes 20
     where
       e = error "Could not decode hash from hex string"
 
-instance Serial Hash160 where
-  deserialize = Hash160 <$> getShortBytes 20
-  {-# INLINE deserialize #-}
-  serialize = putShortBytes . (.get)
-  {-# INLINE serialize #-}
-
-instance Serialize Hash160 where
-  put = serialize
-  get = deserialize
-
-instance Binary Hash160 where
-  put = serialize
-  get = deserialize
+instance Persist Hash160 where
+  get = Hash160 <$> getShortBytes 20
+  {-# INLINE get #-}
+  put = putShortBytes . (.get)
+  {-# INLINE put #-}
 
 -- | Calculate SHA512 hash.
 sha512 :: (ByteArrayAccess b) => b -> Hash512

@@ -3,6 +3,7 @@
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TypeApplications #-}
 -- The instances of 'Sig' are orphans on purpose: the type belongs to
 -- secp256k1-haskell, and the classes to other packages that it does not know.
 {-# OPTIONS_GHC -Wno-orphans #-}
@@ -37,15 +38,12 @@ import Control.Monad (unless, when)
 import Crypto.Secp256k1 hiding (sig)
 import Crypto.Secp256k1.Internal.Base (Msg (..))
 import Data.Aeson
-import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as L
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Maybe (catMaybes)
-import Data.Serialize (Serialize (..))
+import Data.Persist (Persist (..), getByteString, putByteString, runPut)
+import Data.Word (Word8)
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash
 import Haskoin.Util.Helpers
@@ -55,7 +53,7 @@ import Numeric (showHex)
 -- 'Hash256' always has the 32 bytes of a message: its constructor is not
 -- exported, and every function that makes one makes 32 bytes.
 hashToMsg :: Hash256 -> Msg
-hashToMsg = Msg . runPutS . serialize
+hashToMsg = Msg . runPut . put
 
 -- | Sign a 256-bit hash using secp256k1 elliptic curve.
 signHash :: SecKey -> Hash256 -> Sig
@@ -71,17 +69,17 @@ signHash k = signMsg k . hashToMsg
 verifyHashSig :: Hash256 -> Sig -> PubKey -> Bool
 verifyHashSig h s p = verifySig p (normalizeSig s) (hashToMsg h)
 
-instance Serial Sig where
-  {-# INLINEABLE serialize #-}
-  {-# INLINEABLE deserialize #-}
-  deserialize = do
+instance Persist Sig where
+  {-# INLINEABLE put #-}
+  {-# INLINEABLE get #-}
+  get = do
     l <- lookAhead $ do
-      t <- getWord8
+      t <- get @Word8
       -- 0x30 is DER sequence type
       unless (t == 0x30) $
         fail $
           "Bad DER identifier byte 0x" ++ showHex t ". Expecting 0x30"
-      l <- getWord8
+      l <- get @Word8
       when (l == 0x00) $ fail "Indeterminate form unsupported"
       when (l >= 0x80) $ fail "Multi-octect length not supported"
       return $ fromIntegral l
@@ -90,19 +88,12 @@ instance Serial Sig where
       Just s -> return s
       Nothing -> fail "Invalid signature"
 
-  serialize s = putByteString $ exportSig s
-
-instance Binary Sig where
-  put = serialize
-  get = deserialize
-
-instance Serialize Sig where
-  put = serialize
-  get = deserialize
+  put s = putByteString $ exportSig s
 
 instance ToJSON Sig where
-  toJSON = String . encodeHex . exportSig
   toEncoding = hexEncoding . L.fromStrict . exportSig
+
+  toJSON = encodingToValue . toEncoding
 
 instance FromJSON Sig where
   -- Decoding applies the same rules as the binary form, 'decodeStrictSig'.
@@ -208,8 +199,8 @@ verifyCashSchnorr pub sig h
     (rBytes, sBytes) = BS.splitAt 32 sig
     r = bsToInteger rBytes
     s = bsToInteger sBytes
-    digest = runPutS (serialize h)
-    e = bsToInteger (runPutS (serialize (sha256 (rBytes <> exportPubKey True pub <> digest)))) `mod` orderN
+    digest = runPut (put h)
+    e = bsToInteger (runPut (put (sha256 (rBytes <> exportPubKey True pub <> digest)))) `mod` orderN
     -- s*G, when s is not zero
     sG = derivePubKey <$> secKey (word256 s)
     -- -e*P, when e is not zero

@@ -32,9 +32,7 @@ where
 
 import Control.Monad (unless)
 import Data.ByteString (ByteString)
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (Serial (deserialize, serialize))
+import Data.Persist (Persist (..), runGet, runPut)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Network.Data
 import Haskoin.Script.Common
@@ -63,7 +61,7 @@ toWitnessStack net = \case
   P2WPKH (WitnessProgramPKH sig key) ->
     [encodeTxSig net sig, encodeSerial key]
   P2WSH (WitnessProgramSH stack scr) ->
-    stack <> [runPutS (serialize scr)]
+    stack <> [runPut (put scr)]
   EmptyWitnessProgram ->
     mempty
 
@@ -93,7 +91,7 @@ viewWitnessProgram net so witness = case so of
     pubkey <- decodePubKey keyBytes
     return . P2WPKH $ WitnessProgramPKH sig pubkey
   PayWitnessScriptHash _ | script : revStack <- reverse witness -> do
-    redeemScript <- runGetS deserialize script
+    redeemScript <- runGet get script
     return . P2WSH $ WitnessProgramSH (reverse revStack) redeemScript
   _
     | null witness -> return EmptyWitnessProgram

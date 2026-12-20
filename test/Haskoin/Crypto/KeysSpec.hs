@@ -16,14 +16,12 @@ import Data.Aeson as A
 import Data.Aeson.Lens
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Char (isAsciiLower, isAsciiUpper, toLower, toUpper)
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -61,9 +59,7 @@ spec :: Spec
 spec = do
   describe "Key pair property checks" $ do
     testIdentity $ identityTests
-    -- A private key has no cereal and no binary instance to compare with
-    -- its Serial instance, which a SerialBox asks for.
-    describe "Binary Encoding of a type with Serial alone" $
+    describe "Binary Encoding of a private key" $
       testSerial arbitraryPrivateKey
     prop "a compressed key is written in 33 bytes starting with 02 or 03, an uncompressed key in 65 bytes starting with 04" $
       forAll arbitraryKeyPair $ \(_, pub) ->
@@ -231,16 +227,18 @@ spec = do
         `shouldBe` Nothing
   describe "Binary private key" $ do
     it "is the 32 bytes of the key, then 01 for a compressed public key or 00" $ do
-      runPutS (serialize (wrapSecKey True secKey1))
+      runPut (put (wrapSecKey True secKey1))
         `shouldBe` hex "000000000000000000000000000000000000000000000000000000000000000101"
-      runPutS (serialize (wrapSecKey False secKey1))
+      runPut (put (wrapSecKey False secKey1))
         `shouldBe` hex "000000000000000000000000000000000000000000000000000000000000000100"
-      runGetS deserialize (hex "000000000000000000000000000000000000000000000000000000000000000101")
+      runGet get (hex "000000000000000000000000000000000000000000000000000000000000000101")
         `shouldBe` Right (wrapSecKey True secKey1)
     it "refuses a serialized zero key" $
-      (runGetS deserialize (B.replicate 33 0) :: Either String PrivateKey) `shouldSatisfy` isLeft
+      (runGet get (B.replicate 33 0) :: Either String PrivateKey) `shouldSatisfy` isLeft
     it "refuses the curve order n as a serialized key" $
-      (runGetS deserialize (hex "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd036414101") :: Either String PrivateKey)
+      ( runGet get (hex ("fffffffffffffffffffffffffffffffe" <> "baaedce6af48a03bbfd25e8cd036414101")) ::
+          Either String PrivateKey
+      )
         `shouldSatisfy` either ("curve order" `isInfixOf`) (const False)
   describe "Showing a private key" $ do
     -- The secret of key 1 must not appear in the text

@@ -15,12 +15,10 @@ where
 import Control.Monad
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.ByteString as B
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (deserialize, serialize)
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.Maybe (fromJust)
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.String (fromString)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -71,7 +69,7 @@ txC = TxHash (sha256 ("c" :: B.ByteString))
 readBlock :: FilePath -> IO (Block 'Btc)
 readBlock path = do
   hex <- T.strip . cs <$> B.readFile path
-  either error return $ runGetS deserialize $ fromJust $ decodeHex hex
+  either error return $ runGet get $ fromJust $ decodeHex hex
 
 displayTxHash :: Text -> TxHash
 displayTxHash = fromJust . hexToTxHash
@@ -104,7 +102,7 @@ blockHashSpec = describe "block hash" $ do
     blockHashToHex genesisHash
       `shouldBe` "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
   it "serializes a block hash in internal byte order" $
-    encodeHex (runPutS (serialize genesisHash))
+    encodeHex (runPut (put genesisHash))
       `shouldBe` "6fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d6190000000000"
   it "encodes a block hash to JSON in display order" $
     encode genesisHash
@@ -119,7 +117,7 @@ blockHashSpec = describe "block hash" $ do
 blockHeaderSpec :: Spec
 blockHeaderSpec = describe "block header" $ do
   it "serializes the genesis header" $
-    encodeHex (runPutS (serialize btc.genesisHeader))
+    encodeHex (runPut (put btc.genesisHeader))
       `shouldBe` "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c"
   it "encodes the genesis header to JSON like the getblockheader RPC" $
     toJSON btc.genesisHeader `shouldBe` genesisHeaderJson
@@ -166,13 +164,13 @@ serializationLimitSpec :: Spec
 serializationLimitSpec = describe "serialization limits" $ do
   it "refuses a block whose transaction count wraps around" $
     -- count 0xffffffffffffffff would become -1 as an Int and read as no transactions
-    (runGetS deserialize (genesisHeaderBytes <> B.pack (0xff : replicate 8 0xff)) :: Either String (Block 'Btc))
+    (runGet get (genesisHeaderBytes <> B.pack (0xff : replicate 8 0xff)) :: Either String (Block 'Btc))
       `shouldSatisfy` isLeft
   it "reads a block with no transactions when the count is zero" $
-    (runGetS deserialize (genesisHeaderBytes <> B.pack [0]) :: Either String (Block 'Btc))
+    (runGet get (genesisHeaderBytes <> B.pack [0]) :: Either String (Block 'Btc))
       `shouldBe` Right (Block btc.genesisHeader [])
   where
-    genesisHeaderBytes = runPutS (serialize btc.genesisHeader)
+    genesisHeaderBytes = runPut (put btc.genesisHeader)
 
 genesisSpec :: Spec
 genesisSpec = describe "genesis blocks" $ do
@@ -185,10 +183,10 @@ genesisSpec = describe "genesis blocks" $ do
   it "has the genesis block of testnet4 on the Bitcoin Cash chipnet, which forked from it" $
     headerHash bchChip.genesisHeader `shouldBe` headerHash bchTest4.genesisHeader
   it "serializes the mainnet coinbase" $
-    encodeHex (runPutS (serialize (mainnetGenesisTx @'Btc)))
+    encodeHex (runPut (put (mainnetGenesisTx @'Btc)))
       `shouldBe` "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac00000000"
   it "serializes the testnet4 coinbase" $
-    encodeHex (runPutS (serialize (testnet4GenesisTx @'BtcTest4)))
+    encodeHex (runPut (put (testnet4GenesisTx @'BtcTest4)))
       `shouldBe` "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff5504ffff001d01044c4c30332f4d61792f323032342030303030303030303030303030303030303030303165626435386332343439373062336161396437383362623030313031316662653865613865393865303065ffffffff0100f2052a010000002321000000000000000000000000000000000000000000000000000000000000000000ac00000000"
   it "hashes the testnet4 coinbase to its merkle root" $
     txHashToHex (txHash (testnet4GenesisTx @'BtcTest4))
@@ -222,14 +220,14 @@ referenceMerkleRoot = go False
     parents (a : b : rest) = hashPair a b : parents rest
     parents [a] = [hashPair a a]
     parents [] = []
-    hashPair a b = doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
+    hashPair a b = doubleSHA256 (runPut (put a) <> runPut (put b))
 
 merkleSpec :: Spec
 merkleSpec = describe "merkle trees" $ do
   it "merkle root test vectors" $ mapM_ runMerkleVector merkleVectors
   prop "hashes a pair as the double SHA-256 of their bytes" $
     forAll ((,) <$> arbitraryHash256 <*> arbitraryHash256) $ \(a, b) ->
-      doubleSHA256Pair a b `shouldBe` doubleSHA256 (runPutS (serialize a) <> runPutS (serialize b))
+      doubleSHA256Pair a b `shouldBe` doubleSHA256 (runPut (put a) <> runPut (put b))
   prop "computes the root and the mutation of a tree level by level" $
     -- leaves drawn from a few hashes, so that equal siblings are common
     forAll (sized $ \n -> choose (1, n + 1) >>= \k -> vectorOf k (elements (take 3 merkleLeaves))) $ \leaves ->

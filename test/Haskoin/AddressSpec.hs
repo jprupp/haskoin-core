@@ -17,13 +17,11 @@ import Data.Aeson (Value (Null, String), encode, toJSON)
 import Data.Aeson.Types (parseJSON, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get (runGetS)
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (deserialize, serialize)
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, isJust)
+import Data.Persist (Persist (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word8)
@@ -543,7 +541,7 @@ spec = do
         assertEqual (T.unpack hex) (Right a) (scriptAddrOn net (fromJust (decodeHex hex)))
     it "scriptToAddress works on the script AST" $
       ( scriptASTAddrOn btc
-          =<< runGetS deserialize (fromJust (decodeHex ("76a91476a04053bda0a88bda5177b8" <> "6a15c3b29f55987388ac")))
+          =<< runGet get (fromJust (decodeHex ("76a91476a04053bda0a88bda5177b8" <> "6a15c3b29f55987388ac")))
       )
         `shouldBe` Right p2pkh
     it "has no address for a pay-to-public-key script" $
@@ -670,7 +668,7 @@ spec = do
       -- 51 21 <key of private key 1> 51 ae. Its HASH160 is
       -- 83eebb7d79aa1d388e3b0ac65b98ac580c4da01a (Python, hashlib).
       let script = fromJust (decodeHex "00002551210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179851ae")
-      (toText btc =<< inputAddress =<< eitherToMaybe (decodeInput btc =<< runGetS deserialize script))
+      (toText btc =<< inputAddress =<< eitherToMaybe (decodeInput btc =<< runGet get script))
         `shouldBe` Just "3DicS6C8JZm59RsrgXr56iVHzYdQngiehV"
     it "gives no address for a P2SH input whose redeem script pushes its key with OP_PUSHDATA1" $ do
       -- The redeem script 51 4c 21 <key> 51 ae hashes to
@@ -678,7 +676,7 @@ spec = do
       -- 3BUbubs2pJzko1Xg5KBVDpoRa7V3kRAsVP. Written back in the form of this
       -- library it would hash to 3DicS6C8…, an address that held no coin.
       let script = fromJust (decodeHex "000026514c210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179851ae")
-      (inputAddress =<< eitherToMaybe (decodeInput btc =<< runGetS deserialize script))
+      (inputAddress =<< eitherToMaybe (decodeInput btc =<< runGet get script))
         `shouldBe` Nothing
     it "has no address for a redeem script that is too long to be pushed" $
       inputAddress (ScriptHashInput (SpendMulSig [TxSignatureEmpty]) (multisigOf 16))
@@ -694,13 +692,13 @@ spec = do
       inputAddress (RegularInput (SpendMulSig [TxSignatureEmpty])) `shouldBe` Nothing
   describe "Binary serialization" $ do
     it "writes a P2PKH address as a type byte and the hash" $
-      encodeHex (runPutS (serialize (p2pkh @'Btc)))
+      encodeHex (runPut (put (p2pkh @'Btc)))
         `shouldBe` "0076a04053bda0a88bda5177b86a15c3b29f559873"
     it "writes a Taproot address as a type byte, the version and the sized program" $
-      encodeHex (runPutS (serialize (p2tr @'Btc)))
+      encodeHex (runPut (put (p2tr @'Btc)))
         `shouldBe` "0401" <> "0000000000000020" <> "1863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"
     it "writes a token-aware address as a type byte, the CashAddr type and the sized hash" $
-      encodeHex (runPutS (serialize (tokenP2pkh @'Bch)))
+      encodeHex (runPut (put (tokenP2pkh @'Bch)))
         `shouldBe` "0602" <> "0000000000000014" <> "76a04053bda0a88bda5177b86a15c3b29f559873"
     it "rejects an unknown type byte" $
       deserializeAddress @'Btc "0776a04053bda0a88bda5177b86a15c3b29f559873" `shouldSatisfy` isLeft
@@ -711,10 +709,10 @@ spec = do
     it "rejects a declared length above the longest payload before reading the payload" $ do
       -- 41 for a witness program, whose longest is 40
       deserializeAddress @'Btc ("0401" <> "0000000000000029" <> T.replicate 41 "01")
-        `shouldBe` Left "Failed reading: Address payload too long\nEmpty call stack\n"
+        `shouldSatisfy` either (isInfixOf "Failed reading: Address payload too long") (const False)
       -- 65 for a CashAddr hash, whose longest is 64
       deserializeAddress @'Bch ("0600" <> "0000000000000041" <> T.replicate 65 "01")
-        `shouldBe` Left "Failed reading: Address payload too long\nEmpty call stack\n"
+        `shouldSatisfy` either (isInfixOf "Failed reading: Address payload too long") (const False)
     it "rejects a sized payload whose length does not fit in memory" $
       deserializeAddress @'Btc ("0401" <> "ffffffffffffffff" <> "0102") `shouldSatisfy` isLeft
     it "reads a version 0 witness program as the P2WPKH constructor" $
@@ -922,7 +920,7 @@ p2pkScript :: Text
 p2pkScript = "210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ac"
 
 deserializeAddress :: (KnownNetwork n) => Text -> Either String (Address n)
-deserializeAddress = runGetS deserialize . fromJust . decodeHex
+deserializeAddress = runGet get . fromJust . decodeHex
 
 {- Vectors -}
 

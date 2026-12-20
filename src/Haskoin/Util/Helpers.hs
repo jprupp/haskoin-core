@@ -3,6 +3,9 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE MagicHash #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeOperators #-}
 
 -- |
 -- Module      : Haskoin.Util.Helpers
@@ -57,10 +60,18 @@ module Haskoin.Util.Helpers
     getInteger,
     getIntMap,
     putIntMap,
+    isEmpty,
+    encodingToValue,
+    lookAhead,
+    tryGet,
+    getShortBytes,
+    putShortBytes,
   )
 where
 
+import Control.Exception (catch)
 import Control.Monad
+import Data.Aeson (Value, eitherDecode)
 import Data.Aeson.Encoding
 import Data.Bits
 import Data.ByteString (ByteString)
@@ -72,12 +83,24 @@ import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as LB
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
+import Data.ByteString.Short.Internal qualified as SBI
 import Data.ByteString.Unsafe qualified as BU
-import Data.Bytes.Get
-import Data.Bytes.Put
 import Data.Int
 import Data.IntMap (IntMap)
 import Data.IntMap qualified as IntMap
+import Data.Persist
+  ( Get,
+    Persist (..),
+    Put,
+    getBE,
+    getByteString,
+    getBytes,
+    grow,
+    putBE,
+    putByteString,
+    remaining,
+  )
+import Data.Persist.Internal (Get (..), GetException, Put (..), (:!:) (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Array qualified as TA
@@ -499,24 +522,23 @@ convertBits pad frombits tobits i
 -- | Write a signed 32-bit number as four bytes, two's complement, most
 -- significant first, for the short form of 'putInteger'. 'getInt32be' reads
 -- it back.
-putInt32be :: (MonadPut m) => Int32 -> m ()
+putInt32be :: Int32 -> Put ()
 putInt32be n
-  | n < 0 = putWord32be (complement (fromIntegral (abs n)) + 1)
-  | otherwise = putWord32be (fromIntegral (abs n))
+  | n < 0 = putBE @Word32 (complement (fromIntegral (abs n)) + 1)
+  | otherwise = putBE @Word32 (fromIntegral (abs n))
 {-# INLINEABLE putInt32be #-}
 
 -- | Read what 'putInt32be' wrote: four bytes, two's complement, most
 -- significant first.
-getInt32be :: (MonadGet m) => m Int32
+getInt32be :: Get Int32
 getInt32be = do
-  n <- getWord32be
+  n <- getBE @Word32
   if testBit n 31
     then return (negate (complement (fromIntegral n) + 1))
     else return (fromIntegral n)
 {-# INLINEABLE getInt32be #-}
 
--- | Write an 'Integer' of any size, in the encoding of the @Integer@
--- instance of cereal:
+-- | Write an 'Integer' of any size, in a form of its own:
 --
 -- * a number that fits 32 bits is the byte 0x00, then its four bytes in
 --   two's complement, most significant first
@@ -525,14 +547,14 @@ getInt32be = do
 --   its absolute value, least significant first and as few as hold it
 --
 -- 'getInteger' reads it back, and refuses any other way to write a number.
-putInteger :: (MonadPut m) => Integer -> m ()
+putInteger :: Integer -> Put ()
 putInteger n
   | n >= lo && n <= hi = do
-      putWord8 0x00
+      put @Word8 0x00
       putInt32be (fromIntegral n)
   | otherwise = do
-      putWord8 0x01
-      putWord8 (fromIntegral (signum n))
+      put @Word8 0x01
+      put @Word8 (fromIntegral (signum n))
       putLengthBytes (B.reverse (integerToBS (integerToNatural n)))
   where
     lo = fromIntegral (minBound :: Int32)
@@ -550,13 +572,13 @@ putInteger n
 -- The bytes are read in one piece and turned into a number by
 -- 'bsToInteger', in close to linear time, so a long number cannot stall the
 -- reader.
-getInteger :: (MonadGet m) => m Integer
+getInteger :: Get Integer
 getInteger =
-  getWord8 >>= \case
+  get @Word8 >>= \case
     0x00 -> fromIntegral <$> getInt32be
     0x01 -> do
       sign <-
-        getWord8 >>= \case
+        get @Word8 >>= \case
           0x01 -> return 1
           0xff -> return (-1)
           _ -> fail "getInteger: the sign byte is not 0x01 or 0xff"
@@ -573,16 +595,16 @@ getInteger =
 
 -- | Write a value that may be absent: the byte 0x00 for 'Nothing', and the
 -- byte 0x01 then the value for 'Just'.
-putMaybe :: (MonadPut m) => (a -> m ()) -> Maybe a -> m ()
-putMaybe _ Nothing = putWord8 0x00
-putMaybe f (Just x) = putWord8 0x01 >> f x
+putMaybe :: (a -> Put ()) -> Maybe a -> Put ()
+putMaybe _ Nothing = put @Word8 0x00
+putMaybe f (Just x) = put @Word8 0x01 >> f x
 {-# INLINEABLE putMaybe #-}
 
 -- | Read what 'putMaybe' wrote. A tag byte other than 0x00 and 0x01 is
 -- refused, whatever follows it, so that a value has one encoding.
-getMaybe :: (MonadGet m) => m a -> m (Maybe a)
+getMaybe :: Get a -> Get (Maybe a)
 getMaybe f =
-  getWord8 >>= \case
+  get @Word8 >>= \case
     0x00 -> return Nothing
     0x01 -> Just <$> f
     _ -> fail "Not a Maybe"
@@ -592,23 +614,23 @@ getMaybe f =
 -- form of the storage encodings of this library and of haskoin-store, not of
 -- the Bitcoin protocol, which counts with a t'Haskoin.Network.Common.VarInt'.
 -- 'getLengthBytes' reads it back.
-putLengthBytes :: (MonadPut m) => ByteString -> m ()
+putLengthBytes :: ByteString -> Put ()
 putLengthBytes bs = do
-  putWord64be (fromIntegral (B.length bs))
+  putBE @Word64 (fromIntegral (B.length bs))
   putByteString bs
 {-# INLINEABLE putLengthBytes #-}
 
 -- | Read what 'putLengthBytes' wrote. A count that does not fit an 'Int' fails
 -- the parse (@getCount@).
-getLengthBytes :: (MonadGet m) => m ByteString
+getLengthBytes :: Get ByteString
 getLengthBytes = getByteString =<< getCount
 {-# INLINEABLE getLengthBytes #-}
 
 -- | A 64-bit count that must fit an 'Int'. A larger one fails the parse
 -- instead of wrapping around to a negative number.
-getCount :: (MonadGet m) => m Int
+getCount :: Get Int
 getCount = do
-  n <- getWord64be
+  n <- getBE @Word64
   when (n > fromIntegral (maxBound :: Int)) $
     fail ("Count too large: " <> show n)
   return (fromIntegral n)
@@ -617,7 +639,7 @@ getCount = do
 -- | Read a map as a count and that many pairs of key and element. The keys
 -- must come in ascending order, each one once, which is how 'putIntMap'
 -- writes them. A key given twice is refused.
-getIntMap :: (MonadGet m) => m Int -> m a -> m (IntMap a)
+getIntMap :: Get Int -> Get a -> Get (IntMap a)
 getIntMap i m = do
   entries <- getList (getTwo i m)
   let keys = map fst entries
@@ -629,18 +651,18 @@ getIntMap i m = do
 -- | Write a map as a 64-bit count and its pairs in ascending order of key,
 -- each key with the first function and each element with the second, the
 -- only order that 'getIntMap' accepts.
-putIntMap :: (MonadPut m) => (Int -> m ()) -> (a -> m ()) -> IntMap a -> m ()
+putIntMap :: (Int -> Put ()) -> (a -> Put ()) -> IntMap a -> Put ()
 putIntMap f g = putList (putTwo f g) . IntMap.toAscList
 {-# INLINEABLE putIntMap #-}
 
 -- | Write a pair, the first element with the first function and the second
 -- with the second. 'getTwo' reads it back.
-putTwo :: (MonadPut m) => (a -> m ()) -> (b -> m ()) -> (a, b) -> m ()
+putTwo :: (a -> Put ()) -> (b -> Put ()) -> (a, b) -> Put ()
 putTwo f g (x, y) = f x >> g y
 {-# INLINEABLE putTwo #-}
 
 -- | Read a pair that 'putTwo' wrote: the first element, then the second.
-getTwo :: (MonadGet m) => m a -> m b -> m (a, b)
+getTwo :: Get a -> Get b -> Get (a, b)
 getTwo f g = (,) <$> f <*> g
 {-# INLINEABLE getTwo #-}
 
@@ -648,19 +670,77 @@ getTwo f g = (,) <$> f <*> g
 -- function given. This is the list of the storage encodings of this library,
 -- such as a derivation path; the Bitcoin protocol counts a list with a
 -- t'Haskoin.Network.Common.VarInt' instead. 'getList' reads it back.
-putList :: (MonadPut m) => (a -> m ()) -> [a] -> m ()
+putList :: (a -> Put ()) -> [a] -> Put ()
 putList f ls = do
-  putWord64be (fromIntegral (length ls))
+  putBE @Word64 (fromIntegral (length ls))
   mapM_ f ls
 {-# INLINEABLE putList #-}
 
 -- | Read what 'putList' wrote. A count that does not fit an 'Int' fails the
 -- parse (@getCount@), and so does a count of more elements than the input
 -- holds.
-getList :: (MonadGet m) => m a -> m [a]
+getList :: Get a -> Get [a]
 getList f = do
   l <- getCount
   replicateM l f
 {-# INLINEABLE getList #-}
 
+-- | Whether the input is used up. A reader that must consume all of its
+-- input asks it after the value, as 'Haskoin.Util.Marshal.decodeSerial' does.
+isEmpty :: Get Bool
+isEmpty = (== 0) <$> remaining
+{-# INLINE isEmpty #-}
+
+-- | Run a reader and give back what it read, leaving the position where it
+-- was, so that the bytes are read again after it. A reader that fails fails
+-- the whole parse. It looks at a tag to choose how to read what follows.
+lookAhead :: Get a -> Get a
+lookAhead (Get reader) = Get $ \env start -> do
+  _ :!: result <- reader env start
+  pure $! start :!: result
+{-# INLINE lookAhead #-}
+
+-- | Run a reader, and if it fails go back to where it started and give
+-- 'Nothing'. persist has no 'Control.Applicative.Alternative' for t'Get', so
+-- this is how a reader tries one reading and then another.
+tryGet :: forall a. Get a -> Get (Maybe a)
+tryGet (Get reader) = Get $ \env start ->
+  ( do
+      end :!: result <- reader env start
+      pure $! end :!: Just result
+  )
+    `catch` failed start
+  where
+    failed :: Ptr Word8 -> GetException -> IO (Ptr Word8 :!: Maybe a)
+    failed start _ = pure $! start :!: Nothing
+{-# INLINE tryGet #-}
+
+-- | Read the given number of bytes as a short byte string, which is how the
+-- hashes of this library hold their bytes. The bytes are copied once.
+getShortBytes :: Int -> Get ShortByteString
+getShortBytes n = SBS.toShort <$> getBytes n
+{-# INLINE getShortBytes #-}
+
+-- | Write the bytes of a short byte string, as they are, with no count in
+-- front: the counterpart of 'getShortBytes'.
+putShortBytes :: ShortByteString -> Put ()
+putShortBytes bytes = do
+  grow n
+  Put $ \_ p -> do
+    SBI.copyToPtr bytes 0 p n
+    pure $! p `plusPtr` n :!: ()
+  where
+    n = SBS.length bytes
+{-# INLINE putShortBytes #-}
+
 --
+
+-- | The JSON value of an encoding, read back from the text it writes. A
+-- 'Data.Aeson.ToJSON' instance writes its JSON once, in 'Data.Aeson.toEncoding',
+-- and defines @toJSON = encodingToValue . toEncoding@. The encoding of a
+-- library type is always valid JSON, so a failure to read it back is a bug
+-- in the instance, and it is an 'error' that says so.
+encodingToValue :: Encoding -> Value
+encodingToValue enc = case eitherDecode (encodingToLazyByteString enc) of
+  Left e -> error ("encodingToValue: the encoding is not valid JSON: " ++ e)
+  Right v -> v

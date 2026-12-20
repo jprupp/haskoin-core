@@ -27,12 +27,10 @@ import Data.ByteArray (convert)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (serialize)
 import Data.List (isPrefixOf, isSuffixOf)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe, isJust, listToMaybe, mapMaybe)
-import Data.Serialize qualified as S
+import Data.Persist (Persist (..), runPut)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -318,7 +316,7 @@ rolesSpec vectors =
 
     it "the transaction extractor gives the transaction of the finalizer's PSBT" $ do
       psbt <- psbtOfVector (finalizer vectors)
-      (S.encode @(Tx 'Btc) <$> psbtTransaction psbt) `shouldBe` Right (bytesOf (extracted vectors))
+      (encodeSerial @(Tx 'Btc) <$> psbtTransaction psbt) `shouldBe` Right (bytesOf (extracted vectors))
 
     -- BIP 174: the extractor "checks whether all inputs have complete
     -- scriptSigs and scriptWitnesses", and otherwise "must not modify the
@@ -590,7 +588,7 @@ bytesSpec vectors =
         `shouldBe` hexBytes ("70736274ff" <> emptyTxEntry <> "02100101aa" <> "012001bb" <> "00")
 
     it "write the unsigned transaction without the input scripts and the witness of a signed one" $ do
-      signed <- expectRight $ S.decode @(Tx 'Btc) (bytesOf (extracted vectors))
+      signed <- expectRight $ decodeSerial @(Tx 'Btc) (bytesOf (extracted vectors))
       psbt <- psbtOfVector (finalizer vectors)
       (psbtOf signed).unsignedTx `shouldBe` psbt.unsignedTx
 
@@ -1007,7 +1005,7 @@ instance (KnownNetwork n) => Json.FromJSON (Complex n) where
       <*> mapM (psbtAt o) ["miner_psbt", "p2pkh_psbt", "p2sh_ms_1_psbt", "p2sh_ms_2_psbt", "p2sh_pk_psbt", "p2sh_wsh_pk_psbt", "p2sh_wsh_ms_1_psbt", "p2sh_wsh_ms_2_psbt", "p2wpkh_psbt", "p2wsh_pk_psbt", "p2wsh_ms_1_psbt", "p2wsh_ms_2_psbt"]
       <*> psbtAt o "combined_psbt"
       <*> psbtAt o "complete_psbt"
-      <*> (either fail return . S.decode . hexBytes =<< o .: "final_tx")
+      <*> (either fail return . decodeSerial . hexBytes =<< o .: "final_tx")
     where
       psbtAt o name = either fail return . decodePsbtBase64 . encodeUtf8 =<< o .: name
 
@@ -1205,9 +1203,9 @@ signedByLibrary node name descriptor keys = do
     _ -> fromBase64 =<< text =<< rpc node "combinepsbt" [Json.toJSON (map toBase64 signed)]
   finalized <- rpc node "finalizepsbt" [Json.String (toBase64 merged)]
   at "complete" finalized `shouldReturn` Json.Bool True
-  tx <- either fail return . S.decode . hexBytes =<< textAt "hex" finalized
+  tx <- either fail return . decodeSerial . hexBytes =<< textAt "hex" finalized
   (psbtTransaction =<< finalizePsbt @'BtcRegTest merged) `shouldBe` Right tx
-  rpc node "sendrawtransaction" [Json.String (encodeHex (S.encode tx))]
+  rpc node "sendrawtransaction" [Json.String (encodeHex (encodeSerial tx))]
     `shouldReturn` Json.String (txHashToHex (txHash tx))
 
 -- | 'complexChecks' on PSBTs that a node of Bitcoin Core makes and signs as
@@ -1379,7 +1377,7 @@ instance (KnownNetwork n) => Json.FromJSON (Core32 n) where
       <*> psbtAt o "prepared_v2"
       <*> psbtAt o "signed_v2"
       <*> psbtAt o "finalized_v2"
-      <*> (either fail return . S.decode . hexBytes =<< o .: "final_tx")
+      <*> (either fail return . decodeSerial . hexBytes =<< o .: "final_tx")
     where
       psbtAt o name = either fail return . decodePsbtBase64 . encodeUtf8 =<< o .: name
 
@@ -1579,7 +1577,7 @@ signerChecksSpec =
           `shouldBe` Right 0
 
     it "leaves an input whose coin script is not standard as it is, and signs the others" $ do
-      let weird = TxOut (Satoshi 1000) (runPutS (serialize (Script [OP_1])))
+      let weird = TxOut (Satoshi 1000) (runPut (put (Script [OP_1])))
           parent2 = Tx 1 parent.inputs [coin, weird] [] noLockTime
           op0 = OutPoint (txHash parent2) 0
           op1 = OutPoint (txHash parent2) 1
@@ -2431,7 +2429,7 @@ signerScopeSpec =
             ]
 
     it "signs and finalizes its own input, and leaves alone a multisig coin whose keys are pushed by OP_PUSHDATA1" $ do
-      let both = spendingTwo ownScript (runPutS (serialize longPushes))
+      let both = spendingTwo ownScript (runPut (put longPushes))
           withRecord = withInputs [inputAt 0 both, recordOf public (inputAt 1 both)] both
       signed <- expectRight (signPsbt @'Btc signer withRecord)
       signatureCounts signed `shouldBe` Right [1, 0]
@@ -2452,7 +2450,7 @@ signerScopeSpec =
     -- spend. The finalizer does not judge a signature of a script it does
     -- not read.
     it "the finalizer leaves alone such a multisig coin that holds a signature over the bytes of its script" $ do
-      let both = spendingTwo ownScript (runPutS (serialize longPushes))
+      let both = spendingTwo ownScript (runPut (put longPushes))
           digest = forceRight (txSigHash @'Btc both.unsignedTx longPushes (Satoshi 200000000) 1 sigHashAll)
           signature = encodeTxSig btc (TxSignature (signHash secretOne digest) sigHashAll)
           withSignature = withInputs [inputAt 0 both, insertPartialSignature public signature (inputAt 1 both)] both
@@ -2763,8 +2761,8 @@ inputByInputSpec =
     it "the signer adds no signature to a P2SH coin whose redeem script is longer than 520 bytes" $ do
       let uncompressedTwo = PublicKey publicTwo.point False
           long = forceRight (encodeOutput (PayMulSig (uncompressed : replicate 7 uncompressedTwo) 1))
-          (p2sh, _) = spendingPsbt (PayScriptHash (addressHash (runPutS (serialize long))))
-      B.length (runPutS (serialize long)) `shouldBe` 531
+          (p2sh, _) = spendingPsbt (PayScriptHash (addressHash (runPut (put long))))
+      B.length (runPut (put long)) `shouldBe` 531
       signPsbt @'Btc signer (onInputs (insertInputRedeemScript long) p2sh)
         `shouldBe` Right (onInputs (insertInputRedeemScript long) p2sh)
 
@@ -2906,7 +2904,7 @@ inputByInputSpec =
       first <- signatureOf public signed
       second <- signatureOf publicTwo signed
       final <- expectRight (finalizePsbt @'Btc (onInputs (insertPartialSignature publicThree first) signed))
-      finalScriptWitness (inputAt 0 final) `shouldBe` Right (Just ["", first, second, runPutS (serialize multisig)])
+      finalScriptWitness (inputAt 0 final) `shouldBe` Right (Just ["", first, second, runPut (put multisig)])
       (flip (verifyStdTx @'Btc) twoOfThreeCoins <$> psbtTransaction final) `shouldBe` Right True
 
     -- BIP 174 has the signer check the scripts of an input, and says
@@ -3015,7 +3013,7 @@ inputByInputSpec =
       (B.length (controlOf near), B.length (controlOf far)) `shouldBe` (65, 97)
       final <- expectRight (finalizePsbt @'Btc signed)
       finalScriptWitness (inputAt 0 final)
-        `shouldBe` Right (Just [signature, runPutS (serialize near), controlOf near])
+        `shouldBe` Right (Just [signature, runPut (put near), controlOf near])
 
     -- The leaf of key 1 is listed under a second control block, of 97
     -- bytes, which commits it to no coin and comes first by its bytes.
@@ -3024,11 +3022,11 @@ inputByInputSpec =
       signed <- signedLeaves
       signature <- signatureOfLeaf public.point near signed
       let stray = B.cons 0xc0 (B.replicate 96 0)
-          listedTwice = Map.insert (Key 0x15 stray) (runPutS (serialize near) <> "\xc0")
+          listedTwice = Map.insert (Key 0x15 stray) (runPut (put near) <> "\xc0")
       (stray < controlOf near) `shouldBe` True
       final <- expectRight (finalizePsbt @'Btc (onInputs listedTwice signed))
       finalScriptWitness (inputAt 0 final)
-        `shouldBe` Right (Just [signature, runPutS (serialize near), controlOf near])
+        `shouldBe` Right (Just [signature, runPut (put near), controlOf near])
 
     -- The leaf of key 1 now has a control block of 65 bytes that commits
     -- it to another tree. Bitcoin Core takes the smallest witness, which
@@ -3040,7 +3038,7 @@ inputByInputSpec =
         signed <- signedLeaves
         let stray = encodeControlBlock 0xc0 publicThree.point [leafHash 0xc0 (Script [OP_RETURN])]
             moved =
-              Map.insert (Key 0x15 stray) (runPutS (serialize near) <> "\xc0")
+              Map.insert (Key 0x15 stray) (runPut (put near) <> "\xc0")
                 . Map.delete (Key 0x15 (controlOf near))
         leftAlone (onInputs moved signed)
 
@@ -3350,8 +3348,11 @@ taprootCostSpec =
     -- and not that one.
     it "the signer leaves alone one leaf at 4096 places, whose record lists 262144 other leaves" $ do
       let own = keyLeaf secretTwo
-          beside i = Script [opPushData (S.encode i), OP_DROP]
-          others = [fromJust (digestFromByteString (B.replicate 28 0 <> S.encode i)) | i <- [1 .. 262144 :: Word32]]
+          beside i = Script [opPushData (encodeSerial i), OP_DROP]
+          others =
+            [ fromJust (digestFromByteString (B.replicate 28 0 <> encodeSerial i))
+            | i <- [1 .. 262144 :: Word32]
+            ]
           record = insertInputTapDerivation (derivePubKey secretTwo) (TapDerivation others derivation)
           scripts = concat [[own, beside i] | i <- [1 .. 4096 :: Word32]]
       leavesAlone 3 (signPsbt @'Btc (keySigner secretThree)) (onInputs record (spendingTree (== own) 13 scripts))

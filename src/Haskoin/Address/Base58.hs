@@ -28,8 +28,7 @@ import Data.Array (Array, assocs, listArray, (!), (//))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Unsafe qualified as BU
-import Data.Bytes.Put (runPutS)
-import Data.Bytes.Serial (Serial (serialize))
+import Data.Persist (Persist (..), runPut)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as E
 import Data.Word (Word64, Word8)
@@ -138,7 +137,7 @@ decodeBase58 t =
 -- | Computes a checksum for the input 'ByteString' and encodes the input and
 -- the checksum as 'Base58'.
 encodeBase58Check :: ByteString -> Base58
-encodeBase58Check bs = encodeBase58 (bs <> runPutS (serialize (checkSum32 bs)))
+encodeBase58Check bs = encodeBase58 (bs <> runPut (put (checkSum32 bs)))
 
 -- | Decode a 'Base58'-encoded string that contains a checksum. This function
 -- returns 'Nothing' if the input string contains invalid 'Base58' characters,
@@ -150,7 +149,7 @@ decodeBase58Check t = do
   rs <- decodeBase58 t
   guard $ B.length rs >= checkSumLength
   let (res, chk) = B.splitAt (B.length rs - checkSumLength) rs
-  guard $ chk == (runPutS . serialize . checkSum32) res
+  guard $ chk == (runPut . put . checkSum32) res
   return res
   where
     checkSumLength = 4

@@ -5,6 +5,7 @@
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -37,14 +38,10 @@ where
 
 import Control.DeepSeq
 import Control.Monad (when)
-import Data.Binary (Binary (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
-import Data.Serialize (Serialize (..))
-import Data.Word (Word64)
+import Data.Persist
+import Data.Word (Word16, Word32, Word64, Word8)
 import GHC.Generics (Generic)
 
 -- | Data type representing a variable-length integer. The t'VarInt' type
@@ -56,23 +53,23 @@ newtype VarInt = VarInt {get :: Word64}
 -- | Only the shortest encoding of a value is accepted, as in the
 -- @ReadCompactSize@ function of Bitcoin Core. A value below 253 must use one
 -- byte, below 0x10000 three bytes, and below 0x100000000 five bytes.
-instance Serial VarInt where
-  deserialize = VarInt <$> (getWord8 >>= go)
+instance Persist VarInt where
+  get = VarInt <$> (get @Word8 >>= go)
     where
       go 0xff = do
-        x <- getWord64le
+        x <- getLE @Word64
         when (x < 0x100000000) $ nonCanonical 9 x
         return x
       go 0xfe = do
-        x <- getWord32le
+        x <- getLE @Word32
         when (x < 0x10000) $ nonCanonical 5 x
         return $ fromIntegral x
       go 0xfd = do
-        x <- getWord16le
+        x <- getLE @Word16
         when (x < 0xfd) $ nonCanonical 3 x
         return $ fromIntegral x
       go x = return $ fromIntegral x
-      nonCanonical :: (MonadGet m, Show a) => Int -> a -> m ()
+      nonCanonical :: (Show a) => Int -> a -> Get ()
       nonCanonical n x =
         fail $
           unwords
@@ -80,37 +77,29 @@ instance Serial VarInt where
               show n ++ "-byte encoding of",
               show x
             ]
-  {-# INLINEABLE deserialize #-}
+  {-# INLINEABLE get #-}
 
-  serialize (VarInt x)
+  put (VarInt x)
     | x < 0xfd =
-        putWord8 $ fromIntegral x
+        put @Word8 $ fromIntegral x
     | x <= 0xffff = do
-        putWord8 0xfd
-        putWord16le $ fromIntegral x
+        put @Word8 0xfd
+        putLE @Word16 $ fromIntegral x
     | x <= 0xffffffff = do
-        putWord8 0xfe
-        putWord32le $ fromIntegral x
+        put @Word8 0xfe
+        putLE @Word32 $ fromIntegral x
     | otherwise = do
-        putWord8 0xff
-        putWord64le x
-  {-# INLINEABLE serialize #-}
-
-instance Binary VarInt where
-  put = serialize
-  get = deserialize
-
-instance Serialize VarInt where
-  put = serialize
-  get = deserialize
+        put @Word8 0xff
+        putLE @Word64 x
+  {-# INLINEABLE put #-}
 
 -- | Write a count or a length as a compact size, the t'VarInt' of the
 -- protocol: one byte below 0xfd, then 0xfd, 0xfe or 0xff and two, four or
 -- eight bytes, little-endian. The number is converted to 'Word64' first, so
 -- a negative one wraps; pass only counts. It saves wrapping the number in
 -- t'VarInt' at every list and string a serializer writes.
-putVarInt :: (MonadPut m, Integral a) => a -> m ()
-putVarInt = serialize . VarInt . fromIntegral
+putVarInt :: (Integral a) => a -> Put ()
+putVarInt = put . VarInt . fromIntegral
 {-# INLINE putVarInt #-}
 
 -- | Largest number of elements that a serialized list may announce, and
@@ -122,9 +111,9 @@ maxListSize = 0x02000000
 -- | Read a list that starts with its element count as a t'VarInt'. A count
 -- above 'maxListSize' fails the parse. Without this check a huge count would
 -- wrap around to a negative 'Int' and read as an empty list.
-getVarIntList :: (MonadGet m) => m a -> m [a]
+getVarIntList :: Get a -> Get [a]
 getVarIntList element = do
-  VarInt count <- deserialize
+  VarInt count <- get
   when (count > maxListSize) $
     fail ("List count too large: " ++ show count)
   getElements count element
@@ -132,7 +121,7 @@ getVarIntList element = do
 
 -- | Read the given number of elements, in a loop that keeps nothing but the
 -- elements read so far.
-getElements :: (MonadGet m) => Word64 -> m a -> m [a]
+getElements :: Word64 -> Get a -> Get [a]
 getElements count element = go count []
   where
     go 0 acc = return (reverse acc)
@@ -142,7 +131,7 @@ getElements count element = go count []
 {-# INLINEABLE getElements #-}
 
 -- | Write a list with its element count as a t'VarInt' in front.
-putVarIntList :: (MonadPut m) => (a -> m ()) -> [a] -> m ()
+putVarIntList :: (a -> Put ()) -> [a] -> Put ()
 putVarIntList element xs = do
   putVarInt (length xs)
   mapM_ element xs
@@ -152,9 +141,9 @@ putVarIntList element xs = do
 -- 'maxListSize' fails the parse. A count of zero gives the one shared empty
 -- byte string, so that a long run of empty items, as untrusted bytes can put in a
 -- witness, costs a list cell each and no more.
-getVarIntBytes :: (MonadGet m) => m ByteString
+getVarIntBytes :: Get ByteString
 getVarIntBytes = do
-  VarInt count <- deserialize
+  VarInt count <- get
   when (count > maxListSize) $
     fail ("Byte count too large: " ++ show count)
   if count == 0
@@ -163,7 +152,7 @@ getVarIntBytes = do
 {-# INLINEABLE getVarIntBytes #-}
 
 -- | Write bytes with their count as a t'VarInt' in front.
-putVarIntBytes :: (MonadPut m) => ByteString -> m ()
+putVarIntBytes :: ByteString -> Put ()
 putVarIntBytes bs = do
   putVarInt (B.length bs)
   putByteString bs
@@ -174,14 +163,6 @@ newtype VarString = VarString {get :: ByteString}
   deriving (Eq, Show, Read, Generic)
   deriving newtype (NFData)
 
-instance Serial VarString where
-  deserialize = VarString <$> getVarIntBytes
-  serialize (VarString bs) = putVarIntBytes bs
-
-instance Binary VarString where
-  put = serialize
-  get = deserialize
-
-instance Serialize VarString where
-  put = serialize
-  get = deserialize
+instance Persist VarString where
+  get = VarString <$> getVarIntBytes
+  put (VarString bs) = putVarIntBytes bs

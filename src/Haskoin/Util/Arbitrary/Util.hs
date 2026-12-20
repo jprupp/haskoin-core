@@ -32,30 +32,25 @@ module Haskoin.Util.Arbitrary.Util
     IdentityTests (..),
     testIdentity,
     testSerial,
-    testInstancesAgree,
     testRead,
     testJson,
-    customCerealID,
+    customPersistID,
     readTestFile,
     readTestFileParser,
   )
 where
 
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_)
 import qualified Data.Aeson as A
 import qualified Data.Aeson.Encoding as A
 import qualified Data.Aeson.Types as A
-import qualified Data.Binary as Binary
 import Data.ByteString (ByteString, pack)
-import Data.ByteString.Lazy (fromStrict, toStrict)
+import Data.ByteString.Lazy (toStrict)
 import qualified Data.ByteString.Short as BSS
-import Data.Bytes.Get
-import Data.Bytes.Put
-import Data.Bytes.Serial
 import Data.Default
 import qualified Data.Map.Strict as Map
+import Data.Persist (Get, Persist (..), Put, runGet, runPut, runPutLazy)
 import Data.Proxy
-import qualified Data.Serialize as Cereal
 import qualified Data.Typeable as T
 import Haskoin.Network.Constants
 import Haskoin.Util
@@ -91,7 +86,7 @@ arbitraryMaybe g =
 arbitraryNetwork :: Gen SomeNetwork
 arbitraryNetwork = elements allNets
 
--- Helpers for creating Serial and JSON Identity tests
+-- Helpers for creating Persist and JSON Identity tests
 
 -- | A generator of a type with 'Read' and 'Show', for 'testRead': the type
 -- must read back what it shows. A box hides the type, so that a spec lists
@@ -116,16 +111,11 @@ data MarshalJsonBox
     (Show a, Show s, Eq a, T.Typeable a, MarshalJSON s a) =>
     MarshalJsonBox (Gen (s, a))
 
--- | A generator of a type with a binary form, for 'testSerial' and
--- 'testInstancesAgree'. The box asks for the three classes under which a
--- type of this library has that form: 'Serial', and the instances of cereal
--- and of binary, which programs call as often. So the compiler makes every
--- boxed type take the test that the three agree, and a spec cannot leave it
--- out. For a type that has 'Serial' alone, call 'testSerial' on its
--- generator.
+-- | A generator of a type with a binary form, for 'testSerial': the type
+-- must have a 'Persist' instance, the only binary class of this library.
 data SerialBox
   = forall a.
-    (Show a, Eq a, T.Typeable a, Serial a, Cereal.Serialize a, Binary.Binary a) =>
+    (Show a, Eq a, T.Typeable a, Persist a) =>
     SerialBox (Gen a)
 
 -- | A generator of a parameter and a value of a type with 'Marshal', for
@@ -158,8 +148,7 @@ instance Default IdentityTests where
       }
 
 -- | Make the identity tests of the types of a spec: one group of examples
--- for each list of boxes, in the order of the fields. A t'SerialBox' gets
--- the example of 'testSerial' and the two of 'testInstancesAgree'.
+-- for each list of boxes, in the order of the fields.
 testIdentity :: IdentityTests -> Spec
 testIdentity t = do
   describe "Read/Show Encoding" $
@@ -173,7 +162,7 @@ testIdentity t = do
       \(MarshalJsonBox g) -> testMarshalJson g
   describe "Binary Encoding" $
     forM_ t.serialTests $
-      \(SerialBox g) -> testSerial g >> testInstancesAgree g
+      \(SerialBox g) -> testSerial g
   describe "Marshal Encoding" $
     forM_ t.marshalTests $
       \(MarshalBox g) -> testMarshal g
@@ -190,64 +179,23 @@ testRead gen =
     proxy :: Gen a -> Proxy a
     proxy = const Proxy
 
--- | Generate binary identity tests: a value that 'serialize' writes must
--- come back from 'deserialize' as itself, with the strict and the lazy
--- runners of both. The bytes must hold the value and nothing else, the rule
--- of 'decodeSerial': a codec that writes a byte that it does not read
--- fails, since that byte would shift every value after it in a stream.
+-- | Generate binary identity tests: a value that 'put' writes must come
+-- back from 'get' as itself, from strict and from lazy bytes. The bytes must
+-- hold the value and nothing else, the rule of 'decodeSerial': a codec that
+-- writes a byte that it does not read fails, since that byte would shift
+-- every value after it in a stream.
 testSerial ::
-  (Eq a, Show a, T.Typeable a, Serial a) => Gen a -> Spec
+  (Eq a, Show a, T.Typeable a, Persist a) => Gen a -> Spec
 testSerial gen =
   prop ("Binary encoding/decoding identity for " <> name) $
     forAll gen $ \x -> do
-      (runGetL deserializeAll . runPutL . serialize) x `shouldBe` x
-      (runGetL deserializeAll . fromStrict . runPutS . serialize) x `shouldBe` x
-      (runGetS deserializeAll . runPutS . serialize) x `shouldBe` Right x
-      (runGetS deserializeAll . toStrict . runPutL . serialize) x `shouldBe` Right x
+      (decodeSerial . runPut . put) x `shouldBe` Right x
+      (decodeSerial . toStrict . runPutLazy . put) x `shouldBe` Right x
+      (decodeSerial . encodeSerial) x `shouldBe` Right x
   where
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen a -> Proxy a
     proxy = const Proxy
-
--- | Generate the tests that the cereal and the binary instance of a type
--- are its 'Serial' instance under another name: each writes the bytes of
--- 'serialize', and reads those bytes back as the value, with nothing left.
--- 'testSerial' runs 'serialize' and 'deserialize' alone, and a program that
--- stores a value with @Data.Serialize.encode@ or reads a message with
--- @Data.Binary.decode@ runs neither: it runs an instance that no identity
--- test reached. The rule is on the bytes and not on a round trip, since an
--- instance that writes and reads another form of its own is an identity
--- too.
-testInstancesAgree ::
-  (Eq a, Show a, T.Typeable a, Serial a, Cereal.Serialize a, Binary.Binary a) =>
-  Gen a ->
-  Spec
-testInstancesAgree gen = do
-  prop ("Data.Serialize agrees with Serial for " <> name) $
-    forAll gen $ \x -> do
-      let bytes = runPutS (serialize x)
-      Cereal.encode x `shouldBe` bytes
-      Cereal.runGetState Cereal.get bytes 0 `shouldBe` Right (x, mempty)
-  prop ("Data.Binary agrees with Serial for " <> name) $
-    forAll gen $ \x -> do
-      let bytes = runPutL (serialize x)
-      Binary.encode x `shouldBe` bytes
-      valueAndRest (Binary.decodeOrFail bytes) `shouldBe` Right (x, mempty)
-  where
-    name = show $ T.typeRep $ proxy gen
-    proxy :: Gen a -> Proxy a
-    proxy = const Proxy
-    valueAndRest = fmap (\(rest, _, value) -> (value, rest))
-
--- | Read a value and require that the input ends there. It is the reader of
--- 'decodeSerial' for any monad, so that 'testSerial' can run it with the
--- strict and the lazy runner.
-deserializeAll :: (MonadGet m, Serial a) => m a
-deserializeAll = do
-  value <- deserialize
-  done <- isEmpty
-  unless done $ fail "testSerial: bytes left over after the value"
-  return value
 
 -- | Generate Marshal identity tests
 testMarshal ::
@@ -265,12 +213,9 @@ testMarshal gen = do
     proxy = const Proxy
 
 -- | Generate Data.Aeson identity tests: a value comes back from what
--- @toJSON@ makes and from what @toEncoding@ writes, and the two hold
--- the same JSON value, as the documentation of aeson asks of an instance.
--- The two identities do not show the third rule: a parser passes over a
--- member that it does not know, so an encoder that writes one more than the
--- other comes back as the value too. A program then gives two JSON forms of
--- one value, by the function that it happens to call.
+-- @toJSON@ makes and from what @toEncoding@ writes. @toJSON@ of this
+-- library is @encodingToValue . toEncoding@, so the two paths test the
+-- value and the text of the one encoder.
 testJson ::
   (Eq a, Show a, T.Typeable a, A.ToJSON a, A.FromJSON a) => Gen a -> Spec
 testJson gen = do
@@ -278,9 +223,6 @@ testJson gen = do
     forAll gen (`shouldSatisfy` jsonID)
   prop ("Data.Aeson toEncoding/fromJSON identity for " <> name) $
     forAll gen (`shouldSatisfy` encodingID)
-  prop ("Data.Aeson toEncoding agrees with toJSON for " <> name) $
-    forAll gen $
-      \x -> written (A.toEncoding x) `shouldBe` Just (A.toJSON x)
   where
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen a -> Proxy a
@@ -290,42 +232,31 @@ testJson gen = do
       (A.decode . A.encodingToLazyByteString . A.toEncoding) (toMap x)
         == Just (toMap x)
 
--- | The JSON value that an encoding writes
-written :: A.Encoding -> Maybe A.Value
-written = A.decode . A.encodingToLazyByteString
-
--- | Generate MarshalJSON identity tests, with the three rules of 'testJson'
--- for 'marshalValue' and 'marshalEncoding'
+-- | Generate MarshalJSON identity tests: a value comes back from the JSON
+-- text that 'marshalEncoding' writes.
 testMarshalJson ::
   (Eq a, Show a, Show s, T.Typeable a, MarshalJSON s a) =>
   Gen (s, a) ->
   Spec
-testMarshalJson gen = do
-  prop ("MarshalJSON marshalValue/unmarshalValue identity for " <> name) $
-    forAll gen $
-      \(s, a) -> val s a `shouldBe` Just a
+testMarshalJson gen =
   prop ("MarshalJSON marshalEncoding/unmarshalValue identity for " <> name) $
     forAll gen $
       \(s, a) -> enc s a `shouldBe` Just a
-  prop ("MarshalJSON marshalEncoding agrees with marshalValue for " <> name) $
-    forAll gen $
-      \(s, a) -> written (marshalEncoding s a) `shouldBe` Just (marshalValue s a)
   where
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen (s, a) -> Proxy a
     proxy = const Proxy
-    val s a = A.parseMaybe (unmarshalValue s) (marshalValue s a)
     enc s a = unmarshalJSON s (marshalJSON s a)
 
 toMap :: a -> Map.Map String a
 toMap = Map.singleton "object"
 
--- | Whether the putter and the getter of cereal given read a value back as
--- it was written: the identity test of a serializer written by hand, for a
--- property test. 'Haskoin.Util.Arbitrary.Util.testIdentity' covers the
--- serializers of the classes.
-customCerealID :: (Eq a) => Cereal.Get a -> Cereal.Putter a -> a -> Bool
-customCerealID g p a = (Cereal.runGet g . Cereal.runPut . p) a == Right a
+-- | Whether the getter and the putter given read a value back as it was
+-- written: the identity test of a serializer written by hand, for a property
+-- test. 'Haskoin.Util.Arbitrary.Util.testIdentity' covers the instances of
+-- the class.
+customPersistID :: (Eq a) => Get a -> (a -> Put ()) -> a -> Bool
+customPersistID g p a = (runGet g . runPut . p) a == Right a
 
 -- | Read a JSON file of test vectors from the folder @data@ of the package,
 -- failing with the name of the file and the error of aeson. It is for the

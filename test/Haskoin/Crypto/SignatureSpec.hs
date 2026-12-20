@@ -18,7 +18,6 @@ import Data.List (isInfixOf)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
-import Data.Serialize as S
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Haskoin.Address
@@ -720,7 +719,7 @@ cashSchnorrSpec =
       it ("vector " <> name) $ do
         let bytes = fromJust . decodeHex
             pub = fromJust (importPubKey (bytes pk))
-            h = either error id (S.decode (bytes digest)) :: Hash256
+            h = either error id (decodeSerial (bytes digest)) :: Hash256
         verifyCashSchnorr pub (bytes sig) h `shouldBe` valid
     -- A Schnorr signature of Bitcoin Cash is 64 bytes: r, then s
     -- (IsSchnorrSig of Bitcoin Cash Node). The signature below is one of the
