@@ -17,12 +17,10 @@ import Data.Aeson.Lens
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.Char (isAsciiLower, isAsciiUpper, toLower, toUpper)
-import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe
 import Data.Persist (Persist (..), runGet, runPut)
-import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address
@@ -39,7 +37,7 @@ import Test.QuickCheck
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests =
         [ ReadBox arbitraryPublicKey
         ],
@@ -303,7 +301,7 @@ testKeyIOValidVector (string, payload, metadata) =
           -- This library has no signet. Signet writes keys and addresses as
           -- testnet3 does: the same version bytes and the prefix "tb"
           "signet" -> "btctest"
-          chain -> error ("Unknown chain in key_io_valid.json: " <> cs chain)
+          chain -> error ("Unknown chain in key_io_valid.json: " <> T.unpack chain)
 
 checkKeyIOValid ::
   forall n proxy.
@@ -318,34 +316,34 @@ checkKeyIOValid p string payload metadata
       let compressed = metadata ^?! key "isCompressed" . _Bool
           secret = fromMaybe (error "bad secret in the vector file") (secKey (hex payload))
       assertEqual
-        ("the WIF " <> cs string <> " holds the key and its compression flag")
+        ("the WIF " <> T.unpack string <> " holds the key and its compression flag")
         (Just (payload, compressed))
         ((\k -> (encodeHex k.key.get, k.compress)) <$> fromWif net string)
       assertEqual
-        ("the key is written as the WIF " <> cs string)
+        ("the key is written as the WIF " <> T.unpack string)
         string
         (toWif net (wrapSecKey compressed secret))
       assertEqual
-        ("the WIF " <> cs string <> " is not an address")
+        ("the WIF " <> T.unpack string <> " is not an address")
         Nothing
         (textToAddr string :: Maybe (Address n))
   | otherwise = do
       assertEqual
-        ("the address " <> cs string <> " pays to the script")
+        ("the address " <> T.unpack string <> " pays to the script")
         (Just payload)
         (encodeHex <$> (addressToScriptBS =<< (textToAddr string :: Maybe (Address n))))
       assertEqual
-        ("the script is written as the address " <> cs string)
+        ("the script is written as the address " <> T.unpack string)
         (Just string)
         (addrToText @n <$> eitherToMaybe (scriptToAddressBS (hex payload)))
       -- With the case of every letter flipped, a Bech32 address reads the
       -- same and a Base58 address does not read
       assertEqual
-        ("the address " <> cs string <> " with its case flipped")
+        ("the address " <> T.unpack string <> " with its case flipped")
         (if tryCaseFlip then Just payload else Nothing)
         (encodeHex <$> (addressToScriptBS =<< (textToAddr (flipCase string) :: Maybe (Address n))))
       assertEqual
-        ("the address " <> cs string <> " is not a private key")
+        ("the address " <> T.unpack string <> " is not a private key")
         Nothing
         (fromWif net string)
   where

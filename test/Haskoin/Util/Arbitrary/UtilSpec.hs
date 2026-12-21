@@ -24,7 +24,6 @@
 module Haskoin.Util.Arbitrary.UtilSpec (spec) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
-import Data.Default (def)
 import Data.List (intercalate)
 import Data.Persist (Persist (..))
 import Data.Word (Word8)
@@ -38,7 +37,7 @@ spec :: Spec
 spec = do
   describe "testIdentity" $ do
     it "makes one group for each form, and names each example after the form and the type" $
-      def
+      defaultIdentityTests
         { readTests = [ReadBox (pure (Sound 3))],
           jsonTests = [JsonBox (pure (Sound 3))],
           marshalJsonTests = [MarshalJsonBox (pure ((), Sound 3))],
@@ -53,7 +52,7 @@ spec = do
                   Passed "Marshal Encoding" "Marshal marshalPut/marshalGet identity for Sound"
                 ]
     it "sees in every form a fault that only the larger half of the sizes shows" $
-      def
+      defaultIdentityTests
         { readTests = [ReadBox (WrongText <$> largeOnly)],
           jsonTests = [JsonBox (WrongParse <$> largeOnly)],
           marshalJsonTests = [MarshalJsonBox ((,) () . WrongParse <$> largeOnly)],
@@ -70,62 +69,62 @@ spec = do
 
   describe "a ReadBox" $ do
     it "fails for a type whose text reads as another value" $
-      def {readTests = [ReadBox (pure (WrongText 3))]}
+      defaultIdentityTests {readTests = [ReadBox (pure (WrongText 3))]}
         `gives` [Failed "Read/Show Encoding" "read/show identity for WrongText"]
     it "fails for a type whose text does not read" $
-      def {readTests = [ReadBox (pure (NoText 3))]}
+      defaultIdentityTests {readTests = [ReadBox (pure (NoText 3))]}
         `gives` [Failed "Read/Show Encoding" "read/show identity for NoText"]
 
   describe "a SerialBox" $ do
     it "fails for a codec that reads another value than the one written" $
-      def {serialTests = [SerialBox (pure (WrongRead 3))]}
+      defaultIdentityTests {serialTests = [SerialBox (pure (WrongRead 3))]}
         `gives` [ Failed "Binary Encoding" "Binary encoding/decoding identity for WrongRead"
                 ]
     it "fails for a codec that reads a byte more than it writes" $
-      def {serialTests = [SerialBox (pure (ByteShort 3))]}
+      defaultIdentityTests {serialTests = [SerialBox (pure (ByteShort 3))]}
         `gives` [ Failed "Binary Encoding" "Binary encoding/decoding identity for ByteShort"
                 ]
     it "fails for a codec that writes a byte more than it reads" $
-      def {serialTests = [SerialBox (pure (ByteLeft 3))]}
+      defaultIdentityTests {serialTests = [SerialBox (pure (ByteLeft 3))]}
         `gives` [ Failed "Binary Encoding" "Binary encoding/decoding identity for ByteLeft"
                 ]
 
   describe "a JsonBox" $ do
     it "fails both identities for a type whose parser gives another value" $
-      def {jsonTests = [JsonBox (pure (WrongParse 3))]}
+      defaultIdentityTests {jsonTests = [JsonBox (pure (WrongParse 3))]}
         `gives` [ Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongParse",
                   Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongParse"
                 ]
     it "fails both identities for a type whose toEncoding writes another value" $
-      def {jsonTests = [JsonBox (pure (WrongEncoding 3))]}
+      defaultIdentityTests {jsonTests = [JsonBox (pure (WrongEncoding 3))]}
         `gives` [ Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongEncoding",
                   Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongEncoding"
                 ]
     it "passes for a type whose toEncoding adds a member that no parser reads" $
-      def {jsonTests = [JsonBox (pure (ExtraMember 3))]}
+      defaultIdentityTests {jsonTests = [JsonBox (pure (ExtraMember 3))]}
         `gives` [ Passed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for ExtraMember",
                   Passed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for ExtraMember"
                 ]
 
   describe "a MarshalBox" $ do
     it "fails for a codec that reads another value than the one written" $
-      def {marshalTests = [MarshalBox (pure ((), WrongRead 3))]}
+      defaultIdentityTests {marshalTests = [MarshalBox (pure ((), WrongRead 3))]}
         `gives` [Failed "Marshal Encoding" "Marshal marshalPut/marshalGet identity for WrongRead"]
     it "fails for a codec that writes a byte more than it reads" $
-      def {marshalTests = [MarshalBox (pure ((), ByteLeft 3))]}
+      defaultIdentityTests {marshalTests = [MarshalBox (pure ((), ByteLeft 3))]}
         `gives` [Failed "Marshal Encoding" "Marshal marshalPut/marshalGet identity for ByteLeft"]
 
   describe "a MarshalJsonBox" $ do
     it "fails both identities for a type whose parser gives another value" $
-      def {marshalJsonTests = [MarshalJsonBox (pure ((), WrongParse 3))]}
+      defaultIdentityTests {marshalJsonTests = [MarshalJsonBox (pure ((), WrongParse 3))]}
         `gives` [ Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for WrongParse"
                 ]
     it "fails the identity for a type whose marshalEncoding writes another value" $
-      def {marshalJsonTests = [MarshalJsonBox (pure ((), WrongEncoding 3))]}
+      defaultIdentityTests {marshalJsonTests = [MarshalJsonBox (pure ((), WrongEncoding 3))]}
         `gives` [ Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for WrongEncoding"
                 ]
     it "passes for a type whose marshalEncoding adds a member that no parser reads" $
-      def {marshalJsonTests = [MarshalJsonBox (pure ((), ExtraMember 3))]}
+      defaultIdentityTests {marshalJsonTests = [MarshalJsonBox (pure ((), ExtraMember 3))]}
         `gives` [ Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for ExtraMember"
                 ]
 

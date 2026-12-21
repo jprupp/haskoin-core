@@ -64,8 +64,8 @@ import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import Data.Persist (Persist (..), runGet)
-import Data.String.Conversions (cs)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word (Word64)
@@ -365,7 +365,7 @@ buildAddrTx ops rcps = do
   where
     net = network :: Network n
     f (aTxt, v) =
-      maybeToEither ("buildAddrTx: Invalid address " <> cs aTxt) $ do
+      maybeToEither ("buildAddrTx: Invalid address " <> T.unpack aTxt) $ do
         a <- textToAddr aTxt :: Maybe (Address n)
         o <- addressToOutput a
         return (o, v)

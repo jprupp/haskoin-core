@@ -169,7 +169,6 @@ import Data.Hashable (Hashable)
 import Data.Maybe (fromMaybe)
 import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString, runPut)
 import Data.String (IsString, fromString)
-import Data.String.Conversions (cs)
 import Data.Text qualified as Text
 import Data.Word (Word32, Word8)
 import GHC.Generics (Generic)
@@ -1083,22 +1082,22 @@ instance IsString SoftPath where
       e = error "Could not parse soft derivation path"
 
 instance FromJSON ParsedPath where
-  parseJSON = withText "ParsedPath" $ \str -> case parsePath $ cs str of
+  parseJSON = withText "ParsedPath" $ \str -> case parsePath $ Text.unpack str of
     Just p -> return p
     _ -> mzero
 
 instance FromJSON DerivPath where
-  parseJSON = withText "DerivPath" $ \str -> case parsePath $ cs str of
+  parseJSON = withText "DerivPath" $ \str -> case parsePath $ Text.unpack str of
     Just p -> return p.get
     _ -> mzero
 
 instance FromJSON HardPath where
-  parseJSON = withText "HardPath" $ \str -> case parseHard $ cs str of
+  parseJSON = withText "HardPath" $ \str -> case parseHard $ Text.unpack str of
     Just p -> return p
     _ -> mzero
 
 instance FromJSON SoftPath where
-  parseJSON = withText "SoftPath" $ \str -> case parseSoft $ cs str of
+  parseJSON = withText "SoftPath" $ \str -> case parseSoft $ Text.unpack str of
     Just p -> return p
     _ -> mzero
 
@@ -1108,9 +1107,9 @@ instance ToJSON (DerivPathI t) where
   toJSON = encodingToValue . toEncoding
 
 instance ToJSON ParsedPath where
-  toEncoding (ParsedPrv p) = text . cs . ("m" ++) . pathToStr $ p
-  toEncoding (ParsedPub p) = text . cs . ("M" ++) . pathToStr $ p
-  toEncoding (ParsedEmpty p) = text . cs . ("" ++) . pathToStr $ p
+  toEncoding (ParsedPrv p) = text . Text.pack . ("m" ++) . pathToStr $ p
+  toEncoding (ParsedPub p) = text . Text.pack . ("M" ++) . pathToStr $ p
+  toEncoding (ParsedEmpty p) = text . Text.pack . ("" ++) . pathToStr $ p
 
   toJSON = encodingToValue . toEncoding
 

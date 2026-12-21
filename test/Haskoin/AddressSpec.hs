@@ -17,7 +17,6 @@ import Data.Aeson (Value (Null, String), encode, toJSON)
 import Data.Aeson.Types (parseJSON, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, isJust)
@@ -81,7 +80,7 @@ cashTestNets = [CashNet bchTest3, CashNet bchTest4, CashNet bchChip, CashNet bch
 -- with the few cases of a property.
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests = addressKinds,
       serialTests = serialKinds
     }

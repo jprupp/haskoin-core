@@ -77,7 +77,7 @@ import Data.Function (on)
 import Data.Hashable (Hashable)
 import Data.Persist (Persist (..), getBE, putBE)
 import Data.String (IsString, fromString)
-import Data.String.Conversions (cs)
+import Data.Text qualified as T
 import Data.Word (Word32, Word8)
 import Foreign.Marshal.Alloc (allocaBytesAligned)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
@@ -105,7 +105,7 @@ instance Persist CheckSum32 where
 -- length.
 decodeHexBytes :: Int -> String -> Maybe ByteString
 decodeHexBytes n str = do
-  bs <- decodeHex (cs str)
+  bs <- decodeHex (T.pack str)
   guard (B.length bs == n)
   return bs
 
