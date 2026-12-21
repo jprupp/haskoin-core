@@ -3,28 +3,7 @@
 # For more information, please see the documentation at:
 #   https://docs.haskellstack.org/en/stable/topics/lock_files
 
-packages:
-- completed:
-    hackage: secp256k1-haskell-3.2.0@sha256:aa1fc0c5e3b8c9a7c7f74df135d4c7e0e037fc1daea2f946d930b12523d981c4,3462
-    pantry-tree:
-      sha256: 6e8bbf25f86c5ae6411c149da69c0a8270dcf6a2c8df7d74363059159d815f78
-      size: 2052
-  original:
-    hackage: secp256k1-haskell-3.2.0
-- completed:
-    hackage: testbed-0.3.1@sha256:e75af991ee39423924f6528d8747587fd47967b81ee21688264787bbfffe466a,3327
-    pantry-tree:
-      sha256: b6c283b5f9d039a4417fb4f416d1a1b58f168db28104d6eb7230bdc27b8182a8
-      size: 1462
-  original:
-    hackage: testbed-0.3.1
-- completed:
-    hackage: warpy-0.1.0@sha256:22747b27be7c0c96b1f634064a57617fb15dace452dda7a6ee8c22d08aa65886,4199
-    pantry-tree:
-      sha256: 02d84680654774903e6ec9839e9cca89a83c2fe28806021de5c1048d8b8f2065
-      size: 2658
-  original:
-    hackage: warpy-0.1.0
+packages: []
 snapshots:
 - completed:
     sha256: cf86d5a01ea6dca9f1d2350e5cfa944ab23a94e0b84fd02e6368861b24c42172

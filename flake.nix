@@ -16,20 +16,20 @@
     tools.url = "github:jprupp/tools";
     # TEMPORARY: the owner's libraries at their master commits (see stack.yaml).
     murmur3 = {
-      url = "github:jprupp/murmur3/debb5b441085f172c7b66c3cecfee19e62ff80c9";
+      url = "github:jprupp/murmur3/ff58a70e3914dde118fd1537ce0defb3d21fef9f";
       flake = false;
     };
     secp256k1-haskell = {
-      url = "github:jprupp/secp256k1-haskell/1d40c03112977fa687ced923b5b92a297f9ab60b";
+      url = "github:jprupp/secp256k1-haskell/ddde2cd669733c70e7beed25be17734c75504b0b";
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/7a5736e8160565b9a430d458c32b87961abc037c";
+      url = "github:jprupp/warpy/d6a72ea6cb0f05ad1616aa33cb676c3a0f5406ff";
       flake = false;
     };
     # the test suite only
     testbed = {
-      url = "github:jprupp/testbed/4edb68bd26154e995cd826b71487fc0f063b783b";
+      url = "github:jprupp/testbed/166ec17d90a5c3183586526ddf9ee0110b22300a";
       flake = false;
     };
   };
