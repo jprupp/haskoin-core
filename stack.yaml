@@ -5,13 +5,13 @@ extra-deps:
   # with its Hackage version when it is released, and the git inputs of
   # flake.nix likewise.
   - git: https://github.com/jprupp/murmur3
-    commit: ff58a70e3914dde118fd1537ce0defb3d21fef9f
+    commit: 64a3aa28aab4fd2675561b06b347861a6ccf6faa
   - git: https://github.com/jprupp/secp256k1-haskell
-    commit: ddde2cd669733c70e7beed25be17734c75504b0b
+    commit: e632ee17d0ceb82433a4470dacd0f8abf6ebb46d
   - git: https://github.com/jprupp/testbed
-    commit: 166ec17d90a5c3183586526ddf9ee0110b22300a
+    commit: 9153a7bc65f1cd9fbf2cab5533979bbd92f9040b
   - git: https://github.com/jprupp/warpy
-    commit: d6a72ea6cb0f05ad1616aa33cb676c3a0f5406ff
+    commit: a3a43e0f72cfaa2f2bb16300bf0d5a4f42570cce
 nix:
   packages:
     - secp256k1
