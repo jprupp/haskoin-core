@@ -12,13 +12,13 @@
 --
 -- The writers that the encoders of addresses share: text written straight
 -- into a buffer, a byte at a time, and turned into a 'Text', a
--- 'ByteString' or a 'Builder' at the end.
+-- 'ByteString' or a 'Data.ByteString.Builder.Builder' at the end.
 --
 -- A server that indexes the chain writes the address of every output that it
 -- shows, so these few writers decide much of the time of its JSON. Each one
 -- takes the place to write at and gives the place after its last byte, as a
 -- 'Data.ByteString.Builder.Prim.BoundedPrim' does, so the same code writes
--- into a string of its own or into the buffer of a 'Builder', with no
+-- into a string of its own or into the buffer of a 'Data.ByteString.Builder.Builder', with no
 -- intermediate list or string. Every byte that they write is a printable
 -- ASCII character, so the bytes are UTF-8 as they stand.
 module Haskoin.Address.Writer
@@ -132,7 +132,7 @@ charOf w = BU.unsafeIndex "qpzry9x8gf2tvdw0s3jn54khce6mua7l" (fromIntegral (w .&
 -- Base58
 
 -- | The most characters of the Base58 of so many bytes: a byte takes
--- log 256 / log 58, under 1.38 digits, and a zero byte at the start one.
+-- log 256 \/ log 58, under 1.38 digits, and a zero byte at the start one.
 base58Bound :: Int -> Int
 base58Bound size = size * 138 `div` 100 + 1
 
