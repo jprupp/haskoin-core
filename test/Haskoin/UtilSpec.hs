@@ -253,56 +253,6 @@ spec =
         fst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 1
         lst3 (1 :: Int, "b" :: String, 'c') `shouldBe` 'c'
 
-    describe "convertBits" $ do
-      -- 0xff is 11111111: the group 11111 and 111 padded to 11100
-      it "regroups bits, padding the last group with zeros when asked" $ do
-        convertBits True 8 5 [0xff] `shouldBe` Just [31, 28]
-        convertBits True 5 8 [1] `shouldBe` Just [8]
-        convertBits True 8 5 [] `shouldBe` Just []
-      it "without padding, refuses leftover bits that are not zero or that could hold a whole digit" $ do
-        convertBits False 5 8 [31, 28] `shouldBe` Just [255]
-        convertBits False 5 8 [31, 31] `shouldBe` Nothing
-        convertBits False 5 8 [1, 0] `shouldBe` Just [8]
-        convertBits False 5 8 [1] `shouldBe` Nothing
-        convertBits False 5 8 [] `shouldBe` Just []
-      -- The data part of the BIP 173 address bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4, as 5-bit groups, is the key hash of its example
-      it "converts the 5-bit groups of the BIP 173 example to its 20-byte program" $
-        fmap (B.pack . map fromIntegral) (convertBits False 5 8 [14, 20, 15, 7, 13, 26, 0, 25, 18, 6, 11, 13, 8, 21, 4, 20, 3, 17, 2, 29, 3, 12, 29, 3, 4, 15, 24, 20, 6, 14, 30, 22])
-          `shouldBe` Just "\x75\x1e\x76\xe8\x19\x91\x96\xd4\x54\x94\x1c\x45\xd1\xb3\xa3\x23\xf1\x43\x3b\xd6"
-      it "refuses a digit that does not fit the width it is converted from" $
-        -- 256 needs nine bits. The BIP 173 reference returns None here.
-        convertBits True 8 5 [256] `shouldBe` Nothing
-      it "refuses a width that is zero, negative or too wide for a Word, instead of looping" $ do
-        refusesWidths 8 0 [1] `shouldReturn` Just True
-        refusesWidths 8 (-1) [1] `shouldReturn` Just True
-        refusesWidths 0 8 [1] `shouldReturn` Just True
-        refusesWidths (-8) 5 [1] `shouldReturn` Just True
-        -- 60 + 8 bits do not fit the 64 bits of the accumulator
-        refusesWidths 60 8 [1] `shouldReturn` Just True
-      it "refuses two widths whose sum wraps around the largest Int" $ do
-        -- 8 + (2^63 - 8) is 2^63 and 5 + (2^63 - 4) is 2^63 + 1: as an Int
-        -- both sums are negative, and so below 64
-        refusesWidths 8 9223372036854775800 [1, 2, 3] `shouldReturn` Just True
-        refusesWidths 5 9223372036854775804 [1] `shouldReturn` Just True
-        -- (2^63 - 1) + 1, with nothing to convert
-        refusesWidths 9223372036854775807 1 [] `shouldReturn` Just True
-      it "converts between widths whose sum is exactly 64 bits" $ do
-        convertBits True 32 32 [1] `shouldBe` Just [1]
-        convertBits False 32 32 [4294967295, 1] `shouldBe` Just [4294967295, 1]
-        -- one bit at the top of a digit of 63 bits: 2^62
-        convertBits True 1 63 [1] `shouldBe` Just [4611686018427387904]
-        -- 5 in 63 bits is 60 zero bits, then 101
-        convertBits True 63 1 [5] `shouldBe` Just (replicate 60 0 ++ [1, 0, 1])
-      it "refuses widths whose sum is 65 bits" $ do
-        convertBits True 32 33 [1] `shouldBe` Nothing
-        convertBits True 33 32 [1] `shouldBe` Nothing
-        convertBits True 64 1 [1] `shouldBe` Nothing
-        convertBits True 1 64 [1] `shouldBe` Nothing
-      prop "converting to 5 bits with padding and back gives the bytes" $
-        forAll arbitraryBS $ \bs ->
-          let groups = fromJust (convertBits True 8 5 (map fromIntegral (B.unpack bs)))
-           in fmap (map fromIntegral) (convertBits False 5 8 groups) === Just (B.unpack bs)
-
     describe "Serialization helpers" $ do
       it "putList and getList write a 64-bit count then the elements" $ do
         runPut (putList (put @Word8) [1, 2]) `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x02\x01\x02"
@@ -465,13 +415,6 @@ spec =
 -- | integerToBS takes no negative number, so the absolute value is tested.
 bytesOfNonNegative :: Integer -> Bool
 bytesOfNonNegative i = bsToInteger (integerToBS (fromInteger (abs i))) == abs i
-
--- | Whether 'convertBits' refuses these widths. The comparison is made
--- inside a time limit, so that a result that never ends cannot be forced
--- outside it.
-refusesWidths :: Int -> Int -> [Word] -> IO (Maybe Bool)
-refusesWidths frombits tobits digits =
-  timeout 100000 (evaluate (convertBits True frombits tobits digits == Nothing))
 
 -- | The number that bytes spell, most significant first, by arithmetic.
 numberOf :: ByteString -> Integer

@@ -41,6 +41,10 @@ module Haskoin.Address.Writer
     -- * CashAddr
     pokeCashAddr,
     cashAddrBound,
+
+    -- * Checksums, for "Haskoin.Address.Reader"
+    bech32Step,
+    cashStep,
   )
 where
 

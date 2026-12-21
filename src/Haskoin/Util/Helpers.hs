@@ -43,7 +43,6 @@ module Haskoin.Util.Helpers
     -- * Other Helpers
     updateIndex,
     matchTemplate,
-    convertBits,
 
     -- * Triples
     fst3,
@@ -473,47 +472,6 @@ fst3 (a, _, _) = a
 -- | Returns the last value of a triple.
 lst3 :: (a, b, c) -> c
 lst3 (_, _, c) = c
-
--- | Convert from one power-of-two base to another, as long as it fits in a
--- 'Word'. With padding, leftover bits fill one more output digit. Without
--- padding, the conversion fails when the leftover bits could hold a whole
--- input digit, or when they are not all zero. That is the rule Bitcoin Core
--- applies. It rejects strings that are not the canonical encoding of their
--- payload.
---
--- The conversion also fails for a digit that does not fit the width it is
--- converted from, as the reference code of BIP 173 does, and for widths that
--- are not positive or whose sum is above the 64 bits of a 'Word', however
--- large they are.
-convertBits :: Bool -> Int -> Int -> [Word] -> Maybe [Word]
-convertBits pad frombits tobits i
-  -- The sum of the widths is not taken: for a width near the largest 'Int'
-  -- it wraps around to a negative number, which is below any bound.
-  | frombits < 1 || tobits < 1 || frombits > 64 - tobits = Nothing
-  | any (>= 1 `shiftL` frombits) i = Nothing
-  | pad = Just . reverse $ if xbits == 0 then xout else leftover : xout
-  | xbits >= frombits = Nothing
-  | leftover /= 0 = Nothing
-  | otherwise = Just (reverse xout)
-  where
-    (xacc, xbits, xout) = foldl' outer (0, 0, []) i
-    -- The leftover bits, moved to the top of one output digit.
-    leftover = (xacc `shiftL` (tobits - xbits)) .&. maxv
-    maxv = 1 `shiftL` tobits - 1
-    -- Only this many bits of the accumulator are ever read. Masking to them
-    -- keeps the accumulator from overflowing on long inputs.
-    maxAcc = 1 `shiftL` (frombits + tobits - 1) - 1
-    outer (acc, bits, out) it =
-      let acc' = ((acc `shiftL` frombits) .|. it) .&. maxAcc
-          bits' = bits + frombits
-          (out', bits'') = inner acc' out bits'
-       in (acc', bits'', out')
-    inner acc out bits
-      | bits >= tobits =
-          let bits' = bits - tobits
-              out' = ((acc `shiftR` bits') .&. maxv) : out
-           in inner acc out' bits'
-      | otherwise = (out, bits)
 
 --
 -- Serialization helpers
