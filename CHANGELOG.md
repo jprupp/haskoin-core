@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Breaking changes
 
+**One address encoder, written straight into a buffer.** The encoders of
+address text are replaced by the design of the encoder of haskoin-indexer,
+which now has no encoder of its own: each text is written a byte at a time
+into its buffer, with Base58 in limbs of 58^5 in machine words and the
+checksums of Bech32 and CashAddr in a machine word while they are written,
+and no list, `Integer` or `runPut` in between. The text of every address is
+byte for byte what 4.0.0 wrote (golden vectors in `data/address_text.txt`).
+On a Skylake core without SHA instructions an address takes a little over
+half the time of 4.0.0 in Base58, a sixth in Bech32 and a half in CashAddr,
+and no more than the encoder of haskoin-indexer took (the pull request has
+the figures).
+
+- New: `addrToUtf8`, `addrBuilder`, `addrJson` and `addrJsonBytes`, the text
+  as a `ByteString`, into a `Builder`, and as a quoted JSON string. They are
+  what haskoin-indexer needs to drop its own encoder.
+- `segwitEncode` takes the witness program as a `ByteString`, and
+  `segwitDecode` gives it as one, where both had a list of bytes.
+- The `ToJSON` instance of `Address` writes its string with `addrJson`.
+
 **No `data-default` and no `string-conversions`.** The package depends on
 neither. `IdentityTests` has no `Default` instance any more: start from the
 plain value `defaultIdentityTests` where you wrote `def`. The text forms that

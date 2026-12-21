@@ -52,7 +52,7 @@ spec = do
       segwitDecode "tb" "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" `shouldBe` Nothing
     it "decodes the version and program of a P2WPKH address" $
       segwitDecode "bc" "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
-        `shouldBe` Just (0, ByteString.unpack (fromJust (decodeHex "751e76e8199196d454941c45d1b3a323f1433bd6")))
+        `shouldBe` Just (0, fromJust (decodeHex "751e76e8199196d454941c45d1b3a323f1433bd6"))
   describe "bech32 encoding/decoding" $ do
     it "should not encode long data string" $
       assert . isNothing $
@@ -72,19 +72,19 @@ spec = do
     it "should not encode bad version number" $
       assert $
         isNothing $
-          segwitEncode "bc" 17 []
+          segwitEncode "bc" 17 ByteString.empty
     it "should not encode invalid length for version 0" $
       assert $
         isNothing $
-          segwitEncode "bc" 0 (replicate 30 1)
+          segwitEncode "bc" 0 (ByteString.replicate 30 1)
     it "should relax length restrictions for versions other than 0" $
       assert $
         isJust $
-          segwitEncode "bc" 1 (replicate 30 1)
+          segwitEncode "bc" 1 (ByteString.replicate 30 1)
     it "should not encode another long data string" $
       assert $
         isNothing $
-          segwitEncode "bc" 1 (replicate 41 1)
+          segwitEncode "bc" 1 (ByteString.replicate 41 1)
     it "should not encode empty human readable part" $
       assert $
         isNothing $
@@ -182,9 +182,9 @@ testInvalidAddress address = do
   assertBool (show address) (isNothing $ segwitDecode "bc" address)
   assertBool (show address) (isNothing $ segwitDecode "tb" address)
 
-segwitScriptPubkey :: Word8 -> [Word8] -> ByteString
+segwitScriptPubkey :: Word8 -> ByteString -> ByteString
 segwitScriptPubkey witver witprog =
-  ByteString.pack $ witver' : fromIntegral (length witprog) : witprog
+  ByteString.pack [witver', fromIntegral (ByteString.length witprog)] <> witprog
   where
     witver' = if witver == 0 then 0 else witver + 0x50
 

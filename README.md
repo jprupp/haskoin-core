@@ -447,6 +447,9 @@ print (encodeHex <$> (addressToScriptBS =<< textToAddr @'Btc text))
 network you ask for, and `Nothing` for the text of another one.
 `textToAddr` refuses white space around the address, as `fromWif` does.
 `addrToBase58`, `addrToBech32` and `addrToCash` each write one chosen format.
+A server that writes many addresses can skip the `Text`: `addrToUtf8` gives the same characters as a
+`ByteString`, `addrBuilder` writes them straight into a `Builder`, and `addrJson` and `addrJsonBytes` write the
+quoted JSON string, which is also what the `ToJSON` instance writes.
 
 ### Scripts
 

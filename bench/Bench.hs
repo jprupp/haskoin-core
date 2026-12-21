@@ -296,6 +296,8 @@ addressTextBenchmarks = [textGroup name address | Sample name address <- samples
           bgroup
             name
             [ bench "core addrToText" (nf addrToText a),
+              bench "core addrToUtf8" (nf addrToUtf8 a),
+              bench "core addrJsonBytes" (nf addrJsonBytes a),
               bench "indexer addressText" (nf Indexer.addressText a),
               bench "indexer addressJsonBytes" (nf Indexer.addressJsonBytes a),
               bench "core textToAddr" (nf (textToAddr @n) text)

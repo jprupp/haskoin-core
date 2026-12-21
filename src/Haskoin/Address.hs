@@ -59,6 +59,10 @@ module Haskoin.Address
     addressVersion,
     addressBytes,
     addrToText,
+    addrToUtf8,
+    addrBuilder,
+    addrJson,
+    addrJsonBytes,
     addrToBase58,
     addrToBech32,
     addrToCash,
@@ -97,9 +101,14 @@ import Control.DeepSeq (NFData (..))
 import Control.Monad (guard, mfilter, when, (<=<))
 import Crypto.Secp256k1 (PubKey, exportXOnlyPubKey)
 import Data.Aeson (FromJSON (..), ToJSON (..), withText)
-import Data.Aeson.Encoding (text)
+import Data.Aeson.Encoding (unsafeToEncoding)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.ByteString.Builder (Builder)
+import Data.ByteString.Builder.Prim (primBounded)
+import Data.ByteString.Builder.Prim.Internal (boundedPrim)
+import Data.ByteString.Short (ShortByteString)
+import Data.ByteString.Short qualified as SBS
 import Data.Hashable (Hashable (hashWithSalt))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
@@ -110,10 +119,14 @@ import Data.Semigroup (Max (..), sconcat)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64, Word8)
+import Foreign.Ptr (plusPtr)
+import Foreign.Storable (pokeByteOff)
 import GHC.Read (expectP)
+import GHC.Records (HasField)
 import Haskoin.Address.Base58
 import Haskoin.Address.Bech32
 import Haskoin.Address.CashAddr
+import Haskoin.Address.Writer
 import Haskoin.Crypto.Hash
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Network.Constants (KnownNetwork (..), onChain)
@@ -393,7 +406,7 @@ getSized maxLen = do
 
 -- | The text of the address as a JSON string.
 instance (KnownNetwork n) => ToJSON (Address n) where
-  toEncoding = text . addrToText
+  toEncoding = unsafeToEncoding . addrJson
 
   toJSON = encodingToValue . toEncoding
 
@@ -585,36 +598,110 @@ addressBytes = \case
   OtherCashAddress _ b -> b
 
 -- | Raw bytes of a hash.
-hashBytes :: (Persist a) => a -> ByteString
-hashBytes = runPut . put
+hashBytes :: (HasField "get" h ShortByteString) => h -> ByteString
+hashBytes h = SBS.fromShort h.get
 
 -- | Convert address to human-readable string: CashAddr on Bitcoin Cash, and
 -- 'Base58' or t'Bech32' on Bitcoin. Total: every address of the type has a
 -- text on its network.
+--
+-- The text is written straight into a buffer, then copied once into the
+-- 'Text'. 'addrToUtf8', 'addrBuilder', 'addrJson' and 'addrJsonBytes' write
+-- the same characters into a 'ByteString' or a 'Builder', with no 'Text' in
+-- between. The text is ASCII, so its UTF-8 bytes are its characters.
 addrToText :: forall n. (KnownNetwork n) => Address n -> Text
-addrToText a = case net.params of
-  BitcoinParams hrp ->
-    let segwitText v d = invariant "SegWit" (segwitEncode hrp v (B.unpack d))
-     in case a of
-          PubKeyAddress h -> legacyText net.addrPrefix h
-          ScriptAddress h -> legacyText net.scriptPrefix h
-          WitnessPubKeyAddress h -> segwitText 0 (hashBytes h)
-          WitnessScriptAddress h -> segwitText 0 (hashBytes h)
-          OtherWitnessAddress v d -> segwitText v d
-  BitcoinCashParams {} -> addrToCash a
+addrToText a = writtenText (addrBound (Proxy @n)) (addrWriter a)
+
+-- | The text of an address ('addrToText') as UTF-8 bytes.
+addrToUtf8 :: forall n. (KnownNetwork n) => Address n -> ByteString
+addrToUtf8 a = writtenBytes (addrBound (Proxy @n)) (addrWriter a)
+
+-- | The text of an address ('addrToText'), written straight into the buffer
+-- of the 'Builder'.
+addrBuilder :: forall n. (KnownNetwork n) => Address n -> Builder
+addrBuilder = primBounded (boundedPrim (addrBound (Proxy @n)) addrWriter)
+
+-- | The text of an address as a JSON string, between double quotes, written
+-- straight into the buffer of the 'Builder'. No character of an address
+-- needs an escape. 'toEncoding' of the 'ToJSON' instance is this.
+addrJson :: forall n. (KnownNetwork n) => Address n -> Builder
+addrJson = primBounded (boundedPrim (addrBound (Proxy @n) + 2) (quoted . addrWriter))
+
+-- | The text of an address as a JSON string ('addrJson'), in a strict
+-- 'ByteString', for a server that keeps the JSON of an address to write it
+-- many times.
+addrJsonBytes :: forall n. (KnownNetwork n) => Address n -> ByteString
+addrJsonBytes a = writtenBytes (addrBound (Proxy @n) + 2) (quoted (addrWriter a))
+
+-- | A writer between double quotes.
+quoted :: Writer -> Writer
+quoted write at = do
+  pokeByteOff at 0 (34 :: Word8)
+  end <- write (at `plusPtr` 1)
+  pokeByteOff end 0 (34 :: Word8)
+  pure (end `plusPtr` 1)
+{-# INLINE quoted #-}
+
+-- | The most characters of the text of an address of the network: a
+-- legacy address has at most 35, a SegWit address the human-readable part
+-- and at most 72, and a CashAddr the prefix and at most 113.
+addrBound :: forall n proxy. (KnownNetwork n) => proxy n -> Int
+addrBound _ = case net.params of
+  BitcoinParams hrp -> max (base58Bound 25) (segWitBound hrp 40)
+  BitcoinCashParams {} -> cashAddrBound (cashPrefix net) 65
   where
     net = network :: Network n
 
--- | An encoder that fails only for a version or a length that the
--- constructors of t'Address' do not allow. A failure is a bug of this module.
+-- | Writes the text of an address ('addrToText'): at most 'addrBound'
+-- characters.
+addrWriter :: forall n. (KnownNetwork n) => Address n -> Writer
+addrWriter a = case net.params of
+  BitcoinParams hrp -> case a of
+    PubKeyAddress h -> legacyWriter net.addrPrefix h.get
+    ScriptAddress h -> legacyWriter net.scriptPrefix h.get
+    WitnessPubKeyAddress h -> pokeSegWit hrp 0 (SBS.length h.get) (fillShort h.get)
+    WitnessScriptAddress h -> pokeSegWit hrp 0 (SBS.length h.get) (fillShort h.get)
+    OtherWitnessAddress v d -> pokeSegWit hrp v (B.length d) (fillBytes d)
+  BitcoinCashParams {} -> cashWriter a
+  where
+    net = network :: Network n
+{-# INLINEABLE addrWriter #-}
+
+-- | Writes the legacy text of a version byte and a hash: at most 'base58Bound'
+-- of the length of the hash plus 5 characters.
+legacyWriter :: Word8 -> ShortByteString -> Writer
+legacyWriter version hash = pokeBase58Check (size + 1) $ \at -> do
+  pokeByteOff at 0 version
+  fillShort hash (at `plusPtr` 1)
+  where
+    size = SBS.length hash
+
+-- | Writes the CashAddr of an address: 'cashAddrBound' of the prefix and of
+-- the length of the payload, the version byte included.
+cashWriter :: forall n. (KnownNetwork n, ChainOf n ~ 'BitcoinCash) => Address n -> Writer
+cashWriter a = bitcoinCashOnly a $ case a of
+  PubKeyAddress h -> cash 0 (SBS.length h.get) (fillShort h.get)
+  ScriptAddress h -> cash 1 (SBS.length h.get) (fillShort h.get)
+  Script32Address h -> cash 1 (SBS.length h.get) (fillShort h.get)
+  OtherCashAddress v b -> cash v (B.length b) (fillBytes b)
+  where
+    -- the version byte, then the payload
+    cash v size fill =
+      let versionByte = invariant "CashAddr" (encodeVersionByte v size)
+       in pokeCashAddr (cashPrefix (network :: Network n)) (size + 1) $ \at -> do
+            pokeByteOff at 0 versionByte
+            fill (at `plusPtr` 1)
+
+-- | The CashAddr prefix of a Bitcoin Cash network.
+cashPrefix :: Network n -> Text
+cashPrefix net = invariant "CashAddr" net.cashAddrPrefix
+
+-- | A value that exists for every address that the constructors of
+-- t'Address' allow. A failure is a bug of this module.
 invariant :: String -> Maybe a -> a
 invariant kind = \case
   Just x -> x
   Nothing -> error ("Haskoin.Address: invalid " <> kind <> " address")
-
--- | The legacy text of a version byte and a hash.
-legacyText :: (Persist h) => Word8 -> h -> Base58
-legacyText pfx h = encodeBase58Check . runPut $ put @Word8 pfx >> put h
 
 -- | Encode an address in the legacy 'Base58' format of the network: a P2PKH
 -- or a P2SH address on every network, and a P2SH32 address on the Bitcoin
@@ -631,33 +718,27 @@ legacyText pfx h = encodeBase58Check . runPut $ put @Word8 pfx >> put h
 -- addresses have at most 35. Software that knows only those refuses it.
 addrToBase58 :: forall n. (KnownNetwork n) => Address n -> Maybe Base58
 addrToBase58 = \case
-  PubKeyAddress h -> Just $ legacyText net.addrPrefix h
-  ScriptAddress h -> Just $ legacyText net.scriptPrefix h
-  Script32Address h -> Just $ legacyText net.scriptPrefix h
+  PubKeyAddress h -> Just $ legacy net.addrPrefix h.get
+  ScriptAddress h -> Just $ legacy net.scriptPrefix h.get
+  Script32Address h -> Just $ legacy net.scriptPrefix h.get
   _ -> Nothing
   where
     net = network :: Network n
+    legacy version hash = writtenText (base58Bound (SBS.length hash + 5)) (legacyWriter version hash)
 
 -- | Encode a SegWit address in the v'Bech32' or 'Bech32m' format of the
 -- network. Fails for other address kinds.
 addrToBech32 :: forall n. (KnownNetwork n, ChainOf n ~ 'Bitcoin) => Address n -> Maybe Bech32
-addrToBech32 a = case (network :: Network n).params of
-  BitcoinParams hrp -> case a of
-    WitnessPubKeyAddress h -> segwitEncode hrp 0 (B.unpack (hashBytes h))
-    WitnessScriptAddress h -> segwitEncode hrp 0 (B.unpack (hashBytes h))
-    OtherWitnessAddress v d -> segwitEncode hrp v (B.unpack d)
-    _ -> Nothing
+addrToBech32 a = bitcoinOnly a $ case a of
+  WitnessPubKeyAddress _ -> Just (addrToText a)
+  WitnessScriptAddress _ -> Just (addrToText a)
+  OtherWitnessAddress _ _ -> Just (addrToText a)
+  _ -> Nothing
 
 -- | Encode an address in the 'CashAddr' format of the network. Total: every
 -- address of a Bitcoin Cash network has one.
 addrToCash :: forall n. (KnownNetwork n, ChainOf n ~ 'BitcoinCash) => Address n -> CashAddr
-addrToCash a = bitcoinCashOnly a . invariant "CashAddr" $ case a of
-  PubKeyAddress h -> cashAddrEncode net 0 (hashBytes h)
-  ScriptAddress h -> cashAddrEncode net 1 (hashBytes h)
-  Script32Address h -> cashAddrEncode net 1 (hashBytes h)
-  OtherCashAddress v b -> cashAddrEncode net v b
-  where
-    net = network :: Network n
+addrToCash a = bitcoinCashOnly a (addrToText a)
 
 -- | Parse 'Base58', t'Bech32' or 'CashAddr' address, depending on network.
 -- A Bitcoin Cash network reads CashAddr and the legacy 'Base58' form, that
@@ -693,7 +774,7 @@ bech32ToAddr :: forall n. (KnownNetwork n) => Text -> Maybe (Address n)
 bech32ToAddr txt = case (network :: Network n).params of
   BitcoinParams hrp -> do
     (ver, prog) <- segwitDecode hrp txt
-    witnessAddress ver (B.pack prog)
+    witnessAddress ver prog
   BitcoinCashParams {} -> Nothing
 
 -- | Parse an address in the legacy 'Base58' format of the network: what
