@@ -30,4 +30,3 @@ tags
 # The links to the builds of haskell-dev --nix (jprupp/tools)
 .haskell-dev/
 # written from package.yaml by hpack, never committed
-*.cabal
