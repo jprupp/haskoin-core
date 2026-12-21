@@ -16,8 +16,7 @@
 -- in data/slip39_wordlist.txt is the file of the specification.
 module Haskoin.Crypto.Keys.Slip39Spec (spec) where
 
-import Control.DeepSeq (force)
-import Control.Exception (evaluate)
+import Control.DeepSeq (NFData (..))
 import Control.Monad (forM_)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.Random (drgNewTest, getRandomBytes, withDRG)
@@ -34,10 +33,10 @@ import Data.Text.Encoding qualified as E
 import Data.Text.IO qualified as TIO
 import Data.Vector qualified as V
 import Haskoin (btc, makeXPrvKey, xPrvExport)
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto.Keys.Slip39
 import Haskoin.Util (decodeHex, encodeHex)
 import Haskoin.Util.Arbitrary.Util (readTestFile)
-import System.Timeout (timeout)
 import Test.Hspec
 import Test.QuickCheck
 
@@ -255,20 +254,27 @@ spec = do
       -- words are no share length: they would leave 10 bits of padding.
       decodeShare (T.unwords (["duckling", "enlarge"] ++ replicate 1020 "academic" ++ ["sack", "sugar", "course"]))
         `shouldBe` Left "The mnemonic has 1025 words, but a share has at most 1023"
-    it "refuses a share of 256,007 words with a valid checksum within a second" $ do
-      -- The header of the first vector, then 256,000 words of value with
-      -- every bit set, which leave no padding, then their checksum. Turning
-      -- the words into one number takes time that grows with the square of
-      -- the length, so the length must be refused before that. The checksum
-      -- is computed here because the share is the input of the test, not
-      -- its expectation.
-      let dataWords = [248, 288, 0, 0] ++ replicate 256000 1023
-          checksum = rs1024Checksum (customizationString False) dataWords
-          mnemonic = T.unwords (map (slip39WordList V.!) (dataWords ++ checksum))
-      _ <- evaluate (T.length mnemonic)
+    it "refuses a share of 256,007 words with a valid checksum, by work linear in its length" $ do
+      -- The header of the first vector, then 64,000 or 256,000 words of
+      -- value with every bit set, which leave no padding, then their
+      -- checksum. Turning the words into one number takes work that grows
+      -- with the square of the length, so the length must be refused
+      -- before that: four times the words may cost eight times the bytes,
+      -- where the square would cost sixteen times. The checksum is computed
+      -- here because the share is the input of the test, not its
+      -- expectation.
+      let oversized n =
+            let dataWords = [248, 288, 0, 0] ++ replicate n 1023
+                checksum = rs1024Checksum (customizationString False) dataWords
+             in T.unwords (map (slip39WordList V.!) (dataWords ++ checksum))
+          refusal :: Int -> Either String Int
+          refusal n = Left ("The mnemonic has " <> show (n + 7) <> " words, but a share has at most 1023")
       -- the length of the value forces its bytes
-      timeout 1000000 (evaluate (force (fmap (\s -> B.length s.value) (decodeShare mnemonic))))
-        `shouldReturn` Just (Left "The mnemonic has 256007 words, but a share has at most 1023")
+      growsAtMost
+        8
+        (fmap (\s -> B.length s.value) . decodeShare)
+        (oversized 64000, refusal 64000)
+        (oversized 256000, refusal 256000)
     it "encodes a value of 1270 bytes as 1023 words, the longest share, and reads it back" $ do
       -- (1023 - 7) words of 10 bits are 10160 bits, 1270 bytes. The three
       -- checksum words are those of the reference implementation.
@@ -717,11 +723,17 @@ spec = do
       drawn <- generateMnemonics (Scheme 16 (replicate 16 (16, 16))) True 0 "" secret
       fmap (map length) drawn `shouldBe` Right (replicate 16 16)
       (combineMnemonics "" . concat =<< drawn) `shouldBe` Right secret
-    it "refuses 100,000 shares within a second" $
+    it "refuses 100,000 shares by work that does not grow with their number" $
       -- The number of shares is checked before they are grouped, so the
-      -- time does not grow with the square of their number.
-      timeout 1000000 (evaluate (force (fmap (const ()) (combineShares (replicate 100000 vector1)))))
-        `shouldReturn` Just (Left "There are 100000 shares, but a backup has at most 256")
+      -- work does not grow with the square of their number: 100,000 shares
+      -- may cost twice the bytes of 10,000.
+      let refusal :: Int -> Either String ()
+          refusal n = Left ("There are " <> show n <> " shares, but a backup has at most 256")
+       in growsAtMost
+            2
+            (\(Shares shares) -> () <$ combineShares shares)
+            (Shares (replicate 10000 vector1), refusal 10000)
+            (Shares (replicate 100000 vector1), refusal 100000)
 
   describe "the shares of another implementation" $ do
     -- From the tests of Sparrow's library: eight groups of one member, five
@@ -954,3 +966,11 @@ instance Applicative (Source s) where
 
 instance Monad (Source s) where
   Source g >>= k = Source (\s -> let (a, s') = g s in runSource (k a) s')
+
+-- | A list of shares, which a test of a cost builds whole before it counts
+-- the bytes of the work on it. The list repeats one share, which the first
+-- count builds.
+newtype Shares = Shares [Share]
+
+instance NFData Shares where
+  rnf (Shares shares) = length shares `seq` ()

@@ -8,7 +8,6 @@
 
 module Haskoin.Address.CashAddrSpec (spec) where
 
-import Control.Exception (evaluate)
 import Control.Monad
 import Data.Aeson (Value, withObject, (.:))
 import Data.Aeson.Types (Parser, listParser)
@@ -19,11 +18,11 @@ import Data.Maybe
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Util
 import Haskoin.Util.Arbitrary.Util (readTestFileParser)
-import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec
 
@@ -168,9 +167,10 @@ spec = do
     it "rejects a string one character longer than the longest address" $
       cashAddrDecode bch "bitcoincash:quqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lr3frdfp5q"
         `shouldBe` Nothing
-    it "rejects a string of megabytes at once" $
-      timeout 2000000 (evaluate (cashAddrDecode bch ("bitcoincash:" <> T.replicate 20000000 "q")))
-        `shouldReturn` Just Nothing
+    it "rejects a string of megabytes with work that does not grow with it" $
+      -- 2 and 20 million characters: the second may cost twice the first
+      let huge n = "bitcoincash:" <> T.replicate n "q"
+       in growsAtMost 2 (cashAddrDecode bch) (huge 2000000, Nothing) (huge 20000000, Nothing)
     it "rejects an address of another network given without prefix" $
       cashAddrDecode bch "qpm2qsznhks23z7629mms6s4cwef74vcwvqcw003ap"
         `shouldBe` Nothing
@@ -248,12 +248,12 @@ spec = do
       cash32encodeType "pref" 1 (B.replicate 21 1) `shouldBe` Nothing
     it "cash32decodeType rejects mixed case" $
       cash32decodeType "pref:pr6m7j9njldwwzlg9v7v53unlr4jkmx6ey65nvtkS5" `shouldBe` Nothing
-    it "cash32decodeType rejects a string of megabytes at once" $
-      -- 20 million characters after the colon, where the largest hash takes
-      -- 112. The checksum is wrong, so that a decoder without the bound
-      -- stops after the checksum and does not hold gigabytes.
-      timeout 1000000 (evaluate (cash32decodeType ("pref:" <> T.replicate 20000000 "q")))
-        `shouldReturn` Just Nothing
+    it "cash32decodeType rejects a string of megabytes with work that does not grow with it" $
+      -- 2 and 20 million characters after the colon, where the largest hash
+      -- takes 112. The checksum is wrong, so that a decoder without the
+      -- bound stops after the checksum and does not hold gigabytes.
+      let huge n = "pref:" <> T.replicate n "q"
+       in growsAtMost 2 cash32decodeType (huge 2000000, Nothing) (huge 20000000, Nothing)
     it "cash32decodeType decodes under a prefix of any length" $
       -- A prefix of 200 letters, then the version byte and hash20 with the
       -- checksum for that prefix (Python transcription of the CashAddr

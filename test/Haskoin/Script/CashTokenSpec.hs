@@ -4,8 +4,6 @@
 
 module Haskoin.Script.CashTokenSpec (spec) where
 
-import Control.DeepSeq (force)
-import Control.Exception (evaluate)
 import Control.Monad (forM_)
 import Data.Aeson (Value, eitherDecode, parseJSON, toJSON, (.:))
 import Data.Aeson.Types (Parser, parseEither, withObject)
@@ -16,11 +14,11 @@ import Data.Maybe (fromJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Script
 import Haskoin.Transaction.Common (TxHash, hexToTxHash)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import System.Timeout (timeout)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (forAll)
@@ -80,10 +78,11 @@ spec = do
     it "takes only decimal digits in a string amount" $
       forM_ ["0x10", "0o20", "0b1", " 16", "16 ", "(16)", "016", "+16", "1e1", "", "\x0661"] $ \a ->
         (eitherDecode (tokenJson ("\"" <> a <> "\"")) :: Either String TokenData) `shouldSatisfy` isLeft
-    it "refuses a number with a huge exponent at once" $ do
-      -- Building this number would take seconds and hundreds of megabytes.
-      result <- timeout 1000000 (evaluate (force (eitherDecode (tokenJson "1e100000000") :: Either String TokenData)))
-      fmap isLeft result `shouldBe` Just True
+    it "refuses a number with a huge exponent by work that does not grow with the exponent" $
+      -- Building 10^100000000 would take seconds and hundreds of megabytes:
+      -- it may cost twice the bytes of 10^10000000.
+      let refused amount = isLeft (eitherDecode (tokenJson amount) :: Either String TokenData)
+       in growsAtMost 2 refused ("1e10000000", True) ("1e100000000", True)
     it "refuses a number that is not whole" $
       (eitherDecode (tokenJson "1.5") :: Either String TokenData) `shouldSatisfy` isLeft
   describe "CashTokens test vectors" $ do

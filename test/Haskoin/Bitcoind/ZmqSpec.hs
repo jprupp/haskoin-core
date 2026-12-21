@@ -200,7 +200,8 @@ connectionSpec = describe "Haskoin.Bitcoind.Zmq connections" $ do
           settle = threadStatus t >>= \s -> if parked s then return () else yield >> settle
       settle
       accepting
-      timeout 10000000 (takeMVar done) >>= \case
+      -- a backstop: the subscriber ends once it has read the message
+      timeout 60000000 (takeMVar done) >>= \case
         Just (Right (events, end)) -> do
           end `shouldBe` ClosedByNode
           [m.counter | Received m <- events] `shouldBe` [6]

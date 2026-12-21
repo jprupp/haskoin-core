@@ -13,7 +13,7 @@
 module Haskoin.Transaction.TaprootSpec (spec) where
 
 import Control.Applicative ((<|>))
-import Control.Exception (evaluate)
+import Control.DeepSeq (NFData)
 import Control.Monad (forM, forM_, void, (<=<))
 import Crypto.Hash (Digest, SHA256, digestFromByteString)
 import Data.Aeson
@@ -31,10 +31,10 @@ import Data.Text (Text)
 import Data.Text qualified
 import Data.Word (Word32, Word8)
 import Haskoin hiding (sig)
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Transaction.Common qualified as C
 import Haskoin.Transaction.Taproot qualified as T
 import Haskoin.Util.Arbitrary
-import System.Timeout (timeout)
 import Test.HUnit (assertBool, (@?=))
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
@@ -785,97 +785,86 @@ arbitraryMAST withCommitments = choose (0, 6 :: Int) >>= go
 
 -- | BIP 341 has the digest of every input of a transaction commit to four
 -- hashes over all its inputs and one over all its outputs, which "may be
--- cached across signatures of the same transaction". Each test fails by its
--- time when a function computes them again for each input: 1000 times the
--- hashes of 200,000 outputs.
+-- cached across signatures of the same transaction". Code that computes them
+-- again for each input does work that grows with the number of inputs times
+-- the size of the transaction.
 --
--- The limit is a time on the clock, so a slow or busy computer can fail a
--- test of code that is right: it is eight seconds, many times what code that
--- hashes once takes. The many outputs are what keeps the two kinds of code
--- apart: they cost the code that hashes once next to nothing, and they are
--- most of what the other code hashes for each input.
+-- Each test counts the bytes that the work allocates on a transaction of 8
+-- inputs and on one of 32, both with the same 10,000 outputs: the second may
+-- cost twice the first. The many outputs are what keeps the two kinds of
+-- code apart: hashed once, they are most of the cost of both transactions;
+-- hashed for each input, they cost the second transaction four times the
+-- first, and more.
 sharedHashesCostSpec :: Spec
 sharedHashesCostSpec =
   describe
-    "A transaction of 1000 Taproot inputs and 200,000 outputs takes time by its size, \
-    \and not by the number of its inputs times its size: in under eight seconds"
+    "A transaction of many Taproot inputs and 10,000 outputs takes work by its size, \
+    \and not by the number of its inputs times its size"
     $ do
-      let count = 1000
-          payments = 200000
-          limit = 8000000
-          secret = (fst bip86Key).key
+      let secret = (fst bip86Key).key
           internal = derivePubKey secret
           coinScript = either error id (taprootScriptOutput (TaprootOutput internal Nothing))
           coin = TxOut (Satoshi 100000) (encodeSerial coinScript)
           funding = "1111111111111111111111111111111111111111111111111111111111111111"
-          outpoints = [OutPoint funding i | i <- [1 .. fromIntegral count]]
-          -- 1000 coins of 100,000 satoshi pay 200,000 outputs of 400
-          unsigned = buildTx outpoints (replicate payments (coinScript, Satoshi 400)) :: Tx 'Btc
-          sigInputs =
+          outpoints c = [OutPoint funding i | i <- [1 .. fromIntegral c]]
+          -- 8 coins of 100,000 satoshi are more than 10,000 outputs of 10
+          unsigned c = buildTx (outpoints c) (replicate 10000 (coinScript, Satoshi 10)) :: Tx 'Btc
+          sigInputs c =
             [ SigInput coinScript (Satoshi 100000) Nothing outpoint sigHashDefault Nothing
-            | outpoint <-
-                outpoints
+            | outpoint <- outpoints c
             ]
-          signed = either error id (signTx unsigned sigInputs [secret])
+          signed c = either error id (signTx (unsigned c) (sigInputs c) [secret])
           -- The PSBT of the transaction: each input has its coin and the
           -- internal key of the coin
-          psbt =
-            let empty = psbtOf unsigned
+          psbt c =
+            let empty = psbtOf (unsigned c)
                 input = insertInputTapInternalKey internal (insertWitnessUtxo coin Map.empty)
-             in Psbt empty.version empty.unsignedTx empty.globals (replicate count input) empty.outputs
-          signedPsbt = either error id (signPsbt @'Btc (keySigner secret) psbt)
-          -- Whether the work gives the answer, when it does within the
-          -- limit. What the work starts from is built before the time
-          -- starts.
-          answers :: (Eq a) => Int -> a -> a -> IO (Maybe Bool)
-          answers built work answer = do
-            _ <- evaluate built
-            timeout limit (evaluate (work == answer))
-          sizeOf = BS.length . encodeSerial
+             in Psbt empty.version empty.unsignedTx empty.globals (replicate c input) empty.outputs
+          signedPsbt c = either error id (signPsbt @'Btc (keySigner secret) (psbt c))
+          -- The work on what it starts from at 8 and at 32 inputs, with the
+          -- answer for each number of inputs
+          grows :: (NFData a, NFData b, Eq b, Show b) => (Int -> a) -> (a -> b) -> (Int -> b) -> Expectation
+          grows built work answer = growsAtMost 2 work (built 8, answer 8) (built 32, answer 32)
 
-      it "taprootSigHashWith gives a digest of its own to each input, from the hashes that they share" $ do
-        let digests = do
-              hashes <- taprootTxHashes unsigned (replicate count coin)
+      it "taprootSigHashWith gives a digest of its own to each input, from the hashes that they share" $
+        let digests tx = do
+              let count = length tx.inputs
+              hashes <- taprootTxHashes tx (replicate count coin)
               mapM (\i -> taprootSigHashWith hashes i sigHashDefault Nothing Nothing) [0 .. count - 1]
-        answers (sizeOf unsigned) (Set.size . Set.fromList <$> digests) (Right count) `shouldReturn` Just True
+         in grows unsigned (fmap (Set.size . Set.fromList) . digests) Right
 
-      it "signTx signs every input with a signature of 64 bytes" $ do
+      it "signTx signs every input with a signature of 64 bytes" $
         let signatureSizes = map (map BS.length) . (.witness)
-            signatures = signatureSizes <$> signTx unsigned sigInputs [secret]
-        answers (sizeOf unsigned) signatures (Right (replicate count [64]))
-          `shouldReturn` Just True
+         in grows
+              (\c -> (unsigned c, sigInputs c))
+              (\(tx, sigis) -> signatureSizes <$> signTx tx sigis [secret])
+              (\c -> Right (replicate c [64]))
 
       it "verifyStdTx verifies the signed transaction" $
-        answers
-          (sizeOf signed)
-          ( verifyStdTx @'Btc
-              signed
-              [ (coinScript, Satoshi 100000, Nothing, o)
-              | o <-
-                  outpoints
-              ]
-          )
-          True
-          `shouldReturn` Just True
+        grows
+          (\c -> (signed c, [(coinScript, Satoshi 100000, Nothing, o) | o <- outpoints c]))
+          (uncurry (verifyStdTx @'Btc))
+          (const True)
 
       it "judgeInputs says of every input of the signed transaction that it is verified" $
-        answers
-          (sizeOf signed)
-          (judgeInputs @'Btc signed (replicate count (Just coin)))
-          (replicate count InputVerified)
-          `shouldReturn` Just True
+        grows
+          (\c -> (signed c, replicate c (Just coin)))
+          (verdictsOf . uncurry (judgeInputs @'Btc))
+          (\c -> (c, True))
 
-      it "signPsbt adds a key path signature of 64 bytes to every input" $ do
+      it "signPsbt adds a key path signature of 64 bytes to every input" $
         let signatureSizes = map (fmap (fmap (BS.length . encodeTaprootSig)) . tapKeySig) . (.inputs)
-            signedInputs = signatureSizes <$> signPsbt @'Btc (keySigner secret) psbt
-        answers (BS.length (encodePsbt psbt)) signedInputs (Right (replicate count (Right (Just 64))))
-          `shouldReturn` Just True
+         in grows
+              psbt
+              (fmap signatureSizes . signPsbt @'Btc (keySigner secret))
+              (\c -> Right (replicate c (Right (Just 64))))
 
-      it "finalizePsbt gives every input a final witness of one signature of 64 bytes" $ do
+      it "finalizePsbt gives every input a final witness of one signature of 64 bytes" $
         let witnessSizes = map (fmap (fmap (map BS.length)) . finalScriptWitness) . (.inputs)
-            finalInputs = witnessSizes <$> finalizePsbt @'Btc signedPsbt
-        answers (BS.length (encodePsbt signedPsbt)) finalInputs (Right (replicate count (Right (Just [64]))))
-          `shouldReturn` Just True
+         in grows
+              signedPsbt
+              (fmap witnessSizes . finalizePsbt @'Btc)
+              (\c -> Right (replicate c (Right (Just [64]))))
 
 digestHex :: Digest SHA256 -> Text
 digestHex = encodeHex . BA.convert
@@ -1147,3 +1136,8 @@ testVectorParseJSON = withObject "TestVector" $ \obj ->
 
 jsonHex :: Text -> Parser ByteString
 jsonHex = maybe (fail "Unable to decode hex") pure . decodeHex
+
+-- | The number of verdicts, and whether every one is that the input is
+-- verified.
+verdictsOf :: [InputVerdict] -> (Int, Bool)
+verdictsOf v = (length v, all (== InputVerified) v)

@@ -16,7 +16,6 @@
 module Haskoin.Transaction.PsbtSpec (spec) where
 
 import BitcoinCore
-import Control.Exception (evaluate)
 import Control.Monad (foldM, forM, forM_)
 import Crypto.Hash (Digest, SHA256, digestFromByteString)
 import Data.Aeson ((.:), (.:?), (.=))
@@ -37,6 +36,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Word (Word32, Word8)
 import Haskoin.Address (addrToText)
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -46,7 +46,6 @@ import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Numeric (showHex)
 import System.Environment (lookupEnv)
-import System.Timeout (timeout)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck hiding (label, output, reason, witness)
@@ -3311,52 +3310,61 @@ spendingTree kept depth scripts = onInputs (\m -> foldr insertTapLeafScript m le
 -- derivation records and signatures on one input, at no cost to its writer.
 -- The signer and the finalizer must look up the record of a leaf, and not
 -- compare each leaf with each record or signature: that takes the square of
--- the size. The limit is three seconds, many times what the lookup takes.
+-- the size. Each test counts the bytes that the work allocates on an input
+-- and on one four times its size: the second may cost eight times the
+-- first, where the square of the size would cost sixteen times.
 taprootCostSpec :: Spec
 taprootCostSpec =
-  describe "A Taproot input takes time by its size, and not by the square of its size: in under three seconds" $ do
+  describe "A Taproot input takes work by its size, and not by the square of its size" $ do
     let keyLeaf secret = Script [opPushData (exportXOnlyPubKey (derivePubKey secret)), OP_CHECKSIG]
-        -- 2048 leaves at depth 11, each the check of a key of its own
-        leaves = [keyLeaf (secretOf i) | i <- [1001 .. 3048]]
-        -- 16384 keys that are in no leaf
-        strangers = [derivePubKey (secretOf i) | i <- [100001 .. 116384]]
+        -- 512 leaves at depth 9 or 2048 at depth 11, each the check of a
+        -- key of its own, and eight times as many keys that are in no leaf
+        ofDepth :: Word8 -> ([Script], [PubKey])
+        ofDepth depth =
+          let leafCount = 2 ^ depth
+           in ( [keyLeaf (secretOf i) | i <- [1001 .. 1000 + leafCount]],
+                [derivePubKey (secretOf i) | i <- [100001 .. 100000 + 8 * leafCount]]
+              )
         derivation = Derivation (fingerprintOf "d90c6a4f") "m/86'/0'/0'/0/0"
-        -- Whether the work leaves the PSBT as it is, when it answers within
-        -- the seconds. The PSBT is built before the time starts.
-        leavesAlone :: Int -> (Psbt n -> Either String (Psbt n)) -> Psbt n -> IO (Maybe Bool)
-        leavesAlone seconds work psbt = do
-          _ <- evaluate (B.length (encodePsbt psbt))
-          timeout (seconds * 1000000) (evaluate (work psbt == Right psbt))
+        -- The work leaves the PSBT as it is, at both sizes
+        leavesAlone :: (Psbt 'Btc -> Either String (Psbt 'Btc)) -> Psbt 'Btc -> Psbt 'Btc -> Expectation
+        leavesAlone work small large = growsAtMost 8 (\p -> work p == Right p) (small, True) (large, True)
 
     it "the signer leaves alone 2048 leaves and 16384 records of keys it does not hold" $ do
-      let records m = foldr (\key -> insertInputTapDerivation key (TapDerivation [] derivation)) m strangers
-      leavesAlone 3 (signPsbt @'Btc (keySigner secretThree)) (onInputs records (spendingTree (const True) 11 leaves))
-        `shouldReturn` Just True
+      let input depth =
+            let (leaves, strangers) = ofDepth depth
+                records m = foldr (\key -> insertInputTapDerivation key (TapDerivation [] derivation)) m strangers
+             in onInputs records (spendingTree (const True) depth leaves)
+      leavesAlone (signPsbt @'Btc (keySigner secretThree)) (input 9) (input 11)
 
     -- The signatures are 64 bytes that verify for no key, filed under a
     -- leaf hash that is the hash of no leaf of the input.
     it "the finalizer leaves alone 2048 leaves and 16384 signatures that are for none of them" $ do
       let signature key = Map.insert (Key 0x14 (exportXOnlyPubKey key <> B.replicate 32 0xaa)) (B.replicate 64 0x01)
-          signatures m = foldr signature m strangers
-      leavesAlone 3 (finalizePsbt @'Btc) (onInputs signatures (spendingTree (const True) 11 leaves))
-        `shouldReturn` Just True
+          input depth =
+            let (leaves, strangers) = ofDepth depth
+             in onInputs (\m -> foldr signature m strangers) (spendingTree (const True) depth leaves)
+      leavesAlone (finalizePsbt @'Btc) (input 9) (input 11)
 
     -- One leaf can be at many places of a tree, and the input then has it
     -- once for each place, each time with another control block. Here the
     -- tree has 8192 leaves at depth 13: the same key check 4096 times, each
     -- beside a leaf of its own. The record of the key lists 262144 leaves,
-    -- and not that one.
+    -- and not that one. The small input is a quarter of each: 2048 leaves
+    -- at depth 11, and a record of 65536 leaves.
     it "the signer leaves alone one leaf at 4096 places, whose record lists 262144 other leaves" $ do
       let own = keyLeaf secretTwo
           beside i = Script [opPushData (encodeSerial i), OP_DROP]
-          others =
-            [ fromJust (digestFromByteString (B.replicate 28 0 <> encodeSerial i))
-            | i <- [1 .. 262144 :: Word32]
-            ]
-          record = insertInputTapDerivation (derivePubKey secretTwo) (TapDerivation others derivation)
-          scripts = concat [[own, beside i] | i <- [1 .. 4096 :: Word32]]
-      leavesAlone 3 (signPsbt @'Btc (keySigner secretThree)) (onInputs record (spendingTree (== own) 13 scripts))
-        `shouldReturn` Just True
+          input depth =
+            let places = 2 ^ (depth - 1) :: Word32
+                others =
+                  [ fromJust (digestFromByteString (B.replicate 28 0 <> encodeSerial i))
+                  | i <- [1 .. 64 * places]
+                  ]
+                record = insertInputTapDerivation (derivePubKey secretTwo) (TapDerivation others derivation)
+                scripts = concat [[own, beside i] | i <- [1 .. places]]
+             in onInputs record (spendingTree (== own) depth scripts)
+      leavesAlone (signPsbt @'Btc (keySigner secretThree)) (input 11) (input 13)
 
 {- The coins of a PSBT, and the previous transaction a signer may require -}
 

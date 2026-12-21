@@ -3,8 +3,6 @@
 
 module Haskoin.Crypto.Keys.MnemonicSpec (spec) where
 
-import Control.DeepSeq (NFData, force)
-import Control.Exception (evaluate)
 import Control.Monad (forM_, zipWithM_)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Data.Bits (FiniteBits, finiteBitSize, shiftR, (.&.))
@@ -20,10 +18,10 @@ import Data.Text.IO qualified as TIO
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64)
 import Haskoin (btc)
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec
 import Test.QuickCheck hiding ((.&.))
@@ -165,17 +163,26 @@ spec =
       -- lower-case letters and spaces: the seed python-mnemonic 0.21 gives
       fmap encodeHex (mnemonicToSeed "correct horse battery staple" abandon12)
         `shouldBe` Right "af1c9b2fb5ae8365dc09b9abfd57c2319bf328aee47fad36e1b06c5c115f20285dd3b29aa5a84bbc8167237869e80a0556581cecfab3f2363f844f082bc87837"
-    it "refuses a sentence of one word of 10,001 characters within a second" $
-      -- "a" followed by 10,000 combining acute accents. Normalising it must
-      -- not take time that grows with the square of the length.
-      withinOneSecond (fromMnemonic ("a" <> T.replicate 10000 "\x0301"))
-        `shouldReturn` Just (Left "fromMnemonic: wrong number of words: 1")
-    it "refuses a word of 10,001 characters in a sentence of 12 words within a second" $
-      withinOneSecond (fromMnemonic (T.unwords (("a" <> T.replicate 10000 "\x0301") : replicate 11 "abandon")))
-        `shouldReturn` Just (Left "fromMnemonic: word 1 is not in the list")
-    it "refuses a passphrase with 10,000 combining characters in a row within a second" $
-      withinOneSecond (mnemonicToSeed ("a" <> T.replicate 10000 "\x0301") abandon12)
-        `shouldReturn` Just (Left "mnemonicToSeed: the passphrase has more than 30 combining characters in a row")
+    -- "a" followed by 2,500 or 10,000 combining acute accents. Normalising
+    -- them must not take work that grows with the square of the length:
+    -- four times the accents may cost eight times the bytes, where the
+    -- square would cost sixteen times.
+    it "refuses a sentence of one word of 10,001 characters, by work linear in its length" $
+      growsAtMost
+        8
+        fromMnemonic
+        (accented 2500, Left "fromMnemonic: wrong number of words: 1")
+        (accented 10000, Left "fromMnemonic: wrong number of words: 1")
+    it "refuses a word of 10,001 characters in a sentence of 12 words, by work linear in its length" $
+      let sentence n = T.unwords (accented n : replicate 11 "abandon")
+       in growsAtMost
+            8
+            fromMnemonic
+            (sentence 2500, Left "fromMnemonic: word 1 is not in the list")
+            (sentence 10000, Left "fromMnemonic: word 1 is not in the list")
+    it "refuses a passphrase with 10,000 combining characters in a row, by work linear in their number" $
+      let refusal = Left "mnemonicToSeed: the passphrase has more than 30 combining characters in a row"
+       in growsAtMost 8 (`mnemonicToSeed` abandon12) (accented 2500, refusal) (accented 10000, refusal)
     it "accepts a passphrase with 30 combining characters in a row, and refuses 31" $ do
       -- The limit of the Stream-Safe Text Format of Unicode (UAX #15). The
       -- seed is the one python-mnemonic 0.21 gives.
@@ -249,10 +256,9 @@ spec =
     fullAbout = "\xff41\xff42\xff4f\xff55\xff54"
     unassignedRefusal = "mnemonicToSeed: the passphrase holds a code point that Unicode does not assign"
 
--- | The value in normal form, or nothing when computing it takes more than
--- a second.
-withinOneSecond :: (NFData a) => a -> IO (Maybe a)
-withinOneSecond = timeout 1000000 . evaluate . force
+-- | "a" followed by as many combining acute accents
+accented :: Int -> Text
+accented n = "a" <> T.replicate n "\x0301"
 
 -- | The first Trezor sentence, for 16 zero bytes of entropy.
 abandon12 :: Mnemonic

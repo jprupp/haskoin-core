@@ -9,7 +9,6 @@
 
 module Haskoin.Crypto.KeysSpec (spec) where
 
-import Control.Exception (evaluate)
 import Control.Lens
 import Control.Monad
 import Data.Aeson as A
@@ -24,12 +23,12 @@ import Data.Persist (Persist (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto
 import Haskoin.Network.Constants
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
@@ -137,10 +136,9 @@ spec = do
       fromWif btc "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn\n" `shouldBe` Nothing
     it "refuses a string longer than any WIF" $
       fromWif btc (T.replicate 53 "z") `shouldBe` Nothing
-    it "refuses a string of a million characters at once, without decoding it" $
+    it "refuses a string of a million characters without decoding it, by work that does not grow with it" $
       -- Decoding that much Base58 takes minutes. The length check comes first.
-      timeout 1000000 (evaluate (fromWif btc (T.replicate 1000000 "z")))
-        `shouldReturn` Just Nothing
+      growsAtMost 2 (fromWif btc) (T.replicate 100000 "z", Nothing) (T.replicate 1000000 "z", Nothing)
     it "fails the JSON parse of an invalid WIF instead of throwing" $ do
       (unmarshalJSON btc "\"3QJmnh\"" :: Maybe PrivateKey) `shouldBe` Nothing
       (unmarshalJSON btc "\"KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73Nd2Mcv1\"" :: Maybe PrivateKey)

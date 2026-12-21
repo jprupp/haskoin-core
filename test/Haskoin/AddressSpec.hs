@@ -11,7 +11,6 @@
 module Haskoin.AddressSpec (spec) where
 
 import Chains
-import Control.Exception (evaluate)
 import Control.Monad
 import Data.Aeson (Value (Null, String), encode, toJSON)
 import Data.Aeson.Types (parseJSON, parseMaybe)
@@ -25,13 +24,13 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word8)
 import Haskoin.Address
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
 import Haskoin.Script
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
@@ -372,14 +371,14 @@ spec = do
     it "refuses a string longer than any CashAddr without decoding it" $ do
       -- One character more than the longest address: 125
       fromText bch (longestCashAddr <> "q") `shouldBe` Nothing
-      timeout 2000000 (evaluate (fromText bch ("bitcoincash:" <> T.replicate 20000000 "q")))
-        `shouldReturn` Just Nothing
+      -- and work that does not grow with the string: 2 and 20 million
+      -- characters, the second at most twice the cost of the first
+      let huge n = "bitcoincash:" <> T.replicate n "q"
+      growsAtMost 2 (fromText bch) (huge 2000000, Nothing) (huge 20000000, Nothing)
     it "rejects a long string of Base58 characters without decoding it" $
-      timeout 2000000 (evaluate (fromText btc (T.replicate 500000 "z")))
-        `shouldReturn` Just Nothing
+      growsAtMost 2 (fromText btc) (T.replicate 50000 "z", Nothing) (T.replicate 500000 "z", Nothing)
     it "rejects a long string of Base58 characters without decoding it on Bitcoin Cash" $
-      timeout 2000000 (evaluate (fromText bch (T.replicate 500000 "z")))
-        `shouldReturn` Just Nothing
+      growsAtMost 2 (fromText bch) (T.replicate 50000 "z", Nothing) (T.replicate 500000 "z", Nothing)
   describe "Addresses from public keys" $ do
     it "pubKeyAddr hashes a compressed key" $
       toText btc (pubKeyAddr compressedKey)
