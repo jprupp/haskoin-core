@@ -1,6 +1,4 @@
-{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE ImportQualifiedPost #-}
-{-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- |
@@ -23,58 +21,14 @@ module Haskoin.Address.Base58
   )
 where
 
-import Control.Monad (guard)
-import Data.Array (Array, assocs, listArray, (!), (//))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Persist (Persist (..), runPut)
 import Data.Text (Text)
-import Data.Text.Encoding qualified as E
-import Data.Word (Word8)
-import Haskoin.Crypto.Hash (checkSum32)
+import Haskoin.Address.Reader (readBase58, readBase58Check)
 import Haskoin.Address.Writer (base58Bound, fillBytes, pokeBase58, pokeBase58Check, writtenText)
-import Haskoin.Util.Helpers (integerToBS)
-import Numeric.Natural (Natural)
 
 -- | 'Base58' classic Bitcoin address format.
 type Base58 = Text
-
--- | Symbols for Base58 encoding.
-b58Data :: ByteString
-b58Data = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-
-b58Array :: Array Word8 Word8
-b58Array = listArray (0, 57) (B.unpack b58Data)
-
--- | Value of each byte as a Base58 digit. Bytes outside the alphabet map to
--- 'Nothing'. Every byte of a multi-byte UTF-8 character is outside the
--- alphabet, so no non-ASCII character can ever be read as a digit.
-b58InvArray :: Array Word8 (Maybe Word8)
-b58InvArray =
-  listArray
-    (minBound, maxBound)
-    (repeat Nothing)
-    // map swap (assocs b58Array)
-  where
-    swap (i, c) = (c, Just i)
-
--- | The character of zero, which stands for a leading zero byte.
-b58Zero :: Word8
-b58Zero = 0x31
-
--- | Convert a 'Base58' character into the number it represents.
-b58' :: Word8 -> Maybe Word8
-b58' = (b58InvArray !)
-
--- | Decode the UTF-8 bytes of a 'Base58' string into a 'Natural'. Fails on
--- the first byte that is not a 'Base58' digit.
-decodeBase58I :: ByteString -> Maybe Natural
-decodeBase58I = B.foldl' step (Just 0)
-  where
-    step acc w = do
-      n <- acc
-      d <- b58' w
-      return (n * 58 + fromIntegral d)
 
 -- | Encode an arbitrary 'ByteString' into its 'Base58' representation,
 -- preserving leading zeroes.
@@ -93,21 +47,16 @@ encodeBase58 bs = writtenText (base58Bound (B.length bs)) (pokeBase58 bs)
 -- Core skips it: the readers of addresses and keys built on this function
 -- refuse a text with white space around it, and the caller trims.
 --
--- The time this takes grows with the square of the length of the input,
--- since the digits are accumulated into one big number. Bound the length
--- before decoding text from an untrusted source. No Bitcoin address is
--- longer than 35 characters and no extended key longer than 112;
--- 'Haskoin.Address.textToAddr', 'Haskoin.Crypto.Keys.Common.fromWif' and
+-- The digits are read where they are in the text, five at a time, into a
+-- number kept in limbs of 32 bits, with no big number and no list. The time
+-- still grows with the square of the length of the input, as for any
+-- Base58. Bound the length before decoding text from an untrusted source.
+-- No Bitcoin address is longer than 35 characters and no extended key
+-- longer than 112; 'Haskoin.Address.textToAddr',
+-- 'Haskoin.Crypto.Keys.Common.fromWif' and
 -- 'Haskoin.Crypto.Keys.Extended.xPrvImport' apply those bounds themselves.
 decodeBase58 :: Base58 -> Maybe ByteString
-decodeBase58 t =
-  B.append prefix <$> r
-  where
-    (z, b) = B.span (== b58Zero) (E.encodeUtf8 t)
-    prefix = B.replicate (B.length z) 0 -- preserve leading 1's
-    r
-      | B.null b = Just B.empty
-      | otherwise = integerToBS <$> decodeBase58I b
+decodeBase58 = readBase58
 
 -- | Computes a checksum for the input 'ByteString' and encodes the input and
 -- the checksum as 'Base58'.
@@ -119,15 +68,9 @@ encodeBase58Check bs =
 
 -- | Decode a 'Base58'-encoded string that contains a checksum. This function
 -- returns 'Nothing' if the input string contains invalid 'Base58' characters,
--- if it is too short to hold a checksum, or if the checksum fails. The cost
--- grows with the square of the length, as for 'decodeBase58': bound the
--- length of untrusted input first.
+-- if it is too short to hold a checksum, or if the checksum fails. The bytes
+-- are hashed where they were read, by the kernel in C. The cost grows with
+-- the square of the length, as for 'decodeBase58': bound the length of
+-- untrusted input first.
 decodeBase58Check :: Base58 -> Maybe ByteString
-decodeBase58Check t = do
-  rs <- decodeBase58 t
-  guard $ B.length rs >= checkSumLength
-  let (res, chk) = B.splitAt (B.length rs - checkSumLength) rs
-  guard $ chk == (runPut . put . checkSum32) res
-  return res
-  where
-    checkSumLength = 4
+decodeBase58Check = readBase58Check

@@ -79,6 +79,7 @@ library:
   install-includes: haskoin_sha256.h
   cc-options: -Wall -Wextra -O2
   other-modules:
+    - Haskoin.Address.Reader
     - Haskoin.Address.Writer
     - Haskoin.Crypto.Keys.Extended.Internal
     - Haskoin.Crypto.Keys.Extended.PathIndex

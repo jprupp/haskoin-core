@@ -27,6 +27,16 @@ P2SH redeem script, and their tests.
 - `data/address_text.txt` is the text of 4.0.0, written by a throwaway program before the encoders
   changed; `Haskoin.Address.TextSpec` checks every form against it. Never regenerate it from new code.
 
+## Reading text
+
+- Every reader of text (`textToAddr`, `decodeBase58*`, `bech32Decode`, `segwitDecode`, `cashAddrDecode`,
+  `cash32decode*`, `toBase256`) reads through the internal `Haskoin.Address.Reader`, the pair of the writer.
+- `data/address_decode.txt` holds what the readers of 4.0.0 took and refused (near-valid texts of every
+  kind and network); `Haskoin.Address.ReadSpec` checks every reader against it. Never regenerate it from
+  new code: a reader that takes or refuses another text than before is a change of behaviour.
+- Testing a piece of Base58 digits for a bad one by the or of their values: compare with 63, not 57
+  (0x21 or 0x1e is 63). The table gives 0xff for a byte that is no digit.
+
 ## Reading bytes
 
 - `decodeHash` does not fail on bytes left over: 32 bytes read as a

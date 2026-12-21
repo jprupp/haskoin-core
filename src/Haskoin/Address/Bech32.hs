@@ -1,6 +1,5 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE ImportQualifiedPost #-}
-{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
 
@@ -52,6 +51,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as E
 import Data.Word (Word8)
+import Haskoin.Address.Reader (readBech32, readGroups, readSegWit)
 import Haskoin.Address.Writer (fillBytes, pokeSegWit, segWitBound, writtenText)
 
 -- | The two checksums of the format: v'Bech32' of BIP 173, for SegWit
@@ -107,23 +107,6 @@ charsetBytes = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 charOf :: Word5 -> Word8
 charOf (UnsafeWord5 w) = BU.unsafeIndex charsetBytes (fromIntegral (w .&. 31))
 
--- | Inverse of 'charsetBytes', for the 128 ASCII characters: the five-bit
--- value of each, or @0xff@ for one that is not a t'Bech32' character. Only
--- the lowercase characters are present. The decoder checks that the string
--- is ASCII and not mixed case, then lowercases it, before looking characters
--- up here. No character from another alphabet can therefore stand in for a
--- t'Bech32' character.
-charsetInverse :: B.ByteString
-charsetInverse =
-  B.pack [maybe 0xff fromIntegral (B.elemIndex c charsetBytes) | c <- [0 .. 127]]
-
--- | Convert a lowercase character to its five-bit value from 'charsetBytes'.
-charsetMap :: Char -> Maybe Word5
-charsetMap c = do
-  v <- B.indexMaybe charsetInverse (fromEnum c)
-  guard (v /= 0xff)
-  return (UnsafeWord5 v)
-
 -- | Calculate or validate t'Bech32' checksum.
 bech32Polymod :: [Word5] -> Word
 bech32Polymod values = foldl' go 1 values .&. 0x3fffffff
@@ -165,15 +148,6 @@ bech32CreateChecksum enc hrp dat = [word5 (polymod .>>. i) | i <- [25, 20 .. 0]]
     w5 = values ++ map UnsafeWord5 [0, 0, 0, 0, 0, 0]
     polymod = bech32Polymod w5 `xor` bech32Const enc
 
--- | Verify Bech32 checksum for a human-readable part and string of five-bit words.
-bech32VerifyChecksum :: HRP -> [Word5] -> Maybe Bech32Encoding
-bech32VerifyChecksum hrp dat =
-  let poly = bech32Polymod (bech32HRPExpand hrp ++ dat)
-   in if
-        | poly == bech32Const Bech32 -> Just Bech32
-        | poly == bech32Const Bech32m -> Just Bech32m
-        | otherwise -> Nothing
-
 -- | Maximum length of a Bech32 result.
 maxBech32Length :: Int
 maxBech32Length = 90
@@ -213,61 +187,23 @@ checkHRP :: HRP -> Bool
 checkHRP hrp = not (T.null hrp) && T.all isBech32Char hrp
 
 -- | Decode human-readable t'Bech32' string into a human-readable part and a
--- string of five-bit words.
+-- string of five-bit words, as BIP 173 and BIP 350 have it: at most 90
+-- characters, all between @!@ and @~@, letters of one case only, a part that
+-- is not empty before the last @1@, and after it characters of the alphabet
+-- that end in the six of a checksum of either encoding. The part is given in
+-- lowercase.
+--
+-- The characters are read where they are in the text, and the checksum is
+-- computed in a machine word while they are read ("Haskoin.Address.Reader").
 bech32Decode :: Bech32 -> Maybe (Bech32Encoding, HRP, [Word5])
 bech32Decode bech32 = do
-  guard $ T.length bech32 <= maxBech32Length
-  guard $ T.all isBech32Char bech32
-  -- The string must be all uppercase or all lowercase, never a mix.
-  guard $ T.toUpper bech32 == bech32 || lowerBech32 == bech32
-  let (hrp, dat) = T.breakOnEnd "1" lowerBech32
-  guard $ T.length dat >= checksumLength
-  hrp' <- T.stripSuffix "1" hrp
-  guard $ checkHRP hrp'
-  dat' <- mapM charsetMap $ T.unpack dat
-  enc <- bech32VerifyChecksum hrp' dat'
-  return (enc, hrp', take (T.length dat - checksumLength) dat')
-  where
-    lowerBech32 = T.toLower bech32
-
-type Pad f = Int -> Int -> Word -> [[Word]] -> f [[Word]]
-
-noPadding :: Pad Maybe
-noPadding frombits bits padValue result = do
-  guard $ bits < frombits && padValue == 0
-  return result
-{-# INLINE noPadding #-}
-
--- | Big endian conversion of a bytestring from base \(2^{frombits}\) to base
--- \(2^{tobits}\). @frombits@ and @tobits@ must be positive and
--- \(2^{frombits}\) and \(2^{tobits}\) must be smaller than the size of Word.
--- Every value in @dat@ must be strictly smaller than \(2^{frombits}\).
-convertBits :: (Functor f) => [Word] -> Int -> Int -> Pad f -> f [Word]
-convertBits dat frombits tobits pad = concat . reverse <$> go dat 0 0 []
-  where
-    go [] acc bits result =
-      let padValue = (acc .<<. (tobits - bits)) .&. maxv
-       in pad frombits bits padValue result
-    go (value : dat') acc bits result =
-      go dat' acc' (bits' `rem` tobits) (result' : result)
-      where
-        -- Only the low (frombits + tobits - 1) bits of the accumulator are
-        -- ever read, so masking to them keeps it from overflowing on long
-        -- inputs.
-        acc' = ((acc .<<. frombits) .|. fromIntegral value) .&. maxAcc
-        bits' = bits + frombits
-        result' =
-          [ (acc' .>>. b) .&. maxv
-          | b <- [bits' - tobits, bits' - 2 * tobits .. 0]
-          ]
-    maxv = (1 .<<. tobits) - 1
-    maxAcc = (1 .<<. (frombits + tobits - 1)) - 1
-{-# INLINE convertBits #-}
+  (m, hrp, groups) <- readBech32 bech32
+  return (if m then Bech32m else Bech32, hrp, map UnsafeWord5 (B.unpack groups))
 
 -- | Convert from eight-bit to five-bit word string, adding padding as required.
 --
 -- Each five bits are read from the two bytes that hold them, as
--- "Haskoin.Address.CashAddr" does. The tests hold it to @convertBits@.
+-- "Haskoin.Address.CashAddr" does.
 toBase32 :: [Word8] -> [Word5]
 toBase32 dat = map UnsafeWord5 (B.unpack (fst (B.unfoldrN groups group 0)))
   where
@@ -288,8 +224,7 @@ toBase32 dat = map UnsafeWord5 (B.unpack (fst (B.unfoldrN groups group 0)))
 -- padding bits are not zero, or if there are enough of them to hold a whole
 -- five-bit word, because the input is then not a canonical encoding.
 toBase256 :: [Word5] -> Maybe [Word8]
-toBase256 dat =
-  map fromIntegral <$> convertBits (map fromWord5 dat) 5 8 noPadding
+toBase256 dat = B.unpack <$> readGroups (B.pack (map fromWord5 dat))
 
 -- | Check if witness version and the length of the program are valid.
 segwitCheck :: Bech32Encoding -> Word8 -> Int -> Bool
@@ -299,17 +234,20 @@ segwitCheck enc witver size =
       then enc == Bech32 && (size == 20 || size == 32)
       else enc == Bech32m && (size >= 2 && size <= 40)
 
--- | Decode SegWit t'Bech32' address from a string and expected human-readable part.
+-- | Decode SegWit t'Bech32' address from a string and expected human-readable
+-- part, which the part of the string must equal once in lowercase: the
+-- witness version and the program. The checksum must be the one that the
+-- version uses: v'Bech32' for version 0 and 'Bech32m' for a later one. The
+-- version is at most 16, and the program has a length that the version
+-- allows and canonical padding ('toBase256').
+--
+-- The text is read where it is, with no list of five-bit words, and one that
+-- does not start with the part is refused before anything else is read.
 segwitDecode :: HRP -> Bech32 -> Maybe (Word8, ByteString)
 segwitDecode hrp addr = do
-  (enc, hrp', dat) <- bech32Decode addr
-  guard $ hrp == hrp'
-  (witver, datBase32) <- case dat of
-    [] -> Nothing
-    (v : rest) -> Just (fromWord5 v, rest)
-  decoded <- toBase256 datBase32
-  guard $ segwitCheck enc witver (length decoded)
-  return (witver, B.pack decoded)
+  (m, witver, witprog) <- readSegWit hrp addr
+  guard $ segwitCheck (if m then Bech32m else Bech32) witver (B.length witprog)
+  return (witver, witprog)
 
 -- | Encode a witness program as a SegWit address: v'Bech32' for version 0,
 -- 'Bech32m' for a later one. Fails for a version above 16, a program of a

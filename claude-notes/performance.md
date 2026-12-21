@@ -23,6 +23,10 @@ slow, how to build and compare the benchmarks, and how to test a cost.
 - Benchmarks on groot without Stack: `hl.doBenchmark` on the flake's package, then its `.env` in
   nix-shell with cabal-install and hpack added; the flake's devShell has no tasty-bench. The bench is
   linked without `-rtsopts`, so pass no `+RTS` flags. groot's i5-6500 has no SHA instructions.
+- A loop over the bytes of a `Text` or `ByteString` in a function that is not inlined: put a bang on
+  the array (and the other arguments). Lazy, the array was evaluated again for every byte, with a frame
+  of every variable saved and read back (`imulq` between `movq`s to `(%rbp)` in `-ddump-asm`): 16 ns
+  for a Base58 digit instead of 8 (`Haskoin.Address.Reader`, Dec 2026). Allocation did not show it.
 - Never mark a writer with a loop (`pokeSegWit`, `pokeCashAddr`) INLINE: inlined late into `addrWriter`,
   its loop floated to top level with boxed arguments and no worker, and Bech32 ran at twice the cost per
   byte (Core dump, Dec 2026). Small helpers (`pokeGroups`, the checksum steps) may be INLINE.

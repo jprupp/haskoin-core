@@ -28,6 +28,34 @@ the figures).
   `segwitDecode` gives it as one, where both had a list of bytes.
 - The `ToJSON` instance of `Address` writes its string with `addrJson`.
 
+**One reader of address text, on the design of the encoder.** The readers
+of address text (`textToAddr`, and below it `decodeBase58`,
+`decodeBase58Check`, `bech32Decode`, `segwitDecode`, `toBase256`,
+`cashAddrDecode`, `cash32decodeType` and `cash32decode`) are replaced by one
+internal reader, the pair of the encoder: the characters are read where they
+are in the text, Base58 becomes a number in limbs of 32 bits five digits at
+a time, the checksums of Bech32 and CashAddr are computed in a machine word
+while the characters are read, the double SHA-256 of Base58Check is one call
+of the kernel in C, and no list, `Integer`, `Map` or `Vector` is built on
+the way. The old readers are deleted.
+
+Every function keeps its type, and takes and refuses exactly the texts that
+it did, with the same answers. `data/address_decode.txt` holds 9,100 answers
+of the old readers, recorded before the change (1,854 texts taken, 7,246
+refused: wrong checksums, prefixes, lengths, padding, case, witness versions
+and CashAddr types, on every network), and `Haskoin.Address.ReadSpec` checks
+every reader against it. Before the old readers were deleted, old and new
+also gave the same answer to each of 40 million questions on 2.5 million
+random texts near valid ones. On a Skylake core without SHA instructions
+`textToAddr` reads a Base58 address in 1.0 µs where it took 4.4, two thirds
+of it in the two SHA-256, and a Bech32 or CashAddr address in 0.4 to 0.9 µs
+where it took 4.8 to 10.7. A call allocates 0.5 to 1 KB where it allocated
+10 to 36 KB.
+
+- Removed: `convertBits` of `Haskoin.Util.Helpers`, which only the old
+  readers used. `toBase32` and `toBase256` of `Haskoin.Address.Bech32` and
+  `cash32encode` and `cash32decode` regroup bits.
+
 **No `data-default` and no `string-conversions`.** The package depends on
 neither. `IdentityTests` has no `Default` instance any more: start from the
 plain value `defaultIdentityTests` where you wrote `def`. The text forms that

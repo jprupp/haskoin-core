@@ -407,7 +407,8 @@ base58Benchmarks =
       ],
     bench "encodeBase58Check of 21 B" (nf encodeBase58Check (bytes 61 21)),
     env (expecting decodeName (Just address) decodeBase58Check (encodeBase58Check address)) $
-      bench decodeName . nf decodeBase58Check
+      bench decodeName . nf decodeBase58Check,
+    bench "decodeBase58 of an address" (nf decodeBase58 (encodeBase58Check address))
   ]
   where
     decodeName = "decodeBase58Check of an address"
