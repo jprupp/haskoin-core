@@ -1,8 +1,17 @@
 resolver: nightly-2026-12-18
 extra-deps:
-  - secp256k1-haskell-3.2.0
-  - testbed-0.3.1
-  - warpy-0.1.0
+  # TEMPORARY: the owner's libraries at their master commits, which carry
+  # changes not yet on Hackage under the same version numbers. Replace each
+  # with its Hackage version when it is released, and the git inputs of
+  # flake.nix likewise.
+  - git: https://github.com/jprupp/murmur3
+    commit: debb5b441085f172c7b66c3cecfee19e62ff80c9
+  - git: https://github.com/jprupp/secp256k1-haskell
+    commit: 1d40c03112977fa687ced923b5b92a297f9ab60b
+  - git: https://github.com/jprupp/testbed
+    commit: 4edb68bd26154e995cd826b71487fc0f063b783b
+  - git: https://github.com/jprupp/warpy
+    commit: 7a5736e8160565b9a430d458c32b87961abc037c
 nix:
   packages:
     - secp256k1
