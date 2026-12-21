@@ -20,7 +20,7 @@
 -- for those of HTTP\/1.0).
 module Haskoin.Bitcoind.RpcSpec (spec) where
 
-import Control.Concurrent (threadDelay)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar)
 import Control.Monad (forM_, replicateM_)
 import Data.Aeson (Value (..), eitherDecodeFileStrict')
 import Data.ByteString (ByteString)
@@ -374,7 +374,8 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
       call (config port noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
   it "has the answer when its last byte comes, with the connection still open" $
     withHttpServerHolding okSingle $ \port ->
-      timeout 5000000 (call (config port noAuth) getBlockCount) `shouldReturn` Just (Right 101)
+      -- a backstop: the answer comes at once, or the call waits for ever
+      timeout 60000000 (call (config port noAuth) getBlockCount) `shouldReturn` Just (Right 101)
   it "reads an answer of HTTP/1.0 of both nodes, which ends with the connection" $
     forM_ nodes $ \node -> do
       bytes <- recordedHttp (node <> "-ok10")
@@ -401,9 +402,14 @@ clientSpec = describe "Haskoin.Bitcoind.Rpc" $ do
       threadsAfter <- length <$> listThreads
       -- a thread left behind by each call would show here: 500 of them
       (threadsAfter - threadsBefore) `shouldSatisfy` (< 10)
-  it "gives up on a call within the bound that the caller chose, as one that may have run" $
-    withHttpServer (\_ -> threadDelay 10000000 >> return okSingle) $ \port ->
-      callWithin (Just 200000) (config port noAuth) getBlockCount >>= (`shouldSatisfy` noAnswer)
+  it "gives up on a call at the bound that the caller chose, as one that may have run" $ do
+    -- The node answers only once the call has ended, so the bound is the
+    -- only way the call can end, on a computer of any speed
+    ended <- newEmptyMVar
+    withHttpServer (\_ -> readMVar ended >> return okSingle) $ \port -> do
+      r <- callWithin (Just 200000) (config port noAuth) getBlockCount
+      putMVar ended ()
+      r `shouldSatisfy` noAnswer
   it "takes the bounds of the nodes: 900 s for bitcoin-cli, 30 s for the server" $
     (rpcClientTimeout, rpcServerTimeout) `shouldBe` (900000000, 30000000)
   it "never shows a password, in a configuration or an error" $

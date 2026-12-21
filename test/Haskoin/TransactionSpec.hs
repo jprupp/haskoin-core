@@ -14,6 +14,7 @@
 module Haskoin.TransactionSpec (spec) where
 
 import Chains
+import Control.DeepSeq (NFData)
 import Control.Exception (evaluate)
 import Control.Monad (forM_, guard)
 import Data.Aeson (Value (Object), decode, eitherDecode, encode, toJSON, withObject, (.:))
@@ -35,6 +36,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Address
 import Haskoin.Block (Block (..))
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
 import Haskoin.Network.Data
@@ -43,7 +45,6 @@ import Haskoin.Transaction
 import Haskoin.Transaction.Common qualified as C
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import System.Timeout (timeout)
 import Test.HUnit
 import Test.Hspec
 import Test.Hspec.QuickCheck
@@ -1634,126 +1635,129 @@ segwitSpec =
 -- | The digest of BIP 143 holds three hashes over every input and every
 -- output of the transaction. It is the digest of a SegWit version 0 input
 -- on Bitcoin and of every input on Bitcoin Cash. When each input computes
--- the three hashes again, the time grows with the number of inputs times
--- the size of the transaction. Each test fails by its time then: 1000
--- times the hashes of 200,000 outputs.
+-- the three hashes again, the work grows with the number of inputs times
+-- the size of the transaction.
 --
--- The limit is a time on the clock, so a slow or busy computer can fail a
--- test of code that is right: it is eight seconds, many times what code that
--- hashes once takes. The many outputs are what keeps the two kinds of code
--- apart: they cost the code that hashes once next to nothing, and they are
--- most of what the other code hashes for each input.
+-- Each test counts the bytes that the work allocates on a transaction of 8
+-- inputs and on one of 32, both with the same 10,000 outputs: the second may
+-- cost twice the first. The many outputs are what keeps the two kinds of
+-- code apart: hashed once, they are most of the cost of both transactions;
+-- hashed for each input, they cost the second transaction four times the
+-- first, and more.
 sharedHashesCostSpec :: Spec
 sharedHashesCostSpec =
   describe
-    "A transaction of 1000 inputs and 200,000 outputs takes time by its size, \
-    \and not by the number of its inputs times its size: in under eight seconds"
+    "A transaction of many inputs and 10,000 outputs takes work by its size, \
+    \and not by the number of its inputs times its size"
     $ do
-      let count = 1000
-          limit = 8000000
-          (key, public) = fixedKey 1
+      let (key, public) = fixedKey 1
           h = keyHash public
-          outpoints = map coinAt [1 .. fromIntegral count]
-          -- 1000 coins of 100,000 satoshi pay 200,000 outputs of 400
-          unsigned = buildTx outpoints (replicate 200000 (PayPKHash h, Satoshi 400))
-          sigInputs coin =
-            [SigInput coin (Satoshi 100000) Nothing outpoint sigHashAll Nothing | outpoint <- outpoints]
-          coins coin = [(coin, Satoshi 100000, Nothing, outpoint) | outpoint <- outpoints]
-          spent coin = replicate count (Just (TxOut (Satoshi 100000) (encodeSerial coin)))
-          signedOn net coin = either error id (signOn net unsigned (sigInputs coin) [key.key])
+          outpoints c = map coinAt [1 .. fromIntegral c]
+          -- 8 coins of 100,000 satoshi are more than 10,000 outputs of 10
+          unsigned c = buildTx (outpoints c) (replicate 10000 (PayPKHash h, Satoshi 10))
+          sigInputs coin c =
+            [SigInput coin (Satoshi 100000) Nothing outpoint sigHashAll Nothing | outpoint <- outpoints c]
+          coins coin c = [(coin, Satoshi 100000, Nothing, outpoint) | outpoint <- outpoints c]
+          spent coin c = replicate c (Just (TxOut (Satoshi 100000) (encodeSerial coin)))
+          signedOn net coin c = either error id (signOn net (unsigned c) (sigInputs coin c) [key.key])
           -- On Bitcoin the coins are P2WPKH, on Bitcoin Cash P2PKH
           witnessCoin = PayWitnessPKHash h
           cashCoin = PayPKHash h
-          signed = signedOn btc witnessCoin
-          cashSigned = signedOn bch cashCoin
           -- The same coins of Bitcoin Cash, each with 100 fungible tokens
-          tokens = TokenData (txHash unsigned) (TokenAmount 100) Nothing
-          tokenSigned =
-            either error id (signOn bch unsigned [s {tokens = Just tokens} | s <- sigInputs cashCoin] [key.key])
-          tokenCoins = [(cashCoin, Satoshi 100000, Just tokens, outpoint) | outpoint <- outpoints]
-          tokenPrefix = fromMaybe (error "tokens that are not valid") (encodeTokenPrefix tokens)
-          tokenSpent = replicate count (Just (TxOut (Satoshi 100000) (tokenPrefix <> encodeSerial cashCoin)))
+          tokens c = TokenData (txHash (unsigned c)) (TokenAmount 100) Nothing
+          tokenSigned c =
+            either
+              error
+              id
+              (signOn bch (unsigned c) [s {tokens = Just (tokens c)} | s <- sigInputs cashCoin c] [key.key])
+          tokenCoins c = [(cashCoin, Satoshi 100000, Just (tokens c), outpoint) | outpoint <- outpoints c]
+          tokenPrefix c = fromMaybe (error "tokens that are not valid") (encodeTokenPrefix (tokens c))
+          tokenSpent c = replicate c (Just (TxOut (Satoshi 100000) (tokenPrefix c <> encodeSerial cashCoin)))
           -- Two cosigners of Bitcoin Cash each sign a copy for coins of
           -- the multisig 2 of 2
           (key2, public2) = fixedKey 2
           multisigCoin = PayMulSig [public, public2] 2
-          cosignedBy k = either error id (signOn bch unsigned (sigInputs multisigCoin) [k.key])
-          cosigned = [cosignedBy key, cosignedBy key2]
+          cosignedBy k c = either error id (signOn bch (unsigned c) (sigInputs multisigCoin c) [k.key])
           -- The PSBT of the transaction: each input has its coin
-          psbt =
-            let empty = psbtOf unsigned
+          psbt c =
+            let empty = psbtOf (unsigned c)
                 input = insertWitnessUtxo (TxOut (Satoshi 100000) (encodeSerial witnessCoin)) Map.empty
-             in Psbt empty.version empty.unsignedTx empty.globals (replicate count input) empty.outputs
+             in Psbt empty.version empty.unsignedTx empty.globals (replicate c input) empty.outputs
           signer = (keySigner key.key) {requirePreviousTx = False}
-          signedPsbt = either error id (signPsbt @'Btc signer psbt)
-          -- Whether the work gives the answer, when it does within the
-          -- limit. What the work starts from is built before the time
-          -- starts.
-          answers :: (Eq a) => Int -> a -> a -> IO (Maybe Bool)
-          answers built work answer = do
-            _ <- evaluate built
-            timeout limit (evaluate (work == answer))
-          sizeOf :: Tx n -> Int
-          sizeOf = B.length . encodeTx
+          signedPsbt c = either error id (signPsbt @'Btc signer (psbt c))
+          -- The work on what it starts from at 8 and at 32 inputs, with the
+          -- answer for each number of inputs
+          grows :: (NFData a, NFData b, Eq b, Show b) => (Int -> a) -> (a -> b) -> (Int -> b) -> Expectation
+          grows built work answer = growsAtMost 2 work (built 8, answer 8) (built 32, answer 32)
 
-      it "txSigHashForkIdWith gives a digest of its own to each input, from the hashes that they share" $ do
-        let hashes = txSigHashes unsigned
-            digests = do
+      it "txSigHashForkIdWith gives a digest of its own to each input, from the hashes that they share" $
+        let digests tx = do
               code <- encodeOutput cashCoin
-              mapM (\i -> txSigHashForkIdWith @'Btc hashes code (Satoshi 100000) i sigHashAll) [0 .. count - 1]
-        answers (sizeOf unsigned) (Set.size . Set.fromList <$> digests) (Right count) `shouldReturn` Just True
+              let hashes = txSigHashes tx
+              mapM
+                (\i -> txSigHashForkIdWith @'Btc hashes code (Satoshi 100000) i sigHashAll)
+                [0 .. length tx.inputs - 1]
+         in grows unsigned (fmap (Set.size . Set.fromList) . digests) Right
 
-      it "signTx gives every SegWit input a signature that ends with the hash type 0x01, and the key of 33 bytes" $ do
+      it "signTx gives every SegWit input a signature that ends with the hash type 0x01, and the key of 33 bytes" $
         let shape stack = (B.last <$> take 1 stack, B.length <$> drop 1 stack)
-            witnesses = map shape . (.witness) <$> signOn btc unsigned (sigInputs witnessCoin) [key.key]
-        answers (sizeOf unsigned) witnesses (Right (replicate count ([0x01], [33]))) `shouldReturn` Just True
+            witnesses (tx, sigis) = map shape . (.witness) <$> signOn btc tx sigis [key.key]
+         in grows
+              (\c -> (unsigned c, sigInputs witnessCoin c))
+              witnesses
+              (\c -> Right (replicate c ([0x01], [33])))
 
       it "verifyStdTx verifies the signed SegWit transaction" $
-        answers (sizeOf signed) (verifyStdTx @'Btc signed (coins witnessCoin)) True `shouldReturn` Just True
+        grows
+          (\c -> (signedOn btc witnessCoin c, coins witnessCoin c))
+          (uncurry (verifyStdTx @'Btc))
+          (const True)
 
       it "judgeInputs says of every input of the signed SegWit transaction that it is verified" $
-        answers (sizeOf signed) (judgeInputs @'Btc signed (spent witnessCoin)) (replicate count InputVerified)
-          `shouldReturn` Just True
+        grows
+          (\c -> (signedOn btc witnessCoin c, spent witnessCoin c))
+          (verdictsOf . uncurry (judgeInputs @'Btc))
+          (\c -> (c, True))
 
-      it "signPsbt adds one partial signature to every SegWit input" $ do
+      it "signPsbt adds one partial signature to every SegWit input" $
         let signatureCounts = map (fmap length . partialSignatures) . (.inputs)
-            signedInputs = signatureCounts <$> signPsbt @'Btc signer psbt
-        answers (B.length (encodePsbt psbt)) signedInputs (Right (replicate count (Right 1)))
-          `shouldReturn` Just True
+         in grows psbt (fmap signatureCounts . signPsbt @'Btc signer) (\c -> Right (replicate c (Right 1)))
 
-      it "finalizePsbt gives every SegWit input a final witness of two items" $ do
+      it "finalizePsbt gives every SegWit input a final witness of two items" $
         let witnessSizes = map (fmap (fmap length) . finalScriptWitness) . (.inputs)
-            finalInputs = witnessSizes <$> finalizePsbt @'Btc signedPsbt
-        answers (B.length (encodePsbt signedPsbt)) finalInputs (Right (replicate count (Right (Just 2))))
-          `shouldReturn` Just True
+         in grows signedPsbt (fmap witnessSizes . finalizePsbt @'Btc) (\c -> Right (replicate c (Right (Just 2))))
 
-      it "signTx signs every input of Bitcoin Cash with the hash type 0x41" $ do
+      it "signTx signs every input of Bitcoin Cash with the hash type 0x41" $
         let hashType input = case unmarshal bch input.script of
               Right (RegularInput (SpendPKHash (TxSignature _ sh) _)) -> Just sh
               _ -> Nothing
-            hashTypes = map hashType . (.inputs) <$> signOn bch unsigned (sigInputs cashCoin) [key.key]
-        answers (sizeOf unsigned) hashTypes (Right (replicate count (Just 0x41))) `shouldReturn` Just True
+            hashTypes (tx, sigis) = map hashType . (.inputs) <$> signOn bch tx sigis [key.key]
+         in grows (\c -> (unsigned c, sigInputs cashCoin c)) hashTypes (\c -> Right (replicate c (Just 0x41)))
 
       it "verifyStdTx verifies the signed transaction of Bitcoin Cash" $
-        answers (sizeOf cashSigned) (verifyStdTx @'Bch cashSigned (coins cashCoin)) True `shouldReturn` Just True
+        grows (\c -> (signedOn bch cashCoin c, coins cashCoin c)) (uncurry (verifyStdTx @'Bch)) (const True)
 
       it "judgeInputs says of every input of the signed transaction of Bitcoin Cash that it is verified" $
-        answers (sizeOf cashSigned) (judgeInputs @'Bch cashSigned (spent cashCoin)) (replicate count InputVerified)
-          `shouldReturn` Just True
+        grows
+          (\c -> (signedOn bch cashCoin c, spent cashCoin c))
+          (verdictsOf . uncurry (judgeInputs @'Bch))
+          (\c -> (c, True))
 
       it "verifyStdTx verifies the signed transaction of Bitcoin Cash whose coins hold tokens" $
-        answers (sizeOf tokenSigned) (verifyStdTx @'Bch tokenSigned tokenCoins) True `shouldReturn` Just True
+        grows (\c -> (tokenSigned c, tokenCoins c)) (uncurry (verifyStdTx @'Bch)) (const True)
 
       it "judgeInputs says of every input of Bitcoin Cash whose coin holds tokens that it is verified" $
-        answers (sizeOf tokenSigned) (judgeInputs @'Bch tokenSigned tokenSpent) (replicate count InputVerified)
-          `shouldReturn` Just True
+        grows (\c -> (tokenSigned c, tokenSpent c)) (verdictsOf . uncurry (judgeInputs @'Bch)) (\c -> (c, True))
 
-      it "mergeTxs gives every multisig input of Bitcoin Cash the signatures of its two cosigners" $ do
+      it "mergeTxs gives every multisig input of Bitcoin Cash the signatures of its two cosigners" $
         let signatureCount input = case unmarshal bch input.script of
               Right (RegularInput (SpendMulSig sigs)) -> Just (length sigs)
               _ -> Nothing
-            counts = map signatureCount . (.inputs) <$> mergeTxs @'Bch cosigned (coins multisigCoin)
-        answers (sum (map sizeOf cosigned)) counts (Right (replicate count (Just 2))) `shouldReturn` Just True
+            counts (cosigned, cs) = map signatureCount . (.inputs) <$> mergeTxs @'Bch cosigned cs
+         in grows
+              (\c -> ([cosignedBy key c, cosignedBy key2 c], coins multisigCoin c))
+              counts
+              (\c -> Right (replicate c (Just 2)))
 
 {- Coins that hold tokens -}
 
@@ -2337,3 +2341,8 @@ splitKeys :: String -> [PrivateKey] -> (PrivateKey, [PrivateKey])
 splitKeys name keys = case keys of
   k : ks -> (k, ks)
   [] -> error (name <> ": no private key")
+
+-- | The number of verdicts, and whether every one is that the input is
+-- verified.
+verdictsOf :: [InputVerdict] -> (Int, Bool)
+verdictsOf v = (length v, all (== InputVerified) v)

@@ -40,7 +40,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as B
 import Data.Text (Text)
 import Data.Text qualified as T
-import GHC.Clock (getMonotonicTime)
+import Haskoin.Backoff (backoffWaits)
 import Haskoin.Bitcoind.Endpoint (Endpoint (..))
 import Haskoin.Bitcoind.Rpc
 import Haskoin.Bitcoind.Zmq
@@ -166,8 +166,7 @@ nodeClientsSpec = do
         -- the node takes the subscriptions a moment after they are sent:
         -- mine until both connections hear a block, so that they are in
         -- force (the window that the module header of the client names)
-        heard <- untilHeard n tcp unix (20 :: Int)
-        heard `shouldBe` True
+        untilHeard n tcp unix `shouldReturn` True
         address <- n.helper "getnewaddress" []
         sent <- n.helper "sendtoaddress" [address, Number 1] >>= textHash hexToTxHash
         mined <- n.helper "generatetoaddress" [Number 1, address] >>= firstBlock
@@ -220,33 +219,19 @@ sameOnEveryNodeSpec = do
     fmap (\i -> (i.height, i.confirmations, i.next)) info `shouldBe` Right (height, 1, Nothing)
     fmap (fmap headerHash . decodeSerial . B.take 80) raw `shouldBe` Right (Right tip)
     missing `shouldSatisfy` nodeError (-8)
-  it "makes 200 calls within the cost limit" $ \n -> do
-    -- An answer ends by its Content-Length: if the end of the connection
-    -- ended it, a node that closes the connection late would cost each call
-    -- that wait (see costLimit). The calls are also the example of the
-    -- clients over TCP against a real node.
-    start <- getMonotonicTime
-    done <- timeout (30 * 1000000) (replicateM_ callCount (ok n (call (rpcOf n) getBlockCount)))
-    end <- getMonotonicTime
-    let took = end - start
-    unless (done == Just () && took < costLimit) $
-      expectationFailure
-        (show callCount <> " calls took " <> show took <> " s, more than " <> show costLimit)
+  it "makes 200 calls, one after the other, each answered" $ \n -> do
+    -- The example of the clients over TCP against a real node, many times
+    -- over. That an answer ends by its Content-Length, and not by the end
+    -- of the connection, is the example of "Haskoin.Bitcoind.Rpc" with a
+    -- server that holds the connection open. The time limit is a backstop.
+    done <- timeout 60000000 (replicateM_ 200 (ok n (call (rpcOf n) getBlockCount)))
+    done `shouldBe` Just ()
   it "stops a node, which answers before it goes" $ \(n :: NodeUnderTest n) ->
     -- a second node, ready once it has said so: stopping the node of the
     -- other examples would end them
     n.another $ \second -> do
       said <- call (rpcConfig second) stop
       said `shouldSatisfy` either (const False) ("stopping" `T.isSuffixOf`)
-
--- | The calls of the test of the cost of a call, and the seconds that they
--- may take: a call over TCP takes well under a millisecond, so a call that
--- waits for the node to close the connection goes over the limit at once.
-callCount :: Int
-callCount = 200
-
-costLimit :: Double
-costLimit = 2.5
 
 -- | The RPC of the node, with its password.
 rpcOf :: NodeUnderTest n -> RpcConfig
@@ -312,10 +297,10 @@ withListener _ address topics act = do
     killThread
     (const (act events))
 
--- | Whether an event that holds comes within ten seconds, reading the
--- events before it, of which none may show a lost message.
+-- | Whether an event that holds comes, reading the events before it, of
+-- which none may show a lost message. A minute is a backstop.
 awaitEvent :: Chan (ZmqEvent n) -> (ZmqEvent n -> Bool) -> IO Bool
-awaitEvent events p = maybe False (const True) <$> timeout 10000000 go
+awaitEvent events p = maybe False (const True) <$> timeout 60000000 go
   where
     go = do
       e <- readChan events
@@ -324,10 +309,10 @@ awaitEvent events p = maybe False (const True) <$> timeout 10000000 go
         Received Message {topic, continuity = Skipped k} -> fail (show k <> " messages lost of " <> show topic)
         _ -> unless (p e) go
 
--- | Whether events that hold each test come within ten seconds, in any
--- order, of which none may show a lost message.
+-- | Whether events that hold each test come, in any order, of which none
+-- may show a lost message. A minute is a backstop.
 awaitAll :: Chan (ZmqEvent n) -> [ZmqEvent n -> Bool] -> IO Bool
-awaitAll events tests = maybe False (const True) <$> timeout 10000000 (go tests)
+awaitAll events tests = maybe False (const True) <$> timeout 60000000 (go tests)
   where
     go [] = return ()
     go left = do
@@ -337,19 +322,25 @@ awaitAll events tests = maybe False (const True) <$> timeout 10000000 (go tests)
         Received Message {topic, continuity = Skipped k} -> fail (show k <> " messages lost of " <> show topic)
         _ -> go (filter (\t -> not (t e)) left)
 
--- | Mine blocks until both connections hear one within a second of it.
-untilHeard :: NodeUnderTest n -> Chan (ZmqEvent n) -> Chan (ZmqEvent n) -> Int -> IO Bool
-untilHeard n tcp unix tries
-  | tries <= 0 = return False
-  | otherwise = do
+-- | Mine blocks until each connection has heard one. The node takes the
+-- subscriptions a moment after they are sent, and says nothing when it
+-- does, so there is no event to wait for: after each block, the connections
+-- that have heard none wait for a notice by the backoff of the tests, and a
+-- notice that comes later is read after the next block.
+untilHeard :: NodeUnderTest n -> Chan (ZmqEvent n) -> Chan (ZmqEvent n) -> IO Bool
+untilHeard n tcp unix = go False False backoffWaits
+  where
+    go True True _ = return True
+    go _ _ [] = return False
+    go heardTcp heardUnix (wait : waits) = do
       address <- n.helper "getnewaddress" []
       _ <- n.helper "generatetoaddress" [Number 1, address]
-      a <- timeout 1000000 (waitFor tcp isBlockHash)
-      b <- timeout 1000000 (waitFor unix isRawBlock)
-      case (a, b) of
-        (Just (), Just ()) -> return True
-        _ -> untilHeard n tcp unix (tries - 1)
-  where
+      a <- heard heardTcp wait (waitFor tcp isBlockHash)
+      b <- heard heardUnix wait (waitFor unix isRawBlock)
+      go a b waits
+    heard already wait listen
+      | already = return True
+      | otherwise = (== Just ()) <$> timeout wait listen
     waitFor c p = readChan c >>= \e -> unless (p e) (waitFor c p)
     isBlockHash = \case
       Received Message {notice = Right (BlockHashNotice _)} -> True

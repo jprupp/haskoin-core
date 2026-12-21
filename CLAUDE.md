@@ -28,6 +28,10 @@ and their index) and the working notes, and keeps them without asking:
   release build. Do not mix them with `haskell-dev` in one session. With no
   source changed, a switch builds nothing and keeps the objects of the other
   flags; after a change, it compiles everything again.
+- A test passes or fails on events (a message, an MVar, a count of bytes), never
+  on time: no sleep, no elapsed-time bound. A `timeout` is only a backstop whose
+  expiry is a failure. Avoid `threadDelay`; where it is the honest tool (pacing,
+  simulated work), keep it with a one-line comment saying why.
 - `haskell-dev` builds without optimisation. Never time the library with it:
   the benchmarks run with `stack bench`, as the README says.
 

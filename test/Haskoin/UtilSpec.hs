@@ -9,7 +9,6 @@
 -- the marshalling classes.
 module Haskoin.UtilSpec (spec) where
 
-import Control.Exception (evaluate)
 import Control.Monad (forM_)
 import Data.Aeson
 import Data.Aeson.Encoding (encodingToLazyByteString)
@@ -31,12 +30,12 @@ import Data.Text.Encoding qualified as TE
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
 import Data.Word (Word16, Word8)
+import Haskoin.Cost (allocationWithin, growsAtMost)
 import Haskoin.Crypto
 import Haskoin.Network.Constants (btc)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
 import Numeric (showHex)
-import System.Timeout (timeout)
 import Test.Hspec
 import Test.Hspec.QuickCheck
 import Test.QuickCheck
@@ -79,15 +78,13 @@ spec =
         forAll arbitraryBS $ \bs ->
           let digits = showHex (numberOf bs) ""
            in encodeHex (integerToBS (fromInteger (numberOf bs))) === T.pack (['0' | odd (length digits)] <> digits)
-      -- The helpers take time close to linear in the size. A helper that
-      -- moves the whole number at every byte would need seconds, or
-      -- minutes, on these sizes.
-      it "bsToInteger reads 200,000 bytes in well under two seconds" $
-        timeout 2000000 (evaluate (bsToInteger (B.replicate 200000 0xff) == 256 ^ (200000 :: Int) - 1))
-          `shouldReturn` Just True
-      it "integerToBS writes a number of 700,000 bytes in well under two seconds" $
-        timeout 2000000 (evaluate (integerToBS (256 ^ (700000 :: Int) - 1) == B.replicate 700000 0xff))
-          `shouldReturn` Just True
+      -- The helpers take work close to linear in the size: four times the
+      -- bytes may cost eight times the allocation. A helper that moves the
+      -- whole number at every byte would cost sixteen times.
+      it "bsToInteger reads 200,000 bytes by work linear in their number" $
+        growsAtMost 8 bsToInteger (allOnes 50000, 256 ^ (50000 :: Int) - 1) (allOnes 200000, 256 ^ (200000 :: Int) - 1)
+      it "integerToBS writes a number of 700,000 bytes by work linear in their number" $
+        growsAtMost 8 integerToBS (256 ^ (175000 :: Int) - 1, allOnes 175000) (256 ^ (700000 :: Int) - 1, allOnes 700000)
 
     describe "Hex" $ do
       it "encodes lower case and decodes either case" $ do
@@ -231,11 +228,11 @@ spec =
         updateIndex 3 [1, 2, 3 :: Int] (* 10) `shouldBe` [1, 2, 3]
         updateIndex (-1) [1, 2, 3 :: Int] (* 10) `shouldBe` [1, 2, 3]
       it "reads the list only as far as the index, so it ends on a list with no end" $ do
-        -- The answer is forced inside the time limit: to count the whole
-        -- list first never ends
+        -- The answer is forced within a megabyte of allocation: to count
+        -- the whole list first allocates without end, and is stopped there
         let firstThree i = take 3 (updateIndex i [1 :: Int ..] (* 10))
-        timeout 100000 (evaluate (firstThree 1 == [1, 20, 3])) `shouldReturn` Just True
-        timeout 100000 (evaluate (firstThree (-1) == [1, 2, 3])) `shouldReturn` Just True
+        fmap fst <$> allocationWithin 1000000 (firstThree 1 == [1, 20, 3]) `shouldReturn` Just True
+        fmap fst <$> allocationWithin 1000000 (firstThree (-1) == [1, 2, 3]) `shouldReturn` Just True
       prop "compare updateIndex with Data.Sequence" testUpdateIndex
 
     describe "matchTemplate" $ do
@@ -291,11 +288,15 @@ spec =
         -- -(2^128 + 1): seventeen bytes
         runPut (putInteger (-340282366920938463463374607431768211457))
           `shouldBe` "\x01\xff\x00\x00\x00\x00\x00\x00\x00\x11\x01" <> B.replicate 15 0 <> "\x01"
-      it "putInteger writes a number of 700,000 bytes in well under two seconds" $ do
-        -- 256^700000 - 1: the length 0x0aae60, and every byte is 0xff
-        let expected = "\x01\x01\x00\x00\x00\x00\x00\x0a\xae\x60" <> B.replicate 700000 0xff
-        timeout 2000000 (evaluate (runPut (putInteger (256 ^ (700000 :: Int) - 1)) == expected))
-          `shouldReturn` Just True
+      it "putInteger writes a number of 700,000 bytes by work linear in their number" $ do
+        -- 256^175000 - 1 and 256^700000 - 1: the lengths 0x02ab98 and
+        -- 0x0aae60, and every byte is 0xff
+        let written len n = "\x01\x01\x00\x00\x00\x00\x00" <> len <> allOnes n
+        growsAtMost
+          8
+          (runPut . putInteger)
+          (256 ^ (175000 :: Int) - 1, written "\x02\xab\x98" 175000)
+          (256 ^ (700000 :: Int) - 1, written "\x0a\xae\x60" 700000)
       it "getInteger reads both forms back" $ do
         runGet getInteger "\x00\xff\xff\xff\xff" `shouldBe` Right (-1)
         runGet getInteger "\x01\x01\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x80" `shouldBe` Right 2147483648
@@ -327,12 +328,15 @@ spec =
           `shouldSatisfy` either ("shortest" `isInfixOf`) (const False)
       it "getInteger reads the smallest 32-bit number, -2^31" $
         runGet getInteger "\x00\x80\x00\x00\x00" `shouldBe` Right (-2147483648)
-      it "getInteger reads a number of 200,000 bytes in well under two seconds" $ do
-        -- 256^200000 - 1: every byte is 0xff
-        let input = "\x01\x01\x00\x00\x00\x00\x00\x03\x0d\x40" <> B.replicate 200000 0xff
-            expected = 256 ^ (200000 :: Int) - 1 :: Integer
-        timeout 2000000 (evaluate (runGet getInteger input == Right expected))
-          `shouldReturn` Just True
+      it "getInteger reads a number of 200,000 bytes by work linear in their number" $ do
+        -- 256^50000 - 1 and 256^200000 - 1, of the lengths 0x00c350 and
+        -- 0x030d40: every byte is 0xff
+        let input len n = "\x01\x01\x00\x00\x00\x00\x00" <> len <> allOnes n
+        growsAtMost
+          8
+          (runGet getInteger)
+          (input "\x00\xc3\x50" 50000, Right (256 ^ (50000 :: Int) - 1))
+          (input "\x03\x0d\x40" 200000, Right (256 ^ (200000 :: Int) - 1))
       prop "getInteger . putInteger" $ \i -> runGet getInteger (runPut (putInteger i)) === Right (i :: Integer)
       prop "getInteger . putInteger for wide numbers" $ \(i :: Integer) (k :: Int) ->
         let n = i * 2 ^ (abs k `mod` 256) in runGet getInteger (runPut (putInteger n)) === Right n
@@ -478,3 +482,7 @@ testEitherToMaybe e = isNothing (eitherToMaybe e)
 testMaybeToEither :: Maybe Int -> String -> Bool
 testMaybeToEither (Just v) str = maybeToEither str (Just v) == Right v
 testMaybeToEither m str = maybeToEither str m == Left str
+
+-- | The number of bytes, each 0xff
+allOnes :: Int -> B.ByteString
+allOnes n = B.replicate n 0xff

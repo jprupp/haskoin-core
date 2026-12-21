@@ -13,6 +13,7 @@
 
 module Haskoin.Crypto.Keys.ExtendedSpec (spec) where
 
+import Control.DeepSeq (NFData)
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
 import Data.Aeson as A
@@ -29,12 +30,12 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word8)
 import Haskoin.Address
+import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto
 import Haskoin.Network.Constants
 import Haskoin.Network.Data (Net (..), Network)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
-import System.Timeout (timeout)
 import Test.HUnit hiding (path)
 import Test.Hspec hiding (after, before)
 import Test.Hspec.QuickCheck
@@ -116,12 +117,10 @@ spec = do
     it "refuses a string longer than any extended key" $ do
       xPrvImport btc (T.replicate 113 "z") `shouldBe` Nothing
       xPubImport btc (T.replicate 113 "z") `shouldBe` Nothing
-    it "refuses a string of a million characters at once, without decoding it" $ do
+    it "refuses a string of a million characters without decoding it, by work that does not grow with it" $ do
       -- Decoding that much Base58 takes minutes. The length check comes first.
-      timeout 1000000 (evaluate (xPrvImport btc (T.replicate 1000000 "z")))
-        `shouldReturn` Just Nothing
-      timeout 1000000 (evaluate (xPubImport btc (T.replicate 1000000 "z")))
-        `shouldReturn` Just Nothing
+      growsAtMost 2 (xPrvImport btc) (T.replicate 100000 "z", Nothing) (T.replicate 1000000 "z", Nothing)
+      growsAtMost 2 (xPubImport btc) (T.replicate 100000 "z", Nothing) (T.replicate 1000000 "z", Nothing)
     it "refuses an extended key of another network" $ do
       xPrvImport btcTest xprv1Text `shouldBe` Nothing
       xPrvImport btc tprv1Text `shouldBe` Nothing
@@ -671,29 +670,23 @@ spec = do
               let a = concatBip32Segments (before <> [stepA] <> after)
                   b = concatBip32Segments (before <> [stepB] <> after)
                in compare a b == shortlex a b
-  describe "A path takes time by its length, and not by the square of its length: in under three seconds" $ do
-    let steps = 50000 :: Int
-        -- /1/5'/5/5'/... and /2/5'/5/5'/..., of as many steps
-        tailOf path = foldl (\p _ -> p :/ idx 5 :| idx 5) (path :| idx 5) [2 .. steps `div` 2]
-        low = tailOf (Deriv :/ idx 1) :: DerivPath
-        high = tailOf (Deriv :/ idx 2) :: DerivPath
-        -- Whether the work gives the answer, when it does within three
-        -- seconds. The paths are built before the time starts.
-        answers :: (Eq a) => a -> a -> IO (Maybe Bool)
-        answers work answer = do
-          _ <- evaluate (low == high)
-          timeout 3000000 (evaluate (work == answer))
-    -- A function that walked the path again at each step would take tens of
-    -- seconds on 50000 steps, built without optimisation as the tests are.
-    it "pathToStr writes a path of 50000 steps" $
-      answers (pathToStr low) ("/1/5'" <> concat (replicate (steps `div` 2 - 1) "/5/5'")) `shouldReturn` Just True
-    it "two paths of 50000 steps that differ at the first step are put in order" $
-      answers (compare low high, compare high low) (LT, GT) `shouldReturn` Just True
-    it "++/ puts a path of 50000 steps after another" $
-      answers
-        (pathToList ((Deriv :| idx 44 :: HardPath) ++/ low))
-        ([0x8000002c, 1, 0x80000005] <> concat (replicate (steps `div` 2 - 1) [5, 0x80000005]))
-        `shouldReturn` Just True
+  -- 5000 and 20000 steps: four times the steps may cost eight times the
+  -- bytes, where a function that walked the path again at each step would
+  -- cost sixteen times, and more.
+  describe "A path takes work by its length, and not by the square of its length" $ do
+    let -- /1/5'/5/5'/... and /2/5'/5/5'/..., of as many steps
+        tailOf steps path = foldl (\p _ -> p :/ idx 5 :| idx 5) (path :| idx 5) [2 .. steps `div` 2]
+        paths steps = (tailOf steps (Deriv :/ idx 1) :: DerivPath, tailOf steps (Deriv :/ idx 2) :: DerivPath)
+        grows :: (NFData b, Eq b, Show b) => ((DerivPath, DerivPath) -> b) -> (Int -> b) -> Expectation
+        grows work answer = growsAtMost 8 work (paths (5000 :: Int), answer 5000) (paths (20000 :: Int), answer 20000)
+    it "pathToStr writes a path of 20000 steps" $
+      grows (pathToStr . fst) (\steps -> "/1/5'" <> concat (replicate (steps `div` 2 - 1) "/5/5'"))
+    it "two paths of 20000 steps that differ at the first step are put in order" $
+      grows (\(low, high) -> (compare low high, compare high low)) (const (LT, GT))
+    it "++/ puts a path of 20000 steps after another" $
+      grows
+        (\(low, _) -> pathToList ((Deriv :| idx 44 :: HardPath) ++/ low))
+        (\steps -> [0x8000002c, 1, 0x80000005] <> concat (replicate (steps `div` 2 - 1) [5, 0x80000005]))
   describe "Path parsing" $ do
     -- BIP32 writes a hardened index with a subscript H, as in m/0H/1. Bitcoin
     -- Core and BIP380 write an apostrophe or a small h.

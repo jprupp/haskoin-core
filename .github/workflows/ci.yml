@@ -25,4 +25,5 @@ jobs:
       apt-packages: libsecp256k1-dev pkg-config
       bench: true
       line-length: 120
+      test-timing: true
       docs-check: true

@@ -13,11 +13,12 @@ slow, how to build and compare the benchmarks, and how to test a cost.
   `systemd-run`, a pattern `-p '$2 == "x"'` must be written `$$2`.
 - A refactor that should change no compiled code (an `INLINE` writer): in a copy, `cmp` the `.dump-simpl` files of
   `stack build --ghc-options '-ddump-simpl -dsuppress-all -dsuppress-uniques -ddump-to-file'` before and after.
-- A test of a cost: `timeout` around `evaluate`, as `taprootCostSpec` of
-  `PsbtSpec.hs`. Size it so that the wrong code is well over the limit and
-  the right code takes a small part of it. It must hold under the release
-  build too (Stackage builds with optimisation, on a slower builder), so
-  leave a wide margin.
+- A test of a cost counts the bytes the work allocates, never its time: `growsAtMost` of
+  `test/Haskoin/Cost.hs` measures the work at a small size, and lets the large size allocate a factor of
+  that, under an allocation limit that stops wrong code at the bound. Linear, not quadratic: 4 times the
+  size, factor 8. Refused at once: 10 times the size, factor 2. Check that the wrong code fails: a scan
+  that allocates nothing (a loop over unboxed bytes) passes any count, so put the bug in and see.
+  The factors must hold under the release build too (optimisation allocates less, in other places).
 - To time examples, run the built `spec` with `--match "/Module/" --times`: the seconds that
   `haskell-dev test` prints change with the load of the machine.
 - Benchmarks on groot without Stack: `hl.doBenchmark` on the flake's package, then its `.env` in
