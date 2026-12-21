@@ -79,7 +79,7 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
 - A decoder case: `tinyPsbt GLOBAL INPUT OUTPUT`, each an entry in hex: the
   length of the key, the key (type first), the length of the value, the
   value. The vectors of BIP 373 are read with the type `Vectors371`.
-- A new file under `data/`: `hpack` adds it to
-  `haskoin-core.cabal`, as for a new module.
+- A new file under `data/`: `hpack` adds it to the generated
+  `haskoin-core.cabal` (kept out of git), as for a new module.
 - To see a test fail on a changed `Psbt.hs`: `haskell-dev test Psbt` builds
   and runs it. Do not edit the file while such a run goes.

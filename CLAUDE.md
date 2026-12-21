@@ -62,7 +62,7 @@ the change, with the reason.
 ## Line length
 
 Every line of code must be shorter than 120 columns: Haskell source, tests,
-`package.yaml` and cabal files, CI workflows, scripts, and the code examples
+`package.yaml`, CI workflows, scripts, and the code examples
 in the documentation. Break long expressions, signatures and import lists.
 Split a long string in the least cluttered way: `unwords [...]` or
 `unlines [...]` for prose, a string gap (`\` at the end of one line and the
@@ -73,7 +73,7 @@ are lines a language or tool cannot split, such as `stack.yaml.lock` or a URL:
 keep them rare, with a comment why where the format allows one.
 
 List the lines of 120 columns or more with
-`git ls-files '*.hs' '*.yaml' '*.cabal' '*.md' | xargs grep -n '.\{120,\}'`,
+`git ls-files '*.hs' '*.yaml' '*.md' | xargs grep -n '.\{120,\}'`,
 and fix every one that is code and is not an exception.
 
 ## Embedded scripts
@@ -132,8 +132,8 @@ Read a file before any work on what its line names.
   `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
 - A newtype with a field `get` (`LockTime`, `Satoshi`, `TokenAmount`) that an umbrella module re-exports beside
   another one needs `DuplicateRecordFields` in the umbrella (`Haskoin.Script`), or the export list fails.
-- A new module: `hpack` writes `haskoin-core.cabal` again in the Nix shell,
-  without a build. The file is tracked, so it is part of the change.
+- A new module: list it in `package.yaml` if it is not found by itself. Git keeps no `.cabal` file:
+  `haskell-dev`, Stack and Nix write it from `package.yaml` with hpack.
 - A change of a function that a README example calls: nothing compiles
   the README. Copy the example into a `main` and build it with
   `ghc -O0` in the Nix shell, then run it for the `-- =>` lines.
