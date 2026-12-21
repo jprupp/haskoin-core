@@ -20,3 +20,9 @@ slow, how to build and compare the benchmarks, and how to test a cost.
   leave a wide margin.
 - To time examples, run the built `spec` with `--match "/Module/" --times`: the seconds that
   `haskell-dev test` prints change with the load of the machine.
+- Benchmarks on groot without Stack: `hl.doBenchmark` on the flake's package, then its `.env` in
+  nix-shell with cabal-install and hpack added; the flake's devShell has no tasty-bench. The bench is
+  linked without `-rtsopts`, so pass no `+RTS` flags. groot's i5-6500 has no SHA instructions.
+- Never mark a writer with a loop (`pokeSegWit`, `pokeCashAddr`) INLINE: inlined late into `addrWriter`,
+  its loop floated to top level with boxed arguments and no worker, and Bech32 ran at twice the cost per
+  byte (Core dump, Dec 2026). Small helpers (`pokeGroups`, the checksum steps) may be INLINE.

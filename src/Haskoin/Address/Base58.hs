@@ -27,13 +27,13 @@ import Control.Monad (guard)
 import Data.Array (Array, assocs, listArray, (!), (//))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.ByteString.Unsafe qualified as BU
 import Data.Persist (Persist (..), runPut)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as E
-import Data.Word (Word64, Word8)
+import Data.Word (Word8)
 import Haskoin.Crypto.Hash (checkSum32)
-import Haskoin.Util.Helpers (bsToInteger, integerToBS)
+import Haskoin.Address.Writer (base58Bound, fillBytes, pokeBase58, pokeBase58Check, writtenText)
+import Haskoin.Util.Helpers (integerToBS)
 import Numeric.Natural (Natural)
 
 -- | 'Base58' classic Bitcoin address format.
@@ -58,12 +58,6 @@ b58InvArray =
   where
     swap (i, c) = (c, Just i)
 
--- | The 'Base58' character of the remainder of a word divided by 58: the
--- division and the lookup are one step, so that the index is below 58 by
--- its construction and no other number can reach the table.
-b58Rem :: Word64 -> Word8
-b58Rem w = BU.unsafeIndex b58Data (fromIntegral (w `rem` 58))
-
 -- | The character of zero, which stands for a leading zero byte.
 b58Zero :: Word8
 b58Zero = 0x31
@@ -85,32 +79,13 @@ decodeBase58I = B.foldl' step (Just 0)
 -- | Encode an arbitrary 'ByteString' into its 'Base58' representation,
 -- preserving leading zeroes.
 --
--- The bytes are read as one number, and the number is divided by 58^10
--- (430,804,206,899,405,824), the largest power of 58 that fits in a machine
--- word: each division of the big number gives ten digits, which are then
--- taken apart in machine words. This takes a tenth of the divisions that
--- dividing by 58 for every digit would, and it is quicker than a big number
--- kept as a list of limbs at every length.
---
--- The time still grows with the square of the length, as for
--- 'decodeBase58'. That does not matter for anything in Bitcoin, where the
--- longest input is an extended key of 82 bytes, but Base58 is not a format
--- for large data.
+-- The digits are written straight into the text, from a number kept in
+-- limbs of 58^5 in machine words. The time still grows with the square of the
+-- length, as for 'decodeBase58'. That does not matter for anything in
+-- Bitcoin, where the longest input is an extended key of 82 bytes, but
+-- Base58 is not a format for large data.
 encodeBase58 :: ByteString -> Base58
-encodeBase58 bs =
-  E.decodeLatin1 (B.replicate (B.length z) b58Zero <> B.pack (dropWhile (== b58Zero) (groups (bsToInteger b) [])))
-  where
-    (z, b) = B.span (== 0) bs
-    -- the characters of the digits, most significant first, ten for each
-    -- division; the first group starts with the characters of zeroes that
-    -- are not digits of the number
-    groups :: Integer -> [Word8] -> [Word8]
-    groups 0 acc = acc
-    groups n !acc = let (q, r) = n `quotRem` chunk in groups q (ten (10 :: Int) (fromInteger r) acc)
-    chunk = 430804206899405824 :: Integer
-    ten :: Int -> Word64 -> [Word8] -> [Word8]
-    ten 0 _ acc = acc
-    ten k !w acc = let !d = b58Rem w in ten (k - 1) (w `quot` 58) (d : acc)
+encodeBase58 bs = writtenText (base58Bound (B.length bs)) (pokeBase58 bs)
 
 -- | Decode a 'Base58'-encoded 'Text' to a 'ByteString'. Returns 'Nothing' if
 -- the input contains any character outside the 'Base58' alphabet. White space
@@ -137,7 +112,10 @@ decodeBase58 t =
 -- | Computes a checksum for the input 'ByteString' and encodes the input and
 -- the checksum as 'Base58'.
 encodeBase58Check :: ByteString -> Base58
-encodeBase58Check bs = encodeBase58 (bs <> runPut (put (checkSum32 bs)))
+encodeBase58Check bs =
+  writtenText (base58Bound (size + 4)) (pokeBase58Check size (fillBytes bs))
+  where
+    size = B.length bs
 
 -- | Decode a 'Base58'-encoded string that contains a checksum. This function
 -- returns 'Nothing' if the input string contains invalid 'Base58' characters,

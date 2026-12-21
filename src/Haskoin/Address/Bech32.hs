@@ -45,12 +45,14 @@ import Data.Bits
     (.&.),
     (.|.),
   )
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Unsafe qualified as BU
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as E
 import Data.Word (Word8)
+import Haskoin.Address.Writer (fillBytes, pokeSegWit, segWitBound, writtenText)
 
 -- | The two checksums of the format: v'Bech32' of BIP 173, for SegWit
 -- version 0, and 'Bech32m' of BIP 350, for every later version. They differ
@@ -289,16 +291,16 @@ toBase256 :: [Word5] -> Maybe [Word8]
 toBase256 dat =
   map fromIntegral <$> convertBits (map fromWord5 dat) 5 8 noPadding
 
--- | Check if witness version and program are valid.
-segwitCheck :: Bech32Encoding -> Word8 -> Data -> Bool
-segwitCheck enc witver witprog =
+-- | Check if witness version and the length of the program are valid.
+segwitCheck :: Bech32Encoding -> Word8 -> Int -> Bool
+segwitCheck enc witver size =
   witver <= 16
     && if witver == 0
-      then enc == Bech32 && (length witprog == 20 || length witprog == 32)
-      else enc == Bech32m && (length witprog >= 2 && length witprog <= 40)
+      then enc == Bech32 && (size == 20 || size == 32)
+      else enc == Bech32m && (size >= 2 && size <= 40)
 
 -- | Decode SegWit t'Bech32' address from a string and expected human-readable part.
-segwitDecode :: HRP -> Bech32 -> Maybe (Word8, Data)
+segwitDecode :: HRP -> Bech32 -> Maybe (Word8, ByteString)
 segwitDecode hrp addr = do
   (enc, hrp', dat) <- bech32Decode addr
   guard $ hrp == hrp'
@@ -306,14 +308,27 @@ segwitDecode hrp addr = do
     [] -> Nothing
     (v : rest) -> Just (fromWord5 v, rest)
   decoded <- toBase256 datBase32
-  guard $ segwitCheck enc witver decoded
-  return (witver, decoded)
+  guard $ segwitCheck enc witver (length decoded)
+  return (witver, B.pack decoded)
 
--- | Encode 'Data' as a SegWit t'Bech32' address. Needs human-readable part and
--- witness program version.
-segwitEncode :: HRP -> Word8 -> Data -> Maybe Text
+-- | Encode a witness program as a SegWit address: v'Bech32' for version 0,
+-- 'Bech32m' for a later one. Fails for a version above 16, a program of a
+-- length that the version does not allow, or a human-readable part that is
+-- not valid ('bech32Encode'). The part is written in lowercase.
+--
+-- The text is written straight into its buffer, and the checksum is
+-- computed in a machine word while it is written, with no list of five-bit
+-- words.
+segwitEncode :: HRP -> Word8 -> ByteString -> Maybe Text
 segwitEncode hrp witver witprog = do
-  guard $ segwitCheck enc witver witprog
-  bech32Encode enc hrp $ word5 witver : toBase32 witprog
+  guard $ segwitCheck enc witver size
+  guard $ checkHRP hrp
+  guard $ bound <= maxBech32Length
+  return . writtenText bound $ pokeSegWit lower witver size (fillBytes witprog)
   where
     enc = if witver == 0 then Bech32 else Bech32m
+    size = B.length witprog
+    -- the part is ASCII when this is read, so its lowercase form has as
+    -- many characters
+    lower = T.toLower hrp
+    bound = segWitBound lower size

@@ -20,6 +20,13 @@ P2SH redeem script, and their tests.
   `Extended.hs` imports `taprootOutputKey`, and `p2trAddr` builds the
   version 1 address total, since `OtherWitnessAddress` is not exported.
 
+## Writing text
+
+- Every encoder of text (`addrToText`, `addrToBase58`, `encodeBase58*`, `segwitEncode`, `cash32encode*`)
+  writes through the internal `Haskoin.Address.Writer`; a new form of output goes there, not beside it.
+- `data/address_text.txt` is the text of 4.0.0, written by a throwaway program before the encoders
+  changed; `Haskoin.Address.TextSpec` checks every form against it. Never regenerate it from new code.
+
 ## Reading bytes
 
 - `decodeHash` does not fail on bytes left over: 32 bytes read as a

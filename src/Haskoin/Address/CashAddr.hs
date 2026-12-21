@@ -51,6 +51,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Word (Word64, Word8)
+import Foreign.Ptr (Ptr, plusPtr)
+import Foreign.Storable (pokeByteOff)
+import Haskoin.Address.Writer (cashAddrBound, fillBytes, pokeCashAddr, writtenText)
 import Haskoin.Network.Constants (KnownNetwork (..))
 import Haskoin.Network.Data (Network)
 import Haskoin.Util.Helpers (convertBits)
@@ -173,10 +176,12 @@ dataPartFits = T.any (== ':') . T.takeEnd (maxCashAddrDataLength + 1)
 -- 'CashVersion'. Length must be among those allowed by the standard.
 cash32encodeType :: CashPrefix -> CashVersion -> ByteString -> Maybe Cash32
 cash32encodeType pfx cv bs = do
-  let len = B.length bs
-  vb <- encodeVersionByte cv len
-  let pl = vb `B.cons` bs
-  cash32encode pfx pl
+  vb <- encodeVersionByte cv size
+  cash32encodeWith pfx (size + 1) $ \at -> do
+    pokeByteOff at 0 vb
+    fillBytes bs (at `plusPtr` 1)
+  where
+    size = B.length bs
 
 -- | Low-Level: decode 'Cash32' string. 'CashPrefix' must be part of the string.
 -- No version or hash length validation is performed. The data may be any
@@ -222,44 +227,21 @@ cash32decodeGroups text = do
 -- and Bitcoin Cash Node read back. It is written in lowercase, so that the
 -- string is never of mixed case. Any other prefix fails.
 cash32encode :: CashPrefix -> ByteString -> Maybe Cash32
-cash32encode prefix bs = do
+cash32encode prefix bs = cash32encodeWith prefix (B.length bs) (fillBytes bs)
+
+-- | 'cash32encode' of so many bytes, which the filler puts in place. The text is
+-- written straight into its buffer, and the checksum is computed in a
+-- machine word while it is written.
+cash32encodeWith :: CashPrefix -> Int -> (Ptr Word8 -> IO ()) -> Maybe Cash32
+cash32encodeWith prefix size fill = do
   guard (not (T.null prefix) && T.all isAsciiLetter prefix)
   let pfx = T.toLower prefix
-  let b32 = toBase32 bs
-      px = B.map (.&. 0x1f) (encodeUtf8 pfx)
-      pd = px <> B.singleton 0 <> b32 <> B.replicate checkSumLength 0
-      cs = cash32Polymod pd
-      c32 = B.map charOf (b32 <> cs)
-  return (pfx <> ":" <> decodeLatin1 c32)
+  return (writtenText (cashAddrBound pfx size) (pokeCashAddr pfx size fill))
 
 -- | 'charset' as bytes, to look up characters in constant time. It has 32
 -- bytes, one for each five-bit group.
 charsetBytes :: ByteString
 charsetBytes = C.pack charset
-
--- | The character of a five-bit group. 'toBase32' and 'cash32Polymod' give
--- groups below 32 only; a larger value is a broken invariant, which raises
--- an error rather than be masked into another character.
-charOf :: Word8 -> Word8
-charOf w
-  | w < 32 = BU.unsafeIndex charsetBytes (fromIntegral w)
-  | otherwise = error ("cash32encode: a five-bit group of value " <> show w)
-
--- | Convert base of 'ByteString' from eight bits per byte to five bits per
--- byte, adding padding as necessary.
-toBase32 :: ByteString -> ByteString
-toBase32 bs = fst $ B.unfoldrN groups group 0
-  where
-    groups = (B.length bs * 8 + 4) `div` 5
-    byte i
-      | Just b <- B.indexMaybe bs i = fromIntegral b :: Word
-      | otherwise = 0
-    -- the five bits that start this many bits into the input, from the two
-    -- bytes that hold them, padded with zeros after the end
-    group bit =
-      let i = bit `shiftR` 3
-          pair = (byte i `shiftL` 8) .|. byte (i + 1)
-       in Just (fromIntegral ((pair `shiftR` (11 - (bit .&. 7))) .&. 0x1f), bit + 5)
 
 -- | Convert five-bit groups to the bytes they fill completely, dropping any
 -- bits left over at the end.

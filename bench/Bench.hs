@@ -4,6 +4,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE ExistentialQuantification #-}
+{-# LANGUAGE TypeApplications #-}
 
 -- |
 -- Module      : Main
@@ -61,11 +63,13 @@ import Data.Maybe (fromMaybe)
 import Data.Persist (Persist (..), runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Alloc (allocaBytesAligned)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Haskoin
 import Haskoin.Crypto.Hash.Kernel qualified as Kernel
+import IndexerAddressText qualified as Indexer
 import Numeric (showIntAtBase)
 import System.IO.Unsafe (unsafeDupablePerformIO)
 import Test.Tasty.Bench
@@ -75,6 +79,7 @@ main =
   defaultMain
     [ bgroup "hex" hexBenchmarks,
       bgroup "address" addressBenchmarks,
+      bgroup "addressText" addressTextBenchmarks,
       bgroup "json" jsonBenchmarks,
       bgroup "base58" base58Benchmarks,
       bgroup "serial" serialBenchmarks,
@@ -276,6 +281,51 @@ addressBenchmarks =
     addressPlain net = eitherToMaybe . scriptToAddressBSPlain net
     rightOr :: (KnownNetwork n) => Network n -> ByteString -> Address n
     rightOr net script = either error id (scriptToAddressBS' net script)
+
+-- | The text of an address of each kind, both ways: 'addrToText' next to
+-- the encoder of haskoin-indexer (module "IndexerAddressText"), and
+-- 'textToAddr'. Before anything is timed, the indexer must give the bytes
+-- of 'addrToText', and 'textToAddr' the address back.
+addressTextBenchmarks :: [Benchmark]
+addressTextBenchmarks = [textGroup name address | Sample name address <- samples]
+  where
+    textGroup :: forall n. (KnownNetwork n) => String -> Address n -> Benchmark
+    textGroup name address =
+      env (expecting name (encodeUtf8 (addrToText address)) Indexer.addressText address) $ \a ->
+        env (expecting name (Just a) (textToAddr @n) (addrToText a)) $ \text ->
+          bgroup
+            name
+            [ bench "core addrToText" (nf addrToText a),
+              bench "core addrToUtf8" (nf addrToUtf8 a),
+              bench "core addrJsonBytes" (nf addrJsonBytes a),
+              bench "indexer addressText" (nf Indexer.addressText a),
+              bench "indexer addressJsonBytes" (nf Indexer.addressJsonBytes a),
+              bench "core textToAddr" (nf (textToAddr @n) text)
+            ]
+
+-- | An address and the name of its kind, on its network.
+data Sample = forall n. (KnownNetwork n) => Sample String (Address n)
+
+-- | An address of every kind, on the main networks.
+samples :: [Sample]
+samples =
+  [ Sample "P2PKH" (p2pkhAddr @'Btc h20),
+    Sample "P2SH" (p2shAddr @'Btc h20),
+    Sample "P2WPKH" (p2wpkhAddr @'Btc h20),
+    Sample "P2WSH" (p2wshAddr @'Btc h32),
+    Sample "P2TR" (witness 1 (bytes 72 32)),
+    Sample "witness version 2 with 16 bytes" (witness 2 (bytes 73 16)),
+    Sample "CashAddr P2PKH" (p2pkhAddr @'Bch h20),
+    Sample "CashAddr P2SH" (p2shAddr @'Bch h20),
+    Sample "CashAddr P2SH32" (script32Address @'Bch h32),
+    Sample "CashAddr token-aware P2PKH" (tokenAware (p2pkhAddr @'Bch h20)),
+    Sample "CashAddr token-aware P2SH32" (tokenAware (script32Address @'Bch h32))
+  ]
+  where
+    h20 = ripemd160 (bytes 70 20)
+    h32 = sha256 (bytes 71 32)
+    witness v d = fromMaybe (error "Bench: bad witness address") (witnessAddress @'Btc v d)
+    tokenAware = fromMaybe (error "Bench: no token-aware address") . tokenAwareAddress
 
 -- | 'scriptToAddressBS' at the network that the argument names.
 scriptToAddressBS' :: (KnownNetwork n) => Network n -> ByteString -> Either String (Address n)
