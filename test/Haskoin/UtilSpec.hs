@@ -84,7 +84,11 @@ spec =
       it "bsToInteger reads 200,000 bytes by work linear in their number" $
         growsAtMost 8 bsToInteger (allOnes 50000, 256 ^ (50000 :: Int) - 1) (allOnes 200000, 256 ^ (200000 :: Int) - 1)
       it "integerToBS writes a number of 700,000 bytes by work linear in their number" $
-        growsAtMost 8 integerToBS (256 ^ (175000 :: Int) - 1, allOnes 175000) (256 ^ (700000 :: Int) - 1, allOnes 700000)
+        growsAtMost
+          8
+          integerToBS
+          (256 ^ (175000 :: Int) - 1, allOnes 175000)
+          (256 ^ (700000 :: Int) - 1, allOnes 700000)
 
     describe "Hex" $ do
       it "encodes lower case and decodes either case" $ do
