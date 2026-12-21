@@ -871,8 +871,9 @@ started by [testbed](https://github.com/jprupp/testbed) as plain processes or in
 [Podman](https://podman.io/); the header of `test/Nodes.hs` says which. The SHA-256 kernel in C has a check of its
 own, `cbits/check/run.sh`, which runs it under the sanitizers of the C compiler.
 
-`package.yaml` is the source of the package description. Change it rather than
-`haskoin-core.cabal`, which [hpack](https://github.com/sol/hpack) generates.
+`package.yaml` is the source of the package description. The `.cabal` file is
+written from it by [hpack](https://github.com/sol/hpack), which Stack runs for
+you, and is not kept in git: run `hpack` once to get it, for `cabal` or an editor.
 
 ### Before a release
 
