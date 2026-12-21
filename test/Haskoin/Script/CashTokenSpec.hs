@@ -11,7 +11,6 @@ import Data.Aeson (Value, eitherDecode, parseJSON, toJSON, (.:))
 import Data.Aeson.Types (Parser, parseEither, withObject)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as BL
-import Data.Default (def)
 import Data.Either (isLeft)
 import Data.Maybe (fromJust, isNothing)
 import Data.Text (Text)
@@ -28,7 +27,7 @@ import Test.QuickCheck (forAll)
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests = [ReadBox arbitraryTokenData],
       jsonTests = [JsonBox arbitraryTokenData],
       serialTests = [SerialBox arbitraryTokenData]

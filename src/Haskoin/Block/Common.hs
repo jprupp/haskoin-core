@@ -43,8 +43,8 @@ import Data.Hashable
 import Data.Maybe
 import Data.Persist (Persist (..), getLE, putLE, runGet, runPut)
 import Data.String
-import Data.String.Conversions
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word
 import GHC.Generics
 import Haskoin.Crypto.Hash
@@ -114,13 +114,13 @@ instance Show BlockHash where
 instance Read BlockHash where
   readPrec = do
     R.String str <- R.lexP
-    maybe R.pfail return $ hexToBlockHash $ cs str
+    maybe R.pfail return $ hexToBlockHash $ T.pack str
 
 instance IsString BlockHash where
   fromString s =
     fromMaybe (error "Could not read block hash from hex string") $
       hexToBlockHash $
-        cs s
+        T.pack s
 
 instance FromJSON BlockHash where
   parseJSON =

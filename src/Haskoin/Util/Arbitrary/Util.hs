@@ -30,6 +30,7 @@ module Haskoin.Util.Arbitrary.Util
     SerialBox (..),
     MarshalBox (..),
     IdentityTests (..),
+    defaultIdentityTests,
     testIdentity,
     testSerial,
     testRead,
@@ -47,7 +48,6 @@ import qualified Data.Aeson.Types as A
 import Data.ByteString (ByteString, pack)
 import Data.ByteString.Lazy (toStrict)
 import qualified Data.ByteString.Short as BSS
-import Data.Default
 import qualified Data.Map.Strict as Map
 import Data.Persist (Get, Persist (..), Put, runGet, runPut, runPutLazy)
 import Data.Proxy
@@ -126,7 +126,7 @@ data MarshalBox
     MarshalBox (Gen (s, a))
 
 -- | The identity tests of the types of a spec, one list of boxes for each
--- encoding, for 'testIdentity'. Start from 'def', which has no test, and
+-- encoding, for 'testIdentity'. Start from 'defaultIdentityTests', which has no test, and
 -- fill the lists the types need, so that a new encoding of a type is one
 -- box more and not a new test to write.
 data IdentityTests = IdentityTests
@@ -137,15 +137,16 @@ data IdentityTests = IdentityTests
     marshalTests :: [MarshalBox]
   }
 
-instance Default IdentityTests where
-  def =
-    IdentityTests
-      { readTests = [],
-        jsonTests = [],
-        marshalJsonTests = [],
-        serialTests = [],
-        marshalTests = []
-      }
+-- | The identity tests of no type at all: the start of every t'IdentityTests'.
+defaultIdentityTests :: IdentityTests
+defaultIdentityTests =
+  IdentityTests
+    { readTests = [],
+      jsonTests = [],
+      marshalJsonTests = [],
+      serialTests = [],
+      marshalTests = []
+    }
 
 -- | Make the identity tests of the types of a spec: one group of examples
 -- for each list of boxes, in the order of the fields.

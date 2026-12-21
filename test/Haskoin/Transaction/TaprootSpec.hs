@@ -22,7 +22,6 @@ import Data.Bits (shiftR, (.&.), (.|.))
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Default (def)
 import Data.Either (isLeft, isRight)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, isJust, isNothing)
@@ -626,7 +625,7 @@ spec = do
     let x = "7a338b2a113a14b5a008560cbf5d3c46a6c282967c05f739f30668d32fc538b5"
         json t = decode (encode (String t)) :: Maybe XOnlyPubKey
         xOnly = XOnlyPubKey . (.point) <$> arbitraryPublicKey
-    testIdentity def {jsonTests = [JsonBox xOnly], serialTests = [SerialBox xOnly]}
+    testIdentity defaultIdentityTests {jsonTests = [JsonBox xOnly], serialTests = [SerialBox xOnly]}
     it "are read from the hex of 32 bytes" $
       fmap (encodeHex . encodeSerial) (json x) `shouldBe` Just x
     it "are refused from the hex of 33 bytes, of 64 bytes and of 31 bytes" $ do

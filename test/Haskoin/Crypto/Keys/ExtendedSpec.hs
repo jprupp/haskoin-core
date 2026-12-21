@@ -19,14 +19,12 @@ import Data.Aeson as A
 import Data.Bits ((.&.))
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy.Char8 qualified as B8
-import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Ord (comparing)
 import Data.Persist (Persist (..), runGet, runPut)
 import Data.String (fromString)
-import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word8)
@@ -50,7 +48,7 @@ shortlex = comparing (\p -> (length (pathToList p), pathToList p))
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests =
         [ ReadBox arbitraryXPubKey,
           ReadBox arbitraryDerivPath,
@@ -782,13 +780,13 @@ spec = do
   describe "Derivation Paths" $ do
     prop "from string derivation path" $
       forAll arbitraryDerivPath $
-        \p -> fromString (cs $ pathToStr p) == p
+        \p -> fromString (pathToStr p) == p
     prop "from string hard derivation path" $
       forAll arbitraryHardPath $
-        \p -> fromString (cs $ pathToStr p) == p
+        \p -> fromString (pathToStr p) == p
     prop "from string soft derivation path" $
       forAll arbitrarySoftPath $
-        \p -> fromString (cs $ pathToStr p) == p
+        \p -> fromString (pathToStr p) == p
     prop "from and to lists of derivation paths" $
       forAll arbitraryDerivPath $
         \p -> listToPath (pathToList p) == p
@@ -1186,7 +1184,7 @@ bip44Addr = Deriv :| idx 44 :| idx 0 :| idx 0 :/ idx 0 :/ idx 0
 vectorSpec :: TestKey -> [TestVector] -> Spec
 vectorSpec mTxt vecTxt =
   forM_ (parseVector mTxt vecTxt) $ \(d, m, v) ->
-    it ("chain " <> cs d) $ runVector m v
+    it ("chain " <> T.unpack d) $ runVector m v
 
 runVector :: XPrvKey -> TestVector -> Assertion
 runVector m v = do
@@ -1215,7 +1213,7 @@ parseVector mTxt vs =
   where
     mast = makeXPrvKey' $ fromJust $ decodeHex mTxt
     go (d : vec) =
-      let deriv = ((.get) . fromJust . parsePath) (cs d)
+      let deriv = ((.get) . fromJust . parsePath) (T.unpack d)
        in (d, derivePath' deriv mast, vec)
     go _ = undefined
 

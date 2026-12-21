@@ -12,14 +12,13 @@ import Data.Aeson.Types qualified as A (parseEither)
 import Data.Bits (testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Default (def)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
-import Data.String.Conversions (cs)
 import Data.Text (Text)
+import Data.Text.Encoding (encodeUtf8)
 import Haskoin.Address
 import Haskoin.Crypto hiding (sig)
 import Haskoin.Network.Constants
@@ -53,7 +52,7 @@ spec = do
       forAll arbitrarySignature $
         (\s -> importSig (exportSig s) == Just s) . lst3
     testIdentity
-      def
+      defaultIdentityTests
         { jsonTests = [JsonBox (lst3 <$> arbitrarySignature)],
           serialTests = [SerialBox (lst3 <$> arbitrarySignature)]
         }
@@ -322,7 +321,7 @@ checkDistSig go =
 -- github.com/trezor/python-ecdsa/blob/master/ecdsa/test_pyecdsa.py
 
 toVector :: (Text, Text, Text) -> (SecKey, ByteString, Text)
-toVector (prv, m, res) = (fromJust $ (secKey <=< decodeHex) prv, cs m, res)
+toVector (prv, m, res) = (fromJust $ (secKey <=< decodeHex) prv, encodeUtf8 m, res)
 
 testRFC6979Vector :: (SecKey, ByteString, Text) -> Assertion
 testRFC6979Vector (prv, m, res) = do

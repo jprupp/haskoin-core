@@ -14,12 +14,11 @@ import Data.ByteString.Builder
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.ByteString.Short qualified as Short
-import Data.Default (def)
 import Data.Maybe (fromJust)
 import Data.Persist (Persist (..), runPut)
 import Data.String (fromString)
-import Data.String.Conversions
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word
 import Haskoin.Crypto hiding (msg)
 import Haskoin.Util
@@ -32,7 +31,7 @@ import Text.Read (readMaybe)
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests =
         [ ReadBox arbitraryHash160,
           ReadBox arbitraryHash256,
@@ -57,13 +56,13 @@ spec =
           forAll arbitraryHash256 . joinSplit512
       prop "from string Hash512" $
         forAll arbitraryHash512 $ \h ->
-          fromString (cs $ encodeHex $ runPut $ put h) == h
+          fromString (T.unpack $ encodeHex $ runPut $ put h) == h
       prop "from string Hash256" $
         forAll arbitraryHash256 $ \h ->
-          fromString (cs $ encodeHex $ runPut $ put h) == h
+          fromString (T.unpack $ encodeHex $ runPut $ put h) == h
       prop "from string Hash160" $
         forAll arbitraryHash160 $ \h ->
-          fromString (cs $ encodeHex $ runPut $ put h) == h
+          fromString (T.unpack $ encodeHex $ runPut $ put h) == h
     describe "Test Vectors" $ do
       it "Passes RIPEMD160 test vectors" $
         mapM_ (testVector ripemd160 (.get)) ripemd160Vectors

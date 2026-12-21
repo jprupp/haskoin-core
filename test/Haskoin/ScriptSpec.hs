@@ -16,14 +16,12 @@ import Data.Aeson.Types as A (parseMaybe)
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Default (def)
 import Data.Either
 import Data.Foldable (toList)
 import Data.List
 import Data.Maybe
 import Data.Persist (Persist (..), getLE, runGet, runPut)
 import Data.String
-import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word
@@ -44,7 +42,7 @@ import Text.Read (readMaybe)
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests =
         [ ReadBox arbitrarySigHash,
           ReadBox arbitrarySigHashFlag,
@@ -1276,14 +1274,14 @@ parseScript :: String -> ByteString
 parseScript str =
   B.concat $ fromMaybe err $ mapM f $ words str
   where
-    f = decodeHex . cs . dropHex . replaceToken
+    f = decodeHex . T.pack . dropHex . replaceToken
     dropHex ('0' : 'x' : xs) = xs
     dropHex xs = xs
     err = error $ "Could not decode script: " <> str
 
 replaceToken :: String -> String
 replaceToken str = case readMaybe $ "OP_" <> str of
-  Just opcode -> "0x" <> cs (encodeHex $ runPut $ put (opcode :: ScriptOp))
+  Just opcode -> "0x" <> T.unpack (encodeHex $ runPut $ put (opcode :: ScriptOp))
   _ -> str
 
 strictSigSpec :: Network n -> Spec
@@ -1304,7 +1302,7 @@ strictSigSpec net =
       let labelled = [(label, sig) | (label, Just sig) <- zip (labelsOf xs) (map decodeHex xs)]
       length labelled `shouldBe` 17
       forM_ labelled $ \(label, sig) -> do
-        let name = cs label <> " " <> cs (encodeHex sig)
+        let name = T.unpack label <> " " <> T.unpack (encodeHex sig)
             strictDer = isJust (decodeStrictSig (B.init sig))
             refusal = either id (const "accepted") (decodeTxSig net sig)
         case label of
@@ -1344,12 +1342,12 @@ txSigHashSpec net =
       forM_ vectors $ \(txStr, scpStr, i, shI, resStr) -> do
         let tx = fromString txStr
             s =
-              fromMaybe (error $ "Could not decode script: " <> cs scpStr) $
-                eitherToMaybe . runGet get =<< decodeHex (cs scpStr)
+              fromMaybe (error $ "Could not decode script: " <> scpStr) $
+                eitherToMaybe . runGet get =<< decodeHex (T.pack scpStr)
             sh = fromIntegral shI
             res =
               eitherToMaybe . runGet get . B.reverse
-                =<< decodeHex (cs resStr)
+                =<< decodeHex (T.pack resStr)
         -- A vector that did not decode would compare Nothing with Nothing
         res `shouldSatisfy` isJust
         eitherToMaybe (txSigHash @n tx s (Satoshi 0) i sh) `shouldBe` res
@@ -1427,10 +1425,10 @@ txSigHashForkIdSpec net =
       forM_ vectors $ \(txStr, scpStr, i, val, shI, resStr) -> do
         let tx = fromString txStr
             s =
-              fromMaybe (error $ "Could not decode script: " <> cs scpStr) $
-                eitherToMaybe . runGet get =<< decodeHex (cs scpStr)
+              fromMaybe (error $ "Could not decode script: " <> scpStr) $
+                eitherToMaybe . runGet get =<< decodeHex (T.pack scpStr)
             sh = fromIntegral shI
-            res = eitherToMaybe . runGet get =<< decodeHex (cs resStr)
+            res = eitherToMaybe . runGet get =<< decodeHex (T.pack resStr)
         res `shouldSatisfy` isJust
         eitherToMaybe (txSigHashForkId @n tx s (Satoshi val) i sh) `shouldBe` res
 

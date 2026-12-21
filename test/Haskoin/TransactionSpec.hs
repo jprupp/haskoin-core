@@ -20,7 +20,7 @@ import Data.Aeson (Value (Object), decode, eitherDecode, encode, toJSON, withObj
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Default (def)
+import Data.ByteString.Lazy qualified as LB
 import Data.Either
 import Data.Hashable (hash)
 import Data.List (find, isInfixOf, isPrefixOf, sort)
@@ -29,9 +29,9 @@ import Data.Maybe
 import Data.Persist (Persist (..), runGet, runPut)
 import Data.Set qualified as Set
 import Data.String (fromString)
-import Data.String.Conversions
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word32, Word64, Word8)
 import Haskoin.Address
 import Haskoin.Block (Block (..))
@@ -52,7 +52,7 @@ import Text.Read (readMaybe)
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests =
         [ ReadBox arbitraryTxHash,
           ReadBox arbitraryWTxHash,
@@ -94,13 +94,13 @@ spec = do
         \h -> hexToTxHash (txHashToHex h) == Just h
     prop "from string transaction id" $
       forAll arbitraryTxHash $
-        \h -> fromString (cs $ txHashToHex h) == h
+        \h -> fromString (T.unpack $ txHashToHex h) == h
     prop "decode and encode wtxid" $
       forAll arbitraryWTxHash $
         \h -> hexToWTxHash (wtxHashToHex h) == Just h
     prop "from string witness transaction id" $
       forAll arbitraryWTxHash $
-        \h -> fromString (cs $ wtxHashToHex h) == h
+        \h -> fromString (T.unpack $ wtxHashToHex h) == h
     -- A wtxid has its own type, but the same forms as a txid of the same hash
     prop "a wtxid is written in binary, JSON, hex, Show and Read as a txid of the same hash is" $
       forAll arbitraryHash256 $ \h -> do
@@ -510,6 +510,11 @@ testMergeTx net (txs, os) =
 {- Ids -}
 
 -- The id of the genesis coinbase, in display order
+
+-- | The bytes of a text, as the lazy ByteString that JSON decoding reads.
+lazyUtf8 :: Text -> LB.ByteString
+lazyUtf8 = LB.fromStrict . encodeUtf8
+
 genesisTxId :: Text
 genesisTxId = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
 
@@ -587,10 +592,11 @@ idsSpec =
       hexToTxHash "zz5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b" `shouldBe` Nothing
 
     it "the Read, string and JSON forms of a transaction id refuse 33 bytes" $ do
-      (readMaybe (show (cs (genesisTxId <> "ff") :: String)) :: Maybe TxHash) `shouldBe` Nothing
-      (decode (cs ("\"" <> genesisTxId <> "ff\"")) :: Maybe TxHash) `shouldBe` Nothing
-      (decode (cs ("{\"txid\":\"" <> genesisTxId <> "ff\",\"index\":0}")) :: Maybe OutPoint) `shouldBe` Nothing
-      (decode (cs ("{\"txid\":\"" <> genesisTxId <> "\",\"index\":0}")) :: Maybe OutPoint) `shouldBe` Just (OutPoint (fromJust (hexToTxHash genesisTxId)) 0)
+      (readMaybe (show (T.unpack (genesisTxId <> "ff"))) :: Maybe TxHash) `shouldBe` Nothing
+      (decode (lazyUtf8 ("\"" <> genesisTxId <> "ff\"")) :: Maybe TxHash) `shouldBe` Nothing
+      (decode (lazyUtf8 ("{\"txid\":\"" <> genesisTxId <> "ff\",\"index\":0}")) :: Maybe OutPoint) `shouldBe` Nothing
+      (decode (lazyUtf8 ("{\"txid\":\"" <> genesisTxId <> "\",\"index\":0}")) :: Maybe OutPoint)
+        `shouldBe` Just (OutPoint (fromJust (hexToTxHash genesisTxId)) 0)
 
     it "the witness transaction id of the BIP 143 example is the hash of all its bytes, and its id leaves the witness out" $ do
       tx <- either fail return (parseTx bip143SignedTx)
@@ -633,9 +639,9 @@ cashWitnessSpec =
         encodeTx (cashOf tx) `shouldBe` encodeTx tx
 
     it "is refused in a hex literal" $ do
-      evaluate (fromString (cs bip143SignedTx) :: Tx 'Bch)
+      evaluate (fromString (T.unpack bip143SignedTx) :: Tx 'Bch)
         `shouldThrow` errorCall "Could not read transaction from hex string"
-      hasWitness (fromString (cs bip143SignedTx) :: Tx 'Btc) `shouldBe` True
+      hasWitness (fromString (T.unpack bip143SignedTx) :: Tx 'Btc) `shouldBe` True
 
     it "is refused in JSON, which Bitcoin reads" $ do
       tx <- either fail return (parseTx bip143SignedTx)
@@ -769,8 +775,8 @@ bytesSpec =
 
     it "refuse a literal with bytes after the transaction" $ do
       let legacy = oneInputTx
-      length (fromString (cs legacy) :: Tx 'Btc).inputs `shouldBe` 1
-      evaluate (fromString (cs (legacy <> "00")) :: Tx 'Btc)
+      length (fromString (T.unpack legacy) :: Tx 'Btc).inputs `shouldBe` 1
+      evaluate (fromString (T.unpack (legacy <> "00")) :: Tx 'Btc)
         `shouldThrow` errorCall "Could not read transaction from hex string"
 
     it "write a transaction whose witness stacks are all empty without the marker, and read it back without witness" $ do
@@ -817,7 +823,14 @@ bytesSpec =
         `shouldBe` "01000000" <> "0001" <> "02" <> input "00000000" <> input "01000000" <> "01" <> "0100000000000000" <> "0151" <> "0102" <> "6162" <> "00" <> "00000000"
 
     it "the JSON form of a transaction has one witness stack per input, or none" $ do
-      let json stacks = cs ("{\"version\":1,\"inputs\":[{\"prevoutput\":{\"txid\":\"" <> genesisTxId <> "\",\"index\":0},\"inputscript\":\"\",\"sequence\":4294967295}],\"outputs\":[],\"witnessdata\":" <> stacks <> ",\"locktime\":0}")
+      let json stacks =
+            lazyUtf8 $
+              "{\"version\":1,\"inputs\":[{\"prevoutput\":{\"txid\":\""
+                <> genesisTxId
+                <> "\",\"index\":0},\"inputscript\":\"\",\"sequence\":4294967295}],"
+                <> "\"outputs\":[],\"witnessdata\":"
+                <> stacks
+                <> ",\"locktime\":0}"
       fmap (.witness) (decode (json "[]") :: Maybe (Tx 'Btc)) `shouldBe` Just []
       fmap (.witness) (decode (json "[[\"6162\"]]") :: Maybe (Tx 'Btc)) `shouldBe` Just [["ab"]]
       (decode (json "[[\"6162\"],[\"6364\"]]") :: Maybe (Tx 'Btc)) `shouldBe` Nothing

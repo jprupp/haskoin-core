@@ -88,8 +88,8 @@ import Data.Monoid (Sum (..))
 import Data.Persist (Get, Persist (..), Put, getLE, putLE, runGet, runPut)
 import Data.Proxy (Proxy (..))
 import Data.String (IsString, fromString)
-import Data.String.Conversions (cs)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word16, Word32, Word64, Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
@@ -120,12 +120,12 @@ instance Show TxHash where
 instance Read TxHash where
   readPrec = do
     R.String str <- R.lexP
-    maybe R.pfail return $ hexToTxHash $ cs str
+    maybe R.pfail return $ hexToTxHash $ T.pack str
 
 instance IsString TxHash where
   fromString s =
     let e = error "Could not read transaction hash from hex string"
-     in fromMaybe e $ hexToTxHash $ cs s
+     in fromMaybe e $ hexToTxHash $ T.pack s
 
 instance FromJSON TxHash where
   parseJSON =
@@ -161,12 +161,12 @@ instance Show WTxHash where
 instance Read WTxHash where
   readPrec = do
     R.String str <- R.lexP
-    maybe R.pfail return $ hexToWTxHash $ cs str
+    maybe R.pfail return $ hexToWTxHash $ T.pack str
 
 instance IsString WTxHash where
   fromString s =
     let e = error "Could not read witness transaction hash from hex string"
-     in fromMaybe e $ hexToWTxHash $ cs s
+     in fromMaybe e $ hexToWTxHash $ T.pack s
 
 instance FromJSON WTxHash where
   parseJSON =
@@ -581,7 +581,7 @@ wholeTx reader = runGet $ do
 -- nothing else, as @DecodeHexTx@ requires in Bitcoin Core.
 instance (KnownChain n) => IsString (Tx n) where
   fromString =
-    fromMaybe e . (eitherToMaybe . decodeTx <=< decodeHex) . cs
+    fromMaybe e . (eitherToMaybe . decodeTx <=< decodeHex) . T.pack
     where
       e = error "Could not read transaction from hex string"
 

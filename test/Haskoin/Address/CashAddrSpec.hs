@@ -16,7 +16,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as Char8
 import Data.Maybe
-import Data.String.Conversions
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address
@@ -325,7 +324,7 @@ testCashAddr (len, typ, addr, hex) = do
   assertEqual "Low-level payload size incorrect" len (Char8.length lbs - 1)
   assertEqual "Low-level payload doesn't match" bs (Char8.tail lbs)
   let mdec = cash32decodeType addr
-  assertBool ("Could not decode test address: " <> cs addr) (isJust mdec)
+  assertBool ("Could not decode test address: " <> T.unpack addr) (isJust mdec)
   Just (_, ver, pay) <- pure mdec
   assertEqual "Length doesn't match" len (Char8.length pay)
   assertEqual "Version doesn't match" typ ver

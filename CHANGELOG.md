@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Breaking changes
 
+**No `data-default` and no `string-conversions`.** The package depends on
+neither. `IdentityTests` has no `Default` instance any more: start from the
+plain value `defaultIdentityTests` where you wrote `def`. The text forms that
+read a hex string (`Read` and `IsString` of the hashes and of `Tx`) and the
+JSON of derivation paths convert between `String` and `Text` with
+`Data.Text.pack` and `unpack`; nothing decodes bytes as text any more, so no
+behaviour changed.
+
 **SLIP-39 share generation runs in plain `IO`.** `generateShares` and
 `generateMnemonics` return `IO` instead of any `MonadIO m`; code in another
 monad calls them through `liftIO`.

@@ -13,7 +13,6 @@ module Haskoin.NetworkSpec (spec) where
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Default (def)
 import Data.List (isInfixOf, nub)
 import Data.Maybe (fromJust, isJust)
 import Data.Persist (Persist (..), runGet, runPut)
@@ -92,7 +91,7 @@ outpointBytes tx i = runPut $ put $ OutPoint (txHash tx) i
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests =
         [ ReadBox arbitraryVarInt,
           ReadBox arbitraryVarString,

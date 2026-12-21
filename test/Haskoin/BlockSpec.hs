@@ -15,14 +15,13 @@ where
 import Control.Monad
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.ByteString as B
-import Data.Default (def)
 import Data.Either (isLeft)
 import Data.Maybe (fromJust)
 import Data.Persist (Persist (..), runGet, runPut)
 import Data.String (fromString)
-import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Text.Encoding (decodeUtf8Lenient)
 import Data.Word (Word64)
 import Haskoin.Block
 import Haskoin.Crypto hiding (msg, (:|))
@@ -39,7 +38,7 @@ import Test.QuickCheck hiding (again)
 
 identityTests :: IdentityTests
 identityTests =
-  def
+  defaultIdentityTests
     { readTests =
         [ ReadBox (arbitraryBlock @'Btc),
           ReadBox arbitraryBlockHash,
@@ -68,7 +67,7 @@ txC = TxHash (sha256 ("c" :: B.ByteString))
 
 readBlock :: FilePath -> IO (Block 'Btc)
 readBlock path = do
-  hex <- T.strip . cs <$> B.readFile path
+  hex <- T.strip . decodeUtf8Lenient <$> B.readFile path
   either error return $ runGet get $ fromJust $ decodeHex hex
 
 displayTxHash :: Text -> TxHash
@@ -95,7 +94,7 @@ blockHashSpec = describe "block hash" $ do
       hexToBlockHash (blockHashToHex h) == Just h
   prop "from string block hash" $
     forAll arbitraryBlockHash $ \h ->
-      fromString (cs $ blockHashToHex h) == h
+      fromString (T.unpack $ blockHashToHex h) == h
   it "hashes the genesis header" $
     headerHash btc.genesisHeader `shouldBe` genesisHash
   it "shows a block hash in display order" $
