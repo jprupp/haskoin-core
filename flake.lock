@@ -3,11 +3,11 @@
     "bytewise": {
       "flake": false,
       "locked": {
-        "lastModified": 1797939033,
-        "narHash": "sha256-rPN5GxNbaicfuUqLwlbA4iu+jjd3pxcfS6jSvPZbyzk=",
+        "lastModified": 1797940983,
+        "narHash": "sha256-IyA0Dbtu6fNzII55oJp7mVn3aovRTgHGNa39fl1Wl6k=",
         "ref": "first-release",
-        "rev": "71423a918a4ed748e8fb6a92d23510375823b52b",
-        "revCount": 5,
+        "rev": "2c18a34f691648d00a7a15378d8d77fdec2d4e4b",
+        "revCount": 7,
         "type": "git",
         "url": "file:///home/jprupp/.cache/haskoin-work/serial"
       },

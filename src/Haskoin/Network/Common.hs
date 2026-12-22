@@ -54,30 +54,14 @@ newtype VarInt = VarInt {get :: Word64}
 -- @ReadCompactSize@ function of Bitcoin Core. A value below 253 must use one
 -- byte, below 0x10000 three bytes, and below 0x100000000 five bytes.
 instance Serial VarInt where
-  get = VarInt <$> (get @Word8 >>= go)
-    where
-      go 0xff = do
-        x <- getLE @Word64
-        when (x < 0x100000000) $ nonCanonical 9 x
-        return x
-      go 0xfe = do
-        x <- getLE @Word32
-        when (x < 0x10000) $ nonCanonical 5 x
-        return $ fromIntegral x
-      go 0xfd = do
-        x <- getLE @Word16
-        when (x < 0xfd) $ nonCanonical 3 x
-        return $ fromIntegral x
-      go x = return $ fromIntegral x
-      nonCanonical :: (Show a) => Int -> a -> Get ()
-      nonCanonical n x =
-        fail $
-          unwords
-            [ "VarInt: non-canonical",
-              show n ++ "-byte encoding of",
-              show x
-            ]
-  {-# INLINEABLE get #-}
+  -- Almost every count is one byte. That case is copied to where a count
+  -- is read; the longer ones are a call.
+  get = do
+    first <- get @Word8
+    if first < 0xfd
+      then return (VarInt (fromIntegral first))
+      else VarInt <$> getLongVarInt first
+  {-# INLINE get #-}
 
   put (VarInt x)
     | x < 0xfd =
@@ -100,6 +84,32 @@ instance Serial VarInt where
     | otherwise = 9
   {-# INLINE byteSize #-}
 
+-- | The value of a t'VarInt' of more than one byte, after its first byte.
+getLongVarInt :: Word8 -> Get Word64
+getLongVarInt 0xff = do
+  x <- getLE @Word64
+  when (x < 0x100000000) $ nonCanonical 9 x
+  return x
+getLongVarInt 0xfe = do
+  x <- getLE @Word32
+  when (x < 0x10000) $ nonCanonical 5 x
+  return $ fromIntegral x
+getLongVarInt _ = do
+  x <- getLE @Word16
+  when (x < 0xfd) $ nonCanonical 3 x
+  return $ fromIntegral x
+{-# NOINLINE getLongVarInt #-}
+
+-- | Refuse a t'VarInt' written in more bytes than its value needs.
+nonCanonical :: (Show a) => Int -> a -> Get ()
+nonCanonical n x =
+  fail $
+    unwords
+      [ "VarInt: non-canonical",
+        show n ++ "-byte encoding of",
+        show x
+      ]
+
 -- | Write a count or a length as a compact size, the t'VarInt' of the
 -- protocol: one byte below 0xfd, then 0xfd, 0xfe or 0xff and two, four or
 -- eight bytes, little-endian. The number is converted to 'Word64' first, so
@@ -118,24 +128,20 @@ maxListSize = 0x02000000
 -- | Read a list that starts with its element count as a t'VarInt'. A count
 -- above 'maxListSize' fails the parse. Without this check a huge count would
 -- wrap around to a negative 'Int' and read as an empty list.
+--
+-- The loop is copied to where it is used, so that it calls the reader of
+-- the elements directly.
 getVarIntList :: Get a -> Get [a]
 getVarIntList element = do
   VarInt count <- get
-  when (count > maxListSize) $
-    fail ("List count too large: " ++ show count)
-  getElements count element
-{-# INLINEABLE getVarIntList #-}
+  when (count > maxListSize) $ countTooLarge "List" count
+  getListOf (fromIntegral count) element
+{-# INLINE getVarIntList #-}
 
--- | Read the given number of elements, in a loop that keeps nothing but the
--- elements read so far.
-getElements :: Word64 -> Get a -> Get [a]
-getElements count element = go count []
-  where
-    go 0 acc = return (reverse acc)
-    go n acc = do
-      x <- element
-      go (n - 1) (x : acc)
-{-# INLINEABLE getElements #-}
+-- | Refuse a count above 'maxListSize'.
+countTooLarge :: String -> Word64 -> Get ()
+countTooLarge what count = fail (what ++ " count too large: " ++ show count)
+{-# NOINLINE countTooLarge #-}
 
 -- | Write a list with its element count as a t'VarInt' in front.
 putVarIntList :: (a -> Put ()) -> [a] -> Put ()
@@ -151,8 +157,7 @@ putVarIntList element xs = do
 getVarIntBytes :: Get ByteString
 getVarIntBytes = do
   VarInt count <- get
-  when (count > maxListSize) $
-    fail ("Byte count too large: " ++ show count)
+  when (count > maxListSize) $ countTooLarge "Byte" count
   if count == 0
     then return B.empty
     else getByteString (fromIntegral count)

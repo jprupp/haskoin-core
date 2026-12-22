@@ -73,7 +73,7 @@ module Haskoin.Transaction.Common
 where
 
 import Control.DeepSeq
-import Control.Monad (guard, mzero, replicateM, unless, when, (<=<))
+import Control.Monad (guard, mzero, unless, when, (<=<))
 import Data.Aeson as A
 import Data.Aeson.Encoding qualified as E
 import Data.Bifunctor (first)
@@ -85,7 +85,7 @@ import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)
 import Data.Monoid (Sum (..))
-import Data.Bytewise (Get, Serial (..), Put, getLE, putLE, runPut)
+import Data.Bytewise (Get, Put, Serial (..), getLE, getListOf, putLE, runPut)
 import Data.Proxy (Proxy (..))
 import Data.String (IsString, fromString)
 import Data.Text (Text)
@@ -732,7 +732,7 @@ parseWitnessTx = do
 
 -- | Witness data deserializer. Requires count of inputs.
 parseWitnessData :: Int -> Get WitnessData
-parseWitnessData n = replicateM n (getVarIntList getVarIntBytes)
+parseWitnessData n = getListOf n (getVarIntList getVarIntBytes)
 {-# INLINEABLE parseWitnessData #-}
 
 -- | Witness data serializer.
