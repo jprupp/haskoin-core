@@ -33,7 +33,7 @@ module Haskoin.Util.Marshal
 where
 
 import Control.Monad
-import Data.Aeson
+import Data.Aeson hiding (encode)
 import Data.Aeson.Types
 import Data.ByteString
 import Data.ByteString.Builder

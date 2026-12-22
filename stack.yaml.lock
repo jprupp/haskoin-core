@@ -3,7 +3,51 @@
 # For more information, please see the documentation at:
 #   https://docs.haskellstack.org/en/stable/topics/lock_files
 
-packages: []
+packages:
+- completed:
+    commit: 5161f0a8064edadef3e3b92b09c07f17c8e82345
+    git: https://github.com/jprupp/murmur3
+    name: murmur3
+    pantry-tree:
+      sha256: fe14950c6ccbd5ac888b5cc970f8604feb7773e62b28b41cac03808d4f9dfc36
+      size: 793
+    version: 1.0.7
+  original:
+    commit: 5161f0a8064edadef3e3b92b09c07f17c8e82345
+    git: https://github.com/jprupp/murmur3
+- completed:
+    commit: 1396102c8603a5a74053636f8c0fd0df881cc385
+    git: https://github.com/jprupp/secp256k1-haskell
+    name: secp256k1-haskell
+    pantry-tree:
+      sha256: 27e10a7c286a36b0c20331b6eae2522d736960161c6e3e1a5e3b68f7aab380df
+      size: 2527
+    version: 3.2.0
+  original:
+    commit: 1396102c8603a5a74053636f8c0fd0df881cc385
+    git: https://github.com/jprupp/secp256k1-haskell
+- completed:
+    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    git: https://github.com/jprupp/testbed
+    name: testbed
+    pantry-tree:
+      sha256: b1169a423daca3c78e8341ba4089fd1f92af58f6e89ec27c88848fddcd448684
+      size: 1937
+    version: 0.3.1
+  original:
+    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    git: https://github.com/jprupp/testbed
+- completed:
+    commit: e7b95d6db6fe56f161f551eea2296ee61aa877d3
+    git: https://github.com/jprupp/warpy
+    name: warpy
+    pantry-tree:
+      sha256: 027a365e57c3fa97148c26ce70786ad41e4d9c4b3550daffb933d113d3dc8b9c
+      size: 3254
+    version: 0.1.0
+  original:
+    commit: e7b95d6db6fe56f161f551eea2296ee61aa877d3
+    git: https://github.com/jprupp/warpy
 snapshots:
 - completed:
     sha256: cf86d5a01ea6dca9f1d2350e5cfa944ab23a94e0b84fd02e6368861b24c42172
