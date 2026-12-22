@@ -66,6 +66,7 @@ module Haskoin.Util.Helpers
     getShortBytes,
     putShortBytes,
     runPutSized,
+    runGetPure,
 
     -- * Words at an offset
     word32LEAt,
@@ -75,7 +76,7 @@ module Haskoin.Util.Helpers
   )
 where
 
-import Control.Exception (catch)
+import Control.Exception (catch, displayException)
 import Control.Monad
 import Data.Aeson (Value, eitherDecode)
 import Data.Aeson.Encoding
@@ -108,7 +109,7 @@ import Data.Persist
     putByteString,
     remaining,
   )
-import Data.Persist.Internal (Chunk (..), Get (..), GetException, Put (..), PutEnv (..), (:!:) (..))
+import Data.Persist.Internal (Chunk (..), Get (..), GetException, Put (..), PutEnv (..), runGetIO, (:!:) (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Array qualified as TA
@@ -701,6 +702,22 @@ putShortBytes bytes = do
   where
     n = SBS.length bytes
 {-# INLINE putShortBytes #-}
+
+-- | A value read from bytes, as 'Data.Persist.runGet' gives it, with its
+-- errors and their texts.
+--
+-- 'Data.Persist.runGet' runs its reader in 'unsafePerformIO', which
+-- calls @noDuplicate#@: on a runtime of several cores, that pauses the
+-- thread ('threadPaused' walks its stack) at each value read. A reader
+-- of bytes that do not change can run twice without harm, so this one
+-- runs in 'unsafeDupablePerformIO'. On one transaction of the indexer,
+-- some ten such reads made threadPaused 5.8 % of the samples, against
+-- 2.7 % with the reader of cereal (2026-12-22).
+runGetPure :: Get a -> ByteString -> Either String a
+runGetPure reader bytes = unsafeDupablePerformIO (catch (Right <$!> runGetIO reader bytes) failed)
+  where
+    failed (e :: GetException) = pure (Left (displayException e))
+{-# INLINE runGetPure #-}
 
 -- | The bytes that a serializer writes, as 'Data.Persist.runPut' gives
 -- them, written into a buffer of the length given: the length that the

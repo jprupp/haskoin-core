@@ -113,7 +113,7 @@ import Data.Hashable (Hashable (hashWithSalt))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust)
-import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString, runGet)
+import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString)
 import Data.Proxy (Proxy (..))
 import Data.Semigroup (Max (..), sconcat)
 import Data.Text (Text)
@@ -549,7 +549,7 @@ plainAddress = \case
 
 -- | Read a hash from bytes of the right length.
 decodeHash :: (Persist a) => ByteString -> Maybe a
-decodeHash = eitherToMaybe . runGet get
+decodeHash = eitherToMaybe . runGetPure get
 
 -- | The 160-bit hash an address pays to, if it pays to one. Token-aware
 -- CashAddr addresses pay to the same hash as their plain counterparts.
@@ -1060,7 +1060,7 @@ scriptToAddressBS' bytes
     witness :: ((ChainOf n ~ 'Bitcoin) => Maybe (Address n)) -> Maybe (Address n)
     witness a = onChain (network :: Network n) a Nothing
     hash :: (Persist h) => Int -> Int -> Maybe h
-    hash from size = eitherToMaybe (runGet get (B.take size (B.drop from bytes)))
+    hash from size = eitherToMaybe (runGetPure get (B.take size (B.drop from bytes)))
     standard
       -- OP_DUP OP_HASH160, a push of 20 bytes, OP_EQUALVERIFY OP_CHECKSIG
       | len == 25,

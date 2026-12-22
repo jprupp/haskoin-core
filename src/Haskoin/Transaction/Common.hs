@@ -85,7 +85,7 @@ import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)
 import Data.Monoid (Sum (..))
-import Data.Persist (Get, Persist (..), Put, getLE, putLE, runGet, runPut)
+import Data.Persist (Get, Persist (..), Put, getLE, putLE, runPut)
 import Data.Proxy (Proxy (..))
 import Data.String (IsString, fromString)
 import Data.Text (Text)
@@ -208,7 +208,7 @@ hexToTxHash :: Text -> Maybe TxHash
 hexToTxHash hex = do
   bs <- B.reverse <$> decodeHex hex
   guard (B.length bs == 32)
-  h <- either (const Nothing) Just (runGet get bs)
+  h <- either (const Nothing) Just (runGetPure get bs)
   return $ TxHash h
 
 -- | Witness data for SegWit transactions: one witness stack per input.
@@ -560,7 +560,7 @@ decodeTx bytes = first extended (wholeTx get bytes)
       | otherwise = reason
     zeroAfterVersion = B.take 1 (B.drop 4 bytes) == B.singleton 0x00
     -- Bytes left over after a transaction are another fault
-    notRead = isLeft (runGet get bytes :: Either String (Tx n))
+    notRead = isLeft (runGetPure get bytes :: Either String (Tx n))
 
 -- | Read a transaction in the format without the marker, flags and
 -- witness of BIP 144, from bytes that hold the transaction and nothing
@@ -585,7 +585,7 @@ encodeTx tx = runPutSized (txSize tx) (putTx tx)
 -- | Run a reader of a transaction on bytes that must hold the transaction
 -- and nothing else.
 wholeTx :: Get (Tx n) -> ByteString -> Either String (Tx n)
-wholeTx reader = runGet $ do
+wholeTx reader = runGetPure $ do
   tx <- reader
   done <- isEmpty
   unless done $ fail "Trailing bytes after transaction"
