@@ -156,7 +156,7 @@ spec = do
         forAll (arbitraryWitnessSpelling tx) $ \other ->
           (encodeTx other, txHash other, txWitnessHash other)
             === ( runPut (put tx),
-                  TxHash (doubleSHA256 (runPut (put Tx {version = tx.version, inputs = tx.inputs, outputs = tx.outputs, witness = [], locktime = tx.locktime}))),
+                  TxHash (doubleSHA256 (runPut (put (Tx {version = tx.version, inputs = tx.inputs, outputs = tx.outputs, witness = [], locktime = tx.locktime} `asTypeOf` tx)))),
                   WTxHash (doubleSHA256 (runPut (put tx)))
                 )
     prop "decodeLegacyTx reads back a transaction with no inputs" $
