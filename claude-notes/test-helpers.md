@@ -21,7 +21,7 @@ which every spec calls with its boxes, and the spec that defends them
 - JSON is written once, in `toEncoding` (`toJSON = encodingToValue . toEncoding`; `MarshalJSON` has no
   `Value` writer), so the helpers compare no two encoders. `ExtraMember` (an encoding with a member that no
   parser reads) passes, as it must; `WrongEncoding` fails both identities.
-- A `SerialBox` needs the `Persist` class only.
+- A `SerialBox` needs the `Serial` class only.
 
 ## What a changed helper can show
 

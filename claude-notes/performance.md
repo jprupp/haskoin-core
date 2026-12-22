@@ -3,10 +3,10 @@
 The speed and the allocation of the library: what makes the release build
 slow, how to build and compare the benchmarks, and how to test a cost.
 
-- `runPut` of persist allocates a 64 KiB chunk and shrinks it to the exact size (read in the source of
-  persist 1.0.0.0), so a tiny value costs about 400 ns, as the benchmark showed. A hash of a transaction
-  or a header pays it: write one buffer for a whole message, not a `runPut` for each field.
-  No sized put exists in persist 1.0.
+- bytewise's `encode` writes into one buffer of the exact size, which `byteSize` gives. A type without
+  its own `byteSize` is written twice, once to count and once to write: give the hot types a
+  `byteSize` (as `Tx`, `TxIn`, `TxOut` and the hashes have). persist, used before, allocated a 64 KiB
+  chunk for each `runPut`, so a tiny value cost about 400 ns.
 - The release build of the benchmarks, apart from `haskell-dev`:
   `stack build --bench --no-run-benchmarks --work-dir .stack-work-bench`; `stack bench` runs them.
   Git ignores that folder; `stack sdist` takes the same `--work-dir`. Under

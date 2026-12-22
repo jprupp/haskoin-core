@@ -37,7 +37,7 @@
 -- for a text that is empty or has a character that is not printable ASCII. R
 -- is @-@ for a refusal. For @addr@ it is otherwise the answer of each
 -- reader that takes the text, in the order above, as @c:@, @b:@ or @l:@
--- and the hex of the persist bytes of the address: 'textToAddr' gives the
+-- and the hex of the serialized bytes of the address: 'textToAddr' gives the
 -- first. For the others it is @+@ and the parts of the answer, in hex but
 -- for a version and a CashAddr prefix, with commas between them.
 module Haskoin.Address.ReadSpec (spec) where

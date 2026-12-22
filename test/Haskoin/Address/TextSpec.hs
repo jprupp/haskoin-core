@@ -11,7 +11,7 @@
 -- replaced by writers into a buffer. Every encoder must still write the same
 -- characters. Each line is one of:
 --
--- > address NET HEX TEXT     addrToText of the address of persist bytes HEX
+-- > address NET HEX TEXT     addrToText of the address of serialized bytes HEX
 -- > base58 NET HEX TEXT      addrToBase58 of that address
 -- > b58 - HEX TEXT           encodeBase58 of the bytes HEX
 -- > b58check - HEX TEXT      encodeBase58Check of the bytes HEX
