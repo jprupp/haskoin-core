@@ -1,5 +1,5 @@
 name: haskoin-core
-version: 4.0.0
+version: 5.0.0
 synopsis: Bitcoin and Bitcoin Cash library for Haskell
 description: |
   Keys, addresses, scripts, transactions, blocks, signing and PSBTs of
@@ -60,14 +60,14 @@ library:
     - QuickCheck >= 2.13.2 && < 2.18
     - ram >= 0.22.0 && < 0.23
     - scientific >= 0.3.6.2 && < 0.4
-    - secp256k1-haskell >= 3.2.0 && < 3.3
+    - secp256k1-haskell >= 3.3.0 && < 3.4
     # 2.0 keeps text in UTF-8, which decodeHex reads in place
     - text >= 2.0 && < 2.2
     - unicode-data >= 0.2 && < 0.10
     - unicode-transforms >= 0.4 && < 0.5
     - vector >= 0.12.1.2 && < 0.14
     # the HTTP client of the JSON-RPC of a node (Haskoin.Bitcoind.Rpc)
-    - warpy >= 0.1.0 && < 0.2
+    - warpy >= 0.2.0 && < 0.3
   # The SHA-256 kernel (Haskoin.Crypto.Hash.Kernel): plain C, with the SHA
   # instructions of x86-64 behind a function attribute and a test of the
   # processor, so no flag of the compiler names them. -O2 so that the C is
@@ -112,7 +112,7 @@ tests:
       - network >= 3.1.1.1 && < 3.3
       - persist >= 1.0 && < 1.1
       - ram >= 0.22.0 && < 0.23
-      - secp256k1-haskell >= 3.2.0 && < 3.3
+      - secp256k1-haskell >= 3.3.0 && < 3.4
       - text >= 2.0 && < 2.2
       - vector >= 0.12.1.2 && < 0.14
       # the Unix sockets of the fake nodes of the specs of Haskoin.Bitcoind

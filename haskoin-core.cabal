@@ -5,7 +5,7 @@ cabal-version: 1.12
 -- see: https://github.com/sol/hpack
 
 name:           haskoin-core
-version:        4.0.0
+version:        5.0.0
 synopsis:       Bitcoin and Bitcoin Cash library for Haskell
 description:    Keys, addresses, scripts, transactions, blocks, signing and PSBTs of
                 Bitcoin and Bitcoin Cash, as pure code, and the JSON-RPC and ZeroMQ
@@ -204,12 +204,12 @@ library
     , persist ==1.0.*
     , ram >=0.22.0 && <0.23
     , scientific >=0.3.6.2 && <0.4
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , text >=2.0 && <2.2
     , unicode-data >=0.2 && <0.10
     , unicode-transforms ==0.4.*
     , vector >=0.12.1.2 && <0.14
-    , warpy >=0.1.0 && <0.2
+    , warpy >=0.2.0 && <0.3
   default-language: Haskell2010
 
 test-suite spec
@@ -284,7 +284,7 @@ test-suite spec
     , persist ==1.0.*
     , process ==1.6.*
     , ram >=0.22.0 && <0.23
-    , secp256k1-haskell >=3.2.0 && <3.3
+    , secp256k1-haskell >=3.3.0 && <3.4
     , temporary ==1.3.*
     , testbed >=0.1.0 && <0.4
     , text >=2.0 && <2.2
