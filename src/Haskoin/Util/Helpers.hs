@@ -706,9 +706,9 @@ putShortBytes bytes = do
 -- | A value read from bytes, as 'Data.Persist.runGet' gives it, with its
 -- errors and their texts.
 --
--- 'Data.Persist.runGet' runs its reader in 'unsafePerformIO', which
+-- 'Data.Persist.runGet' runs its reader in @unsafePerformIO@, which
 -- calls @noDuplicate#@: on a runtime of several cores, that pauses the
--- thread ('threadPaused' walks its stack) at each value read. A reader
+-- thread (@threadPaused@ walks its stack) at each value read. A reader
 -- of bytes that do not change can run twice without harm, so this one
 -- runs in 'unsafeDupablePerformIO'. On one transaction of the indexer,
 -- some ten such reads made threadPaused 5.8 % of the samples, against
