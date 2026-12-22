@@ -42,7 +42,7 @@ import Data.Bits
 import Data.ByteString qualified as B
 import Data.Hashable
 import Data.Maybe
-import Data.Persist (Persist (..), getLE, putLE)
+import Data.Bytewise (Serial (..), getLE, putLE)
 import Data.String
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -70,7 +70,7 @@ data Block (n :: Net) = Block
   }
   deriving (Eq, Show, Read, Generic, Hashable, NFData)
 
-instance (KnownChain n) => Persist (Block n) where
+instance (KnownChain n) => Serial (Block n) where
   get = do
     header <- get
     txs <- getVarIntList get
@@ -80,6 +80,8 @@ instance (KnownChain n) => Persist (Block n) where
     put h
     putVarIntList put txs
   {-# INLINEABLE put #-}
+  byteSize (Block _ txs) = 80 + byteSize (VarInt (fromIntegral (length txs))) + sum (map byteSize txs)
+  {-# INLINEABLE byteSize #-}
 
 instance ToJSON (Block n) where
   toEncoding (Block h t) =
@@ -103,11 +105,13 @@ newtype BlockHash = BlockHash {get :: Hash256}
 -- | The instance is written out so that it can be inlined: one derived from
 -- that of 'Hash256' has no code that GHC can see from another module, so a
 -- block hash would be read through a dictionary.
-instance Persist BlockHash where
+instance Serial BlockHash where
   put (BlockHash h) = put h
   {-# INLINE put #-}
   get = BlockHash <$> get
   {-# INLINE get #-}
+  byteSize _ = 32
+  {-# INLINE byteSize #-}
 
 instance Show BlockHash where
   showsPrec _ = shows . blockHashToHex
@@ -213,7 +217,7 @@ instance FromJSON BlockHeader where
     where
       merkleRoot = maybe (fail "Invalid Merkle root") return . hexToReversedHash
 
-instance Persist BlockHeader where
+instance Serial BlockHeader where
   get = do
     v <- getLE @Word32
     p <- get
@@ -239,6 +243,8 @@ instance Persist BlockHeader where
     putLE @Word32 bb
     putLE @Word32 n
   {-# INLINEABLE put #-}
+  byteSize _ = 80
+  {-# INLINE byteSize #-}
 
 -- | Compute hash of t'BlockHeader'.
 headerHash :: BlockHeader -> BlockHash

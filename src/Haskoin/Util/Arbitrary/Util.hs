@@ -46,10 +46,11 @@ import qualified Data.Aeson as A
 import qualified Data.Aeson.Encoding as A
 import qualified Data.Aeson.Types as A
 import Data.ByteString (ByteString, pack)
+import qualified Data.ByteString as B
 import Data.ByteString.Lazy (toStrict)
 import qualified Data.ByteString.Short as BSS
 import qualified Data.Map.Strict as Map
-import Data.Persist (Get, Persist (..), Put, runGet, runPut, runPutLazy)
+import Data.Bytewise (Get, Put, Serial (..), encode, runGet, runPut, runPutLazy)
 import Data.Proxy
 import qualified Data.Typeable as T
 import Haskoin.Network.Constants
@@ -86,7 +87,7 @@ arbitraryMaybe g =
 arbitraryNetwork :: Gen SomeNetwork
 arbitraryNetwork = elements allNets
 
--- Helpers for creating Persist and JSON Identity tests
+-- Helpers for creating Serial and JSON Identity tests
 
 -- | A generator of a type with 'Read' and 'Show', for 'testRead': the type
 -- must read back what it shows. A box hides the type, so that a spec lists
@@ -112,10 +113,10 @@ data MarshalJsonBox
     MarshalJsonBox (Gen (s, a))
 
 -- | A generator of a type with a binary form, for 'testSerial': the type
--- must have a 'Persist' instance, the only binary class of this library.
+-- must have a 'Serial' instance, the only binary class of this library.
 data SerialBox
   = forall a.
-    (Show a, Eq a, T.Typeable a, Persist a) =>
+    (Show a, Eq a, T.Typeable a, Serial a) =>
     SerialBox (Gen a)
 
 -- | A generator of a parameter and a value of a type with 'Marshal', for
@@ -184,15 +185,18 @@ testRead gen =
 -- back from 'get' as itself, from strict and from lazy bytes. The bytes must
 -- hold the value and nothing else, the rule of 'decodeSerial': a codec that
 -- writes a byte that it does not read fails, since that byte would shift
--- every value after it in a stream.
+-- every value after it in a stream. The 'byteSize' of the value must be the
+-- number of bytes that 'put' writes, and 'encode' must give those bytes.
 testSerial ::
-  (Eq a, Show a, T.Typeable a, Persist a) => Gen a -> Spec
+  (Eq a, Show a, T.Typeable a, Serial a) => Gen a -> Spec
 testSerial gen =
   prop ("Binary encoding/decoding identity for " <> name) $
     forAll gen $ \x -> do
       (decodeSerial . runPut . put) x `shouldBe` Right x
       (decodeSerial . toStrict . runPutLazy . put) x `shouldBe` Right x
       (decodeSerial . encodeSerial) x `shouldBe` Right x
+      byteSize x `shouldBe` B.length (runPut (put x))
+      encode x `shouldBe` runPut (put x)
   where
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen a -> Proxy a

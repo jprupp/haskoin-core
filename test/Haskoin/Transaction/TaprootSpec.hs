@@ -25,7 +25,7 @@ import Data.ByteString qualified as BS
 import Data.Either (isLeft, isRight)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, isJust, isNothing)
-import Data.Persist (Persist (..), Put, putByteString, runGet, runPut)
+import Data.Bytewise (Serial (..), Put, putByteString, runGet, runPut)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified

@@ -24,7 +24,7 @@ import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Ord (comparing)
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T

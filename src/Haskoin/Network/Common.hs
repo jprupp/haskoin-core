@@ -40,7 +40,7 @@ import Control.DeepSeq
 import Control.Monad (when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Persist
+import Data.Bytewise
 import Data.Word (Word16, Word32, Word64, Word8)
 import GHC.Generics (Generic)
 
@@ -53,7 +53,7 @@ newtype VarInt = VarInt {get :: Word64}
 -- | Only the shortest encoding of a value is accepted, as in the
 -- @ReadCompactSize@ function of Bitcoin Core. A value below 253 must use one
 -- byte, below 0x10000 three bytes, and below 0x100000000 five bytes.
-instance Persist VarInt where
+instance Serial VarInt where
   get = VarInt <$> (get @Word8 >>= go)
     where
       go 0xff = do
@@ -92,6 +92,13 @@ instance Persist VarInt where
         put @Word8 0xff
         putLE @Word64 x
   {-# INLINEABLE put #-}
+
+  byteSize (VarInt x)
+    | x < 0xfd = 1
+    | x <= 0xffff = 3
+    | x <= 0xffffffff = 5
+    | otherwise = 9
+  {-# INLINE byteSize #-}
 
 -- | Write a count or a length as a compact size, the t'VarInt' of the
 -- protocol: one byte below 0xfd, then 0xfd, 0xfe or 0xff and two, four or
@@ -163,6 +170,6 @@ newtype VarString = VarString {get :: ByteString}
   deriving (Eq, Show, Read, Generic)
   deriving newtype (NFData)
 
-instance Persist VarString where
+instance Serial VarString where
   get = VarString <$> getVarIntBytes
   put (VarString bs) = putVarIntBytes bs

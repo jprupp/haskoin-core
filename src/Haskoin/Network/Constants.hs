@@ -50,7 +50,7 @@ module Haskoin.Network.Constants
 where
 
 import Data.List (find)
-import Data.Persist (Get, Persist (..))
+import Data.Bytewise (Get, Serial (..))
 import Data.Text (Text)
 import Data.Word (Word32, Word8)
 import GHC.Records (HasField (..))

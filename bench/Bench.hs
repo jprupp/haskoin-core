@@ -60,7 +60,7 @@ import Data.Char (chr)
 import Data.Either (isRight)
 import Data.List (intercalate)
 import Data.Maybe (fromMaybe)
-import Data.Persist (Persist (..), runGet, runPut, runPutLazy)
+import Data.Bytewise (Serial (..), runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
@@ -341,7 +341,7 @@ scriptToAddressBSPlain _ =
 -- for any monad, through the dictionary of its class. The pragma keeps GHC
 -- from making a copy of this function for the one type it is used at here,
 -- which would measure a parser that the plain method does not have.
-unmarshalPlain :: (Persist a) => ByteString -> Either String a
+unmarshalPlain :: (Serial a) => ByteString -> Either String a
 unmarshalPlain = runGet $ do
   value <- get
   done <- isEmpty
@@ -484,7 +484,7 @@ serialBenchmarks =
     outpoint = OutPoint txid 1
 
 -- | A value written and read through persist.
-codec :: (Persist a, NFData a, Eq a) => String -> a -> Benchmark
+codec :: (Serial a, NFData a, Eq a) => String -> a -> Benchmark
 codec name x = bgroup name (codecs x)
 {-# INLINE codec #-}
 
@@ -494,7 +494,7 @@ codec name x = bgroup name (codecs x)
 -- file would have.
 --
 -- Each decoder is first checked to read the value back: see 'expecting'.
-codecs :: forall a. (Persist a, NFData a, Eq a) => a -> [Benchmark]
+codecs :: forall a. (Serial a, NFData a, Eq a) => a -> [Benchmark]
 codecs x =
   [ bench "runPut put" (nf (runPut . put) x),
     decoder "runGet get" (runGet get),

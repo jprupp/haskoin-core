@@ -27,7 +27,7 @@ import Data.Aeson (encode)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
-import Data.Persist (get, runGet)
+import Data.Bytewise (get, runGet)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)

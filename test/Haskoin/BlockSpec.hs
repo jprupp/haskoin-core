@@ -17,7 +17,7 @@ import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.ByteString as B
 import Data.Either (isLeft)
 import Data.Maybe (fromJust)
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T

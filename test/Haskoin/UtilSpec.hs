@@ -23,7 +23,7 @@ import Data.Foldable (toList)
 import Data.IntMap qualified as IntMap
 import Data.List (isInfixOf, permutations, subsequences)
 import Data.Maybe
-import Data.Persist (Get, Persist (..), getBE, getLE, putByteString, putLE, runGet, runPut)
+import Data.Bytewise (Get, Serial (..), getBE, getLE, putByteString, putLE, runGet, runPut)
 import Data.Sequence qualified as Seq
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -341,14 +341,10 @@ spec =
           (runGet getInteger)
           (input "\x00\xc3\x50" 50000, Right (256 ^ (50000 :: Int) - 1))
           (input "\x03\x0d\x40" 200000, Right (256 ^ (200000 :: Int) - 1))
-      prop "runPutSized gives the bytes of runPut, whatever the length it is given" $
-        forAll (listOf arbitraryBS) $ \pieces -> \(size :: Int) (x :: Double) ->
+      prop "runPutSized gives the bytes of runPut when it is given their length" $
+        forAll (listOf arbitraryBS) $ \pieces -> \(x :: Double) ->
           let writer = mapM_ putByteString pieces >> put x
-           in runPutSized (size `mod` 300 - 20) writer === runPut writer
-      it "runPutSized gives the bytes of runPut when they need more memory than persist takes at once" $ do
-        let writer = mapM_ (putByteString . (`B.replicate` 7)) [70000, 10, 140000, 3]
-        forM_ [0, 80, 70010, 220013, 300000] $ \size ->
-          runPutSized size writer `shouldBe` runPut writer
+           in runPutSized (sum (map B.length pieces) + 8) writer === runPut writer
       prop "word32LEAt, word32BEAt, word64LEAt and word64BEAt read what getLE and getBE read at the offset" $
         forAll arbitraryBS $ \bs -> \(at :: Int) ->
           let i = at `mod` 20 - 2

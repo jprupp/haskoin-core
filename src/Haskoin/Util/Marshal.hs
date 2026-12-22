@@ -6,7 +6,7 @@
 -- Description : Encodings that depend on the network
 --
 -- Most types of this library are written the same way everywhere, and have
--- 'Persist', 'Data.Aeson.ToJSON' and 'Data.Aeson.FromJSON' instances. A few are
+-- 'Serial', 'Data.Aeson.ToJSON' and 'Data.Aeson.FromJSON' instances. A few are
 -- not: an extended key starts with version bytes that differ from one network
 -- to the next, an address has a prefix, and a transaction signature may carry
 -- a fork id. Those types cannot have the ordinary instances, since an instance
@@ -38,17 +38,17 @@ import Data.Aeson.Types
 import Data.ByteString
 import Data.ByteString.Builder
 import Data.ByteString.Lazy qualified as Lazy
-import Data.Persist (Get, Persist (..), Put, runGet, runPut, runPutLazy)
+import Data.Bytewise (Get, Serial (..), Put, runGet, runPut, runPutLazy)
 import Haskoin.Util.Helpers (isEmpty)
 
 -- | A binary encoding that needs a parameter, the network in every instance
--- of this library, to be written or read. It is 'Persist' with that parameter
+-- of this library, to be written or read. It is 'Serial' with that parameter
 -- added, and nothing else: an instance writes and reads the bytes an
 -- ordinary serializer would, given the network.
 --
 -- Every method takes the parameter, so a call fixes it without a
 -- functional dependency; there is none, so that one type can have an
--- instance for the network of each index, @Network n@. Use 'Persist' for a
+-- instance for the network of each index, @Network n@. Use 'Serial' for a
 -- type whose bytes are the same on every network, and this class only when
 -- they are not.
 class Marshal s a where
@@ -88,21 +88,21 @@ marshalGetAll s = do
   unless done $ fail "unmarshal: bytes left over after the value"
   return result
 
--- | Write a value of an ordinary 'Persist' type to bytes. It is the
+-- | Write a value of an ordinary 'Serial' type to bytes. It is the
 -- counterpart of 'marshal' for the types that need nothing to be read or
 -- written, such as public keys, signatures and output scripts. It is
 -- @'runPut' . 'put'@.
-encodeSerial :: (Persist a) => a -> ByteString
+encodeSerial :: (Serial a) => a -> ByteString
 encodeSerial = runPut . put
 {-# INLINE encodeSerial #-}
 
--- | Read a value of an ordinary 'Persist' type from bytes that hold the
+-- | Read a value of an ordinary 'Serial' type from bytes that hold the
 -- value and nothing else. It is the counterpart of 'unmarshal' for the types
 -- that need nothing to be read, and it keeps the same rule: bytes left over
 -- after the value are an error. @'runGet' 'get'@ does not have that rule and
 -- accepts a value followed by junk, so use it only to read from the start of
 -- a longer stream.
-decodeSerial :: (Persist a) => ByteString -> Either String a
+decodeSerial :: (Serial a) => ByteString -> Either String a
 decodeSerial = runGet $ do
   result <- get
   done <- isEmpty

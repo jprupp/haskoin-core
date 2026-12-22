@@ -168,7 +168,7 @@ import Data.ByteString.Short (fromShort)
 import Data.Char (isDigit)
 import Data.Hashable (Hashable)
 import Data.Maybe (fromMaybe)
-import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString)
+import Data.Bytewise (Get, Serial (..), Put, getBE, getByteString, putBE, putByteString)
 import Data.String (IsString, fromString)
 import Data.Text qualified as Text
 import Data.Word (Word32, Word8)
@@ -894,11 +894,11 @@ instance Ord (DerivPathI t) where
       -- Two steps of the same kind sort by their index
       sameKind later iA iB = go $! compare iA iB <> later
 
-instance Persist DerivPath where
+instance Serial DerivPath where
   get = listToPath <$> getList (getBE @Word32)
   put = putList (putBE @Word32) . pathToList
 
-instance Persist HardPath where
+instance Serial HardPath where
   get =
     maybe
       (fail "Could not decode hard path")
@@ -908,7 +908,7 @@ instance Persist HardPath where
       =<< getList (getBE @Word32)
   put = putList (putBE @Word32) . pathToList
 
-instance Persist SoftPath where
+instance Serial SoftPath where
   get =
     maybe
       (fail "Could not decode soft path")

@@ -63,7 +63,7 @@ import Data.List (nub, transpose, zip4)
 import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
-import Data.Persist (Persist (..), runGet)
+import Data.Bytewise (Serial (..), runGet)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector (Vector)

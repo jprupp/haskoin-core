@@ -106,7 +106,7 @@ required type argument. Your own code needs no language extension to call it.
 
 ### With Cabal or Stack
 
-With Cabal, add `base`, `persist` (to serialize values with `runPut` and `put`), `haskoin-core` and `text` to
+With Cabal, add `base`, `bytewise` (to serialize values with `encode` and `put`), `haskoin-core` and `text` to
 `build-depends`, and run `cabal update` first: Haskoin Core needs a recent secp256k1-haskell, and a stale package
 index makes the build fail with a dependency error.
 
@@ -287,8 +287,8 @@ mixed with satoshi.
 
 ### Serialization
 
-Most types have a `Persist` instance, from the
-[persist](https://hackage.haskell.org/package/persist) package, which is the only binary
+Most types have a `Serial` instance, from the
+[bytewise](https://github.com/jprupp/bytewise) package, which is the only binary
 serializer of the library, and `ToJSON` and `FromJSON` instances for JSON. Public
 keys, signatures and output scripts are among them. A type that carries its
 network in its type, such as `Address n`, has those instances for every
@@ -299,7 +299,7 @@ they have `Marshal` or `MarshalJSON` instances instead, which take the
 
 | Task                | Encode                     | Decode                       |
 | ------------------- | -------------------------- | ---------------------------- |
-| Binary              | `runPut (put x)`           | `runGet get bytes`           |
+| Binary              | `encode x`                 | `decode bytes`               |
 | Binary, whole input | `encodeSerial x`           | `decodeSerial bytes`         |
 | Binary with network | `marshal net x`            | `unmarshal net bytes`        |
 | Hexadecimal         | `encodeHex bytes`          | `decodeHex text`             |
@@ -307,14 +307,15 @@ they have `Marshal` or `MarshalJSON` instances instead, which take the
 | JSON with network   | `marshalJSON net x`        | `unmarshalJSON net json`     |
 
 `decodeSerial` and `unmarshal` fail when bytes are left over after the value,
-and `decodeTx` does the same for a transaction. `runGet get` reads a
-value from the start of the bytes and ignores the rest.
+and `decodeTx` does the same for a transaction. `decode` (that is, `runGet get`) reads a
+value from the start of the bytes and ignores the rest. `encode` writes a value in one buffer of its exact
+length, which `byteSize` gives.
 
 `decodeTx` reads a transaction as Bitcoin Core reads one from a peer: a zero after the version is the marker of
 BIP-144, and not an input count. `decodeLegacyTx` reads the old format only.
 
 Keep `runPut (put x)` and `runGet get` for a value that is part of a longer stream. `put` and `get` of the
-`Word16`, `Word32` and `Word64` of persist are little-endian: use `putBE` and `getBE` for big-endian.
+`Word16`, `Word32` and `Word64` of bytewise are little-endian: use `putBE` and `getBE` for big-endian.
 A value that is written and read is equal
 to itself: the `==` of a `Tx` looks at what is written, so a transaction with no witness list and one with a list of
 empty stacks are the same.
@@ -332,7 +333,7 @@ The examples below are fragments of `main` in the [Quick start](#quick-start) pr
 top of the file. A `-- =>` comment shows what the line above it prints. The Quick start turns on `DataKinds` and
 `TypeApplications`, which the examples use for the network. Some examples need
 `{-# LANGUAGE DuplicateRecordFields #-}`, which lets them build a record by its fields when another record with a
-field of the same name is in scope, and `import Data.Persist (put, runPut)`.
+field of the same name is in scope, and `import Data.Bytewise (put, runPut)`.
 
 ### Keys and signatures
 

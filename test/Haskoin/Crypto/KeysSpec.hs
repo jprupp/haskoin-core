@@ -19,7 +19,7 @@ import Data.Char (isAsciiLower, isAsciiUpper, toLower, toUpper)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Address

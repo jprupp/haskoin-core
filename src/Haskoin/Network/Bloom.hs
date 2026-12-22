@@ -62,7 +62,7 @@ import Data.ByteString qualified as BS
 import Data.Foldable qualified as F
 import Data.Hash.Murmur (murmur3)
 import Data.Maybe (fromMaybe)
-import Data.Persist (Get, Persist (..), getByteString, getLE, putLE, runGet)
+import Data.Bytewise (Get, Serial (..), getByteString, getLE, putLE, runGet)
 import Data.Proxy (Proxy (..))
 import Data.Sequence qualified as S
 import Data.Word
@@ -110,7 +110,7 @@ data BloomFlags
 
 -- | Only the two low bits of the flags byte count, as with the
 -- @BLOOM_UPDATE_MASK@ of Bitcoin Core. The value 3 means no update.
-instance Persist BloomFlags where
+instance Serial BloomFlags where
   get = go . (.&. 3) =<< get @Word8
     where
       go 1 = return BloomUpdateAll
@@ -142,7 +142,7 @@ data BloomFilter = BloomFilter
 
 -- | A filter with more than 'maxBloomSize' bytes or more than 'maxHashFuncs'
 -- hash functions fails the parse, as Bitcoin Core refuses such a filter.
-instance Persist BloomFilter where
+instance Serial BloomFilter where
   get = do
     VarInt len <- get
     when (len > fromIntegral maxBloomSize) $

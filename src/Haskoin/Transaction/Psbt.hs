@@ -223,7 +223,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (comparing)
-import Data.Persist (Persist (..), putLE, runPut)
+import Data.Bytewise (Serial (..), putLE, runPut)
 import Data.Proxy (Proxy (..))
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)
@@ -1003,7 +1003,7 @@ optionalField :: String -> Word8 -> (ByteString -> Either String a) -> PsbtMap -
 optionalField name t decode = traverse (first ((name <> " ") <>) . decode) . plainField t
 
 -- | A value decoded from all the bytes given, or a refusal naming it
-decodeFully :: (Persist a) => String -> ByteString -> Either String a
+decodeFully :: (Serial a) => String -> ByteString -> Either String a
 decodeFully what bytes = case decodeSerial bytes of
   Right a -> Right a
   Left _ -> Left (what <> " does not decode")

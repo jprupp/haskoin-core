@@ -29,7 +29,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.List (isPrefixOf, isSuffixOf)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe, isJust, listToMaybe, mapMaybe)
-import Data.Persist (Persist (..), runPut)
+import Data.Bytewise (Serial (..), runPut)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T

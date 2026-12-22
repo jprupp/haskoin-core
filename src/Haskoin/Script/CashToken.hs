@@ -104,7 +104,7 @@ import Data.Char (isDigit, ord)
 import Data.Hashable (Hashable)
 import Data.Maybe (isJust)
 import Data.Monoid (Sum (..))
-import Data.Persist (Persist (..), getByteString, putByteString, remaining, runGet, runPut)
+import Data.Bytewise (Serial (..), getByteString, putByteString, remaining, runGet, runPut)
 import Data.Scientific (toBoundedInteger)
 import Data.Text qualified as T
 import Data.Word (Word64, Word8)
@@ -229,7 +229,7 @@ amountBit = 0x10
 -- | The binary form is the token prefix, @tokenPrefixByte@ included, as it
 -- is on the wire. Writing a value that 'validTokenData' refuses gives bytes
 -- that do not read back: use 'encodeTokenPrefix' to be told.
-instance Persist TokenData where
+instance Serial TokenData where
   put t = do
     put @Word8 tokenPrefixByte
     put t.category

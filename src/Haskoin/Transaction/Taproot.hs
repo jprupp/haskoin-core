@@ -90,7 +90,7 @@ import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, isJust, maybeToList)
-import Data.Persist (Persist (..), getBytes, putByteString, putLE, runGet, runPut, runPutLazy)
+import Data.Bytewise (Serial (..), getBytes, putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64, Word8)
@@ -118,7 +118,7 @@ instance Eq XOnlyPubKey where
     where
       f = BS.take 32 . (.get)
 
-instance Persist XOnlyPubKey where
+instance Serial XOnlyPubKey where
   {-# INLINEABLE put #-}
   {-# INLINEABLE get #-}
   put (XOnlyPubKey pk) =

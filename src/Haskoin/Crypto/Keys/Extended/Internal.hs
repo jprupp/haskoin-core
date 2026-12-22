@@ -22,7 +22,7 @@ import Data.Aeson
 import Data.Aeson.Encoding (text)
 import Data.ByteString qualified as B
 import Data.Hashable (Hashable)
-import Data.Persist (Persist (..), getBE, putBE)
+import Data.Bytewise (Serial (..), getBE, putBE)
 import Data.String (IsString (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -61,7 +61,7 @@ instance IsString Fingerprint where
       . textToFingerprint
       . Text.pack
 
-instance Persist Fingerprint where
+instance Serial Fingerprint where
   put = putBE @Word32 . (.get)
   get = Fingerprint <$> getBE @Word32
 

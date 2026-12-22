@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Breaking changes
 
+**bytewise in place of persist.** The binary instances are of the class
+`Serial` of the new package bytewise (`Data.Bytewise`), not `Persist`: change
+`import Data.Persist` to `import Data.Bytewise` and the class name, and the
+functions keep their names (`put`, `get`, `runPut`, `runGet`, `encode`,
+`decode`, `putLE`, `getBE` and the others). The bytes do not change. A value
+is written in one buffer of its exact length (`byteSize`), where persist took
+64 KiB with `malloc` for each one, and a reader is pure, where persist ran each
+one in `unsafePerformIO`. `runPutSized` now needs the exact length: a writer
+that writes more or fewer bytes is an error. Error texts end with the byte at
+which a reader failed, and a short input says how many bytes were wanted and
+left (`Failed reading: not enough bytes, 4 wanted and 2 left (at byte 0)`).
+
 **One address encoder, written straight into a buffer.** The encoders of
 address text are replaced by the design of the encoder of haskoin-indexer,
 which now has no encoder of its own: each text is written a byte at a time

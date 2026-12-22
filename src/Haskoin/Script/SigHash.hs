@@ -71,7 +71,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Hashable
 import Data.Maybe
-import Data.Persist (Persist (..), putByteString, putLE, runGet, runPut, runPutLazy)
+import Data.Bytewise (Serial (..), putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Scientific
 import Data.Vector (Vector)
 import Data.Vector qualified as V

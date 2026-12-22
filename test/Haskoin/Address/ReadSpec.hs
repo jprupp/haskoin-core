@@ -46,7 +46,7 @@ import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Maybe (catMaybes, listToMaybe)
-import Data.Persist (put, runPut)
+import Data.Bytewise (put, runPut)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)

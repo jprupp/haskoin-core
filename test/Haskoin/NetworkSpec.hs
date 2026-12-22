@@ -15,7 +15,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.List (isInfixOf, nub)
 import Data.Maybe (fromJust, isJust)
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Sequence qualified as S
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -37,11 +37,11 @@ hex :: Text -> ByteString
 hex = fromJust . decodeHex
 
 -- | Hex of the serialization of a value.
-hexOf :: (Persist a) => a -> Text
+hexOf :: (Serial a) => a -> Text
 hexOf = encodeHex . runPut . put
 
 -- | Parse bytes as a value.
-parse :: (Persist a) => ByteString -> Either String a
+parse :: (Serial a) => ByteString -> Either String a
 parse = runGet get
 
 -- | The parse must fail and the error must mention the given words.

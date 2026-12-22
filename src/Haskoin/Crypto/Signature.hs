@@ -43,7 +43,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (fromShort)
 import Data.Maybe (catMaybes)
-import Data.Persist (Persist (..), getByteString, putByteString)
+import Data.Bytewise (Serial (..), getByteString, putByteString)
 import Data.Word (Word8)
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash
@@ -70,7 +70,7 @@ signHash k = signMsg k . hashToMsg
 verifyHashSig :: Hash256 -> Sig -> PubKey -> Bool
 verifyHashSig h s p = verifySig p (normalizeSig s) (hashToMsg h)
 
-instance Persist Sig where
+instance Serial Sig where
   {-# INLINEABLE put #-}
   {-# INLINEABLE get #-}
   get = do

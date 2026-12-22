@@ -143,7 +143,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Persist (Persist)
+import Data.Bytewise (Serial)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1)
@@ -353,7 +353,7 @@ decodeNotice t body = case t of
 
 -- | A hash of 32 bytes in the order in which people write it, the reverse
 -- of its bytes in a block.
-written :: (Persist a) => ByteString -> Either Text a
+written :: (Serial a) => ByteString -> Either Text a
 written bytes
   | B.length bytes == 32 = either (Left . T.pack) Right (decodeSerial (B.reverse bytes))
   | otherwise = Left ("a hash of " <> T.pack (show (B.length bytes)) <> " bytes")

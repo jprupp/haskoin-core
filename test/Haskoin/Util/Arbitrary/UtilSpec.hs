@@ -25,7 +25,7 @@ module Haskoin.Util.Arbitrary.UtilSpec (spec) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
 import Data.List (intercalate)
-import Data.Persist (Persist (..))
+import Data.Bytewise (Serial (..))
 import Data.Word (Word8)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary
@@ -166,7 +166,7 @@ newtype Sound = Sound Word8
   deriving stock (Eq, Show, Read)
   deriving newtype (ToJSON, FromJSON)
 
-instance Persist Sound where
+instance Serial Sound where
   put (Sound byte) = put @Word8 byte
   get = Sound <$> get @Word8
 
@@ -208,7 +208,7 @@ instance Show NoText where
 newtype WrongRead = WrongRead Word8
   deriving stock (Eq, Show)
 
-instance Persist WrongRead where
+instance Serial WrongRead where
   put (WrongRead byte) = put @Word8 byte
   get = WrongRead . threeAsFour <$> get @Word8
 
@@ -221,7 +221,7 @@ instance Marshal () WrongRead where
 newtype ByteShort = ByteShort Word8
   deriving stock (Eq, Show)
 
-instance Persist ByteShort where
+instance Serial ByteShort where
   put (ByteShort byte) = put @Word8 byte
   get = ByteShort <$> get @Word8 <* get @Word8
 
@@ -230,7 +230,7 @@ instance Persist ByteShort where
 newtype ByteLeft = ByteLeft Word8
   deriving stock (Eq, Show)
 
-instance Persist ByteLeft where
+instance Serial ByteLeft where
   put (ByteLeft byte) = put @Word8 byte >> put @Word8 0
   get = ByteLeft <$> get @Word8
 

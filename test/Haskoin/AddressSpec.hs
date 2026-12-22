@@ -19,7 +19,7 @@ import Data.ByteString qualified as B
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, isJust)
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word8)

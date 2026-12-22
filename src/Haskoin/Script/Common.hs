@@ -55,7 +55,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import Data.Hashable
 import Data.Maybe (fromMaybe, isJust)
-import Data.Persist (Persist (..), getByteString, getLE, putByteString, putLE, runGet, runPut, runPutLazy)
+import Data.Bytewise (Serial (..), getByteString, getLE, putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word16, Word32, Word8)
@@ -90,7 +90,7 @@ instance ToJSON Script where
 
   toJSON = encodingToValue . toEncoding
 
-instance Persist Script where
+instance Serial Script where
   {-# INLINEABLE put #-}
   {-# INLINEABLE get #-}
   get =
@@ -445,7 +445,7 @@ opName p op = case op of
           opName p named
       | otherwise = "OP_UNKNOWN"
 
-instance Persist ScriptOp where
+instance Serial ScriptOp where
   {-# INLINEABLE put #-}
   {-# INLINEABLE get #-}
   get = go . fromIntegral =<< get @Word8

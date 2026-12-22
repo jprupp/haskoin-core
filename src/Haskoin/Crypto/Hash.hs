@@ -78,7 +78,7 @@ import Data.ByteString.Short qualified as Short
 import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
 import Data.Function (on)
 import Data.Hashable (Hashable)
-import Data.Persist (Persist (..), getBE, putBE)
+import Data.Bytewise (Serial (..), getBE, putBE)
 import Data.String (IsString, fromString)
 import Data.Text qualified as T
 import Data.Word (Word32, Word8)
@@ -98,7 +98,7 @@ newtype CheckSum32 = CheckSum32
   deriving (Eq, Ord, Show, Read, Generic)
   deriving newtype (Hashable, NFData)
 
-instance Persist CheckSum32 where
+instance Serial CheckSum32 where
   put (CheckSum32 c) = putBE @Word32 c
   {-# INLINEABLE put #-}
   get = CheckSum32 <$> getBE @Word32
@@ -178,33 +178,39 @@ instance IsString Hash512 where
     where
       e = error "Could not decode hash from hex string"
 
-instance Persist Hash512 where
+instance Serial Hash512 where
   get = Hash512 <$> getShortBytes 64
   {-# INLINE get #-}
   put = putShortBytes . (.get)
   {-# INLINE put #-}
+  byteSize _ = 64
+  {-# INLINE byteSize #-}
 
 instance IsString Hash256 where
   fromString = maybe e (Hash256 . toShort) . decodeHexBytes 32
     where
       e = error "Could not decode hash from hex string"
 
-instance Persist Hash256 where
+instance Serial Hash256 where
   get = Hash256 <$> getShortBytes 32
   {-# INLINE get #-}
   put = putShortBytes . (.get)
   {-# INLINE put #-}
+  byteSize _ = 32
+  {-# INLINE byteSize #-}
 
 instance IsString Hash160 where
   fromString = maybe e (Hash160 . toShort) . decodeHexBytes 20
     where
       e = error "Could not decode hash from hex string"
 
-instance Persist Hash160 where
+instance Serial Hash160 where
   get = Hash160 <$> getShortBytes 20
   {-# INLINE get #-}
   put = putShortBytes . (.get)
   {-# INLINE put #-}
+  byteSize _ = 20
+  {-# INLINE byteSize #-}
 
 -- | The hash of exactly 32 bytes, as @get@ reads it from them; 'Nothing'
 -- for any other length. It runs no reader, so it is the cheap way to

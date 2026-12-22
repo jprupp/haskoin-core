@@ -50,7 +50,7 @@ import Crypto.Secp256k1
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Maybe (fromMaybe)
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Proxy (Proxy (..))
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash (addressHash)

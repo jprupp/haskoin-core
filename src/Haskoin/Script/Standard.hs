@@ -64,7 +64,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Function (on)
 import Data.List (sortBy)
-import Data.Persist (Persist (..), runGet, runPut, runPutLazy)
+import Data.Bytewise (Serial (..), runGet, runPut, runPutLazy)
 import Data.Word (Word8)
 import GHC.Generics (Generic)
 import Haskoin.Crypto.Hash
@@ -374,7 +374,7 @@ encodeOutput s =
 -- | The t'Script' of a 'ScriptOutput' is the binary form. Writing a value that
 -- 'encodeOutput' rejects fails with an 'error' call, since @put@
 -- cannot report a failure.
-instance Persist ScriptOutput where
+instance Serial ScriptOutput where
   {-# INLINEABLE put #-}
   {-# INLINEABLE get #-}
   get = do

@@ -27,7 +27,7 @@ import Data.Hashable (hash)
 import Data.List (find, isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
@@ -738,7 +738,7 @@ bytesSpec =
         `shouldSatisfy` either
           ( isPrefixOf
               "Read in the extended format of BIP 144, since the byte after the version is zero \
-              \(decodeLegacyTx reads a transaction with no inputs): LengthException"
+              \(decodeLegacyTx reads a transaction with no inputs): Failed reading: not enough bytes"
           )
           (const False)
 

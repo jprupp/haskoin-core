@@ -85,7 +85,7 @@ import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)
 import Data.Monoid (Sum (..))
-import Data.Persist (Get, Persist (..), Put, getLE, putLE, runPut)
+import Data.Bytewise (Get, Serial (..), Put, getLE, putLE, runPut)
 import Data.Proxy (Proxy (..))
 import Data.String (IsString, fromString)
 import Data.Text (Text)
@@ -108,11 +108,13 @@ newtype TxHash = TxHash {get :: Hash256}
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
 
-instance Persist TxHash where
+instance Serial TxHash where
   put (TxHash h) = put h
   {-# INLINE put #-}
   get = TxHash <$> get
   {-# INLINE get #-}
+  byteSize _ = 32
+  {-# INLINE byteSize #-}
 
 instance Show TxHash where
   showsPrec _ = shows . txHashToHex
@@ -149,11 +151,13 @@ newtype WTxHash = WTxHash {get :: Hash256}
   deriving (Eq, Ord, Generic)
   deriving newtype (Hashable, NFData)
 
-instance Persist WTxHash where
+instance Serial WTxHash where
   put (WTxHash h) = put h
   {-# INLINE put #-}
   get = WTxHash <$> get
   {-# INLINE get #-}
+  byteSize _ = 32
+  {-# INLINE byteSize #-}
 
 instance Show WTxHash where
   showsPrec _ = shows . wtxHashToHex
@@ -393,7 +397,7 @@ relativeTime n = Sequence (setBit (fromIntegral n) 22)
 -- It is nominal, so 'Data.Coerce.coerce' cannot move a transaction to
 -- another network. It is also a phantom: no field holds the network. A
 -- record update keeps whatever index its result is given, and the decoders
--- ('Persist', 'decodeTx', 'FromJSON', 'IsString',
+-- ('Serial', 'decodeTx', 'FromJSON', 'IsString',
 -- 'Haskoin.Transaction.Psbt.decodePsbt',
 -- 'Haskoin.Transaction.Builder.buildTx') give the network that the caller's
 -- type asks for. So a program fixes the network with a type signature where
@@ -601,13 +605,15 @@ instance (KnownChain n) => IsString (Tx n) where
 
 -- | The bytes of the network: the extended format of BIP 144 on a network
 -- with SegWit, the format without it elsewhere ('decodeTx').
-instance (KnownChain n) => Persist (Tx n) where
+instance (KnownChain n) => Serial (Tx n) where
   get
     | chainSegWit (Proxy @n) = parseSegWitTx
     | otherwise = parseCashTx
   {-# INLINEABLE get #-}
   put = putTx
   {-# INLINEABLE put #-}
+  byteSize = txSize
+  {-# INLINE byteSize #-}
 
 -- | A transaction as Bitcoin Core reads it: in the extended format of
 -- BIP 144 when the byte after the version is zero.
@@ -786,7 +792,7 @@ data TxIn = TxIn
 instance Ord TxIn where
   compare a b = compare (a.outpoint, a.script, a.sequence.get) (b.outpoint, b.script, b.sequence.get)
 
-instance Persist TxIn where
+instance Serial TxIn where
   get =
     TxIn <$> get <*> getVarIntBytes <*> (Sequence <$> getLE @Word32)
   {-# INLINEABLE get #-}
@@ -796,6 +802,9 @@ instance Persist TxIn where
     putVarIntBytes s
     putLE @Word32 q.get
   {-# INLINEABLE put #-}
+
+  byteSize (TxIn _ s _) = 36 + bytesSize s + 4
+  {-# INLINE byteSize #-}
 
 instance FromJSON TxIn where
   parseJSON =
@@ -825,7 +834,7 @@ data TxOut = TxOut
   }
   deriving (Eq, Show, Read, Ord, Generic, Hashable, NFData)
 
-instance Persist TxOut where
+instance Serial TxOut where
   get = TxOut <$> (Satoshi <$> getLE @Word64) <*> getVarIntBytes
   {-# INLINEABLE get #-}
 
@@ -833,6 +842,9 @@ instance Persist TxOut where
     putLE @Word64 o.get
     putVarIntBytes s
   {-# INLINEABLE put #-}
+
+  byteSize (TxOut _ s) = 8 + bytesSize s
+  {-# INLINE byteSize #-}
 
 instance FromJSON TxOut where
   parseJSON =
@@ -861,7 +873,7 @@ data OutPoint = OutPoint
   }
   deriving (Show, Read, Eq, Ord, Generic, Hashable, NFData)
 
-instance Persist OutPoint where
+instance Serial OutPoint where
   get = do
     h <- get
     i <- getLE @Word32
@@ -869,6 +881,8 @@ instance Persist OutPoint where
   {-# INLINEABLE get #-}
   put (OutPoint h i) = put h >> putLE @Word32 i
   {-# INLINEABLE put #-}
+  byteSize _ = 36
+  {-# INLINE byteSize #-}
 
 instance FromJSON OutPoint where
   parseJSON =

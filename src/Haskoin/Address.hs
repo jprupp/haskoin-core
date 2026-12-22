@@ -113,7 +113,7 @@ import Data.Hashable (Hashable (hashWithSalt))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust)
-import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString)
+import Data.Bytewise (Get, Serial (..), Put, getBE, getByteString, putBE, putByteString, runPut)
 import Data.Proxy (Proxy (..))
 import Data.Semigroup (Max (..), sconcat)
 import Data.Text (Text)
@@ -341,7 +341,7 @@ tokenScriptType = 3
 -- reading it as an address of the wrong chain fails on a kind that the
 -- chain does not have, but reading a Bitcoin address as one of testnet
 -- does not.
-instance (KnownNetwork n) => Persist (Address n) where
+instance (KnownNetwork n) => Serial (Address n) where
   put a = do
     put @Word8 (addressTag a)
     case a of
@@ -548,7 +548,7 @@ plainAddress = \case
   a -> a
 
 -- | Read a hash from bytes of the right length.
-decodeHash :: (Persist a) => ByteString -> Maybe a
+decodeHash :: (Serial a) => ByteString -> Maybe a
 decodeHash = eitherToMaybe . runGetPure get
 
 -- | The 160-bit hash an address pays to, if it pays to one. Token-aware
@@ -977,7 +977,7 @@ addressToScript addr =
 
 -- | Encode address as output script in 'ByteString' form.
 addressToScriptBS :: Address n -> Maybe ByteString
-addressToScriptBS addr = runPutSized 34 . put <$> addressToScript addr
+addressToScriptBS addr = runPut . put <$> addressToScript addr
 
 -- | Decode an output script into the 'Address' it has on a network, if it
 -- has one there. See 'outputAddress'.
@@ -1059,7 +1059,7 @@ scriptToAddressBS' bytes
     at = B.indexMaybe bytes
     witness :: ((ChainOf n ~ 'Bitcoin) => Maybe (Address n)) -> Maybe (Address n)
     witness a = onChain (network :: Network n) a Nothing
-    hash :: (Persist h) => Int -> Int -> Maybe h
+    hash :: (Serial h) => Int -> Int -> Maybe h
     hash from size = eitherToMaybe (runGetPure get (B.take size (B.drop from bytes)))
     standard
       -- OP_DUP OP_HASH160, a push of 20 bytes, OP_EQUALVERIFY OP_CHECKSIG

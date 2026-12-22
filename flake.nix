@@ -27,6 +27,11 @@
       url = "github:jprupp/warpy/90616846695bda9c532151e90fa6045dba3d91ca";
       flake = false;
     };
+    # LOCAL: the serializer, from its local repository until it is on GitHub
+    bytewise = {
+      url = "git+file:///home/jprupp/.cache/haskoin-work/serial?ref=first-release";
+      flake = false;
+    };
     # the test suite only
     testbed = {
       url = "github:jprupp/testbed/365615f756d9a3f7bfa3cc22fd786b8ec8286429";
@@ -34,7 +39,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, tools, murmur3, secp256k1-haskell, warpy, testbed }: tools.lib.haskellFlake {
+  outputs = { self, nixpkgs, tools, murmur3, secp256k1-haskell, warpy, bytewise, testbed }: tools.lib.haskellFlake {
     inherit nixpkgs;
     name = "haskoin-core";
     root = ./.;
@@ -58,6 +63,7 @@
           secp256k1-haskell = final.callCabal2nix "secp256k1-haskell" secp256k1-haskell { secp256k1 = pkgs.secp256k1; };
           warpy = final.callCabal2nix "warpy" warpy { };
           murmur3 = final.callCabal2nix "murmur3" murmur3 { };
+          bytewise = final.callCabal2nix "bytewise" bytewise { };
           testbed = final.callCabal2nix "testbed" testbed { };
         };
         cabalTools = hs: [ hs.hspec-discover ];

@@ -32,7 +32,7 @@ where
 
 import Control.Monad (unless)
 import Data.ByteString (ByteString)
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Haskoin.Crypto.Keys.Common
 import Haskoin.Network.Data
 import Haskoin.Script.Common

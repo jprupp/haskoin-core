@@ -59,7 +59,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort)
 import Data.Hashable
-import Data.Persist (Persist (..), getByteString, putByteString, runGet, runPut, runPutLazy)
+import Data.Bytewise (Serial (..), getByteString, putByteString, runGet, runPut, runPutLazy)
 import Data.Text qualified as T
 import Data.Word (Word8)
 import GHC.Generics (Generic)
@@ -86,7 +86,7 @@ instance FromJSON PublicKey where
       bs <- maybe (fail "Expected hex public key") return $ decodeHex t
       either fail return $ decodePubKey bs
 
-instance Persist PublicKey where
+instance Serial PublicKey where
   {-# INLINEABLE put #-}
   {-# INLINEABLE get #-}
   get = do
@@ -206,7 +206,7 @@ instance Show PrivateKey where
         . shows p.compress
         . showString "}"
 
-instance Persist PrivateKey where
+instance Serial PrivateKey where
   put p = do
     putByteString p.key.get
     put @Word8 (if p.compress then 1 else 0)

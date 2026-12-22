@@ -20,7 +20,7 @@ import Data.Either
 import Data.Foldable (toList)
 import Data.List
 import Data.Maybe
-import Data.Persist (Persist (..), getLE, runGet, runPut)
+import Data.Bytewise (Serial (..), getLE, runGet, runPut)
 import Data.String
 import Data.Text (Text)
 import Data.Text qualified as T

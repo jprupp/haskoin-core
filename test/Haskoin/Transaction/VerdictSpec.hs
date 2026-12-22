@@ -15,7 +15,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Either (rights)
 import Data.Maybe (fromJust, mapMaybe)
-import Data.Persist (Persist (..), runGet, runPut)
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Word (Word16, Word8)
 import Haskoin.Crypto hiding (sig)

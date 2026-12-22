@@ -15,7 +15,7 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.ByteString.Short qualified as Short
 import Data.Maybe (fromJust)
-import Data.Persist (Persist (..), runPut)
+import Data.Bytewise (Serial (..), runPut)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T

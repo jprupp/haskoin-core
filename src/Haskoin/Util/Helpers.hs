@@ -76,7 +76,6 @@ module Haskoin.Util.Helpers
   )
 where
 
-import Control.Exception (catch, displayException)
 import Control.Monad
 import Data.Aeson (Value, eitherDecode)
 import Data.Aeson.Encoding
@@ -90,26 +89,26 @@ import Data.ByteString.Internal qualified as BI
 import Data.ByteString.Lazy qualified as LB
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
-import Data.ByteString.Short.Internal qualified as SBI
 import Data.ByteString.Unsafe qualified as BU
-import Data.IORef (newIORef, readIORef)
 import Data.Int
 import Data.IntMap (IntMap)
 import Data.IntMap qualified as IntMap
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.Persist
+import Data.Bytewise
   ( Get,
-    Persist (..),
     Put,
+    Serial (..),
     getBE,
     getByteString,
-    getBytes,
-    grow,
+    getShortByteString,
+    isEmpty,
+    lookAhead,
     putBE,
     putByteString,
-    remaining,
+    putShortByteString,
+    runGet,
+    runPutSized,
+    tryGet,
   )
-import Data.Persist.Internal (Chunk (..), Get (..), GetException, Put (..), PutEnv (..), runGetIO, (:!:) (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Array qualified as TA
@@ -117,12 +116,10 @@ import Data.Text.Encoding qualified as T
 import Data.Text.Internal qualified as TI
 import Data.Text.Lazy qualified as LT
 import Data.Word
-import Foreign.Marshal.Alloc (free)
-import Foreign.Marshal.Utils (copyBytes)
-import Foreign.Ptr (Ptr, minusPtr, plusPtr)
+import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
 import GHC.Exts (indexWord8OffAddr#, word2Int#, word8ToWord#)
-import GHC.ForeignPtr (plusForeignPtr, unsafeWithForeignPtr)
+import GHC.ForeignPtr (unsafeWithForeignPtr)
 import GHC.Num (integerLog2, integerToNatural)
 import GHC.Word (Word8 (W8#))
 import Numeric.Natural (Natural)
@@ -655,112 +652,24 @@ getList f = do
   replicateM l f
 {-# INLINEABLE getList #-}
 
--- | Whether the input is used up. A reader that must consume all of its
--- input asks it after the value, as 'Haskoin.Util.Marshal.decodeSerial' does.
-isEmpty :: Get Bool
-isEmpty = (== 0) <$> remaining
-{-# INLINE isEmpty #-}
-
--- | Run a reader and give back what it read, leaving the position where it
--- was, so that the bytes are read again after it. A reader that fails fails
--- the whole parse. It looks at a tag to choose how to read what follows.
-lookAhead :: Get a -> Get a
-lookAhead (Get reader) = Get $ \env start -> do
-  _ :!: result <- reader env start
-  pure $! start :!: result
-{-# INLINE lookAhead #-}
-
--- | Run a reader, and if it fails go back to where it started and give
--- 'Nothing'. persist has no 'Control.Applicative.Alternative' for t'Get', so
--- this is how a reader tries one reading and then another.
-tryGet :: forall a. Get a -> Get (Maybe a)
-tryGet (Get reader) = Get $ \env start ->
-  ( do
-      end :!: result <- reader env start
-      pure $! end :!: Just result
-  )
-    `catch` failed start
-  where
-    failed :: Ptr Word8 -> GetException -> IO (Ptr Word8 :!: Maybe a)
-    failed start _ = pure $! start :!: Nothing
-{-# INLINE tryGet #-}
-
 -- | Read the given number of bytes as a short byte string, which is how the
 -- hashes of this library hold their bytes. The bytes are copied once.
 getShortBytes :: Int -> Get ShortByteString
-getShortBytes n = SBS.toShort <$> getBytes n
+getShortBytes = getShortByteString
 {-# INLINE getShortBytes #-}
 
 -- | Write the bytes of a short byte string, as they are, with no count in
 -- front: the counterpart of 'getShortBytes'.
 putShortBytes :: ShortByteString -> Put ()
-putShortBytes bytes = do
-  grow n
-  Put $ \_ p -> do
-    SBI.copyToPtr bytes 0 p n
-    pure $! p `plusPtr` n :!: ()
-  where
-    n = SBS.length bytes
+putShortBytes = putShortByteString
 {-# INLINE putShortBytes #-}
 
--- | A value read from bytes, as 'Data.Persist.runGet' gives it, with its
--- errors and their texts.
---
--- 'Data.Persist.runGet' runs its reader in @unsafePerformIO@, which
--- calls @noDuplicate#@: on a runtime of several cores, that pauses the
--- thread (@threadPaused@ walks its stack) at each value read. A reader
--- of bytes that do not change can run twice without harm, so this one
--- runs in 'unsafeDupablePerformIO'. On one transaction of the indexer,
--- some ten such reads made threadPaused 5.8 % of the samples, against
--- 2.7 % with the reader of cereal (2026-12-22).
+-- | A value read from bytes: 'Data.Bytewise.runGet', which is pure. The
+-- name stays for the code that called it when the reader of persist ran
+-- in @unsafePerformIO@ and this one did not.
 runGetPure :: Get a -> ByteString -> Either String a
-runGetPure reader bytes = unsafeDupablePerformIO (catch (Right <$!> runGetIO reader bytes) failed)
-  where
-    failed (e :: GetException) = pure (Left (displayException e))
+runGetPure = runGet
 {-# INLINE runGetPure #-}
-
--- | The bytes that a serializer writes, as 'Data.Persist.runPut' gives
--- them, written into a buffer of the length given: the length that the
--- serializer is known to write, such as the 80 bytes of a block header.
---
--- 'Data.Persist.runPut' cannot know the length. It starts in 64 KiB taken
--- with @malloc@, shrinks it with @realloc@ and hands it to a finalizer
--- that frees it after the garbage collector finds it unused. For the many
--- small values that are hashed or stored one by one, that is the main
--- cost. Here the buffer is one piece of memory of the garbage collector,
--- of the length given, with no finalizer.
---
--- The length is a guess, and the bytes do not depend on it: a serializer
--- that writes less gives the bytes it wrote, and one that writes more
--- gets more memory as it would in 'Data.Persist.runPut', and its bytes
--- are joined in a new string. Only the speed is lost.
-runPutSized :: Int -> Put a -> ByteString
-runPutSized size (Put writer) = unsafeDupablePerformIO $ do
-  -- the first 8 bytes are the scratch memory of persist (@tmp@), which
-  -- converts floating point numbers through it; the output follows
-  buffer <- BI.mallocByteString (8 + n)
-  unsafeWithForeignPtr buffer $ \scratch -> do
-    let start = scratch `plusPtr` 8
-        limit = start `plusPtr` n
-    chunks <- newIORef (Chunk start limit :| [])
-    end <- newIORef limit
-    stop :!: _ <- writer (PutEnv chunks end scratch) start
-    readIORef chunks >>= \case
-      _ :| [] -> pure $! BI.BS (buffer `plusForeignPtr` 8) (stop `minusPtr` start)
-      -- persist took more memory, newest first: the oldest chunk is the
-      -- buffer, and the newest was written up to @stop@
-      Chunk newest _ :| older -> joinChunks (reverse (Chunk newest stop : older))
-  where
-    n = max 0 size
-    -- the chunks, oldest first: the buffer, then those that persist took
-    -- with @malloc@, which are freed once copied
-    joinChunks pieces = do
-      let len (Chunk from to) = to `minusPtr` from
-      joined <- BI.create (sum (map len pieces)) $ \out ->
-        foldM_ (\at piece@(Chunk from _) -> copyBytes at from (len piece) >> pure (at `plusPtr` len piece)) out pieces
-      mapM_ (\(Chunk from _) -> free from) (drop 1 pieces)
-      pure joined
-{-# INLINE runPutSized #-}
 
 -- | The word of 4 bytes at the offset, little-endian: what @getLE \@Word32@
 -- reads there. 'Nothing' when the bytes end before the word does.
@@ -788,7 +697,7 @@ word64BEAt = wordAt 8 True
 
 -- | A word of the given number of bytes at the offset, big-endian or
 -- little-endian, read byte by byte after one check of the bounds. It runs
--- no reader: 'Data.Persist.runGet' costs more than the read of a word.
+-- no reader: 'Data.Bytewise.runGet' costs more than the read of a word.
 wordAt :: (Bits w, Num w) => Int -> Bool -> Int -> ByteString -> Maybe w
 wordAt width bigEndian at bytes
   | at < 0 || B.length bytes - at < width = Nothing
