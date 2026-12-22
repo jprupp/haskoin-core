@@ -269,7 +269,7 @@ spec =
         runGet (getMaybe (get @Word8)) "\x02" `shouldSatisfy` isLeft
       it "getMaybe refuses a tag byte other than 0 and 1, even with a value after it" $
         runGet (getMaybe (get @Word8)) "\x02\x07"
-          `shouldSatisfy` either ("Not a Maybe" `isInfixOf`) (const False)
+          `shouldSatisfy` either ("constructor number 2" `isInfixOf`) (const False)
       it "putLengthBytes and getLengthBytes write a 64-bit length then the bytes" $ do
         runPut (putLengthBytes "abc") `shouldBe` "\x00\x00\x00\x00\x00\x00\x00\x03\&abc"
         runGet getLengthBytes "\x00\x00\x00\x00\x00\x00\x00\x03\&abc" `shouldBe` Right "abc"

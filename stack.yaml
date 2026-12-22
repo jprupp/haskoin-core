@@ -6,7 +6,7 @@ extra-deps:
   # flake.nix likewise.
   # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
   - git: https://github.com/jprupp/bytewise
-    commit: 24d32c4d9c6ea5b01bea4259b2478687bc2e41a7
+    commit: 23be95351e6ea19a3ef651266c88c7c7e7a04fe8
   - git: https://github.com/jprupp/murmur3
     commit: da9625037629036d5673f15426356dda23fb75a1
   - git: https://github.com/jprupp/secp256k1-haskell

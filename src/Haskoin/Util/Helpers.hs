@@ -96,11 +96,15 @@ import Data.Bytewise
     Serial (..),
     getBE,
     getByteString,
+    getListOf,
+    getMaybeOf,
     getShortByteString,
     isEmpty,
     lookAhead,
     putBE,
     putByteString,
+    putListOf,
+    putMaybeOf,
     putShortByteString,
     runGet,
     runPutSized,
@@ -563,18 +567,13 @@ getInteger =
 -- | Write a value that may be absent: the byte 0x00 for 'Nothing', and the
 -- byte 0x01 then the value for 'Just'.
 putMaybe :: (a -> Put ()) -> Maybe a -> Put ()
-putMaybe _ Nothing = put @Word8 0x00
-putMaybe f (Just x) = put @Word8 0x01 >> f x
+putMaybe = putMaybeOf
 {-# INLINEABLE putMaybe #-}
 
 -- | Read what 'putMaybe' wrote. A tag byte other than 0x00 and 0x01 is
 -- refused, whatever follows it, so that a value has one encoding.
 getMaybe :: Get a -> Get (Maybe a)
-getMaybe f =
-  get @Word8 >>= \case
-    0x00 -> return Nothing
-    0x01 -> Just <$> f
-    _ -> fail "Not a Maybe"
+getMaybe = getMaybeOf
 {-# INLINEABLE getMaybe #-}
 
 -- | Write bytes after their length as a 64-bit big-endian count. This is the
@@ -640,16 +639,14 @@ getTwo f g = (,) <$> f <*> g
 putList :: (a -> Put ()) -> [a] -> Put ()
 putList f ls = do
   putBE @Word64 (fromIntegral (length ls))
-  mapM_ f ls
+  putListOf f ls
 {-# INLINEABLE putList #-}
 
 -- | Read what 'putList' wrote. A count that does not fit an 'Int' fails the
 -- parse (@getCount@), and so does a count of more elements than the input
 -- holds.
 getList :: Get a -> Get [a]
-getList f = do
-  l <- getCount
-  replicateM l f
+getList f = getCount >>= \count -> getListOf count f
 {-# INLINEABLE getList #-}
 
 -- | Read the given number of bytes as a short byte string, which is how the

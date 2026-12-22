@@ -3,17 +3,17 @@
     "bytewise": {
       "flake": false,
       "locked": {
-        "lastModified": 1797946105,
-        "narHash": "sha256-GtZwowjavft31Y+llIf30312iuTAXU/dfrU0g+EuOqg=",
+        "lastModified": 1797977779,
+        "narHash": "sha256-1lSJmI7HpbU1JhZO7m3V1BvMb4alX9b5Na4A9RqHpXA=",
         "owner": "jprupp",
         "repo": "bytewise",
-        "rev": "24d32c4d9c6ea5b01bea4259b2478687bc2e41a7",
+        "rev": "23be95351e6ea19a3ef651266c88c7c7e7a04fe8",
         "type": "github"
       },
       "original": {
         "owner": "jprupp",
         "repo": "bytewise",
-        "rev": "24d32c4d9c6ea5b01bea4259b2478687bc2e41a7",
+        "rev": "23be95351e6ea19a3ef651266c88c7c7e7a04fe8",
         "type": "github"
       }
     },

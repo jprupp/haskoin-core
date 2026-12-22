@@ -29,7 +29,7 @@
     };
     # LOCAL: the serializer, from its local repository until it is on GitHub
     bytewise = {
-      url = "github:jprupp/bytewise/24d32c4d9c6ea5b01bea4259b2478687bc2e41a7";
+      url = "github:jprupp/bytewise/23be95351e6ea19a3ef651266c88c7c7e7a04fe8";
       flake = false;
     };
     # the test suite only
