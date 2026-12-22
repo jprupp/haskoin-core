@@ -111,8 +111,9 @@ pokeText t at = do
 pokeGroups :: (c -> Word -> c) -> c -> Int -> Ptr Word8 -> Ptr Word8 -> IO (c, Ptr Word8)
 pokeGroups step = go 0 0 0
   where
-    -- the bits not yet written are the low ones of acc: at most 12
-    go !i !acc !bits !checksum count from at
+    -- the bits not yet written are the low ones of acc: at most 12. The
+    -- place is strict too: else it is boxed at each character.
+    go !i !acc !bits !checksum !count !from !at
       | bits >= 5 = do
           let w = (acc `shiftR` (bits - 5)) .&. 31
           pokeByteOff at 0 (charOf w)
