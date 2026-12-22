@@ -113,7 +113,7 @@ import Data.Hashable (Hashable (hashWithSalt))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust)
-import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString, runGet, runPut)
+import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString, runGet)
 import Data.Proxy (Proxy (..))
 import Data.Semigroup (Max (..), sconcat)
 import Data.Text (Text)
@@ -977,7 +977,7 @@ addressToScript addr =
 
 -- | Encode address as output script in 'ByteString' form.
 addressToScriptBS :: Address n -> Maybe ByteString
-addressToScriptBS addr = (runPut . put) <$> addressToScript addr
+addressToScriptBS addr = runPutSized 34 . put <$> addressToScript addr
 
 -- | Decode an output script into the 'Address' it has on a network, if it
 -- has one there. See 'outputAddress'.

@@ -57,6 +57,7 @@ import Data.Aeson
 import Data.Aeson.Encoding (text)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.ByteString.Short (fromShort)
 import Data.Hashable
 import Data.Persist (Persist (..), getByteString, putByteString, runGet, runPut, runPutLazy)
 import Data.Text qualified as T
@@ -175,7 +176,7 @@ derivePublicKey (PrivateKey d c) = PublicKey (derivePubKey d) c
 -- | Tweak a public key.
 tweakPubKey :: PubKey -> Hash256 -> Maybe PubKey
 tweakPubKey p =
-  tweakAddPubKey p <=< tweak . runPut . put
+  tweakAddPubKey p <=< tweak . fromShort . (.get)
 
 -- | Elliptic curve private key type with expected public key compression
 -- information. Compression information is stored in private key WIF formats and
@@ -244,7 +245,7 @@ decodeSecKey = secKey
 -- | Tweak a private key.
 tweakSecKey :: SecKey -> Hash256 -> Maybe SecKey
 tweakSecKey k =
-  tweakAddSecKey k <=< tweak . runPut . put
+  tweakAddSecKey k <=< tweak . fromShort . (.get)
 
 -- | Decode a Casascius mini private key, as the Bitcoin wiki describes the
 -- format (<https://en.bitcoin.it/wiki/Mini_private_key_format>):

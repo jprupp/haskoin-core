@@ -164,10 +164,11 @@ import Data.Bifunctor (first)
 import Data.Bits (shiftL, testBit, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.ByteString.Short (fromShort)
 import Data.Char (isDigit)
 import Data.Hashable (Hashable)
 import Data.Maybe (fromMaybe)
-import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString, runPut)
+import Data.Persist (Get, Persist (..), Put, getBE, getByteString, putBE, putByteString)
 import Data.String (IsString, fromString)
 import Data.Text qualified as Text
 import Data.Word (Word32, Word8)
@@ -341,7 +342,7 @@ makeXPrvKey bs
       Left "Invalid seed: its length must be between 16 and 64 bytes"
   | otherwise =
       maybe (Left "Invalid seed") (Right . XPrvKey 0 (Fingerprint 0) 0 c) $
-        decodeSecKey (runPut (put p))
+        decodeSecKey (fromShort p.get)
   where
     (p, c) = split512 $ hmac512 "Bitcoin seed" bs
 
@@ -380,8 +381,8 @@ prvSubKey xkey index = do
   where
     child = fromPathIndex index
     pK = (deriveXPubKey xkey).key
-    m = B.append (exportPubKey True pK) (runPut (putBE @Word32 child))
-    (a, c) = split512 $ hmac512 (runPut $ put xkey.chain) m
+    m = B.append (exportPubKey True pK) (runPutSized 4 (putBE @Word32 child))
+    (a, c) = split512 $ hmac512 (fromShort xkey.chain.get) m
 
 -- | Compute a public, soft child key derivation. Given a parent key /M/
 -- and a derivation index /i/, this function will compute @M\/i@.
@@ -403,8 +404,8 @@ pubSubKey xKey index = do
   return $ XPubKey depth (xPubFP xKey) child c pK
   where
     child = fromPathIndex index
-    m = B.append (exportPubKey True xKey.key) (runPut $ putBE @Word32 child)
-    (a, c) = split512 $ hmac512 (runPut $ put xKey.chain) m
+    m = B.append (exportPubKey True xKey.key) (runPutSized 4 (putBE @Word32 child))
+    (a, c) = split512 $ hmac512 (fromShort xKey.chain.get) m
 
 -- | Compute a hard child key derivation. Hard derivations can only be computed
 -- for private keys. Hard derivations do not allow the parent public key to
@@ -431,8 +432,8 @@ hardSubKey xkey index = do
   return $ XPrvKey depth (xPrvFP xkey) i c k
   where
     i = hardKeyIndex index
-    m = B.append (bsPadPrvKey xkey.key) (runPut $ putBE @Word32 i)
-    (a, c) = split512 $ hmac512 (runPut $ put xkey.chain) m
+    m = B.append (bsPadPrvKey xkey.key) (runPutSized 4 (putBE @Word32 i))
+    (a, c) = split512 $ hmac512 (fromShort xkey.chain.get) m
 
 -- | The error for a derivation below depth 255.
 depthError :: String
@@ -474,8 +475,8 @@ xPrvID = xPubID . deriveXPubKey
 xPubID :: XPubKey -> Hash160
 xPubID =
   ripemd160
-    . runPut
-    . put
+    . fromShort
+    . (.get)
     . sha256
     . exportPubKey True
     . (.key)
@@ -495,8 +496,8 @@ fingerprintOf =
   Fingerprint
     . B.foldl' (\acc b -> acc `shiftL` 8 .|. fromIntegral b) 0
     . B.take 4
-    . runPut
-    . put
+    . fromShort
+    . (.get)
 
 -- | Compute a standard P2PKH address for an extended public key.
 xPubAddr :: XPubKey -> Address n
@@ -1331,4 +1332,4 @@ putPadPrvKey :: SecKey -> Put ()
 putPadPrvKey p = put @Word8 0x00 >> putByteString p.get
 
 bsPadPrvKey :: SecKey -> ByteString
-bsPadPrvKey = runPut . putPadPrvKey
+bsPadPrvKey = runPutSized 33 . putPadPrvKey

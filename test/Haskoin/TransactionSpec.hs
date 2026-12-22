@@ -151,6 +151,14 @@ spec = do
         forAll (arbitraryWitnessSpelling tx) $ \other ->
           (other == tx, compare other tx, compare tx other, hash other == hash tx, runPut (put other))
             === (True, EQ, EQ, True, runPut (put tx))
+    prop "encodeTx, txHash and txWitnessHash give the bytes and hashes of runPut, the spellings of the witness list included" $
+      forAll (arbitraryTx @'Btc) $ \tx ->
+        forAll (arbitraryWitnessSpelling tx) $ \other ->
+          (encodeTx other, txHash other, txWitnessHash other)
+            === ( runPut (put tx),
+                  TxHash (doubleSHA256 (runPut (put Tx {version = tx.version, inputs = tx.inputs, outputs = tx.outputs, witness = [], locktime = tx.locktime}))),
+                  WTxHash (doubleSHA256 (runPut (put tx)))
+                )
     prop "decodeLegacyTx reads back a transaction with no inputs" $
       forAll (arbitraryNoInputTx @'Btc) $ \tx ->
         decodeLegacyTx (runPut (put tx)) === Right tx

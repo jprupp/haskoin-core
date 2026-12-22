@@ -65,6 +65,13 @@ module Haskoin.Util.Helpers
     tryGet,
     getShortBytes,
     putShortBytes,
+    runPutSized,
+
+    -- * Words at an offset
+    word32LEAt,
+    word32BEAt,
+    word64LEAt,
+    word64BEAt,
   )
 where
 
@@ -84,9 +91,11 @@ import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Short.Internal qualified as SBI
 import Data.ByteString.Unsafe qualified as BU
+import Data.IORef (newIORef, readIORef)
 import Data.Int
 import Data.IntMap (IntMap)
 import Data.IntMap qualified as IntMap
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Persist
   ( Get,
     Persist (..),
@@ -99,7 +108,7 @@ import Data.Persist
     putByteString,
     remaining,
   )
-import Data.Persist.Internal (Get (..), GetException, Put (..), (:!:) (..))
+import Data.Persist.Internal (Chunk (..), Get (..), GetException, Put (..), PutEnv (..), (:!:) (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Array qualified as TA
@@ -107,10 +116,12 @@ import Data.Text.Encoding qualified as T
 import Data.Text.Internal qualified as TI
 import Data.Text.Lazy qualified as LT
 import Data.Word
-import Foreign.Ptr (Ptr, plusPtr)
+import Foreign.Marshal.Alloc (free)
+import Foreign.Marshal.Utils (copyBytes)
+import Foreign.Ptr (Ptr, minusPtr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
 import GHC.Exts (indexWord8OffAddr#, word2Int#, word8ToWord#)
-import GHC.ForeignPtr (unsafeWithForeignPtr)
+import GHC.ForeignPtr (plusForeignPtr, unsafeWithForeignPtr)
 import GHC.Num (integerLog2, integerToNatural)
 import GHC.Word (Word8 (W8#))
 import Numeric.Natural (Natural)
@@ -690,6 +701,85 @@ putShortBytes bytes = do
   where
     n = SBS.length bytes
 {-# INLINE putShortBytes #-}
+
+-- | The bytes that a serializer writes, as 'Data.Persist.runPut' gives
+-- them, written into a buffer of the length given: the length that the
+-- serializer is known to write, such as the 80 bytes of a block header.
+--
+-- 'Data.Persist.runPut' cannot know the length. It starts in 64 KiB taken
+-- with @malloc@, shrinks it with @realloc@ and hands it to a finalizer
+-- that frees it after the garbage collector finds it unused. For the many
+-- small values that are hashed or stored one by one, that is the main
+-- cost. Here the buffer is one piece of memory of the garbage collector,
+-- of the length given, with no finalizer.
+--
+-- The length is a guess, and the bytes do not depend on it: a serializer
+-- that writes less gives the bytes it wrote, and one that writes more
+-- gets more memory as it would in 'Data.Persist.runPut', and its bytes
+-- are joined in a new string. Only the speed is lost.
+runPutSized :: Int -> Put a -> ByteString
+runPutSized size (Put writer) = unsafeDupablePerformIO $ do
+  -- the first 8 bytes are the scratch memory of persist (@tmp@), which
+  -- converts floating point numbers through it; the output follows
+  buffer <- BI.mallocByteString (8 + n)
+  unsafeWithForeignPtr buffer $ \scratch -> do
+    let start = scratch `plusPtr` 8
+        limit = start `plusPtr` n
+    chunks <- newIORef (Chunk start limit :| [])
+    end <- newIORef limit
+    stop :!: _ <- writer (PutEnv chunks end scratch) start
+    readIORef chunks >>= \case
+      _ :| [] -> pure $! BI.BS (buffer `plusForeignPtr` 8) (stop `minusPtr` start)
+      -- persist took more memory, newest first: the oldest chunk is the
+      -- buffer, and the newest was written up to @stop@
+      Chunk newest _ :| older -> joinChunks (reverse (Chunk newest stop : older))
+  where
+    n = max 0 size
+    -- the chunks, oldest first: the buffer, then those that persist took
+    -- with @malloc@, which are freed once copied
+    joinChunks pieces = do
+      let len (Chunk from to) = to `minusPtr` from
+      joined <- BI.create (sum (map len pieces)) $ \out ->
+        foldM_ (\at piece@(Chunk from _) -> copyBytes at from (len piece) >> pure (at `plusPtr` len piece)) out pieces
+      mapM_ (\(Chunk from _) -> free from) (drop 1 pieces)
+      pure joined
+{-# INLINE runPutSized #-}
+
+-- | The word of 4 bytes at the offset, little-endian: what @getLE \@Word32@
+-- reads there. 'Nothing' when the bytes end before the word does.
+word32LEAt :: Int -> ByteString -> Maybe Word32
+word32LEAt = wordAt 4 False
+{-# INLINE word32LEAt #-}
+
+-- | The word of 4 bytes at the offset, big-endian: what @getBE \@Word32@
+-- reads there. 'Nothing' when the bytes end before the word does.
+word32BEAt :: Int -> ByteString -> Maybe Word32
+word32BEAt = wordAt 4 True
+{-# INLINE word32BEAt #-}
+
+-- | The word of 8 bytes at the offset, little-endian: what @getLE \@Word64@
+-- reads there. 'Nothing' when the bytes end before the word does.
+word64LEAt :: Int -> ByteString -> Maybe Word64
+word64LEAt = wordAt 8 False
+{-# INLINE word64LEAt #-}
+
+-- | The word of 8 bytes at the offset, big-endian: what @getBE \@Word64@
+-- reads there. 'Nothing' when the bytes end before the word does.
+word64BEAt :: Int -> ByteString -> Maybe Word64
+word64BEAt = wordAt 8 True
+{-# INLINE word64BEAt #-}
+
+-- | A word of the given number of bytes at the offset, big-endian or
+-- little-endian, read byte by byte after one check of the bounds. It runs
+-- no reader: 'Data.Persist.runGet' costs more than the read of a word.
+wordAt :: (Bits w, Num w) => Int -> Bool -> Int -> ByteString -> Maybe w
+wordAt width bigEndian at bytes
+  | at < 0 || B.length bytes - at < width = Nothing
+  | otherwise = Just $! foldl' step 0 order
+  where
+    order = if bigEndian then [0 .. width - 1] else [width - 1, width - 2 .. 0]
+    step acc i = acc `shiftL` 8 .|. fromIntegral (BU.unsafeIndex bytes (at + i))
+{-# INLINE wordAt #-}
 
 --
 

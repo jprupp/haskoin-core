@@ -252,6 +252,23 @@ bytes.
   helpers no longer compare `toJSON` with `toEncoding`, or `marshalValue` with
   `marshalEncoding`: each is a round trip of the one encoder.
 
+### Faster
+
+**Hashes and small values written into a buffer of their length.**
+persist's `runPut` starts every value in 64 KiB taken with `malloc`, then
+shrinks it and leaves it to a finalizer. `headerHash`, `txHash`,
+`txWitnessHash`, `encodeTx`, the derivation of extended keys and
+`addressToScriptBS` now write into a buffer of the length they count, with
+no `malloc` and no finalizer, and the hashes that were written to get their
+bytes are read straight from them. The bytes are the same.
+
+- New: `runPutSized`, `runPut` into a buffer of the length given; the length
+  is a guess, and a wrong one costs speed, never the bytes.
+- New: `hash256FromBytes`, `hash256FromShort`, `hash160FromBytes`,
+  `headerFromBytes` and `word32LEAt`, `word32BEAt`, `word64LEAt`,
+  `word64BEAt`: read a value of fixed size from bytes with one check of the
+  length, without `runGet`.
+
 ### Removed
 
 - `Haskoin.Store.*` moved to haskoin-client

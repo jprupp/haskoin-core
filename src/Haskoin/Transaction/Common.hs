@@ -455,40 +455,54 @@ witnessStacks tx
 -- | Compute transaction hash: the transaction id, which leaves the witness
 -- out.
 txHash :: Tx n -> TxHash
-txHash tx = TxHash (doubleSHA256 (runPut (putLegacyTx tx)))
+txHash tx = TxHash (doubleSHA256 (runPutSized (legacyTxSize tx) (putLegacyTx tx)))
 
 -- | The witness transaction id of BIP 141: the hash of the transaction with
 -- its witness, as @GetWitnessHash@ gives it in Bitcoin Core. When the
 -- transaction has no witness, its field @get@ is that of 'txHash'.
 txWitnessHash :: Tx n -> WTxHash
-txWitnessHash tx = WTxHash (doubleSHA256 (runPut (putTx tx)))
+txWitnessHash tx = WTxHash (doubleSHA256 (runPutSized (txSize tx) (putTx tx)))
 
 -- | The weight of the transaction in weight units, as BIP 141 defines it:
 -- three times the size without the witness, plus the size with it. The
 -- sizes are counted, and the transaction is not written to get them.
 txWeight :: Tx n -> Int
-txWeight tx = 3 * legacySize + totalSize
+txWeight tx = 3 * legacyTxSize tx + txSize tx
+
+-- | The length of the transaction without its witness: of 'putLegacyTx',
+-- counted and not written.
+legacyTxSize :: Tx n -> Int
+legacyTxSize tx =
+  4
+    + varIntSize (length tx.inputs)
+    + sum (inputSize <$> tx.inputs)
+    + varIntSize (length tx.outputs)
+    + sum (outputSize <$> tx.outputs)
+    + 4
   where
-    legacySize =
-      4
-        + varIntSize (length tx.inputs)
-        + sum (inputSize <$> tx.inputs)
-        + varIntSize (length tx.outputs)
-        + sum (outputSize <$> tx.outputs)
-        + 4
-    totalSize
-      | hasWitness tx = legacySize + 2 + sum (stackSize <$> take (length tx.inputs) (tx.witness ++ repeat []))
-      | otherwise = legacySize
     inputSize (TxIn _ s _) = 36 + bytesSize s + 4
     outputSize (TxOut _ s) = 8 + bytesSize s
+
+-- | The length of the transaction with its witness, if it has one: of
+-- 'putTx', counted and not written.
+txSize :: Tx n -> Int
+txSize tx
+  | hasWitness tx = legacyTxSize tx + 2 + sum (stackSize <$> take (length tx.inputs) (tx.witness ++ repeat []))
+  | otherwise = legacyTxSize tx
+  where
     stackSize stack = varIntSize (length stack) + sum (bytesSize <$> stack)
-    bytesSize b = varIntSize (B.length b) + B.length b
-    varIntSize :: Int -> Int
-    varIntSize n
-      | n < 0xfd = 1
-      | n <= 0xffff = 3
-      | n <= 0xffffffff = 5
-      | otherwise = 9
+
+-- | The length of bytes written with their count in front.
+bytesSize :: ByteString -> Int
+bytesSize b = varIntSize (B.length b) + B.length b
+
+-- | The length of a t'VarInt' of the number.
+varIntSize :: Int -> Int
+varIntSize n
+  | n < 0xfd = 1
+  | n <= 0xffff = 3
+  | n <= 0xffffffff = 5
+  | otherwise = 9
 
 -- | The virtual size of the transaction in virtual bytes, as BIP 141
 -- defines it: the weight divided by four, rounded up. Fees are charged by
@@ -566,7 +580,7 @@ decodeLegacyTx bytes = wholeTx parseLegacyTx bytes
 -- use it where a program writes a transaction whose network it does not
 -- know.
 encodeTx :: Tx n -> ByteString
-encodeTx tx = runPut (putTx tx)
+encodeTx tx = runPutSized (txSize tx) (putTx tx)
 
 -- | Run a reader of a transaction on bytes that must hold the transaction
 -- and nothing else.

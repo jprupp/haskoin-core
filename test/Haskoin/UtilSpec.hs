@@ -23,13 +23,13 @@ import Data.Foldable (toList)
 import Data.IntMap qualified as IntMap
 import Data.List (isInfixOf, permutations, subsequences)
 import Data.Maybe
-import Data.Persist (Persist (..), getBE, putLE, runGet, runPut)
+import Data.Persist (Get, Persist (..), getBE, getLE, putByteString, putLE, runGet, runPut)
 import Data.Sequence qualified as Seq
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
-import Data.Word (Word16, Word8)
+import Data.Word (Word16, Word32, Word64, Word8)
 import Haskoin.Cost (allocationWithin, growsAtMost)
 import Haskoin.Crypto
 import Haskoin.Network.Constants (btc)
@@ -341,6 +341,28 @@ spec =
           (runGet getInteger)
           (input "\x00\xc3\x50" 50000, Right (256 ^ (50000 :: Int) - 1))
           (input "\x03\x0d\x40" 200000, Right (256 ^ (200000 :: Int) - 1))
+      prop "runPutSized gives the bytes of runPut, whatever the length it is given" $
+        forAll (listOf arbitraryBS) $ \pieces -> \(size :: Int) (x :: Double) ->
+          let writer = mapM_ putByteString pieces >> put x
+           in runPutSized (size `mod` 300 - 20) writer === runPut writer
+      it "runPutSized gives the bytes of runPut when they need more memory than persist takes at once" $ do
+        let writer = mapM_ (putByteString . (`B.replicate` 7)) [70000, 10, 140000, 3]
+        forM_ [0, 80, 70010, 220013, 300000] $ \size ->
+          runPutSized size writer `shouldBe` runPut writer
+      prop "word32LEAt, word32BEAt, word64LEAt and word64BEAt read what getLE and getBE read at the offset" $
+        forAll arbitraryBS $ \bs -> \(at :: Int) ->
+          let i = at `mod` 20 - 2
+              reading :: Get a -> Maybe a
+              reading g = if i < 0 then Nothing else eitherToMaybe (runGet g (B.drop i bs))
+           in (word32LEAt i bs, word32BEAt i bs, word64LEAt i bs, word64BEAt i bs)
+                === (reading (getLE @Word32), reading (getBE @Word32), reading (getLE @Word64), reading (getBE @Word64))
+      prop "hash256FromBytes, hash256FromShort and hash160FromBytes read exactly the bytes of a hash, as get does" $
+        forAll (choose (0, 40) >>= \n -> B.pack <$> vector n) $ \bs ->
+          (hash256FromBytes bs, hash256FromShort (SBS.toShort bs), hash160FromBytes bs)
+            === ( if B.length bs == 32 then eitherToMaybe (runGet get bs) else Nothing,
+                  if B.length bs == 32 then eitherToMaybe (runGet get bs) else Nothing,
+                  if B.length bs == 20 then eitherToMaybe (runGet get bs) else Nothing
+                )
       prop "getInteger . putInteger" $ \i -> runGet getInteger (runPut (putInteger i)) === Right (i :: Integer)
       prop "getInteger . putInteger for wide numbers" $ \(i :: Integer) (k :: Int) ->
         let n = i * 2 ^ (abs k `mod` 256) in runGet getInteger (runPut (putInteger n)) === Right n

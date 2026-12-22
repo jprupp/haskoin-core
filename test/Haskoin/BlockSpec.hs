@@ -118,6 +118,15 @@ blockHeaderSpec = describe "block header" $ do
   it "serializes the genesis header" $
     encodeHex (runPut (put btc.genesisHeader))
       `shouldBe` "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c"
+  prop "headerFromBytes reads the 80 bytes of a header as get does, and refuses any other length" $
+    forAll arbitraryBlockHeader $ \h ->
+      let bytes = runPut (put h)
+       in ( headerFromBytes bytes,
+            headerFromBytes (B.take 79 bytes),
+            headerFromBytes (bytes <> "\x00"),
+            headerHash h
+          )
+            === (Just h, Nothing, Nothing, BlockHash (doubleSHA256 bytes))
   it "encodes the genesis header to JSON like the getblockheader RPC" $
     toJSON btc.genesisHeader `shouldBe` genesisHeaderJson
   it "encodes the same JSON with the streaming encoder" $

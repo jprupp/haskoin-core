@@ -42,6 +42,9 @@ module Haskoin.Crypto.Hash
     Hash512,
     Hash256,
     Hash160,
+    hash256FromBytes,
+    hash256FromShort,
+    hash160FromBytes,
     CheckSum32 (get),
     sha512,
     sha256,
@@ -202,6 +205,31 @@ instance Persist Hash160 where
   {-# INLINE get #-}
   put = putShortBytes . (.get)
   {-# INLINE put #-}
+
+-- | The hash of exactly 32 bytes, as @get@ reads it from them; 'Nothing'
+-- for any other length. It runs no reader, so it is the cheap way to
+-- take a hash out of a record of fixed size.
+hash256FromBytes :: ByteString -> Maybe Hash256
+hash256FromBytes bytes
+  | B.length bytes == 32 = Just (Hash256 (toShort bytes))
+  | otherwise = Nothing
+{-# INLINE hash256FromBytes #-}
+
+-- | The hash of exactly 32 bytes, kept as they are; 'Nothing' for any
+-- other length. Like 'hash256FromBytes', it runs no reader.
+hash256FromShort :: ShortByteString -> Maybe Hash256
+hash256FromShort bytes
+  | Short.length bytes == 32 = Just (Hash256 bytes)
+  | otherwise = Nothing
+{-# INLINE hash256FromShort #-}
+
+-- | The hash of exactly 20 bytes, as @get@ reads it from them; 'Nothing'
+-- for any other length. Like 'hash256FromBytes', it runs no reader.
+hash160FromBytes :: ByteString -> Maybe Hash160
+hash160FromBytes bytes
+  | B.length bytes == 20 = Just (Hash160 (toShort bytes))
+  | otherwise = Nothing
+{-# INLINE hash160FromBytes #-}
 
 -- | Calculate SHA512 hash.
 sha512 :: (ByteArrayAccess b) => b -> Hash512

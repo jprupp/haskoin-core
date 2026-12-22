@@ -26,6 +26,7 @@ module Haskoin.Block.Common
     Timestamp,
     BlockHeader (..),
     headerHash,
+    headerFromBytes,
     BlockHash (..),
     blockHashToHex,
     hexToBlockHash,
@@ -41,7 +42,7 @@ import Data.Bits
 import Data.ByteString qualified as B
 import Data.Hashable
 import Data.Maybe
-import Data.Persist (Persist (..), getLE, putLE, runGet, runPut)
+import Data.Persist (Persist (..), getLE, putLE)
 import Data.String
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -156,8 +157,7 @@ reversedHexEncoding = hexEncodingReversed . (.get)
 hexToReversedHash :: Text -> Maybe Hash256
 hexToReversedHash hex = do
   bs <- decodeHex hex
-  guard (B.length bs == 32)
-  eitherToMaybe $ runGet get $ B.reverse bs
+  hash256FromBytes (B.reverse bs)
 
 -- | The header of a t'Block': its summary, 80 bytes serialized. The hash of
 -- a block is the hash of its header.
@@ -242,7 +242,25 @@ instance Persist BlockHeader where
 
 -- | Compute hash of t'BlockHeader'.
 headerHash :: BlockHeader -> BlockHash
-headerHash h = BlockHash (doubleSHA256 (runPut (put h)))
+headerHash h = BlockHash (doubleSHA256 (runPutSized 80 (put h)))
+
+-- | The header of exactly 80 bytes, as @get@ reads it from them; 'Nothing'
+-- for any other length. Every field has a fixed place, so the fields are
+-- read where they are, with no reader run: the cheap way to read the
+-- headers that a store keeps one by one.
+headerFromBytes :: B.ByteString -> Maybe BlockHeader
+headerFromBytes bytes
+  | B.length bytes /= 80 = Nothing
+  | otherwise =
+      BlockHeader
+        <$> word32LEAt 0 bytes
+        <*> (BlockHash <$> hash256FromBytes (slice 4))
+        <*> hash256FromBytes (slice 36)
+        <*> word32LEAt 68 bytes
+        <*> word32LEAt 72 bytes
+        <*> word32LEAt 76 bytes
+  where
+    slice at = B.take 32 (B.drop at bytes)
 
 -- | Decode the compact number used in the difficulty target of a block.
 --

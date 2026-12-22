@@ -41,8 +41,9 @@ import Data.Aeson
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as L
+import Data.ByteString.Short (fromShort)
 import Data.Maybe (catMaybes)
-import Data.Persist (Persist (..), getByteString, putByteString, runPut)
+import Data.Persist (Persist (..), getByteString, putByteString)
 import Data.Word (Word8)
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash
@@ -53,7 +54,7 @@ import Numeric (showHex)
 -- 'Hash256' always has the 32 bytes of a message: its constructor is not
 -- exported, and every function that makes one makes 32 bytes.
 hashToMsg :: Hash256 -> Msg
-hashToMsg = Msg . runPut . put
+hashToMsg h = Msg (fromShort h.get)
 
 -- | Sign a 256-bit hash using secp256k1 elliptic curve.
 signHash :: SecKey -> Hash256 -> Sig
@@ -199,8 +200,8 @@ verifyCashSchnorr pub sig h
     (rBytes, sBytes) = BS.splitAt 32 sig
     r = bsToInteger rBytes
     s = bsToInteger sBytes
-    digest = runPut (put h)
-    e = bsToInteger (runPut (put (sha256 (rBytes <> exportPubKey True pub <> digest)))) `mod` orderN
+    digest = fromShort h.get
+    e = bsToInteger (fromShort (sha256 (rBytes <> exportPubKey True pub <> digest)).get) `mod` orderN
     -- s*G, when s is not zero
     sG = derivePubKey <$> secKey (word256 s)
     -- -e*P, when e is not zero
