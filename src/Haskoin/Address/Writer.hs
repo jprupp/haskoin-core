@@ -103,6 +103,17 @@ pokeText t at = do
   pure (at `plusPtr` fromIntegral (TF.lengthWord8 t))
 {-# INLINE pokeText #-}
 
+-- | The place of so many bytes at the end of the room of a writer: the
+-- bytes that 'pokeGroups' reads, with no buffer of their own, which would
+-- be pinned memory on the heap for each address. Their groups take 8
+-- characters for each 5 bytes and start before them, so the writer
+-- passes a byte only once it has read it: when it reads byte i of n, it
+-- has written 1.6 i characters of groups, and the byte is 1.6 n - n + i
+-- plus the 6 or 8 characters of the checksum after their start.
+inRoomEnd :: Ptr Word8 -> Int -> Int -> Ptr Word8
+inRoomEnd out room count = out `plusPtr` (room - count)
+{-# INLINE inRoomEnd #-}
+
 -- | Writes bytes in groups of five bits, most significant first, as Bech32
 -- and CashAddr write their data: one character of 'charOf' for each group,
 -- the last group padded with zeros. Each group also goes into a checksum, by
@@ -276,7 +287,10 @@ segWitBound hrp size = T.length hrp + 2 + (size * 8 + 4) `div` 5 + 6
 -- ASCII, the version at most 16: the callers check them. The program has
 -- so many bytes, which the filler puts in place. 'segWitBound' characters.
 pokeSegWit :: Text -> Word8 -> Int -> (Ptr Word8 -> IO ()) -> Writer
-pokeSegWit hrp version count fill out = allocaBytes count $ \from -> do
+pokeSegWit hrp version count fill out = do
+  -- The program goes to the end of the room of the address, which its
+  -- characters reach only once they have read it ('inRoomEnd')
+  let from = inRoomEnd out (segWitBound hrp count) count
   fill from
   after <- pokeText hrp out
   pokeByteOff after 0 (49 :: Word8)
@@ -324,7 +338,8 @@ cashAddrBound prefix size = T.length prefix + 1 + (size * 8 + 4) `div` 5 + 8
 -- payload has so many bytes, which the filler puts in place: an address
 -- puts its version byte and then its hash. 'cashAddrBound' characters.
 pokeCashAddr :: Text -> Int -> (Ptr Word8 -> IO ()) -> Writer
-pokeCashAddr prefix count fill out = allocaBytes count $ \from -> do
+pokeCashAddr prefix count fill out = do
+  let from = inRoomEnd out (cashAddrBound prefix count) count
   fill from
   after <- pokeText prefix out
   pokeByteOff after 0 (58 :: Word8)
