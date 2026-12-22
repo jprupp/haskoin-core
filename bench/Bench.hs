@@ -60,7 +60,7 @@ import Data.Char (chr)
 import Data.Either (isRight)
 import Data.List (intercalate)
 import Data.Maybe (fromMaybe)
-import Data.Bytewise (Serial (..), runGet, runPut, runPutLazy)
+import Data.Bytewise (Serial (..), encode, runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
@@ -439,7 +439,7 @@ encodeBase58Plain bs = T.replicate (B.length zeros) "1" <> digits
 -- imports a block.
 --
 -- Each type is measured through the entry points that such a server calls:
--- 'runPut' with 'put' and 'runGet' with 'get' of persist, and 'encodeSerial'
+-- 'runPut' with 'put', 'encode' and 'runGet' with 'get' of bytewise, and 'encodeSerial'
 -- and 'decodeSerial' of the library. They give the same bytes, but they
 -- reach the code of the library by different doors, and one may be fast
 -- while the other is not.
@@ -483,7 +483,7 @@ serialBenchmarks =
   where
     outpoint = OutPoint txid 1
 
--- | A value written and read through persist.
+-- | A value written and read through bytewise.
 codec :: (Serial a, NFData a, Eq a) => String -> a -> Benchmark
 codec name x = bgroup name (codecs x)
 {-# INLINE codec #-}
@@ -497,6 +497,7 @@ codec name x = bgroup name (codecs x)
 codecs :: forall a. (Serial a, NFData a, Eq a) => a -> [Benchmark]
 codecs x =
   [ bench "runPut put" (nf (runPut . put) x),
+    bench "encode" (nf encode x),
     decoder "runGet get" (runGet get),
     bench "encodeSerial" (nf encodeSerial x),
     decoder "decodeSerial" decodeSerial

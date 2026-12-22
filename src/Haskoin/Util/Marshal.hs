@@ -38,7 +38,7 @@ import Data.Aeson.Types
 import Data.ByteString
 import Data.ByteString.Builder
 import Data.ByteString.Lazy qualified as Lazy
-import Data.Bytewise (Get, Serial (..), Put, runGet, runPut, runPutLazy)
+import Data.Bytewise (Get, Put, Serial (..), encode, runGet, runPut, runPutLazy)
 import Haskoin.Util.Helpers (isEmpty)
 
 -- | A binary encoding that needs a parameter, the network in every instance
@@ -91,9 +91,10 @@ marshalGetAll s = do
 -- | Write a value of an ordinary 'Serial' type to bytes. It is the
 -- counterpart of 'marshal' for the types that need nothing to be read or
 -- written, such as public keys, signatures and output scripts. It is
--- @'runPut' . 'put'@.
+-- 'Data.Bytewise.encode': the bytes of @'runPut' . 'put'@, in one buffer of
+-- the 'byteSize' of the value.
 encodeSerial :: (Serial a) => a -> ByteString
-encodeSerial = runPut . put
+encodeSerial = encode
 {-# INLINE encodeSerial #-}
 
 -- | Read a value of an ordinary 'Serial' type from bytes that hold the
