@@ -1,10 +1,10 @@
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE ExistentialQuantification #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE ExistentialQuantification #-}
 {-# LANGUAGE TypeApplications #-}
 
 -- |
@@ -56,11 +56,11 @@ import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as Short
 import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
+import Data.Bytewise (Serial (..), encode, runGet, runPut, runPutLazy)
 import Data.Char (chr)
 import Data.Either (isRight)
 import Data.List (intercalate)
 import Data.Maybe (fromMaybe)
-import Data.Bytewise (Serial (..), encode, runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)

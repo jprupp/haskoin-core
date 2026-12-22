@@ -15,9 +15,9 @@ where
 import Control.Monad
 import Data.Aeson (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.ByteString as B
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Either (isLeft)
 import Data.Maybe (fromJust)
-import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T

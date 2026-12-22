@@ -22,12 +22,12 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as LB
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Either
 import Data.Hashable (hash)
 import Data.List (find, isInfixOf, isPrefixOf, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe
-import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)

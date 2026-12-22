@@ -53,9 +53,9 @@ import Control.Monad
 import Data.Aeson
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
+import Data.Bytewise (Serial (..), getByteString, getLE, putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Hashable
 import Data.Maybe (fromMaybe, isJust)
-import Data.Bytewise (Serial (..), getByteString, getLE, putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word16, Word32, Word8)

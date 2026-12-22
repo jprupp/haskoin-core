@@ -81,11 +81,11 @@ import Data.Bits (setBit, testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
+import Data.Bytewise (Get, Put, Serial (..), getLE, getListOf, putLE, runPut)
 import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)
 import Data.Monoid (Sum (..))
-import Data.Bytewise (Get, Put, Serial (..), getLE, getListOf, putLE, runPut)
 import Data.Proxy (Proxy (..))
 import Data.String (IsString, fromString)
 import Data.Text (Text)

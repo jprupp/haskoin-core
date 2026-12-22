@@ -49,8 +49,8 @@ import Control.Applicative ((<|>))
 import Crypto.Secp256k1
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Maybe (fromMaybe)
 import Data.Bytewise (Serial (..), runGet, runPut)
+import Data.Maybe (fromMaybe)
 import Data.Proxy (Proxy (..))
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash (addressHash)

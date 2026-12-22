@@ -42,8 +42,8 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as L
 import Data.ByteString.Short (fromShort)
-import Data.Maybe (catMaybes)
 import Data.Bytewise (Serial (..), getByteString, putByteString)
+import Data.Maybe (catMaybes)
 import Data.Word (Word8)
 import GHC.Num (integerToNatural)
 import Haskoin.Crypto.Hash

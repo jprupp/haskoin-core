@@ -13,9 +13,9 @@ import Chains
 import Crypto.Secp256k1 hiding (sig)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Either (rights)
 import Data.Maybe (fromJust, mapMaybe)
-import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Word (Word16, Word8)
 import Haskoin.Crypto hiding (sig)

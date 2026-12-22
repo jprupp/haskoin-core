@@ -20,11 +20,11 @@ import Data.Aeson as A
 import Data.Bits ((.&.))
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy.Char8 qualified as B8
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Ord (comparing)
-import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T

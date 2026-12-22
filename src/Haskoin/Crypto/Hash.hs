@@ -76,9 +76,9 @@ import Data.ByteString qualified as B
 import Data.ByteString.Short (ShortByteString, fromShort, toShort)
 import Data.ByteString.Short qualified as Short
 import Data.ByteString.Short.Internal qualified as Short (copyToPtr)
+import Data.Bytewise (Serial (..), getBE, putBE)
 import Data.Function (on)
 import Data.Hashable (Hashable)
-import Data.Bytewise (Serial (..), getBE, putBE)
 import Data.String (IsString, fromString)
 import Data.Text qualified as T
 import Data.Word (Word32, Word8)

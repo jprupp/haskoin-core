@@ -40,9 +40,9 @@ import Data.Aeson
 import Data.Aeson.Encoding
 import Data.Bits
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), getLE, putLE)
 import Data.Hashable
 import Data.Maybe
-import Data.Bytewise (Serial (..), getLE, putLE)
 import Data.String
 import Data.Text (Text)
 import Data.Text qualified as T

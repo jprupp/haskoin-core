@@ -141,9 +141,9 @@ import Control.Exception (IOException, bracket, try)
 import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Bytewise (Serial)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1)

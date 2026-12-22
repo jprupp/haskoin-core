@@ -58,12 +58,12 @@ import Control.Monad (foldM, join, mfilter, unless, when)
 import Crypto.Secp256k1 hiding (sig)
 import Data.Bits (popCount, testBit)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), runGet)
 import Data.Either (fromRight, isLeft, rights)
 import Data.List (nub, transpose, zip4)
 import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
-import Data.Bytewise (Serial (..), runGet)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector (Vector)

@@ -16,10 +16,10 @@ import Data.Aeson (Value (Null, String), encode, toJSON)
 import Data.Aeson.Types (parseJSON, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, isJust)
-import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word8)

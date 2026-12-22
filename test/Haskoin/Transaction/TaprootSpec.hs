@@ -22,10 +22,10 @@ import Data.Bits (shiftR, (.&.), (.|.))
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (Put, Serial (..), putByteString, runGet, runPut)
 import Data.Either (isLeft, isRight)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, isJust, isNothing)
-import Data.Bytewise (Serial (..), Put, putByteString, runGet, runPut)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified

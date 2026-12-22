@@ -59,10 +59,10 @@ import Control.Monad (guard, when)
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise (Get, Serial (..), getByteString, getLE, putLE, runGet)
 import Data.Foldable qualified as F
 import Data.Hash.Murmur (murmur3)
 import Data.Maybe (fromMaybe)
-import Data.Bytewise (Get, Serial (..), getByteString, getLE, putLE, runGet)
 import Data.Proxy (Proxy (..))
 import Data.Sequence qualified as S
 import Data.Word

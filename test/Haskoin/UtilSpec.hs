@@ -18,12 +18,12 @@ import Data.ByteString.Builder (byteStringHex, lazyByteStringHex, toLazyByteStri
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short qualified as SBS
+import Data.Bytewise (Get, Serial (..), getBE, getLE, putByteString, putLE, runGet, runPut)
 import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IntMap qualified as IntMap
 import Data.List (isInfixOf, permutations, subsequences)
 import Data.Maybe
-import Data.Bytewise (Get, Serial (..), getBE, getLE, putByteString, putLE, runGet, runPut)
 import Data.Sequence qualified as Seq
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE

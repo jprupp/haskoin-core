@@ -109,11 +109,11 @@ import Data.ByteString.Builder.Prim (primBounded)
 import Data.ByteString.Builder.Prim.Internal (boundedPrim)
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
+import Data.Bytewise (Get, Put, Serial (..), getBE, getByteString, putBE, putByteString, runPut)
 import Data.Hashable (Hashable (hashWithSalt))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust)
-import Data.Bytewise (Get, Serial (..), Put, getBE, getByteString, putBE, putByteString, runPut)
 import Data.Proxy (Proxy (..))
 import Data.Semigroup (Max (..), sconcat)
 import Data.Text (Text)

@@ -3,18 +3,18 @@
     "bytewise": {
       "flake": false,
       "locked": {
-        "lastModified": 1797940983,
-        "narHash": "sha256-IyA0Dbtu6fNzII55oJp7mVn3aovRTgHGNa39fl1Wl6k=",
-        "ref": "first-release",
-        "rev": "2c18a34f691648d00a7a15378d8d77fdec2d4e4b",
-        "revCount": 7,
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/serial"
+        "lastModified": 1797946105,
+        "narHash": "sha256-GtZwowjavft31Y+llIf30312iuTAXU/dfrU0g+EuOqg=",
+        "owner": "jprupp",
+        "repo": "bytewise",
+        "rev": "24d32c4d9c6ea5b01bea4259b2478687bc2e41a7",
+        "type": "github"
       },
       "original": {
-        "ref": "first-release",
-        "type": "git",
-        "url": "file:///home/jprupp/.cache/haskoin-work/serial"
+        "owner": "jprupp",
+        "repo": "bytewise",
+        "rev": "24d32c4d9c6ea5b01bea4259b2478687bc2e41a7",
+        "type": "github"
       }
     },
     "murmur3": {

@@ -215,6 +215,7 @@ import Data.ByteArray qualified as BA
 import Data.ByteArray.Encoding (Base (Base64), convertFromBase, convertToBase)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), putLE, runPut)
 import Data.Char (toUpper)
 import Data.List (find, nubBy, stripPrefix)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -223,7 +224,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (comparing)
-import Data.Bytewise (Serial (..), putLE, runPut)
 import Data.Proxy (Proxy (..))
 import Data.Word (Word32, Word64, Word8)
 import GHC.Generics (Generic)

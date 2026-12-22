@@ -69,9 +69,9 @@ import Data.Bits
 import Data.Bool (bool)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Hashable
 import Data.Maybe
-import Data.Bytewise (Serial (..), putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Scientific
 import Data.Vector (Vector)
 import Data.Vector qualified as V

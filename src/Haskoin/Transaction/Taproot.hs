@@ -89,8 +89,8 @@ import Data.Bool (bool)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Bytewise (Serial (..), getBytes, putByteString, putLE, runGet, runPut, runPutLazy)
+import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word (Word32, Word64, Word8)

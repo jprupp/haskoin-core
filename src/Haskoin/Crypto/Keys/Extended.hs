@@ -165,10 +165,10 @@ import Data.Bits (shiftL, testBit, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Short (fromShort)
+import Data.Bytewise (Get, Put, Serial (..), getBE, getByteString, putBE, putByteString)
 import Data.Char (isDigit)
 import Data.Hashable (Hashable)
 import Data.Maybe (fromMaybe)
-import Data.Bytewise (Get, Serial (..), Put, getBE, getByteString, putBE, putByteString)
 import Data.String (IsString, fromString)
 import Data.Text qualified as Text
 import Data.Word (Word32, Word8)

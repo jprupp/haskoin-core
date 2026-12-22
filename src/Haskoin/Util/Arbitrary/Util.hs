@@ -49,8 +49,8 @@ import Data.ByteString (ByteString, pack)
 import qualified Data.ByteString as B
 import Data.ByteString.Lazy (toStrict)
 import qualified Data.ByteString.Short as BSS
-import qualified Data.Map.Strict as Map
 import Data.Bytewise (Get, Put, Serial (..), encode, runGet, runPut, runPutLazy)
+import qualified Data.Map.Strict as Map
 import Data.Proxy
 import qualified Data.Typeable as T
 import Haskoin.Network.Constants

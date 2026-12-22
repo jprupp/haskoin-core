@@ -21,8 +21,8 @@ import Data.Aeson
   )
 import Data.Aeson.Encoding (text)
 import Data.ByteString qualified as B
-import Data.Hashable (Hashable)
 import Data.Bytewise (Serial (..), getBE, putBE)
+import Data.Hashable (Hashable)
 import Data.String (IsString (..))
 import Data.Text (Text)
 import Data.Text qualified as Text

@@ -100,11 +100,11 @@ import Data.Aeson.Types (Parser)
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), getByteString, putByteString, remaining, runGet, runPut)
 import Data.Char (isDigit, ord)
 import Data.Hashable (Hashable)
 import Data.Maybe (isJust)
 import Data.Monoid (Sum (..))
-import Data.Bytewise (Serial (..), getByteString, putByteString, remaining, runGet, runPut)
 import Data.Scientific (toBoundedInteger)
 import Data.Text qualified as T
 import Data.Word (Word64, Word8)

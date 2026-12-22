@@ -13,9 +13,9 @@ module Haskoin.NetworkSpec (spec) where
 import Control.Monad (forM_)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.List (isInfixOf, nub)
 import Data.Maybe (fromJust, isJust)
-import Data.Bytewise (Serial (..), runGet, runPut)
 import Data.Sequence qualified as S
 import Data.Text (Text)
 import Data.Text qualified as T

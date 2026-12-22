@@ -90,9 +90,6 @@ import Data.ByteString.Lazy qualified as LB
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
 import Data.ByteString.Unsafe qualified as BU
-import Data.Int
-import Data.IntMap (IntMap)
-import Data.IntMap qualified as IntMap
 import Data.Bytewise
   ( Get,
     Put,
@@ -109,6 +106,9 @@ import Data.Bytewise
     runPutSized,
     tryGet,
   )
+import Data.Int
+import Data.IntMap (IntMap)
+import Data.IntMap qualified as IntMap
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Array qualified as TA

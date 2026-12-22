@@ -24,8 +24,8 @@
 module Haskoin.Util.Arbitrary.UtilSpec (spec) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
-import Data.List (intercalate)
 import Data.Bytewise (Serial (..))
+import Data.List (intercalate)
 import Data.Word (Word8)
 import Haskoin.Util
 import Haskoin.Util.Arbitrary

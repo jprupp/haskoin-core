@@ -4,8 +4,9 @@ extra-deps:
   # changes not yet on Hackage under the same version numbers. Replace each
   # with its Hackage version when it is released, and the git inputs of
   # flake.nix likewise.
-  # LOCAL: the serializer, from its local repository until it is on GitHub
-  - /home/jprupp/.cache/haskoin-work/serial
+  # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
+  - git: https://github.com/jprupp/bytewise
+    commit: 24d32c4d9c6ea5b01bea4259b2478687bc2e41a7
   - git: https://github.com/jprupp/murmur3
     commit: da9625037629036d5673f15426356dda23fb75a1
   - git: https://github.com/jprupp/secp256k1-haskell
