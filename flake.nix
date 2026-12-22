@@ -16,15 +16,15 @@
     tools.url = "github:jprupp/tools";
     # TEMPORARY: the owner's libraries at their master commits (see stack.yaml).
     murmur3 = {
-      url = "github:jprupp/murmur3/5161f0a8064edadef3e3b92b09c07f17c8e82345";
+      url = "github:jprupp/murmur3/da9625037629036d5673f15426356dda23fb75a1";
       flake = false;
     };
     secp256k1-haskell = {
-      url = "github:jprupp/secp256k1-haskell/1396102c8603a5a74053636f8c0fd0df881cc385";
+      url = "github:jprupp/secp256k1-haskell/d6d745585d3fd6656b06782eefde4122a318f812";
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/e7b95d6db6fe56f161f551eea2296ee61aa877d3";
+      url = "github:jprupp/warpy/90616846695bda9c532151e90fa6045dba3d91ca";
       flake = false;
     };
     # the test suite only
@@ -53,7 +53,7 @@
       in {
         # Our own libraries, which nixpkgs lacks; no Hackage overrides.
         overlay = final: prev: {
-          # nixpkgs has 1.5.0; needs >= 3.2.0. cabal2nix takes the C library
+          # nixpkgs has 1.5.0; needs >= 3.3.0. cabal2nix takes the C library
           # libsecp256k1 for the old Haskell binding of that name: name it.
           secp256k1-haskell = final.callCabal2nix "secp256k1-haskell" secp256k1-haskell { secp256k1 = pkgs.secp256k1; };
           warpy = final.callCabal2nix "warpy" warpy { };
