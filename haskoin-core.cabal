@@ -189,7 +189,6 @@ library
       cbits/haskoin_sha256.c
   build-depends:
       QuickCheck >=2.13.2 && <2.18
-    , aeson >=1.4.6.0 && <2.3
     , array >=0.5.4.0 && <0.6
     , base >=4.20 && <5
     , bytestring >=0.11 && <0.13
@@ -205,7 +204,6 @@ library
     , murmur3 >=1.0.3 && <1.1
     , network >=3.1.1.1 && <3.3
     , ram >=0.22.0 && <0.23
-    , scientific >=0.3.6.2 && <0.4
     , secp256k1-haskell >=3.3.0 && <3.4
     , text >=2.0 && <2.2
     , unicode-data >=0.2 && <0.10
@@ -269,7 +267,6 @@ test-suite spec
   build-depends:
       HUnit >=1.6.0.0 && <1.7
     , QuickCheck >=2.13.2 && <2.18
-    , aeson >=1.4.6.0 && <2.3
     , base >=4.20 && <5
     , bytestring >=0.11 && <0.13
     , bytewise ==0.1.*
@@ -282,8 +279,6 @@ test-suite spec
     , haskoin-core
     , hspec >=2.10.0 && <2.12
     , hspec-core >=2.10.0 && <2.12
-    , lens >=4.18.1 && <5.4
-    , lens-aeson >=1.1 && <1.3
     , network >=3.1.1.1 && <3.3
     , process ==1.6.*
     , ram >=0.22.0 && <0.23
@@ -305,8 +300,7 @@ benchmark bench
       bench
   ghc-options: -Wall -Wcompat -Wredundant-constraints "-with-rtsopts=-A32m -T"
   build-depends:
-      aeson >=1.4.6.0 && <2.3
-    , base >=4.20 && <5
+      base >=4.20 && <5
     , bytestring >=0.11 && <0.13
     , bytewise ==0.1.*
     , crypton >=1.0.0 && <2.4

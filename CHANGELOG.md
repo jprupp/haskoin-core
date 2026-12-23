@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Breaking changes
 
+**JSON through bytewise, not aeson.** The package no longer depends on aeson,
+scientific or lens-aeson. The JSON instances are of the classes `ToJSON` and
+`FromJSON` of `Data.Bytewise.Json`, and the public types that held a `Value`,
+`Encoding` or `Parser` of aeson (`rawMethod`, `Method`, `Batch`, `MarshalJSON`)
+hold those of that module: change `import Data.Aeson` to
+`import Data.Bytewise.Json`. `CoreMaxFeeRate` takes the exact decimal number of
+that module in place of `Scientific`. The JSON written does not change.
+
 **bytewise in place of persist.** The binary instances are of the class
 `Serial` of the new package bytewise (`Data.Bytewise`), not `Persist`: change
 `import Data.Persist` to `import Data.Bytewise` and the class name, and the

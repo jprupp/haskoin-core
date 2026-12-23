@@ -164,7 +164,7 @@ sendRawTransaction tx = method "sendrawtransaction" [txHexArg tx] readTxHash
 data FeeCheck
   = -- | Bitcoin Core: refuse a fee rate above this many coins for 1000
     -- virtual bytes (@maxfeerate@, 0.10 by default; 0 takes any)
-    CoreMaxFeeRate !Scientific
+    CoreMaxFeeRate !A.Number
   | -- | Bitcoin Cash Node: whether to take a fee that the node finds too
     -- high (@allowhighfees@, false by default)
     BchnAllowHighFees !Bool

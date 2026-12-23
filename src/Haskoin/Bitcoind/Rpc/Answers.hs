@@ -90,7 +90,7 @@ module Haskoin.Bitcoind.Rpc.Answers
   )
 where
 
-import Data.Bytewise.Json (Object, Value (..), (.:), (.:?), Parser, parseEither, withArray, withObject, withText)
+import Data.Bytewise.Json (Number, Object, Value (..), toBoundedInteger, (.:), (.:?), Parser, parseEither, withArray, withObject, withText)
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
 import Data.Text (Text)
@@ -457,7 +457,7 @@ satoshis = \case
   Number coins -> maybe (fail ("not a whole number of satoshis: " <> show coins)) return (inSatoshis coins)
   _ -> fail "an amount that is not a number"
   where
-    inSatoshis :: Scientific -> Maybe Word64
+    inSatoshis :: Number -> Maybe Word64
     inSatoshis coins = toBoundedInteger (coins * 100000000)
 
 listOf :: (Value -> Parser a) -> Value -> Parser [a]

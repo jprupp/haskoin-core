@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedRecordDot #-}
@@ -20,7 +21,7 @@ import Control.DeepSeq (NFData (..))
 import Control.Monad (forM_)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.Random (drgNewTest, getRandomBytes, withDRG)
-import Data.Bytewise.Json (FromJSON (..), withObject, (.:))
+import Data.Bytewise.Json (FromJSON (..), Parser, Value, listParser, withObject, (.:))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Char (ord)
@@ -36,7 +37,7 @@ import Haskoin (btc, makeXPrvKey, xPrvExport)
 import Haskoin.Cost (growsAtMost)
 import Haskoin.Crypto.Keys.Slip39
 import Haskoin.Util (decodeHex, encodeHex)
-import Haskoin.Util.Arbitrary.Util (readTestFile)
+import Haskoin.Util.Arbitrary.Util (readTestFile, readTestFileParser)
 import Test.Hspec
 import Test.QuickCheck
 
@@ -71,7 +72,7 @@ hex = fromJust . decodeHex
 
 spec :: Spec
 spec = do
-  vectors <- runIO (readTestFile "slip39_vectors.json" :: IO [(Text, [Text], Text, Text)])
+  vectors <- runIO (readTestFileParser (listParser fourOf) "slip39_vectors.json" :: IO [(Text, [Text], Text, Text)])
   splitCases <- runIO (readTestFile "slip39_split.json" :: IO [SplitCase])
   wordListFile <- runIO (TIO.readFile "data/slip39_wordlist.txt")
   describe "the word list" $ do
@@ -974,3 +975,10 @@ newtype Shares = Shares [Share]
 
 instance NFData Shares where
   rnf (Shares shares) = length shares `seq` ()
+
+-- | A list of four values
+fourOf :: (FromJSON a, FromJSON b, FromJSON c, FromJSON d) => Value -> Parser (a, b, c, d)
+fourOf v =
+  parseJSON v >>= \case
+    [a, b, c, d] -> (,,,) <$> parseJSON a <*> parseJSON b <*> parseJSON c <*> parseJSON d
+    _ -> fail "not a list of four values"

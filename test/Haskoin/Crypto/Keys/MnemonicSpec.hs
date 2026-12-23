@@ -1,12 +1,14 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE ImportQualifiedPost #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Haskoin.Crypto.Keys.MnemonicSpec (spec) where
 
-import Control.Monad (forM_, zipWithM_)
+import Control.Monad (forM_, zipWithM_, (<=<))
 import Crypto.Hash (SHA256 (..), hashWith)
 import Data.Bits (FiniteBits, finiteBitSize, shiftR, (.&.))
 import Data.ByteString qualified as BS
+import Data.Bytewise.Json (FromJSON (..), Parser, Value, listParser)
 import Data.Either (fromRight)
 import Data.List (isPrefixOf)
 import Data.Map.Strict qualified as M
@@ -34,7 +36,7 @@ spec =
     -- the BIP points to; its English vectors are also written out below as
     -- trezorVectors
     wordListFile <- runIO (TIO.readFile "data/bip39_wordlist.txt")
-    vectorsFile <- runIO (readTestFile "bip39_vectors.json" :: IO (M.Map Text [(Text, Mnemonic, Text, Text)]))
+    vectorsFile <- runIO (readTestFileParser (mapM (listParser fourOf) <=< parseJSON) "bip39_vectors.json" :: IO (M.Map Text [(Text, Mnemonic, Text, Text)]))
     it "entropy to mnemonic sentence" toMnemonicTest
     it "mnemonic sentence to entropy" fromMnemonicTest
     it "mnemonic sentence to seed" mnemonicToSeedTest
@@ -770,3 +772,10 @@ getBitsEndBits (ByteCountGen bs i) =
   where
     r = i `mod` 8
     bits = fromJust (getBits i bs)
+
+-- | A list of four values
+fourOf :: (FromJSON a, FromJSON b, FromJSON c, FromJSON d) => Value -> Parser (a, b, c, d)
+fourOf v =
+  parseJSON v >>= \case
+    [a, b, c, d] -> (,,,) <$> parseJSON a <*> parseJSON b <*> parseJSON c <*> parseJSON d
+    _ -> fail "not a list of four values"
