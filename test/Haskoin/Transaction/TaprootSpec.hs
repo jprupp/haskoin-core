@@ -16,7 +16,7 @@ import Control.Applicative ((<|>))
 import Control.DeepSeq (NFData)
 import Control.Monad (forM, forM_, void, (<=<))
 import Crypto.Hash (Digest, SHA256, digestFromByteString)
-import Data.Bytewise.Json
+import Data.Bytewise.Json (FromJSON (..), Parser, Value (..), decode, encode, withObject, (.:), (.:?))
 import Data.Bits (shiftR, (.&.), (.|.))
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)

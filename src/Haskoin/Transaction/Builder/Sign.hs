@@ -38,7 +38,7 @@ where
 import Control.DeepSeq
 import Control.Monad
 import Crypto.Secp256k1 hiding (sig)
-import Data.Bytewise.Json
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), pairs, pair, word64, withObject, (.:), (.:?))
 import qualified Data.ByteString as B
 import Data.Either
 import Data.List

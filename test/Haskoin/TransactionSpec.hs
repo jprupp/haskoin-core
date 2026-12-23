@@ -551,7 +551,7 @@ parseTxOn :: (KnownNetwork n) => Text -> Either String (Tx n)
 parseTxOn = runGet get . hexBytes
 
 -- | The key pair whose secret key is the number given, in compressed form.
--- Tests use these fixed keys, so that a failure can be run again.
+-- Tests use these fixed keys, so that a failure can be run readAgain.
 fixedKey :: Word8 -> (PrivateKey, PublicKey)
 fixedKey n = (k, derivePublicKey k)
   where
@@ -1642,7 +1642,7 @@ segwitSpec =
 -- | The digest of BIP 143 holds three hashes over every input and every
 -- output of the transaction. It is the digest of a SegWit version 0 input
 -- on Bitcoin and of every input on Bitcoin Cash. When each input computes
--- the three hashes again, the work grows with the number of inputs times
+-- the three hashes readAgain, the work grows with the number of inputs times
 -- the size of the transaction.
 --
 -- Each test counts the bytes that the work allocates on a transaction of 8
@@ -1848,9 +1848,9 @@ tokenSigningSpec =
       eitherDecode (encode sigi {tokens = Nothing}) `shouldBe` Right sigi {tokens = Nothing}
       let member k = parseEither (withObject "SigInput" (.: k)) (toJSON sigi) :: Either String Value
           only ks = object <$> mapM (\k -> (k .=) <$> member k) ks
-          again ks = eitherDecode . encode =<< only ks :: Either String SigInput
-      again ["pkscript", "value", "tokens", "outpoint", "sighash"] `shouldBe` Right sigi
-      again ["pkscript", "value", "outpoint", "sighash"] `shouldSatisfy` isLeft
+          readAgain ks = eitherDecode . encode =<< only ks :: Either String SigInput
+      readAgain ["pkscript", "value", "tokens", "outpoint", "sighash"] `shouldBe` Right sigi
+      readAgain ["pkscript", "value", "outpoint", "sighash"] `shouldSatisfy` isLeft
 
     it "mergeTxs merges the signatures of two cosigners of a P2SH multisig coin that holds tokens" $ do
       let (k1, p1) = fixedKey 1

@@ -77,7 +77,7 @@ module Haskoin.Util.Helpers
 where
 
 import Control.Monad
-import Data.Bytewise.Json
+import Data.Bytewise.Json (Encoding, Value, eitherDecode, encodingToLazyByteString, unsafeToEncoding)
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B

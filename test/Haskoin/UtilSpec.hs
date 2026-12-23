@@ -10,7 +10,7 @@
 module Haskoin.UtilSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Bytewise.Json
+import Data.Bytewise.Json (FromJSON (..), Value (..), encode, decode, encodingToLazyByteString)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, lazyByteStringHex, toLazyByteString)

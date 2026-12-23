@@ -74,7 +74,7 @@ where
 
 import Control.DeepSeq
 import Control.Monad (guard, mzero, unless, when, (<=<))
-import Data.Bytewise.Json as A
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), pairs, withObject, withText, (.:))
 import Data.Bytewise.Json qualified as E
 import Data.Bifunctor (first)
 import Data.Bits (setBit, testBit)

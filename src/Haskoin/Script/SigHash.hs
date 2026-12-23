@@ -64,7 +64,7 @@ where
 import Control.DeepSeq
 import Control.Monad
 import Crypto.Secp256k1 hiding (sig)
-import Data.Bytewise.Json
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), withText)
 import Data.Bits
 import Data.Bool (bool)
 import Data.ByteString (ByteString)
