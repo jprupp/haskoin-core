@@ -28,4 +28,7 @@ tests are in `test-helpers.md`.
 - The JSON of every type, request and answer of a node is recorded in
   `data/json_written.txt` and `data/json_read.txt`, which `JsonRecordSpec`
   compares with the code. A new type with JSON gets values and documents
-  there; `HASKOIN_RECORD_JSON=1` makes the files again.
+  there; `HASKOIN_RECORD_JSON=1` makes the files again. A refusal is
+  recorded with its text when the text is not the JSON library's: a new one
+  goes to `ownTexts` of that spec. Values too large for the files are made
+  in its `largeValues`.

@@ -17,10 +17,12 @@
 -- * @data\/json_written.txt@ has a line for each value of 'written' and
 --   'requests': the type, the name of the value, its JSON.
 -- * @data\/json_read.txt@ has a line for each document: the reader, the
---   document, what the reader gave: @refused@, or the value as 'show' writes
---   it, or @same@ for what the first document of that reader gave. A key,
---   which 'show' may hide, is written as its own JSON. The wording of a
---   refusal is not recorded.
+--   document, what the reader gave: the value as 'show' writes it, or
+--   @same@ for what the first document of that reader gave, or @refused@
+--   with the text of the refusal, if that is one of 'ownTexts'. The text of
+--   any other refusal is the JSON library's and is not recorded, nor is the
+--   place in the document that the library puts before an own text. A key,
+--   which 'show' may hide, is written as its own JSON.
 --
 -- The fields are separated by tabs. A backslash is written twice, and a byte
 -- that is not a printable character of ASCII as a backslash and two hex
@@ -31,21 +33,27 @@
 -- the environment (@haskell-dev test JsonRecord@), and read the difference:
 -- every changed line is a change of behaviour. The values that are written
 -- are in this module; the documents that are read are in their file, where a
--- new one is a new line without a result.
+-- new one is a new line without a result. Values too large for the files are
+-- in 'largeValues', which compares them with JSON put together by hand.
 module Haskoin.JsonRecordSpec (spec) where
 
-import Control.Monad (forM_, when)
+import Control.Monad (forM_, unless, when, (<=<))
 import Data.Aeson qualified as A
+import Data.Aeson.Types (parseEither)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder qualified as BB
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Data.Bytewise (Serial)
+import Data.Char (isAsciiLower)
 import Data.IORef (newIORef, readIORef, writeIORef)
-import Data.List (nub, sort)
+import Data.List (maximumBy, nub, sort)
 import Data.Maybe (isJust)
+import Data.Ord (comparing)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Haskoin
 import Haskoin.Bitcoind.Config (Chain (Main), NodeNetwork (..))
@@ -60,7 +68,7 @@ import Haskoin.Bitcoind.Local
     probeLocalNode,
   )
 import Haskoin.Bitcoind.Rpc
-import Haskoin.Bitcoind.Rpc.Protocol (Method (..))
+import Haskoin.Bitcoind.Rpc.Protocol (readResult)
 import Numeric (readHex, showHex)
 import System.Environment (lookupEnv)
 import Test.Hspec
@@ -69,9 +77,15 @@ import Test.Hspec
 encodeJson :: (A.ToJSON a) => a -> ByteString
 encodeJson = L.toStrict . A.encode
 
--- | A document as the package reads it.
-decodeJson :: (A.FromJSON a) => ByteString -> Maybe a
-decodeJson = A.decodeStrict
+-- | A document as the package reads it, or why it cannot be.
+decodeJson :: (A.FromJSON a) => ByteString -> Either Text a
+decodeJson = first T.pack . A.eitherDecodeStrict
+
+-- | 'unmarshalJSON', and why it reads nothing.
+unmarshalWith :: forall s a. (MarshalJSON s a) => s -> ByteString -> Either Text a
+unmarshalWith s document = maybe (Left why) Right (unmarshalJSON s (L.fromStrict document))
+  where
+    why = either T.pack (const "") (parseEither (unmarshalValue @s @a s) =<< A.eitherDecodeStrict document)
 
 spec :: Spec
 spec = do
@@ -97,7 +111,12 @@ spec = do
       it (C.unpack name <> " is read as recorded") $ \recorded ->
         forM_ [line | line@(k : _) <- recorded, k == name] $ \line -> do
           now <- mapM reader (take 1 (drop 1 line))
-          (line, now) `shouldBe` (line, fullResult recorded line)
+          (line, map (resultNow line) now) `shouldBe` (line, fullResult recorded line)
+  describe "large values" largeValues
+  where
+    resultNow line = \case
+      Left _ | drop 2 line == ["refused"] -> "refused"
+      now -> either refusal id now
 
 {- The files -}
 
@@ -122,7 +141,7 @@ lineOf = B.intercalate "\t" . map escape
 -- for.
 fullResult :: [[ByteString]] -> [ByteString] -> [ByteString]
 fullResult recorded line = case line of
-  [name, _, "same"] -> take 1 [first | [k, _, first] <- recorded, k == name]
+  [name, _, "same"] -> take 1 [value | [k, _, value] <- recorded, k == name]
   _ -> drop 2 line
 
 escape :: ByteString -> ByteString
@@ -155,16 +174,72 @@ record = do
   where
     recordLine = \case
       [name, document] | Just reader <- lookup name readers -> do
-        result <- reader document
+        result <- either refusal id <$> reader document
         return (name, document, result)
       line -> fail ("no reader for the line " <> show line)
     shorter firsts = \case
       [] -> []
       (name, document, result) : rest -> case lookup name firsts of
         Nothing -> [name, document, result] : shorter ((name, result) : firsts) rest
-        Just first
-          | first == result && result /= "refused" -> [name, document, "same"] : shorter firsts rest
+        Just value
+          | value == result && not ("refused" `B.isPrefixOf` result) -> [name, document, "same"] : shorter firsts rest
           | otherwise -> [name, document, result] : shorter firsts rest
+
+-- | A refusal as the file has it: @refused@, and the text from the first of
+-- 'ownTexts' on, after the name of the method that the package puts before
+-- it.
+refusal :: Text -> ByteString
+refusal why
+  | T.null own = "refused"
+  | otherwise = "refused: " <> encodeUtf8 (name <> own)
+  where
+    (name, rest) = case T.breakOn ": " why of
+      (named, text)
+        | not (T.null text), T.all isAsciiLower named -> (named <> ": ", T.drop 2 text)
+      _ -> ("", why)
+    own = maximumBy (comparing T.length) [snd (T.breakOn start rest) | start <- ownTexts]
+
+-- | How each text starts that this package, or a package below it that is
+-- not the JSON library, gives as the reason of a refusal.
+ownTexts :: [Text]
+ownTexts =
+  [ "a header of ",
+    "a type that does not start with pub: ",
+    "an amount that is not a number",
+    "an empty answer",
+    "Cannot decode hex signature",
+    "Commitment is not hex",
+    "could not decode address",
+    "Could not decode hex script",
+    "Could not decode signature",
+    "Could not decode WIF",
+    "could not read xprv",
+    "could not read xpub",
+    "Expected hex public key",
+    "Failed reading: ",
+    "Fingerprint: ",
+    "Invalid Merkle root",
+    "Invalid token data",
+    "neither size nor vsize",
+    "not a block hash: ",
+    "not a height",
+    "not a number of seconds",
+    "not a text",
+    "not a transaction id: ",
+    "not a whole number of satoshis: ",
+    "not hexadecimal",
+    "one answer to a batch",
+    "Read in the extended format of BIP 144",
+    "the answer to a batch is not an array",
+    "the ids of the answers are not those of the calls",
+    "the node judged ",
+    "The witness data must have one stack per input, or none",
+    "Token amount ",
+    "Unable to decode hex",
+    "Unknown token capability: ",
+    "warnings are neither a text nor a list",
+    "Witness data on a network without SegWit"
+  ]
 
 {- What is written -}
 
@@ -552,7 +627,7 @@ requests =
     btcTx = Tx 2 [bareInput] [output] [["\x01"]] (LockTime 0) :: Tx 'Btc
     bchTx = Tx 1 [bareInput] [output] [] (LockTime 0) :: Tx 'Bch
     utf8 = encodeUtf8
-    raw = rawMethod "echo" . map (justOne . decodeJson)
+    raw = rawMethod "echo" . map (orError . first T.unpack . decodeJson)
     feeRate name rate =
       request ("sendrawtransaction, at most " <> name) $
         sendRawTransactionWith (CoreMaxFeeRate rate) bchTx
@@ -583,38 +658,39 @@ answerOf status body =
 
 {- What is read -}
 
--- | A document read, and the value or @refused@.
-type Reader = ByteString -> IO ByteString
-
-refusedOr :: (a -> ByteString) -> Maybe a -> ByteString
-refusedOr = maybe "refused"
+-- | A document read: the value, or why it is refused.
+type Reader = ByteString -> IO (Either Text ByteString)
 
 shown :: (Show a) => a -> ByteString
 shown = C.pack . show
 
 -- | The reader of a type.
 typed :: forall a. (A.FromJSON a, Show a) => Reader
-typed = return . refusedOr shown . decodeJson @a
+typed = return . fmap shown . decodeJson @a
 
 -- | The reader of a type whose JSON depends on the network, with its JSON as
 -- the value.
 typedOn :: forall a n. (MarshalJSON (Network n) a) => Network n -> Reader
-typedOn net = return . refusedOr (onNetwork net) . unmarshalJSON @_ @a net . L.fromStrict
+typedOn net = return . fmap (onNetwork net) . unmarshalWith @_ @a net
 
 -- | The reader of the result of a method.
 answer :: (Show a) => Method a -> Reader
-answer m = return . refusedOr shown . resultOf m
+answer m = return . fmap shown . resultOf m
 
 -- | The result of a method, read from a document.
-resultOf :: Method a -> ByteString -> Maybe a
-resultOf m document = either (const Nothing) Just . m.result =<< decodeJson document
+resultOf :: Method a -> ByteString -> Either Text a
+resultOf m = first malformed . readResult m <=< decodeJson
+  where
+    malformed = \case
+      RpcMalformed why -> why
+      e -> T.pack (show e)
 
 -- | The reader of a whole answer of a node, with its status of HTTP.
 envelope :: (Show a) => Int -> (RpcConfig -> IO (Either RpcError a)) -> Reader
 envelope status act document =
   withHttpServer (const (return (answerOf status document))) (act . nodeAt) >>= \case
-    Left (RpcMalformed _) -> return "refused"
-    result -> return (shown result)
+    Left (RpcMalformed why) -> return (Left why)
+    result -> return (Right (shown result))
 
 -- | What the probe of a local node makes of an answer of
 -- @getblockchaininfo@.
@@ -624,8 +700,8 @@ probed document = do
   local <- either (fail . show) return found
   let probeAt port = probeLocalNode local {rpc = nodeAt port}
   withHttpServer (const (return (answerOf 200 answers))) probeAt >>= \case
-    ProbeFailed (RpcMalformed _) -> return "refused"
-    probe -> return (shown probe)
+    ProbeFailed (RpcMalformed why) -> return (Left why)
+    probe -> return (Right (shown probe))
   where
     environment = Environment {home = Just "/nonexistent", workingDirectory = "/", platform = Unix}
     answers =
@@ -700,11 +776,99 @@ readers =
     ("uptime", answer uptime),
     ("stop", answer stop),
     ("satoshis", answer (method "satoshis" [] readSatoshis)),
-    ("any method", tree),
+    ("any method", return . resultOf anyMethod),
     ("answer of getblockcount", envelope 200 (`call` getBlockCount)),
     ("answer of getblockcount, status 500", envelope 500 (`call` getBlockCount)),
-    ("answer of a batch", envelope 200 (`runBatch` ((,) <$> one getBlockCount <*> one uptime))),
+    ("answer of any method", envelope 200 (`call` anyMethod)),
+    ("answer of a batch", envelope 200 (`runBatch` countAndUptime)),
+    ("answer of a batch, status 500", envelope 500 (`runBatch` countAndUptime)),
+    ("answer of a batch of any method", envelope 200 (`runBatch` ((,) <$> one anyMethod <*> one anyMethod))),
     ("probe of a local node", probed)
   ]
   where
-    tree document = return (refusedOr encodeJson (resultOf (rawMethod "echo" []) document))
+    anyMethod = encodeJson <$> rawMethod "echo" []
+    countAndUptime = (,) <$> one getBlockCount <*> one uptime
+
+{- Large values -}
+
+-- | Values longer than the buffers and chunks that JSON is written and read
+-- in, at lengths on both sides of the powers of two.
+largeValues :: Spec
+largeValues = do
+  it "scripts up to 100,000 bytes are written and read as their hex" $
+    forM_ (concat [[n - 16 .. n + 1] | n <- [2048, 4096, 8192, 16384, 32768]] <> [100000]) $ \n -> do
+      let script = varied n
+          json = "{\"value\":7,\"outputscript\":\"" <> plainHex script <> "\"}"
+      encodeJson (TxOut (Satoshi 7) script) `isTheText` json
+      decodeJson json `isTheValue` TxOut (Satoshi 7) script
+  it "a block of 300 transactions is written and read as its parts, btc" $
+    blockOfParts @'Btc [manySizes i [[varied i], []] | i <- [1 .. 300]]
+  it "a block of 300 transactions is written and read as its parts, bch" $
+    blockOfParts @'Bch [manySizes i [] | i <- [1 .. 300]]
+  it "a transaction of 100,000 bytes is sent as its hex" $ do
+    let tx = manySizes 100000 [] :: Tx 'Bch
+    (_, _, body) <- requestBody "" (\node -> () <$ call node (sendRawTransaction tx))
+    body `isTheText` requestOf "sendrawtransaction" ("\"" <> plainHex (encodeSerial tx) <> "\"")
+  it "a long text with escapes is sent and read" $
+    forM_ [0 .. 20] $ \shift -> do
+      let start = T.replicate shift "a"
+          text = start <> T.replicate 4000 "\233\n\"\8364\\\128512\0a"
+          json = "\"" <> encodeUtf8 (start <> T.replicate 4000 "\233\\n\\\"\8364\\\\\128512\\u0000a") <> "\""
+      resultOf stop json `isTheValue` text
+      param <- either (fail . T.unpack) return (decodeJson json)
+      (_, _, body) <- requestBody "" (\node -> () <$ call node (rawMethod "echo" [param]))
+      body `isTheText` requestOf "echo" json
+  it "a block of a node of 500,000 bytes is read from its hex" $ do
+    let block = varied 500000
+        body = "{\"result\":\"" <> plainHex block <> "\",\"error\":null,\"id\":0}\n"
+    result <- withHttpServer (const (return (answerOf 200 body))) (\port -> call (nodeAt port) blockOfNode)
+    result `isTheValue` block
+  it "a digit anywhere in a long hex text may be an escape, and must be a digit" $ do
+    let block = varied 40000
+        digits = plainHex block
+        with digit i = "\"" <> B.take i digits <> digit <> B.drop (i + 1) digits <> "\""
+    forM_ (concat [[n - 2 .. n] | n <- [4096, 8192, 16384, 32768, 65536]] <> [0, 79999]) $ \i -> do
+      resultOf blockOfNode (with (C.pack ("\\u00" <> showHex (B.index digits i) "")) i) `isTheValue` block
+      forM_ ["g", "\\u0067", "\195\169", "\\n"] $ \digit ->
+        resultOf blockOfNode (with digit i) `shouldBe` Left "getblock: not hexadecimal"
+  it "a mempool of 5,000 transactions is read" $ do
+    let ids = [plainHex (B.replicate 30 0xab <> B.pack [fromIntegral (n `div` 256), fromIntegral n]) | n <- [1 .. 5000 :: Int]]
+        quoted = ["\"" <> txid <> "\"" | txid <- ids]
+    (map encodeJson <$> resultOf getRawMempool ("[" <> B.intercalate "," quoted <> "]")) `isTheValue` quoted
+  where
+    blockOfNode = getBlockRaw (headerHash genesisHeader)
+    varied n = B.pack (take n (cycle [0 .. 250]))
+    plainHex bytes = fst (B.unfoldrN (2 * B.length bytes) (\i -> Just (digitAt bytes i, i + 1)) 0)
+    digitAt bytes i =
+      let (high, low) = B.index bytes (i `div` 2) `divMod` 16
+       in B.index "0123456789abcdef" (fromIntegral (if even i then high else low))
+    requestOf name param =
+      "{\"jsonrpc\":\"1.0\",\"id\":0,\"method\":\"" <> name <> "\",\"params\":[" <> param <> "]}"
+    manySizes :: Int -> WitnessData -> Tx n
+    manySizes n witness = Tx 2 [bareInput, bareInput] [TxOut (Satoshi (fromIntegral n)) (varied n)] witness (LockTime 0)
+    blockOfParts :: forall n. (KnownChain n) => [Tx n] -> Expectation
+    blockOfParts txs = do
+      let json =
+            B.concat
+              [ "{\"header\":" <> encodeJson genesisHeader <> ",\"transactions\":[",
+                B.intercalate "," (map encodeJson txs),
+                "]}"
+              ]
+      encodeJson (Block genesisHeader txs) `isTheText` json
+      decodeJson json `isTheValue` Block genesisHeader txs
+
+-- | That two long texts are the same, without printing them: a failure tells
+-- the length that they share.
+isTheText :: ByteString -> ByteString -> Expectation
+isTheText now expected =
+  unless (now == expected) $
+    (shared, B.length now) `shouldBe` (B.length expected, B.length expected)
+  where
+    shared = length (takeWhile id (B.zipWith (==) now expected))
+
+-- | That a long value was read, without printing it.
+isTheValue :: (Eq a, Show e) => Either e a -> a -> Expectation
+isTheValue now expected = case now of
+  Right a | a == expected -> return ()
+  Right _ -> expectationFailure "another value was read"
+  Left e -> expectationFailure ("refused: " <> take 200 (show e))
