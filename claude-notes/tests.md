@@ -25,3 +25,7 @@ tests are in `test-helpers.md`.
 - A test of the order of a type that defines `compare` only: with this GHC
   `a < b` calls `compare b a`. State the order with `compare` in both
   directions, as `sortsBefore` of `ExtendedSpec.hs`.
+- The JSON of every type, request and answer of a node is recorded in
+  `data/json_written.txt` and `data/json_read.txt`, which `JsonRecordSpec`
+  compares with the code. A new type with JSON gets values and documents
+  there; `HASKOIN_RECORD_JSON=1` makes the files again.
