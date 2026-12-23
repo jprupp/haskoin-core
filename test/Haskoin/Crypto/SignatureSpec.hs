@@ -7,8 +7,7 @@
 module Haskoin.Crypto.SignatureSpec (spec) where
 
 import Control.Monad
-import Data.Aeson qualified as A
-import Data.Aeson.Types qualified as A (parseEither)
+import Data.Bytewise.Json qualified as A
 import Data.Bits (testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS

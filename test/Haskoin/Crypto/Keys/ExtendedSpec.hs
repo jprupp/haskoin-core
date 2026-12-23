@@ -16,7 +16,7 @@ module Haskoin.Crypto.Keys.ExtendedSpec (spec) where
 import Control.DeepSeq (NFData)
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import Data.Aeson as A
+import Data.Bytewise.Json as A
 import Data.Bits ((.&.))
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy.Char8 qualified as B8

@@ -22,12 +22,13 @@ module Haskoin.Transaction.BchnTokensSpec (spec) where
 
 import BitcoinCashNode (Node, aroundNode, aroundNodeWith, at, rpc, textAt)
 import Control.Monad (forM, forM_, unless, void)
-import Data.Aeson (FromJSON, Result (..), Value (..), fromJSON)
-import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bytewise.Json (FromJSON (..), Value (..), parseEither, parseMaybe, withObject, (.:))
 import Data.Foldable (toList)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word64)
+import Haskoin.Bitcoind.Rpc.Answers (readSatoshis)
 import Haskoin.Address
 import Haskoin.Crypto
 import Haskoin.Network.Data (Net (..))
@@ -211,8 +212,7 @@ setup node = do
   where
     firstText (Array items) | (String t : _) <- toList items = return t
     firstText other = fail ("no transaction in the block: " <> show other)
-    satoshis (Number n) = return (round (n * 100000000))
-    satoshis other = fail ("a value that is not a number: " <> show other)
+    satoshis v = either (fail . T.unpack) return (readSatoshis v)
 
 -- | A coin whose script field starts with the token prefix byte and holds
 -- no valid prefix. No such output can be made once CashTokens are active
@@ -331,15 +331,17 @@ tokensAt :: Node -> OutPoint -> IO (Maybe TokenData)
 tokensAt node outpoint = do
   out <- rpc node "gettxout" [String (txHashToHex outpoint.hash), Number (fromIntegral outpoint.index)]
   case out of
-    Object o -> do
-      unless (KeyMap.lookup "confirmations" o > Just (Number 0)) $ fail ("not mined: " <> show outpoint)
-      mapM parsed (KeyMap.lookup "tokenData" o)
+    Object _ -> do
+      let field :: (FromJSON a) => Text -> Maybe a
+          field k = parseMaybe (withObject "an output" (.: k)) out
+      unless (field "confirmations" > Just (0 :: Int)) $ fail ("not mined: " <> show outpoint)
+      mapM parsed (field "tokenData")
     _ -> fail ("no output " <> show outpoint <> " in the coin set")
 
 parsed :: (FromJSON a) => Value -> IO a
-parsed v = case fromJSON v of
-  Success a -> return a
-  Error e -> fail ("the node wrote tokens the library does not read: " <> e <> ": " <> show v)
+parsed v = case parseEither parseJSON v of
+  Right a -> return a
+  Left e -> fail ("the node wrote tokens the library does not read: " <> e <> ": " <> show v)
 
 hexOf :: Tx n -> Text
 hexOf = encodeHex . encodeTx

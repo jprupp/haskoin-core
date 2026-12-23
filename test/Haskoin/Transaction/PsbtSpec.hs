@@ -18,9 +18,8 @@ module Haskoin.Transaction.PsbtSpec (spec) where
 import BitcoinCore
 import Control.Monad (foldM, forM, forM_)
 import Crypto.Hash (Digest, SHA256, digestFromByteString)
-import Data.Aeson ((.:), (.:?), (.=))
-import Data.Aeson qualified as Json
-import Data.Aeson.Key qualified as Key
+import Data.Bytewise.Json ((.:), (.:?), (.=))
+import Data.Bytewise.Json qualified as Json
 import Data.Bits (xor)
 import Data.ByteArray (convert)
 import Data.ByteString (ByteString)
@@ -1168,7 +1167,7 @@ signedByLibrary node name descriptor keys = do
         "miner"
         "walletcreatefundedpsbt"
         [ emptyArray,
-          Json.object [Key.fromText address .= (1 :: Int)],
+          Json.object [address .= (1 :: Int)],
           lockTime,
           Json.object ["changePosition" .= (1 :: Int)]
         ]
@@ -1190,7 +1189,7 @@ signedByLibrary node name descriptor keys = do
         watcher
         "walletcreatefundedpsbt"
         [ Json.toJSON [Json.object ["txid" .= fundingTxid, "vout" .= (0 :: Int)]],
-          Json.object [Key.fromText payee .= (0.8 :: Double)],
+          Json.object [payee .= (0.8 :: Double)],
           lockTime,
           Json.object ["changeAddress" .= change]
         ]
@@ -1250,7 +1249,7 @@ complexOfNode node = do
         ("p2wsh_ms", \m -> "wsh(" <> m <> ")")
       ]
   let coins = singles <> multis
-  let amounts = Json.object [Key.fromText a .= (0.5 :: Double) | (a, _) <- coins]
+  let amounts = Json.object [a .= (0.5 :: Double) | (a, _) <- coins]
   funding <- text =<< walletRpc node "miner" "sendmany" [Json.String "", amounts]
   settled node
   outputs <- list =<< at "vout" =<< rpc node "getrawtransaction" [Json.String funding, Json.Bool True]
@@ -1260,7 +1259,7 @@ complexOfNode node = do
         node
         "createpsbt"
         [ Json.toJSON [Json.object ["txid" .= funding, "vout" .= i] | i <- [0 .. length outputs - 1]],
-          Json.toJSON [Json.object [Key.fromText miner .= (3.99 :: Double)]]
+          Json.toJSON [Json.object [miner .= (3.99 :: Double)]]
         ]
   -- Each wallet leaves its signatures as partial signatures. Without
   -- finalize=false, Core would finalize the inputs it can complete alone.
@@ -1274,7 +1273,7 @@ complexOfNode node = do
   let file =
         Json.object $
           ["initial_psbt" .= initial]
-            <> [Key.fromText (w <> "_psbt") .= s | (w, s) <- zip signers signed]
+            <> [(w <> "_psbt") .= s | (w, s) <- zip signers signed]
             <> ["combined_psbt" .= merged, "complete_psbt" .= complete, "final_tx" .= final]
   lookupEnv "HASKOIN_COMPLEX_PSBT" >>= mapM_ (\path -> BL.writeFile path (Json.encode file))
   case Json.fromJSON file of

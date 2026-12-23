@@ -74,8 +74,8 @@ where
 
 import Control.DeepSeq
 import Control.Monad (guard, mzero, unless, when, (<=<))
-import Data.Aeson as A
-import Data.Aeson.Encoding qualified as E
+import Data.Bytewise.Json as A
+import Data.Bytewise.Json qualified as E
 import Data.Bifunctor (first)
 import Data.Bits (setBit, testBit)
 import Data.ByteString (ByteString)

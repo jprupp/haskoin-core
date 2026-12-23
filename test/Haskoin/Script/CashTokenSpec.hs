@@ -5,8 +5,7 @@
 module Haskoin.Script.CashTokenSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (Value, eitherDecode, parseJSON, toJSON, (.:))
-import Data.Aeson.Types (Parser, parseEither, withObject)
+import Data.Bytewise.Json (Value, eitherDecode, parseJSON, toJSON, (.:), Parser, parseEither, withObject)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as BL
 import Data.Either (isLeft)

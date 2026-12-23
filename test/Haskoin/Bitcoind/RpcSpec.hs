@@ -22,7 +22,7 @@ module Haskoin.Bitcoind.RpcSpec (spec) where
 
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar)
 import Control.Monad (forM_, replicateM_)
-import Data.Aeson (Value (..), eitherDecodeFileStrict')
+import Data.Bytewise.Json (Value (..), eitherDecodeStrict)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
@@ -286,7 +286,7 @@ answersSpec = describe "Haskoin.Bitcoind.Rpc.Answers" $ do
     bchnBad <- recorded readVerdict "bchn-testmempoolaccept-unsigned"
     fmap (T.takeWhile (/= '(')) (rejected bchnBad) `shouldBe` Just "16: mandatory-script-verify-flag-failed "
   it "refuses a verdict of two transactions, a package of Bitcoin Core" $ do
-    two <- either (fail . show) return =<< eitherDecodeFileStrict' @Value (dataFile "core-testmempoolaccept-two")
+    two <- either (fail . show) return . eitherDecodeStrict @Value =<< B.readFile (dataFile "core-testmempoolaccept-two")
     readVerdict two `shouldSatisfy` isLeft'
   it "reads getnetworkinfo, and which node answers" $ do
     core <- recorded readNetworkInfo "core-getnetworkinfo"
@@ -435,7 +435,7 @@ dataFile name = "data/bitcoind" </> (name <> ".json")
 
 -- | A recorded answer, as JSON.
 recordedValue :: String -> IO Value
-recordedValue name = either fail return =<< eitherDecodeFileStrict' (dataFile name)
+recordedValue name = either fail return . eitherDecodeStrict =<< B.readFile (dataFile name)
 
 -- | A recorded answer, read.
 recorded :: (Value -> Either T.Text a) -> String -> IO a

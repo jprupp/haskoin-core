@@ -10,8 +10,7 @@
 module Haskoin.UtilSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson
-import Data.Aeson.Encoding (encodingToLazyByteString)
+import Data.Bytewise.Json
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, lazyByteStringHex, toLazyByteString)

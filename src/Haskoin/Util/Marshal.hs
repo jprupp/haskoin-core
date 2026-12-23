@@ -6,7 +6,7 @@
 -- Description : Encodings that depend on the network
 --
 -- Most types of this library are written the same way everywhere, and have
--- 'Serial', 'Data.Aeson.ToJSON' and 'Data.Aeson.FromJSON' instances. A few are
+-- 'Serial', 'Data.Bytewise.Json.ToJSON' and 'Data.Bytewise.Json.FromJSON' instances. A few are
 -- not: an extended key starts with version bytes that differ from one network
 -- to the next, an address has a prefix, and a transaction signature may carry
 -- a fork id. Those types cannot have the ordinary instances, since an instance
@@ -33,8 +33,7 @@ module Haskoin.Util.Marshal
 where
 
 import Control.Monad
-import Data.Aeson hiding (encode)
-import Data.Aeson.Types
+import Data.Bytewise.Json hiding (encode)
 import Data.ByteString
 import Data.ByteString.Builder
 import Data.ByteString.Lazy qualified as Lazy
@@ -134,6 +133,6 @@ marshalJSON s = toLazyByteString . fromEncoding . marshalEncoding s
 
 -- | Read a value for the parameter given from JSON text. 'Nothing' if the
 -- text is not JSON or does not hold such a value; to learn why, use
--- 'unmarshalValue' with 'Data.Aeson.Types.parseEither'.
+-- 'unmarshalValue' with 'Data.Bytewise.Json.parseEither'.
 unmarshalJSON :: (MarshalJSON s a) => s -> Lazy.ByteString -> Maybe a
 unmarshalJSON s = parseMaybe (unmarshalValue s) <=< decode

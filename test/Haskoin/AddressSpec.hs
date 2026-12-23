@@ -12,8 +12,7 @@ module Haskoin.AddressSpec (spec) where
 
 import Chains
 import Control.Monad
-import Data.Aeson (Value (Null, String), encode, toJSON)
-import Data.Aeson.Types (parseJSON, parseMaybe)
+import Data.Bytewise.Json (Value (Null, String), encode, toJSON, parseJSON, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), runGet, runPut)

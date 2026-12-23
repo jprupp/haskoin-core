@@ -36,8 +36,7 @@ where
 
 import Control.DeepSeq
 import Control.Monad
-import Data.Aeson
-import Data.Aeson.Encoding
+import Data.Bytewise.Json
 import Data.Bits
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), getLE, putLE)

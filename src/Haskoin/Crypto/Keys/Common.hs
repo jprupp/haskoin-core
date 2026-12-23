@@ -48,13 +48,7 @@ where
 import Control.DeepSeq
 import Control.Monad (guard, unless, (<=<))
 import Crypto.Secp256k1
-import Data.Aeson
-  ( FromJSON,
-    ToJSON (..),
-    parseJSON,
-    withText,
-  )
-import Data.Aeson.Encoding (text)
+import Data.Bytewise.Json (FromJSON, ToJSON (..), parseJSON, withText, text)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort)

@@ -64,11 +64,10 @@ module Haskoin.Bitcoind.Rpc.Methods
   )
 where
 
-import Data.Aeson (Value (..))
-import Data.Aeson qualified as A
+import Data.Bytewise.Json (Value (..))
+import Data.Bytewise.Json qualified as A
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.Scientific (Scientific, toBoundedInteger)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
@@ -206,7 +205,7 @@ getZmqNotifications = method "getzmqnotifications" [] readZmqNotifications
 -- | @uptime@: how many seconds the node has run.
 uptime :: Method Word64
 uptime = method "uptime" [] $ \case
-  Number n | Just s <- toBoundedInteger n -> Right s
+  v@(Number _) | Just s <- A.parseMaybe A.parseJSON v -> Right s
   _ -> Left "not a number of seconds"
 
 -- | @stop@: ask the node to stop. It answers before it stops, with a text
@@ -223,7 +222,7 @@ rawMethod name params = method name params Right
 
 readHeight :: Value -> Either Text BlockHeight
 readHeight = \case
-  Number n | Just h <- toBoundedInteger n -> Right h
+  v@(Number _) | Just h <- A.parseMaybe A.parseJSON v -> Right h
   _ -> Left "not a height"
 
 readHex :: Value -> Either Text ByteString

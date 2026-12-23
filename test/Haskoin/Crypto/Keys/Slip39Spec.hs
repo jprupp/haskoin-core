@@ -20,7 +20,7 @@ import Control.DeepSeq (NFData (..))
 import Control.Monad (forM_)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.Random (drgNewTest, getRandomBytes, withDRG)
-import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Bytewise.Json (FromJSON (..), withObject, (.:))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Char (ord)

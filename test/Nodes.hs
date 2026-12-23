@@ -70,11 +70,8 @@ module Nodes
 where
 
 import Control.Exception (Exception, bracket, evaluate, finally, throwIO)
-import Control.Lens ((^?))
 import Control.Monad (unless)
-import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.=))
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.Lens (key)
+import Data.Bytewise.Json (Value (..), eitherDecodeStrict, encode, object, parseMaybe, withObject, (.:), (.=))
 import Data.ByteArray.Encoding (Base (Base64), convertToBase)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -466,7 +463,7 @@ call node path method params = do
   body <- exchange node.rpcAddress request
   case eitherDecodeStrict @Value body of
     Left e -> fail (show node.kind <> " gave no JSON for " <> T.unpack method <> ": " <> e)
-    Right v -> case (v ^? key "error", v ^? key "result") of
+    Right v -> case (member "error" v, member "result" v) of
       (Just Null, Just r) -> return r
       (Just e, _) -> throwIO (RpcError method e)
       _ -> fail (show node.kind <> " gave no result for " <> T.unpack method)
@@ -502,7 +499,11 @@ exchange addr request =
 
 -- | The field of an object that a call gave, or a failure that names it.
 at :: Text -> Value -> IO Value
-at k v = maybe (fail ("No field " <> T.unpack k <> " in " <> show v)) return (v ^? key (Key.fromText k))
+at k v = maybe (fail ("No field " <> T.unpack k <> " in " <> show v)) return (member k v)
+
+-- | The field of an object, if the value is an object that has it.
+member :: Text -> Value -> Maybe Value
+member k = parseMaybe (withObject "an object" (.: k))
 
 -- | The text field of an object that a call gave.
 textAt :: Text -> Value -> IO Text

@@ -11,8 +11,7 @@ module Haskoin.ScriptSpec (spec) where
 import Chains
 import Control.Exception (evaluate)
 import Control.Monad
-import Data.Aeson as A
-import Data.Aeson.Types as A (parseMaybe)
+import Data.Bytewise.Json as A
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B

@@ -69,7 +69,7 @@ module Haskoin.Bitcoind.Rpc.Protocol
   )
 where
 
-import Data.Aeson (Value (..))
+import Data.Bytewise.Json (Value (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 

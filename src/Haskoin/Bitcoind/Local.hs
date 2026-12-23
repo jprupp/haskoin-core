@@ -189,8 +189,7 @@ where
 
 import Control.Exception (IOException, try)
 import Control.Monad (filterM)
-import Data.Aeson (Value (..), withObject, (.:))
-import Data.Aeson.Types (parseEither)
+import Data.Bytewise.Json (Value (..), withObject, (.:), parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C

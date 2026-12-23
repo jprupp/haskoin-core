@@ -90,12 +90,9 @@ module Haskoin.Bitcoind.Rpc.Answers
   )
 where
 
-import Data.Aeson (Object, Value (..), (.:), (.:?))
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.Types (Parser, parseEither, withArray, withObject, withText)
+import Data.Bytewise.Json (Object, Value (..), (.:), (.:?), Parser, parseEither, withArray, withObject, withText)
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
-import Data.Scientific (Scientific, toBoundedInteger)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32, Word64)
@@ -300,7 +297,7 @@ data CoinSetInfo = CoinSetInfo
   }
   deriving (Eq, Show)
 
--- | Run a parser of aeson, and give its error as text.
+-- | Run a parser of JSON, and give its error as text.
 run :: (Value -> Parser a) -> Value -> Either Text a
 run p = first T.pack . parseEither p
 
@@ -428,7 +425,7 @@ readCoinSetInfo kind = run $ withObject "gettxoutsetinfo" $ \o -> do
   totalAmount <- o .: "total_amount" >>= satoshis
   hash <- case kind of
     NoCoinSetHash -> return Nothing
-    _ -> Just <$> o .: Key.fromText (coinSetHashName kind)
+    _ -> Just <$> o .: (coinSetHashName kind)
   return CoinSetInfo {..}
 
 -- | A hash of a block, as the node writes it.

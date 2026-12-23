@@ -79,7 +79,7 @@ import Crypto.Hash
     digestFromByteString,
   )
 import Crypto.Secp256k1 hiding (sig)
-import Data.Aeson
+import Data.Bytewise.Json
   ( FromJSON (parseJSON),
     ToJSON (toEncoding, toJSON),
     withText,

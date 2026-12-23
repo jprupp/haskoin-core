@@ -64,7 +64,7 @@ where
 import Control.DeepSeq
 import Control.Monad
 import Crypto.Secp256k1 hiding (sig)
-import Data.Aeson
+import Data.Bytewise.Json
 import Data.Bits
 import Data.Bool (bool)
 import Data.ByteString (ByteString)
@@ -72,7 +72,6 @@ import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), putByteString, putLE, runGet, runPut, runPutLazy)
 import Data.Hashable
 import Data.Maybe
-import Data.Scientific
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word
@@ -146,9 +145,7 @@ newtype SigHash
   deriving newtype (Bits, Integral, Num, Real, Hashable, NFData)
 
 instance FromJSON SigHash where
-  parseJSON =
-    withScientific "sighash" $
-      maybe mzero (return . SigHash) . toBoundedInteger
+  parseJSON v = SigHash <$> parseJSON v
 
 instance ToJSON SigHash where
   toEncoding (SigHash n) = toEncoding n

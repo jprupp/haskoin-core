@@ -17,8 +17,7 @@ import Chains
 import Control.DeepSeq (NFData)
 import Control.Exception (evaluate)
 import Control.Monad (forM_, guard)
-import Data.Aeson (Value (Object), decode, eitherDecode, encode, toJSON, withObject, (.:))
-import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bytewise.Json (Value, decode, eitherDecode, encode, object, parseEither, toJSON, withObject, (.:), (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as LB
@@ -1847,11 +1846,11 @@ tokenSigningSpec =
             SigInput (PayPKHash (keyHash public)) (Satoshi 100000) (Just someTokens) (coinAt 0) sigHashAll Nothing
       eitherDecode (encode sigi) `shouldBe` Right sigi
       eitherDecode (encode sigi {tokens = Nothing}) `shouldBe` Right sigi {tokens = Nothing}
-      case toJSON sigi of
-        Object o ->
-          (eitherDecode (encode (Object (KeyMap.delete "tokens" o))) :: Either String SigInput)
-            `shouldSatisfy` isLeft
-        _ -> expectationFailure "the JSON of a SigInput is an object"
+      let member k = parseEither (withObject "SigInput" (.: k)) (toJSON sigi) :: Either String Value
+          only ks = object <$> mapM (\k -> (k .=) <$> member k) ks
+          again ks = eitherDecode . encode =<< only ks :: Either String SigInput
+      again ["pkscript", "value", "tokens", "outpoint", "sighash"] `shouldBe` Right sigi
+      again ["pkscript", "value", "outpoint", "sighash"] `shouldSatisfy` isLeft
 
     it "mergeTxs merges the signatures of two cosigners of a P2SH multisig coin that holds tokens" $ do
       let (k1, p1) = fixedKey 1

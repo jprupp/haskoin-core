@@ -9,10 +9,8 @@
 
 module Haskoin.Crypto.KeysSpec (spec) where
 
-import Control.Lens
 import Control.Monad
-import Data.Aeson as A
-import Data.Aeson.Lens
+import Data.Bytewise.Json as A
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.Bytewise (Serial (..), runGet, runPut)
@@ -292,7 +290,7 @@ testKeyIOValidVector (string, payload, metadata) =
   where
     chainNet =
       fromMaybe (error "no such network") . netByName $
-        case metadata ^?! key "chain" . _String of
+        case (memberOf "chain" metadata :: Text) of
           "main" -> "btc"
           "testnet4" -> "btctest4"
           "regtest" -> "btcreg"
@@ -311,7 +309,7 @@ checkKeyIOValid ::
   Assertion
 checkKeyIOValid p string payload metadata
   | isPrivkey = do
-      let compressed = metadata ^?! key "isCompressed" . _Bool
+      let compressed = memberOf "isCompressed" metadata
           secret = fromMaybe (error "bad secret in the vector file") (secKey (hex payload))
       assertEqual
         ("the WIF " <> T.unpack string <> " holds the key and its compression flag")
@@ -346,8 +344,12 @@ checkKeyIOValid p string payload metadata
         (fromWif net string)
   where
     net = networkOf p
-    isPrivkey = metadata ^?! key "isPrivkey" . _Bool
-    tryCaseFlip = fromMaybe False (metadata ^? key "tryCaseFlip" . _Bool)
+    isPrivkey = memberOf "isPrivkey" metadata
+    tryCaseFlip = fromMaybe False (parseMaybe (withObject "metadata" (.: "tryCaseFlip")) metadata)
+
+-- | The member of an object of the vector file, which must have it.
+memberOf :: (A.FromJSON a) => Text -> A.Value -> a
+memberOf k = either error id . parseEither (withObject "metadata" (.: k))
 
 -- | Upper-case letters become lower-case and the reverse.
 flipCase :: Text -> Text

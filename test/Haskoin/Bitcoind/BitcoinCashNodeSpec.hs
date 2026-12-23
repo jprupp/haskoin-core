@@ -11,7 +11,7 @@
 -- alone.
 module Haskoin.Bitcoind.BitcoinCashNodeSpec (spec) where
 
-import Data.Aeson (Value (..))
+import Data.Bytewise.Json (Value (..))
 import Haskoin.Bitcoind.NodeClients (NodeUnderTest (..), nodeClientsSpec, zmqOptions)
 import Haskoin.Network.Constants (bchRegTest)
 import Nodes (NodeKind (..), aroundNodeWhere, rpc, withNode)

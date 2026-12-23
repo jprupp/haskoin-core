@@ -59,7 +59,7 @@ where
 import Control.Applicative ((<|>))
 import Control.DeepSeq
 import Control.Monad (guard, unless)
-import Data.Aeson (FromJSON (..), ToJSON (..), withText)
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), withText)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), runGet, runPut, runPutLazy)

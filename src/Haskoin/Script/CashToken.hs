@@ -84,19 +84,20 @@ where
 
 import Control.DeepSeq (NFData)
 import Control.Monad (unless, when)
-import Data.Aeson
+import Data.Bytewise.Json
   ( FromJSON (parseJSON),
     ToJSON (toEncoding, toJSON),
     Value (Number, String),
     pairs,
     withObject,
     withText,
+    Parser,
+    parseMaybe,
+    text,
     (.:),
     (.:?),
     (.=),
   )
-import Data.Aeson.Encoding (text)
-import Data.Aeson.Types (Parser)
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -105,7 +106,6 @@ import Data.Char (isDigit, ord)
 import Data.Hashable (Hashable)
 import Data.Maybe (isJust)
 import Data.Monoid (Sum (..))
-import Data.Scientific (toBoundedInteger)
 import Data.Text qualified as T
 import Data.Word (Word64, Word8)
 import GHC.Generics (Generic)
@@ -364,8 +364,8 @@ instance FromJSON TokenData where
         String s
           | decimal s -> inRange (T.foldl' digit 0 s)
           | otherwise -> fail "Token amount is not a string of decimal digits"
-        Number n
-          | Just i <- toBoundedInteger n -> inRange i
+        n@(Number _)
+          | Just i <- parseMaybe parseJSON n -> inRange i
           | otherwise -> fail "Token amount is not an integer in range"
         _ -> fail "Token amount is not a string or a number"
       -- At most 19 digits, which always fit in a 'Word64'. The largest

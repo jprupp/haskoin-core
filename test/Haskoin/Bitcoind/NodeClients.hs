@@ -34,9 +34,7 @@ import Control.Concurrent (forkIO, killThread)
 import Control.Concurrent.Chan (Chan, newChan, readChan, writeChan)
 import Control.Exception (bracket)
 import Control.Monad (replicateM_, unless, void)
-import Data.Aeson (Value (..), object, (.=))
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bytewise.Json (Value (..), object, parseMaybe, withObject, (.:), (.=))
 import Data.ByteString qualified as B
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -256,7 +254,7 @@ walletTx :: (KnownNetwork n) => NodeUnderTest n -> IO (Tx n)
 walletTx n = do
   address <- n.helper "getnewaddress" []
   addressText <- asText address
-  raw <- n.helper "createrawtransaction" [Array mempty, object [Key.fromText addressText .= Number 1]]
+  raw <- n.helper "createrawtransaction" [Array mempty, object [addressText .= Number 1]]
   funded <- n.helper "fundrawtransaction" [raw] >>= field "hex"
   signed <- n.helper "signrawtransactionwithwallet" [funded] >>= field "hex"
   hex <- asText signed
@@ -266,9 +264,9 @@ walletTx n = do
     asText = \case
       String t -> return t
       other -> fail ("not text: " <> take 200 (show other))
-    field k = \case
-      Object o | Just v <- KeyMap.lookup k o -> return v
-      other -> fail ("no " <> show k <> " in " <> take 200 (show other))
+    field k v = case parseMaybe (withObject "an object" (.: k)) v of
+      Just found -> return found
+      Nothing -> fail ("no " <> show k <> " in " <> take 200 (show v))
 
 textHash :: (Text -> Maybe a) -> Value -> IO a
 textHash parse = \case

@@ -10,7 +10,7 @@
 -- node, which no other node runs.
 module Haskoin.Bitcoind.BitcoinCoreSpec (spec) where
 
-import Data.Aeson (Value (..))
+import Data.Bytewise.Json (Value (..))
 import Haskoin.Bitcoind.NodeClients
   ( NodeUnderTest (..),
     nodeClientsSpec,

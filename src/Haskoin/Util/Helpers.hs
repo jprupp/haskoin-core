@@ -77,8 +77,7 @@ module Haskoin.Util.Helpers
 where
 
 import Control.Monad
-import Data.Aeson (Value, eitherDecode)
-import Data.Aeson.Encoding
+import Data.Bytewise.Json
 import Data.Bits
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -707,7 +706,7 @@ wordAt width bigEndian at bytes
 --
 
 -- | The JSON value of an encoding, read back from the text it writes. A
--- 'Data.Aeson.ToJSON' instance writes its JSON once, in 'Data.Aeson.toEncoding',
+-- 'Data.Bytewise.Json.ToJSON' instance writes its JSON once, in 'Data.Bytewise.Json.toEncoding',
 -- and defines @toJSON = encodingToValue . toEncoding@. The encoding of a
 -- library type is always valid JSON, so a failure to read it back is a bug
 -- in the instance, and it is an 'error' that says so.

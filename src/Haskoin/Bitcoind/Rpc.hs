@@ -105,8 +105,8 @@ module Haskoin.Bitcoind.Rpc
 where
 
 import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
-import Data.Aeson (Value)
-import Data.Aeson qualified as A
+import Data.Bytewise.Json (Value)
+import Data.Bytewise.Json qualified as A
 import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T

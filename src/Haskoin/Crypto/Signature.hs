@@ -37,7 +37,7 @@ where
 import Control.Monad (unless, when)
 import Crypto.Secp256k1 hiding (sig)
 import Crypto.Secp256k1.Internal.Base (Msg (..))
-import Data.Aeson
+import Data.Bytewise.Json
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as L

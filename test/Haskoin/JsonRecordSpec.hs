@@ -38,8 +38,8 @@
 module Haskoin.JsonRecordSpec (spec) where
 
 import Control.Monad (forM_, unless, when, (<=<))
-import Data.Aeson qualified as A
-import Data.Aeson.Types (parseEither)
+import Data.Bytewise.Json qualified as A
+import Data.Bytewise.Json (parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B

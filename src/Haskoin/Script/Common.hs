@@ -50,7 +50,7 @@ where
 
 import Control.DeepSeq
 import Control.Monad
-import Data.Aeson
+import Data.Bytewise.Json
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import Data.Bytewise (Serial (..), getByteString, getLE, putByteString, putLE, runGet, runPut, runPutLazy)

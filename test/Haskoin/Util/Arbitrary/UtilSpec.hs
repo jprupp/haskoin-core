@@ -23,7 +23,7 @@
 -- JSON encoders.
 module Haskoin.Util.Arbitrary.UtilSpec (spec) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
 import Data.Bytewise (Serial (..))
 import Data.List (intercalate)
 import Data.Word (Word8)
@@ -45,8 +45,8 @@ spec = do
           marshalTests = [MarshalBox (pure ((), Sound 3))]
         }
         `gives` [ Passed "Read/Show Encoding" "read/show identity for Sound",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for Sound",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for Sound",
+                  Passed "JSON Encoding" "JSON toJSON/fromJSON identity for Sound",
+                  Passed "JSON Encoding" "JSON toEncoding/fromJSON identity for Sound",
                   Passed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for Sound",
                   Passed "Binary Encoding" "Binary encoding/decoding identity for Sound",
                   Passed "Marshal Encoding" "Marshal marshalPut/marshalGet identity for Sound"
@@ -60,8 +60,8 @@ spec = do
           marshalTests = [MarshalBox ((,) () . WrongRead <$> largeOnly)]
         }
         `gives` [ Failed "Read/Show Encoding" "read/show identity for WrongText",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongParse",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongParse",
+                  Failed "JSON Encoding" "JSON toJSON/fromJSON identity for WrongParse",
+                  Failed "JSON Encoding" "JSON toEncoding/fromJSON identity for WrongParse",
                   Failed "MarshalJSON Encoding" "MarshalJSON marshalEncoding/unmarshalValue identity for WrongParse",
                   Failed "Binary Encoding" "Binary encoding/decoding identity for WrongRead",
                   Failed "Marshal Encoding" "Marshal marshalPut/marshalGet identity for WrongRead"
@@ -92,18 +92,18 @@ spec = do
   describe "a JsonBox" $ do
     it "fails both identities for a type whose parser gives another value" $
       defaultIdentityTests {jsonTests = [JsonBox (pure (WrongParse 3))]}
-        `gives` [ Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongParse",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongParse"
+        `gives` [ Failed "JSON Encoding" "JSON toJSON/fromJSON identity for WrongParse",
+                  Failed "JSON Encoding" "JSON toEncoding/fromJSON identity for WrongParse"
                 ]
     it "fails both identities for a type whose toEncoding writes another value" $
       defaultIdentityTests {jsonTests = [JsonBox (pure (WrongEncoding 3))]}
-        `gives` [ Failed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for WrongEncoding",
-                  Failed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for WrongEncoding"
+        `gives` [ Failed "JSON Encoding" "JSON toJSON/fromJSON identity for WrongEncoding",
+                  Failed "JSON Encoding" "JSON toEncoding/fromJSON identity for WrongEncoding"
                 ]
     it "passes for a type whose toEncoding adds a member that no parser reads" $
       defaultIdentityTests {jsonTests = [JsonBox (pure (ExtraMember 3))]}
-        `gives` [ Passed "Data.Aeson Encoding" "Data.Aeson toJSON/fromJSON identity for ExtraMember",
-                  Passed "Data.Aeson Encoding" "Data.Aeson toEncoding/fromJSON identity for ExtraMember"
+        `gives` [ Passed "JSON Encoding" "JSON toJSON/fromJSON identity for ExtraMember",
+                  Passed "JSON Encoding" "JSON toEncoding/fromJSON identity for ExtraMember"
                 ]
 
   describe "a MarshalBox" $ do

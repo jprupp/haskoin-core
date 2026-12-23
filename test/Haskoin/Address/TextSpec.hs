@@ -23,7 +23,7 @@ module Haskoin.Address.TextSpec (spec) where
 
 import Chains (onEachChain)
 import Control.Monad (forM_)
-import Data.Aeson (encode)
+import Data.Bytewise.Json (encode)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
@@ -78,7 +78,7 @@ spec = describe "Address text" $ do
     bytesOf hex = maybe (error ("bad hex " <> T.unpack hex)) id (decodeHex hex)
 
 -- | The text, its UTF-8 bytes, the same from the 'Builder', and the quoted
--- JSON string from 'addrJson', 'addrJsonBytes' and the 'Data.Aeson.ToJSON'
+-- JSON string from 'addrJson', 'addrJsonBytes' and the 'Data.Bytewise.Json.ToJSON'
 -- instance.
 allForms :: (KnownNetwork n) => Address n -> (Text, ByteString, ByteString, ByteString, ByteString, ByteString)
 allForms a =

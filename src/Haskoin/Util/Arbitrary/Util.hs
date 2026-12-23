@@ -42,9 +42,7 @@ module Haskoin.Util.Arbitrary.Util
 where
 
 import Control.Monad (forM_)
-import qualified Data.Aeson as A
-import qualified Data.Aeson.Encoding as A
-import qualified Data.Aeson.Types as A
+import qualified Data.Bytewise.Json as A
 import Data.ByteString (ByteString, pack)
 import qualified Data.ByteString as B
 import Data.ByteString.Lazy (toStrict)
@@ -97,7 +95,7 @@ data ReadBox
     (Read a, Show a, Eq a, T.Typeable a) =>
     ReadBox (Gen a)
 
--- | A generator of a type with t'Data.Aeson.ToJSON' and t'Data.Aeson.FromJSON',
+-- | A generator of a type with t'Data.Bytewise.Json.ToJSON' and t'Data.Bytewise.Json.FromJSON',
 -- for 'testJson': the type must read back its value and its encoding.
 data JsonBox
   = forall a.
@@ -156,7 +154,7 @@ testIdentity t = do
   describe "Read/Show Encoding" $
     forM_ t.readTests $
       \(ReadBox g) -> testRead g
-  describe "Data.Aeson Encoding" $
+  describe "JSON Encoding" $
     forM_ t.jsonTests $
       \(JsonBox g) -> testJson g
   describe "MarshalJSON Encoding" $
@@ -217,25 +215,24 @@ testMarshal gen = do
     proxy :: Gen (s, a) -> Proxy a
     proxy = const Proxy
 
--- | Generate Data.Aeson identity tests: a value comes back from what
+-- | Generate JSON identity tests: a value comes back from what
 -- @toJSON@ makes and from what @toEncoding@ writes. @toJSON@ of this
 -- library is @encodingToValue . toEncoding@, so the two paths test the
 -- value and the text of the one encoder.
 testJson ::
   (Eq a, Show a, T.Typeable a, A.ToJSON a, A.FromJSON a) => Gen a -> Spec
 testJson gen = do
-  prop ("Data.Aeson toJSON/fromJSON identity for " <> name) $
+  prop ("JSON toJSON/fromJSON identity for " <> name) $
     forAll gen (`shouldSatisfy` jsonID)
-  prop ("Data.Aeson toEncoding/fromJSON identity for " <> name) $
+  prop ("JSON toEncoding/fromJSON identity for " <> name) $
     forAll gen (`shouldSatisfy` encodingID)
   where
     name = show $ T.typeRep $ proxy gen
     proxy :: Gen a -> Proxy a
     proxy = const Proxy
-    jsonID x = (A.fromJSON . A.toJSON) (toMap x) == A.Success (toMap x)
+    jsonID x = A.parseMaybe A.parseJSON (A.toJSON [x]) == Just [x]
     encodingID x =
-      (A.decode . A.encodingToLazyByteString . A.toEncoding) (toMap x)
-        == Just (toMap x)
+      A.decode (A.encode [x]) == Just [x]
 
 -- | Generate MarshalJSON identity tests: a value comes back from the JSON
 -- text that 'marshalEncoding' writes.
@@ -253,9 +250,6 @@ testMarshalJson gen =
     proxy = const Proxy
     enc s a = unmarshalJSON s (marshalJSON s a)
 
-toMap :: a -> Map.Map String a
-toMap = Map.singleton "object"
-
 -- | Whether the getter and the putter given read a value back as it was
 -- written: the identity test of a serializer written by hand, for a property
 -- test. 'Haskoin.Util.Arbitrary.Util.testIdentity' covers the instances of
@@ -264,19 +258,17 @@ customPersistID :: (Eq a) => Get a -> (a -> Put ()) -> a -> Bool
 customPersistID g p a = (runGet g . runPut . p) a == Right a
 
 -- | Read a JSON file of test vectors from the folder @data@ of the package,
--- failing with the name of the file and the error of aeson. It is for the
+-- failing with the name of the file and the error of the reader. It is for the
 -- test suite, which runs from the root of the package.
 readTestFile :: (A.FromJSON a) => FilePath -> IO a
 readTestFile fp =
-  A.eitherDecodeFileStrict ("data/" <> fp) >>= either (fail . message) return
+  A.eitherDecodeStrict <$> B.readFile ("data/" <> fp) >>= either (fail . message) return
   where
-    message aesonErr = "Could not read test file " <> fp <> ": " <> aesonErr
+    message why = "Could not read test file " <> fp <> ": " <> why
 
 -- | Like 'readTestFile', reading the JSON with the parser given, for vectors
--- whose layout no t'Data.Aeson.FromJSON' instance fits.
+-- whose layout no t'Data.Bytewise.Json.FromJSON' instance fits.
 readTestFileParser :: (A.Value -> A.Parser a) -> FilePath -> IO a
 readTestFileParser p fp = do
   v <- readTestFile fp
-  case A.parse p v of
-    A.Error s -> fail s
-    A.Success x -> return x
+  either fail return (A.parseEither p v)
