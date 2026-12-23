@@ -17,11 +17,11 @@ import Chains
 import Control.DeepSeq (NFData)
 import Control.Exception (evaluate)
 import Control.Monad (forM_, guard)
-import Data.Bytewise.Json (Value, decode, eitherDecode, encode, object, parseEither, toJSON, withObject, (.:), (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as LB
 import Data.Bytewise (Serial (..), runGet, runPut)
+import Data.Bytewise.Json (Value, decode, eitherDecode, encode, object, parseEither, toJSON, withObject, (.:), (.=))
 import Data.Either
 import Data.Hashable (hash)
 import Data.List (find, isInfixOf, isPrefixOf, sort)
@@ -150,12 +150,30 @@ spec = do
         forAll (arbitraryWitnessSpelling tx) $ \other ->
           (other == tx, compare other tx, compare tx other, hash other == hash tx, runPut (put other))
             === (True, EQ, EQ, True, runPut (put tx))
-    prop "encodeTx, txHash and txWitnessHash give the bytes and hashes of runPut, the spellings of the witness list included" $
-      forAll (arbitraryTx @'Btc) $ \tx ->
+    prop
+      "encodeTx, txHash and txWitnessHash give the bytes and hashes of runPut, the spellings of the \
+      \witness list included"
+      $ forAll (arbitraryTx @'Btc)
+      $ \tx ->
         forAll (arbitraryWitnessSpelling tx) $ \other ->
           (encodeTx other, txHash other, txWitnessHash other)
             === ( runPut (put tx),
-                  TxHash (doubleSHA256 (runPut (put (Tx {version = tx.version, inputs = tx.inputs, outputs = tx.outputs, witness = [], locktime = tx.locktime} `asTypeOf` tx)))),
+                  TxHash
+                    ( doubleSHA256
+                        ( runPut
+                            ( put
+                                ( Tx
+                                    { version = tx.version,
+                                      inputs = tx.inputs,
+                                      outputs = tx.outputs,
+                                      witness = [],
+                                      locktime = tx.locktime
+                                    }
+                                    `asTypeOf` tx
+                                )
+                            )
+                        )
+                    ),
                   WTxHash (doubleSHA256 (runPut (put tx)))
                 )
     prop "decodeLegacyTx reads back a transaction with no inputs" $

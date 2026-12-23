@@ -90,8 +90,20 @@ module Haskoin.Bitcoind.Rpc.Answers
   )
 where
 
-import Data.Bytewise.Json (Number, Object, Value (..), toBoundedInteger, (.:), (.:?), Parser, parseEither, withArray, withObject, withText)
 import Data.Bifunctor (first)
+import Data.Bytewise.Json
+  ( Number,
+    Object,
+    Parser,
+    Value (..),
+    parseEither,
+    toBoundedInteger,
+    withArray,
+    withObject,
+    withText,
+    (.:),
+    (.:?),
+  )
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as T

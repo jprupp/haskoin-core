@@ -22,10 +22,10 @@ module Haskoin.Bitcoind.RpcSpec (spec) where
 
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar)
 import Control.Monad (forM_, replicateM_)
-import Data.Bytewise.Json (Value (..), eitherDecodeStrict)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
+import Data.Bytewise.Json (Value (..), eitherDecodeStrict)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf)
 import Data.Text qualified as T
@@ -286,7 +286,8 @@ answersSpec = describe "Haskoin.Bitcoind.Rpc.Answers" $ do
     bchnBad <- recorded readVerdict "bchn-testmempoolaccept-unsigned"
     fmap (T.takeWhile (/= '(')) (rejected bchnBad) `shouldBe` Just "16: mandatory-script-verify-flag-failed "
   it "refuses a verdict of two transactions, a package of Bitcoin Core" $ do
-    two <- either (fail . show) return . eitherDecodeStrict @Value =<< B.readFile (dataFile "core-testmempoolaccept-two")
+    two <-
+      either (fail . show) return . eitherDecodeStrict @Value =<< B.readFile (dataFile "core-testmempoolaccept-two")
     readVerdict two `shouldSatisfy` isLeft'
   it "reads getnetworkinfo, and which node answers" $ do
     core <- recorded readNetworkInfo "core-getnetworkinfo"

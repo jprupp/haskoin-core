@@ -10,7 +10,6 @@
 module Haskoin.UtilSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Bytewise.Json (FromJSON (..), Value (..), encode, decode, encodingToLazyByteString)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, lazyByteStringHex, toLazyByteString)
@@ -18,6 +17,7 @@ import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Short qualified as SBS
 import Data.Bytewise (Get, Serial (..), getBE, getLE, putByteString, putLE, runGet, runPut)
+import Data.Bytewise.Json (FromJSON (..), Value (..), decode, encode, encodingToLazyByteString)
 import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.IntMap qualified as IntMap
@@ -350,7 +350,11 @@ spec =
               reading :: Get a -> Maybe a
               reading g = if i < 0 then Nothing else eitherToMaybe (runGet g (B.drop i bs))
            in (word32LEAt i bs, word32BEAt i bs, word64LEAt i bs, word64BEAt i bs)
-                === (reading (getLE @Word32), reading (getBE @Word32), reading (getLE @Word64), reading (getBE @Word64))
+                === ( reading (getLE @Word32),
+                      reading (getBE @Word32),
+                      reading (getLE @Word64),
+                      reading (getBE @Word64)
+                    )
       prop "hash256FromBytes, hash256FromShort and hash160FromBytes read exactly the bytes of a hash, as get does" $
         forAll (choose (0, 40) >>= \n -> B.pack <$> vector n) $ \bs ->
           (hash256FromBytes bs, hash256FromShort (SBS.toShort bs), hash160FromBytes bs)

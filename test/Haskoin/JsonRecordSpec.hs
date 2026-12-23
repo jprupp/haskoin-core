@@ -38,8 +38,6 @@
 module Haskoin.JsonRecordSpec (spec) where
 
 import Control.Monad (forM_, unless, when, (<=<))
-import Data.Bytewise.Json qualified as A
-import Data.Bytewise.Json (parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -47,6 +45,8 @@ import Data.ByteString.Builder qualified as BB
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import Data.Bytewise (Serial)
+import Data.Bytewise.Json (parseEither)
+import Data.Bytewise.Json qualified as A
 import Data.Char (isAsciiLower)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (maximumBy, nub, sort)
@@ -832,7 +832,8 @@ largeValues = do
       forM_ ["g", "\\u0067", "\195\169", "\\n"] $ \digit ->
         resultOf blockOfNode (with digit i) `shouldBe` Left "getblock: not hexadecimal"
   it "a mempool of 5,000 transactions is read" $ do
-    let ids = [plainHex (B.replicate 30 0xab <> B.pack [fromIntegral (n `div` 256), fromIntegral n]) | n <- [1 .. 5000 :: Int]]
+    let numbered n = B.replicate 30 0xab <> B.pack [fromIntegral (n `div` 256), fromIntegral n]
+        ids = [plainHex (numbered n) | n <- [1 .. 5000 :: Int]]
         quoted = ["\"" <> txid <> "\"" | txid <- ids]
     (map encodeJson <$> resultOf getRawMempool ("[" <> B.intercalate "," quoted <> "]")) `isTheValue` quoted
   where
@@ -845,7 +846,8 @@ largeValues = do
     requestOf name param =
       "{\"jsonrpc\":\"1.0\",\"id\":0,\"method\":\"" <> name <> "\",\"params\":[" <> param <> "]}"
     manySizes :: Int -> WitnessData -> Tx n
-    manySizes n witness = Tx 2 [bareInput, bareInput] [TxOut (Satoshi (fromIntegral n)) (varied n)] witness (LockTime 0)
+    manySizes n witness =
+      Tx 2 [bareInput, bareInput] [TxOut (Satoshi (fromIntegral n)) (varied n)] witness (LockTime 0)
     blockOfParts :: forall n. (KnownChain n) => [Tx n] -> Expectation
     blockOfParts txs = do
       let json =
