@@ -14,7 +14,7 @@ extra-deps:
   - git: https://github.com/jprupp/testbed
     commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
   - git: https://github.com/jprupp/warpy
-    commit: 0dfbc10899ad6884e1e70491992b52b2311b96f7
+    commit: 15ecb083118b9790886889243e4362f61a59fd8d
 nix:
   packages:
     - secp256k1

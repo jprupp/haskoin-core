@@ -24,7 +24,7 @@
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/0dfbc10899ad6884e1e70491992b52b2311b96f7";
+      url = "github:jprupp/warpy/15ecb083118b9790886889243e4362f61a59fd8d";
       flake = false;
     };
     # LOCAL: the serializer, from its local repository until it is on GitHub
