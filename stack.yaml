@@ -5,16 +5,16 @@ extra-deps:
   # with its Hackage version when it is released, and the git inputs of
   # flake.nix likewise.
   # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
-  - git: file:///home/jprupp/.cache/haskoin-work/bytewise-core-pin
-    commit: b2393f54cc2d92a7cf853f73cbd759fa99cab858 # bytewise
+  - git: https://github.com/jprupp/bytewise
+    commit: fe45fa16a74f89222ec010f3986bed4ff486966f
   - git: https://github.com/jprupp/murmur3
     commit: da9625037629036d5673f15426356dda23fb75a1
   - git: https://github.com/jprupp/secp256k1-haskell
     commit: d6d745585d3fd6656b06782eefde4122a318f812
   - git: https://github.com/jprupp/testbed
     commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
-  - git: file:///home/jprupp/.cache/haskoin-work/warpy-json
-    commit: 1275aca7deab76010a8c836c942841052775df29 # warpy
+  - git: https://github.com/jprupp/warpy
+    commit: 0dfbc10899ad6884e1e70491992b52b2311b96f7
 nix:
   packages:
     - secp256k1
