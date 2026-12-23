@@ -11,7 +11,7 @@ module Haskoin.ScriptSpec (spec) where
 import Chains
 import Control.Exception (evaluate)
 import Control.Monad
-import Data.Bytewise.Json as A (FromJSON (..), Value (..), encode, withArray, decode, parseMaybe)
+import Data.Bytewise.Json as A (FromJSON (..), Parser, ToJSON (..), Value (..), encode, withArray, decode, parseMaybe)
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
@@ -1172,10 +1172,10 @@ scriptSpec net =
     it "verifies the 45 standard-template vectors selected from script_tests.json of Bitcoin Core" $ do
       xs <- readTestFile "script_tests.json" :: IO [A.Value]
       let vectorsA =
-            mapMaybe (A.decode . A.encode) xs ::
+            mapMaybe (A.parseMaybe fiveOf) xs ::
               [(String, String, String, String, String)]
           vectorsB =
-            mapMaybe (A.decode . A.encode) xs ::
+            mapMaybe (A.parseMaybe sixOf) xs ::
               [([Word64], String, String, String, String, String)]
           vectors =
             map (\(a, b, c, d, e) -> ([0], a, b, c, d, e)) vectorsA
@@ -1221,7 +1221,7 @@ forkIdScriptSpec net =
     it "can verify scripts from forkid_script_tests.json file" $ do
       xs <- readTestFile "forkid_script_tests.json" :: IO [A.Value]
       let vectors =
-            mapMaybe (A.decode . A.encode) xs ::
+            mapMaybe (A.parseMaybe sixOf) xs ::
               [ ( [Word64],
                   String,
                   String,
@@ -1329,7 +1329,7 @@ txSigHashSpec net =
     it "can produce valid sighashes from sighash.json test vectors" $ do
       xs <- readTestFile "sighash.json" :: IO [A.Value]
       let vectors =
-            mapMaybe (A.decode . A.encode) xs ::
+            mapMaybe (A.parseMaybe fiveOf) xs ::
               [ ( String,
                   String,
                   Int,
@@ -1411,7 +1411,7 @@ txSigHashForkIdSpec net =
     it "computes the thirteen BIP 143 digests of forkid_sighash.json" $ do
       xs <- readTestFile "forkid_sighash.json" :: IO [A.Value]
       let vectors =
-            mapMaybe (A.decode . A.encode) xs ::
+            mapMaybe (A.parseMaybe sixOf) xs ::
               [ ( String,
                   String,
                   Int,
@@ -1560,3 +1560,29 @@ encodeScriptVector =
 -- | A read that fails with a message that holds the text given.
 failsWith :: Text -> Either String a -> Bool
 failsWith needle = either (T.isInfixOf needle . T.pack) (const False)
+
+-- | The vectors of the files are lists of values of different types
+fiveOf ::
+  (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e) =>
+  A.Value ->
+  A.Parser (a, b, c, d, e)
+fiveOf v =
+  parseJSON v >>= \vs -> case vs of
+    [a, b, c, d, e] ->
+      (,,,,)
+        <$> parseJSON a
+        <*> parseJSON b
+        <*> parseJSON c
+        <*> parseJSON d
+        <*> parseJSON e
+    _ -> fail "not a list of five values"
+
+sixOf ::
+  (FromJSON a, FromJSON b, FromJSON c, FromJSON d, FromJSON e, FromJSON f) =>
+  A.Value ->
+  A.Parser (a, b, c, d, e, f)
+sixOf v =
+  parseJSON v >>= \vs -> case vs of
+    a : rest@[_, _, _, _, _] ->
+      (\x (b, c, d, e, f) -> (x, b, c, d, e, f)) <$> parseJSON a <*> fiveOf (A.Array rest)
+    _ -> fail "not a list of six values"
