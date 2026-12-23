@@ -3,18 +3,18 @@
     "bytewise": {
       "flake": false,
       "locked": {
-        "lastModified": 1797977779,
-        "narHash": "sha256-1lSJmI7HpbU1JhZO7m3V1BvMb4alX9b5Na4A9RqHpXA=",
-        "owner": "jprupp",
-        "repo": "bytewise",
-        "rev": "23be95351e6ea19a3ef651266c88c7c7e7a04fe8",
-        "type": "github"
+        "lastModified": 1798047612,
+        "narHash": "sha256-YHO8rNZddbXOmaOHqIV1EqrSm+Xfo27ttFuvS0zMjis=",
+        "ref": "HEAD",
+        "rev": "9fbadf6addd6282b54f220183923e9cd84a9ce2b",
+        "revCount": 11,
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/bytewise-core-pin"
       },
       "original": {
-        "owner": "jprupp",
-        "repo": "bytewise",
-        "rev": "23be95351e6ea19a3ef651266c88c7c7e7a04fe8",
-        "type": "github"
+        "rev": "9fbadf6addd6282b54f220183923e9cd84a9ce2b",
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/bytewise-core-pin"
       }
     },
     "murmur3": {
@@ -113,18 +113,18 @@
     "warpy": {
       "flake": false,
       "locked": {
-        "lastModified": 1797899752,
-        "narHash": "sha256-VM0ycMCND4rldso71aWT9uXwSD76Qrg3QqQ7OsIN6pM=",
-        "owner": "jprupp",
-        "repo": "warpy",
-        "rev": "90616846695bda9c532151e90fa6045dba3d91ca",
-        "type": "github"
+        "lastModified": 1798047747,
+        "narHash": "sha256-JqfOuKDYEG+UXTix8asErA1X2tM3N2kOzhnmbsJQUnI=",
+        "ref": "refs/heads/no-aeson",
+        "rev": "889df3e5b4efcde46ac21471c80c220bd0fe170c",
+        "revCount": 95,
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/warpy-json"
       },
       "original": {
-        "owner": "jprupp",
-        "repo": "warpy",
-        "rev": "90616846695bda9c532151e90fa6045dba3d91ca",
-        "type": "github"
+        "rev": "889df3e5b4efcde46ac21471c80c220bd0fe170c",
+        "type": "git",
+        "url": "file:///home/jprupp/.cache/haskoin-work/warpy-json"
       }
     }
   },

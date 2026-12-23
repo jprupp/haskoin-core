@@ -24,12 +24,12 @@
       flake = false;
     };
     warpy = {
-      url = "github:jprupp/warpy/90616846695bda9c532151e90fa6045dba3d91ca";
+      url = "git+file:///home/jprupp/.cache/haskoin-work/warpy-json?rev=889df3e5b4efcde46ac21471c80c220bd0fe170c";
       flake = false;
     };
     # LOCAL: the serializer, from its local repository until it is on GitHub
     bytewise = {
-      url = "github:jprupp/bytewise/23be95351e6ea19a3ef651266c88c7c7e7a04fe8";
+      url = "git+file:///home/jprupp/.cache/haskoin-work/bytewise-core-pin?rev=9fbadf6addd6282b54f220183923e9cd84a9ce2b";
       flake = false;
     };
     # the test suite only
