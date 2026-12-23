@@ -1,0 +1,253 @@
+# The JSON that the package writes: the type, the name of the value, the JSON.
+# Written by test/Haskoin/JsonRecordSpec.hs, which holds the values and says how.
+Address btc	public key hash	"1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
+Address btc	script hash	"3CNHUhP3uyB9EUtRLsmvFUmvGdjGdkTxJw"
+Address btc	witness public key hash	"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+Address btc	witness script hash	"bc1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0szrtjt7"
+Address btc	witness version 1	"bc1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sg5tmnz"
+Address btc	witness version 16, 2 bytes	"bc1sw50qgdz25j"
+Address btc	witness version 2, 40 bytes	"bc1zllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllqchf90"
+Address btcTest	public key hash	"mrCDrCybB6J1vRfbwM5hemdJz73FwDBC8r"
+Address btcTest	script hash	"2N3vVYSK5XRgVSGWy21PnsRmBUywSQNdCsf"
+Address btcTest	witness public key hash	"tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+Address btcTest	witness script hash	"tb1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0s4taa33"
+Address btcTest	witness version 1	"tb1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0slua5fd"
+Address btcTest	witness version 16, 2 bytes	"tb1sw50qadvs0e"
+Address btcTest	witness version 2, 40 bytes	"tb1zlllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllldzjvd8"
+Address btcTest4	public key hash	"mrCDrCybB6J1vRfbwM5hemdJz73FwDBC8r"
+Address btcTest4	script hash	"2N3vVYSK5XRgVSGWy21PnsRmBUywSQNdCsf"
+Address btcTest4	witness public key hash	"tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+Address btcTest4	witness script hash	"tb1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0s4taa33"
+Address btcTest4	witness version 1	"tb1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0slua5fd"
+Address btcTest4	witness version 16, 2 bytes	"tb1sw50qadvs0e"
+Address btcTest4	witness version 2, 40 bytes	"tb1zlllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllldzjvd8"
+Address btcRegTest	public key hash	"mrCDrCybB6J1vRfbwM5hemdJz73FwDBC8r"
+Address btcRegTest	script hash	"2N3vVYSK5XRgVSGWy21PnsRmBUywSQNdCsf"
+Address btcRegTest	witness public key hash	"bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080"
+Address btcRegTest	witness script hash	"bcrt1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0scjhmyt"
+Address btcRegTest	witness version 1	"bcrt1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sj9hjuh"
+Address btcRegTest	witness version 16, 2 bytes	"bcrt1sw50qt2uwha"
+Address btcRegTest	witness version 2, 40 bytes	"bcrt1zllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllygmkt3"
+Address bch	public key hash	"bitcoincash:qp63uahgrxged4z5jswyt5dn5v3lzsem6cy4spdc2h"
+Address bch	script hash	"bitcoincash:pp63uahgrxged4z5jswyt5dn5v3lzsem6cnsdw2m32"
+Address bch	script hash of 32 bytes	"bitcoincash:pvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7h2c7ctj5"
+Address bch	public key hash with tokens	"bitcoincash:zrlllllllllllllllllllllllllllllllunwdl3u73"
+Address bch	script hash of 32 bytes with tokens	"bitcoincash:rvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p79eylp2tl"
+Address bch	type 15, 64 bytes	"bitcoincash:0uqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lyvhxk4um"
+Address bchTest3	public key hash	"bchtest:qp63uahgrxged4z5jswyt5dn5v3lzsem6cq85x00dt"
+Address bchTest3	script hash	"bchtest:pp63uahgrxged4z5jswyt5dn5v3lzsem6chzffgvkk"
+Address bchTest3	script hash of 32 bytes	"bchtest:pvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p75dfqqc8x"
+Address bchTest3	public key hash with tokens	"bchtest:zrllllllllllllllllllllllllllllllluhufcnted"
+Address bchTest3	script hash of 32 bytes with tokens	"bchtest:rvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7x74pee7d"
+Address bchTest3	type 15, 64 bytes	"bchtest:0uqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lcw0myzmk"
+Address bchTest4	public key hash	"bchtest:qp63uahgrxged4z5jswyt5dn5v3lzsem6cq85x00dt"
+Address bchTest4	script hash	"bchtest:pp63uahgrxged4z5jswyt5dn5v3lzsem6chzffgvkk"
+Address bchTest4	script hash of 32 bytes	"bchtest:pvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p75dfqqc8x"
+Address bchTest4	public key hash with tokens	"bchtest:zrllllllllllllllllllllllllllllllluhufcnted"
+Address bchTest4	script hash of 32 bytes with tokens	"bchtest:rvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7x74pee7d"
+Address bchTest4	type 15, 64 bytes	"bchtest:0uqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lcw0myzmk"
+Address bchChip	public key hash	"bchtest:qp63uahgrxged4z5jswyt5dn5v3lzsem6cq85x00dt"
+Address bchChip	script hash	"bchtest:pp63uahgrxged4z5jswyt5dn5v3lzsem6chzffgvkk"
+Address bchChip	script hash of 32 bytes	"bchtest:pvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p75dfqqc8x"
+Address bchChip	public key hash with tokens	"bchtest:zrllllllllllllllllllllllllllllllluhufcnted"
+Address bchChip	script hash of 32 bytes with tokens	"bchtest:rvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7x74pee7d"
+Address bchChip	type 15, 64 bytes	"bchtest:0uqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lcw0myzmk"
+Address bchRegTest	public key hash	"bchreg:qp63uahgrxged4z5jswyt5dn5v3lzsem6c6mz8vuwd"
+Address bchRegTest	script hash	"bchreg:pp63uahgrxged4z5jswyt5dn5v3lzsem6cd7lgtl4s"
+Address bchRegTest	script hash of 32 bytes	"bchreg:pvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7p8m280sw"
+Address bchRegTest	public key hash with tokens	"bchreg:zrllllllllllllllllllllllllllllllludqlesc6t"
+Address bchRegTest	script hash of 32 bytes with tokens	"bchreg:rvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7n58t7wf9"
+Address bchRegTest	type 15, 64 bytes	"bchreg:0uqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lnxa5cc4w"
+addrJson btc	public key hash	"1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
+addrJson btc	script hash	"3CNHUhP3uyB9EUtRLsmvFUmvGdjGdkTxJw"
+addrJson btc	witness public key hash	"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+addrJson btc	witness script hash	"bc1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0szrtjt7"
+addrJson btc	witness version 1	"bc1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sg5tmnz"
+addrJson btc	witness version 16, 2 bytes	"bc1sw50qgdz25j"
+addrJson btc	witness version 2, 40 bytes	"bc1zllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllqchf90"
+addrJson bch	public key hash	"bitcoincash:qp63uahgrxged4z5jswyt5dn5v3lzsem6cy4spdc2h"
+addrJson bch	script hash	"bitcoincash:pp63uahgrxged4z5jswyt5dn5v3lzsem6cnsdw2m32"
+addrJson bch	script hash of 32 bytes	"bitcoincash:pvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7h2c7ctj5"
+addrJson bch	public key hash with tokens	"bitcoincash:zrlllllllllllllllllllllllllllllllunwdl3u73"
+addrJson bch	script hash of 32 bytes with tokens	"bitcoincash:rvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p79eylp2tl"
+addrJson bch	type 15, 64 bytes	"bitcoincash:0uqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lyvhxk4um"
+addrJsonBytes btc	public key hash	"1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
+addrJsonBytes btc	script hash	"3CNHUhP3uyB9EUtRLsmvFUmvGdjGdkTxJw"
+addrJsonBytes btc	witness public key hash	"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+addrJsonBytes btc	witness script hash	"bc1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0szrtjt7"
+addrJsonBytes btc	witness version 1	"bc1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sg5tmnz"
+addrJsonBytes btc	witness version 16, 2 bytes	"bc1sw50qgdz25j"
+addrJsonBytes btc	witness version 2, 40 bytes	"bc1zllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllqchf90"
+addrJsonBytes bch	public key hash	"bitcoincash:qp63uahgrxged4z5jswyt5dn5v3lzsem6cy4spdc2h"
+addrJsonBytes bch	script hash	"bitcoincash:pp63uahgrxged4z5jswyt5dn5v3lzsem6cnsdw2m32"
+addrJsonBytes bch	script hash of 32 bytes	"bitcoincash:pvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7h2c7ctj5"
+addrJsonBytes bch	public key hash with tokens	"bitcoincash:zrlllllllllllllllllllllllllllllllunwdl3u73"
+addrJsonBytes bch	script hash of 32 bytes with tokens	"bitcoincash:rvqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p79eylp2tl"
+addrJsonBytes bch	type 15, 64 bytes	"bitcoincash:0uqqzqsrqszsvpcgpy9qkrqdpc83qygjzv2p29shrqv35xcur50p7gppyg3jgffxyu5zj23t9skjutesxyerxdp4xcmnswf68v7r603lyvhxk4um"
+Sig	short r and s	"3006020101020101"
+Sig	high r	"3045022100f9b1f2b1a6b1b4f7d1b1f2b1a6b1b4f7d1b1f2b1a6b1b4f7d1b1f2b1a6b1b4f702206c82f244d04ac0a48024fb9cc246b66e58598acf206139bdb7b75a2941a2b1e4"
+Fingerprint	zero	"00000000"
+Fingerprint	leading zero	"0a1b2c3d"
+Fingerprint	largest	"ffffffff"
+PublicKey	compressed	"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+PublicKey	compressed, odd	"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+PublicKey	uncompressed	"0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+XOnlyPubKey	even	"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+XOnlyPubKey	odd	"c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+Script	empty	""
+Script	each push	"0001aa4c01bb4d0100cc4e01000000dd60ac"
+Script	300 bytes	"616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+ScriptOutput	public key	"210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ac"
+ScriptOutput	public key hash	"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"
+ScriptOutput	1 of 1	"51210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179851ae"
+ScriptOutput	2 of 3	"52210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817982102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5410479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b853ae"
+ScriptOutput	script hash	"a914751e76e8199196d454941c45d1b3a323f1433bd687"
+ScriptOutput	witness public key hash	"0014751e76e8199196d454941c45d1b3a323f1433bd6"
+ScriptOutput	witness script hash	"0020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+ScriptOutput	witness version 1	"5120000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+ScriptOutput	witness version 16	"6002751e"
+ScriptOutput	script hash of 32 bytes	"aa20000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f87"
+ScriptOutput	no data	"6a"
+ScriptOutput	data	"6a00510568656c6c6f4c505a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+SigHash	zero	0
+SigHash	all with the fork id	65
+SigHash	largest	4294967295
+TokenCapability	none	"none"
+TokenCapability	mutable	"mutable"
+TokenCapability	minting	"minting"
+NFToken	no commitment	{"capability":"none","commitment":""}
+NFToken	minting	{"capability":"minting","commitment":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627"}
+TokenData	fungible	{"category":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","amount":"1000"}
+TokenData	fungible, largest amount	{"category":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","amount":"9223372036854775807"}
+TokenData	not fungible	{"category":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","amount":"0","nft":{"capability":"none","commitment":""}}
+TokenData	both	{"category":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","amount":"1","nft":{"capability":"mutable","commitment":"00ff"}}
+TokenData	not valid: no tokens	{"category":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","amount":"0"}
+TokenData	not valid: an amount above the largest	{"category":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","amount":"18446744073709551615"}
+TxHash	genesis	"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
+TxHash	zero	"0000000000000000000000000000000000000000000000000000000000000000"
+WTxHash	bytes 0 to 31	"1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100"
+Satoshi	zero	0
+Satoshi	above 2^53	9007199254740993
+Satoshi	largest	18446744073709551615
+LockTime	zero	0
+LockTime	largest	4294967295
+Sequence	zero	0
+Sequence	largest	4294967295
+OutPoint	first	{"txid":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","index":0}
+OutPoint	of a coinbase	{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295}
+TxIn	no script	{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}
+TxIn	script	{"prevoutput":{"txid":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","index":1},"inputscript":"00ff7f","sequence":0}
+TxOut	no script	{"value":0,"outputscript":""}
+TxOut	script	{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}
+TxOut	largest value	{"value":18446744073709551615,"outputscript":"6a"}
+Tx btc	empty	{"version":0,"inputs":[],"outputs":[],"witnessdata":[],"locktime":0}
+Tx btc	largest numbers	{"version":4294967295,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":18446744073709551615,"outputscript":""}],"witnessdata":[],"locktime":4294967295}
+Tx btc	a list of empty witnesses	{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[],"locktime":0}
+Tx btc	witness	{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[["","01","ff00"],[]],"locktime":500000000}
+Tx btc	a witness for the first of two inputs	{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[["01"],[]],"locktime":0}
+Tx btc	a witness more than the inputs	{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[["01"]],"locktime":0}
+Tx btc	40 inputs and outputs	{"version":1,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":1,"outputscript":"51"},{"value":2,"outputscript":"51"},{"value":3,"outputscript":"51"},{"value":4,"outputscript":"51"},{"value":5,"outputscript":"51"},{"value":6,"outputscript":"51"},{"value":7,"outputscript":"51"},{"value":8,"outputscript":"51"},{"value":9,"outputscript":"51"},{"value":10,"outputscript":"51"},{"value":11,"outputscript":"51"},{"value":12,"outputscript":"51"},{"value":13,"outputscript":"51"},{"value":14,"outputscript":"51"},{"value":15,"outputscript":"51"},{"value":16,"outputscript":"51"},{"value":17,"outputscript":"51"},{"value":18,"outputscript":"51"},{"value":19,"outputscript":"51"},{"value":20,"outputscript":"51"},{"value":21,"outputscript":"51"},{"value":22,"outputscript":"51"},{"value":23,"outputscript":"51"},{"value":24,"outputscript":"51"},{"value":25,"outputscript":"51"},{"value":26,"outputscript":"51"},{"value":27,"outputscript":"51"},{"value":28,"outputscript":"51"},{"value":29,"outputscript":"51"},{"value":30,"outputscript":"51"},{"value":31,"outputscript":"51"},{"value":32,"outputscript":"51"},{"value":33,"outputscript":"51"},{"value":34,"outputscript":"51"},{"value":35,"outputscript":"51"},{"value":36,"outputscript":"51"},{"value":37,"outputscript":"51"},{"value":38,"outputscript":"51"},{"value":39,"outputscript":"51"},{"value":40,"outputscript":"51"}],"witnessdata":[],"locktime":0}
+Tx bch	empty	{"version":0,"inputs":[],"outputs":[],"witnessdata":[],"locktime":0}
+Tx bch	largest numbers	{"version":4294967295,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":18446744073709551615,"outputscript":""}],"witnessdata":[],"locktime":4294967295}
+Tx bch	a list of empty witnesses	{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[],"locktime":0}
+BlockHash	genesis	"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+BlockHeader	genesis	{"version":1,"prevblock":"0000000000000000000000000000000000000000000000000000000000000000","merkleroot":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","timestamp":1231006505,"bits":486604799,"nonce":2083236893}
+BlockHeader	largest	{"version":4294967295,"prevblock":"1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100","merkleroot":"1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100","timestamp":4294967295,"bits":4294967295,"nonce":4294967295}
+Block btc	no transactions	{"header":{"version":1,"prevblock":"0000000000000000000000000000000000000000000000000000000000000000","merkleroot":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","timestamp":1231006505,"bits":486604799,"nonce":2083236893},"transactions":[]}
+Block btc	each transaction	{"header":{"version":4294967295,"prevblock":"1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100","merkleroot":"1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100","timestamp":4294967295,"bits":4294967295,"nonce":4294967295},"transactions":[{"version":0,"inputs":[],"outputs":[],"witnessdata":[],"locktime":0},{"version":4294967295,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":18446744073709551615,"outputscript":""}],"witnessdata":[],"locktime":4294967295},{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[],"locktime":0},{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[["","01","ff00"],[]],"locktime":500000000},{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[["01"],[]],"locktime":0},{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[["01"]],"locktime":0}]}
+Block bch	no transactions	{"header":{"version":1,"prevblock":"0000000000000000000000000000000000000000000000000000000000000000","merkleroot":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","timestamp":1231006505,"bits":486604799,"nonce":2083236893},"transactions":[]}
+Block bch	each transaction	{"header":{"version":4294967295,"prevblock":"1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100","merkleroot":"1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100","timestamp":4294967295,"bits":4294967295,"nonce":4294967295},"transactions":[{"version":0,"inputs":[],"outputs":[],"witnessdata":[],"locktime":0},{"version":4294967295,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":18446744073709551615,"outputscript":""}],"witnessdata":[],"locktime":4294967295},{"version":2,"inputs":[{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295},{"prevoutput":{"txid":"0000000000000000000000000000000000000000000000000000000000000000","index":4294967295},"inputscript":"","sequence":4294967295}],"outputs":[{"value":5000000000,"outputscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"}],"witnessdata":[],"locktime":0}]}
+SigInput	no tokens, no redeem script	{"pkscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac","value":0,"tokens":null,"outpoint":{"txid":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","index":0},"sighash":1}
+SigInput	a redeem script	{"pkscript":"a914751e76e8199196d454941c45d1b3a323f1433bd687","value":18446744073709551615,"tokens":null,"outpoint":{"txid":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","index":0},"sighash":65,"redeem":"210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ac"}
+SigInput	tokens	{"pkscript":"76a914751e76e8199196d454941c45d1b3a323f1433bd688ac","value":1000,"tokens":{"category":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","amount":"1","nft":{"capability":"minting","commitment":"ab"}},"outpoint":{"txid":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b","index":0},"sighash":4294967295,"redeem":"6a"}
+DerivPath	empty	""
+DerivPath	mixed	"/44'/0'/0/2147483647"
+HardPath	empty	""
+HardPath	largest	"/44'/2147483647'"
+SoftPath	empty	""
+SoftPath	largest	"/0/2147483647"
+ParsedPath	private	"m/44'/0'/0/2147483647"
+ParsedPath	private, empty	"m"
+ParsedPath	public	"M/44'/0'/0/2147483647"
+ParsedPath	public, empty	"M"
+ParsedPath	no key	"/44'/0'/0/2147483647"
+ParsedPath	no key, empty	""
+PrivateKey btc	compressed	"KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
+PrivateKey btc	uncompressed	"5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf"
+PrivateKey btcTest4	compressed	"cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA"
+PrivateKey btcTest4	uncompressed	"91avARGdfge8E4tZfYLoxeJ5sGBdNJQH4kvjJoQFacbgwmaKkrx"
+PrivateKey bch	compressed	"KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
+PrivateKey bch	uncompressed	"5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf"
+PrivateKey bchRegTest	compressed	"cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA"
+PrivateKey bchRegTest	uncompressed	"91avARGdfge8E4tZfYLoxeJ5sGBdNJQH4kvjJoQFacbgwmaKkrx"
+XPrvKey btc	master	"xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+XPrvKey btc	child	"xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7"
+XPrvKey btcTest4	master	"tprv8ZgxMBicQKsPeDgjzdC36fs6bMjGApWDNLR9erAXMs5skhMv36j9MV5ecvfavji5khqjWaWSFhN3YcCUUdiKH6isR4Pwy3U5y5egddBr16m"
+XPrvKey btcTest4	child	"tprv8bxNLu25VazNnppTCP4fyhyCvBHcYtzE3wr3cwYeL4HA7yf6TLGEUdS4QC1vLT63TkjRssqJe4CvGNEC8DzW5AoPUw56D1Ayg6HY4oy8QZ9"
+XPrvKey bch	master	"xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+XPrvKey bch	child	"xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7"
+XPrvKey bchRegTest	master	"tprv8ZgxMBicQKsPeDgjzdC36fs6bMjGApWDNLR9erAXMs5skhMv36j9MV5ecvfavji5khqjWaWSFhN3YcCUUdiKH6isR4Pwy3U5y5egddBr16m"
+XPrvKey bchRegTest	child	"tprv8bxNLu25VazNnppTCP4fyhyCvBHcYtzE3wr3cwYeL4HA7yf6TLGEUdS4QC1vLT63TkjRssqJe4CvGNEC8DzW5AoPUw56D1Ayg6HY4oy8QZ9"
+XPubKey btc	master	"xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8"
+XPubKey btc	child	"xpub68Gmy5EdvgibQVfPdqkBBCHxA5htiqg55crXYuXoQRKfDBFA1WEjWgP6LHhwBZeNK1VTsfTFUHCdrfp1bgwQ9xv5ski8PX9rL2dZXvgGDnw"
+XPubKey btcTest4	master	"tpubD6NzVbkrYhZ4XgiXtGrdW5XDAPFCL9h7we1vwNCpn8tGbBcgfVYjXyhWo4E1xkh56hjod1RhGjxbaTLV3X4FyWuejifB9jusQ46QzG87VKp"
+XPubKey btcTest4	child	"tpubD8eQVK4Kdxg3gHrF62jGP7dKVCoYiEB8dFSpuTawkL5YxTus5j5pf83vaKnii4bc6v2NVEy81P2gYrJczYne3QNNwMTS53p5uzDyHvnw2jm"
+XPubKey bch	master	"xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8"
+XPubKey bch	child	"xpub68Gmy5EdvgibQVfPdqkBBCHxA5htiqg55crXYuXoQRKfDBFA1WEjWgP6LHhwBZeNK1VTsfTFUHCdrfp1bgwQ9xv5ski8PX9rL2dZXvgGDnw"
+XPubKey bchRegTest	master	"tpubD6NzVbkrYhZ4XgiXtGrdW5XDAPFCL9h7we1vwNCpn8tGbBcgfVYjXyhWo4E1xkh56hjod1RhGjxbaTLV3X4FyWuejifB9jusQ46QzG87VKp"
+XPubKey bchRegTest	child	"tpubD8eQVK4Kdxg3gHrF62jGP7dKVCoYiEB8dFSpuTawkL5YxTus5j5pf83vaKnii4bc6v2NVEy81P2gYrJczYne3QNNwMTS53p5uzDyHvnw2jm"
+TxSignature btc	empty	""
+TxSignature btc	short	"300602010102010101"
+TxSignature btc	long	"3045022100f9b1f2b1a6b1b4f7d1b1f2b1a6b1b4f7d1b1f2b1a6b1b4f7d1b1f2b1a6b1b4f702206c82f244d04ac0a48024fb9cc246b66e58598acf206139bdb7b75a2941a2b1e401"
+TxSignature bch	empty	""
+TxSignature bch	short	"300602010102010141"
+TxSignature bch	long	"3045022100f9b1f2b1a6b1b4f7d1b1f2b1a6b1b4f7d1b1f2b1a6b1b4f7d1b1f2b1a6b1b4f702206c82f244d04ac0a48024fb9cc246b66e58598acf206139bdb7b75a2941a2b1e441"
+request	getblockchaininfo	{"jsonrpc":"1.0","id":0,"method":"getblockchaininfo","params":[]}
+request	getbestblockhash	{"jsonrpc":"1.0","id":0,"method":"getbestblockhash","params":[]}
+request	getblockcount	{"jsonrpc":"1.0","id":0,"method":"getblockcount","params":[]}
+request	getblockhash, zero	{"jsonrpc":"1.0","id":0,"method":"getblockhash","params":[0]}
+request	getblockhash, largest	{"jsonrpc":"1.0","id":0,"method":"getblockhash","params":[4294967295]}
+request	getblockheader, raw	{"jsonrpc":"1.0","id":0,"method":"getblockheader","params":["000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",false]}
+request	getblockheader	{"jsonrpc":"1.0","id":0,"method":"getblockheader","params":["000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",true]}
+request	getblock	{"jsonrpc":"1.0","id":0,"method":"getblock","params":["000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",0]}
+request	gettxoutsetinfo, hash_serialized_3	{"jsonrpc":"1.0","id":0,"method":"gettxoutsetinfo","params":["hash_serialized_3"]}
+request	gettxoutsetinfo, muhash	{"jsonrpc":"1.0","id":0,"method":"gettxoutsetinfo","params":["muhash"]}
+request	gettxoutsetinfo, ecmh	{"jsonrpc":"1.0","id":0,"method":"gettxoutsetinfo","params":["ecmh"]}
+request	gettxoutsetinfo, none	{"jsonrpc":"1.0","id":0,"method":"gettxoutsetinfo","params":["none"]}
+request	getrawmempool	{"jsonrpc":"1.0","id":0,"method":"getrawmempool","params":[]}
+request	getrawmempool, sequence	{"jsonrpc":"1.0","id":0,"method":"getrawmempool","params":[false,true]}
+request	getmempoolentry	{"jsonrpc":"1.0","id":0,"method":"getmempoolentry","params":["4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"]}
+request	getrawtransaction	{"jsonrpc":"1.0","id":0,"method":"getrawtransaction","params":["4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"]}
+request	sendrawtransaction, btc	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["020000000001010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac01010100000000"]}
+request	sendrawtransaction, bch	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000"]}
+request	sendrawtransaction, high fees	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",true]}
+request	sendrawtransaction, no high fees	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",false]}
+request	sendrawtransaction, at most 0	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",0]}
+request	sendrawtransaction, at most 0.10	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",0.1]}
+request	sendrawtransaction, at most 0.00001500	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",1.5e-5]}
+request	sendrawtransaction, at most 0.00000001	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",1.0e-8]}
+request	sendrawtransaction, at most 0.000000001	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",1.0e-9]}
+request	sendrawtransaction, at most 1	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",1]}
+request	sendrawtransaction, at most 12.5	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",12.5]}
+request	sendrawtransaction, at most 1000	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",1000]}
+request	sendrawtransaction, at most 21000000	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",21000000]}
+request	sendrawtransaction, at most 20999999.97690000	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",2.09999999769e7]}
+request	sendrawtransaction, at most 1e22	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",10000000000000000000000]}
+request	sendrawtransaction, at most 1e400	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000]}
+request	sendrawtransaction, at most -0.5	{"jsonrpc":"1.0","id":0,"method":"sendrawtransaction","params":["01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac00000000",-0.5]}
+request	testmempoolaccept	{"jsonrpc":"1.0","id":0,"method":"testmempoolaccept","params":[["020000000001010000000000000000000000000000000000000000000000000000000000000000ffffffff00ffffffff0100f2052a010000001976a914751e76e8199196d454941c45d1b3a323f1433bd688ac01010100000000"]]}
+request	getnetworkinfo	{"jsonrpc":"1.0","id":0,"method":"getnetworkinfo","params":[]}
+request	getrpcinfo	{"jsonrpc":"1.0","id":0,"method":"getrpcinfo","params":[]}
+request	getzmqnotifications	{"jsonrpc":"1.0","id":0,"method":"getzmqnotifications","params":[]}
+request	uptime	{"jsonrpc":"1.0","id":0,"method":"uptime","params":[]}
+request	stop	{"jsonrpc":"1.0","id":0,"method":"stop","params":[]}
+request	a method of any name	{"jsonrpc":"1.0","id":0,"method":"\\"quoted\\" \\\\ / \7f\\t\\u0000\c3\a9\e2\82\ac\f0\9f\98\80","params":[]}
+request	texts	{"jsonrpc":"1.0","id":0,"method":"echo","params":["","a\\"b\\\\c/d","\\u0008\\u000c\\n\\r\\t\\u0000\\u001f\7f","<>&'\e2\80\a8\e2\80\a9"]}
+request	texts outside ASCII	{"jsonrpc":"1.0","id":0,"method":"echo","params":["\c3\a9\e2\82\ac\f0\9f\98\80\ef\bf\bf","\c3\a9\e2\82\ac\f0\9f\98\80"]}
+request	numbers	{"jsonrpc":"1.0","id":0,"method":"echo","params":[0,0,-1,1.0,1.5,1000,1.0e-7,0.1,123456789012345678901234567890]}
+request	large and small numbers	{"jsonrpc":"1.0","id":0,"method":"echo","params":[1000000000000000000000,10000000000000000000000,1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,-1.5e-400,18446744073709551615]}
+request	trees	{"jsonrpc":"1.0","id":0,"method":"echo","params":[null,true,false,[],{},[[],[1,[null]]],{"":0,"B":2,"a":{"c":"","d":[]},"b":1}]}
+request	300 numbers	{"jsonrpc":"1.0","id":0,"method":"echo","params":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,290,291,292,293,294,295,296,297,298,299,300]}
+request	batch	[{"jsonrpc":"1.0","id":0,"method":"getblockcount","params":[]},{"jsonrpc":"1.0","id":1,"method":"getblockhash","params":[7]}]
+request	batch of one	[{"jsonrpc":"1.0","id":0,"method":"uptime","params":[]}]
+request	batch of 12	[{"jsonrpc":"1.0","id":0,"method":"getblockhash","params":[100]},{"jsonrpc":"1.0","id":1,"method":"getblockhash","params":[101]},{"jsonrpc":"1.0","id":2,"method":"getblockhash","params":[102]},{"jsonrpc":"1.0","id":3,"method":"getblockhash","params":[103]},{"jsonrpc":"1.0","id":4,"method":"getblockhash","params":[104]},{"jsonrpc":"1.0","id":5,"method":"getblockhash","params":[105]},{"jsonrpc":"1.0","id":6,"method":"getblockhash","params":[106]},{"jsonrpc":"1.0","id":7,"method":"getblockhash","params":[107]},{"jsonrpc":"1.0","id":8,"method":"getblockhash","params":[108]},{"jsonrpc":"1.0","id":9,"method":"getblockhash","params":[109]},{"jsonrpc":"1.0","id":10,"method":"getblockhash","params":[110]},{"jsonrpc":"1.0","id":11,"method":"getblockhash","params":[111]}]

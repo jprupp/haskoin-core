@@ -57,6 +57,8 @@ extra-source-files:
     data/address_decode.txt
     data/address_text.txt
     data/bip39_wordlist.txt
+    data/json_read.txt
+    data/json_written.txt
     data/slip39_wordlist.txt
     data/bitcoind/bchn-getblockchaininfo.json
     data/bitcoind/bchn-getblockheader.json
@@ -244,6 +246,7 @@ test-suite spec
       Haskoin.Crypto.Keys.Slip39Spec
       Haskoin.Crypto.KeysSpec
       Haskoin.Crypto.SignatureSpec
+      Haskoin.JsonRecordSpec
       Haskoin.Network.TicksSpec
       Haskoin.NetworkSpec
       Haskoin.Script.CashTokenSpec
