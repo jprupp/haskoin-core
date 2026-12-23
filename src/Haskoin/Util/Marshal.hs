@@ -112,13 +112,13 @@ decodeSerial = runGet $ do
 
 -- | A JSON encoding that needs a parameter, the network in every instance of
 -- this library: a private key is its WIF text, an extended key the Base58 of
--- its version bytes. It is 'ToJSON' and 'FromJSON' with that parameter
+-- its version bytes. It is @ToJSON@ and @FromJSON@ with that parameter
 -- added; the ordinary classes cannot be given these types, as an instance
 -- has nowhere to take the network from.
 --
 -- 'marshalEncoding' cannot fail, so a type that has no JSON form on some
 -- network does not belong here. An address has no instance: its type holds
--- its network, so it has plain 'ToJSON' and 'FromJSON' instances.
+-- its network, so it has plain @ToJSON@ and @FromJSON@ instances.
 class MarshalJSON s a where
   -- | The JSON encoding of a value for the parameter given. The JSON is
   -- written once, here; there is no separate 'Value' writer.
