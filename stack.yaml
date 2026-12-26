@@ -1,20 +1,20 @@
-resolver: nightly-2026-12-18
+resolver: nightly-2026-12-26
 extra-deps:
   # TEMPORARY: the owner's libraries at their master commits, which carry
   # changes not yet on Hackage under the same version numbers. Replace each
   # with its Hackage version when it is released, and the git inputs of
   # flake.nix likewise.
-  # TEMPORARY: bytewise, from its branch first-release until it is on Hackage.
+  # TEMPORARY: bytewise, from its master until it is on Hackage.
   - git: https://github.com/jprupp/bytewise
-    commit: fe45fa16a74f89222ec010f3986bed4ff486966f
+    commit: cd07ecdc6c05714a00aa9627bf8fa719561c0c48
   - git: https://github.com/jprupp/murmur3
-    commit: da9625037629036d5673f15426356dda23fb75a1
+    commit: 3efcd8219160793aa229c207e7e624809df1a8da
   - git: https://github.com/jprupp/secp256k1-haskell
-    commit: d6d745585d3fd6656b06782eefde4122a318f812
+    commit: 1a9ccad67f91fb8dd04171ad297a79c71558ad36
   - git: https://github.com/jprupp/testbed
-    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    commit: 90997e00be94abf22e39493ec875cdff1e096160
   - git: https://github.com/jprupp/warpy
-    commit: 037a8d709e2d33552dbf2177eae59708a44bea0a
+    commit: f689ee577f699272eba37474fb4be48b81acc625
 nix:
   packages:
     - secp256k1
