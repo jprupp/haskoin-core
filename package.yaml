@@ -50,6 +50,8 @@ library:
     # the files of a local node (Haskoin.Bitcoind.Local)
     - directory >= 1.3 && < 1.4
     - filepath >= 1.4 && < 1.6
+    # integerLog2, which base no longer exports without a warning
+    - ghc-bignum >= 1.3 && < 1.5
     - hashable >= 1.3.0.0 && < 1.6
     - hspec >= 2.7.1 && < 2.12
     - http-types >= 0.12 && < 0.13
