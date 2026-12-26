@@ -1,5 +1,10 @@
 # Instructions for Claude
 
+The rules shared by all Haskoin packages (build and test, documentation, line
+length, scripts) are in the `CLAUDE.md` of
+[jprupp/haskoin](https://github.com/jprupp/haskoin). Here is only what is
+particular to this package.
+
 ## How this file is kept
 
 This file is loaded into every session, so each line costs tokens every time.
@@ -12,84 +17,6 @@ and their index) and the working notes, and keeps them without asking:
   for the task, before you read the code.
 - **At the end of a task**, follow `claude-notes/README.md` to add, change or
   delete a note, and name each change in one line of your report.
-
-## Build and test
-
-- Build: `haskell-dev build`
-- All tests: `haskell-dev test`
-- One spec: `haskell-dev test Psbt` (a word of the module name;
-  `--match "/Haskoin.Block/merkle trees/"` narrows it)
-- Documentation: `haskell-dev docs`
-- `haskell-dev` is a script of [jprupp/tools](https://github.com/jprupp/tools),
-  shared with the other packages, and not a file of this repository. It must
-  be on the `PATH`. Its settings for this package are in `haskell-dev.toml`.
-  A change to the script itself is a change to jprupp/tools.
-- `stack build`, `stack test`, `stack haddock` and `stack bench` are the
-  release build. Do not mix them with `haskell-dev` in one session. With no
-  source changed, a switch builds nothing and keeps the objects of the other
-  flags; after a change, it compiles everything again.
-- A test passes or fails on events (a message, an MVar, a count of bytes), never
-  on time: no sleep, no elapsed-time bound. A `timeout` is only a backstop whose
-  expiry is a failure. Avoid `threadDelay`; where it is the honest tool (pacing,
-  simulated work), keep it with a one-line comment saying why.
-- `haskell-dev` builds without optimisation. Never time the library with it:
-  the benchmarks run with `stack bench`, as the README says.
-
-## Documentation
-
-A change is not finished until the documentation it affects is updated, in
-the same commit or pull request. Check each of these:
-
-- `README.md`: features, installation steps, examples, configuration,
-  tutorials, module overview and caveats. Code examples must still compile
-  against the new code, and version numbers in examples must name the current
-  release.
-- `CHANGELOG.md`: describe the change under the next version.
-- Haddock: for every new declaration, and for each module header and comment
-  the change made wrong.
-
-Documentation explains the purpose and spirit of the code, not only its
-behaviour: what problem a module, type or function solves, why it is designed
-this way, the trade-offs, when to use it and when not. Document the current
-design: no rejected alternatives and no history. Keep to the structure the
-README already has, and put new material in the section where a reader would
-look for it.
-
-Build the documentation with `haskell-dev docs`: it must show no warning
-about broken markup, and its final check of the comments must report nothing
-new. CI builds it too, with `stack haddock`, on Ubuntu 26.04 with its
-packaged libraries.
-
-If a change needs no documentation update, say so explicitly when you report
-the change, with the reason.
-
-## Line length
-
-Every line of code must be shorter than 120 columns: Haskell source, tests,
-`package.yaml`, CI workflows, scripts, and the code examples
-in the documentation. Break long expressions, signatures and import lists.
-Split a long string in the least cluttered way: `unwords [...]` or
-`unlines [...]` for prose, a string gap (`\` at the end of one line and the
-start of the next) for a single literal, `<>` only when neither reads better.
-Cut a long constant (hex vectors, keys, hashes, base64) into pieces of equal
-width that line up, joined with string gaps or `mconcat`. The only exceptions
-are lines a language or tool cannot split, such as `stack.yaml.lock` or a URL:
-keep them rare, with a comment why where the format allows one.
-
-List the lines of 120 columns or more with
-`git ls-files '*.hs' '*.yaml' '*.md' | xargs grep -n '.\{120,\}'`,
-and fix every one that is code and is not an exception.
-
-## Embedded scripts
-
-Put multi-line scripts in their own files whenever possible, rather than
-embedding them in other files: for example, move a long `run:` block of a
-GitHub Actions workflow into a script under `scripts/` and call it from the
-workflow. A script in its own file can be read, linted and run on its own.
-
-When a script has to stay embedded, lay it out to be read: one command per
-line, indentation that shows its structure, a comment for any step that is not
-obvious, and no long chains of commands joined with `&&` or `;` on one line.
 
 ## General
 
