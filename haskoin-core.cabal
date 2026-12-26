@@ -188,12 +188,12 @@ library
   c-sources:
       cbits/haskoin_sha256.c
   build-depends:
-      QuickCheck >=2.13.2 && <2.18
+      QuickCheck >=2.13.2 && <2.20
     , array >=0.5.4.0 && <0.6
     , base >=4.20 && <5
     , bytestring >=0.11 && <0.13
     , bytewise ==0.1.*
-    , containers >=0.6.2.1 && <0.8
+    , containers >=0.6.2.1 && <0.9
     , crypton >=1.0.0 && <2.4
     , deepseq >=1.4.4.0 && <1.6
     , directory ==1.3.*
@@ -266,11 +266,11 @@ test-suite spec
   ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded
   build-depends:
       HUnit >=1.6.0.0 && <1.7
-    , QuickCheck >=2.13.2 && <2.18
+    , QuickCheck >=2.13.2 && <2.20
     , base >=4.20 && <5
     , bytestring >=0.11 && <0.13
     , bytewise ==0.1.*
-    , containers >=0.6.2.1 && <0.8
+    , containers >=0.6.2.1 && <0.9
     , crypton >=1.0.0 && <2.4
     , deepseq >=1.4.4.0 && <1.6
     , directory ==1.3.*

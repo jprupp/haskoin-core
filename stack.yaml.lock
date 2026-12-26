@@ -5,52 +5,63 @@
 
 packages:
 - completed:
-    commit: 5161f0a8064edadef3e3b92b09c07f17c8e82345
+    commit: e518fdffb3053295a377c18b9ac3fce8ae4ff25d
+    git: https://github.com/jprupp/bytewise
+    name: bytewise
+    pantry-tree:
+      sha256: 437e7fc3dd56e749769d3a3d0001fb27c9f711319cb512bf5875d3df36535cab
+      size: 1145
+    version: 0.1.0
+  original:
+    commit: e518fdffb3053295a377c18b9ac3fce8ae4ff25d
+    git: https://github.com/jprupp/bytewise
+- completed:
+    commit: 3d74585a828e3591ceac3085e7be143c2b9950c7
     git: https://github.com/jprupp/murmur3
     name: murmur3
     pantry-tree:
-      sha256: fe14950c6ccbd5ac888b5cc970f8604feb7773e62b28b41cac03808d4f9dfc36
+      sha256: 04971074d6c9a84a93ff8e695995470f33e3402df4bf5c74a1b5e8d82b347a59
       size: 793
-    version: 1.0.7
+    version: 1.0.8
   original:
-    commit: 5161f0a8064edadef3e3b92b09c07f17c8e82345
+    commit: 3d74585a828e3591ceac3085e7be143c2b9950c7
     git: https://github.com/jprupp/murmur3
 - completed:
-    commit: 1396102c8603a5a74053636f8c0fd0df881cc385
+    commit: da72bd2700a07d8a3e2f3bf43ca09d993c97059f
     git: https://github.com/jprupp/secp256k1-haskell
     name: secp256k1-haskell
     pantry-tree:
-      sha256: 27e10a7c286a36b0c20331b6eae2522d736960161c6e3e1a5e3b68f7aab380df
+      sha256: 57c288d43c2d66d9d7f1d73c4fa1971fe0b66675f814087ebbc351c062b37790
       size: 2527
-    version: 3.2.0
+    version: 3.3.0
   original:
-    commit: 1396102c8603a5a74053636f8c0fd0df881cc385
+    commit: da72bd2700a07d8a3e2f3bf43ca09d993c97059f
     git: https://github.com/jprupp/secp256k1-haskell
 - completed:
-    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    commit: 72d4463689d405a73a798aadb05620a32197803d
     git: https://github.com/jprupp/testbed
     name: testbed
     pantry-tree:
-      sha256: b1169a423daca3c78e8341ba4089fd1f92af58f6e89ec27c88848fddcd448684
+      sha256: bfcaae03f3be048516fc9b1b17f1d6cef151606e4b3689bfdfa1fd716de3fbda
       size: 1937
     version: 0.3.1
   original:
-    commit: 365615f756d9a3f7bfa3cc22fd786b8ec8286429
+    commit: 72d4463689d405a73a798aadb05620a32197803d
     git: https://github.com/jprupp/testbed
 - completed:
-    commit: e7b95d6db6fe56f161f551eea2296ee61aa877d3
+    commit: 40e9c7b329ac0dc53554bead99d2dfa6b09ffff8
     git: https://github.com/jprupp/warpy
     name: warpy
     pantry-tree:
-      sha256: 027a365e57c3fa97148c26ce70786ad41e4d9c4b3550daffb933d113d3dc8b9c
-      size: 3254
-    version: 0.1.0
+      sha256: 9b8c4cd6fc55a3317d674ab552e12a3f12b086a9cb8c80a0d4dce0ce78a17345
+      size: 3452
+    version: 0.2.0
   original:
-    commit: e7b95d6db6fe56f161f551eea2296ee61aa877d3
+    commit: 40e9c7b329ac0dc53554bead99d2dfa6b09ffff8
     git: https://github.com/jprupp/warpy
 snapshots:
 - completed:
-    sha256: cf86d5a01ea6dca9f1d2350e5cfa944ab23a94e0b84fd02e6368861b24c42172
-    size: 850117
-    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/12/18.yaml
-  original: nightly-2026-12-18
+    sha256: 3bc8c23e8f97673eeee4bde6df07a2e7ab4afca00e4c75a653dff4194554a21c
+    size: 657607
+    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/12/26.yaml
+  original: nightly-2026-12-26
