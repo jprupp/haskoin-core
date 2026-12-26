@@ -5,18 +5,18 @@
 
 packages:
 - completed:
-    commit: e518fdffb3053295a377c18b9ac3fce8ae4ff25d
+    commit: cd07ecdc6c05714a00aa9627bf8fa719561c0c48
     git: https://github.com/jprupp/bytewise
     name: bytewise
     pantry-tree:
-      sha256: 437e7fc3dd56e749769d3a3d0001fb27c9f711319cb512bf5875d3df36535cab
+      sha256: 14659624331c4133e3a1c437c64a998be96d27ced32b47446226e005d4892b61
       size: 1145
     version: 0.1.0
   original:
-    commit: e518fdffb3053295a377c18b9ac3fce8ae4ff25d
+    commit: cd07ecdc6c05714a00aa9627bf8fa719561c0c48
     git: https://github.com/jprupp/bytewise
 - completed:
-    commit: 3d74585a828e3591ceac3085e7be143c2b9950c7
+    commit: 3efcd8219160793aa229c207e7e624809df1a8da
     git: https://github.com/jprupp/murmur3
     name: murmur3
     pantry-tree:
@@ -24,10 +24,10 @@ packages:
       size: 793
     version: 1.0.8
   original:
-    commit: 3d74585a828e3591ceac3085e7be143c2b9950c7
+    commit: 3efcd8219160793aa229c207e7e624809df1a8da
     git: https://github.com/jprupp/murmur3
 - completed:
-    commit: da72bd2700a07d8a3e2f3bf43ca09d993c97059f
+    commit: 1a9ccad67f91fb8dd04171ad297a79c71558ad36
     git: https://github.com/jprupp/secp256k1-haskell
     name: secp256k1-haskell
     pantry-tree:
@@ -35,10 +35,10 @@ packages:
       size: 2527
     version: 3.3.0
   original:
-    commit: da72bd2700a07d8a3e2f3bf43ca09d993c97059f
+    commit: 1a9ccad67f91fb8dd04171ad297a79c71558ad36
     git: https://github.com/jprupp/secp256k1-haskell
 - completed:
-    commit: 72d4463689d405a73a798aadb05620a32197803d
+    commit: 90997e00be94abf22e39493ec875cdff1e096160
     git: https://github.com/jprupp/testbed
     name: testbed
     pantry-tree:
@@ -46,18 +46,18 @@ packages:
       size: 1937
     version: 0.3.1
   original:
-    commit: 72d4463689d405a73a798aadb05620a32197803d
+    commit: 90997e00be94abf22e39493ec875cdff1e096160
     git: https://github.com/jprupp/testbed
 - completed:
-    commit: 40e9c7b329ac0dc53554bead99d2dfa6b09ffff8
+    commit: f689ee577f699272eba37474fb4be48b81acc625
     git: https://github.com/jprupp/warpy
     name: warpy
     pantry-tree:
-      sha256: 9b8c4cd6fc55a3317d674ab552e12a3f12b086a9cb8c80a0d4dce0ce78a17345
+      sha256: bdc51f467d4f18bf50daa35f41b5b4ec0b9961c4ff3a9338bfd917ffb5cc5b87
       size: 3452
     version: 0.2.0
   original:
-    commit: 40e9c7b329ac0dc53554bead99d2dfa6b09ffff8
+    commit: f689ee577f699272eba37474fb4be48b81acc625
     git: https://github.com/jprupp/warpy
 snapshots:
 - completed:
