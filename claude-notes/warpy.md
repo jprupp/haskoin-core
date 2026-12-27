@@ -6,7 +6,7 @@ the package haskoin-client.
 ## The dependency
 
 - jprupp/haskoin builds this package against warpy as it is in `repos/warpy`, beside this one: a change of both is
-  tried at once. Merge warpy's first, since CI builds with its newest `master`.
+  tried at once, and merged in one step.
 
 ## JSON-RPC (`Haskoin.Bitcoind.Rpc` on `Warpy.Rpc`)
 

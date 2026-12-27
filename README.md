@@ -1,6 +1,5 @@
 # Haskoin Core
 
-[![CI](https://github.com/jprupp/haskoin-core/actions/workflows/ci.yml/badge.svg)](https://github.com/jprupp/haskoin-core/actions/workflows/ci.yml)
 [![Hackage](https://img.shields.io/hackage/v/haskoin-core.svg)](https://hackage.haskell.org/package/haskoin-core)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/jprupp/haskoin-core/blob/master/LICENSE)
 
@@ -924,8 +923,8 @@ Pull requests are welcome.
   does this for every Haskell file in the repository.
 - Add tests for the behaviour you change.
 - Keep every line shorter than 120 characters, and add nothing to the
-  comment check of `haskell-dev docs`. CI checks both, on what a change
-  adds: `known-doc-problems.txt` lists the problems of the comments from
+  comment check of `haskell-dev docs`. `haskell-dev docs` checks both, on what a
+  change adds: `known-doc-problems.txt` lists the problems of the comments from
   before. When you fix one, take its line out of the file; the check says
   which ones are gone.
 - Describe the change under the next version in `CHANGELOG.md`. The file follows

@@ -86,7 +86,7 @@ Read a file before any work on what its line names.
 - A type and a constructor of the same name: write `t'Name'` in Haddock, or
   the check of `haskell-dev docs` counts it as ambiguous.
 - `haskell-dev docs` fails only on a problem that `known-doc-problems.txt`
-  does not list, and CI runs the same check. A problem it reports as gone is
+  does not list. A problem it reports as gone is
   fixed: take its line out of the file in the same change.
 - `haskell-dev` runs Cabal in the package's development shell of the flake of jprupp/haskoin, in
   `dist-haskell-dev-nix*`: a new module must be in git (`git add -N`) first.
@@ -98,8 +98,8 @@ Read a file before any work on what its line names.
   word: add `--match "/Haskoin.Script/"`.
 - `--match "/Module/name/"` runs nothing unless `name` is the whole name of
   a `describe`. Without slashes, a part of the name is enough.
-- The long-line check of the whole tree prints many old lines. CI
-  checks the added lines only: `check-long-lines master` (jprupp/tools) does
-  the same on commits, `git diff -U0 | grep '^+' | awk 'length > 120'` before.
+- The long-line check of the whole tree prints many old lines.
+  `haskell-dev test` and `haskell-dev docs` check the added lines only, as
+  `check-long-lines origin/master` (jprupp/tools) does alone.
 - Speed, allocation, a benchmark or a test of a cost: `claude-notes/performance.md`.
   Writing or running a spec: `claude-notes/tests.md`.
