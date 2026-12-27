@@ -1,12 +1,12 @@
 # Rules for the notes
 
 How Claude keeps the notes of this repository: the files of `claude-notes/`,
-their index under `## Feature notes` in `CLAUDE.md`, and the working notes,
-the last section of `CLAUDE.md`. Read this file at the end of a task, before
+their index under `## Feature notes` in `AGENTS.md`, and the working notes,
+the last section of `AGENTS.md`. Read this file at the end of a task, before
 you add, change or delete a note.
 
 The notes save the next session the research this session paid for.
-`CLAUDE.md` is loaded into every session, so each of its lines costs tokens
+`AGENTS.md` is loaded into every session, so each of its lines costs tokens
 every time; a file here costs tokens only in the sessions that work on its
 feature.
 

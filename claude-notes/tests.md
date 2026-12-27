@@ -2,7 +2,7 @@
 
 Writing and running a spec: what a comparison of transactions misses, the
 generators that sign, Bitcoin Core in the tests, slow specs and memory caps.
-The shared helpers are under `## Working notes` of `CLAUDE.md`; the identity
+The shared helpers are under `## Working notes` of `AGENTS.md`; the identity
 tests are in `test-helpers.md`.
 
 - `==` and `shouldBe` on a `Tx` do not see how the witness list is written
