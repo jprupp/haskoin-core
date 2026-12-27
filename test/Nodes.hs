@@ -16,7 +16,7 @@
 --
 -- * __Plain processes__, when @HASKOIN_TEST_BITCOIND@ and
 --   @HASKOIN_TEST_BCHN@ hold the full paths of the two programs, as the
---   check of the flake (@nix build .#checks.x86_64-linux.default@) and its
+--   check of the flake of jprupp\/haskoin (its check @haskoin-core@) and its
 --   development shell set them: the node runs in a private folder of its
 --   own ("Testbed.Process"), its RPC on a port of the loopback interface that
 --   the system hands out, its ZeroMQ on a Unix socket of the folder and on
@@ -24,7 +24,7 @@
 --   expect ('release').
 --
 -- * __Podman__, when neither is set, as from Stack: each node is a pod of
---   its own ("Testbed.Container") that runs the program of this package's flake,
+--   its own ("Testbed.Container") that runs the program of that flake,
 --   @packages.SYSTEM.bitcoind@ or @packages.SYSTEM.bitcoin-cash-node@,
 --   which Nix fetches once into a volume of Podman from the binary caches
 --   that the flake names, and never builds ('BuildsRefused'). Its RPC and
@@ -71,12 +71,12 @@ where
 
 import Control.Exception (Exception, bracket, evaluate, finally, throwIO)
 import Control.Monad (unless)
-import Data.Bytewise.Json (Value (..), eitherDecodeStrict, encode, object, parseMaybe, withObject, (.:), (.=))
 import Data.ByteArray.Encoding (Base (Base64), convertToBase)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as BL
+import Data.Bytewise.Json (Value (..), eitherDecodeStrict, encode, object, parseMaybe, withObject, (.:), (.=))
 import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -356,7 +356,7 @@ nodePod k flake conf options =
           endpoints = [Published "rpc" 18443, Published "zmqtcp" 28332, Native "zmq"]
         }
 
--- | The program of a node in this package's flake, which Nix may not build:
+-- | The program of a node in the flake of jprupp\/haskoin, which Nix may not build:
 -- the binary cache of the flake has it.
 nodeFlakeProgram :: NodeKind -> FilePath -> FlakeProgram
 nodeFlakeProgram k flake = (flakeProgram flake (packageAttribute attribute) "bin/bitcoind") {builds = BuildsRefused}

@@ -124,9 +124,10 @@ extra-deps:
 
 ### With Nix
 
-The repository has a flake. To use the package from another flake, add
-`inputs.haskoin-core.url = "github:jprupp/haskoin-core";` and take
-`haskoin-core.packages.${system}.default`. The flake names the project's binary cache,
+The flake of [jprupp/haskoin](https://github.com/jprupp/haskoin), which has every package of the project as a
+submodule, builds it. To use the package from another flake, add
+`inputs.haskoin.url = "git+https://github.com/jprupp/haskoin?submodules=1";` and take
+`haskoin.packages.${system}.haskoin-core`. The flake names the project's binary cache,
 `https://packages.haskoin.com/nix`; Nix uses it only for a user it trusts, or with `--accept-flake-config`.
 
 ## Quick start
@@ -833,18 +834,19 @@ test network before you use it on mainnet.
 
 ## Development
 
-Clone the repository, and `haskell-dev` from [jprupp/tools](https://github.com/jprupp/tools). `haskell-dev` is
-a script that builds, tests and checks the documentation in the Nix development shell of the flake
-(`nix develop`: GHC with every dependency, cabal-install and hpack). Put its folder on your `PATH`, for example in
-`~/.bashrc`:
+Clone [jprupp/haskoin](https://github.com/jprupp/haskoin), which has the `stack.yaml` and the Nix flake that build
+every package of the project, with this one as the submodule `repos/haskoin-core`, and `haskell-dev` from
+[jprupp/tools](https://github.com/jprupp/tools). `haskell-dev` is a script that builds, tests and checks the
+documentation in the package's development shell of the flake (GHC with every dependency, cabal-install and hpack).
+Put its folder on your `PATH`, for example in `~/.bashrc`:
 
 ```sh
-git clone https://github.com/jprupp/haskoin-core.git
+git clone --recurse-submodules https://github.com/jprupp/haskoin.git
 git clone https://github.com/jprupp/tools.git ~/Source/tools
 echo 'export PATH="$HOME/Source/tools:$PATH"' >> ~/.bashrc
 ```
 
-Then run it from the top folder of haskoin-core:
+Then run it in the folder `repos/haskoin-core`:
 
 ```sh
 haskell-dev test                                # build, then run all the tests
@@ -877,15 +879,17 @@ you, and is not kept in git: run `hpack` once to get it, for `cabal` or an edito
 
 ### Before a release
 
-`nix build` and `nix flake check` run the whole test suite, and so does Stack; they are for the
-code freeze before a release, with `haskell-dev` kept for the daily loop. Nix sees only the files that git
+Nix and Stack run the whole test suite too; they are for the code freeze before a release, with `haskell-dev` kept
+for the daily loop. Run them at the top of the clone of jprupp/haskoin. Nix sees only the files that git
 knows: `git add -N` a new file before a build.
 
 ```sh
-stack build                                         # build the library as released, with optimisation
-stack test                                          # run all the tests
-stack test --test-arguments='--match "Slip39"'      # run the tests of one module
-stack haddock --no-haddock-deps                     # build the API documentation
+stack build haskoin-core                                      # build the library as released, with optimisation
+stack test haskoin-core                                       # run all the tests
+stack test haskoin-core --test-arguments='--match "Slip39"'   # run the tests of one module
+stack haddock haskoin-core --no-haddock-deps                  # build the API documentation
+nix build '.?submodules=1#haskoin-core'                       # the library, with Nix
+nix build '.?submodules=1#checks.x86_64-linux.haskoin-core'   # the library, with its tests run in Nix's sandbox
 ```
 
 On NixOS, or with `stack --nix`, the `nix` section of `stack.yaml` provides libsecp256k1. Do not mix the two kinds of
@@ -899,11 +903,11 @@ They time the functions that a server calls for every input and output it shows.
 with `haskell-dev`, which builds without optimisation.
 
 ```sh
-stack bench                                                 # at -O1, as the package builds by default
-stack bench --ghc-options -O2                               # at -O2
-stack bench --benchmark-arguments '-p /All.serial/'         # one group
-stack bench --benchmark-arguments '--csv before.csv'        # keep the timings
-stack bench --benchmark-arguments '--baseline before.csv'   # compare with them
+stack bench haskoin-core                                                 # at -O1, as the package builds by default
+stack bench haskoin-core --ghc-options -O2                               # at -O2
+stack bench haskoin-core --benchmark-arguments '-p /All.serial/'         # one group
+stack bench haskoin-core --benchmark-arguments '--csv before.csv'        # keep the timings
+stack bench haskoin-core --benchmark-arguments '--baseline before.csv'   # compare with them
 ```
 
 Each line shows the memory allocated next to the time. The time of an encoder of a few bytes is mostly the time it

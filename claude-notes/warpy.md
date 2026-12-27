@@ -5,12 +5,8 @@ the package haskoin-client.
 
 ## The dependency
 
-- warpy is pinned by git commit in the `url` of its input in `flake.nix` (the development shell and
-  `haskell-dev`) and in an `extra-deps` entry of `stack.yaml` (the release build). Move both together;
-  `nix flake update warpy` rewrites `flake.lock`, and `stack build --dry-run` rewrites `stack.yaml.lock`.
-- A pin to a commit not yet on GitHub: write the local clone's path as the source of the entry, build and
-  test, then put the GitHub URL back in `flake.nix`, `stack.yaml` and both places of the lock: the
-  `pantry-tree` hash is the same for either source.
+- jprupp/haskoin builds this package against warpy as it is in `repos/warpy`, beside this one: a change of both is
+  tried at once. Merge warpy's first, since CI builds with its newest `master`.
 
 ## JSON-RPC (`Haskoin.Bitcoind.Rpc` on `Warpy.Rpc`)
 

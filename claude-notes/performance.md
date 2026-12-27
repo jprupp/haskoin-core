@@ -21,7 +21,7 @@ slow, how to build and compare the benchmarks, and how to test a cost.
   The factors must hold under the release build too (optimisation allocates less, in other places).
 - To time examples, run the built `spec` with `--match "/Module/" --times`: the seconds that
   `haskell-dev test` prints change with the load of the machine.
-- Benchmarks on groot without Stack: `hl.doBenchmark` on the flake's package, then its `.env` in
+- Benchmarks without Stack: `hl.doBenchmark` on the flake's package, then its `.env` in
   nix-shell with cabal-install and hpack added; the flake's devShell has no tasty-bench. The bench is
   linked without `-rtsopts`, so pass no `+RTS` flags. groot's i5-6500 has no SHA instructions.
 - A loop over the bytes of a `Text` or `ByteString` in a function that is not inlined: put a bang on

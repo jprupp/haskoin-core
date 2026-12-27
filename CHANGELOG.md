@@ -291,6 +291,8 @@ bytes are read straight from them. The bytes are the same.
 
 ### Removed
 
+- `stack.yaml` and `flake.nix`: those of [jprupp/haskoin](https://github.com/jprupp/haskoin)
+  build the package.
 - `Haskoin.Store.*` moved to haskoin-client
   (<https://github.com/jprupp/haskoin-client>): the data formats of Haskoin
   Store, its endpoints as warpy values, their JSON and OpenAPI documents, the

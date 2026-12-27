@@ -59,7 +59,7 @@ Read a file before any work on what its line names.
   the public API. The helpers of one spec are at the top of its file.
 - `test/Nodes.hs` runs the nodes of the test suite (with `test/BitcoinCore.hs`,
   `test/BitcoinCashNode.hs`): it needs testbed, which the library must not.
-  `test/TestFlake.hs` copies the flake's files for Podman. Users: `PsbtSpec`,
+  `test/TestFlake.hs` copies the files of jprupp/haskoin's flake for Podman. Users: `PsbtSpec`,
   `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
 - A newtype with a field `get` (`LockTime`, `Satoshi`, `TokenAmount`) that an umbrella module re-exports beside
   another one needs `DuplicateRecordFields` in the umbrella (`Haskoin.Script`), or the export list fails.
@@ -88,7 +88,7 @@ Read a file before any work on what its line names.
 - `haskell-dev docs` fails only on a problem that `known-doc-problems.txt`
   does not list, and CI runs the same check. A problem it reports as gone is
   fixed: take its line out of the file in the same change.
-- `haskell-dev` runs Cabal in the flake's development shell (`nix develop`), in
+- `haskell-dev` runs Cabal in the package's development shell of the flake of jprupp/haskoin, in
   `dist-haskell-dev-nix*`: a new module must be in git (`git add -N`) first.
 - A probe with `runghc` or `ghc` uses the library as last built: run `haskell-dev build` first,
   after any change (a reverted fix too), or it fails "Could not load module Haskoin ... missing dependencies".

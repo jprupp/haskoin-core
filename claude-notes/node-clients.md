@@ -8,8 +8,8 @@ module headers.
 
 ## Recording answers and probing a node
 
-- To see what a node answers, run the flake's node by hand: `nix build
-  .#bitcoind` (or `.#bitcoin-cash-node`), then `result/bin/bitcoind -regtest
+- To see what a node answers, run the flake's node by hand: in jprupp/haskoin,
+  `nix build '.?submodules=1#bitcoind'` (or `#bitcoin-cash-node`), then `result/bin/bitcoind -regtest
   -datadir=DIR ...` and `result/bin/bitcoin-cli -regtest -datadir=DIR ...`.
   `-help` and `help METHOD` show the arguments. Stop it after.
 - The raw HTTP of an answer: `curl -s -i --raw` with the cookie of DIR.
