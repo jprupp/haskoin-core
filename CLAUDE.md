@@ -63,8 +63,8 @@ Read a file before any work on what its line names.
   `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
 - A newtype with a field `get` (`LockTime`, `Satoshi`, `TokenAmount`) that an umbrella module re-exports beside
   another one needs `DuplicateRecordFields` in the umbrella (`Haskoin.Script`), or the export list fails.
-- A new module: list it in `package.yaml` if it is not found by itself. Git keeps no `.cabal` file:
-  `haskell-dev`, Stack and Nix write it from `package.yaml` with hpack.
+- A new module: list it in `package.yaml` if it is not found by itself. hpack writes
+  the `.cabal` file from it, and git keeps the result.
 - A change of a function that a README example calls: nothing compiles
   the README. Copy the example into a `main` and build it with
   `ghc -O0` in the Nix shell, then run it for the `-- =>` lines.
