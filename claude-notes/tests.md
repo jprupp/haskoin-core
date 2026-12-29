@@ -1,8 +1,8 @@
 # Tests
 
 Writing and running a spec: what a comparison of transactions misses, the
-generators that sign, Bitcoin Core in the tests, slow specs and memory caps.
-The shared helpers are under `## Working notes` of `AGENTS.md`; the identity
+generators that sign, Bitcoin Core in the tests, slow specs.
+The shared helpers are under `working.md`; the identity
 tests are in `test-helpers.md`.
 
 - `==` and `shouldBe` on a `Tx` do not see how the witness list is written
@@ -19,9 +19,6 @@ tests are in `test-helpers.md`.
 - A spec that becomes the longest share of `haskell-dev test`: add its module
   to `slow-specs` in `haskell-dev.toml`, and each top `describe` of it runs
   in a process of its own. Split a long `describe` to spread it further.
-- A run under a memory limit: run a new test under a cap
-  (`systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 --`): a
-  failing one can use all the memory of the machine.
 - A test of the order of a type that defines `compare` only: with this GHC
   `a < b` calls `compare b a`. State the order with `compare` in both
   directions, as `sortsBefore` of `ExtendedSpec.hs`.

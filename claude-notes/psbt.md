@@ -6,7 +6,7 @@ the readers of the fields that they use, and their tests in `PsbtSpec.hs`.
 ## What is refused, and when
 
 - A change of a refusal, or of what an input gets: the rule is in
-  `AGENTS.md`, "General". `signPsbt` refuses a PSBT for a sighash type only
+  `specs.md`. `signPsbt` refuses a PSBT for a sighash type only
   (`checkSigHash`, `acceptsSigHash`, `signaturesUse`). To leave an input,
   `signEcdsa`, `signTaproot`, `finalEcdsa` and `finalTaproot` give `Nothing`.
 - Before "aligning" a behaviour with Bitcoin Core: the Haddock of `signPsbt`,
