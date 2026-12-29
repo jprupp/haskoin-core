@@ -26,9 +26,9 @@ module headers.
 
 ## The node specs
 
-- `test/Nodes.hs` runs every node: plain processes when `HASKOIN_TEST_BITCOIND`
-  and `HASKOIN_TEST_BCHN` are set (flake check, dev shell), Podman with the
-  flake's programs otherwise (the flake folder it copies is `test/TestFlake.hs`).
+- `test/Nodes.hs` runs every node through testbed: the programs of
+  `HASKOIN_TEST_BITCOIND` and `HASKOIN_TEST_BCHN` where they are set (flake
+  check, dev shell), those of the flake in Podman otherwise.
   hspec runs examples in a random order: `stop`
   runs on a second node (`NodeUnderTest.another`).
 - The node takes a ZeroMQ subscription a moment after it is sent: the example
@@ -37,9 +37,7 @@ module headers.
   `sequence` and `hashblock` of Bitcoin Core): wait for a set in any order
   (`awaitAll`); waiting for them one by one skips those read past.
 - Where a node publishes ZeroMQ: `aroundNodeWhere` hands the options a `Where`
-  (TCP, Unix socket, as the node sees them); the tests reach `zmqTcp` and
-  `zmqSocket` of `Node`. Podman publishes a port only to a service bound to
-  `0.0.0.0` in the container, never to one on `127.0.0.1` (Podman 6.2, pasta).
+  (a TCP port, a Unix socket), and the tests reach the same as `zmq` of `Node`.
 - A new example against a node: in `nodeClientsSpec` or `everyNodeExamples` (both nodes) only if it checks a
   difference the library has code for; else in `sameOnEveryNodeSpec` or `sameOnEveryNodeExamples` (Core alone).
   A home Bitcoin Cash Node needs: `everyNodeHomes`.
@@ -56,10 +54,9 @@ module headers.
   there with both programs, not by the source of one.
 - A network-only option (`rpcport`...) only in the default section stops the node
   off main, with the error on stderr: the specs redirect each node's stderr.
-- `LocalNodes.hs` runs one regtest node per home: one `withProgram` each, or in
-  Podman one container (`sh -c`, the temp folder mounted at the same path with
-  `:z`, ready when every `-debuglogfile` has "Done loading"). Every port is random
-  (`Ports`) but the default home's 18443, moved by `reach` in the dev shell.
+- `LocalNodes.hs` runs one regtest node per home, and the home is the folder of
+  the node's workspace. Every port is a free one (`Ports`) but the default home's
+  18443, which moves to a free one unless `HASKOIN_TEST_PRIVATE_LOOPBACK=1` (`moved`).
 - No network given (`findDefaultNode`): the network flags are read from the default section only, each by its
   last value; the main file's network picks whose `includeconf` is read, then it is chosen again on all files
   (`ReadConfigFiles`, both nodes). The node's names, ports and sections differ: see the module head of `Local`.

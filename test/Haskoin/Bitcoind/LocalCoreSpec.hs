@@ -14,6 +14,5 @@ spec =
     localNodesSpec
       Flavor
         { kind = BitcoinCore,
-          net = btcRegTest,
-          groupName = "local-core"
+          net = btcRegTest
         }

@@ -14,8 +14,8 @@ the package haskoin-client.
   Value` when sent (`asWarpy`); warpy's own `RpcFailure` and `RpcError`
   clash with ours by name: import `Warpy.Rpc` qualified.
 - `RpcSpec` checks the client against the recorded bytes of both nodes
-  (`data/bitcoind/http/`) through `withHttpServer`; the raw HTTP that the
-  Podman helpers send is `test/RpcHttp.hs`.
+  (`data/bitcoind/http/`) through `withHttpServer`; the raw HTTP that
+  `test/Nodes.hs` reads is `test/RpcHttp.hs`.
 
 - A warpy `Transport` is an http-client `Manager`, whose reaper thread
   outlives the manager (`Data.KeyedPool.reap`): never make one per call. Count them with `GHC.Conc.Sync.listThreads`, as

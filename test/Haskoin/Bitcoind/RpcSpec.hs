@@ -6,8 +6,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TypeApplications #-}
 
--- | The JSON-RPC client without a node: the raw HTTP of the nodes that the
--- helpers of the Podman specs read ("RpcHttp"), the envelope and the errors
+-- | The JSON-RPC client without a node: the raw HTTP of the nodes that
+-- "Nodes" reads ("RpcHttp"), the envelope and the errors
 -- of JSON-RPC as the client gives them, the readers of the answers, and
 -- whole calls against a scripted server on a TCP port, which answers
 -- the bytes that the nodes sent.

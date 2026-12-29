@@ -3,8 +3,7 @@
 -- | A regtest node of Bitcoin Core for the tests that check the library
 -- against it: Bitcoin Core makes and checks what the library signs, and the
 -- library must combine and finalize what Bitcoin Core does, as Bitcoin Core
--- does. The node runs as "Nodes" says: a plain process under Nix, a pod of
--- Podman otherwise, one node for each group of tests.
+-- does. "Nodes" runs one node for each group of tests.
 --
 -- This module is part of the test suite only, not of the library.
 module BitcoinCore
@@ -23,13 +22,13 @@ module BitcoinCore
   )
 where
 
-import Nodes (Node, NodeKind (..), RpcError (..), at, release, rpc, textAt, walletRpc)
+import Nodes (Node, NodeKind (..), RpcError (..), at, rpc, textAt, walletRpc)
 import Nodes qualified
 import Test.Hspec (Spec, SpecWith)
 
--- | Release of Bitcoin Core that the tests expect.
+-- | The release of Bitcoin Core of "Nodes".
 coreVersion :: String
-coreVersion = release BitcoinCore
+coreVersion = "32.1"
 
 -- | Run a group of tests with a node of Bitcoin Core of its own, after a
 -- setup ("Nodes.aroundNode").

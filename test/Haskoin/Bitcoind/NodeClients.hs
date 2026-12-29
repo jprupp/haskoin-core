@@ -34,8 +34,8 @@ import Control.Concurrent (forkIO, killThread)
 import Control.Concurrent.Chan (Chan, newChan, readChan, writeChan)
 import Control.Exception (bracket)
 import Control.Monad (replicateM_, unless, void)
-import Data.Bytewise.Json (Value (..), object, parseMaybe, withObject, (.:), (.=))
 import Data.ByteString qualified as B
+import Data.Bytewise.Json (Value (..), object, parseMaybe, withObject, (.:), (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Haskoin.Backoff (backoffWaits)
@@ -51,7 +51,6 @@ import Haskoin.Util.Marshal (decodeSerial)
 import Nodes (Node (..), Where (..), rpcConfig)
 import System.Timeout (timeout)
 import Test.Hspec
-import Testbed.Address (Address (..))
 
 -- | A node of a spec, as the shared examples see it.
 data NodeUnderTest n = NodeUnderTest
@@ -72,22 +71,20 @@ data NodeUnderTest n = NodeUnderTest
 -- is).
 zmqOptions :: NodeKind -> Where -> [String]
 zmqOptions k w =
-  [ "-zmqpubhashtx=" <> w.tcp,
-    "-zmqpubhashblock=" <> w.tcp,
+  [ "-zmqpubhashtx=" <> tcpAddress w,
+    "-zmqpubhashblock=" <> tcpAddress w,
     "-zmqpubrawtx=" <> unixAddress,
     "-zmqpubrawblock=" <> unixAddress
   ]
     <> case k of
-      BitcoinCore -> ["-zmqpubsequence=" <> w.tcp]
-      BitcoinCashNode -> ["-zmqpubhashds=" <> w.tcp, "-zmqpubrawds=" <> w.tcp]
+      BitcoinCore -> ["-zmqpubsequence=" <> tcpAddress w]
+      BitcoinCashNode -> ["-zmqpubhashds=" <> tcpAddress w, "-zmqpubrawds=" <> tcpAddress w]
   where
     unixAddress = T.unpack (nodeZmqOption k (UnixEndpoint w.socketPath))
 
--- | An endpoint of the clients for an address of testbed.
-endpointFor :: Address -> Haskoin.Bitcoind.Endpoint.Endpoint
-endpointFor = \case
-  UnixSocket path -> UnixEndpoint path
-  TcpPort host port -> TcpEndpoint host port
+-- | The TCP address where a node publishes, as the node names it.
+tcpAddress :: Where -> String
+tcpAddress w = "tcp://127.0.0.1:" <> show w.tcpPort
 
 -- | The examples of every node, for a node that has mined 101 blocks to its
 -- wallet: each checks what differs between the nodes.
@@ -150,15 +147,15 @@ nodeClientsSpec = do
     map (.method) calls.activeCommands `shouldSatisfy` elem "getrpcinfo"
     sockets <- ok n (call rpc getZmqNotifications)
     [(s.kind, s.address) | s <- sockets, s.kind `elem` ["hashtx", "rawtx"]]
-      `shouldBe` [("hashtx", T.pack n.node.seen.tcp), ("rawtx", "ipc://" <> T.pack n.node.seen.socketPath)]
+      `shouldBe` [("hashtx", T.pack (tcpAddress n.node.zmq)), ("rawtx", "ipc://" <> T.pack n.node.zmq.socketPath)]
     all (\s -> (s.highWaterMark == Just 1000) == (n.kind == BitcoinCore)) sockets `shouldBe` True
     void (ok n (call rpc uptime))
   it "hears a transaction and a block over TCP and over the node's Unix socket" $ \n -> do
     let extra = case n.kind of
           BitcoinCore -> [Sequence]
           BitcoinCashNode -> [HashDs, RawDs]
-    withListener n n.node.zmqTcp ([HashTx, HashBlock] <> extra) $ \tcp ->
-      withListener n (UnixSocket n.node.zmqSocket) [RawTx, RawBlock] $ \unix -> do
+    withListener n (TcpEndpoint "127.0.0.1" n.node.zmq.tcpPort) ([HashTx, HashBlock] <> extra) $ \tcp ->
+      withListener n (UnixEndpoint n.node.zmq.socketPath) [RawTx, RawBlock] $ \unix -> do
         awaitEvent tcp (== Subscribed) `shouldReturn` True
         awaitEvent unix (== Subscribed) `shouldReturn` True
         -- the node takes the subscriptions a moment after they are sent:
@@ -284,14 +281,14 @@ withListener ::
   forall n a.
   (KnownNetwork n) =>
   NodeUnderTest n ->
-  Address ->
+  Endpoint ->
   [Topic] ->
   (Chan (ZmqEvent n) -> IO a) ->
   IO a
-withListener _ address topics act = do
+withListener _ endpoint topics act = do
   events <- newChan
   bracket
-    (forkIO (zmqConnect @n (endpointFor address) topics (writeChan events) >>= writeChan events . Ended))
+    (forkIO (zmqConnect @n endpoint topics (writeChan events) >>= writeChan events . Ended))
     killThread
     (const (act events))
 

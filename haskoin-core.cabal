@@ -261,7 +261,6 @@ test-suite spec
       Nodes
       RpcHttp
       SpecHook
-      TestFlake
   hs-source-dirs:
       test
   ghc-options: -Wall -Wcompat -Wredundant-constraints -threaded
@@ -281,13 +280,11 @@ test-suite spec
     , hspec >=2.10.0 && <2.12
     , hspec-core >=2.10.0 && <2.12
     , network >=3.1.1.1 && <3.3
-    , process ==1.6.*
     , ram >=0.22.0 && <0.23
     , secp256k1-haskell >=3.3.0 && <3.4
     , temporary ==1.3.*
-    , testbed >=0.1.0 && <0.4
+    , testbed ==0.4.*
     , text >=2.0 && <2.2
-    , unix ==2.8.*
     , vector >=0.12.1.2 && <0.14
   default-language: Haskell2010
   build-tool-depends: hspec-discover:hspec-discover

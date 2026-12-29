@@ -868,9 +868,11 @@ kind of value to a generator of `Haskoin.Util.Arbitrary`, add it to the list in
 `test/Haskoin/Util/ArbitrarySpec.hs`.
 
 Some tests check the library against a real node on regtest, Bitcoin Core 32.1 and Bitcoin Cash Node 29.2.0,
-started by [testbed](https://github.com/jprupp/testbed) as plain processes or in rootless
-[Podman](https://podman.io/); the header of `test/Nodes.hs` says which. The SHA-256 kernel in C has a check of its
-own, `cbits/check/run.sh`, which runs it under the sanitizers of the C compiler.
+started by [testbed](https://github.com/jprupp/testbed). With Stack or Cabal, testbed gets both nodes with
+rootless [Podman](https://podman.io/), and nothing else has to be installed. Without Podman these tests are
+pending, or fail if `TESTBED_NO_SKIP=1` is set; the header of `test/Nodes.hs` says how to run your own nodes.
+The SHA-256 kernel in C has a check of its own, `cbits/check/run.sh`, which runs it under the sanitizers of the
+C compiler.
 
 `package.yaml` is the source of the package description. The `.cabal` file is
 written from it by [hpack](https://github.com/sol/hpack), which Stack runs for

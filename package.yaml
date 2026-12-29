@@ -125,13 +125,9 @@ tests:
       - hspec-core >= 2.10.0 && < 2.12
       - HUnit >= 1.6.0.0 && < 1.7
       - QuickCheck >= 2.13.2 && < 2.20
-      # the programs of the tests: plain processes or containers
-      - testbed >= 0.1.0 && < 0.4
-      # the private file of a node's password (test/Nodes.hs)
-      - unix >= 2.8 && < 2.9
+      # the nodes of the tests (test/Nodes.hs)
+      - testbed >= 0.4 && < 0.5
       - temporary >= 1.3 && < 1.4
-      # the programs of the tests run as plain processes (test/Nodes.hs)
-      - process >= 1.6 && < 1.7
 benchmarks:
   bench:
     main: Bench.hs

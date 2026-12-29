@@ -1,9 +1,8 @@
 {-# LANGUAGE ImportQualifiedPost #-}
 
 -- | A regtest node of Bitcoin Cash Node for the tests that sign coins that
--- hold CashTokens ("Haskoin.Transaction.BchnTokensSpec"). The node runs as
--- "Nodes" says: a plain process under Nix, a pod of Podman otherwise, one
--- node for each group of tests.
+-- hold CashTokens ("Haskoin.Transaction.BchnTokensSpec"). "Nodes" runs one node
+-- for each group of tests.
 --
 -- This module is part of the test suite only, not of the library.
 module BitcoinCashNode

@@ -58,9 +58,10 @@ Read a file before any work on what its line names.
   `testIdentity`, `testSerial` and `testJson`. A change there is a change of
   the public API. The helpers of one spec are at the top of its file.
 - `test/Nodes.hs` runs the nodes of the test suite (with `test/BitcoinCore.hs`,
-  `test/BitcoinCashNode.hs`): it needs testbed, which the library must not.
-  `test/TestFlake.hs` copies the files of jprupp/haskoin's flake for Podman. Users: `PsbtSpec`,
+  `test/BitcoinCashNode.hs`): it needs testbed, which the library must not. Users: `PsbtSpec`,
   `BchnTokensSpec`, `test/Haskoin/Bitcoind/` (node-clients.md).
+- Without the variables of the flake, `test/Nodes.hs` takes the nodes from the flake at one commit of
+  jprupp/haskoin, on its master. For a new version of a node, merge the version there first, then name that commit.
 - A newtype with a field `get` (`LockTime`, `Satoshi`, `TokenAmount`) that an umbrella module re-exports beside
   another one needs `DuplicateRecordFields` in the umbrella (`Haskoin.Script`), or the export list fails.
 - A new module: list it in `package.yaml` if it is not found by itself. hpack writes
@@ -94,7 +95,7 @@ Read a file before any work on what its line names.
   after any change (a reverted fix too), or it fails "Could not load module Haskoin ... missing dependencies".
 - "haskell-dev: not in a git repository", in a copy of the tree made with
   `git archive`: run `git init` in the copy. No commit is needed.
-- `haskell-dev test Script` also runs the Podman specs whose names hold the
+- `haskell-dev test Script` also runs the specs of the nodes whose names hold the
   word: add `--match "/Haskoin.Script/"`.
 - `--match "/Module/name/"` runs nothing unless `name` is the whole name of
   a `describe`. Without slashes, a part of the name is enough.

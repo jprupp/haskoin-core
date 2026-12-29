@@ -14,6 +14,5 @@ spec =
     localNodesSpec
       Flavor
         { kind = BitcoinCashNode,
-          net = bchRegTest,
-          groupName = "local-bchn"
+          net = bchRegTest
         }
