@@ -100,7 +100,6 @@ import Control.Applicative (Alternative ((<|>)))
 import Control.DeepSeq (NFData (..))
 import Control.Monad (guard, mfilter, when, (<=<))
 import Crypto.Secp256k1 (PubKey, exportXOnlyPubKey)
-import Data.Bytewise.Json (FromJSON (..), ToJSON (..), withText, unsafeToEncoding)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (Builder)
@@ -109,6 +108,7 @@ import Data.ByteString.Builder.Prim.Internal (boundedPrim)
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
 import Data.Bytewise (Get, Put, Serial (..), getBE, getByteString, putBE, putByteString, runPut)
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), unsafeToEncoding, withText)
 import Data.Hashable (Hashable (hashWithSalt))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE

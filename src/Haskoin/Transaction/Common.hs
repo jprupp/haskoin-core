@@ -74,14 +74,14 @@ where
 
 import Control.DeepSeq
 import Control.Monad (guard, mzero, unless, when, (<=<))
-import Data.Bytewise.Json (FromJSON (..), ToJSON (..), pairs, withObject, withText, (.:))
-import Data.Bytewise.Json qualified as E
 import Data.Bifunctor (first)
 import Data.Bits (setBit, testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Data.Bytewise (Get, Put, Serial (..), getLE, getListOf, putLE, runPut)
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), pairs, withObject, withText, (.:))
+import Data.Bytewise.Json qualified as E
 import Data.Either (isLeft)
 import Data.Hashable (Hashable (..))
 import Data.Maybe (fromMaybe)

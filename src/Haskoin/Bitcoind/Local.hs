@@ -189,10 +189,10 @@ where
 
 import Control.Exception (IOException, try)
 import Control.Monad (filterM)
-import Data.Bytewise.Json (Value (..), withObject, (.:), parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
+import Data.Bytewise.Json (Value (..), parseEither, withObject, (.:))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeLatin1, decodeUtf8')

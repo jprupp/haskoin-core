@@ -11,11 +11,11 @@ module Haskoin.ScriptSpec (spec) where
 import Chains
 import Control.Exception (evaluate)
 import Control.Monad
-import Data.Bytewise.Json as A (FromJSON (..), Parser, ToJSON (..), Value (..), encode, withArray, decode, parseMaybe)
 import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), getLE, runGet, runPut)
+import Data.Bytewise.Json as A (FromJSON (..), Parser, ToJSON (..), Value (..), decode, encode, parseMaybe, withArray)
 import Data.Either
 import Data.Foldable (toList)
 import Data.List

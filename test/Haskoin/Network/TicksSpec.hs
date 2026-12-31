@@ -18,8 +18,8 @@ module Haskoin.Network.TicksSpec (spec) where
 
 import Chains
 import Control.Monad (forM, forM_)
-import Data.Bytewise.Json (Value, Parser, withObject, withText, (.:))
 import Data.Bits (shiftR)
+import Data.Bytewise.Json (Parser, Value, withObject, withText, (.:))
 import Data.Functor.Identity (runIdentity)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromJust)

@@ -13,9 +13,9 @@ module Haskoin.BlockSpec
 where
 
 import Control.Monad
-import Data.Bytewise.Json (Value, decode, encode, object, toJSON, (.=))
 import qualified Data.ByteString as B
 import Data.Bytewise (Serial (..), runGet, runPut)
+import Data.Bytewise.Json (Value, decode, encode, object, toJSON, (.=))
 import Data.Either (isLeft)
 import Data.Maybe (fromJust)
 import Data.String (fromString)

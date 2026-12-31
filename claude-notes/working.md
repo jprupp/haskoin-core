@@ -17,8 +17,6 @@ What helps whatever the feature.
   jprupp/haskoin, on its master. For a new version of a node, merge the version there first, then name that commit.
 - A newtype with a field `get` (`LockTime`, `Satoshi`, `TokenAmount`) that an umbrella module re-exports beside
   another one needs `DuplicateRecordFields` in the umbrella (`Haskoin.Script`), or the export list fails.
-- A new module: list it in `package.yaml` if it is not found by itself. hpack writes
-  the `.cabal` file from it, and git keeps the result.
 - A change of a function that a README example calls: nothing compiles
   the README. Copy the example into a `main` and build it with
   `ghc -O0` in the Nix shell, then run it for the `-- =>` lines.
@@ -39,11 +37,6 @@ What helps whatever the feature.
 
 - A type and a constructor of the same name: write `t'Name'` in Haddock, or
   the check of `haskell-dev docs` counts it as ambiguous.
-- `haskell-dev docs` fails only on a problem that `known-doc-problems.txt`
-  does not list. A problem it reports as gone is
-  fixed: take its line out of the file in the same change.
-- `haskell-dev` runs Cabal in the package's development shell of the flake of jprupp/haskoin, in
-  `dist-haskell-dev-nix*`: a new module must be in git (`git add -N`) first.
 - A probe with `runghc` or `ghc` uses the library as last built: run `haskell-dev build` first,
   after any change (a reverted fix too), or it fails "Could not load module Haskoin ... missing dependencies".
 - "haskell-dev: not in a git repository", in a copy of the tree made with

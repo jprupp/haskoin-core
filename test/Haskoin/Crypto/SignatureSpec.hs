@@ -7,10 +7,10 @@
 module Haskoin.Crypto.SignatureSpec (spec) where
 
 import Control.Monad
-import Data.Bytewise.Json qualified as A
 import Data.Bits (testBit)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Bytewise.Json qualified as A
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Map.Strict (Map)

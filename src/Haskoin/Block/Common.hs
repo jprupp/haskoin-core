@@ -36,10 +36,10 @@ where
 
 import Control.DeepSeq
 import Control.Monad
-import Data.Bytewise.Json (FromJSON (..), ToJSON (..), Encoding, pairs, pair, word32, list, withObject, withText, (.:))
 import Data.Bits
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), getLE, putLE)
+import Data.Bytewise.Json (Encoding, FromJSON (..), ToJSON (..), list, pair, pairs, withObject, withText, word32, (.:))
 import Data.Hashable
 import Data.Maybe
 import Data.String

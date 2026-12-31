@@ -18,6 +18,7 @@ cabal.sandbox.config
 .stack-work/
 # The work folder of the documentation (haskell-dev docs, of jprupp/tools)
 .stack-work-docs/
+.stack-work-release/
 cabal.project.local
 cabal.project.local~
 .HTF/
@@ -29,4 +30,3 @@ tags
 
 # The links to the builds of haskell-dev --nix (jprupp/tools)
 .haskell-dev/
-# written from package.yaml by hpack, never committed

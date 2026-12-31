@@ -79,17 +79,17 @@ import Crypto.Hash
     digestFromByteString,
   )
 import Crypto.Secp256k1 hiding (sig)
-import Data.Bytewise.Json
-  ( FromJSON (parseJSON),
-    ToJSON (toEncoding, toJSON),
-    withText,
-  )
 import Data.Bits ((.&.), (.|.))
 import Data.Bool (bool)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Bytewise (Serial (..), getBytes, putByteString, putLE, runGet, runPut, runPutLazy)
+import Data.Bytewise.Json
+  ( FromJSON (parseJSON),
+    ToJSON (toEncoding, toJSON),
+    withText,
+  )
 import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Vector (Vector)
 import Data.Vector qualified as V

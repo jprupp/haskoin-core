@@ -28,8 +28,8 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
-import Haskoin.Bitcoind.Rpc.Answers (readSatoshis)
 import Haskoin.Address
+import Haskoin.Bitcoind.Rpc.Answers (readSatoshis)
 import Haskoin.Crypto
 import Haskoin.Network.Data (Net (..))
 import Haskoin.Script

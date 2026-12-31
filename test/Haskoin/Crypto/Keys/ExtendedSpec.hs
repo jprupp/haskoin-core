@@ -16,11 +16,11 @@ module Haskoin.Crypto.Keys.ExtendedSpec (spec) where
 import Control.DeepSeq (NFData)
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import Data.Bytewise.Json as A (encode, decode)
 import Data.Bits ((.&.))
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy.Char8 qualified as B8
 import Data.Bytewise (Serial (..), runGet, runPut)
+import Data.Bytewise.Json as A (decode, encode)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)

@@ -23,8 +23,8 @@
 -- JSON encoders.
 module Haskoin.Util.Arbitrary.UtilSpec (spec) where
 
-import Data.Bytewise.Json (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
 import Data.Bytewise (Serial (..))
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), pairs, withObject, (.:), (.=))
 import Data.List (intercalate)
 import Data.Word (Word8)
 import Haskoin.Util

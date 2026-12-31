@@ -123,11 +123,9 @@ extra-deps:
 
 ### With Nix
 
-The flake of [jprupp/haskoin](https://github.com/jprupp/haskoin), which has every package of the project as a
-submodule, builds it. To use the package from another flake, add
+To use Haskoin Core from another flake, add
 `inputs.haskoin.url = "git+https://github.com/jprupp/haskoin?submodules=1";` and take
-`haskoin.packages.${system}.haskoin-core`. The flake names the project's binary cache,
-`https://packages.haskoin.com/nix`; Nix uses it only for a user it trusts, or with `--accept-flake-config`.
+`haskoin.packages.${system}.haskoin-core`.
 
 ## Quick start
 
@@ -833,32 +831,8 @@ test network before you use it on mainnet.
 
 ## Development
 
-Clone [jprupp/haskoin](https://github.com/jprupp/haskoin), which has the `stack.yaml` and the Nix flake that build
-every package of the project, with this one as the submodule `repos/haskoin-core`, and `haskell-dev` from
-[jprupp/tools](https://github.com/jprupp/tools). `haskell-dev` is a script that builds, tests and checks the
-documentation in the package's development shell of the flake (GHC with every dependency, cabal-install and hpack).
-Put its folder on your `PATH`, for example in `~/.bashrc`:
-
-```sh
-git clone --recurse-submodules https://github.com/jprupp/haskoin.git
-git clone https://github.com/jprupp/tools.git ~/Source/tools
-echo 'export PATH="$HOME/Source/tools:$PATH"' >> ~/.bashrc
-```
-
-Then run it in the folder `repos/haskoin-core`:
-
-```sh
-haskell-dev test                                # build, then run all the tests
-haskell-dev test Psbt                           # the specs with Psbt in their module name
-haskell-dev test --match "/Haskoin.Block/merkle trees/"  # one path, in one process
-haskell-dev test --seed 12345                   # run a failure again
-haskell-dev test --jobs 4                       # fewer processes, to save memory
-haskell-dev build                               # build without optimisation
-haskell-dev docs                                # build the documentation and check its comments
-```
-
-`test` builds first, and runs the tests in several processes at once. When a test fails, the output gives the seed:
-run the test again alone with `--seed` and `--match` on its path.
+Follow the [Haskoin development guide](https://github.com/jprupp/haskoin/blob/master/DEVELOPMENT.md).
+In `repos/haskoin-core`, run `haskell-dev test`. For the PSBT specs alone, run `haskell-dev test Psbt`.
 
 A property of the tests runs 10 random cases, not the 100 of QuickCheck (`test/SpecHook.hs`), and a behaviour
 that depends on the network runs on one network of each chain, `'Btc` and `'Bch` (`test/Chains.hs`). The tests state
@@ -873,29 +847,6 @@ rootless [Podman](https://podman.io/), and nothing else has to be installed. Wit
 pending, or fail if `TESTBED_NO_SKIP=1` is set; the header of `test/Nodes.hs` says how to run your own nodes.
 The SHA-256 kernel in C has a check of its own, `cbits/check/run.sh`, which runs it under the sanitizers of the
 C compiler.
-
-`package.yaml` is the source of the package description. The `.cabal` file is
-written from it by [hpack](https://github.com/sol/hpack), which Stack runs for
-you, and is not kept in git: run `hpack` once to get it, for `cabal` or an editor.
-
-### Before a release
-
-Nix and Stack run the whole test suite too; they are for the code freeze before a release, with `haskell-dev` kept
-for the daily loop. Run them at the top of the clone of jprupp/haskoin. Nix sees only the files that git
-knows: `git add -N` a new file before a build.
-
-```sh
-stack build haskoin-core                                      # build the library as released, with optimisation
-stack test haskoin-core                                       # run all the tests
-stack test haskoin-core --test-arguments='--match "Slip39"'   # run the tests of one module
-stack haddock haskoin-core --no-haddock-deps                  # build the API documentation
-nix build '.?submodules=1#haskoin-core'                       # the library, with Nix
-nix build '.?submodules=1#checks.x86_64-linux.haskoin-core'   # the library, with its tests run in Nix's sandbox
-```
-
-On NixOS, or with `stack --nix`, the `nix` section of `stack.yaml` provides libsecp256k1. Do not mix the two kinds of
-build in one folder: when no source has changed, Stack keeps the objects of the other build, and a plain
-`stack build` right after `haskell-dev build` gives a library without optimisation.
 
 ### Benchmarks
 
@@ -918,20 +869,8 @@ levels look the same.
 
 ### Contributing
 
-Pull requests are welcome.
-
-- Format the code with [Ormolu](https://github.com/tweag/ormolu).
-  `haskell-format`, from [jprupp/tools](https://github.com/jprupp/tools),
-  does this for every Haskell file in the repository.
-- Add tests for the behaviour you change.
-- Keep every line shorter than 120 characters, and add nothing to the
-  comment check of `haskell-dev docs`. `haskell-dev docs` checks both, on what a
-  change adds: `known-doc-problems.txt` lists the problems of the comments from
-  before. When you fix one, take its line out of the file; the check says
-  which ones are gone.
-- Describe the change under the next version in `CHANGELOG.md`. The file follows
-  [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and versions follow
-  [Semantic Versioning](https://semver.org/).
+Follow the [contribution guide](https://github.com/jprupp/haskoin/blob/master/CONTRIBUTING.md).
+This package uses [Semantic Versioning](https://semver.org/).
 
 ## Related projects
 

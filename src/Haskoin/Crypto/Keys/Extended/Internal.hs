@@ -14,9 +14,9 @@ where
 
 import Control.DeepSeq (NFData)
 import Control.Monad (unless)
-import Data.Bytewise.Json (FromJSON (parseJSON), ToJSON (toEncoding, toJSON), withText, text)
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), getBE, putBE)
+import Data.Bytewise.Json (FromJSON (parseJSON), ToJSON (toEncoding, toJSON), text, withText)
 import Data.Hashable (Hashable)
 import Data.String (IsString (..))
 import Data.Text (Text)

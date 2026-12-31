@@ -10,10 +10,10 @@
 module Haskoin.Crypto.KeysSpec (spec) where
 
 import Control.Monad
-import Data.Bytewise.Json as A (FromJSON (..), Value (..), decode, parseMaybe, parseEither, withObject, (.:))
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.Bytewise (Serial (..), runGet, runPut)
+import Data.Bytewise.Json as A (FromJSON (..), Value (..), decode, parseEither, parseMaybe, withObject, (.:))
 import Data.Char (isAsciiLower, isAsciiUpper, toLower, toUpper)
 import Data.Either (isLeft)
 import Data.List (isInfixOf)

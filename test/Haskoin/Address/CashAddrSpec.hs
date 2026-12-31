@@ -9,10 +9,10 @@
 module Haskoin.Address.CashAddrSpec (spec) where
 
 import Control.Monad
-import Data.Bytewise.Json (Value, withObject, (.:), Parser, listParser)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as Char8
+import Data.Bytewise.Json (Parser, Value, listParser, withObject, (.:))
 import Data.Maybe
 import Data.Text (Text)
 import Data.Text qualified as T

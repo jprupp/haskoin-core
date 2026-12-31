@@ -1,6 +1,6 @@
-{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -21,9 +21,9 @@ import Control.DeepSeq (NFData (..))
 import Control.Monad (forM_)
 import Crypto.Hash (SHA256 (..), hashWith)
 import Crypto.Random (drgNewTest, getRandomBytes, withDRG)
-import Data.Bytewise.Json (FromJSON (..), Parser, Value, listParser, withObject, (.:))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise.Json (FromJSON (..), Parser, Value, listParser, withObject, (.:))
 import Data.Char (ord)
 import Data.List (nub, sort, subsequences)
 import Data.Map.Strict qualified as M

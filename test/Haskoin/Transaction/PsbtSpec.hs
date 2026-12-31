@@ -18,14 +18,14 @@ module Haskoin.Transaction.PsbtSpec (spec) where
 import BitcoinCore
 import Control.Monad (foldM, forM, forM_)
 import Crypto.Hash (Digest, SHA256, digestFromByteString)
-import Data.Bytewise.Json ((.:), (.:?), (.=))
-import Data.Bytewise.Json qualified as Json
 import Data.Bits (xor)
 import Data.ByteArray (convert)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Data.Bytewise (Serial (..), runPut)
+import Data.Bytewise.Json ((.:), (.:?), (.=))
+import Data.Bytewise.Json qualified as Json
 import Data.List (isPrefixOf, isSuffixOf)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, fromMaybe, isJust, listToMaybe, mapMaybe)

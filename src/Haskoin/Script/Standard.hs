@@ -59,10 +59,10 @@ where
 import Control.Applicative ((<|>))
 import Control.DeepSeq
 import Control.Monad (guard, unless)
-import Data.Bytewise.Json (FromJSON (..), ToJSON (..), withText)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), runGet, runPut, runPutLazy)
+import Data.Bytewise.Json (FromJSON (..), ToJSON (..), withText)
 import Data.Function (on)
 import Data.List (sortBy)
 import Data.Word (Word8)

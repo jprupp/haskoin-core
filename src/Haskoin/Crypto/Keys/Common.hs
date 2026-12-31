@@ -48,11 +48,11 @@ where
 import Control.DeepSeq
 import Control.Monad (guard, unless, (<=<))
 import Crypto.Secp256k1
-import Data.Bytewise.Json (FromJSON, ToJSON (..), parseJSON, withText, text)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Short (fromShort)
 import Data.Bytewise (Serial (..), getByteString, putByteString, runGet, runPut, runPutLazy)
+import Data.Bytewise.Json (FromJSON, ToJSON (..), parseJSON, text, withText)
 import Data.Hashable
 import Data.Text qualified as T
 import Data.Word (Word8)

@@ -42,12 +42,12 @@ module Haskoin.Util.Arbitrary.Util
 where
 
 import Control.Monad (forM_)
-import qualified Data.Bytewise.Json as A
 import Data.ByteString (ByteString, pack)
 import qualified Data.ByteString as B
 import Data.ByteString.Lazy (toStrict)
 import qualified Data.ByteString.Short as BSS
 import Data.Bytewise (Get, Put, Serial (..), encode, runGet, runPut, runPutLazy)
+import qualified Data.Bytewise.Json as A
 import Data.Proxy
 import qualified Data.Typeable as T
 import Haskoin.Network.Constants

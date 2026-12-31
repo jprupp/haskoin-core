@@ -64,10 +64,10 @@ module Haskoin.Bitcoind.Rpc.Methods
   )
 where
 
-import Data.Bytewise.Json (Value (..))
-import Data.Bytewise.Json qualified as A
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Bytewise.Json (Value (..))
+import Data.Bytewise.Json qualified as A
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)

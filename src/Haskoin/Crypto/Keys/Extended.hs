@@ -152,13 +152,13 @@ import Control.Applicative
 import Control.DeepSeq
 import Control.Monad (foldM, guard, mzero, unless, when, (<=<))
 import Crypto.Secp256k1
-import Data.Bytewise.Json (FromJSON, ToJSON (..), parseJSON, toJSON, withText, string, text)
 import Data.Bifunctor (first)
 import Data.Bits (shiftL, testBit, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.ByteString.Short (fromShort)
 import Data.Bytewise (Get, Put, Serial (..), getBE, getByteString, putBE, putByteString)
+import Data.Bytewise.Json (FromJSON, ToJSON (..), parseJSON, string, text, toJSON, withText)
 import Data.Char (isDigit)
 import Data.Hashable (Hashable)
 import Data.Maybe (fromMaybe)

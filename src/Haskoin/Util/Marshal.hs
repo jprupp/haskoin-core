@@ -33,11 +33,11 @@ module Haskoin.Util.Marshal
 where
 
 import Control.Monad
-import Data.Bytewise.Json (Encoding, Parser, Value, decode, fromEncoding, parseMaybe)
 import Data.ByteString
 import Data.ByteString.Builder
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Bytewise (Get, Put, Serial (..), encode, runGet, runPut, runPutLazy)
+import Data.Bytewise.Json (Encoding, Parser, Value, decode, fromEncoding, parseMaybe)
 import Haskoin.Util.Helpers (isEmpty)
 
 -- | A binary encoding that needs a parameter, the network in every instance

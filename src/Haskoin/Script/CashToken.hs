@@ -84,24 +84,24 @@ where
 
 import Control.DeepSeq (NFData)
 import Control.Monad (unless, when)
-import Data.Bytewise.Json
-  ( FromJSON (parseJSON),
-    ToJSON (toEncoding, toJSON),
-    Value (Number, String),
-    pairs,
-    withObject,
-    withText,
-    Parser,
-    parseMaybe,
-    text,
-    (.:),
-    (.:?),
-    (.=),
-  )
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.Bytewise (Serial (..), getByteString, putByteString, remaining, runGet, runPut)
+import Data.Bytewise.Json
+  ( FromJSON (parseJSON),
+    Parser,
+    ToJSON (toEncoding, toJSON),
+    Value (Number, String),
+    pairs,
+    parseMaybe,
+    text,
+    withObject,
+    withText,
+    (.:),
+    (.:?),
+    (.=),
+  )
 import Data.Char (isDigit, ord)
 import Data.Hashable (Hashable)
 import Data.Maybe (isJust)
