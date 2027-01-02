@@ -114,11 +114,12 @@ secp256k1-haskell than Stackage has, so with Stack add the three to `stack.yaml`
 [latest version from Hackage](https://hackage.haskell.org/package/haskoin-core).
 
 ```yaml
-resolver: nightly-2026-10-28
+resolver: nightly-2026-12-31
 extra-deps:
-  - haskoin-core-4.0.0
-  - secp256k1-haskell-3.1.2
-  - warpy-0.1.0
+  - bytewise-0.1.0
+  - haskoin-core-5.0.0
+  - secp256k1-haskell-3.3.0
+  - warpy-0.2.0
 ```
 
 ### With Nix
